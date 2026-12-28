@@ -130,6 +130,33 @@ fn tool_definitions() -> Value {
             })
         },
         json!({
+            "name": "video_storyboard",
+            "description": "Manage coarse-to-fine footage Shot-Cards, human-reviewable Shot-Sheet checkpoints, and deadband-smoothed 16:9->9:16 auto-reframe trajectories.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["upsert_shots", "list_shots", "set_sheet", "get_sheet", "update_entry", "compile_sheet", "compute_reframe"]
+                    },
+                    "planId": { "type": "string", "description": "Optional video editing session plan ID (defaults to latest)." },
+                    "shots": { "type": "array", "items": { "type": "object" }, "description": "ShotCard entries for upsert_shots ({shotId, assetId, startMs, endMs, keyframeMs, summary, tags, subjectBox})." },
+                    "replaceAll": { "type": "boolean", "description": "When true in upsert_shots, replaces existing catalog." },
+                    "assetId": { "type": "string", "description": "Optional filter in list_shots or source asset in compute_reframe." },
+                    "tag": { "type": "string", "description": "Optional keyword/tag filter in list_shots." },
+                    "sheet": { "type": "object", "description": "ShotSheet payload for set_sheet ({title, preset, entries})." },
+                    "entry": { "type": "object", "description": "Single ShotSheetEntry for update_entry (approve, replace, or skip one shot)." },
+                    "targetAspectRatio": { "type": "string", "enum": ["9:16", "16:9", "1:1", "original"] },
+                    "samples": { "type": "array", "items": { "type": "object" }, "description": "Time-stamped subject/face boxes ({timeMs, subject: {left, top, right, bottom, confidence}}) for compute_reframe." },
+                    "config": { "type": "object", "description": "Optional ReframeConfig ({smoothingAlpha, deadband, minKeyframeGapMs, maxKeyframes, defaultFocusY})." },
+                    "applyToSegmentIndex": { "type": "integer", "description": "Optional segment index to apply computed crop + keyframes immediately." },
+                    "applyToAllSegments": { "type": "boolean", "description": "When true, applies computed crop + keyframes to all segments." },
+                    "cropFitMode": { "type": "string", "enum": ["fill", "blur_bg", "pad_black"] }
+                },
+                "required": ["action"]
+            }
+        }),
+        json!({
             "name": "video_export",
             "description": "Queue an actual Android Media3 export of a fixed version. Returns jobId and status, not a completed file. Query that jobId for completion/artifact or cancel it.",
             "inputSchema": {
@@ -388,6 +415,133 @@ pub(super) async fn handle_mcp_tool(
                     )
                 }
                 Err((_, err)) => mcp_tool_text(id, err, true),
+            }
+        }
+        "video_storyboard" => {
+            let action = args.get("action").and_then(Value::as_str).unwrap_or("");
+            match action {
+                "upsert_shots" => {
+                    let shots: Vec<ShotCard> = match args.get("shots").cloned() {
+                        Some(v) => match serde_json::from_value(v) {
+                            Ok(s) => s,
+                            Err(err) => return mcp_tool_text(id, format!("Invalid shots payload: {err}"), true),
+                        },
+                        None => return mcp_tool_text(id, "Missing shots array".to_owned(), true),
+                    };
+                    let replace_all = args.get("replaceAll").and_then(Value::as_bool).unwrap_or(false);
+                    match storyboard::upsert_shots_core(state, plan_id, shots, replace_all).await {
+                        Ok((snap, count)) => mcp_tool_text(
+                            id,
+                            json!({ "planId": snap.plan_id, "activeVersion": snap.active_version, "shotCount": count }).to_string(),
+                            false,
+                        ),
+                        Err((_, err)) => mcp_tool_text(id, err, true),
+                    }
+                }
+                "list_shots" => {
+                    let asset_id = args.get("assetId").and_then(Value::as_str);
+                    let tag = args.get("tag").and_then(Value::as_str);
+                    match storyboard::list_shots_core(state, plan_id, asset_id, tag).await {
+                        Ok(shots) => mcp_tool_text(
+                            id,
+                            serde_json::to_string_pretty(&json!({ "planId": plan_id, "count": shots.len(), "shots": shots })).unwrap_or_default(),
+                            false,
+                        ),
+                        Err((_, err)) => mcp_tool_text(id, err, true),
+                    }
+                }
+                "set_sheet" => {
+                    let raw = args.get("sheet").cloned().unwrap_or_else(|| args.clone());
+                    let sheet: ShotSheet = match serde_json::from_value(raw) {
+                        Ok(s) => s,
+                        Err(err) => return mcp_tool_text(id, format!("Invalid shot sheet: {err}"), true),
+                    };
+                    match storyboard::set_sheet_core(state, plan_id, sheet).await {
+                        Ok((snap, saved)) => mcp_tool_text(
+                            id,
+                            serde_json::to_string_pretty(&json!({
+                                "planId": snap.plan_id,
+                                "activeVersion": snap.active_version,
+                                "entryCount": saved.entries.len(),
+                                "shotSheet": saved,
+                            })).unwrap_or_default(),
+                            false,
+                        ),
+                        Err((_, err)) => mcp_tool_text(id, err, true),
+                    }
+                }
+                "get_sheet" => {
+                    match required_record(state, plan_id).await {
+                        Ok(rec) => mcp_tool_text(
+                            id,
+                            serde_json::to_string_pretty(&json!({
+                                "planId": rec.plan_id,
+                                "activeVersion": rec.active_version,
+                                "shotSheet": rec.shot_sheet,
+                            })).unwrap_or_default(),
+                            false,
+                        ),
+                        Err((_, err)) => mcp_tool_text(id, err, true),
+                    }
+                }
+                "update_entry" => {
+                    let raw = args.get("entry").cloned().unwrap_or_else(|| args.clone());
+                    let entry: agclio_video_plan::ShotSheetEntry = match serde_json::from_value(raw) {
+                        Ok(e) => e,
+                        Err(err) => return mcp_tool_text(id, format!("Invalid shot sheet entry: {err}"), true),
+                    };
+                    match storyboard::update_sheet_entry_core(state, plan_id, entry).await {
+                        Ok((snap, saved)) => mcp_tool_text(
+                            id,
+                            serde_json::to_string_pretty(&json!({
+                                "planId": snap.plan_id,
+                                "activeVersion": snap.active_version,
+                                "entryCount": saved.entries.len(),
+                                "shotSheet": saved,
+                            })).unwrap_or_default(),
+                            false,
+                        ),
+                        Err((_, err)) => mcp_tool_text(id, err, true),
+                    }
+                }
+                "compile_sheet" => {
+                    match storyboard::compile_sheet_core(state, plan_id).await {
+                        Ok((snap, prev)) => {
+                            let diff = compute_plan_diff(prev.as_ref(), &snap.plan);
+                            mcp_tool_text(
+                                id,
+                                serde_json::to_string_pretty(&json!({
+                                    "planId": snap.plan.plan_id,
+                                    "version": snap.plan.version,
+                                    "shortFormPreset": snap.plan.short_form_preset,
+                                    "stats": snap.plan.stats,
+                                    "diff": diff,
+                                })).unwrap_or_default(),
+                                false,
+                            )
+                        }
+                        Err((_, err)) => mcp_tool_text(id, err, true),
+                    }
+                }
+                "compute_reframe" => {
+                    let req: storyboard::ComputeReframeArgs = match serde_json::from_value(args.clone()) {
+                        Ok(r) => r,
+                        Err(err) => return mcp_tool_text(id, format!("Invalid reframe arguments: {err}"), true),
+                    };
+                    match storyboard::compute_reframe_core(state, plan_id, req).await {
+                        Ok((reframe, applied)) => mcp_tool_text(
+                            id,
+                            serde_json::to_string_pretty(&json!({
+                                "planId": plan_id,
+                                "reframe": reframe,
+                                "appliedVersion": applied.map(|s| s.plan.version),
+                            })).unwrap_or_default(),
+                            false,
+                        ),
+                        Err((_, err)) => mcp_tool_text(id, err, true),
+                    }
+                }
+                other => mcp_tool_text(id, format!("Unknown video_storyboard action: {other}"), true),
             }
         }
         "video_export" => {

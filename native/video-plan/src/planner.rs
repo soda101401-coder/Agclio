@@ -514,8 +514,17 @@ pub fn build_plan_with_assets(
     let mut audio_tracks = normalize_audio_tracks(&req.audio_tracks, &asset_map, out_cursor, &mut stats.warnings);
     audio_tracks.extend(detached_audio);
     let ducking = req.ducking.clamped();
-    let overlays = normalize_overlays(&req.overlays, &asset_map, out_cursor, &mut stats.warnings);
-    let pip_tracks = normalize_pip_tracks(&req.pip_tracks, &asset_map, out_cursor, &mut stats.warnings);
+    let mut overlays = normalize_overlays(&req.overlays, &asset_map, out_cursor, &mut stats.warnings);
+    let mut pip_tracks = normalize_pip_tracks(&req.pip_tracks, &asset_map, out_cursor, &mut stats.warnings);
+    crate::anchors::resolve_word_anchors(
+        &tokens,
+        &kept_segments,
+        &mut audio_tracks,
+        &mut overlays,
+        &mut pip_tracks,
+        out_cursor,
+        &mut stats.warnings,
+    );
 
     stats.output_duration_ms = out_cursor;
     stats.saved_ms = stats.source_duration_ms.saturating_sub(out_cursor);
@@ -820,6 +829,7 @@ fn apply_clip_ops(
                             fade_in_ms: 20,
                             fade_out_ms: 20,
                             duck_under_speech: false,
+                            word_anchor: None,
                         });
                     }
                     if !inserted {

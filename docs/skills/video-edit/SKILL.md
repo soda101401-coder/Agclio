@@ -10,7 +10,7 @@ description: Edit short-form vertical videos (talking-head, feed ads, script-to-
 
 ## 核心原则
 
-1. **绝不直接拼长串 FFmpeg 命令**：所有剪辑决策都通过内置 `agclio-video` MCP（5 个工具）生成不可变版本化的 `EditPlan v1..vN`，由 Android 端 Media3 `1.11.2` 单通道硬件编解码导出并执行机械化 QA 核验。
+1. **绝不直接拼长串 FFmpeg 命令**：所有剪辑决策都通过内置 `agclio-video` MCP（6 个工具）生成不可变版本化的 `EditPlan v1..vN`，由 Android 端 Media3 `1.11.2` 单通道硬件编解码导出并执行机械化 QA 核验。
 2. **自动发现会话，不逼用户背 `planId`**：省略 `planId` 时自动落到最近活跃会话；可用 `video_session(action="latest")` 或 `action="list"` 查看工程。
 3. **先看素材池，再按文案配镜头**：
    - 口播/配音稿调用 `video_transcript` 读取压缩词时码（`~` 表示估计时码，VAD 仅为音频能量区间）。
@@ -18,7 +18,7 @@ description: Edit short-form vertical videos (talking-head, feed ads, script-to-
 4. **预设护栏 + 智能体自主包装**：优先按场景选择 `shortFormPreset`（`feed_ad` / `talking_head` / `commentary_montage`）确立节奏、9:16 构图、字幕风格与 BGM 闪避基线，再按镜头语义自主决定是否启用局部裁切、关键帧、蒙版、特效、贴纸或画中画，克制使用、服务转化与观感。
 5. **每次修改都是增量 Patch，改完给清晰前后对比**：`video_plan` 增量合并并返回 `diff`（版本、成片时长、改动清单）。用 2–3 句讲清改动与当前版本号，并提醒可随时试播或撤回。
 
-## 五工具标准流程
+## 六工具标准流程
 
 1. **`video_session`**：
    - `action="latest"` / `action="list"`：发现或切换已保存会话。
@@ -40,7 +40,12 @@ description: Edit short-form vertical videos (talking-head, feed ads, script-to-
    - **2 路画中画（`addPipTracks` / `removePipTrackIds`）**：`{pipId, assetId, srcStartMs, srcEndMs, outStartMs, outEndMs, x, y, scale, rotationDegrees, opacity, muted, cropRect, mask, keyframes}`。静态图片画中画自动走零硬解叠加层；视频画中画在移动端限制最多 1 路并发以防解码器 OOM。
    - **独立音轨与自动闪避（`addAudioTracks` / `ducking`）**：任意素材音频、离线 AI 配音（`voiceover`）、循环 BGM（`bgm`）、音效（`sfx`），人声说话时 BGM 自动闪避。
    - **花字与动态贴纸/贴图（`addOverlays` / `removeOverlayIds`）**：支持 `title` / `callout` / `lower_third` / `watermark` 以及本地 PNG 贴纸/图片（`kind: "sticker" | "image"`, `assetId`, `x`, `y`, `scale`, `rotationDegrees`, `opacity`, `entranceAnim: "none"|"pop"|"slide_up"|"fade"`, `mask`, `keyframes`）。
-5. **`video_export`**：提交固定 `planId` / `version`、`resolution`（`1080p`/`720p`/`source`）与 `includeSrt`，返回 `jobId`；通过 `jobId` 查询至 `completed` 且附真实 `artifact` 与机械 QA（`qa`）结果后才能报告导出成功。
+5. **`video_storyboard`**（分镜卡片、可审分镜表与 16:9→9:16 自动追踪裁切）：
+   - **粗筛→精查镜头卡片**：先对素材池调用 `video_inspect(assetId=..., sceneOverview=true)`，再用 `action="upsert_shots"` 沉淀轻量 `ShotCard`（起止时码、一句话摘要、标签、主体框）；后续按文案找镜头先查 `action="list_shots"`（按 `assetId` / `tag` 过滤），只对候选镜头做精查，避免全片逐帧解码。
+   - **先审分镜表，再编时间线**：用 `action="set_sheet"` 产出结构化 `ShotSheet`（每句文案对应的候选素材、`wordAnchor`、裁切与转场），允许用户用 `action="update_entry"` 局部审批、替换或跳过单条镜头，确认后调用 `action="compile_sheet"` 原子编译为一个新的 `EditPlan` 版本。
+   - **16:9→9:16 主体/人脸平滑追踪裁切**：调用 `action="compute_reframe"` 传入主体采样框（`samples`），自动经死区+指数平滑生成防抖 `CropRect` 与 `TransformKeyframe`，可设 `applyToSegmentIndex` 或 `applyToAllSegments: true` 直接应用。
+   - **词锚定（`wordAnchor`）**：给贴纸/花字（`addOverlays`）、画中画（`addPipTracks`）、音效（`addAudioTracks`）或分镜表条目附加 `wordAnchor: {startTokenId, endTokenId, phrase, startOffsetMs, endOffsetMs}`，即便后续删气口、改语速或换配音，系统也会自动重新对齐输出时码（关闭硬字幕时同样生效）。
+6. **`video_export`**：提交固定 `planId` / `version`、`resolution`（`1080p`/`720p`/`source`）与 `includeSrt`，返回 `jobId`；通过 `jobId` 查询至 `completed` 且附真实 `artifact` 与机械 QA（`qa`）结果后才能报告导出成功。
 
 ## 剪辑审美与生产护栏
 

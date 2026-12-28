@@ -44,6 +44,8 @@ pub(super) async fn seed(state: &VideoStudioState, plan_id: &str) {
         requests: vec![EditRequest::default()],
         versions: vec![plan],
         parent_versions: vec![None],
+        shot_cards: Vec::new(),
+        shot_sheet: None,
         updated_at_ms: 1_700_000_000_000,
     };
     save_session(state,record).await.unwrap();
@@ -298,4 +300,114 @@ async fn mcp_add_asset_and_multitrack_broll_bgm_overlay_workflow() {
     let inspect_payload: Value = serde_json::from_str(inspect_v["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(inspect_payload["assets"].as_array().unwrap().len(), 3);
     assert_eq!(inspect_payload["overlays"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn mcp_video_storyboard_shot_cards_sheet_compile_and_reframe() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = test_state(dir.path());
+    seed(&state, "vp_sb_1").await;
+
+    let add_res = mcp::handle_mcp_tool(
+        &state,
+        json!(1),
+        "video_session",
+        json!({
+            "action": "add_asset",
+            "planId": "vp_sb_1",
+            "asset": {
+                "assetId": "broll_ad",
+                "kind": "video",
+                "probe": { "durationMs": 6000, "width": 1920, "height": 1080, "fps": 30.0, "hasAudio": false }
+            }
+        }),
+    ).await;
+    assert_eq!(add_res.status(), StatusCode::OK);
+
+    let upsert = mcp::handle_mcp_tool(
+        &state,
+        json!(2),
+        "video_storyboard",
+        json!({
+            "action": "upsert_shots",
+            "planId": "vp_sb_1",
+            "shots": [{
+                "shotId": "s1",
+                "assetId": "broll_ad",
+                "startMs": 0,
+                "endMs": 3000,
+                "keyframeMs": 1200,
+                "width": 1920,
+                "height": 1080,
+                "summary": "产品特写镜头",
+                "tags": ["closeup", "product"]
+            }]
+        }),
+    ).await;
+    assert_eq!(upsert.status(), StatusCode::OK);
+
+    let shots = storyboard::list_shots_core(&state, "vp_sb_1", None, Some("product")).await.unwrap();
+    assert_eq!(shots.len(), 1);
+    assert_eq!(shots[0].shot_id, "s1");
+
+    let set_sheet = mcp::handle_mcp_tool(
+        &state,
+        json!(3),
+        "video_storyboard",
+        json!({
+            "action": "set_sheet",
+            "planId": "vp_sb_1",
+            "sheet": {
+                "title": "信息流首版分镜",
+                "preset": "feed_ad",
+                "entries": [{
+                    "entryId": "row_1",
+                    "sentenceIndex": 0,
+                    "narrationText": "看这个产品细节",
+                    "outStartMs": 500,
+                    "outEndMs": 2000,
+                    "assetId": "broll_ad",
+                    "srcStartMs": 0,
+                    "srcEndMs": 1500,
+                    "shotId": "s1",
+                    "keepPrimaryAudio": true,
+                    "transitionIn": "flash_white",
+                    "status": "approved"
+                }]
+            }
+        }),
+    ).await;
+    assert_eq!(set_sheet.status(), StatusCode::OK);
+
+    let (compiled, _) = storyboard::compile_sheet_core(&state, "vp_sb_1").await.unwrap();
+    assert_eq!(compiled.plan.version, 2);
+    assert_eq!(compiled.plan.short_form_preset, agclio_video_plan::ShortFormPreset::FeedAd);
+    assert!(compiled.plan.kept_segments.iter().any(|s| s.asset_id == "broll_ad"));
+
+    let (reframe, applied) = storyboard::compute_reframe_core(
+        &state,
+        "vp_sb_1",
+        storyboard::ComputeReframeArgs {
+            asset_id: Some("broll_ad".to_owned()),
+            src_width: None,
+            src_height: None,
+            target_aspect_ratio: Some(agclio_video_plan::AspectRatio::Portrait9x16),
+            samples: vec![
+                agclio_video_plan::SubjectSample {
+                    time_ms: 0,
+                    subject: Some(agclio_video_plan::SubjectBox { left: 0.2, top: 0.2, right: 0.4, bottom: 0.6, confidence: 0.9 }),
+                },
+                agclio_video_plan::SubjectSample {
+                    time_ms: 1500,
+                    subject: Some(agclio_video_plan::SubjectBox { left: 0.65, top: 0.2, right: 0.85, bottom: 0.6, confidence: 0.9 }),
+                },
+            ],
+            config: Default::default(),
+            apply_to_segment_index: Some(0),
+            apply_to_all_segments: false,
+            crop_fit_mode: Some(agclio_video_plan::CropFitMode::Fill),
+        },
+    ).await.unwrap();
+    assert!(reframe.keyframes.len() >= 2);
+    assert_eq!(applied.unwrap().plan.version, 3);
 }

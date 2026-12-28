@@ -32,7 +32,7 @@ use tokio::sync::Mutex;
 
 use agclio_video_plan::{
     build_plan_with_assets, pack_transcript, render_srt, AssetKind, EditPatch, EditPlan,
-    EditRequest, MediaAsset, MediaProbe, Transcript, PRIMARY_ASSET_ID,
+    EditRequest, MediaAsset, MediaProbe, ShotCard, ShotSheet, Transcript, PRIMARY_ASSET_ID,
 };
 
 use super::mcp_protocol::negotiate_mcp_protocol_version;
@@ -41,6 +41,7 @@ mod mcp;
 mod jobs;
 mod timeline;
 mod range_edits;
+mod storyboard;
 #[cfg(test)]
 mod tests;
 use mcp::video_mcp;
@@ -64,6 +65,10 @@ pub struct SessionRecord {
     pub versions: Vec<EditPlan>,
     #[serde(default)]
     pub parent_versions: Vec<Option<u32>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shot_cards: Vec<ShotCard>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shot_sheet: Option<ShotSheet>,
     #[serde(default)]
     pub updated_at_ms: i64,
 }
@@ -191,6 +196,19 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf, ws_hub
         .route("/api/video/sessions/{plan_id}/undo", post(undo_version))
         .route("/api/video/sessions/{plan_id}/transcript", get(get_packed_transcript))
         .route("/api/video/sessions/{plan_id}/srt", get(get_srt))
+        .route("/api/video/sessions/{plan_id}/storyboard", get(storyboard::get_storyboard_http))
+        .route(
+            "/api/video/sessions/{plan_id}/storyboard/shots",
+            post(storyboard::upsert_shots_http).layer(DefaultBodyLimit::max(MAX_MCP_BODY_BYTES)),
+        )
+        .route(
+            "/api/video/sessions/{plan_id}/storyboard/sheet",
+            post(storyboard::set_sheet_http).layer(DefaultBodyLimit::max(MAX_MCP_BODY_BYTES)),
+        )
+        .route(
+            "/api/video/sessions/{plan_id}/storyboard/compile",
+            post(storyboard::compile_sheet_http),
+        )
         .route(
             "/api/video/sessions/{plan_id}/export",
             post(request_export).layer(DefaultBodyLimit::max(MAX_MCP_BODY_BYTES)),
@@ -672,6 +690,8 @@ async fn create_session(State(state): State<VideoStudioState>, Json(mut body): J
         let record = SessionRecord {
             plan_id: id, probe: body.probe, assets: body.assets, transcript: body.transcript, active_version: 1,
             requests: vec![body.request], versions: vec![plan], parent_versions: vec![None],
+            shot_cards: Vec::new(),
+            shot_sheet: None,
             updated_at_ms: chrono::Utc::now().timestamp_millis(),
         };
         let snap = snapshot(&record, 1)?;

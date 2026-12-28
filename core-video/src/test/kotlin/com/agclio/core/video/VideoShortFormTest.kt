@@ -232,4 +232,63 @@ class VideoShortFormTest {
         )
         assertEquals("broll_ad", validJob.validate().targetSecondaryAsset?.assetId)
     }
+
+    @Test
+    fun wordAnchorAndShotSheetJsonMatchRustSerdeSchema() {
+        val anchor = WordAnchor(
+            startTokenId = 3,
+            endTokenId = 5,
+            phrase = "核心卖点",
+            startOffsetMs = -100L,
+            endOffsetMs = 150L,
+        )
+        val sheet = ShotSheet(
+            title = "信息流分镜",
+            preset = ShortFormPreset.FEED_AD,
+            entries = listOf(
+                ShotSheetEntry(
+                    entryId = "e1",
+                    sentenceIndex = 0,
+                    narrationText = "3秒看懂",
+                    wordAnchor = anchor,
+                    outStartMs = 500L,
+                    outEndMs = 2500L,
+                    assetId = "broll_1",
+                    srcStartMs = 0L,
+                    srcEndMs = 2000L,
+                    shotId = "shot_1",
+                    status = ShotEntryStatus.APPROVED,
+                ),
+            ),
+        )
+        val encoded = json.encodeToString(ShotSheet.serializer(), sheet)
+        assertTrue(encoded.contains("\"preset\":\"feed_ad\""))
+        assertTrue(encoded.contains("\"status\":\"approved\""))
+        assertTrue(encoded.contains("\"startTokenId\":3"))
+        val decoded = json.decodeFromString(ShotSheet.serializer(), encoded)
+        assertEquals(sheet, decoded)
+    }
+
+    @Test
+    fun autoReframer16x9To9x16SuppressesMicroJitterAndTracksPan() {
+        val samples = listOf(
+            SubjectSample(0L, SubjectBox(0.15f, 0.2f, 0.35f, 0.6f, 0.95f)),
+            SubjectSample(500L, SubjectBox(0.16f, 0.2f, 0.36f, 0.6f, 0.94f)),
+            SubjectSample(1500L, SubjectBox(0.65f, 0.2f, 0.85f, 0.6f, 0.96f)),
+            SubjectSample(2500L, SubjectBox(0.68f, 0.2f, 0.88f, 0.6f, 0.96f)),
+            SubjectSample(3500L, null),
+        )
+        val result = VideoAutoReframer.computeAutoReframe(
+            srcWidth = 1920,
+            srcHeight = 1080,
+            targetAspect = AspectRatio.PORTRAIT_9_16,
+            samples = samples,
+        )
+        val cropW = result.cropRect.right - result.cropRect.left
+        assertTrue(kotlin.math.abs(cropW - 0.3164f) < 0.01f)
+        assertEquals(4, result.detectedSampleCount)
+        assertTrue(result.keyframes.size >= 2)
+        assertEquals(0L, result.keyframes.first().timeMs)
+        assertTrue(result.keyframes.none { it.timeMs == 500L })
+    }
 }

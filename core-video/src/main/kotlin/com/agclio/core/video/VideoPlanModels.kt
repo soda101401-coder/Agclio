@@ -233,6 +233,7 @@ data class PipTrackItem(
     val cropRect: CropRect? = null,
     val mask: MaskSpec? = null,
     val keyframes: List<TransformKeyframe> = emptyList(),
+    val wordAnchor: WordAnchor? = null,
 )
 
 @Serializable
@@ -279,6 +280,7 @@ data class AudioTrackClip(
     val fadeInMs: Int = 300,
     val fadeOutMs: Int = 500,
     val duckUnderSpeech: Boolean = true,
+    val wordAnchor: WordAnchor? = null,
 )
 
 @Serializable
@@ -345,6 +347,7 @@ data class OverlayItem(
     val entranceAnim: OverlayEntranceAnim = OverlayEntranceAnim.NONE,
     val mask: MaskSpec? = null,
     val keyframes: List<TransformKeyframe> = emptyList(),
+    val wordAnchor: WordAnchor? = null,
 )
 
 @OptIn(ExperimentalSerializationApi::class)
@@ -741,4 +744,106 @@ data class PackedTranscript(
     val tokenCount: Int,
     val lineCount: Int,
     val silenceThresholdMs: Long,
+)
+
+
+@Serializable
+data class WordAnchor(
+    val startTokenId: Int? = null,
+    val endTokenId: Int? = null,
+    val phrase: String? = null,
+    val startOffsetMs: Long = 0L,
+    val endOffsetMs: Long = 0L,
+)
+
+@Serializable
+data class SubjectBox(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+    val confidence: Float = 1f,
+) {
+    fun centerX(): Float = ((left + right) * 0.5f).coerceIn(0f, 1f)
+    fun centerY(): Float = ((top + bottom) * 0.5f).coerceIn(0f, 1f)
+}
+
+@Serializable
+data class ShotCard(
+    val shotId: String,
+    val assetId: String = PRIMARY_ASSET_ID,
+    val startMs: Long,
+    val endMs: Long,
+    val keyframeMs: Long = 0L,
+    val width: Int = 0,
+    val height: Int = 0,
+    val hasAudio: Boolean = false,
+    val summary: String? = null,
+    val tags: List<String> = emptyList(),
+    val subjectBox: SubjectBox? = null,
+)
+
+@Serializable
+enum class ShotEntryStatus {
+    @SerialName("proposed")
+    PROPOSED,
+
+    @SerialName("approved")
+    APPROVED,
+
+    @SerialName("replaced")
+    REPLACED,
+
+    @SerialName("skipped")
+    SKIPPED,
+}
+
+@Serializable
+data class ShotSheetEntry(
+    val entryId: String,
+    val sentenceIndex: Int = 0,
+    val narrationText: String = "",
+    val wordAnchor: WordAnchor? = null,
+    val outStartMs: Long,
+    val outEndMs: Long,
+    val assetId: String = PRIMARY_ASSET_ID,
+    val srcStartMs: Long = 0L,
+    val srcEndMs: Long? = null,
+    val shotId: String? = null,
+    val keepPrimaryAudio: Boolean = true,
+    val cropRect: CropRect? = null,
+    val cropFitMode: CropFitMode = CropFitMode.FILL,
+    val effect: VisualEffectKind? = null,
+    val transitionIn: TransitionKind? = null,
+    val status: ShotEntryStatus = ShotEntryStatus.PROPOSED,
+)
+
+@Serializable
+data class ShotSheet(
+    val title: String = "",
+    val preset: ShortFormPreset = ShortFormPreset.NONE,
+    val entries: List<ShotSheetEntry> = emptyList(),
+)
+
+@Serializable
+data class SubjectSample(
+    val timeMs: Long,
+    val subject: SubjectBox? = null,
+)
+
+@Serializable
+data class ReframeConfig(
+    val smoothingAlpha: Float = 0.28f,
+    val deadband: Float = 0.035f,
+    val minKeyframeGapMs: Long = 450L,
+    val maxKeyframes: Int = 24,
+    val defaultFocusY: Float = 0.42f,
+)
+
+@Serializable
+data class ReframeResult(
+    val cropRect: CropRect,
+    val keyframes: List<TransformKeyframe> = emptyList(),
+    val detectedSampleCount: Int = 0,
+    val totalSampleCount: Int = 0,
 )

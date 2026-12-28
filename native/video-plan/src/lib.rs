@@ -14,14 +14,17 @@
 //!   word-level output timings, CPS QC warnings, and SRT retiming
 //! - Incremental `EditPatch` merging so partial UI/Agent edits never clobber prior state
 
+pub mod anchors;
 pub mod breaks;
 pub mod captions;
 pub mod model;
 pub mod pack;
 pub mod planner;
 pub mod rules;
+pub mod shots;
 pub mod timeline_ranges;
 
+pub use anchors::{resolve_anchor_span, resolve_word_anchors, WordAnchor};
 pub use breaks::{apart, split_phrases, visual_units};
 pub use captions::{
     build_captions, build_captions_with_audio, map_src_to_out, map_src_to_out_with_audio,
@@ -39,6 +42,10 @@ pub use model::{
 pub use pack::{pack_transcript, PackedTranscript};
 pub use planner::{build_plan, build_plan_with_assets};
 pub use rules::StyleRules;
+pub use shots::{
+    compile_shot_sheet_to_patch, compute_auto_reframe, ReframeConfig, ReframeResult, ShotCard,
+    ShotEntryStatus, ShotSheet, ShotSheetEntry, SubjectBox, SubjectSample,
+};
 pub use timeline_ranges::{RangeAction, RangeTimeline, TimelineRangeEdit};
 
 #[cfg(test)]
@@ -446,6 +453,7 @@ mod tests {
                 fade_in_ms: 400,
                 fade_out_ms: 600,
                 duck_under_speech: true,
+                word_anchor: None,
             }],
             add_overlays: vec![OverlayItem {
                 overlay_id: "title_1".to_owned(),
@@ -465,6 +473,7 @@ mod tests {
                 entrance_anim: OverlayEntranceAnim::None,
                 mask: None,
                 keyframes: Vec::new(),
+                word_anchor: None,
             }],
             ..Default::default()
         });
@@ -627,6 +636,7 @@ mod tests {
                     ..Default::default()
                 }),
                 keyframes: vec![],
+                word_anchor: None,
             }],
             add_pip_tracks: vec![PipTrackItem {
                 pip_id: "pip_1".to_owned(),
@@ -648,6 +658,7 @@ mod tests {
                     ..Default::default()
                 }),
                 keyframes: vec![],
+                word_anchor: None,
             }],
             ..Default::default()
         });
@@ -685,5 +696,193 @@ mod tests {
         assert_eq!(plan.pip_tracks.len(), 1);
         assert_eq!(plan.stats.pip_track_count, 1);
         assert_eq!(plan.pip_tracks[0].mask.expect("pip mask").kind, MaskKind::Circle);
+    }
+
+    #[test]
+    fn word_anchor_retracks_overlays_and_sfx_when_earlier_speech_is_cut() {
+        let transcript = Transcript {
+            language: "zh".to_owned(),
+            tokens: vec![
+                tok(0, "嗯", 0, 1000),
+                tok(1, "今天", 1000, 1800),
+                tok(2, "看看", 1800, 2600),
+                tok(3, "核心卖点", 2600, 3800),
+                tok(4, "非常划算。", 3800, 5000),
+            ],
+        };
+        let mut req = EditRequest::default();
+        req.apply_patch(EditPatch {
+            caption_preset: Some(CaptionPreset::Off),
+            remove_fillers: Some(true),
+            add_overlays: vec![
+                OverlayItem {
+                    overlay_id: "ov_tok".to_owned(),
+                    kind: OverlayKind::Callout,
+                    text: "核心卖点！".to_owned(),
+                    subtitle: None,
+                    out_start_ms: 0,
+                    out_end_ms: 500,
+                    position: OverlayPosition::Top,
+                    style_preset: "bold_card".to_owned(),
+                    asset_id: None,
+                    x: None,
+                    y: None,
+                    scale: 1.0,
+                    rotation_degrees: 0.0,
+                    opacity: 1.0,
+                    entrance_anim: OverlayEntranceAnim::Pop,
+                    mask: None,
+                    keyframes: vec![],
+                    word_anchor: Some(WordAnchor {
+                        start_token_id: Some(3),
+                        end_token_id: Some(3),
+                        phrase: None,
+                        start_offset_ms: -100,
+                        end_offset_ms: 150,
+                    }),
+                },
+                OverlayItem {
+                    overlay_id: "ov_phrase".to_owned(),
+                    kind: OverlayKind::Title,
+                    text: "超值".to_owned(),
+                    subtitle: None,
+                    out_start_ms: 0,
+                    out_end_ms: 500,
+                    position: OverlayPosition::Center,
+                    style_preset: "clean".to_owned(),
+                    asset_id: None,
+                    x: None,
+                    y: None,
+                    scale: 1.0,
+                    rotation_degrees: 0.0,
+                    opacity: 1.0,
+                    entrance_anim: OverlayEntranceAnim::None,
+                    mask: None,
+                    keyframes: vec![],
+                    word_anchor: Some(WordAnchor {
+                        start_token_id: None,
+                        end_token_id: None,
+                        phrase: Some("非常划算".to_owned()),
+                        start_offset_ms: 0,
+                        end_offset_ms: 0,
+                    }),
+                },
+                OverlayItem {
+                    overlay_id: "ov_missing".to_owned(),
+                    kind: OverlayKind::Callout,
+                    text: "fallback".to_owned(),
+                    subtitle: None,
+                    out_start_ms: 200,
+                    out_end_ms: 700,
+                    position: OverlayPosition::Bottom,
+                    style_preset: "clean".to_owned(),
+                    asset_id: None,
+                    x: None,
+                    y: None,
+                    scale: 1.0,
+                    rotation_degrees: 0.0,
+                    opacity: 1.0,
+                    entrance_anim: OverlayEntranceAnim::None,
+                    mask: None,
+                    keyframes: vec![],
+                    word_anchor: Some(WordAnchor {
+                        start_token_id: Some(0),
+                        end_token_id: Some(0),
+                        phrase: None,
+                        start_offset_ms: 0,
+                        end_offset_ms: 0,
+                    }),
+                },
+            ],
+            ..Default::default()
+        });
+
+        let plan = build_plan("p_anchor", 1, &sample_probe(), &transcript, &req);
+        assert!(plan.captions.is_empty());
+        let ov_tok = plan.overlays.iter().find(|o| o.overlay_id == "ov_tok").unwrap();
+        assert!(ov_tok.out_start_ms < 2000, "expected shifted start <2000ms, got {}", ov_tok.out_start_ms);
+        assert!(ov_tok.out_end_ms > ov_tok.out_start_ms + 1000);
+
+        let ov_phrase = plan.overlays.iter().find(|o| o.overlay_id == "ov_phrase").unwrap();
+        assert!(ov_phrase.out_start_ms >= ov_tok.out_start_ms);
+        assert!(ov_phrase.out_end_ms > ov_phrase.out_start_ms);
+
+        let ov_missing = plan.overlays.iter().find(|o| o.overlay_id == "ov_missing").unwrap();
+        assert_eq!((ov_missing.out_start_ms, ov_missing.out_end_ms), (200, 700));
+        assert!(plan.stats.warnings.iter().any(|w| w.contains("ov_missing")));
+    }
+
+    #[test]
+    fn shot_sheet_compiles_approved_broll_and_skips_rejected_entries() {
+        let sheet = ShotSheet {
+            title: "Feed Ad v1".to_owned(),
+            preset: ShortFormPreset::FeedAd,
+            entries: vec![
+                ShotSheetEntry {
+                    entry_id: "e1".to_owned(),
+                    sentence_index: 0,
+                    narration_text: "3秒看懂这款耳机".to_owned(),
+                    word_anchor: None,
+                    out_start_ms: 500,
+                    out_end_ms: 2500,
+                    asset_id: "broll_1".to_owned(),
+                    src_start_ms: 1000,
+                    src_end_ms: Some(3000),
+                    shot_id: Some("shot_01".to_owned()),
+                    keep_primary_audio: true,
+                    crop_rect: Some(CropRect { left: 0.2, top: 0.0, right: 0.8, bottom: 1.0 }),
+                    crop_fit_mode: CropFitMode::Fill,
+                    effect: Some(VisualEffectKind::ZoomPunch),
+                    transition_in: Some(TransitionKind::FlashWhite),
+                    status: ShotEntryStatus::Approved,
+                },
+                ShotSheetEntry {
+                    entry_id: "e2".to_owned(),
+                    sentence_index: 1,
+                    narration_text: "跳过这句".to_owned(),
+                    word_anchor: None,
+                    out_start_ms: 2500,
+                    out_end_ms: 4000,
+                    asset_id: "broll_2".to_owned(),
+                    src_start_ms: 0,
+                    src_end_ms: Some(1500),
+                    shot_id: None,
+                    keep_primary_audio: true,
+                    crop_rect: None,
+                    crop_fit_mode: CropFitMode::Fill,
+                    effect: None,
+                    transition_in: None,
+                    status: ShotEntryStatus::Skipped,
+                },
+            ],
+        };
+        let patch = compile_shot_sheet_to_patch(&sheet);
+        assert_eq!(patch.short_form_preset, Some(ShortFormPreset::FeedAd));
+        assert!(patch.add_clip_ops.iter().any(|op| matches!(
+            op,
+            ClipEditOp::InsertBroll { asset_id, keep_primary_audio: true, .. } if asset_id == "broll_1"
+        )));
+        assert!(!patch.add_clip_ops.iter().any(|op| matches!(
+            op,
+            ClipEditOp::InsertBroll { asset_id, .. } if asset_id == "broll_2"
+        )));
+    }
+
+    #[test]
+    fn auto_reframe_16x9_to_9x16_tracks_subject_with_deadband_smoothing() {
+        let samples = vec![
+            SubjectSample { time_ms: 0, subject: Some(SubjectBox { left: 0.15, top: 0.2, right: 0.35, bottom: 0.6, confidence: 0.95 }) },
+            SubjectSample { time_ms: 500, subject: Some(SubjectBox { left: 0.16, top: 0.2, right: 0.36, bottom: 0.6, confidence: 0.94 }) },
+            SubjectSample { time_ms: 1500, subject: Some(SubjectBox { left: 0.65, top: 0.2, right: 0.85, bottom: 0.6, confidence: 0.96 }) },
+            SubjectSample { time_ms: 2500, subject: Some(SubjectBox { left: 0.68, top: 0.2, right: 0.88, bottom: 0.6, confidence: 0.96 }) },
+            SubjectSample { time_ms: 3500, subject: None },
+        ];
+        let res = compute_auto_reframe(1920, 1080, AspectRatio::Portrait9x16, &samples, ReframeConfig::default());
+        let crop_w = res.crop_rect.right - res.crop_rect.left;
+        assert!((crop_w - 0.3164).abs() < 0.01, "expected ~0.3164 crop width for 16:9->9:16, got {crop_w}");
+        assert_eq!(res.detected_sample_count, 4);
+        assert!(res.keyframes.len() >= 2, "expected smoothed pan keyframes, got {:?}", res.keyframes);
+        assert_eq!(res.keyframes[0].time_ms, 0);
+        assert!(res.keyframes.iter().all(|k| k.time_ms != 500));
     }
 }

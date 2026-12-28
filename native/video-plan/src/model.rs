@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::anchors::WordAnchor;
 use crate::timeline_ranges::{overlay, TimelineRangeEdit};
 
 /// Canonical asset identifier for the primary source video of an edit session.
@@ -440,6 +441,9 @@ pub struct PipTrackItem {
     pub mask: Option<MaskSpec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keyframes: Vec<TransformKeyframe>,
+    /// Optional word/phrase anchor overriding `out_start_ms`/`out_end_ms` when speech changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub word_anchor: Option<WordAnchor>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -555,6 +559,9 @@ pub struct AudioTrackClip {
     pub fade_out_ms: u32,
     #[serde(default = "default_true")]
     pub duck_under_speech: bool,
+    /// Optional word/phrase anchor for SFX or voice-synced audio cues.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub word_anchor: Option<WordAnchor>,
 }
 
 fn default_audio_fade_in_ms() -> u32 {
@@ -627,6 +634,9 @@ pub struct OverlayItem {
     pub mask: Option<MaskSpec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keyframes: Vec<TransformKeyframe>,
+    /// Optional word/phrase anchor overriding `out_start_ms`/`out_end_ms` when speech changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub word_anchor: Option<WordAnchor>,
 }
 
 fn default_overlay_style() -> String {
