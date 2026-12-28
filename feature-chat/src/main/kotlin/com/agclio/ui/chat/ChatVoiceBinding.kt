@@ -219,7 +219,7 @@ internal fun rememberChatVoiceBinding(
                     val request = checkNotNull(workerRequest)
                     val purpose = if (activeController?.state?.value?.discussOnly == true)
                         LocalVoiceWorkerHost.Purpose.VOICE_TALK else LocalVoiceWorkerHost.Purpose.OPERATION
-                    worker.dispatch(request, purpose, trimmed, ::isOriginConversation,
+                    worker.dispatch(request, purpose, trimmed, directive, ::isOriginConversation,
                         { text, streaming -> activeController?.onAgentStreamingText(text, streaming) },
                         { message ->
                             if (!message.isNullOrBlank()) AppToastHelper.showToast(message.take(256), ChatToastType.ERROR)

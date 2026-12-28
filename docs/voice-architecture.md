@@ -56,6 +56,11 @@ generation. A warm dispatch uses its confirmed thread/start receipt and
 existing native connection, without another thread/read or a child process.
 The worker's own conversation and native history remain visible.
 
+For cascaded speech, Android passes the turn directive separately from the transcript.
+Rust builds the linked task card from the transcript and adds the directive once
+as hidden turn context for the worker. Light chat gives spoken advice. Operation
+turns follow the concise reply preference. Quoted main-chat data stays read-only.
+
 The Android host controls microphone, audio playback, explicit device
 permission and process lifecycle. Only an explicitly phone-enabled operation
 worker receives the dynamic phone tool catalogue; the already-connected

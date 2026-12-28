@@ -53,7 +53,7 @@ impl RecallTracker {
     }
 }
 
-fn append_hidden(prompt: String, memory: &str, append: bool) -> String {
+pub(super) fn append_hidden(prompt: String, memory: &str, append: bool) -> String {
     let body = memory.replace("</antigem-expansion>", "</antigem-expansion\u{2060}>");
     let hidden = format!("<antigem-expansion command=\"\">\n{body}\n</antigem-expansion>");
     if append { format!("{prompt}\n\n{hidden}") } else { format!("{hidden}\n\n{prompt}") }

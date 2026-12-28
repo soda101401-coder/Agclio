@@ -101,7 +101,7 @@ internal class ChatVoiceWorker(private val context: Context, private val scope: 
     fun ownsNativeTalk(worker: LocalVoiceWorkerHost.Worker): Boolean =
         nativeTalk?.let { it.worker.focus == worker.focus && it.host.isCurrent() } == true
 
-    fun dispatch(request: Request, purpose: LocalVoiceWorkerHost.Purpose, input: String,
+    fun dispatch(request: Request, purpose: LocalVoiceWorkerHost.Purpose, input: String, directive: String?,
         current: () -> Boolean, onText: (String, Boolean) -> Unit, onFailed: (String?) -> Unit,
         onTier: (VoiceCallThinkingTier?) -> Unit): Boolean {
         if (input.isBlank() || !current()) return false
@@ -111,7 +111,7 @@ internal class ChatVoiceWorker(private val context: Context, private val scope: 
         dispatchIdentity = identity
         dispatch = scope.launch {
             try {
-                val result = send(ready, purpose, request, input, identity, current, onText, onTier)
+                val result = send(ready, purpose, request, input, identity, current, onText, onTier, directive)
                 if (dispatchIdentity === identity && current() && result.isBlank()) onFailed(null)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -146,7 +146,7 @@ internal class ChatVoiceWorker(private val context: Context, private val scope: 
 
     private suspend fun send(ready: Deferred<Result<Prepared>>, purpose: LocalVoiceWorkerHost.Purpose,
         request: Request, input: String, identity: Any, current: () -> Boolean,
-        onText: (String, Boolean) -> Unit, onTier: (VoiceCallThinkingTier?) -> Unit): String {
+        onText: (String, Boolean) -> Unit, onTier: (VoiceCallThinkingTier?) -> Unit, directive: String? = null): String {
         val prepared = ready.await().getOrThrow()
         check(dispatchIdentity === identity && current() && prepared.host.isCurrent())
         cancelling?.takeIf { it.first == prepared.worker.focus }?.let { previous ->
@@ -173,7 +173,7 @@ internal class ChatVoiceWorker(private val context: Context, private val scope: 
         })
         var completed = false
         try {
-            prepared.host.send(prepared.worker, id, input, request.source)
+            prepared.host.send(prepared.worker, id, input, request.source, directive)
             var revision: Long? = null
             var text = ""
             while (dispatchIdentity === identity && current()) {

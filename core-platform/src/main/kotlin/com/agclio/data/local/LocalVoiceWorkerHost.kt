@@ -61,10 +61,10 @@ class LocalVoiceWorkerHost private constructor(
             reply.getString("model"), reply.getString("effort"), reply.optBoolean("effortConfirmed"), reply.getBoolean("phone"))
     }
 
-    suspend fun send(worker: Worker, transactionId: String, input: String, source: Source?) {
+    suspend fun send(worker: Worker, transactionId: String, input: String, source: Source?, directive: String? = null) {
         check(isCurrent()) { "Voice worker host changed" }
         host.voiceWorker(profile, VoiceWorkerCommand.SEND, params(source)
-            .put("workerId", worker.id).put("clientTxnId", transactionId).put("input", input))
+            .put("workerId", worker.id).put("clientTxnId", transactionId).put("input", input).put("directive", directive))
         // The native turn receipt, not this command ACK, decides completion.
     }
 
