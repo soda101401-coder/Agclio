@@ -40,6 +40,7 @@ use crate::session_runtime::host_requests::HostRequests;
 mod mcp;
 mod jobs;
 mod timeline;
+mod range_edits;
 #[cfg(test)]
 mod tests;
 use mcp::video_mcp;
@@ -414,7 +415,8 @@ async fn apply_patches_core(
         let mut record = loaded.ok_or_else(|| edit_error(StatusCode::NOT_FOUND,"Session not found"))?;
         let previous = record.active_plan().cloned();
         let mut next_req = record.active_request();
-        for patch in patches { next_req.apply_patch(patch); }
+        let active=previous.as_ref().ok_or_else(||edit_error(StatusCode::INTERNAL_SERVER_ERROR,"Active video version missing"))?;
+        for patch in range_edits::resolve_patches(patches,active)? { next_req.apply_patch(patch); }
         let next_version = record.versions.len() as u32 + 1;
         let plan = build_plan(record.plan_id.clone(), next_version, &record.probe, &record.transcript, &next_req);
         let parent = Some(record.active_version);
@@ -548,6 +550,9 @@ fn compute_plan_diff(prev: Option<&EditPlan>, next: &EditPlan) -> Value {
         if restored > 0 {
             changes.push(format!("恢复删词 {restored} 个"));
         }
+        if p.stats.manual_range_cuts != next.stats.manual_range_cuts {
+            changes.push(format!("时间范围剪切 {} → {}",p.stats.manual_range_cuts,next.stats.manual_range_cuts));
+        }
         if p.stats.filler_cuts != next.stats.filler_cuts {
             changes.push(format!("口癖删除 {} → {}", p.stats.filler_cuts, next.stats.filler_cuts));
         }
@@ -581,11 +586,12 @@ async fn list_sessions(State(state): State<VideoStudioState>) -> Response {
     Json(json!({ "success": true, "planIds": plan_ids, "sessions": sessions })).into_response()
 }
 
-async fn create_session(State(state): State<VideoStudioState>, Json(body): Json<CreateSessionBody>) -> Response {
+async fn create_session(State(state): State<VideoStudioState>, Json(mut body): Json<CreateSessionBody>) -> Response {
     let plan_id = body.plan_id.unwrap_or_else(generate_plan_id);
     let id = plan_id.clone();
     match transact(&state, &plan_id, move |existing| {
         if existing.is_some() { return Err(edit_error(StatusCode::CONFLICT,"Session already exists")); }
+        range_edits::normalize_initial(&mut body.request,body.probe.duration_ms)?;
         let plan = build_plan(id.clone(), 1, &body.probe, &body.transcript, &body.request);
         let record = SessionRecord {
             plan_id: id, probe: body.probe, transcript: body.transcript, active_version: 1,

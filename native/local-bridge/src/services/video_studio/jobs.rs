@@ -43,6 +43,19 @@ pub(super) struct Artifact {
     duration_ms: u64,
     #[serde(default)]
     srt_uri: Option<String>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    quality: Option<ArtifactQuality>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+#[serde(rename_all="camelCase")]
+struct ArtifactQuality {
+    video_mime_type:Option<String>,audio_mime_type:Option<String>,
+    width:Option<u32>,height:Option<u32>,
+    average_video_bitrate:Option<u64>,average_audio_bitrate:Option<u64>,
+    video_frame_count:Option<u64>,video_encoder_name:Option<String>,audio_encoder_name:Option<String>,
+    video_conversion_process:Option<i32>,audio_conversion_process:Option<i32>,optimization_result:Option<i32>,
+    color_transfer:Option<i32>,color_space:Option<i32>,color_range:Option<i32>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -65,6 +78,7 @@ struct FrameWork {
     samples:Vec<Sample>,
     sampling:Sampling,
     result:Option<oneshot::Sender<Result<VisualReceipt,EditError>>>,
+    range:Option<(u64,u64)>,
 }
 
 #[derive(Clone,Debug,Serialize,Deserialize)]
@@ -79,14 +93,24 @@ struct FrameInfo {
 pub(super) struct VisualReceipt {
     plan_id:String,version:u32,mime_type:String,image_data:String,width:u32,height:u32,
     frames:Vec<FrameInfo>,sampling:Sampling,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    scenes:Vec<SceneInfo>,
+}
+
+#[derive(Debug,Serialize,Deserialize)]
+#[serde(rename_all="camelCase")]
+struct SceneInfo {
+    start_ms:u64,end_ms:u64,representative_index:usize,approximate:bool,
 }
 
 impl VisualReceipt {
     pub(super) fn into_mcp_parts(mut self)->(Value,Value){
         let data=std::mem::take(&mut self.image_data);
         let image=json!({"type":"image","mimeType":self.mime_type,"data":data});
-        let metadata=json!({"planId":self.plan_id,"version":self.version,"width":self.width,"height":self.height,
+        let mut metadata=json!({"planId":self.plan_id,"version":self.version,"width":self.width,"height":self.height,
             "frames":self.frames,"sampling":self.sampling,"visual":"source frames mapped to the fixed output timeline; not rendered effects"});
+        if self.sampling==Sampling::Scene {metadata["scenes"]=json!(self.scenes);}
+
         (image,metadata)
     }
 }
@@ -97,8 +121,15 @@ fn validate_visual(entry:&Entry,v:&VisualReceipt)->Result<(),EditError>{
     if v.plan_id!=entry.view.plan_id||v.version!=entry.view.version||v.mime_type!="image/jpeg"||
         v.width==0||v.height==0||v.width>1600||v.height>1600||
         v.image_data.len()>1_600_000||!v.image_data.starts_with("/9j/")||
-        v.sampling!=frames.sampling||v.frames.len()!=frames.samples.len(){return Err(bad());}
-    for (f,s) in v.frames.iter().zip(&frames.samples){
+        v.sampling!=frames.sampling||v.frames.is_empty(){return Err(bad());}
+    let scene=frames.sampling==Sampling::Scene;
+    if (!scene && (v.frames.len()!=frames.samples.len()||!v.scenes.is_empty())) ||
+        (scene && (v.frames.len()>12||v.scenes.len()!=v.frames.len())){return Err(bad());}
+    let mut prior=None;
+    for f in &v.frames {
+        if prior.is_some_and(|i|f.index<=i){return Err(bad());}
+        prior=Some(f.index);
+        let s=frames.samples.get(f.index).ok_or_else(bad)?;
         let actual=if s.source_start_ms<=f.actual_source_ms&&f.actual_source_ms<s.source_end_ms {
             Some(s.output_start_ms+(f.actual_source_ms-s.source_start_ms))
         }else{None};
@@ -106,6 +137,20 @@ fn validate_visual(entry:&Entry,v:&VisualReceipt)->Result<(),EditError>{
             f.actual_source_ms>plan.probe.duration_ms||f.actual_output_ms!=actual||f.width==0||f.height==0||
             f.x.checked_add(f.width).is_none_or(|end|end>v.width)||
             f.y.checked_add(f.height).is_none_or(|end|end>v.height){return Err(bad());}
+    }
+    if scene {
+        let (start,end)=frames.range.ok_or_else(bad)?;
+        let mut prior_end=start;
+        let mut seen=std::collections::BTreeSet::new();
+        for scene in &v.scenes {
+            let f=v.frames.iter().find(|f|f.index==scene.representative_index).ok_or_else(bad)?;
+            if !scene.approximate||scene.start_ms<prior_end||scene.end_ms> end||scene.start_ms>=scene.end_ms||
+                !seen.insert(f.index)||
+                f.actual_output_ms.is_none_or(|pts|pts<scene.start_ms||pts>=scene.end_ms){
+                return Err(bad());
+            }
+            prior_end=scene.end_ms;
+        }
     }
     Ok(())
 }
@@ -125,8 +170,15 @@ impl Drop for FrameWait {
 
 /// One model request waits on a real private host receipt rather than polling a decoder.
 pub(super) async fn read_frames(state:&VideoStudioState,plan:EditPlan,times:Vec<u64>,sampling:Sampling)->Result<VisualReceipt,EditError>{
-    if state.host_requests.is_none(){return Err(edit_error(StatusCode::SERVICE_UNAVAILABLE,"Android visual host is unavailable"));}
     let samples=timeline::samples(&plan,&times)?;
+    queue_frames(state,plan,samples,sampling,None).await
+}
+pub(super) async fn read_scenes(state:&VideoStudioState,plan:EditPlan,start:u64,end:u64)->Result<VisualReceipt,EditError>{
+    let samples=timeline::scene_samples(&plan,start,end)?;
+    queue_frames(state,plan,samples,Sampling::Scene,Some((start,end))).await
+}
+async fn queue_frames(state:&VideoStudioState,plan:EditPlan,samples:Vec<Sample>,sampling:Sampling,range:Option<(u64,u64)>)->Result<VisualReceipt,EditError>{
+    if state.host_requests.is_none(){return Err(edit_error(StatusCode::SERVICE_UNAVAILABLE,"Android visual host is unavailable"));}
     let (tx,rx)=oneshot::channel();
     let view=JobView{job_id:generate_plan_id(),kind:JobKind::Frames,plan_id:plan.plan_id.clone(),version:plan.version,
         resolution:"source".into(),include_srt:false,output_duration_ms:plan.stats.output_duration_ms,status:JobStatus::Queued,
@@ -135,7 +187,7 @@ pub(super) async fn read_frames(state:&VideoStudioState,plan:EditPlan,times:Vec<
         let mut q=state.jobs.inner.lock().await;
         q.pending.push_back(view.job_id.clone());
         q.entries.insert(view.job_id.clone(),Entry{view:view.clone(),plan:Some(plan),worker:None,work:None,
-            frames:Some(FrameWork{samples,sampling,result:Some(tx)})});
+            frames:Some(FrameWork{samples,sampling,result:Some(tx),range})});
     }
     let mut guard=FrameWait{state:state.clone(),id:view.job_id.clone(),armed:true};
     state.ws_hub.broadcast_v1("default","video.frames.requested",&view);
@@ -210,6 +262,10 @@ struct ClaimedJob {
     samples:Option<Vec<Sample>>,
     #[serde(skip_serializing_if="Option::is_none")]
     sampling:Option<Sampling>,
+    #[serde(skip_serializing_if="Option::is_none")]
+    range_start_ms:Option<u64>,
+    #[serde(skip_serializing_if="Option::is_none")]
+    range_end_ms:Option<u64>,
 }
 fn claimed(entry:&Entry)->Result<ClaimedJob,EditError>{
     let plan=entry.plan.clone().ok_or_else(||edit_error(StatusCode::INTERNAL_SERVER_ERROR,"Claimed job lacks its version"))?;
@@ -217,7 +273,9 @@ fn claimed(entry:&Entry)->Result<ClaimedJob,EditError>{
     Ok(ClaimedJob{view:entry.view.clone(),plan,srt,
         frame_times_ms:entry.frames.as_ref().map(|f|f.samples.iter().map(|s|s.requested_output_ms).collect()),
         samples:entry.frames.as_ref().map(|f|f.samples.clone()),
-        sampling:entry.frames.as_ref().map(|f|f.sampling)})
+        sampling:entry.frames.as_ref().map(|f|f.sampling),
+        range_start_ms:entry.frames.as_ref().and_then(|f|f.range.map(|r|r.0)),
+        range_end_ms:entry.frames.as_ref().and_then(|f|f.range.map(|r|r.1))})
 }
 
 async fn claim_core(state:&VideoStudioState, body:ClaimBody) -> Result<Option<ClaimedJob>,EditError> {
@@ -353,6 +411,7 @@ pub(super) async fn finish(State(state):State<VideoStudioState>,headers:HeaderMa
 mod tests {
     use super::*;
     use crate::services::video_studio::tests::{test_state,seed};
+    const FIXTURE_JPEG:&str="/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCAAIAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDJooor3zyj/9k=";
     #[tokio::test]
     async fn host_claims_fixed_version_once_and_reports_actual_file() {
         let dir=tempfile::tempdir().unwrap();
@@ -374,7 +433,7 @@ mod tests {
         assert!(claim_core(&state,ClaimBody{worker_id:"other".into(),job_id:Some(job.job_id.clone()),kind:JobKind::Export}).await.unwrap().is_none());
         assert!(finish_core(&state,&job.job_id,FinishBody{worker_id:"other".into(),status:JobStatus::Completed,artifact:None,error:None,visual:None}).await.is_err());
         assert!(finish_core(&state,&job.job_id,FinishBody{worker_id:"owner".into(),status:JobStatus::Completed,artifact:None,error:None,visual:None}).await.is_err());
-        let artifact=Artifact{file_uri:"content://agclio/video/actual.mp4".into(),size_bytes:100,duration_ms:1000,srt_uri:None};
+        let artifact=Artifact{file_uri:"content://agclio/video/actual.mp4".into(),size_bytes:100,duration_ms:1000,srt_uri:None,quality:None};
         let done=finish_core(&state,&job.job_id,FinishBody{worker_id:"owner".into(),status:JobStatus::Completed,artifact:Some(artifact.clone()),error:None,visual:None}).await.unwrap();
         assert_eq!(done.status,JobStatus::Completed);
         assert_eq!(state.host_work.load(Ordering::Acquire),0);
@@ -401,7 +460,7 @@ mod tests {
         assert_eq!(received["job"]["version"],1);
         assert_eq!(received["job"]["plan"]["version"],1);
         let done=body(finish(State(state.clone()),headers,AxumPath(id.clone()),Json(FinishBody{worker_id:"host".into(),status:JobStatus::Completed,
-            artifact:Some(Artifact{file_uri:"content://agclio/video/result".into(),size_bytes:101,duration_ms:2222,srt_uri:None}),error:None,visual:None})).await).await;
+            artifact:Some(Artifact{file_uri:"content://agclio/video/result".into(),size_bytes:101,duration_ms:2222,srt_uri:None,quality:None}),error:None,visual:None})).await).await;
         assert_eq!(done["job"]["status"],"completed");
         let response=mcp::video_mcp(State(state),HeaderMap::new(),rpc(json!({"jobId":id}))).await;
         let result:Value=serde_json::from_str(body(response).await["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
@@ -431,9 +490,9 @@ mod tests {
         assert_eq!(get_core(&state,&export.job_id).await.unwrap().status,JobStatus::Queued);
         let sample=&claimed.samples.as_ref().unwrap()[0];
         let visual=VisualReceipt{plan_id:"p".into(),version:1,mime_type:"image/jpeg".into(),
-            image_data:"/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCAAIAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDJooor3zyj/9k=".into(),width:8,height:8,sampling:Sampling::Sync,
+            image_data:FIXTURE_JPEG.into(),width:8,height:8,sampling:Sampling::Sync,
             frames:vec![FrameInfo{index:0,requested_output_ms:0,requested_source_ms:sample.requested_source_ms,
-                actual_source_ms:sample.requested_source_ms,actual_output_ms:Some(0),x:0,y:0,width:8,height:8}]};
+                actual_source_ms:sample.requested_source_ms,actual_output_ms:Some(0),x:0,y:0,width:8,height:8}],scenes:vec![]};
         let done=finish_core(&state,&claimed.view.job_id,FinishBody{worker_id:"frames".into(),
             status:JobStatus::Completed,artifact:None,visual:Some(visual),error:None}).await.unwrap();
         assert_eq!(done.status,JobStatus::Completed);
@@ -449,6 +508,48 @@ mod tests {
         assert_eq!(summary["visual"]["frames"][0]["actualOutputMs"],0);
         assert_eq!(summary["timeline"]["version"],1);
         assert!(serde_json::to_value(get_core(&state,&claimed.view.job_id).await.unwrap()).unwrap().get("imageData").is_none());
+    }
+
+    #[tokio::test]
+    async fn scene_overview_is_one_bounded_job_for_the_fixed_output_range() {
+        let dir=tempfile::tempdir().unwrap();let state=test_state(dir.path());seed(&state,"p").await;
+        let copy=state.clone();
+        let waiting=tokio::spawn(async move{
+            mcp::video_mcp(State(copy),HeaderMap::new(),Json(json!({"jsonrpc":"2.0","id":8,
+                "method":"tools/call","params":{"name":"video_inspect","arguments":{"planId":"p","version":1,"startMs":0,"endMs":2000,"sceneOverview":true}}}))).await
+        });
+        let claim=tokio::time::timeout(std::time::Duration::from_secs(1),async{
+            loop{
+                if let Some(claimed)=claim_core(&state,ClaimBody{worker_id:"scene".into(),job_id:None,kind:JobKind::Frames}).await.unwrap(){break claimed;}
+                tokio::task::yield_now().await;
+            }
+        }).await.expect("scene overview produced no Android job");
+        let wire=serde_json::to_value(&claim).unwrap();
+        assert_eq!(wire["sampling"],"scene");
+        assert_eq!(wire["rangeStartMs"],0);
+        assert_eq!(wire["rangeEndMs"],2000);
+        let samples=claim.samples.unwrap();
+        assert!(!samples.is_empty() && samples.len()<=48);
+        assert!(samples.iter().all(|s|s.requested_output_ms<2000));
+        let sample=&samples[0];
+        let visual=|approximate| VisualReceipt{plan_id:"p".into(),version:1,mime_type:"image/jpeg".into(),
+            image_data:FIXTURE_JPEG.into(),width:8,height:8,sampling:Sampling::Scene,
+            frames:vec![FrameInfo{index:sample.index,requested_output_ms:sample.requested_output_ms,
+                requested_source_ms:sample.requested_source_ms,actual_source_ms:sample.requested_source_ms,
+                actual_output_ms:Some(sample.requested_output_ms),x:0,y:0,width:8,height:8}],
+            scenes:vec![SceneInfo{start_ms:0,end_ms:2000,representative_index:sample.index,approximate}]};
+        let receipt=|approx|FinishBody{worker_id:"scene".into(),status:JobStatus::Completed,artifact:None,visual:Some(visual(approx)),error:None};
+        assert!(finish_core(&state,&claim.view.job_id,receipt(false)).await.is_err());
+        let done=finish_core(&state,&claim.view.job_id,receipt(true)).await.unwrap();
+        assert_eq!(done.status,JobStatus::Completed);
+        let response=waiting.await.unwrap();
+        let bytes=axum::body::to_bytes(response.into_body(),2*1024*1024).await.unwrap();
+        let result:Value=serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(result["result"]["isError"],false);
+        assert_eq!(result["result"]["content"][1]["type"],"image");
+        let summary:Value=serde_json::from_str(result["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(summary["visual"]["scenes"][0]["approximate"],true);
+        assert!(summary["visual"].get("imageData").is_none());
     }
 
     #[tokio::test]

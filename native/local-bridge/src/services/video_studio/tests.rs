@@ -138,3 +138,34 @@ async fn ordered_batch_builds_only_one_version_and_applies_in_order(){
     assert!(snap.request.restore_token_ids.contains(&1));
     assert_eq!(snap.request.caption_preset,agclio_video_plan::CaptionPreset::BoldCard);
 }
+
+#[tokio::test]
+async fn output_time_edits_use_the_pinned_version_across_a_real_jump_cut() {
+    let dir=tempfile::tempdir().unwrap();let state=test_state(dir.path());seed(&state,"range").await;
+    let old=required_record(&state,"range").await.unwrap().active_plan().unwrap().clone();
+    assert!(old.kept_segments.len()>1);
+    let join=old.kept_segments[0].out_end_ms;
+    let before=old.stats.output_duration_ms;
+    let args=json!({"expectedVersion":1,"rangeEdits":[{"action":"cut","timeline":"output","startMs":join-20,"endMs":join+20}]});
+    let (snap,_)=apply_patch_core(&state,"range",serde_json::from_value(args.clone()).unwrap()).await.unwrap();
+    assert_eq!(snap.plan.stats.output_duration_ms,before-40);
+    assert_eq!(snap.request.range_edits.len(),2);
+    assert!(apply_patch_core(&state,"range",serde_json::from_value(args).unwrap()).await.is_err());
+    assert_eq!(required_record(&state,"range").await.unwrap().active_version,2);
+    let (restored,_)=activate_core(&state,"range",None).await.unwrap();
+    assert_eq!(restored.plan,old);
+}
+
+#[tokio::test]
+async fn output_restore_across_join_restores_visible_source_gap_not_approximate_frames() {
+    let dir=tempfile::tempdir().unwrap();let state=test_state(dir.path());seed(&state,"r").await;
+    let old=required_record(&state,"r").await.unwrap().active_plan().unwrap().clone();
+    let a=&old.kept_segments[0];let b=&old.kept_segments[1];
+    let gap=b.src_start_ms-a.src_end_ms;
+    assert!(gap>0);
+    let patch=json!({"expectedVersion":1,"rangeEdits":[{"action":"restore","timeline":"output","startMs":a.out_end_ms-1,"endMs":b.out_start_ms+1}]});
+    let (snap,_)=apply_patch_core(&state,"r",serde_json::from_value(patch).unwrap()).await.unwrap();
+    assert_eq!(snap.plan.stats.output_duration_ms,old.stats.output_duration_ms+gap);
+    assert_eq!(snap.request.range_edits[0].start_ms,a.src_end_ms-1);
+    assert_eq!(snap.request.range_edits[0].end_ms,b.src_start_ms+1);
+}

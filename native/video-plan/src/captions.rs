@@ -140,7 +140,7 @@ pub fn build_captions(
     }
 
     let max_cue_units = (max_units_per_line.max(6) * 2) as f32;
-    let kept: Vec<&Token> = tokens.iter().filter(|t| !t.deleted).collect();
+    let kept: Vec<&Token> = tokens.iter().filter(|t| !t.deleted && t.reason.as_deref()!=Some("partial_range_cut")).collect();
     if kept.is_empty() {
         return Vec::new();
     }

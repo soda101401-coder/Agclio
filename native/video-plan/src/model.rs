@@ -140,6 +140,8 @@ fn default_true() -> bool {
     true
 }
 
+use crate::timeline_ranges::{overlay, TimelineRangeEdit};
+
 /// Full declarative editing intent that deterministically compiles into an `EditPlan`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -164,6 +166,9 @@ pub struct EditRequest {
     /// Explicit token IDs the user or Agent wants restored (overrides auto-cut).
     #[serde(default)]
     pub restore_token_ids: Vec<usize>,
+    /// Canonical, disjoint manual source time overrides (half-open milliseconds).
+    #[serde(default)]
+    pub range_edits: Vec<TimelineRangeEdit>,
     /// Exact text replacements applied to subtitle tokens (e.g. ASR typo fixes).
     #[serde(default)]
     pub replace_terms: BTreeMap<String, String>,
@@ -190,6 +195,7 @@ impl Default for EditRequest {
             punch_in: true,
             cut_token_ids: Vec::new(),
             restore_token_ids: Vec::new(),
+            range_edits: Vec::new(),
             replace_terms: BTreeMap::new(),
             override_pause_ms: None,
             override_min_cut_ms: None,
@@ -232,6 +238,13 @@ pub struct EditPatch {
     /// Incremental token IDs to add to manual restores (also removes them from cuts).
     #[serde(default)]
     pub add_restore_token_ids: Vec<usize>,
+    /// Ordered manual cut/restore operations. Output coordinates are resolved by the versioned service.
+    #[serde(default)]
+    pub range_edits: Vec<TimelineRangeEdit>,
+    #[serde(default)]
+    pub clear_range_edits: bool,
+    #[serde(default)]
+    pub expected_version: Option<u32>,
     /// Full replacement of subtitle term substitutions (only applied when `Some`).
     #[serde(default)]
     pub replace_terms: Option<BTreeMap<String, String>>,
@@ -310,6 +323,9 @@ impl EditRequest {
             self.cut_token_ids = cuts.into_iter().collect();
             self.restore_token_ids = restores.into_iter().collect();
         }
+
+        if patch.clear_range_edits { self.range_edits.clear(); }
+        for edit in patch.range_edits { overlay(&mut self.range_edits,edit); }
 
         if let Some(terms) = patch.replace_terms {
             self.replace_terms = terms;
@@ -393,6 +409,8 @@ pub struct PlanStats {
     pub retake_cuts: usize,
     pub pause_cuts: usize,
     pub manual_cuts: usize,
+    #[serde(default)]
+    pub manual_range_cuts: usize,
     pub merged_islands: usize,
     /// Non-blocking quality advisories (e.g. >45% cut ratio or unusually dense pacing).
     #[serde(default)]

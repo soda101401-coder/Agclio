@@ -229,7 +229,7 @@ class VideoStudioController(
         }
         // Retain the whole previously successful project until the new source is authoritative.
         // User style settings carry forward; token IDs and replacements belong only to the old source.
-        val initialRequest = state.request.copy(cutTokenIds = emptyList(), restoreTokenIds = emptyList(), replaceTerms = emptyMap())
+        val initialRequest = state.request.copy(cutTokenIds = emptyList(), restoreTokenIds = emptyList(), replaceTerms = emptyMap(), rangeEdits = emptyList())
         val asrSettings = state
         state = state.copy(ingestStage = VideoStudioPipeline.IngestStage.Probing, isApplyingPatch = false,
             errorMessage = null, isPlaying = false, activeSheet = VideoStudioSheet.NONE,
@@ -474,6 +474,7 @@ class VideoStudioController(
                 clearOverridePauseMs = true,
                 clearOverrideMinCutMs = true,
                 clearOverrideMaxCaptionChars = true,
+                clearRangeEdits = true,
             ),
         )
     }
@@ -694,4 +695,5 @@ class VideoStudioController(
         private const val KEY_PREFER_CLOUD_ASR = "prefer_cloud_asr"
     }
 }
+
 

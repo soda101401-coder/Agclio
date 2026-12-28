@@ -53,15 +53,26 @@ internal data class ClaimedFrameJob(
     val frameTimesMs: List<Long>,
     val samples: List<VisualSample>,
     val sampling: String = "nearest",
+    val rangeStartMs: Long? = null,
+    val rangeEndMs: Long? = null,
 ) {
     fun validate(): ClaimedFrameJob {
         require(jobId.isNotBlank() && planId == plan.planId && version == plan.version) {
             "视频取帧任务与剪辑版本不一致"
         }
-        require(samples.isNotEmpty() && samples.size <= 12 && frameTimesMs.size == samples.size) {
-            "Video contact sheet requires 1–12 timestamps"
+        val sceneMode = sampling == "scene"
+        val maxSamples = if (sceneMode) 48 else 12
+        require(samples.isNotEmpty() && samples.size <= maxSamples && frameTimesMs.size == samples.size) {
+            "Invalid video contact sheet sample count"
         }
-        require(sampling == "nearest" || sampling == "sync") { "Unknown video sampling mode" }
+        require(sampling == "nearest" || sampling == "sync" || sceneMode) { "Unknown video sampling mode" }
+        if (sceneMode) {
+            require(rangeStartMs != null && rangeEndMs != null && rangeStartMs >= 0L &&
+                rangeEndMs > rangeStartMs && rangeEndMs <= plan.stats.outputDurationMs &&
+                frameTimesMs.all { it >= rangeStartMs && it < rangeEndMs }) {
+                "Scene samples do not match the requested output range"
+            }
+        }
         samples.forEachIndexed { i, sample ->
             require(sample.index == i && frameTimesMs[i] == sample.requestedOutputMs &&
                 sample.requestedOutputMs >= 0 && sample.requestedSourceMs >= sample.sourceStartMs &&
@@ -79,17 +90,17 @@ internal data class ClaimedFrameJob(
 /** One Media3 1.6.1 extractor and one contact sheet, independent of the user's player. */
 @OptIn(UnstableApi::class)
 internal object VideoFrameReader {
+    // One decode for repeated source requests, in ascending source order even when the
+    // edited playback order revisits source time. Output mapping remains per original index.
+    internal fun decodeOrder(samples: List<VisualSample>): List<Long> =
+        samples.map { it.requestedSourceMs }.distinct().sorted()
+
     suspend fun read(context: Context, spec: ClaimedFrameJob): JSONObject = withContext(Dispatchers.Default) {
         val source = withContext(Dispatchers.IO) { VideoSourceAccess.authorized(context, spec.plan.probe.contentUri) }
-        val columns = spec.samples.size.coerceAtMost(if (spec.samples.size > 9) 4 else 3)
-        val rows = (spec.samples.size + columns - 1) / columns
-        val sheet = Bitmap.createBitmap(columns * CELL_WIDTH, rows * CELL_HEIGHT, Bitmap.Config.ARGB_8888)
         val frameBitmaps = Collections.newSetFromMap(IdentityHashMap<Bitmap, Boolean>())
         var extractor: ExperimentalFrameExtractor? = null
+        var sheet: Bitmap? = null
         try {
-            val canvas = Canvas(sheet).apply { drawColor(Color.rgb(21, 21, 21)) }
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-            val jsonFrames = JSONArray()
             // Upstream requires one application looper. This is the private runtime service,
             // and its ExoPlayer decoder/GL effects work on their own internal threads.
             val opened = withContext(Dispatchers.Main.immediate) {
@@ -103,9 +114,10 @@ internal object VideoFrameReader {
                     ))
                 }
             }
-            for ((position, sample) in spec.samples.withIndex()) {
+            val decoded = mutableMapOf<Long, ExperimentalFrameExtractor.Frame>()
+            for (requestedSourceMs in decodeOrder(spec.samples)) {
                 val frame = withContext(Dispatchers.Main.immediate) {
-                    opened.getFrame(sample.requestedSourceMs).awaitFrame()
+                    opened.getFrame(requestedSourceMs).awaitFrame()
                 }
                 check(frame.presentationTimeMs >= 0 && frame.bitmap.width > 0 && frame.bitmap.height > 0) {
                     "Media3 did not return an actual decoded frame"
@@ -113,6 +125,38 @@ internal object VideoFrameReader {
                 // Media3 1.6.1 may return the same Frame when a seek resolves to the prior position.
                 // Hold each returned Bitmap until the extractor is released, not per iteration.
                 frameBitmaps.add(frame.bitmap)
+                decoded[requestedSourceMs] = frame
+            }
+            val scenes = if (spec.sampling == "scene") {
+                val signatures = IdentityHashMap<Bitmap, IntArray>()
+                val evidence = spec.samples.mapNotNull { sample ->
+                    val frame = decoded.getValue(sample.requestedSourceMs)
+                    val outputPts = sample.outputTime(frame.presentationTimeMs) ?: return@mapNotNull null
+                    VideoSceneAnalyzer.Sample(
+                        index = sample.index, sourcePtsMs = frame.presentationTimeMs, outputPtsMs = outputPts,
+                        segmentSourceStartMs = sample.sourceStartMs, segmentSourceEndMs = sample.sourceEndMs,
+                        segmentOutputStartMs = sample.outputStartMs,
+                        signature = signatures.getOrPut(frame.bitmap) { VideoSceneAnalyzer.signature(frame.bitmap) },
+                    )
+                }
+                VideoSceneAnalyzer.analyze(evidence, requireNotNull(spec.rangeStartMs),
+                    requireNotNull(spec.rangeEndMs), 12).also {
+                    check(it.isNotEmpty()) { "No actual decoded frame in the requested scene ranges" }
+                }
+            } else null
+            val selected = scenes?.let { result ->
+                val indices = result.map { it.representativeIndex }.toSet()
+                spec.samples.filter { it.index in indices }
+            } ?: spec.samples
+            val columns = selected.size.coerceAtMost(if (selected.size > 9) 4 else 3)
+            val rows = (selected.size + columns - 1) / columns
+            val image = Bitmap.createBitmap(columns * CELL_WIDTH, rows * CELL_HEIGHT, Bitmap.Config.ARGB_8888)
+            sheet = image
+            val canvas = Canvas(image).apply { drawColor(Color.rgb(21, 21, 21)) }
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            val jsonFrames = JSONArray()
+            for ((position, sample) in selected.withIndex()) {
+                val frame = decoded.getValue(sample.requestedSourceMs)
                 val x = (position % columns) * CELL_WIDTH
                 val y = (position / columns) * CELL_HEIGHT
                 canvas.drawBitmap(frame.bitmap, null, Rect(x, y, x + CELL_WIDTH, y + IMAGE_HEIGHT), paint)
@@ -120,7 +164,7 @@ internal object VideoFrameReader {
                 val actualOutput = sample.outputTime(actualSource)
                 paint.color = Color.WHITE
                 paint.textSize = 13f
-                canvas.drawText("#${position + 1}  cut req ${stamp(sample.requestedOutputMs)}",
+                canvas.drawText("#${sample.index + 1}  cut req ${stamp(sample.requestedOutputMs)}",
                     x + 6f, y + IMAGE_HEIGHT + 15f, paint)
                 canvas.drawText("src ${stamp(actualSource)}  cut ${actualOutput?.let(::stamp) ?: "outside"}",
                     x + 6f, y + IMAGE_HEIGHT + 31f, paint)
@@ -130,17 +174,25 @@ internal object VideoFrameReader {
                     .put("actualOutputMs", actualOutput ?: JSONObject.NULL)
                     .put("x", x).put("y", y).put("width", CELL_WIDTH).put("height", IMAGE_HEIGHT))
             }
-            val bytes = jpegUnderBudget(sheet)
+            val bytes = jpegUnderBudget(image)
             JSONObject().put("planId", spec.planId).put("version", spec.version)
                 .put("mimeType", "image/jpeg").put("imageData", Base64.encodeToString(bytes, Base64.NO_WRAP))
-                .put("width", sheet.width).put("height", sheet.height).put("sampling", spec.sampling)
-                .put("frames", jsonFrames)
+                .put("width", image.width).put("height", image.height).put("sampling", spec.sampling)
+                .put("frames", jsonFrames).apply {
+                    scenes?.let { detected ->
+                        put("scenes", JSONArray().apply {
+                            for (scene in detected) put(JSONObject().put("startMs", scene.startMs)
+                                .put("endMs", scene.endMs).put("representativeIndex", scene.representativeIndex)
+                                .put("approximate", scene.approximate))
+                        })
+                    }
+                }
         } finally {
             try {
                 withContext(NonCancellable + Dispatchers.Main.immediate) { extractor?.release() }
             } finally {
                 frameBitmaps.forEach { it.recycle() }
-                sheet.recycle()
+                sheet?.recycle()
             }
         }
     }

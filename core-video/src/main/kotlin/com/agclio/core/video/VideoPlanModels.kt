@@ -104,6 +104,27 @@ data class SafeZone(
 )
 
 @Serializable
+enum class TimelineRangeAction {
+    @SerialName("cut") CUT,
+    @SerialName("restore") RESTORE,
+}
+
+@Serializable
+enum class TimelineCoordinate {
+    @SerialName("source") SOURCE,
+    @SerialName("output") OUTPUT,
+}
+
+/** User/Agent time-based intent; Rust normalizes persisted overrides to source coordinates. */
+@Serializable
+data class TimelineRangeEdit(
+    val action: TimelineRangeAction,
+    val startMs: Long,
+    val endMs: Long,
+    val timeline: TimelineCoordinate = TimelineCoordinate.SOURCE,
+)
+
+@Serializable
 data class EditRequest(
     val style: EditStyle = EditStyle.NATURAL,
     val aspectRatio: AspectRatio = AspectRatio.PORTRAIT_9X16,
@@ -118,6 +139,7 @@ data class EditRequest(
     val overridePauseMs: Long? = null,
     val overrideMinCutMs: Long? = null,
     val overrideMaxCaptionChars: Int? = null,
+    val rangeEdits: List<TimelineRangeEdit> = emptyList(),
 )
 
 /**
@@ -145,6 +167,9 @@ data class EditPatch(
     val clearOverrideMinCutMs: Boolean = false,
     val overrideMaxCaptionChars: Int? = null,
     val clearOverrideMaxCaptionChars: Boolean = false,
+    val rangeEdits: List<TimelineRangeEdit> = emptyList(),
+    val clearRangeEdits: Boolean = false,
+    val expectedVersion: Int? = null,
 )
 
 @Serializable
@@ -192,6 +217,7 @@ data class PlanStats(
     val retakeCuts: Int = 0,
     val pauseCuts: Int = 0,
     val manualCuts: Int = 0,
+    val manualRangeCuts: Int = 0,
     val mergedIslands: Int = 0,
     val warnings: List<String> = emptyList(),
 )
@@ -219,4 +245,5 @@ data class PackedTranscript(
     val lineCount: Int,
     val silenceThresholdMs: Long,
 )
+
 

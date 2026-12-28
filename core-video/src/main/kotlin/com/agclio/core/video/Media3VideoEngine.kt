@@ -14,7 +14,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.MatrixTransformation
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
+import androidx.media3.transformer.Codec
 import androidx.media3.transformer.Composition
+import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
@@ -37,9 +39,8 @@ import kotlin.math.abs
  *
  * Key mobile invariants enforced:
  * - Single-pass GPU composition via `Media3 Transformer` (no intermediate `.mov`/PNG bloat).
- * - Conditional OpenGL HDR-to-SDR tone-mapping (`HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL`)
- *   when source media is HDR, with automatic fallback retry to `FORCE_INTERPRET_HDR_AS_SDR`
- *   if a device GL driver fails.
+ * - Source-quality exports keep HDR when the native encoder supports it; compatible presets
+ *   use real SDR tone mapping. Never reinterpret HDR transfer metadata as SDR.
  * - Eye-line anchored punch-in zoom & `focusX` horizontal reframing clamped to frame bounds.
  * - Safe handling of silent/no-audio recordings (`removeAudio = !plan.probe.hasAudio`).
  * - Sample-accurate [DeclickAudioProcessor] at cut boundaries + tight-cropped [CaptionBitmapOverlay].
@@ -65,6 +66,7 @@ object Media3VideoEngine {
             val outputFile: File,
             val srtFile: File? = null,
             val durationMs: Long,
+            val quality: VideoExportQuality? = null,
         ) : ExportState
         data class Failed(val message: String, val cause: Throwable? = null) : ExportState
     }
@@ -81,30 +83,24 @@ object Media3VideoEngine {
         val srcH = probe.height.coerceAtLeast(2)
         val targetShort = resolution.shortSidePx
 
+        // Source means the largest in-source crop for the chosen aspect, never a hidden 1080p
+        // ceiling or an upscale caused by changing orientation. Explicit resolution presets retain
+        // their existing requested canvas dimensions.
         val (rawW, rawH) = when (aspectRatio) {
-            AspectRatio.PORTRAIT_9X16 -> {
-                val shortSide = targetShort ?: minOf(srcW, 1080)
-                shortSide to (shortSide * 16 / 9)
-            }
-            AspectRatio.LANDSCAPE_16X9 -> {
-                val shortSide = targetShort ?: minOf(srcH, 1080)
-                (shortSide * 16 / 9) to shortSide
-            }
-            AspectRatio.SQUARE_1X1 -> {
-                val side = targetShort ?: minOf(srcW, srcH, 1080)
-                side to side
-            }
+            AspectRatio.PORTRAIT_9X16 -> targetShort?.let { it to (it * 16 / 9) }
+                ?: (minOf(srcW.toLong(), srcH.toLong() * 9 / 16).toInt() to
+                    minOf(srcH.toLong(), srcW.toLong() * 16 / 9).toInt())
+            AspectRatio.LANDSCAPE_16X9 -> targetShort?.let { (it * 16 / 9) to it }
+                ?: (minOf(srcW.toLong(), srcH.toLong() * 16 / 9).toInt() to
+                    minOf(srcH.toLong(), srcW.toLong() * 9 / 16).toInt())
+            AspectRatio.SQUARE_1X1 -> (targetShort ?: minOf(srcW, srcH)).let { it to it }
             AspectRatio.ORIGINAL -> {
-                if (targetShort == null) {
+                val minDim = minOf(srcW, srcH)
+                if (targetShort == null || minDim <= targetShort) {
                     srcW to srcH
                 } else {
-                    val minDim = minOf(srcW, srcH)
-                    if (minDim <= targetShort) {
-                        srcW to srcH
-                    } else {
-                        val ratio = targetShort.toFloat() / minDim.toFloat()
-                        (srcW * ratio).toInt() to (srcH * ratio).toInt()
-                    }
+                    (srcW.toLong() * targetShort / minDim).toInt() to
+                        (srcH.toLong() * targetShort / minDim).toInt()
                 }
             }
         }
@@ -170,14 +166,14 @@ object Media3VideoEngine {
         }
 
         val editedItems = plan.keptSegments.mapIndexed { idx, seg ->
+            val clipping = MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionMs(seg.srcStartMs)
+            // A kept natural tail must not become a finite end trim: reordered reference
+            // frames at a finite end position can leak through the native transmux route.
+            if (seg.srcEndMs < plan.probe.durationMs) clipping.setEndPositionMs(seg.srcEndMs)
             val mediaItem = MediaItem.Builder()
                 .setUri(sourceUri)
-                .setClippingConfiguration(
-                    MediaItem.ClippingConfiguration.Builder()
-                        .setStartPositionMs(seg.srcStartMs)
-                        .setEndPositionMs(seg.srcEndMs)
-                        .build()
-                )
+                .setClippingConfiguration(clipping.build())
                 .build()
 
             val videoEffects = mutableListOf<Effect>()
@@ -188,18 +184,18 @@ object Media3VideoEngine {
                 val reframeMatrix = Matrix().apply { postTranslate(shiftX, 0f) }
                 videoEffects += MatrixTransformation { _ -> reframeMatrix }
             }
-            videoEffects += Presentation.createForWidthAndHeight(
-                outW,
-                outH,
-                Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
-            )
+            if (outW != plan.probe.width || outH != plan.probe.height) {
+                videoEffects += Presentation.createForWidthAndHeight(
+                    outW, outH, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
+                )
+            }
             if (seg.scale > 1.005f) {
                 val matrix = buildPunchInMatrix(seg.scale, seg.focusX, seg.focusY)
                 videoEffects += MatrixTransformation { _ -> matrix }
             }
 
             val audioProcessors = mutableListOf<AudioProcessor>()
-            if (hasAudio && seg.audioFadeMs > 0) {
+            if (hasAudio && seg.audioFadeMs > 0 && plan.keptSegments.size > 1) {
                 audioProcessors += DeclickAudioProcessor(
                     segmentDurationMs = seg.durationMs,
                     fadeMs = seg.audioFadeMs,
@@ -229,11 +225,7 @@ object Media3VideoEngine {
 
         val builder = Composition.Builder(listOf(sequence))
             .setEffects(Effects(emptyList(), globalVideoEffects))
-        val hdrMode = hdrModeOverride ?: if (plan.probe.isHdr) {
-            Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL
-        } else {
-            Composition.HDR_MODE_KEEP_HDR
-        }
+        val hdrMode = hdrModeOverride ?: VideoExportPolicy.forPlan(plan, resolution).hdrMode
         builder.setHdrMode(hdrMode)
         return builder.build()
     }
@@ -257,7 +249,7 @@ object Media3VideoEngine {
         var transformer: Transformer? = null
         val progressHolder = ProgressHolder()
         var pollRunnable: Runnable? = null
-        var retriedHdrFallback = false
+        val policy = VideoExportPolicy.forPlan(plan, resolution)
         var terminal = false
         val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
 
@@ -279,7 +271,8 @@ object Media3VideoEngine {
                                 }
                             } else null
                             trySend(ExportState.Progress(100))
-                            trySend(ExportState.Completed(outputFile, srtFile, exportResult.durationMs))
+                            trySend(ExportState.Completed(outputFile, srtFile, exportResult.durationMs,
+                                VideoExportQuality.from(exportResult)))
                         } catch (failure: Exception) {
                             trySend(ExportState.Failed(failure.message ?: "保存导出失败", failure))
                         }
@@ -293,13 +286,6 @@ object Media3VideoEngine {
                     ) {
                         pollRunnable?.let(mainHandler::removeCallbacks)
                         if (cancelled.get()) return
-                        if (plan.probe.isHdr && !retriedHdrFallback) {
-                            retriedHdrFallback = true
-                            mainHandler.post {
-                                launchTransformer(Composition.HDR_MODE_EXPERIMENTAL_FORCE_INTERPRET_HDR_AS_SDR)
-                            }
-                            return
-                        }
                         terminal = true
                         trySend(
                             ExportState.Failed(
@@ -311,9 +297,19 @@ object Media3VideoEngine {
                     }
                 }
 
-                val built = Transformer.Builder(appContext)
-                    .addListener(listener)
-                    .build()
+                val builder = Transformer.Builder(appContext).addListener(listener)
+                if (policy.forceVideoEncoding) {
+                    // A single finite end trim needs the decoded frame-discard path, not
+                    // sample copy; default multi-segment composition already re-encodes.
+                    val encoder = DefaultEncoderFactory.Builder(appContext).build()
+                    builder.setEncoderFactory(object : Codec.EncoderFactory by encoder {
+                        override fun videoNeedsEncoding(): Boolean = true
+                    })
+                } else if (policy.optimizeStartTrim) {
+                    // Native optimizer verifies single MP4 input and compatible formats itself.
+                    builder.experimentalSetTrimOptimizationEnabled(true)
+                }
+                val built = builder.build()
                 transformer = built
                 built.start(composition, outputFile.absolutePath)
 

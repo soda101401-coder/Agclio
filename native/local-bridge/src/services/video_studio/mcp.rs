@@ -50,7 +50,8 @@ fn tool_definitions() -> Value {
                     "endMs": { "type": "integer", "description": "Exclusive output range end." },
                     "maxSegments": { "type": "integer", "description": "Page size (default 32, max 256). Follow nextStartMs." },
                     "frameTimesMs": { "type": "array", "items":{"type":"integer"}, "description":"Optional 1–12 output times for one actual source-frame contact sheet; omitted means no decoding." },
-                    "sampling": { "type": "string", "enum":["sync","nearest"], "description":"Source frame seek strategy, defaults to sync for quick overview." }
+                    "sceneOverview":{"type":"boolean","description":"Return one bounded coarse visual survey with approximate scene intervals and up to 12 representative source frames. Uses startMs/endMs; no frameTimesMs needed."},
+                    "sampling": { "type": "string", "enum":["sync","nearest"], "description":"Explicit source frame seek strategy, defaults to sync for quick overview." }
                 }
             }
         },
@@ -84,6 +85,13 @@ fn tool_definitions() -> Value {
                     "punchIn": { "type": "boolean" },
                     "addCutTokenIds": { "type": "array", "items": { "type": "integer" } },
                     "addRestoreTokenIds": { "type": "array", "items": { "type": "integer" } },
+                    "expectedVersion": { "type":"integer","description":"Required for output time coordinates; active immutable version from video_inspect. Every operation in a batch uses that pre-edit version." },
+                    "rangeEdits": {"type":"array","items":{"type":"object","required":["action","startMs","endMs"],"properties":{
+                        "action":{"type":"string","enum":["cut","restore"]},
+                        "startMs":{"type":"integer"},"endMs":{"type":"integer"},
+                        "timeline":{"type":"string","enum":["source","output"],"description":"Source milliseconds (default) or output milliseconds of expectedVersion; restores across a join include the hidden source gap."}
+                    }},"description":"Ordered nonempty half-open time ranges, independent of transcript. Last explicit range operation wins. Source range restore can restore previously deleted video."},
+                    "clearRangeEdits":{"type":"boolean","description":"Clear prior explicit time-range overrides; preserve word-level editing."},
                     "mergeReplaceTerms": { "type": "object", "additionalProperties": { "type": "string" } },
                     "overridePauseMs": { "type": "integer" },
                     "clearOverridePauseMs": { "type": "boolean" },
@@ -224,7 +232,7 @@ pub(super) async fn handle_mcp_tool(
             #[serde(rename_all="camelCase")]
             struct Inspect {
                 version:Option<u32>,start_ms:Option<u64>,end_ms:Option<u64>,max_segments:Option<usize>,
-                frame_times_ms:Option<Vec<u64>>,#[serde(default)] sampling:timeline::Sampling,
+                frame_times_ms:Option<Vec<u64>>,#[serde(default)] sampling:timeline::Sampling,#[serde(default)] scene_overview:bool,
             }
             let req=match serde_json::from_value::<Inspect>(args.clone()){
                 Ok(value)=>value,Err(err)=>return mcp_tool_text(id,format!("Invalid inspection arguments: {err}"),true),
@@ -242,8 +250,16 @@ pub(super) async fn handle_mcp_tool(
                 "versionCount":snap.version_count,"probe":snap.plan.probe,"request":snap.request,
                 "stats":snap.plan.stats,"captionCount":snap.plan.captions.len(),"segmentCount":snap.plan.kept_segments.len(),
                 "timeline":page});
-            if let Some(times)=req.frame_times_ms{
-                match jobs::read_frames(state,snap.plan,times,req.sampling).await{
+            let visual=if req.scene_overview {
+                if req.frame_times_ms.is_some(){return mcp_tool_text(id,"Choose sceneOverview or explicit frameTimesMs, not both".into(),true);}
+                let start=req.start_ms.unwrap_or(0);let end=req.end_ms.unwrap_or(snap.plan.stats.output_duration_ms);
+                Some(jobs::read_scenes(state,snap.plan,start,end).await)
+            }else if let Some(times)=req.frame_times_ms{
+                if req.sampling==timeline::Sampling::Scene {return mcp_tool_text(id,"Use sceneOverview for an automatic scene survey".into(),true);}
+                Some(jobs::read_frames(state,snap.plan,times,req.sampling).await)
+            }else{None};
+            if let Some(visual)=visual{
+                match visual{
                     Ok(visual)=>{
                         let (image,metadata)=visual.into_mcp_parts();summary["visual"]=metadata;
                         mcp_ok(id,json!({"isError":false,"content":[{"type":"text","text":summary.to_string()},image]}))

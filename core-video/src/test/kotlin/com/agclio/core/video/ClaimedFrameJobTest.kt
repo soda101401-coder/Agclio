@@ -8,6 +8,7 @@ class ClaimedFrameJobTest {
         planId = "video-a", version = 4, style = EditStyle.NATURAL,
         aspectRatio = AspectRatio.PORTRAIT_9X16, captionPreset = CaptionPreset.OFF,
         safeZone = SafeZone(0f, 0f, 0f, 0f), probe = MediaProbe(10_000L, 480, 800),
+        stats = PlanStats(outputDurationMs=5000),
         keptSegments = listOf(
             KeptSegment(0, 0L, 2000L, 0L, 2000L),
             KeptSegment(1, 5000L, 8000L, 2000L, 5000L),
@@ -46,5 +47,25 @@ class ClaimedFrameJobTest {
             job().copy(samples=frames, frameTimesMs=frames.map { it.requestedOutputMs }).validate()
         }
         assertNotNull(job().copy(sampling = "nearest").validate())
+    }
+    @Test fun duplicateSourceTimesDecodeOnlyOnceInAscendingOrder() {
+        assertEquals(listOf(1000L,5500L), VideoFrameReader.decodeOrder(listOf(b,a,b.copy(index=2))))
+        // A duplicate decoded source frame still maps to its actual output segment/index.
+        val revisit = a.copy(index=2,requestedOutputMs=4000L,outputStartMs=3000L)
+        assertEquals(1000L, a.outputTime(1000L))
+        assertEquals(4000L, revisit.outputTime(1000L))
+    }
+
+    @Test fun sceneModeUsesActualRangeAndLargerBoundedSampleBudget() {
+        val samples = List(48) { a.copy(index=it) }
+        val scene = job().copy(sampling="scene", samples=samples, frameTimesMs=samples.map { it.requestedOutputMs },
+            rangeStartMs=0L, rangeEndMs=5000L)
+        assertEquals(scene, scene.validate())
+        assertThrows(IllegalArgumentException::class.java) { scene.copy(rangeEndMs=5001L).validate() }
+        assertThrows(IllegalArgumentException::class.java) { scene.copy(rangeEndMs=null).validate() }
+        val tooMany=samples+a.copy(index=48)
+        assertThrows(IllegalArgumentException::class.java) {
+            scene.copy(samples=tooMany,frameTimesMs=tooMany.map { it.requestedOutputMs }).validate()
+        }
     }
 }

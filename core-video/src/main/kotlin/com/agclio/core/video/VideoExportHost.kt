@@ -256,6 +256,7 @@ object VideoExportHost {
             val authority = context.packageName + ".fileprovider"
             val body = JSONObject().put("fileUri", FileProvider.getUriForFile(context, authority, output).toString())
                 .put("sizeBytes", output.length()).put("durationMs", duration)
+            complete.quality?.let { body.put("quality", it.receipt()) }
             if (hasSrt) body.put("srtUri", FileProvider.getUriForFile(context, authority, srtFile).toString())
             committed = true
             Artifact(output, srtFile.takeIf { hasSrt }, body)

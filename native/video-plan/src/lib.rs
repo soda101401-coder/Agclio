@@ -17,6 +17,7 @@ pub mod model;
 pub mod pack;
 pub mod planner;
 pub mod rules;
+pub mod timeline_ranges;
 
 pub use breaks::{apart, split_phrases, visual_units};
 pub use captions::{build_captions, map_src_to_out, render_srt, wrap_caption_lines};
@@ -27,6 +28,7 @@ pub use model::{
 pub use pack::{pack_transcript, PackedTranscript};
 pub use planner::build_plan;
 pub use rules::StyleRules;
+pub use timeline_ranges::{RangeAction, RangeTimeline, TimelineRangeEdit};
 
 #[cfg(test)]
 mod tests {

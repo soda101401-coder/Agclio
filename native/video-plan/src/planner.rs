@@ -6,6 +6,7 @@ use crate::model::{
     EditPlan, EditRequest, KeptSegment, MediaProbe, PlanStats, SafeZone, Token, TokenKind,
     Transcript,
 };
+use crate::timeline_ranges::{covered_duration, override_spans, RangeAction};
 use crate::rules::{
     is_filler_token, is_retake_cue, is_sentence_end, match_multi_token_filler,
     match_multi_token_retake, normalize_token, StyleRules,
@@ -321,8 +322,19 @@ pub fn build_plan(
         merged.push(span);
     }
 
+    // A source-only project has no word spans; retain the true entire source
+    // before applying explicit range edits. Do not resurrect an explicitly cut project.
+    let no_timed_tokens = !tokens.iter().any(|t| t.end_ms > t.start_ms);
+    let mut source_spans: Vec<(u64,u64)> = merged.into_iter()
+        .map(|s|(s.src_start_ms,s.src_end_ms)).collect();
+    if source_spans.is_empty() && no_timed_tokens && max_dur>0 {
+        source_spans.push((0,max_dur));
+    }
+    let (source_spans,range_cuts) = override_spans(source_spans,&req.range_edits,max_dur);
+    stats.manual_range_cuts=range_cuts;
+
     // Step 6: Assign continuous output timeline offsets, cooldown-gated punch-in, and clamped audio fade.
-    let mut kept_segments = Vec::with_capacity(merged.len());
+    let mut kept_segments = Vec::with_capacity(source_spans.len());
     let mut out_cursor = 0u64;
     let punch_scale = rules.punch_in_scale.clamp(1.0, 1.20);
     let enable_punch = req.punch_in && punch_scale > 1.01;
@@ -330,14 +342,14 @@ pub fn build_plan(
     let mut last_toggle_out_ms = 0u64;
     let mut prev_src_end_ms: Option<u64> = None;
 
-    for span in merged {
-        let dur = span.src_end_ms.saturating_sub(span.src_start_ms);
+    for &(src_start,src_end) in &source_spans {
+        let dur = src_end.saturating_sub(src_start);
         if dur == 0 {
             continue;
         }
         if enable_punch {
             if let Some(prev_end) = prev_src_end_ms {
-                let removed_ms = span.src_start_ms.saturating_sub(prev_end);
+                let removed_ms = src_start.saturating_sub(prev_end);
                 let elapsed_ms = out_cursor.saturating_sub(last_toggle_out_ms);
                 if removed_ms >= LARGE_CUT_PUNCH_MS
                     || (elapsed_ms >= rules.punch_in_hold_ms
@@ -353,12 +365,13 @@ pub fn build_plan(
         } else {
             1.0
         };
-        let audio_fade_ms = (rules.audio_fade_ms as u64).min(dur / 2) as u32;
+        let audio_fade_ms = if no_timed_tokens && req.range_edits.is_empty() {0}
+            else {(rules.audio_fade_ms as u64).min(dur / 2) as u32};
 
         kept_segments.push(KeptSegment {
             index: kept_segments.len(),
-            src_start_ms: span.src_start_ms,
-            src_end_ms: span.src_end_ms,
+            src_start_ms: src_start,
+            src_end_ms: src_end,
             out_start_ms: out_cursor,
             out_end_ms: out_cursor + dur,
             scale,
@@ -367,25 +380,7 @@ pub fn build_plan(
             audio_fade_ms,
         });
         out_cursor += dur;
-        prev_src_end_ms = Some(span.src_end_ms);
-    }
-
-    // Fallback for silent/no-transcript clips (e.g. screen recordings or B-roll):
-    // preserve the full source range so crop/aspect/HDR export still works cleanly.
-    if kept_segments.is_empty() && !tokens.iter().any(|t| t.end_ms > t.start_ms) && probe.duration_ms > 0 {
-        let dur = probe.duration_ms;
-        kept_segments.push(KeptSegment {
-            index: 0,
-            src_start_ms: 0,
-            src_end_ms: dur,
-            out_start_ms: 0,
-            out_end_ms: dur,
-            scale: 1.0,
-            focus_x: 0.5,
-            focus_y: EYE_LINE_FOCUS_Y,
-            audio_fade_ms: 0,
-        });
-        out_cursor = dur;
+        prev_src_end_ms = Some(src_end);
     }
 
     // Mark only actual cuts after anti-flicker merging. A silence excluded at
@@ -403,6 +398,26 @@ pub fn build_plan(
             if kept_indices.first().is_some_and(|first| idx < *first) ||
                 kept_indices.last().is_some_and(|last| idx > *last) {
                 stats.pause_cuts += 1;
+            }
+        }
+    }
+
+    // Explicit time operations have priority over word heuristics. A partial
+    // word must not become a false complete subtitle at a clipped boundary.
+    if !req.range_edits.is_empty() {
+        for tok in &mut tokens {
+            if tok.start_ms>=tok.end_ms {continue;}
+            let relevant=req.range_edits.iter().any(|r|r.start_ms<tok.end_ms && tok.start_ms<r.end_ms);
+            if !relevant {continue;}
+            let kept=covered_duration(tok.start_ms,tok.end_ms,&source_spans);
+            let duration=tok.end_ms-tok.start_ms;
+            if kept==0 {
+                tok.deleted=true;tok.reason=Some("user_time_cut".into());
+            } else if kept<duration {
+                tok.deleted=false;tok.reason=Some("partial_range_cut".into());
+            } else if req.range_edits.iter().any(|r|r.action==RangeAction::Restore &&
+                r.start_ms<tok.end_ms && tok.start_ms<r.end_ms) {
+                tok.deleted=false;tok.reason=Some("user_time_restore".into());
             }
         }
     }

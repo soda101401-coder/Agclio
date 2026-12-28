@@ -3,7 +3,7 @@ use agclio_video_plan::KeptSegment;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all="snake_case")]
-pub(super) enum Sampling { #[default] Sync, Nearest }
+pub(super) enum Sampling { #[default] Sync, Nearest, Scene }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all="camelCase")]
@@ -25,12 +25,34 @@ pub(super) fn samples(plan:&EditPlan,times:&[u64])->Result<Vec<Sample>,EditError
     if times.is_empty() || times.len()>12 {
         return Err(edit_error(StatusCode::BAD_REQUEST,"Give 1–12 output-timeline frame times per contact sheet"));
     }
+    map_samples(plan,times)
+}
+
+fn map_samples(plan:&EditPlan,times:&[u64])->Result<Vec<Sample>,EditError>{
     times.iter().enumerate().map(|(index,&output)|{
         let s=segment_at(plan,output).ok_or_else(||edit_error(StatusCode::BAD_REQUEST,format!("Output time {output}ms is outside a kept segment")))?;
         let source=s.src_start_ms+(output-s.out_start_ms);
         if source>=s.src_end_ms { return Err(edit_error(StatusCode::INTERNAL_SERVER_ERROR,"Inconsistent source timeline")); }
         Ok(Sample{index,requested_output_ms:output,requested_source_ms:source,source_start_ms:s.src_start_ms,source_end_ms:s.src_end_ms,output_start_ms:s.out_start_ms})
     }).collect()
+}
+
+/// Coarse bounded source survey across the actual requested output range.
+pub(super) fn scene_samples(plan:&EditPlan,start:u64,end:u64)->Result<Vec<Sample>,EditError>{
+    if start>=end || end>plan.stats.output_duration_ms {
+        return Err(edit_error(StatusCode::BAD_REQUEST,"Scene overview needs a nonempty retained output range"));
+    }
+    let duration=end-start;
+    let count=duration.div_ceil(500).clamp(1,48);
+    // Uniform baseline over the range. Include real retained starts where they
+    // fit the same budget; this gives short cut boundaries a chance to appear.
+    let mut times:std::collections::BTreeSet<u64>=(0..count).map(|i|start+((duration as u128*i as u128/count as u128) as u64)).collect();
+    let first=plan.kept_segments.partition_point(|s|s.out_end_ms<=start);
+    for seg in plan.kept_segments[first..].iter().take_while(|s|s.out_start_ms<end) {
+        if times.len()>=48 {break;}
+        times.insert(seg.out_start_ms.max(start));
+    }
+    map_samples(plan,&times.into_iter().collect::<Vec<_>>())
 }
 
 /// Compact ranged rows on the immutable output timeline. Column names are sent once.
