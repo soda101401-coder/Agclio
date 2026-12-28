@@ -22,8 +22,70 @@ export async function installTeamTools(ctx, rpc){
  }})}});
  let hook;try{hook=await ctx.session.hook('context',async event=>{let granted=new Set();try{const result=await rpc({action:'catalog',sessionId:event.sessionID});granted=new Set((result.tools??[]).map(t=>`agclio_team_${t.name}`))}catch{}for(const name of visible)if(!granted.has(name))delete event.tools[name]});await rpc({action:'register',directory:ctx.location.directory});}catch(error){await hook?.dispose();await transform.dispose();throw error}return async()=>{await hook.dispose();await transform.dispose()};
 }
+// Phone uses the actual OpenCode tool context and native cancellation signal.
+// Schema refresh is opportunistic at native prompt admission, never another CLI probe.
+export function phoneContent(reply){
+ const result=reply?.result;
+ if(!result||!Array.isArray(result.content)||!result.content.length)throw new Error('Phone unavailable or outcome unconfirmed. Stop and do not replay.');
+ if(result.isError)throw new Error(result.content.filter(x=>x.type==='text').map(x=>x.text).join('\n')||'Phone call failed. Stop and do not replay.');
+ return result.content.map(part=>{
+  if(part.type==='text'&&typeof part.text==='string')return {type:'text',text:part.text};
+  if(part.type==='inputImage'&&typeof part.imageUrl==='string'){
+   const image=part.imageUrl.match(/^data:(image\/[a-z0-9.+-]+);base64,/i);
+   if(image)return {type:'file',uri:part.imageUrl,mime:image[1]};
+  }
+  throw new Error('Invalid native phone result. Stop and do not replay.');
+ });
+}
+export async function installPhoneTools(ctx,rpc){
+ const nameOf=tool=>`agclio_phone_${tool.name}`;
+ const catalog=async sessionId=>{try{
+  const result=await rpc({action:'phone-catalog',sessionId});
+  return Array.isArray(result.tools)?result.tools.filter(t=>typeof t.name==='string'&&typeof t.description==='string'&&t.inputSchema&&typeof t.inputSchema==='object'):[];
+ }catch{return []}};
+ let definitions=await catalog(), signature=JSON.stringify(definitions), refresh=Promise.resolve();
+ const known=new Set(definitions.map(nameOf));
+ const transform=await ctx.tool.transform(editor=>{
+  for(const tool of definitions){
+   const name=nameOf(tool);if(editor.get(name))continue;
+   editor.add({name,description:tool.description,input:tool.inputSchema,options:{codemode:false},execute:async(input,context)=>{
+    if(typeof context.sessionID!=='string'||typeof context.messageID!=='string'||typeof context.id!=='string'||context.automation)throw new Error('Native phone context is missing');
+    const ids={sessionId:context.sessionID,messageId:context.messageID,callId:context.id};
+    const signal=context.signal;signal?.throwIfAborted();
+    await ctx.permission.assert({sessionID:ids.sessionId,agent:context.agent,source:{type:'tool',messageID:ids.messageId,id:ids.callId},action:name,resources:[ids.sessionId],save:[ids.sessionId]});
+    signal?.throwIfAborted();
+    const cancel=()=>{void rpc({action:'phone-cancel',...ids}).catch(()=>{})};
+    signal?.addEventListener('abort',cancel,{once:true});
+    try{return {content:phoneContent(await rpc({action:'phone-call',...ids,name:tool.name,arguments:input},signal))}}
+    finally{signal?.removeEventListener('abort',cancel)}
+   }});
+  }
+ });
+ let promptHook,contextHook;
+ try{
+  promptHook=await ctx.session.hook('prompt',async event=>{
+   const next=await catalog(event.sessionID);if(!next.length)return;
+   // OpenCode snapshots executable tools before the context hook; additions must
+   // therefore be loaded through its native transform/reload, not fake hook rows.
+   refresh=refresh.catch(()=>{}).then(async()=>{
+    const nextSignature=JSON.stringify(next);if(nextSignature===signature)return;
+    definitions=next;for(const tool of next)known.add(nameOf(tool));
+    await ctx.tool.reload();signature=nextSignature;
+   });
+   try{await refresh}catch{/* normal prompts still run */}
+  });
+  contextHook=await ctx.session.hook('context',async event=>{
+   const allowed=new Set((await catalog(event.sessionID)).map(nameOf));
+   for(const name of known)if(!allowed.has(name))delete event.tools[name];
+  });
+ }catch(error){await promptHook?.dispose();await contextHook?.dispose();await transform.dispose();throw error}
+ return async()=>{await promptHook.dispose();await contextHook.dispose();await transform.dispose()};
+}
 export default {id:'agclio.native.team',async setup(ctx){
  const channel=await getStartup();if(!channel)return;
  const rpc=async(body,signal)=>{const response=await fetch(channel.url,{method:'POST',headers:{'Content-Type':'application/json','x-agclio-provider-host':channel.token},body:JSON.stringify(body),redirect:'error',signal});if(!response.ok)throw new Error('Native team bridge unavailable');return response.status===202?{}:response.json()};
- try{return await installTeamTools(ctx,rpc)}catch{return undefined}
+ const disposers=[];
+ try{const dispose=await installTeamTools(ctx,rpc);if(dispose)disposers.push(dispose)}catch{}
+ try{const dispose=await installPhoneTools(ctx,rpc);if(dispose)disposers.push(dispose)}catch{}
+ return async()=>{await Promise.allSettled(disposers.map(dispose=>dispose()))};
 },async server(){return {}}};

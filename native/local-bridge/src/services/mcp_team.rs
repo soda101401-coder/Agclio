@@ -234,6 +234,10 @@ impl TeamMcpState {
     }
 }
 
+#[path = "mcp_provider_phone.rs"]
+mod provider_phone;
+pub(crate) use provider_phone::OpenCodePhoneHost;
+
 type ProviderHostGuard = Arc<dyn Fn() -> bool + Send + Sync>;
 struct ProviderHostScope {
     profile:String,
@@ -243,6 +247,7 @@ struct ProviderHostScope {
     published:std::sync::atomic::AtomicBool,
     registered:Mutex<std::collections::HashSet<String>>,
     guard:ProviderHostGuard,
+    phone:Mutex<Option<Arc<provider_phone::ProviderPhone>>>,
 }
 impl ProviderHostScope {
     fn live(&self)->bool { self.published.load(Ordering::Acquire) && (self.guard)() }
@@ -252,10 +257,12 @@ pub(crate) struct ProviderHostLease { state:TeamMcpState, token:String, scope:Ar
 impl ProviderHostLease {
     pub(crate) fn token(&self)->&str { &self.token }
     pub(crate) fn publish(&self){self.scope.published.store(true,Ordering::Release)}
+    pub(crate) fn attach_phone_host(&self, host:OpenCodePhoneHost) { *self.scope.phone.lock().unwrap_or_else(|e|e.into_inner())=Some(Arc::new(provider_phone::ProviderPhone::new(host))); }
 }
 impl Drop for ProviderHostLease {
     fn drop(&mut self){
         self.scope.published.store(false,Ordering::Release);
+        if let Some(phone)=self.scope.phone.lock().unwrap_or_else(|e|e.into_inner()).take(){phone.revoke();}
         {let mut hosts=self.state.provider_hosts.lock().unwrap_or_else(|e|e.into_inner());if hosts.get(&self.token).is_some_and(|scope|Arc::ptr_eq(scope,&self.scope)){hosts.remove(&self.token);}}
         let mut tokens=self.state.tokens.lock().unwrap_or_else(|e|e.into_inner());
         let actors:Vec<_>=tokens.iter().filter_map(|(actor,record)|record.native_member.as_ref().filter(|member|self.scope.owns(member)).map(|_|actor.clone())).collect();
@@ -268,12 +275,18 @@ impl TeamMcpState {
         use std::io::Read as _;
         let mut entropy=[0u8;32];std::fs::File::open("/dev/urandom")?.read_exact(&mut entropy)?;
         let token=hex::encode(entropy);
-        let scope=Arc::new(ProviderHostScope{profile:profile.into(),provider,runtime:runtime.into(),generation:generation.into(),published:false.into(),registered:Mutex::new(std::collections::HashSet::new()),guard});
+        let scope=Arc::new(ProviderHostScope{profile:profile.into(),provider,runtime:runtime.into(),generation:generation.into(),published:false.into(),registered:Mutex::new(std::collections::HashSet::new()),guard,phone:Mutex::new(None)});
         self.provider_hosts.lock().unwrap_or_else(|e|e.into_inner()).insert(token.clone(),scope.clone());
         Ok(ProviderHostLease{state:self.clone(),token,scope})
     }
     pub(crate) fn provider_host_ready(&self,profile:&str,provider:crate::session_runtime::types::ProviderId,runtime:&str,generation:&str,directory:&str)->bool{
         self.provider_hosts.lock().unwrap_or_else(|e|e.into_inner()).values().any(|h|h.profile==profile&&h.provider==provider&&h.runtime==runtime&&h.generation==generation&&h.live()&&h.registered.lock().unwrap_or_else(|e|e.into_inner()).contains(directory))
+    }
+    pub(crate) fn cancel_provider_phone(&self,key:&crate::session_runtime::types::SessionKey,runtime:&str,generation:&str){
+        let hosts=self.provider_hosts.lock().unwrap_or_else(|e|e.into_inner());
+        for host in hosts.values().filter(|h|h.profile==key.profile&&h.provider==key.provider&&h.runtime==runtime&&h.generation==generation){
+            if let Some(phone)=host.phone.lock().unwrap_or_else(|e|e.into_inner()).as_ref(){phone.cancel_session(&key.conversation_id);}
+        }
     }
     fn provider_actor(&self,host:&ProviderHostScope,session:&str)->Option<(String,SessionTokenRecord)>{
         if !host.live()||host.registered.lock().unwrap_or_else(|e|e.into_inner()).is_empty(){return None}
@@ -289,6 +302,9 @@ async fn provider_host_rpc(State(state):State<TeamMcpState>,headers:HeaderMap,Js
     let host={let hosts=state.provider_hosts.lock().unwrap_or_else(|e|e.into_inner());hosts.iter().find(|(candidate,_)|constant_time_eq(candidate.as_bytes(),token.as_bytes())).map(|(_,h)|h.clone())};
     let Some(host)=host else{return denied()};
     let action=req["action"].as_str().unwrap_or_default();
+    if matches!(action,"phone-catalog"|"phone-call"|"phone-cancel") {
+        return provider_phone::dispatch(&host,&req).await;
+    }
     if action=="register"{let Some(directory)=req["directory"].as_str().filter(|v|!v.is_empty())else{return denied()};host.registered.lock().unwrap_or_else(|e|e.into_inner()).insert(directory.to_owned());return Json(json!({"ok":true})).into_response()}
     if action=="catalog"&&req["sessionId"].is_null(){return Json(mcp_team_tools_schema(true)).into_response()}
     let Some(session)=req["sessionId"].as_str().filter(|v|!v.is_empty()) else{return denied()};

@@ -339,7 +339,7 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
             let wake = owned_runtime.as_deref().is_some_and(|owner|
                 ctx.runtime_selection().is_none_or(|requested| requested == owner));
             let ep = self.resolve_session_endpoint(ctx, key, Some(&params), wake).await?;
-            self.ensure_session_follow(&ep, key).await?;
+            let mux = self.ensure_session_follow(&ep, key).await?;
             let mut content = Vec::new();
             if let Some(text) = input.as_str().or_else(|| input["text"].as_str()) {
                 if !text.is_empty() {
@@ -378,6 +378,8 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
             if let Some(tz) = params["clientTimeZone"].as_str().filter(|s| !s.is_empty()) {
                 req_obj["clientTimeZone"] = Value::String(tz.to_owned());
             }
+            // Mount only this hosted native session. Failure does not gate ordinary prompts.
+            self.prepare_phone(&ep, key, &mux).await;
             // The prompt receipt means inbox admission. Native follow owns turn state.
             let res = self.call_rpc(&ep, "session/prompt", json!({ "request": req_obj })).await?;
             if res["accepted"].as_bool() != Some(true) {
@@ -394,6 +396,7 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             let ep = self.resolve_session_endpoint(ctx, key, None, false).await?;
+            self.cancel_phone(&ep, key).await;
             let res = self.call_rpc(&ep, "session/cancel", json!({ "request": { "sessionId": key.conversation_id } })).await?;
             if res["accepted"].as_bool() != Some(true) {
                 return Err(DriverError::internal("DSH did not confirm cancellation admission"));

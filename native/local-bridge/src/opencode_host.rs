@@ -44,6 +44,7 @@ pub(crate) struct Host {
     shutdown: watch::Receiver<bool>,
     instances: Arc<Mutex<BTreeMap<String, Slot>>>,
     team:Arc<Mutex<Option<(crate::services::mcp_team::TeamMcpState,std::net::SocketAddr)>>>,
+    phone:Arc<Mutex<Option<crate::services::mcp_team::OpenCodePhoneHost>>>,
 }
 
 struct Running {
@@ -142,10 +143,11 @@ struct ExactBinding {
 impl Host {
     pub(crate) fn new(core: PathBuf, config: ConfigState, proxy: OpenCodeProxy,
         shutdown: watch::Receiver<bool>) -> Self {
-        Self { core, config, proxy, shutdown, instances: Arc::default(), team:Arc::default() }
+        Self { core, config, proxy, shutdown, instances: Arc::default(), team:Arc::default(), phone:Arc::default() }
     }
 
     pub(crate) fn attach_team_state(&self,state:crate::services::mcp_team::TeamMcpState,addr:std::net::SocketAddr){*self.team.lock().unwrap()=Some((state,addr));}
+    pub(crate) fn attach_phone_host(&self, broker:crate::session_runtime::host_requests::HostRequests, owners:crate::session_runtime::store::SessionStore){*self.phone.lock().unwrap()=Some(crate::services::mcp_team::OpenCodePhoneHost::new(broker,owners));}
     async fn bind(&self, mut plan: Bind) -> io::Result<Value> {
         let slot = self.instances.lock().unwrap().entry(plan.runtime_id.clone()).or_default().clone();
         let mut current = slot.lock().await;
@@ -181,6 +183,7 @@ impl Host {
             (Some((state,addr)),Some(profile)) if addr.ip().is_loopback()=>{
                 let proxy=self.proxy.clone();let runtime=plan.runtime_id.clone();let expected=generation.clone();
                 let lease=state.register_provider_host(&profile,crate::session_runtime::types::ProviderId::Opencode,&plan.runtime_id,&generation,Arc::new(move||proxy.generation_for_runtime(&runtime).as_deref()==Some(expected.as_str())))?;
+                if let Some(phone)=self.phone.lock().unwrap().clone(){lease.attach_phone_host(phone);}
                 Some((lease,addr))
             }
             _=>None

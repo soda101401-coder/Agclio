@@ -7,14 +7,25 @@ export const name='agclio-scoped-team';
 export const inject=['agents','webServer'];
 const digest=(body)=>createHash('sha256').update(JSON.stringify([body.actor,body.actorToken,body.url])).digest('hex');
 export function scopedOps(registry,mount,secret){
- const expected=Buffer.from(secret); const records=new Map();const busy=new Set();let disposed=false;
+ const expected=Buffer.from(secret); const records=new Map();const phoneRecords=new Map();const busy=new Set();let disposed=false;
  const auth=(v)=>typeof v==='string'&&Buffer.byteLength(v)===expected.length&&timingSafeEqual(Buffer.from(v),expected);
  const result=(code,body={})=>({code,body:{ok:code===200,...body}});
  async function call(provided,body,live=()=>true){
   if(!auth(provided)||disposed)return result(403);if(body?.action==='probe')return result(200,{scoped:true,ready:true});
-  if(typeof body?.sessionId!=='string'||typeof body.actor!=='string')return result(400);
+  const phone=body?.action==='phone-attach';
+  if(typeof body?.sessionId!=='string'||(!phone&&typeof body.actor!=='string'))return result(400);
   const agent=registry.get(body.sessionId);if(!agent||agent.id!==body.sessionId||busy.has(agent))return result(409);
   busy.add(agent);try {
+   if(phone){
+    const url=new URL(body.url);
+    if(url.protocol!=='http:'||!['127.0.0.1','localhost','[::1]'].includes(url.hostname)||url.username||url.password||url.pathname!=='/api/local/phone/mcp'||url.search||url.hash||typeof body.scope!=='string'||!/^[a-f0-9]{64}$/.test(body.scope))return result(400);
+    const id=createHash('sha256').update(body.scope).digest('hex');const previous=phoneRecords.get(agent);
+    if(previous?.id===id)return live()?result(200,{sessionId:agent.id,scope:body.scope}):result(409);
+    if(previous){await previous.fiber.dispose();phoneRecords.delete(agent)}
+    const fiber=await mount(agent,{transport:'streamable-http',serverName:'agclio-phone',url:url.href,headers:{'x-agclio-phone-scope':body.scope},failOnStartupError:true});
+    if(disposed||!live()||registry.get(body.sessionId)!==agent){await fiber.dispose();return result(409)}
+    phoneRecords.set(agent,{fiber,id});return result(200,{sessionId:agent.id,scope:body.scope});
+   }
    if(body.action==='attach'){
     const url=new URL(body.url);
     if(url.protocol!=='http:'||!['127.0.0.1','localhost','[::1]'].includes(url.hostname)||url.username||url.password||url.pathname!=='/api/mcp/team'||url.search||url.hash||typeof body.actorToken!=='string')return result(400);
@@ -29,7 +40,7 @@ export function scopedOps(registry,mount,secret){
    }return result(400);
   }catch{return result(409)}finally{busy.delete(agent)}
  }
- return {call,async onDisposed(agent){const r=records.get(agent);records.delete(agent);if(r)await r.fiber.dispose()},async dispose(){disposed=true;const owned=[...records.values()];records.clear();await Promise.allSettled(owned.map(r=>r.fiber.dispose()))}};
+ return {call,async onDisposed(agent){const owned=[records.get(agent),phoneRecords.get(agent)];records.delete(agent);phoneRecords.delete(agent);await Promise.allSettled(owned.filter(Boolean).map(r=>r.fiber.dispose()))},async dispose(){disposed=true;const owned=[...records.values(),...phoneRecords.values()];records.clear();phoneRecords.clear();await Promise.allSettled(owned.map(r=>r.fiber.dispose()))}};
 }
 async function privateStartupToken(){
  if(process.env.AGCLIO_DSH_TEAM_STDIN!=="1")return null;delete process.env.AGCLIO_DSH_TEAM_STDIN;

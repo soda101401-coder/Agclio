@@ -390,6 +390,9 @@ let mut opts=vec![option("model","model","Model",json!(selected),choices),option
         Box::pin(async move {
             let (base, password, client) = self.upstream(ctx, Some(key))?;
             let turn = self.store.snapshot(key).map(|snap| (snap.revision, snap.run_state.active_turn_id));
+            if let (Some(state),Some(owner))=(&self.native_team,self.owners.lock().unwrap().get(key).cloned()){
+                if let Some(runtime)=owner.runtime_id.as_deref(){state.cancel_provider_phone(key,runtime,&owner.generation);}
+            }
             let url = format!(
                 "{base}/session/{}/interrupt",
                 encode_seg(&key.conversation_id)

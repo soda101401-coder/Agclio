@@ -62,6 +62,7 @@ struct FollowStream {
     ready: watch::Sender<bool>,
     usage: usage_follow::FollowUsage,
     transcript: transcript::FollowTranscript,
+    phone: phone::FollowPhone,
 }
 
 struct MuxHandle {
@@ -82,6 +83,7 @@ pub struct DshDriver {
     direct_endpoints: Arc<Mutex<HashMap<TransportKey, DshEndpoint>>>,
     owner_commit: Arc<Mutex<()>>,
     native_team:Option<(crate::services::mcp_team::TeamMcpState,std::net::SocketAddr)>,
+    phone_host:Option<crate::session_runtime::host_requests::HostRequests>,
     mux_pool: Arc<tokio::sync::Mutex<HashMap<TransportKey, Arc<MuxHandle>>>>,
 }
 
@@ -105,7 +107,7 @@ impl DshDriver {
         if !reply.status().is_success(){return Err(DriverError::unavailable("DSH scoped Team plugin did not admit the operation"));}
         let value:Value=reply.json().await.map_err(|_|DriverError::internal("Invalid scoped Team native receipt"))?;
         self.check_endpoint_live(ep).await?;
-        if value["ok"]!=true || !matches!(body["action"].as_str(),Some("probe"|"usage-scope")) && (value["sessionId"]!=body["sessionId"]||value["actor"]!=body["actor"]){return Err(DriverError::conflict("DSH scoped Team receipt owner changed"));}
+        if value["ok"]!=true || !matches!(body["action"].as_str(),Some("probe"|"usage-scope")) && (value["sessionId"]!=body["sessionId"]||value["actor"]!=body["actor"]||value["scope"]!=body["scope"]){return Err(DriverError::conflict("DSH scoped Team receipt owner changed"));}
         Ok(value)
     }
 
@@ -131,6 +133,7 @@ impl DshDriver {
             direct_endpoints: Arc::new(Mutex::new(HashMap::new())),
             owner_commit: Arc::new(Mutex::new(())),
             native_team:None,
+            phone_host:None,
             mux_pool: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
         }
     }
@@ -313,7 +316,7 @@ impl DshDriver {
                 let (ready, receiver) = watch::channel(false);
                 let mut usage = usage_follow::FollowUsage::default();
                 let proof = (hosted && usage.begin_proof()).then(|| stream_id.clone());
-                streams.insert(stream_id.clone(), FollowStream { key: key.clone(), ready, usage, transcript: Default::default() });
+                streams.insert(stream_id.clone(), FollowStream { key: key.clone(), ready, usage, transcript: Default::default(), phone: Default::default() });
                 if mux.tx.send(frame).is_err() || mux.tx.send(state_frame).is_err() {
                     streams.remove(&stream_id);
                     return Err(DriverError::unavailable("DSH mux stream channel closed"));
@@ -336,6 +339,9 @@ impl DshDriver {
         Ok(mux)
     }
 }
+
+#[path = "dsh_phone.rs"]
+mod phone;
 
 #[path = "dsh_subagents.rs"]
 mod subagents;
@@ -425,6 +431,7 @@ fn handle_mux_frame(
                             store.apply_delta(&key, SessionDelta::NativeExtPatched { patch: json!({ "lastHostEvent": { "name": name, "payload": payload } }) });
                             if name=="api-session/error" {
                                 if let Some(message)=payload[1].as_str().or_else(||payload["message"].as_str()) {
+                                    for follow in streams.lock().unwrap_or_else(|e| e.into_inner()).values_mut().filter(|f| f.key == key) { follow.phone.end(); }
                                     store.apply_delta(&key,SessionDelta::RunStateChanged{run_state:RunState{phase:RunPhase::Error,active_turn_id:None,status_text:None,error:Some(message.into())}});
                                 }
                             }
@@ -465,9 +472,10 @@ fn handle_mux_frame(
             let follow = streams.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&stream_id)
                 .map(|follow| (follow.key.clone(), follow.ready.clone(), std::mem::take(&mut follow.transcript)));
             if let Some((key, ready, mut chat)) = follow.filter(|(key, _, _)| owns(key)) {
-                project_follow_frame(store, &key, &value, owner, &mut chat);
+                let accepted = project_follow_frame(store, &key, &value, owner, &mut chat);
                 if let Some(follow) = streams.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&stream_id) {
                     follow.transcript=chat;
+                    if accepted { follow.phone.observe(&value, &key); }
                     follow.usage.observe(&value, &key, owner, host);
                 }
                 if value["type"].as_str() == Some("snapshot") {
@@ -507,7 +515,7 @@ mod deliverables;
 
 #[path = "dsh_transcript.rs"]
 mod transcript;
-fn project_follow_frame(store: &SessionStore, key: &SessionKey, frame: &Value,owner:&EndpointOwner, chat:&mut transcript::FollowTranscript) {
+fn project_follow_frame(store: &SessionStore, key: &SessionKey, frame: &Value,owner:&EndpointOwner, chat:&mut transcript::FollowTranscript) -> bool {
     match frame["type"].as_str() {
         Some("snapshot") => {
             commands::project_control_baseline(store, key, &frame["projections"]);
@@ -564,7 +572,7 @@ fn project_follow_frame(store: &SessionStore, key: &SessionKey, frame: &Value,ow
         }
         Some("event") => {
             let ev = frame.get("event").unwrap_or(frame);
-            if !chat.accept_event(ev){return}
+            if !chat.accept_event(ev){return false}
             chat.durable(store,key,ev);
             if !deliverables::project(store, key, ev, owner, frame["seq"].as_u64()) {
                 project_dsh_durable_event(store, key, ev);
@@ -574,6 +582,7 @@ fn project_follow_frame(store: &SessionStore, key: &SessionKey, frame: &Value,ow
         Some("assistant-stream") => chat.stream(store,key,frame),
         _ => project_dsh_event(store, key, frame),
     }
+    true
 }
 
 fn project_dsh_team_terminal(store:&SessionStore,key:&SessionKey,ev:&Value,owner:&EndpointOwner){
