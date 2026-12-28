@@ -153,6 +153,43 @@ class VideoBridgeClient(
         val snapshot: SessionSnapshot,
     )
 
+    @Serializable
+    data class StoryboardSnapshot(
+        val planId: String = "",
+        val activeVersion: Int = 1,
+        val shotCards: List<ShotCard> = emptyList(),
+        val shotSheet: ShotSheet? = null,
+    )
+
+    @Serializable
+    private data class UpsertShotsPayload(
+        val shots: List<ShotCard>,
+        val replaceAll: Boolean = false,
+    )
+
+    @Serializable
+    private data class UpsertShotsEnvelope(
+        val planId: String = "",
+        val activeVersion: Int = 1,
+        val shotCount: Int = 0,
+        val error: String? = null,
+    )
+
+    @Serializable
+    private data class SetShotSheetEnvelope(
+        val planId: String = "",
+        val activeVersion: Int = 1,
+        val shotSheet: ShotSheet? = null,
+        val error: String? = null,
+    )
+
+    @Serializable
+    private data class CompileShotSheetEnvelope(
+        val planId: String = "",
+        val version: Int = 0,
+        val error: String? = null,
+    )
+
     class Scope internal constructor(
         internal val baseUrl: String,
         internal val headers: Map<String, String>,
@@ -331,6 +368,54 @@ class VideoBridgeClient(
         )
         if (!env.success) throw IOException(env.error ?: "删除热点快照失败")
         env.deleted
+    }
+
+    suspend fun getStoryboard(
+        planId: String,
+        scope: Scope? = null,
+    ): StoryboardSnapshot = scoped(scope) { captured ->
+        getJson<StoryboardSnapshot>("${captured.baseUrl}/api/video/sessions/$planId/storyboard", captured.headers)
+    }
+
+    suspend fun upsertShots(
+        planId: String,
+        shots: List<ShotCard>,
+        replaceAll: Boolean = false,
+        scope: Scope? = null,
+    ): Int = scoped(scope) { captured ->
+        val env = postJson<UpsertShotsEnvelope>(
+            "${captured.baseUrl}/api/video/sessions/$planId/storyboard/shots",
+            captured.headers,
+            json.encodeToString(UpsertShotsPayload(shots, replaceAll)),
+        )
+        if (!env.error.isNullOrBlank()) throw IOException(env.error)
+        env.shotCount
+    }
+
+    suspend fun setShotSheet(
+        planId: String,
+        sheet: ShotSheet,
+        scope: Scope? = null,
+    ): ShotSheet = scoped(scope) { captured ->
+        val env = postJson<SetShotSheetEnvelope>(
+            "${captured.baseUrl}/api/video/sessions/$planId/storyboard/sheet",
+            captured.headers,
+            json.encodeToString(sheet),
+        )
+        env.shotSheet ?: throw IOException(env.error ?: "保存分镜表失败")
+    }
+
+    suspend fun compileShotSheetSnapshot(
+        planId: String,
+        scope: Scope? = null,
+    ): SessionSnapshot = scoped(scope) { captured ->
+        val env = postJson<CompileShotSheetEnvelope>(
+            "${captured.baseUrl}/api/video/sessions/$planId/storyboard/compile",
+            captured.headers,
+            "{}",
+        )
+        if (!env.error.isNullOrBlank()) throw IOException(env.error)
+        getJson<PlanEnvelope>("${captured.baseUrl}/api/video/sessions/$planId", captured.headers).snapshot()
     }
 
     private inline fun <reified T> getJson(url: String, headers: Map<String, String>): T {

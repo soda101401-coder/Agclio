@@ -13,6 +13,18 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import com.agclio.core.video.AspectRatio
 import com.agclio.core.video.AsrTranscriber
+import com.agclio.core.video.AssetKind
+import com.agclio.core.video.ClipEditOp
+import com.agclio.core.video.CropFitMode
+import com.agclio.core.video.CropRect
+import com.agclio.core.video.OverlayItem
+import com.agclio.core.video.PRIMARY_ASSET_ID
+import com.agclio.core.video.PipTrackItem
+import com.agclio.core.video.ShortFormPreset
+import com.agclio.core.video.ShotCard
+import com.agclio.core.video.ShotEntryStatus
+import com.agclio.core.video.ShotSheet
+import com.agclio.core.video.WordAnchor
 import com.agclio.data.local.KeystoreSecretPrefs
 import com.agclio.core.video.CaptionEvent
 import com.agclio.core.video.CaptionPreset
@@ -41,11 +53,26 @@ enum class TranscriptFilter {
     DELETED,
 }
 
+enum class VideoStudioWorkspaceTab {
+    TRANSCRIPT,
+    STORYBOARD,
+}
+
+enum class CropPreset {
+    FULL,
+    CENTER_BAND,
+    UPPER_SUBJECT,
+    LOWER_SUBJECT,
+}
+
 enum class VideoStudioSheet {
     NONE,
     ASPECT,
     CAPTION,
+    PACKAGING,
     PACING,
+    ASSETS,
+    SHOT_PICKER,
     EXPORT,
     ASR_CONFIG,
     LINK_IMPORT,
@@ -82,6 +109,12 @@ data class VideoStudioUiState(
     val quotedTokenIds: Set<Int> = emptySet(),
     val recentSessions: List<VideoBridgeClient.SessionSummary> = emptyList(),
     val syncBannerMessage: String? = null,
+    val workspaceTab: VideoStudioWorkspaceTab = VideoStudioWorkspaceTab.TRANSCRIPT,
+    val shotCards: List<ShotCard> = emptyList(),
+    val shotSheet: ShotSheet? = null,
+    val replacingEntryId: String? = null,
+    val isAutoReframing: Boolean = false,
+    val isAddingAsset: Boolean = false,
 ) {
     val isBusyIngesting: Boolean get() = ingestStage != null
     val isExporting: Boolean
@@ -139,6 +172,64 @@ object VideoStudioUiLogic {
     fun formatShortDuration(ms: Long): String {
         val seconds = (ms.coerceAtLeast(0L) / 100.0).toInt() / 10.0
         return "%.1fs".format(Locale.US, seconds)
+    }
+
+    fun findActiveOverlays(plan: EditPlan, outMs: Long): List<OverlayItem> =
+        plan.overlays.filter { outMs in it.outStartMs..it.outEndMs }
+
+    fun findActivePipTracks(plan: EditPlan, outMs: Long): List<PipTrackItem> =
+        plan.pipTracks.filter { outMs in it.outStartMs..it.outEndMs }
+
+    fun findActiveCaptionWordIndex(caption: CaptionEvent, outMs: Long): Int? {
+        if (caption.words.isEmpty()) return null
+        val idx = caption.words.indexOfFirst { outMs in it.outStartMs..it.outEndMs }
+        return idx.takeIf { it >= 0 }
+    }
+
+    fun anchoredTokenIds(plan: EditPlan, shotSheet: ShotSheet? = null): Set<Int> {
+        val ids = LinkedHashSet<Int>()
+        fun collect(anchor: WordAnchor?) {
+            if (anchor == null) return
+            val s = anchor.startTokenId
+            val e = anchor.endTokenId
+            if (s != null && e != null && e >= s) {
+                for (id in s..e) ids.add(id)
+            } else if (s != null) {
+                ids.add(s)
+            } else if (e != null) {
+                ids.add(e)
+            }
+        }
+        plan.overlays.forEach { collect(it.wordAnchor) }
+        plan.pipTracks.forEach { collect(it.wordAnchor) }
+        plan.audioTracks.forEach { collect(it.wordAnchor) }
+        shotSheet?.entries?.forEach { collect(it.wordAnchor) }
+        return ids
+    }
+
+    fun resolveAssetUri(plan: EditPlan, primaryUri: Uri, assetId: String): Uri {
+        if (assetId.isBlank() || assetId == PRIMARY_ASSET_ID) return primaryUri
+        val uriStr = plan.assets.firstOrNull { it.assetId == assetId }?.probe?.contentUri
+        return uriStr?.takeIf { it.isNotBlank() }?.let(Uri::parse) ?: primaryUri
+    }
+
+    fun cropRectForPreset(preset: CropPreset): CropRect? = when (preset) {
+        CropPreset.FULL -> null
+        CropPreset.CENTER_BAND -> CropRect(left = 0f, top = 0.22f, right = 1f, bottom = 0.78f)
+        CropPreset.UPPER_SUBJECT -> CropRect(left = 0f, top = 0.06f, right = 1f, bottom = 0.66f)
+        CropPreset.LOWER_SUBJECT -> CropRect(left = 0f, top = 0.34f, right = 1f, bottom = 0.94f)
+    }
+
+    fun matchCropPreset(cropRect: CropRect?): CropPreset {
+        if (cropRect == null) return CropPreset.FULL
+        val isFull = cropRect.left <= 0.01f && cropRect.top <= 0.01f && cropRect.right >= 0.99f && cropRect.bottom >= 0.99f
+        if (isFull) return CropPreset.FULL
+        val centerY = (cropRect.top + cropRect.bottom) * 0.5f
+        return when {
+            centerY < 0.42f -> CropPreset.UPPER_SUBJECT
+            centerY > 0.58f -> CropPreset.LOWER_SUBJECT
+            else -> CropPreset.CENTER_BAND
+        }
     }
 }
 
@@ -212,7 +303,32 @@ class VideoStudioController(
             exportState = if (replaceSource || changedVersion) null else previous.exportState,
             savedToGalleryMessage = if (replaceSource || changedVersion) null else previous.savedToGalleryMessage,
             syncBannerMessage = syncNotice,
+            shotCards = if (replaceSource) emptyList() else previous.shotCards,
+            shotSheet = if (replaceSource) null else previous.shotSheet,
+            replacingEntryId = if (replaceSource) null else previous.replacingEntryId,
+            workspaceTab = if (replaceSource) VideoStudioWorkspaceTab.TRANSCRIPT else previous.workspaceTab,
+            isAutoReframing = false,
+            isAddingAsset = false,
         )
+        loadStoryboardAsync(snapshot.plan.planId, owner)
+    }
+
+    private fun loadStoryboardAsync(planId: String, owner: VideoBridgeClient.Scope) {
+        scope.launch {
+            try {
+                val sb = pipeline.getStoryboard(planId, scope = owner)
+                if (state.plan?.planId == planId && pipeline.isCurrentScope(owner)) {
+                    state = state.copy(
+                        shotCards = sb.shotCards,
+                        shotSheet = sb.shotSheet,
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Non-fatal: storyboard may not exist yet for simple talking-head sessions.
+            }
+        }
     }
 
     private suspend fun selectedScope(previous: VideoBridgeClient.Scope): VideoBridgeClient.Scope {
@@ -373,7 +489,9 @@ class VideoStudioController(
                 state = state.copy(sourceUri = null, plan = null, activeVersion = 0, versionCount = 0, parentVersion = null,
                     request = EditRequest(), currentSourceMs = 0L, isPlaying = false, isComparingOriginal = false,
                     ingestStage = null, isApplyingPatch = false, quotedTokenIds = emptySet(), activeSheet = VideoStudioSheet.NONE,
-                    exportState = null, savedToGalleryMessage = null, audioSkippedReason = null, errorMessage = null, syncBannerMessage = null)
+                    exportState = null, savedToGalleryMessage = null, audioSkippedReason = null, errorMessage = null, syncBannerMessage = null,
+                    workspaceTab = VideoStudioWorkspaceTab.TRANSCRIPT, shotCards = emptyList(), shotSheet = null,
+                    replacingEntryId = null, isAutoReframing = false, isAddingAsset = false)
             }
             recentScope = null
             state = state.copy(recentSessions = emptyList())
@@ -520,6 +638,259 @@ class VideoStudioController(
         applyPatch(
             patch = EditPatch(punchIn = enabled),
         )
+    }
+
+    fun setWorkspaceTab(tab: VideoStudioWorkspaceTab) {
+        state = state.copy(workspaceTab = tab)
+    }
+
+    fun setShortFormPreset(preset: ShortFormPreset) {
+        applyPatch(EditPatch(shortFormPreset = preset))
+    }
+
+    fun setDuckingEnabled(enabled: Boolean) {
+        applyPatch(EditPatch(ducking = state.request.ducking.copy(enabled = enabled)))
+    }
+
+    fun setCropPreset(preset: CropPreset, fitMode: CropFitMode? = null) {
+        val rect = VideoStudioUiLogic.cropRectForPreset(preset)
+        applyPatch(
+            EditPatch(
+                addClipOps = listOf(
+                    ClipEditOp.SetClipCrop(
+                        segmentIndex = null,
+                        cropRect = rect,
+                        cropFitMode = fitMode,
+                    ),
+                ),
+            ),
+        )
+    }
+
+    fun setCropFitMode(fitMode: CropFitMode) {
+        val currentCrop = state.plan?.keptSegments?.firstOrNull()?.cropRect
+        applyPatch(
+            EditPatch(
+                addClipOps = listOf(
+                    ClipEditOp.SetClipCrop(
+                        segmentIndex = null,
+                        cropRect = currentCrop,
+                        cropFitMode = fitMode,
+                    ),
+                ),
+            ),
+        )
+    }
+
+    fun runAutoReframe(targetAspect: AspectRatio = AspectRatio.PORTRAIT_9X16) {
+        val plan = state.plan ?: return
+        val uri = state.sourceUri ?: return
+        val previous = sessionScope ?: return
+        if (state.isAutoReframing || state.isApplyingPatch) return
+        val revision = beginOperation()
+        state = state.copy(isAutoReframing = true, errorMessage = null)
+        activeJob = scope.launch {
+            try {
+                val owner = selectedScope(previous)
+                if (!operations.isCurrent(revision)) return@launch
+                val reframe = pipeline.analyzeAutoReframe(uri, plan, targetAspect)
+                if (!operations.isCurrent(revision)) return@launch
+                val ops = buildList<ClipEditOp> {
+                    add(
+                        ClipEditOp.SetClipCrop(
+                            segmentIndex = null,
+                            cropRect = reframe.cropRect,
+                            cropFitMode = CropFitMode.FILL,
+                        ),
+                    )
+                    if (reframe.keyframes.isNotEmpty()) {
+                        add(
+                            ClipEditOp.SetClipKeyframes(
+                                segmentIndex = null,
+                                keyframes = reframe.keyframes,
+                            ),
+                        )
+                    }
+                }
+                val snapshot = pipeline.applyPatchSnapshot(
+                    planId = plan.planId,
+                    patch = EditPatch(aspectRatio = targetAspect, addClipOps = ops),
+                    scope = owner,
+                )
+                if (!operations.isCurrent(revision)) return@launch
+                check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == plan.planId) { "剪辑工程已切换，请刷新。" }
+                publish(
+                    snapshot = snapshot,
+                    owner = owner,
+                    uri = uri,
+                    replaceSource = false,
+                    syncNotice = "已完成主体追踪裁切 · ${reframe.keyframes.size} 个关键帧",
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (operations.isCurrent(revision)) {
+                    state = state.copy(
+                        isAutoReframing = false,
+                        errorMessage = failure.message ?: "自动追踪裁切失败",
+                    )
+                }
+            }
+        }
+    }
+
+    fun addAuxiliaryAsset(uri: Uri, kind: AssetKind) {
+        val plan = state.plan ?: return
+        val primaryUri = state.sourceUri ?: return
+        val previous = sessionScope ?: return
+        if (state.isAddingAsset) return
+        val revision = beginOperation()
+        runCatching {
+            appContext.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        state = state.copy(isAddingAsset = true, errorMessage = null)
+        activeJob = scope.launch {
+            try {
+                val owner = selectedScope(previous)
+                if (!operations.isCurrent(revision)) return@launch
+                val added = pipeline.addAssetFromUri(
+                    planId = plan.planId,
+                    uri = uri,
+                    kind = kind,
+                    scope = owner,
+                )
+                if (!operations.isCurrent(revision)) return@launch
+                check(pipeline.isCurrentScope(owner) && added.snapshot.plan.planId == plan.planId) { "剪辑工程已切换，请刷新。" }
+                publish(
+                    snapshot = added.snapshot,
+                    owner = owner,
+                    uri = primaryUri,
+                    replaceSource = false,
+                    syncNotice = "已加入素材池 · ${added.asset.label ?: added.asset.assetId}",
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (operations.isCurrent(revision)) {
+                    state = state.copy(
+                        isAddingAsset = false,
+                        errorMessage = failure.message ?: "添加素材失败",
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearOverlays() {
+        applyPatch(EditPatch(clearOverlays = true))
+    }
+
+    fun clearPipTracks() {
+        applyPatch(EditPatch(clearPipTracks = true))
+    }
+
+    fun clearAudioTracks() {
+        applyPatch(EditPatch(clearAudioTracks = true))
+    }
+
+    fun openShotPickerForEntry(entryId: String) {
+        state = state.copy(
+            replacingEntryId = entryId,
+            activeSheet = VideoStudioSheet.SHOT_PICKER,
+        )
+    }
+
+    fun updateShotEntryStatus(entryId: String, status: ShotEntryStatus) {
+        val plan = state.plan ?: return
+        val sheet = state.shotSheet ?: return
+        val previous = sessionScope ?: return
+        val updatedSheet = sheet.copy(
+            entries = sheet.entries.map { entry ->
+                if (entry.entryId == entryId) entry.copy(status = status) else entry
+            },
+        )
+        saveShotSheetInternal(plan.planId, previous, updatedSheet)
+    }
+
+    fun replaceShotEntryWithCard(entryId: String, card: ShotCard) {
+        val plan = state.plan ?: return
+        val sheet = state.shotSheet ?: return
+        val previous = sessionScope ?: return
+        val updatedSheet = sheet.copy(
+            entries = sheet.entries.map { entry ->
+                if (entry.entryId == entryId) {
+                    entry.copy(
+                        assetId = card.assetId,
+                        shotId = card.shotId,
+                        srcStartMs = card.startMs,
+                        srcEndMs = card.endMs,
+                        status = ShotEntryStatus.REPLACED,
+                    )
+                } else {
+                    entry
+                }
+            },
+        )
+        state = state.copy(replacingEntryId = null, activeSheet = VideoStudioSheet.NONE)
+        saveShotSheetInternal(plan.planId, previous, updatedSheet)
+    }
+
+    private fun saveShotSheetInternal(
+        planId: String,
+        previous: VideoBridgeClient.Scope,
+        updatedSheet: ShotSheet,
+    ) {
+        state = state.copy(shotSheet = updatedSheet, isApplyingPatch = true, errorMessage = null)
+        scope.launch {
+            try {
+                val owner = selectedScope(previous)
+                val saved = pipeline.setShotSheet(planId, updatedSheet, scope = owner)
+                if (state.plan?.planId == planId && pipeline.isCurrentScope(owner)) {
+                    state = state.copy(shotSheet = saved, isApplyingPatch = false)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                state = state.copy(
+                    isApplyingPatch = false,
+                    errorMessage = failure.message ?: "更新分镜表失败",
+                )
+            }
+        }
+    }
+
+    fun compileShotSheet() {
+        val plan = state.plan ?: return
+        val uri = state.sourceUri ?: return
+        val previous = sessionScope ?: return
+        if (state.shotSheet == null || state.isApplyingPatch) return
+        val revision = beginOperation()
+        state = state.copy(isApplyingPatch = true, errorMessage = null)
+        activeJob = scope.launch {
+            try {
+                val owner = selectedScope(previous)
+                if (!operations.isCurrent(revision)) return@launch
+                val snapshot = pipeline.compileShotSheetSnapshot(plan.planId, scope = owner)
+                if (!operations.isCurrent(revision)) return@launch
+                check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == plan.planId) { "剪辑工程已切换，请刷新。" }
+                publish(
+                    snapshot = snapshot,
+                    owner = owner,
+                    uri = uri,
+                    replaceSource = false,
+                    syncNotice = "已编译分镜 · v${snapshot.activeVersion}",
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (operations.isCurrent(revision)) {
+                    state = state.copy(
+                        isApplyingPatch = false,
+                        errorMessage = failure.message ?: "编译分镜表失败",
+                    )
+                }
+            }
+        }
     }
 
     fun startExport() {

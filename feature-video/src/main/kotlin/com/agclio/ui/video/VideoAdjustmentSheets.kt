@@ -35,11 +35,17 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.agclio.core.video.AspectRatio
+import com.agclio.core.video.AssetKind
 import com.agclio.core.video.CaptionPreset
+import com.agclio.core.video.CropFitMode
+import com.agclio.core.video.EditPlan
 import com.agclio.core.video.EditRequest
 import com.agclio.core.video.EditStyle
 import com.agclio.core.video.Media3VideoEngine
+import com.agclio.core.video.PRIMARY_ASSET_ID
+import com.agclio.core.video.ShortFormPreset
 import com.agclio.core.video.Token
+import com.agclio.ui.designsystem.DsBlockScanIndicator
 import com.agclio.data.local.LocalVoiceInstallTarget
 import com.agclio.data.local.LocalVoiceModelPhase
 import com.agclio.data.local.LocalVoiceModelState
@@ -73,8 +79,14 @@ import java.io.File
 @Composable
 internal fun VideoAspectSheet(
     selected: AspectRatio,
+    cropPreset: CropPreset,
+    cropFitMode: CropFitMode,
     showSafeZone: Boolean,
+    isAutoReframing: Boolean,
     onSelectAspect: (AspectRatio) -> Unit,
+    onSelectCropPreset: (CropPreset) -> Unit,
+    onSelectCropFitMode: (CropFitMode) -> Unit,
+    onRunAutoReframe: () -> Unit,
     onToggleSafeZone: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -82,14 +94,16 @@ internal fun VideoAspectSheet(
         onDismiss = onDismiss,
         heightPolicy = DsSheetHeightPolicy.CONTENT_FIT,
     ) { dismiss ->
-        SheetHeader(title = "画幅", onDone = dismiss)
+        SheetHeader(title = "构图与裁切", onDone = dismiss)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
                 .padding(bottom = AgclioDesign.spacing.xl),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
+            DsSectionHeader("输出画幅")
             UniformOptionGrid(
                 options = listOf(
                     AspectRatio.PORTRAIT_9X16 to "9:16 竖屏",
@@ -100,16 +114,300 @@ internal fun VideoAspectSheet(
                 selected = selected,
                 onSelect = onSelectAspect,
             )
+
+            DsSectionHeader("画面裁切区域")
+            UniformOptionGrid(
+                options = listOf(
+                    CropPreset.FULL to "全画幅",
+                    CropPreset.CENTER_BAND to "仅取中间",
+                    CropPreset.UPPER_SUBJECT to "上半主体",
+                    CropPreset.LOWER_SUBJECT to "下半主体",
+                ),
+                selected = cropPreset,
+                onSelect = onSelectCropPreset,
+            )
+
+            DsSlidingSelector(
+                options = listOf(
+                    DsSegmentOption(CropFitMode.FILL, "填满"),
+                    DsSegmentOption(CropFitMode.BLUR_BG, "背景模糊"),
+                    DsSegmentOption(CropFitMode.PAD_BLACK, "黑边"),
+                ),
+                selected = cropFitMode,
+                onSelect = onSelectCropFitMode,
+                modifier = Modifier.fillMaxWidth(),
+                equalWidth = true,
+                size = DsSlidingSelectorSize.Standard,
+            )
+
             DsCard(
                 containerColor = dsGroupedCardColor(),
                 contentPadding = PaddingValues(0.dp),
             ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = AgclioDesign.sizes.settingsRowMinHeight)
+                        .dsRowPressHighlight()
+                        .clickable(
+                            enabled = !isAutoReframing,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onRunAutoReframe,
+                        )
+                        .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "16:9 自动追踪裁切为 9:16",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "本地人脸与主体检测并生成平滑运镜关键帧",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (isAutoReframing) {
+                        DsBlockScanIndicator(
+                            color = MaterialTheme.colorScheme.primary,
+                            blockCount = 4,
+                        )
+                    } else {
+                        Text(
+                            text = "执行",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                SheetRowDivider()
                 UniformToggleRow(
                     title = "安全区参考线",
                     checked = showSafeZone,
                     onCheckedChange = onToggleSafeZone,
                 )
             }
+        }
+    }
+}
+
+@Composable
+internal fun VideoPackagingSheet(
+    plan: EditPlan,
+    request: EditRequest,
+    onSelectShortFormPreset: (ShortFormPreset) -> Unit,
+    onSelectCaptionPreset: (CaptionPreset) -> Unit,
+    onToggleDucking: (Boolean) -> Unit,
+    onClearOverlays: () -> Unit,
+    onClearPipTracks: () -> Unit,
+    onClearAudioTracks: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    DsSnapBottomSheet(
+        onDismiss = onDismiss,
+        heightPolicy = DsSheetHeightPolicy.CONTENT_FIT,
+    ) { dismiss ->
+        SheetHeader(title = "短视频包装", onDone = dismiss)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
+                .padding(bottom = AgclioDesign.spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+        ) {
+            DsSectionHeader("风格预设")
+            UniformOptionGrid(
+                options = listOf(
+                    ShortFormPreset.NONE to "无预设",
+                    ShortFormPreset.TALKING_HEAD to "口播精剪",
+                    ShortFormPreset.FEED_AD to "信息流广告",
+                    ShortFormPreset.COMMENTARY_MONTAGE to "文案混剪",
+                ),
+                selected = plan.shortFormPreset,
+                onSelect = onSelectShortFormPreset,
+            )
+
+            DsSectionHeader("字幕样式")
+            UniformOptionGrid(
+                options = listOf(
+                    CaptionPreset.CLEAN to "口播黑描边",
+                    CaptionPreset.BOLD_CARD to "重点词高亮",
+                    CaptionPreset.MINIMAL to "极简半透明",
+                    CaptionPreset.OFF to "关闭字幕",
+                ),
+                selected = plan.captionPreset,
+                onSelect = onSelectCaptionPreset,
+            )
+
+            DsCard(
+                containerColor = dsGroupedCardColor(),
+                contentPadding = PaddingValues(0.dp),
+            ) {
+                UniformToggleRow(
+                    title = "人声说话时 BGM 自动闪避",
+                    checked = request.ducking.enabled,
+                    onCheckedChange = onToggleDucking,
+                )
+                if (plan.overlays.isNotEmpty() || plan.pipTracks.isNotEmpty() || plan.audioTracks.isNotEmpty()) {
+                    SheetRowDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "贴图 ${plan.overlays.size} · PiP ${plan.pipTracks.size} · 音轨 ${plan.audioTracks.size}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
+                            if (plan.overlays.isNotEmpty()) {
+                                DsButton(
+                                    text = "清贴图",
+                                    onClick = onClearOverlays,
+                                    kind = DsButtonKind.TEXT,
+                                    size = DsButtonSize.COMPACT,
+                                )
+                            }
+                            if (plan.pipTracks.isNotEmpty()) {
+                                DsButton(
+                                    text = "清 PiP",
+                                    onClick = onClearPipTracks,
+                                    kind = DsButtonKind.TEXT,
+                                    size = DsButtonSize.COMPACT,
+                                )
+                            }
+                            if (plan.audioTracks.isNotEmpty()) {
+                                DsButton(
+                                    text = "清音轨",
+                                    onClick = onClearAudioTracks,
+                                    kind = DsButtonKind.TEXT,
+                                    size = DsButtonSize.COMPACT,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun VideoAssetsSheet(
+    plan: EditPlan,
+    isAddingAsset: Boolean,
+    onAddVideoAsset: () -> Unit,
+    onAddAudioAsset: () -> Unit,
+    onAddImageAsset: () -> Unit,
+    onReplacePrimaryVideo: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val secondaryAssets = remember(plan.assets) {
+        plan.assets.filter { it.assetId != PRIMARY_ASSET_ID }
+    }
+
+    DsSnapBottomSheet(
+        onDismiss = onDismiss,
+        heightPolicy = DsSheetHeightPolicy.CONTENT_FIT,
+    ) { dismiss ->
+        SheetHeader(title = "素材池", onDone = dismiss)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
+                .padding(bottom = AgclioDesign.spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+        ) {
+            DsSectionHeader("导入辅助素材")
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+            ) {
+                DsButton(
+                    text = "B-roll 视频",
+                    onClick = onAddVideoAsset,
+                    kind = DsButtonKind.SECONDARY,
+                    size = DsButtonSize.COMPACT,
+                    enabled = !isAddingAsset,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+                DsButton(
+                    text = "BGM / 音效",
+                    onClick = onAddAudioAsset,
+                    kind = DsButtonKind.SECONDARY,
+                    size = DsButtonSize.COMPACT,
+                    enabled = !isAddingAsset,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+                DsButton(
+                    text = "贴图 / 图片",
+                    onClick = onAddImageAsset,
+                    kind = DsButtonKind.SECONDARY,
+                    size = DsButtonSize.COMPACT,
+                    enabled = !isAddingAsset,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+            }
+
+            if (isAddingAsset) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DsBlockScanIndicator(color = MaterialTheme.colorScheme.primary, blockCount = 4)
+                    Text(
+                        text = "正在解析并加入素材池…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            if (secondaryAssets.isNotEmpty()) {
+                DsSectionHeader("已挂载素材（${secondaryAssets.size}）")
+                DsSettingsGroup(count = secondaryAssets.size) { index ->
+                    val asset = secondaryAssets[index]
+                    val kindLabel = when (asset.kind) {
+                        AssetKind.VIDEO -> "视频"
+                        AssetKind.AUDIO -> "音频"
+                        AssetKind.IMAGE -> "图片"
+                    }
+                    val dur = if (asset.probe.durationMs > 0L) {
+                        " · ${VideoStudioUiLogic.formatShortDuration(asset.probe.durationMs)}"
+                    } else {
+                        ""
+                    }
+                    DsSettingsRow(
+                        title = asset.label?.takeIf { it.isNotBlank() } ?: asset.probe.fileName.ifBlank { asset.assetId },
+                        subtitle = "${asset.assetId} · $kindLabel$dur",
+                        onClick = {},
+                        showChevron = false,
+                    )
+                }
+            }
+
+            DsButton(
+                text = "更换主视频",
+                onClick = {
+                    dismiss()
+                    onReplacePrimaryVideo()
+                },
+                kind = DsButtonKind.TEXT,
+                size = DsButtonSize.COMPACT,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
@@ -283,10 +581,35 @@ internal fun VideoExportSheet(
                 is Media3VideoEngine.ExportState.Completed -> {
                     DsProgress(
                         progress = 1f,
-                        label = "导出完成",
+                        label = "导出完成并通过核验",
                         tone = DsStatusTone.SUCCESS,
                         showPercent = true,
                     )
+                    val qaSummary = buildString {
+                        val q = exportState.quality
+                        if (q?.width != null && q.height != null) {
+                            append("${q.width}×${q.height}")
+                        }
+                        if (q?.videoFrameCount != null) {
+                            if (isNotEmpty()) append(" · ")
+                            append("${q.videoFrameCount} 帧")
+                        }
+                        if (exportState.durationMs > 0L) {
+                            if (isNotEmpty()) append(" · ")
+                            append(VideoStudioUiLogic.formatShortDuration(exportState.durationMs))
+                        }
+                        if (exportState.srtFile != null) {
+                            if (isNotEmpty()) append(" · ")
+                            append("含 SRT")
+                        }
+                    }
+                    if (qaSummary.isNotBlank()) {
+                        Text(
+                            text = qaSummary,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     if (!savedMessage.isNullOrBlank()) {
                         Text(
                             text = savedMessage,
@@ -739,7 +1062,9 @@ internal fun VideoAiEditSheet(
         if (hasTranscript) {
             listOf(
                 "紧凑口播 · 去口癖与长停顿" to "做紧凑口播精剪：先查看 video_inspect 和 video_transcript，再应用 style=tight，去除口癖、重录废句和长停顿并开启轻推镜。",
-                "自然节奏 · 9:16 竖屏加粗字幕" to "设置 natural 自然节奏，画幅改为 9:16，字幕切换为 bold_card 加粗卡片样式，并去除明显重录废句。",
+                "信息流广告 · 节奏包装与贴图" to "按信息流广告预设包装：应用 shortFormPreset=feed_ad、9:16 竖屏、重点词高亮字幕，并在核心卖点词锚定贴图与闪白转场。",
+                "按口播文稿生成分镜表" to "先扫描素材池镜头卡，再按口播文稿逐句生成可审核分镜表（video_storyboard set_sheet），等我在分镜页确认后再编译版本。",
+                "16:9 转 9:16 自动主体追踪" to "把当前横屏素材用 16:9→9:16 自动追踪裁切并平滑关键帧运镜，同时开启安全区与口播字幕。",
                 "仅删重录废句 · 保留自然气口" to "先读取 video_transcript，只帮我删除重录废句和明显卡壳，保留自然停顿气口，不要强行压缩节奏。",
                 "自动精剪并准备 1080p 导出" to "按标准流程完成精剪（去口癖、重录、长停顿，开启清晰字幕），生成新版本后告诉我节省了多少时长，确认无误再触发 1080p 导出。",
             )

@@ -1,8 +1,15 @@
 package com.agclio.ui.video
 
 import com.agclio.core.video.AspectRatio
+import com.agclio.core.video.AudioTrackClip
 import com.agclio.core.video.CaptionEvent
 import com.agclio.core.video.CaptionPreset
+import com.agclio.core.video.CaptionWordTiming
+import com.agclio.core.video.OverlayItem
+import com.agclio.core.video.PipTrackItem
+import com.agclio.core.video.ShotSheet
+import com.agclio.core.video.ShotSheetEntry
+import com.agclio.core.video.WordAnchor
 import com.agclio.core.video.EditPlan
 import com.agclio.core.video.EditStyle
 import com.agclio.core.video.KeptSegment
@@ -67,5 +74,76 @@ class VideoStudioUiLogicTest {
         assertEquals("00:00.0", VideoStudioUiLogic.formatTimecode(0L))
         assertEquals("01:05.4", VideoStudioUiLogic.formatTimecode(65_430L))
         assertEquals("12.8s", VideoStudioUiLogic.formatShortDuration(12_840L))
+    }
+
+    @Test
+    fun resolvesActiveOverlaysPipWordsAndAnchoredTokens() {
+        val richPlan = samplePlan.copy(
+            overlays = listOf(
+                OverlayItem(
+                    overlayId = "ov_1",
+                    text = "限时直降",
+                    outStartMs = 200L,
+                    outEndMs = 1200L,
+                    wordAnchor = WordAnchor(startTokenId = 0, endTokenId = 0),
+                ),
+            ),
+            pipTracks = listOf(
+                PipTrackItem(
+                    pipId = "pip_1",
+                    assetId = "broll_1",
+                    outStartMs = 1000L,
+                    outEndMs = 2500L,
+                    wordAnchor = WordAnchor(startTokenId = 2, endTokenId = 2),
+                ),
+            ),
+            audioTracks = listOf(
+                AudioTrackClip(
+                    clipId = "sfx_1",
+                    assetId = "sfx_whoosh",
+                    outStartMs = 1300L,
+                    wordAnchor = WordAnchor(startTokenId = 2),
+                ),
+            ),
+        )
+        val sheet = ShotSheet(
+            title = "测试分镜",
+            entries = listOf(
+                ShotSheetEntry(
+                    entryId = "e1",
+                    outStartMs = 0L,
+                    outEndMs = 1300L,
+                    wordAnchor = WordAnchor(startTokenId = 0, endTokenId = 1),
+                ),
+            ),
+        )
+
+        assertEquals(listOf("ov_1"), VideoStudioUiLogic.findActiveOverlays(richPlan, 500L).map { it.overlayId })
+        assertEquals(emptyList<String>(), VideoStudioUiLogic.findActiveOverlays(richPlan, 1500L).map { it.overlayId })
+        assertEquals(listOf("pip_1"), VideoStudioUiLogic.findActivePipTracks(richPlan, 1500L).map { it.pipId })
+        assertEquals(setOf(0, 1, 2), VideoStudioUiLogic.anchoredTokenIds(richPlan, sheet))
+
+        val wordCaption = CaptionEvent(
+            index = 0,
+            outStartMs = 0L,
+            outEndMs = 1200L,
+            text = "你好世界",
+            lines = listOf("你好世界"),
+            words = listOf(
+                CaptionWordTiming(tokenId = 0, text = "你好", outStartMs = 0L, outEndMs = 500L),
+                CaptionWordTiming(tokenId = 1, text = "世界", outStartMs = 500L, outEndMs = 1200L),
+            ),
+        )
+        assertEquals(0, VideoStudioUiLogic.findActiveCaptionWordIndex(wordCaption, 300L))
+        assertEquals(1, VideoStudioUiLogic.findActiveCaptionWordIndex(wordCaption, 700L))
+        assertNull(VideoStudioUiLogic.findActiveCaptionWordIndex(wordCaption, 1500L))
+    }
+
+    @Test
+    fun roundTripsCropPresetsDeterministically() {
+        for (preset in CropPreset.entries) {
+            val rect = VideoStudioUiLogic.cropRectForPreset(preset)
+            assertEquals(preset, VideoStudioUiLogic.matchCropPreset(rect))
+        }
     }
 }

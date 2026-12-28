@@ -72,6 +72,8 @@ internal fun VideoCompactTimeline(
     val displayTotal = if (isComparingOriginal) totalSrcMs else plan.stats.outputDurationMs.coerceAtLeast(1L)
 
     val keptColor = dsHighContrastFill()
+    val brollColor = MaterialTheme.colorScheme.primary
+    val overlayMarkerColor = Color(0xFFFFD166)
     val cutColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
     val playheadColor = MaterialTheme.colorScheme.onSurface
 
@@ -134,16 +136,50 @@ internal fun VideoCompactTimeline(
                 cornerRadius = radius,
             )
 
-            // Kept segments
+            // Kept segments (distinguishing primary vs B-roll asset segments)
             for (seg in plan.keptSegments) {
                 val startX = (seg.srcStartMs.toFloat() / totalSrcMs) * size.width
                 val endX = (seg.srcEndMs.toFloat() / totalSrcMs) * size.width
                 val segWidth = (endX - startX).coerceAtLeast(2.dp.toPx())
+                val segTint = if (!seg.isPrimaryAsset) {
+                    brollColor.copy(alpha = 0.88f)
+                } else {
+                    keptColor.copy(alpha = if (seg.scale > 1.01f) 0.96f else 0.72f)
+                }
                 drawRoundRect(
-                    color = keptColor.copy(alpha = if (seg.scale > 1.01f) 0.96f else 0.72f),
+                    color = segTint,
                     topLeft = Offset(startX, barTop),
                     size = Size(segWidth, barHeight),
                     cornerRadius = radius,
+                )
+            }
+
+            // Subtle bottom track markers for overlays & PiP items mapped to source coordinates
+            val markerTop = barTop + barHeight + 1.5.dp.toPx()
+            val markerHeight = 2.dp.toPx()
+            val markerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
+            for (ov in plan.overlays) {
+                val sMs = VideoStudioUiLogic.mapOutputToSourceMs(plan, ov.outStartMs)
+                val eMs = VideoStudioUiLogic.mapOutputToSourceMs(plan, ov.outEndMs)
+                val sx = (sMs.toFloat() / totalSrcMs) * size.width
+                val ex = (eMs.toFloat() / totalSrcMs) * size.width
+                drawRoundRect(
+                    color = overlayMarkerColor.copy(alpha = 0.85f),
+                    topLeft = Offset(sx, markerTop),
+                    size = Size((ex - sx).coerceAtLeast(3.dp.toPx()), markerHeight),
+                    cornerRadius = markerRadius,
+                )
+            }
+            for (pip in plan.pipTracks) {
+                val sMs = VideoStudioUiLogic.mapOutputToSourceMs(plan, pip.outStartMs)
+                val eMs = VideoStudioUiLogic.mapOutputToSourceMs(plan, pip.outEndMs)
+                val sx = (sMs.toFloat() / totalSrcMs) * size.width
+                val ex = (eMs.toFloat() / totalSrcMs) * size.width
+                drawRoundRect(
+                    color = brollColor.copy(alpha = 0.9f),
+                    topLeft = Offset(sx, markerTop),
+                    size = Size((ex - sx).coerceAtLeast(3.dp.toPx()), markerHeight),
+                    cornerRadius = markerRadius,
                 )
             }
 
@@ -173,6 +209,7 @@ internal fun VideoTranscriptPanel(
     currentSourceMs: Long,
     audioSkippedReason: String?,
     quotedTokenIds: Set<Int>,
+    anchoredTokenIds: Set<Int> = emptySet(),
     onFilterChange: (TranscriptFilter) -> Unit,
     onTokenSeek: (Long) -> Unit,
     onToggleTokenCut: (tokenId: Int, currentlyDeleted: Boolean) -> Unit,
@@ -347,6 +384,7 @@ internal fun VideoTranscriptPanel(
                             token = token,
                             isActive = token.id == activeTokenId,
                             isQuoted = token.id in quotedTokenIds,
+                            isAnchored = token.id in anchoredTokenIds,
                             quoteMode = quoteMode,
                             onSeek = { onTokenSeek(token.startMs) },
                             onToggleCut = { onToggleTokenCut(token.id, token.deleted) },
@@ -377,6 +415,7 @@ private fun TranscriptTokenChip(
     token: Token,
     isActive: Boolean,
     isQuoted: Boolean,
+    isAnchored: Boolean,
     quoteMode: Boolean,
     onSeek: () -> Unit,
     onToggleCut: () -> Unit,
@@ -389,7 +428,11 @@ private fun TranscriptTokenChip(
         token.deleted -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
         else -> Color.Transparent
     }
-    val borderColor = if (isQuoted) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else Color.Transparent
+    val borderColor = when {
+        isQuoted -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+        isAnchored && !token.deleted -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+        else -> Color.Transparent
+    }
     val textColor = when {
         isQuoted -> MaterialTheme.colorScheme.onPrimaryContainer
         token.deleted -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.56f)
@@ -401,7 +444,7 @@ private fun TranscriptTokenChip(
         modifier = Modifier
             .clip(chipShape)
             .background(bgColor)
-            .border(width = if (isQuoted) 1.dp else 0.dp, color = borderColor, shape = chipShape)
+            .border(width = if (isQuoted || (isAnchored && !token.deleted)) 1.dp else 0.dp, color = borderColor, shape = chipShape)
             .dsOpacityPressFeedback()
             .pointerInput(token.id, token.deleted, quoteMode) {
                 detectTapGestures(

@@ -50,9 +50,9 @@ object VideoAutoReframer {
         val sh = max(1, srcHeight).toFloat()
         val srcRatio = sw / sh
         val targetRatio = when (targetAspect) {
-            AspectRatio.PORTRAIT_9_16 -> 9f / 16f
-            AspectRatio.LANDSCAPE_16_9 -> 16f / 9f
-            AspectRatio.SQUARE_1_1 -> 1f
+            AspectRatio.PORTRAIT_9X16 -> 9f / 16f
+            AspectRatio.LANDSCAPE_16X9 -> 16f / 9f
+            AspectRatio.SQUARE_1X1 -> 1f
             AspectRatio.ORIGINAL -> srcRatio
         }
 
@@ -160,7 +160,7 @@ object VideoAutoReframer {
         srcHeight: Int,
         startMs: Long,
         endMs: Long,
-        targetAspect: AspectRatio = AspectRatio.PORTRAIT_9_16,
+        targetAspect: AspectRatio = AspectRatio.PORTRAIT_9X16,
         sampleIntervalMs: Long = 500L,
         maxSamples: Int = 24,
         config: ReframeConfig = ReframeConfig(),

@@ -11,7 +11,7 @@ import kotlin.math.sin
  * - 2-stream Picture-in-Picture (`VideoCompositorSettings`)
  * - Animated sticker / image overlays ([StickerBitmapOverlay])
  */
-internal object KeyframeInterpolator {
+object KeyframeInterpolator {
 
     data class TransformState(
         val scale: Float = 1f,

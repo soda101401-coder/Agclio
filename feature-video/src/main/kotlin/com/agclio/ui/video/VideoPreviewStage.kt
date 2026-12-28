@@ -58,12 +58,22 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import com.agclio.core.video.AspectRatio
 import com.agclio.core.video.CaptionEvent
 import com.agclio.core.video.CaptionPreset
+import com.agclio.core.video.CropRect
 import com.agclio.core.video.EditPlan
 import com.agclio.core.video.KeptSegment
+import com.agclio.core.video.KeyframeInterpolator
+import com.agclio.core.video.MaskKind
 import com.agclio.core.video.Media3VideoEngine
+import com.agclio.core.video.OverlayItem
+import com.agclio.core.video.OverlayKind
+import com.agclio.core.video.OverlayPosition
+import com.agclio.core.video.PipTrackItem
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.DsSquircleShape
@@ -109,12 +119,18 @@ internal fun VideoPreviewStage(
     var textureViewRef by remember(player) { mutableStateOf<TextureView?>(null) }
 
     val useClippedPlaylist = !isComparingOriginal && plan.keptSegments.isNotEmpty()
-    val playlistKey = remember(sourceUri, useClippedPlaylist, plan.planId, plan.version, plan.keptSegments) {
-        Triple(sourceUri, useClippedPlaylist, plan.keptSegments.map { it.srcStartMs to it.srcEndMs })
+    val playlistKey = remember(sourceUri, useClippedPlaylist, plan.planId, plan.version, plan.keptSegments, plan.assets) {
+        Triple(
+            sourceUri,
+            useClippedPlaylist,
+            plan.keptSegments.map { Triple(it.assetId, it.srcStartMs, it.srcEndMs) },
+        )
     }
 
     var actualPlaying by remember(player) { mutableStateOf(false) }
-    var loadedPlaylist by remember(player) { mutableStateOf<Triple<Uri, Boolean, List<Pair<Long, Long>>>?>(null) }
+    var loadedPlaylist by remember(player) {
+        mutableStateOf<Triple<Uri, Boolean, List<Triple<String, Long, Long>>>?>(null)
+    }
     val latestKey by rememberUpdatedState(playlistKey)
     val latestVisible by rememberUpdatedState(isVisible)
 
@@ -123,7 +139,7 @@ internal fun VideoPreviewStage(
         val ranges = latestKey.third
         val position = if (latestKey.second && ranges.isNotEmpty()) {
             val index = player.currentMediaItemIndex.coerceIn(0, ranges.lastIndex)
-            val (start, end) = ranges[index]
+            val (_, start, end) = ranges[index]
             (start + player.currentPosition.coerceAtLeast(0L)).coerceIn(start, end)
         } else player.currentPosition.coerceIn(0L, latestPlan.probe.durationMs)
         latestOnTick(position, latestVisible && player.isPlaying)
@@ -154,7 +170,8 @@ internal fun VideoPreviewStage(
         loadedPlaylist = null
         if (useClippedPlaylist) {
             val items = plan.keptSegments.map { seg ->
-                MediaItem.Builder().setUri(sourceUri).setClippingConfiguration(
+                val segUri = VideoStudioUiLogic.resolveAssetUri(plan, sourceUri, seg.assetId)
+                MediaItem.Builder().setUri(segUri).setClippingConfiguration(
                     MediaItem.ClippingConfiguration.Builder()
                         .setStartPositionMs(seg.srcStartMs).setEndPositionMs(seg.srcEndMs).build()
                 ).build()
@@ -209,6 +226,12 @@ internal fun VideoPreviewStage(
             VideoStudioUiLogic.findActiveCaption(plan, currentOutMs)
         }
     }
+    val activeOverlays = remember(plan, currentOutMs, isComparingOriginal) {
+        if (isComparingOriginal) emptyList() else VideoStudioUiLogic.findActiveOverlays(plan, currentOutMs)
+    }
+    val activePipTracks = remember(plan, currentOutMs, isComparingOriginal) {
+        if (isComparingOriginal) emptyList() else VideoStudioUiLogic.findActivePipTracks(plan, currentOutMs)
+    }
 
     // `SafMediaProber` already stores display-oriented width/height; never swap rotation twice.
     val sourceRatio = remember(plan.probe.width, plan.probe.height) {
@@ -262,15 +285,29 @@ internal fun VideoPreviewStage(
                     }
                 },
         ) {
-            val scale = activeSegment?.scale?.coerceAtLeast(1f) ?: 1f
+            val baseScale = activeSegment?.scale?.coerceAtLeast(1f) ?: 1f
             val focusX = activeSegment?.focusX ?: 0.5f
             val focusY = activeSegment?.focusY ?: 0.38f
+            val cropRect = if (isComparingOriginal) null else activeSegment?.cropRect
+            val segElapsedMs = if (activeSegment != null) {
+                (currentOutMs - activeSegment.outStartMs).coerceAtLeast(0L)
+            } else {
+                0L
+            }
+            val kfState = remember(activeSegment, segElapsedMs, isComparingOriginal) {
+                if (isComparingOriginal || activeSegment == null || activeSegment.keyframes.isEmpty()) {
+                    KeyframeInterpolator.TransformState()
+                } else {
+                    KeyframeInterpolator.evaluate(activeSegment.keyframes, segElapsedMs)
+                }
+            }
+            val scale = (baseScale * kfState.scale).coerceIn(0.5f, 4f)
             val stageHeight = maxHeight
 
-            // Keep TextureView aspect-ratio transform synchronized with `LAYOUT_SCALE_TO_FIT_WITH_CROP`.
-            LaunchedEffect(textureViewRef, sourceRatio, targetRatio, focusX) {
+            // Keep TextureView aspect-ratio + CropRect transform synchronized with Media3 export.
+            LaunchedEffect(textureViewRef, sourceRatio, targetRatio, focusX, cropRect) {
                 textureViewRef?.let { tv ->
-                    applyCenterCropTransform(tv, sourceRatio, targetRatio, focusX)
+                    applyCenterCropTransform(tv, sourceRatio, targetRatio, focusX, cropRect)
                 }
             }
 
@@ -280,7 +317,7 @@ internal fun VideoPreviewStage(
                         textureViewRef = tv
                         player.setVideoTextureView(tv)
                         tv.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-                            applyCenterCropTransform(tv, sourceRatio, targetRatio, focusX)
+                            applyCenterCropTransform(tv, sourceRatio, targetRatio, focusX, cropRect)
                         }
                     }
                 },
@@ -289,14 +326,18 @@ internal fun VideoPreviewStage(
                     .graphicsLayer {
                         scaleX = scale
                         scaleY = scale
-                        if (scale > 1.001f) {
-                            val maxTx = (size.width * (scale - 1f)) / 2f
-                            val maxTy = (size.height * (scale - 1f)) / 2f
-                            val desiredTx = (0.5f - focusX) * size.width * (scale - 1f)
-                            val desiredTy = (0.5f - focusY) * size.height * (scale - 1f)
-                            translationX = desiredTx.coerceIn(-maxTx, maxTx)
-                            translationY = desiredTy.coerceIn(-maxTy, maxTy)
+                        rotationZ = kfState.rotationDegrees
+                        alpha = kfState.opacity.coerceIn(0.05f, 1f)
+                        var tx = kfState.translateX * size.width
+                        var ty = kfState.translateY * size.height
+                        if (baseScale > 1.001f) {
+                            val maxTx = (size.width * (baseScale - 1f)) / 2f
+                            val maxTy = (size.height * (baseScale - 1f)) / 2f
+                            tx += ((0.5f - focusX) * size.width * (baseScale - 1f)).coerceIn(-maxTx, maxTx)
+                            ty += ((0.5f - focusY) * size.height * (baseScale - 1f)).coerceIn(-maxTy, maxTy)
                         }
+                        translationX = tx
+                        translationY = ty
                     },
             )
 
@@ -305,10 +346,28 @@ internal fun VideoPreviewStage(
                 SafeZoneGuideOverlay(plan = plan)
             }
 
+            // Live PiP placement & mask geometry preview
+            activePipTracks.forEach { pip ->
+                LivePipPreviewBadge(
+                    pip = pip,
+                    stageWidth = maxWidth,
+                    stageHeight = maxHeight,
+                )
+            }
+
+            // Live title / callout / sticker overlays synced to output time
+            activeOverlays.forEach { overlay ->
+                LiveShortFormOverlay(
+                    overlay = overlay,
+                    currentOutMs = currentOutMs,
+                )
+            }
+
             // Live Compose caption overlay positioned proportionally inside safeZone.bottom
             if (activeCaption != null) {
                 LiveCaptionOverlay(
                     caption = activeCaption,
+                    currentOutMs = currentOutMs,
                     preset = plan.captionPreset,
                     bottomPad = (stageHeight * plan.safeZone.bottom.coerceIn(0.04f, 0.55f))
                         .coerceAtLeast(12.dp),
@@ -420,26 +479,37 @@ private fun applyCenterCropTransform(
     sourceRatio: Float,
     targetRatio: Float,
     focusX: Float,
+    cropRect: CropRect? = null,
 ) {
     val viewW = tv.width.toFloat()
     val viewH = tv.height.toFloat()
     if (viewW <= 0f || viewH <= 0f || sourceRatio <= 0f || targetRatio <= 0f) return
 
-    var sx = 1f
-    var sy = 1f
-    if (sourceRatio > targetRatio) {
-        sx = sourceRatio / targetRatio
-    } else if (sourceRatio < targetRatio) {
-        sy = targetRatio / sourceRatio
+    val cropW = cropRect?.let { (it.right - it.left).coerceIn(0.1f, 1f) } ?: 1f
+    val cropH = cropRect?.let { (it.bottom - it.top).coerceIn(0.1f, 1f) } ?: 1f
+    val effectiveSourceRatio = sourceRatio * (cropW / cropH)
+
+    var sx = 1f / cropW
+    var sy = 1f / cropH
+    if (effectiveSourceRatio > targetRatio) {
+        sx *= effectiveSourceRatio / targetRatio
+    } else if (effectiveSourceRatio < targetRatio) {
+        sy *= targetRatio / effectiveSourceRatio
     }
 
     val matrix = Matrix()
     matrix.setScale(sx, sy, viewW / 2f, viewH / 2f)
+    val anchorX = cropRect?.let { (it.left + it.right) * 0.5f } ?: focusX.coerceIn(0f, 1f)
+    val anchorY = cropRect?.let { (it.top + it.bottom) * 0.5f } ?: 0.5f
     if (sx > 1.01f) {
         val maxShiftPx = viewW * (sx - 1f) / 2f
-        val desiredShiftPx = ((0.5f - focusX.coerceIn(0f, 1f)) * 2f * maxShiftPx)
-            .coerceIn(-maxShiftPx, maxShiftPx)
+        val desiredShiftPx = ((0.5f - anchorX) * 2f * maxShiftPx).coerceIn(-maxShiftPx, maxShiftPx)
         matrix.postTranslate(desiredShiftPx, 0f)
+    }
+    if (sy > 1.01f) {
+        val maxShiftPy = viewH * (sy - 1f) / 2f
+        val desiredShiftPy = ((0.5f - anchorY) * 2f * maxShiftPy).coerceIn(-maxShiftPy, maxShiftPy)
+        matrix.postTranslate(0f, desiredShiftPy)
     }
     tv.setTransform(matrix)
 }
@@ -464,13 +534,115 @@ private fun SafeZoneGuideOverlay(plan: EditPlan) {
 }
 
 @Composable
+private fun LivePipPreviewBadge(
+    pip: PipTrackItem,
+    stageWidth: Dp,
+    stageHeight: Dp,
+) {
+    val boxW = (stageWidth * pip.scale.coerceIn(0.18f, 0.52f)).coerceAtLeast(48.dp)
+    val boxH = if (pip.mask?.kind == MaskKind.CIRCLE) boxW else boxW * 1.25f
+    val shape = when (pip.mask?.kind) {
+        MaskKind.CIRCLE -> CircleShape
+        else -> DsSquircleShape(AgclioDesign.radii.md)
+    }
+    val offsetX = (stageWidth * pip.x.coerceIn(0.12f, 0.88f) - boxW / 2f).coerceIn(4.dp, (stageWidth - boxW).coerceAtLeast(4.dp))
+    val offsetY = (stageHeight * pip.y.coerceIn(0.12f, 0.88f) - boxH / 2f).coerceIn(4.dp, (stageHeight - boxH).coerceAtLeast(4.dp))
+
+    Box(
+        modifier = Modifier
+            .padding(start = offsetX, top = offsetY)
+            .size(width = boxW, height = boxH)
+            .graphicsLayer {
+                alpha = pip.opacity.coerceIn(0.2f, 1f)
+                rotationZ = pip.rotationDegrees
+            }
+            .clip(shape)
+            .background(Color(0xB8181C24))
+            .border(1.2.dp, Color.White.copy(alpha = 0.65f), shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "PiP · ${pip.assetId}",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+            color = Color.White,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun LiveShortFormOverlay(
+    overlay: OverlayItem,
+    currentOutMs: Long,
+) {
+    val elapsedMs = (currentOutMs - overlay.outStartMs).coerceAtLeast(0L)
+    val anim = KeyframeInterpolator.evaluateEntrance(overlay.entranceAnim, elapsedMs)
+    val align = when (overlay.position) {
+        OverlayPosition.TOP -> Alignment.TopCenter
+        OverlayPosition.CENTER -> Alignment.Center
+        OverlayPosition.BOTTOM -> Alignment.BottomCenter
+        OverlayPosition.TOP_LEFT -> Alignment.TopStart
+        OverlayPosition.TOP_RIGHT -> Alignment.TopEnd
+        OverlayPosition.BOTTOM_LEFT -> Alignment.BottomStart
+        OverlayPosition.BOTTOM_RIGHT -> Alignment.BottomEnd
+    }
+    val badgeBg = when (overlay.kind) {
+        OverlayKind.CALLOUT, OverlayKind.STICKER -> Color(0xE6FFD166)
+        else -> Color(0xCC14171F)
+    }
+    val badgeFg = when (overlay.kind) {
+        OverlayKind.CALLOUT, OverlayKind.STICKER -> Color(0xFF14171F)
+        else -> Color.White
+    }
+    val label = overlay.text.ifBlank { overlay.subtitle.orEmpty().ifBlank { overlay.kind.name } }
+
+    Box(modifier = Modifier.fillMaxSize().padding(14.dp)) {
+        Column(
+            modifier = Modifier
+                .align(align)
+                .graphicsLayer {
+                    val s = (overlay.scale * anim.scale).coerceIn(0.4f, 2.5f)
+                    scaleX = s
+                    scaleY = s
+                    rotationZ = overlay.rotationDegrees + anim.rotationDegrees
+                    alpha = (overlay.opacity * anim.opacity).coerceIn(0f, 1f)
+                    translationY = anim.translateY * 40f
+                }
+                .clip(DsSquircleShape(AgclioDesign.radii.sm))
+                .background(badgeBg)
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = badgeFg,
+                textAlign = TextAlign.Center,
+            )
+            if (!overlay.subtitle.isNullOrBlank() && overlay.text.isNotBlank()) {
+                Text(
+                    text = overlay.subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = badgeFg.copy(alpha = 0.82f),
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun LiveCaptionOverlay(
     caption: CaptionEvent,
+    currentOutMs: Long,
     preset: CaptionPreset,
     bottomPad: Dp,
     modifier: Modifier = Modifier,
 ) {
     val lines = if (caption.lines.isNotEmpty()) caption.lines else listOf(caption.text)
+    val activeWordIdx = remember(caption, currentOutMs) {
+        VideoStudioUiLogic.findActiveCaptionWordIndex(caption, currentOutMs)
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -488,6 +660,7 @@ private fun LiveCaptionOverlay(
             CaptionPreset.BOLD_CARD -> Color(0xFFFFD166)
             else -> Color.White
         }
+        val highlightColor = Color(0xFFFFD166)
         val containerShape = DsSquircleShape(AgclioDesign.radii.sm)
         Column(
             modifier = Modifier
@@ -496,14 +669,25 @@ private fun LiveCaptionOverlay(
                 .padding(horizontal = 10.dp, vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            lines.forEach { line ->
+            if (caption.words.isNotEmpty() && lines.size == 1) {
+                val annotated = buildAnnotatedString {
+                    caption.words.forEachIndexed { idx, w ->
+                        val isCurrent = idx == activeWordIdx
+                        withStyle(
+                            SpanStyle(
+                                color = if (isCurrent) highlightColor else textColor,
+                                fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.Bold,
+                            ),
+                        ) {
+                            append(w.text)
+                        }
+                    }
+                }
                 Text(
-                    text = line,
-                    color = textColor,
+                    text = annotated,
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontSize = if (preset == CaptionPreset.BOLD_CARD) 14.sp else 13.sp,
-                        fontWeight = FontWeight.Bold,
                         shadow = Shadow(
                             color = Color.Black.copy(alpha = 0.85f),
                             offset = Offset(0f, 1.5f),
@@ -511,6 +695,23 @@ private fun LiveCaptionOverlay(
                         ),
                     ),
                 )
+            } else {
+                lines.forEach { line ->
+                    Text(
+                        text = line,
+                        color = textColor,
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = if (preset == CaptionPreset.BOLD_CARD) 14.sp else 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            shadow = Shadow(
+                                color = Color.Black.copy(alpha = 0.85f),
+                                offset = Offset(0f, 1.5f),
+                                blurRadius = 4f,
+                            ),
+                        ),
+                    )
+                }
             }
         }
     }

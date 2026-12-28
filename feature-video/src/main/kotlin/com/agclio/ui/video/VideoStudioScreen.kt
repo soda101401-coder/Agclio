@@ -41,7 +41,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.agclio.core.video.AspectRatio
+import com.agclio.core.video.AssetKind
+import com.agclio.core.video.CropFitMode
+import com.agclio.core.video.ShotEntryStatus
 import com.agclio.core.video.TokenKind
+import com.agclio.ui.designsystem.DsSegmentOption
+import com.agclio.ui.designsystem.DsSlidingSelector
+import com.agclio.ui.designsystem.DsSlidingSelectorSize
 import com.agclio.core.video.VideoBridgeClient
 import com.agclio.core.video.VideoStudioPipeline
 import com.agclio.data.local.AgentPersistentStorage
@@ -117,6 +123,21 @@ fun VideoStudioScreen(
         if (uri != null) {
             controller.ingestVideo(uri)
         }
+    }
+    val addVideoAssetLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) controller.addAuxiliaryAsset(uri, AssetKind.VIDEO)
+    }
+    val addAudioAssetLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) controller.addAuxiliaryAsset(uri, AssetKind.AUDIO)
+    }
+    val addImageAssetLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) controller.addAuxiliaryAsset(uri, AssetKind.IMAGE)
     }
 
     val launchPicker = { openVideoLauncher.launch(arrayOf("video/*")) }
@@ -242,32 +263,72 @@ fun VideoStudioScreen(
                         onSeekToSourceMs = { seekRequestMs = it },
                     )
 
-                    VideoTranscriptPanel(
-                        plan = activePlan,
-                        filter = state.transcriptFilter,
-                        currentSourceMs = state.currentSourceMs,
-                        audioSkippedReason = state.audioSkippedReason,
-                        quotedTokenIds = state.quotedTokenIds,
-                        onFilterChange = controller::setTranscriptFilter,
-                        onTokenSeek = { seekRequestMs = it },
-                        onToggleTokenCut = controller::toggleTokenCut,
-                        onToggleQuoteToken = controller::toggleQuoteToken,
-                        onClearQuotedTokens = controller::clearQuotedTokens,
-                        onAskAiWithQuotes = { controller.openSheet(VideoStudioSheet.AI_EDIT) },
-                        onRestoreFillers = controller::restoreAllFillers,
-                        onResetEdits = controller::resetEdits,
-                        onOpenAsrConfig = { controller.openSheet(VideoStudioSheet.ASR_CONFIG) },
-                        modifier = Modifier.weight(0.54f),
+                    val shotCount = state.shotSheet?.entries?.size ?: 0
+                    val anchoredTokenIds = remember(activePlan, state.shotSheet) {
+                        VideoStudioUiLogic.anchoredTokenIds(activePlan, state.shotSheet)
+                    }
+                    DsSlidingSelector(
+                        options = listOf(
+                            DsSegmentOption(VideoStudioWorkspaceTab.TRANSCRIPT, "文稿"),
+                            DsSegmentOption(
+                                VideoStudioWorkspaceTab.STORYBOARD,
+                                if (shotCount > 0) "分镜 $shotCount" else "分镜",
+                            ),
+                        ),
+                        selected = state.workspaceTab,
+                        onSelect = controller::setWorkspaceTab,
+                        modifier = Modifier.fillMaxWidth(),
+                        equalWidth = true,
+                        size = DsSlidingSelectorSize.Slim,
                     )
+
+                    when (state.workspaceTab) {
+                        VideoStudioWorkspaceTab.TRANSCRIPT -> {
+                            VideoTranscriptPanel(
+                                plan = activePlan,
+                                filter = state.transcriptFilter,
+                                currentSourceMs = state.currentSourceMs,
+                                audioSkippedReason = state.audioSkippedReason,
+                                quotedTokenIds = state.quotedTokenIds,
+                                anchoredTokenIds = anchoredTokenIds,
+                                onFilterChange = controller::setTranscriptFilter,
+                                onTokenSeek = { seekRequestMs = it },
+                                onToggleTokenCut = controller::toggleTokenCut,
+                                onToggleQuoteToken = controller::toggleQuoteToken,
+                                onClearQuotedTokens = controller::clearQuotedTokens,
+                                onAskAiWithQuotes = { controller.openSheet(VideoStudioSheet.AI_EDIT) },
+                                onRestoreFillers = controller::restoreAllFillers,
+                                onResetEdits = controller::resetEdits,
+                                onOpenAsrConfig = { controller.openSheet(VideoStudioSheet.ASR_CONFIG) },
+                                modifier = Modifier.weight(0.54f),
+                            )
+                        }
+                        VideoStudioWorkspaceTab.STORYBOARD -> {
+                            VideoStoryboardPanel(
+                                shotSheet = state.shotSheet,
+                                shotCards = state.shotCards,
+                                isApplying = state.isApplyingPatch,
+                                onApproveEntry = { id -> controller.updateShotEntryStatus(id, ShotEntryStatus.APPROVED) },
+                                onSkipEntry = { id -> controller.updateShotEntryStatus(id, ShotEntryStatus.SKIPPED) },
+                                onReplaceEntry = controller::openShotPickerForEntry,
+                                onSeekOutputMs = { outMs ->
+                                    seekRequestMs = VideoStudioUiLogic.mapOutputToSourceMs(activePlan, outMs)
+                                },
+                                onCompileSheet = controller::compileShotSheet,
+                                onAskAiForStoryboard = { controller.openSheet(VideoStudioSheet.AI_EDIT) },
+                                modifier = Modifier.weight(0.54f),
+                            )
+                        }
+                    }
                 }
 
                 // Frosted bottom adjustment dock
                 VideoStudioBottomDock(
                     onOpenAiEdit = { controller.openSheet(VideoStudioSheet.AI_EDIT) },
                     onOpenAspect = { controller.openSheet(VideoStudioSheet.ASPECT) },
-                    onOpenCaption = { controller.openSheet(VideoStudioSheet.CAPTION) },
+                    onOpenPackaging = { controller.openSheet(VideoStudioSheet.PACKAGING) },
                     onOpenPacing = { controller.openSheet(VideoStudioSheet.PACING) },
-                    onPickAnother = launchPicker,
+                    onOpenAssets = { controller.openSheet(VideoStudioSheet.ASSETS) },
                 )
             }
         }
@@ -276,10 +337,19 @@ fun VideoStudioScreen(
     // Active DsSnapBottomSheet panels
     when (state.activeSheet) {
         VideoStudioSheet.ASPECT -> {
+            val firstSeg = state.plan?.keptSegments?.firstOrNull()
             VideoAspectSheet(
                 selected = state.plan?.aspectRatio ?: state.request.aspectRatio,
+                cropPreset = VideoStudioUiLogic.matchCropPreset(firstSeg?.cropRect),
+                cropFitMode = firstSeg?.cropFitMode ?: CropFitMode.FILL,
                 showSafeZone = state.showSafeZone,
+                isAutoReframing = state.isAutoReframing,
                 onSelectAspect = controller::setAspectRatio,
+                onSelectCropPreset = { preset ->
+                    controller.setCropPreset(preset, firstSeg?.cropFitMode)
+                },
+                onSelectCropFitMode = controller::setCropFitMode,
+                onRunAutoReframe = { controller.runAutoReframe(AspectRatio.PORTRAIT_9X16) },
                 onToggleSafeZone = controller::setShowSafeZone,
                 onDismiss = controller::dismissSheet,
             )
@@ -290,6 +360,48 @@ fun VideoStudioScreen(
                 onSelectPreset = controller::setCaptionPreset,
                 onDismiss = controller::dismissSheet,
             )
+        }
+        VideoStudioSheet.PACKAGING -> {
+            val activePlan = state.plan
+            if (activePlan != null) {
+                VideoPackagingSheet(
+                    plan = activePlan,
+                    request = state.request,
+                    onSelectShortFormPreset = controller::setShortFormPreset,
+                    onSelectCaptionPreset = controller::setCaptionPreset,
+                    onToggleDucking = controller::setDuckingEnabled,
+                    onClearOverlays = controller::clearOverlays,
+                    onClearPipTracks = controller::clearPipTracks,
+                    onClearAudioTracks = controller::clearAudioTracks,
+                    onDismiss = controller::dismissSheet,
+                )
+            }
+        }
+        VideoStudioSheet.ASSETS -> {
+            val activePlan = state.plan
+            if (activePlan != null) {
+                VideoAssetsSheet(
+                    plan = activePlan,
+                    isAddingAsset = state.isAddingAsset,
+                    onAddVideoAsset = { addVideoAssetLauncher.launch(arrayOf("video/*")) },
+                    onAddAudioAsset = { addAudioAssetLauncher.launch(arrayOf("audio/*")) },
+                    onAddImageAsset = { addImageAssetLauncher.launch(arrayOf("image/*")) },
+                    onReplacePrimaryVideo = launchPicker,
+                    onDismiss = controller::dismissSheet,
+                )
+            }
+        }
+        VideoStudioSheet.SHOT_PICKER -> {
+            val entryId = state.replacingEntryId
+            val currentShotId = state.shotSheet?.entries?.firstOrNull { it.entryId == entryId }?.shotId
+            if (entryId != null) {
+                VideoShotPickerSheet(
+                    shotCards = state.shotCards,
+                    currentShotId = currentShotId,
+                    onSelectCard = { card -> controller.replaceShotEntryWithCard(entryId, card) },
+                    onDismiss = controller::dismissSheet,
+                )
+            }
         }
         VideoStudioSheet.PACING -> {
             VideoPacingSheet(
@@ -435,7 +547,7 @@ private fun VideoStudioTopBar(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (state.isApplyingPatch) {
+                if (state.isApplyingPatch || state.isAutoReframing || state.isAddingAsset) {
                     DsBlockScanIndicator(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         blockCount = 4,
@@ -589,9 +701,9 @@ private fun VideoEmptyImportStage(
 private fun VideoStudioBottomDock(
     onOpenAiEdit: () -> Unit,
     onOpenAspect: () -> Unit,
-    onOpenCaption: () -> Unit,
+    onOpenPackaging: () -> Unit,
     onOpenPacing: () -> Unit,
-    onPickAnother: () -> Unit,
+    onOpenAssets: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -615,14 +727,14 @@ private fun VideoStudioBottomDock(
         )
         DockActionItem(
             icon = DsRoundedIcons.Image,
-            label = "画幅",
+            label = "构图",
             onClick = onOpenAspect,
             modifier = Modifier.weight(1f),
         )
         DockActionItem(
-            icon = DsRoundedIcons.Context,
-            label = "字幕",
-            onClick = onOpenCaption,
+            icon = DsRoundedIcons.Palette,
+            label = "包装",
+            onClick = onOpenPackaging,
             modifier = Modifier.weight(1f),
         )
         DockActionItem(
@@ -633,8 +745,8 @@ private fun VideoStudioBottomDock(
         )
         DockActionItem(
             icon = DsRoundedIcons.FolderOpen,
-            label = "换片",
-            onClick = onPickAnother,
+            label = "素材",
+            onClick = onOpenAssets,
             modifier = Modifier.weight(1f),
         )
     }

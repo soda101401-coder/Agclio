@@ -125,6 +125,58 @@ class VideoStudioPipeline(
 
     suspend fun listSessions(scope: VideoBridgeClient.Scope? = null) = bridgeClient.listSessions(scope)
 
+    suspend fun addAssetFromUri(
+        planId: String,
+        uri: Uri,
+        kind: AssetKind = AssetKind.VIDEO,
+        label: String? = null,
+        scope: VideoBridgeClient.Scope? = null,
+    ): VideoBridgeClient.AddedAssetResult {
+        val captured = scope ?: bridgeClient.captureScope()
+        val probe = SafMediaProber.probe(appContext, uri)
+        return bridgeClient.addAsset(
+            planId = planId,
+            probe = probe,
+            kind = kind,
+            label = label ?: probe.fileName.takeIf { it.isNotBlank() },
+            scope = captured,
+        )
+    }
+
+    suspend fun getStoryboard(
+        planId: String,
+        scope: VideoBridgeClient.Scope? = null,
+    ): VideoBridgeClient.StoryboardSnapshot = bridgeClient.getStoryboard(planId, scope)
+
+    suspend fun setShotSheet(
+        planId: String,
+        sheet: ShotSheet,
+        scope: VideoBridgeClient.Scope? = null,
+    ): ShotSheet = bridgeClient.setShotSheet(planId, sheet, scope)
+
+    suspend fun compileShotSheetSnapshot(
+        planId: String,
+        scope: VideoBridgeClient.Scope? = null,
+    ): VideoBridgeClient.SessionSnapshot = bridgeClient.compileShotSheetSnapshot(planId, scope)
+
+    suspend fun analyzeAutoReframe(
+        sourceUri: Uri,
+        plan: EditPlan,
+        targetAspect: AspectRatio = AspectRatio.PORTRAIT_9X16,
+    ): ReframeResult {
+        val startMs = plan.keptSegments.minOfOrNull { it.srcStartMs } ?: 0L
+        val endMs = plan.keptSegments.maxOfOrNull { it.srcEndMs } ?: plan.probe.durationMs.coerceAtLeast(1L)
+        return VideoAutoReframer.analyzeClip(
+            context = appContext,
+            sourceUri = sourceUri,
+            srcWidth = plan.probe.width,
+            srcHeight = plan.probe.height,
+            startMs = startMs,
+            endMs = endMs,
+            targetAspect = targetAspect,
+        )
+    }
+
     suspend fun export(
         sourceUri: Uri,
         plan: EditPlan,

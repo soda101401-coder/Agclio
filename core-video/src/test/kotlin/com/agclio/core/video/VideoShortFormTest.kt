@@ -281,7 +281,7 @@ class VideoShortFormTest {
         val result = VideoAutoReframer.computeAutoReframe(
             srcWidth = 1920,
             srcHeight = 1080,
-            targetAspect = AspectRatio.PORTRAIT_9_16,
+            targetAspect = AspectRatio.PORTRAIT_9X16,
             samples = samples,
         )
         val cropW = result.cropRect.right - result.cropRect.left
