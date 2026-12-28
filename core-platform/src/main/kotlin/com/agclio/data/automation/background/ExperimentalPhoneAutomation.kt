@@ -10,6 +10,7 @@ import android.graphics.Rect
 import android.os.Bundle
 import android.view.Display
 import android.view.accessibility.AccessibilityNodeInfo
+import com.agclio.data.automation.AndroidUiTreeRead
 import com.agclio.data.automation.AutomationAccessibilityService
 import com.agclio.data.automation.AutomationControl
 import com.agclio.data.automation.AutomationEditor
@@ -90,8 +91,12 @@ internal object ExperimentalPhoneAutomation {
                     return@execute result
                 }
                 if (scope.targetPackage.isBlank()) return@execute error("The independent display is empty. Open an app first.")
+                val readTree = name == "android_get_ui_tree"
+                // Only a full traversal benefits from descendant prefetch. Other actions still
+                // validate the real active window and query any required target nodes normally.
                 val roots = ExperimentalPhoneWindows.roots(service, scope.displayId,
-                    name == "android_get_ui_tree" && args.optBoolean("all_windows"))
+                    readTree && args.optBoolean("all_windows"),
+                    prefetch = if (readTree) AndroidUiTreeRead.PREFETCH else 0)
                 val root = roots.firstOrNull() ?: return@execute error("No readable interactive window on the independent display.")
                 val elements = cache?.takeIf { it.owner == owner && it.scope == scope } ?: ExperimentalPhoneElements(owner, scope)
                     .also { cache = it }
@@ -238,7 +243,8 @@ internal object ExperimentalPhoneAutomation {
         val id = args.optString("element_id")
         val node = (if (id.isNotBlank()) elements.find(root, id) else root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT))
             ?: return error("No current editable target node.")
-        if (!node.refresh() || !node.isEditable || !node.isEnabled || sensitive(node))
+        // elements.find already refreshed the explicit node and validated its window.
+        if ((id.isBlank() && !node.refresh()) || !node.isEditable || !node.isEnabled || sensitive(node))
             return error("The target editor is unavailable or protected.")
         val input = args.getString("text")
         if (input.isEmpty()) return error("No text to type.")
