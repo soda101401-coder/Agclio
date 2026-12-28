@@ -1,0 +1,474 @@
+use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
+use std::collections::BTreeMap;
+
+pub const SCHEMA_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NodeKind {
+    Entity,
+    Event,
+    Belief,
+    ReaderState,
+    Relation,
+    WorldChange,
+    OpenThread,
+    ProceduralLesson,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OpenThreadKind {
+    ExplicitPromise,
+    UnpaidConsequence,
+    ReusableDetail,
+    LooseHook,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EdgeKind {
+    Causes,
+    Blocks,
+    DependsOn,
+    Echoes,
+    Contradicts,
+    Reinterprets,
+    CandidateLink,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EdgeConfirmation {
+    CanonConfirmed,
+    InterpretationCandidate,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum EpistemicLayer {
+    WorldFact,
+    CharBelief(String),
+    ReaderKnown,
+    AuthorPlan,
+}
+
+impl EpistemicLayer {
+    pub fn as_wire_str(&self) -> String {
+        match self {
+            Self::WorldFact => "world_fact".to_owned(),
+            Self::CharBelief(id) => format!("char_belief:{id}"),
+            Self::ReaderKnown => "reader_known".to_owned(),
+            Self::AuthorPlan => "author_plan".to_owned(),
+        }
+    }
+
+    pub fn parse_wire(raw: &str) -> Result<Self, String> {
+        let trimmed = raw.trim();
+        match trimmed {
+            "world_fact" => Ok(Self::WorldFact),
+            "reader_known" => Ok(Self::ReaderKnown),
+            "author_plan" => Ok(Self::AuthorPlan),
+            _ => {
+                if let Some(rest) = trimmed.strip_prefix("char_belief:") {
+                    let char_id = rest.trim();
+                    if char_id.is_empty() {
+                        Err("char_belief epistemic_layer requires a character id".to_owned())
+                    } else {
+                        Ok(Self::CharBelief(char_id.to_owned()))
+                    }
+                } else {
+                    Err(format!("invalid epistemic_layer: {trimmed}"))
+                }
+            }
+        }
+    }
+}
+
+impl Serialize for EpistemicLayer {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.as_wire_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for EpistemicLayer {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        Self::parse_wire(&raw).map_err(de::Error::custom)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Validity {
+    Active,
+    Superseded,
+    Stale,
+    Archived,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceRef {
+    pub file_path: String,
+    #[serde(default)]
+    pub chapter: String,
+    #[serde(default)]
+    pub section: String,
+    #[serde(default)]
+    pub line_start: Option<u32>,
+    #[serde(default)]
+    pub line_end: Option<u32>,
+    #[serde(default)]
+    pub content_sha256: String,
+    #[serde(default)]
+    pub excerpt: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MemoryNode {
+    pub id: String,
+    pub kind: NodeKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_thread_kind: Option<OpenThreadKind>,
+    pub title: String,
+    pub summary: String,
+    #[serde(default)]
+    pub entity_ids: Vec<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default = "default_revision")]
+    pub revision: u32,
+    pub story_seq: u64,
+    pub epistemic_layer: EpistemicLayer,
+    #[serde(default)]
+    pub visibility: Vec<String>,
+    #[serde(default = "default_validity")]
+    pub validity: Validity,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supersedes: Option<String>,
+    #[serde(default = "default_confidence")]
+    pub confidence: f32,
+    #[serde(default)]
+    pub source_refs: Vec<SourceRef>,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub updated_at: String,
+}
+
+fn default_revision() -> u32 {
+    1
+}
+
+fn default_validity() -> Validity {
+    Validity::Active
+}
+
+fn default_confidence() -> f32 {
+    1.0
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoryEdge {
+    pub id: String,
+    pub kind: EdgeKind,
+    pub from_id: String,
+    pub to_id: String,
+    #[serde(default = "default_edge_confirmation")]
+    pub confirmation: EdgeConfirmation,
+    pub story_seq: u64,
+    pub epistemic_layer: EpistemicLayer,
+    #[serde(default)]
+    pub visibility: Vec<String>,
+    #[serde(default = "default_validity")]
+    pub validity: Validity,
+    #[serde(default)]
+    pub rationale: String,
+    #[serde(default)]
+    pub source_refs: Vec<SourceRef>,
+    #[serde(default)]
+    pub created_at: String,
+}
+
+fn default_edge_confirmation() -> EdgeConfirmation {
+    EdgeConfirmation::CanonConfirmed
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConflictSeverity {
+    Hard,
+    Soft,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConflictFinding {
+    pub code: String,
+    pub severity: ConflictSeverity,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conflicting_node_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CandidateStatus {
+    Pending,
+    Committed,
+    Rejected,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StateDeltaProposal {
+    pub title: String,
+    pub proposer_role: String,
+    pub story_seq: u64,
+    #[serde(default)]
+    pub nodes_to_add: Vec<MemoryNode>,
+    #[serde(default)]
+    pub edges_to_add: Vec<MemoryEdge>,
+    #[serde(default)]
+    pub node_ids_to_resolve: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StateDeltaCandidate {
+    pub id: String,
+    pub title: String,
+    pub proposer_role: String,
+    pub story_seq: u64,
+    #[serde(default)]
+    pub nodes_to_add: Vec<MemoryNode>,
+    #[serde(default)]
+    pub edges_to_add: Vec<MemoryEdge>,
+    #[serde(default)]
+    pub node_ids_to_resolve: Vec<String>,
+    #[serde(default)]
+    pub precheck_conflicts: Vec<ConflictFinding>,
+    pub status: CandidateStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_note: Option<String>,
+    pub created_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decided_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EmergentOpportunityProposal {
+    pub title: String,
+    pub description: String,
+    pub proposer_role: String,
+    pub story_seq: u64,
+    #[serde(default)]
+    pub related_node_ids: Vec<String>,
+    #[serde(default)]
+    pub source_refs: Vec<SourceRef>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EmergentOpportunity {
+    pub id: String,
+    pub title: String,
+    pub description: String,
+    pub proposer_role: String,
+    pub story_seq: u64,
+    #[serde(default)]
+    pub related_node_ids: Vec<String>,
+    #[serde(default)]
+    pub source_refs: Vec<SourceRef>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompileCue {
+    pub role: String,
+    pub story_seq: u64,
+    #[serde(default)]
+    pub focus_entities: Vec<String>,
+    #[serde(default)]
+    pub scene_goal: String,
+    #[serde(default = "default_char_budget")]
+    pub char_budget: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed_epistemic_layers: Option<Vec<EpistemicLayer>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observer_character_id: Option<String>,
+}
+
+fn default_char_budget() -> usize {
+    4000
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum AttentionTier {
+    Primary,
+    Secondary,
+    Background,
+    Suppressed,
+    Forbidden,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ManifestEntry {
+    pub node_id: String,
+    pub title: String,
+    pub kind: NodeKind,
+    pub tier: AttentionTier,
+    pub reason: String,
+    pub story_seq: u64,
+    pub epistemic_layer: EpistemicLayer,
+    pub char_cost: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextManifest {
+    pub manifest_id: String,
+    pub created_at: String,
+    pub cue: CompileCue,
+    pub entries: Vec<ManifestEntry>,
+    pub included_count: usize,
+    pub suppressed_count: usize,
+    pub forbidden_count: usize,
+    pub total_chars: usize,
+    pub estimated_tokens: usize,
+    pub payload_sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkingSetItem {
+    pub node_id: String,
+    pub kind: NodeKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_thread_kind: Option<OpenThreadKind>,
+    pub tier: AttentionTier,
+    pub title: String,
+    pub summary: String,
+    pub story_seq: u64,
+    pub epistemic_layer: EpistemicLayer,
+    pub validity: Validity,
+    pub source_refs: Vec<SourceRef>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkingSetEdge {
+    pub edge_id: String,
+    pub kind: EdgeKind,
+    pub from_id: String,
+    pub to_id: String,
+    pub confirmation: EdgeConfirmation,
+    pub rationale: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkingSetPacket {
+    pub manifest_id: String,
+    pub role: String,
+    pub story_seq: u64,
+    pub scene_goal: String,
+    pub items: Vec<WorkingSetItem>,
+    pub edges: Vec<WorkingSetEdge>,
+    pub total_chars: usize,
+    pub estimated_tokens: usize,
+    pub payload_sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompileResult {
+    pub packet: WorkingSetPacket,
+    pub manifest: ContextManifest,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StageAnchor {
+    pub anchor_id: String,
+    pub label: String,
+    pub up_to_story_seq: u64,
+    pub created_at: String,
+    pub active_nodes_count: usize,
+    pub active_open_threads_count: usize,
+    pub archived_threads_count: usize,
+    pub stale_nodes_count: usize,
+    pub snapshot_sha256: String,
+    pub active_node_ids: Vec<String>,
+    pub open_thread_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TraceReport {
+    pub node: MemoryNode,
+    pub supersedes_chain: Vec<MemoryNode>,
+    pub superseded_by: Vec<MemoryNode>,
+    pub outgoing_edges: Vec<MemoryEdge>,
+    pub incoming_edges: Vec<MemoryEdge>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MarkStaleResult {
+    pub file_path: String,
+    pub affected_node_ids: Vec<String>,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoryStats {
+    pub schema_version: u32,
+    pub event_count: u64,
+    pub total_nodes: usize,
+    pub active_nodes: usize,
+    pub superseded_nodes: usize,
+    pub stale_nodes: usize,
+    pub archived_nodes: usize,
+    pub total_edges: usize,
+    pub pending_candidates: usize,
+    pub emergent_opportunities: usize,
+    pub stage_anchors: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "event_type", rename_all = "snake_case")]
+pub enum LedgerEvent {
+    CommitDelta {
+        event_id: String,
+        timestamp: String,
+        candidate_id: String,
+        story_seq: u64,
+        nodes: Vec<MemoryNode>,
+        edges: Vec<MemoryEdge>,
+        resolved_node_ids: Vec<String>,
+        review_note: Option<String>,
+    },
+    MarkStale {
+        event_id: String,
+        timestamp: String,
+        file_path: String,
+        affected_node_ids: Vec<String>,
+        reason: String,
+    },
+    StageAnchorCreated {
+        event_id: String,
+        timestamp: String,
+        anchor: StageAnchor,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MemorySnapshot {
+    pub schema_version: u32,
+    pub event_count: u64,
+    pub nodes: BTreeMap<String, MemoryNode>,
+    pub edges: BTreeMap<String, MemoryEdge>,
+    #[serde(default)]
+    pub anchors: Vec<StageAnchor>,
+}
+
+impl Default for MemorySnapshot {
+    fn default() -> Self {
+        Self {
+            schema_version: SCHEMA_VERSION,
+            event_count: 0,
+            nodes: BTreeMap::new(),
+            edges: BTreeMap::new(),
+            anchors: Vec::new(),
+        }
+    }
+}

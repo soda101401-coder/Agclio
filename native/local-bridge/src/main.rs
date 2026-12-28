@@ -461,6 +461,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         "git",
         "mcp-config",
         "memory-list",
+        "novel-memory-v1",
         "checkpoint-settings-read",
         "agent-skills",
         "ws-hub",

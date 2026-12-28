@@ -25,6 +25,7 @@ mod git_review;
 pub(crate) mod worktrees;
 pub(crate) mod comparison;
 pub mod mcp_memory;
+pub mod novel_memory;
 mod agy_mcp_config;
 mod mcp_protocol;
 pub mod mcp_team;
@@ -237,6 +238,7 @@ impl PublicServices {
             .merge(provider_extras::routes(self.home_dir.clone()))
             .merge(claude_voice_token::routes(self.home_dir.clone(), managed_profiles))
             .merge(extensions_gateway::routes(self.home_dir.clone(), session_store))
+            .merge(novel_memory::routes(self.projects_dir.clone()))
             .merge(skills_catalog::routes(self.home_dir))
             .merge(video_router)
             .merge(ws_router)
