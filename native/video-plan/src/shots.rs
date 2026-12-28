@@ -12,10 +12,12 @@
 use serde::{Deserialize, Serialize};
 
 use crate::anchors::WordAnchor;
+use std::collections::BTreeMap;
+
 use crate::model::{
-    AspectRatio, ClipEditOp, ClipTransition, CropFitMode, CropRect, EasingKind, EditPatch,
-    ShortFormPreset, TransformKeyframe, TransitionKind, VisualEffectKind, VisualEffectSpec,
-    PRIMARY_ASSET_ID,
+    AspectRatio, AudioTrackClip, AudioTrackRole, ClipEditOp, ClipTransition, CropFitMode,
+    CropRect, EasingKind, EditPatch, ShortFormPreset, TimelineClipSpec, TokenKind, Transcript,
+    TransformKeyframe, TransitionKind, VisualEffectKind, VisualEffectSpec, PRIMARY_ASSET_ID,
 };
 
 fn default_one_f32() -> f32 {
@@ -168,6 +170,12 @@ pub struct ShotCard {
     pub keep_for_export: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clip_name: Option<String>,
+    /// Spoken dialogue snippet extracted from the asset's transcript overlapping `[start_ms, end_ms]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transcript_snippet: Option<String>,
+    /// True when the asset's transcript contains spoken words inside this shot's time range.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub has_speech: Option<bool>,
 }
 
 fn default_grid_dim() -> u32 {
@@ -276,6 +284,204 @@ fn default_true_bool() -> bool {
     true
 }
 
+/// One sentence/clause beat derived from the active voiceover or primary narration transcript.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct NarrationBeat {
+    pub beat_index: usize,
+    pub text: String,
+    pub start_ms: u64,
+    pub end_ms: u64,
+    pub duration_ms: u64,
+    pub start_token_id: usize,
+    pub end_token_id: usize,
+    pub word_anchor: WordAnchor,
+}
+
+fn is_sentence_ender(text: &str) -> bool {
+    let trimmed = text.trim();
+    trimmed.ends_with('。')
+        || trimmed.ends_with('！')
+        || trimmed.ends_with('？')
+        || trimmed.ends_with('!')
+        || trimmed.ends_with('?')
+        || trimmed.ends_with('；')
+        || trimmed.ends_with(';')
+        || trimmed.ends_with('.')
+        || trimmed.ends_with('\n')
+}
+
+fn join_tokens_text(parts: &[&str]) -> String {
+    let mut out = String::new();
+    for part in parts {
+        let p = part.trim();
+        if p.is_empty() {
+            continue;
+        }
+        if !out.is_empty() {
+            let prev_ascii = out.chars().last().is_some_and(|c| c.is_ascii_alphanumeric());
+            let next_ascii = p.chars().next().is_some_and(|c| c.is_ascii_alphanumeric());
+            if prev_ascii && next_ascii {
+                out.push(' ');
+            }
+        }
+        out.push_str(p);
+    }
+    out
+}
+
+/// Deterministically groups spoken transcript tokens into sentence/clause-level `NarrationBeat`s
+/// so the agent can split and match visual shots directly against audio timing.
+pub fn extract_narration_beats(
+    transcript: &Transcript,
+    audio_tracks: &[AudioTrackClip],
+    pause_split_ms: u64,
+) -> Vec<NarrationBeat> {
+    let split_gap = pause_split_ms.max(200);
+    let voiceover_offset = audio_tracks
+        .iter()
+        .find(|t| t.role == AudioTrackRole::Voiceover)
+        .map(|t| t.out_start_ms)
+        .unwrap_or(0);
+
+    let spoken: Vec<_> = transcript
+        .tokens
+        .iter()
+        .filter(|t| !t.deleted && t.kind == TokenKind::Word && !t.text.trim().is_empty() && t.end_ms > t.start_ms)
+        .collect();
+    if spoken.is_empty() {
+        return Vec::new();
+    }
+
+    let mut beats = Vec::new();
+    let mut buf_start = 0usize;
+    for i in 0..spoken.len() {
+        let cur = spoken[i];
+        let next = spoken.get(i + 1).copied();
+        let gap_to_next = next.map(|n| n.start_ms.saturating_sub(cur.end_ms)).unwrap_or(u64::MAX);
+        let span_ms = cur.end_ms.saturating_sub(spoken[buf_start].start_ms);
+        let flush = next.is_none()
+            || is_sentence_ender(&cur.text)
+            || gap_to_next >= split_gap
+            || (span_ms >= 5_500 && gap_to_next >= 180);
+        if flush {
+            let slice = &spoken[buf_start..=i];
+            let first = slice[0];
+            let last = slice[slice.len() - 1];
+            let texts: Vec<&str> = slice.iter().map(|t| t.text.as_str()).collect();
+            let text = join_tokens_text(&texts);
+            let start_ms = voiceover_offset.saturating_add(first.start_ms);
+            let end_ms = voiceover_offset.saturating_add(last.end_ms);
+            let duration_ms = end_ms.saturating_sub(start_ms);
+            let beat_index = beats.len();
+            beats.push(NarrationBeat {
+                beat_index,
+                text,
+                start_ms,
+                end_ms,
+                duration_ms,
+                start_token_id: first.id,
+                end_token_id: last.id,
+                word_anchor: WordAnchor {
+                    start_token_id: Some(first.id),
+                    end_token_id: Some(last.id),
+                    phrase: None,
+                    start_offset_ms: 0,
+                    end_offset_ms: 0,
+                },
+            });
+            buf_start = i + 1;
+        }
+    }
+    beats
+}
+
+/// Automatically populates `transcript_snippet` and `has_speech` on each `ShotCard`
+/// by intersecting its `[start_ms, end_ms]` with the corresponding asset's transcript.
+pub fn hydrate_shot_cards_from_transcripts(
+    cards: &mut [ShotCard],
+    primary_transcript: &Transcript,
+    asset_transcripts: &BTreeMap<String, Transcript>,
+) {
+    for card in cards.iter_mut() {
+        let source_transcript = if card.asset_id == PRIMARY_ASSET_ID {
+            asset_transcripts
+                .get(PRIMARY_ASSET_ID)
+                .unwrap_or(primary_transcript)
+        } else if let Some(t) = asset_transcripts.get(&card.asset_id) {
+            t
+        } else {
+            continue;
+        };
+        if source_transcript.tokens.is_empty() {
+            continue;
+        }
+        let overlapping: Vec<&str> = source_transcript
+            .tokens
+            .iter()
+            .filter(|t| {
+                !t.deleted
+                    && t.kind == TokenKind::Word
+                    && t.end_ms > card.start_ms
+                    && t.start_ms < card.end_ms
+            })
+            .map(|t| t.text.as_str())
+            .collect();
+        if overlapping.is_empty() {
+            if card.has_speech.is_none() {
+                card.has_speech = Some(false);
+            }
+        } else {
+            card.has_speech = Some(true);
+            if card.transcript_snippet.as_deref().is_none_or(|s| s.trim().is_empty()) {
+                let mut snippet = join_tokens_text(&overlapping);
+                if snippet.chars().count() > 80 {
+                    snippet = snippet.chars().take(80).collect::<String>() + "…";
+                }
+                card.transcript_snippet = Some(snippet);
+            }
+        }
+    }
+}
+
+/// Resolves `shot_id` references inside a `ShotSheet` against indexed `ShotCard`s,
+/// automatically filling `asset_id` / `src_start_ms` / `src_end_ms` and centering `ACTION`
+/// shots around `peak_ms` when trimming to a shorter narration beat.
+pub fn hydrate_shot_sheet_from_cards(sheet: &mut ShotSheet, cards: &[ShotCard]) {
+    if cards.is_empty() {
+        return;
+    }
+    for entry in &mut sheet.entries {
+        let Some(ref sid) = entry.shot_id else {
+            continue;
+        };
+        let Some(card) = cards.iter().find(|c| c.shot_id == *sid) else {
+            continue;
+        };
+        if entry.asset_id.trim().is_empty() || entry.asset_id == PRIMARY_ASSET_ID {
+            entry.asset_id = card.asset_id.clone();
+        }
+        if entry.src_start_ms == 0 && entry.src_end_ms.is_none() && card.end_ms > card.start_ms {
+            let target_ms = entry.out_end_ms.saturating_sub(entry.out_start_ms);
+            let card_dur = card.end_ms.saturating_sub(card.start_ms);
+            if target_ms > 0 && card_dur > target_ms {
+                if let Some(peak) = card.peak_ms.filter(|&p| p >= card.start_ms && p <= card.end_ms) {
+                    let half = target_ms / 2;
+                    let start = peak.saturating_sub(half).clamp(card.start_ms, card.end_ms.saturating_sub(target_ms));
+                    entry.src_start_ms = start;
+                    entry.src_end_ms = Some((start + target_ms).min(card.end_ms));
+                } else {
+                    entry.src_start_ms = card.start_ms;
+                    entry.src_end_ms = Some((card.start_ms + target_ms).min(card.end_ms));
+                }
+            } else {
+                entry.src_start_ms = card.start_ms;
+                entry.src_end_ms = Some(card.end_ms);
+            }
+        }
+    }
+}
+
 /// Structured storyboard checkpoint between script/voiceover and `EditPlan` compilation.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
@@ -284,17 +490,21 @@ pub struct ShotSheet {
     pub title: String,
     #[serde(default)]
     pub preset: ShortFormPreset,
+    /// When `true`, compiles approved entries sequentially via `AssembleTimeline` to drive Track 0
+    /// from voiceover/script beats (supporting both `primary` and B-roll cuts of any total length).
+    #[serde(default)]
+    pub audio_driven: bool,
     #[serde(default)]
     pub entries: Vec<ShotSheetEntry>,
 }
 
 /// Compiles a reviewed `ShotSheet` into a single atomic `EditPatch`.
 ///
-/// Entries marked `Skipped` are ignored. Non-primary entries compile to `InsertBroll`
-/// operations preserving primary audio when requested, followed by optional `SetClipCrop`,
-/// `SetClipEffects`, and `SetClipTransition` ops.
+/// Entries marked `Skipped` are ignored. When `sheet.audio_driven` is enabled (or when entries
+/// cut `primary` footage into non-identity output windows), compiles cleanly via `AssembleTimeline`
+/// so every clip gets its exact source trim, duration alignment, crop, effect, and transition.
+/// Otherwise compiles B-roll cutaways via `InsertBroll` preserving primary speech audio.
 pub fn compile_shot_sheet_to_patch(sheet: &ShotSheet) -> EditPatch {
-    let mut ops: Vec<ClipEditOp> = Vec::new();
     let mut active_entries: Vec<&ShotSheetEntry> = sheet
         .entries
         .iter()
@@ -302,6 +512,64 @@ pub fn compile_shot_sheet_to_patch(sheet: &ShotSheet) -> EditPatch {
         .collect();
     active_entries.sort_by_key(|e| (e.out_start_ms, e.sentence_index));
 
+    let uses_primary_retime = active_entries.iter().any(|e| {
+        (e.asset_id.is_empty() || e.asset_id == PRIMARY_ASSET_ID)
+            && (e.src_end_ms.is_some() || e.src_start_ms != e.out_start_ms)
+    });
+
+    if sheet.audio_driven || uses_primary_retime {
+        let mut clips = Vec::with_capacity(active_entries.len());
+        let mute_video_audio = active_entries.iter().all(|e| !e.keep_primary_audio) || sheet.audio_driven;
+        for entry in active_entries {
+            let transition_in = entry
+                .transition_in
+                .filter(|k| *k != TransitionKind::None)
+                .map(|kind| ClipTransition {
+                    kind,
+                    duration_ms: match kind {
+                        TransitionKind::FlashWhite => 180,
+                        TransitionKind::FadeBlack => 280,
+                        TransitionKind::None => 0,
+                    },
+                });
+            let effects = entry
+                .effect
+                .map(|kind| {
+                    vec![VisualEffectSpec {
+                        kind,
+                        intensity: 0.6,
+                        duration_ms: Some(400),
+                    }]
+                })
+                .unwrap_or_default();
+            let asset_id = if entry.asset_id.trim().is_empty() {
+                PRIMARY_ASSET_ID.to_owned()
+            } else {
+                entry.asset_id.clone()
+            };
+            clips.push(TimelineClipSpec {
+                asset_id,
+                src_start_ms: entry.src_start_ms,
+                src_end_ms: entry.src_end_ms,
+                target_duration_ms: Some(entry.out_end_ms.saturating_sub(entry.out_start_ms)),
+                keep_audio: entry.keep_primary_audio && !sheet.audio_driven,
+                crop_rect: entry.crop_rect.and_then(|c| c.normalized()),
+                crop_fit_mode: entry.crop_fit_mode,
+                effects,
+                transition_in,
+            });
+        }
+        return EditPatch {
+            short_form_preset: (sheet.preset != ShortFormPreset::None).then_some(sheet.preset),
+            add_clip_ops: vec![ClipEditOp::AssembleTimeline {
+                clips,
+                mute_video_audio,
+            }],
+            ..Default::default()
+        };
+    }
+
+    let mut ops: Vec<ClipEditOp> = Vec::new();
     for entry in active_entries {
         let transition_in = entry
             .transition_in
@@ -336,7 +604,7 @@ pub fn compile_shot_sheet_to_patch(sheet: &ShotSheet) -> EditPatch {
 
         if let Some(crop) = entry.crop_rect.and_then(|c| c.normalized()) {
             ops.push(ClipEditOp::SetClipCrop {
-                segment_index: None,
+                segment_index: Some(entry.sentence_index),
                 crop_rect: Some(crop),
                 crop_fit_mode: Some(entry.crop_fit_mode),
             });

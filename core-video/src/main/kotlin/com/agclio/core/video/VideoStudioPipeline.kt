@@ -138,16 +138,17 @@ class VideoStudioPipeline(
     ): VideoBridgeClient.AddedAssetResult {
         val captured = scope ?: bridgeClient.captureScope()
         val probe = SafMediaProber.probe(appContext, uri)
-        val shouldTranscribe = (transcribeAudio || useAsVoiceover) && probe.hasAudio
-        val transcript = if (shouldTranscribe) {
-            transcribeMediaUriOfflineFirst(
+        val shouldAnalyzeAudio = (transcribeAudio || useAsVoiceover || kind == AssetKind.AUDIO) && probe.hasAudio
+        val (transcript, audioProfile) = if (shouldAnalyzeAudio) {
+            analyzeAndTranscribeAudioOfflineFirst(
                 uri = uri,
                 durationMs = probe.durationMs,
+                runAsr = transcribeAudio || useAsVoiceover,
                 asrTranscriber = asrTranscriber,
                 language = language,
             )
         } else {
-            null
+            null to null
         }
         return bridgeClient.addAsset(
             planId = planId,
@@ -156,6 +157,7 @@ class VideoStudioPipeline(
             label = label ?: probe.fileName.takeIf { it.isNotBlank() },
             transcript = transcript,
             useAsVoiceover = useAsVoiceover,
+            audioProfile = audioProfile,
             scope = captured,
         )
     }
@@ -166,29 +168,36 @@ class VideoStudioPipeline(
         val storyboard: VideoBridgeClient.StoryboardSnapshot,
     )
 
-    private suspend fun transcribeMediaUriOfflineFirst(
+    private suspend fun analyzeAndTranscribeAudioOfflineFirst(
         uri: Uri,
         durationMs: Long,
+        runAsr: Boolean,
         asrTranscriber: AsrTranscriber?,
         language: String,
-    ): Transcript? {
-        val tempWav = File.createTempFile("agclio_voiceover_asr_", ".wav", appContext.cacheDir)
+    ): Pair<Transcript?, AudioProfile?> {
+        val tempWav = File.createTempFile("agclio_audio_analyze_", ".wav", appContext.cacheDir)
         return try {
             when (val extracted = AudioTrackExtractor.extractTo16kMonoWav(appContext, uri, tempWav, sourceDurationMs = durationMs)) {
                 is AudioTrackExtractor.Result.Extracted -> {
-                    val localSenseVoice = LocalSenseVoiceAsrTranscriber(appContext)
-                    val transcriber = localSenseVoice.takeIf { it.isAvailable() } ?: asrTranscriber
-                    if (transcriber != null) {
-                        transcriber.transcribe(extracted.wavFile, language = language)
+                    val profile = AudioBeatAnalyzer.analyzeWav(extracted.wavFile)
+                    val transcript = if (runAsr) {
+                        val localSenseVoice = LocalSenseVoiceAsrTranscriber(appContext)
+                        val transcriber = localSenseVoice.takeIf { it.isAvailable() } ?: asrTranscriber
+                        if (transcriber != null) {
+                            transcriber.transcribe(extracted.wavFile, language = language)
+                        } else {
+                            LocalSilenceVadFallback.detectSpeechAndSilence(
+                                wavFile = extracted.wavFile,
+                                sampleRate = extracted.sampleRate,
+                                language = language,
+                            )
+                        }
                     } else {
-                        LocalSilenceVadFallback.detectSpeechAndSilence(
-                            wavFile = extracted.wavFile,
-                            sampleRate = extracted.sampleRate,
-                            language = language,
-                        )
+                        null
                     }
+                    transcript to profile
                 }
-                else -> null
+                else -> null to null
             }
         } finally {
             runCatching { tempWav.delete() }

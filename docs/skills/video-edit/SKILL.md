@@ -22,7 +22,8 @@ description: Edit short-form vertical videos (talking-head, feed ads, script-to-
 
 1. **`video_session`**：
    - `action="latest"` / `action="list"`：发现或切换已保存会话。
-   - `action="add_asset"`：向素材池注册新的视频、图片/贴纸或音频素材（含离线 AI 配音 WAV、`asset: { assetId, kind: "video"|"image"|"audio", probe, label }`）。
+   - `action="add_asset"`：向素材池注册新的视频、图片/贴纸或音频素材（含离线 AI 配音 WAV、`asset: { assetId, kind: "video"|"image"|"audio", probe, label, audioProfile }`）。
+   - `action="synthesize_voiceover"`：把用户提供、调研获取或看画面写好的文案（`script`）交给 Android 端 Kokoro 离线 TTS 合成带精确句级时码的配音 WAV，自动静音原片并挂为主配音轨，直接返回 `narrationBeats` 供后续按音频拆画面。
    - `action="undo"` / `action="select_version"`：一键撤回或切换任意历史版本。
 2. **`video_inspect`**：读取固定 `version`、源视频信息、素材池（`assets`）、独立音轨（`audioTracks`）、画中画（`pipTracks`）、贴片贴纸（`overlays`）、当前短视频预设（`shortFormPreset`）及时间轴。传 `assetId` 可直接抽取素材池中任意视频的源帧（`frameTimesMs` 1–12 点或 `sceneOverview: true`）。
 3. **`video_transcript`**：按固定 `version` 读取压缩口播/配音稿（`[#start..#end | 00.00-02.15]`，`~~删除线~~` 表示已标删词）。
@@ -44,7 +45,8 @@ description: Edit short-form vertical videos (talking-head, feed ads, script-to-
    - **3×3 编号拼图优先→沉淀文本镜头卡（低 Token 复盘）**：
      - 优先调用 `video_storyboard(action="get_contact_sheets")` 拉取 Android 端融合运动波谷、pHash 静态折叠与废片/NG 去重后生成的自适应 3×3 编号拼图（**动作段**占满一行 3 格 `A01-起 / A01-峰 / A01-止`，**静态段**折叠为 1 格 `S02 · 00:12.4 (静14.5s)`，黑帧/糊片与重复拍摄已自动过滤）；若尚未生成，再回退调用 `video_inspect(assetId=..., sceneOverview=true)`。
      - 看懂拼图后立即调用 `action="upsert_shots"` 批量回写语义字段（`summary`、`tags`、`shotScale`、`mood`、`clipName` 如 `01_咖啡倒液特写`、`keepForExport: true|false`，本地动作峰值与物理遥测会被自动保留）；用户只需“切素材”时直接给每个有效切片定名与留/删决策，即可在客户端一键无损批量导出独立 `.mp4` 切片；后续多轮改文案只需查 `action="list_shots"`（默认自动隐藏废片）。
-   - **先审分镜表，再编时间线**：用 `action="set_sheet"` 产出结构化 `ShotSheet`（每句文案对应的候选素材、`wordAnchor`、裁切与转场），允许用户用 `action="update_entry"` 局部审批、替换或跳过单条镜头，确认后调用 `action="compile_sheet"` 原子编译为一个新的 `EditPlan` 版本。
+   - **音画联合简报（`action="get_edit_brief"`）**：一次拉取当前主配音/口播的句级 `narrationBeats`（精确起止毫秒与 `wordAnchor`）、BGM/音频的 `audioProfile`（`bpm`、鼓点 `beatTimesMs`、高潮 `peakTimesMs`），以及自动回填了原声台词（`transcriptSnippet`、`hasSpeech`）的有效 `ShotCard` 列表，先综合音画信息再规划剪辑。
+   - **音频驱动拆画面（`set_sheet` → `compile_sheet`）**：用 `action="set_sheet"` 产出结构化 `ShotSheet`（配音/混剪场景设 `audioDriven: true`，每条分镜直接引用 `shotId` 与 `wordAnchor`，编译时自动按动作高光 `peakMs` 对齐句段时长，支持主轨 `primary` 与 B-roll 混合重排）；允许用户用 `action="update_entry"` 局部审批、替换或跳过单条镜头，确认后调用 `action="compile_sheet"` 原子编译为一个新的 `EditPlan` 版本。
    - **16:9→9:16 主体/人脸平滑追踪裁切**：调用 `action="compute_reframe"` 传入主体采样框（`samples`），自动经死区+指数平滑生成防抖 `CropRect` 与 `TransformKeyframe`，可设 `applyToSegmentIndex` 或 `applyToAllSegments: true` 直接应用。
    - **词锚定（`wordAnchor`）**：给贴纸/花字（`addOverlays`）、画中画（`addPipTracks`）、音效（`addAudioTracks`）或分镜表条目附加 `wordAnchor: {startTokenId, endTokenId, phrase, startOffsetMs, endOffsetMs}`，即便后续删气口、改语速或换配音，系统也会自动重新对齐输出时码（关闭硬字幕时同样生效）。
 6. **`video_export`**：提交固定 `planId` / `version`、`resolution`（`1080p`/`720p`/`source`）与 `includeSrt`，返回 `jobId`；通过 `jobId` 查询至 `completed` 且附真实 `artifact` 与机械 QA（`qa`）结果后才能报告导出成功。

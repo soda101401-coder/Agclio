@@ -25,6 +25,7 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import org.json.JSONObject
 
 @Serializable
@@ -53,6 +54,22 @@ internal data class ClaimedVideoJob(
         "1080p" -> Media3VideoEngine.ExportResolution.P1080
         "source" -> Media3VideoEngine.ExportResolution.SOURCE
         else -> error("无法识别导出分辨率：$resolution")
+    }
+}
+
+@Serializable
+internal data class ClaimedVoiceoverJob(
+    val jobId: String,
+    val planId: String,
+    val voiceoverScript: String,
+    val voiceoverSpeaker: String? = null,
+    val voiceoverSpeed: Float? = null,
+) {
+    fun validate(): ClaimedVoiceoverJob {
+        require(jobId.isNotBlank() && planId.isNotBlank() && voiceoverScript.isNotBlank()) {
+            "配音合成任务缺少有效文案或会话标识"
+        }
+        return this
     }
 }
 
@@ -89,7 +106,8 @@ object VideoExportHost {
     suspend fun serve(context: Context, host: RustLocalBridge.Session): Unit = coroutineScope {
         val export = Lane("export")
         val frames = Lane("frames")
-        val lanes = listOf(export, frames)
+        val voiceover = Lane("voiceover")
+        val lanes = listOf(export, frames, voiceover)
         val events = launch {
             try {
                 while (host.isAlive) {
@@ -108,8 +126,13 @@ object VideoExportHost {
                                 }
                                 "video.export.requested" -> export.wake.trySend(Unit)
                                 "video.frames.requested" -> frames.wake.trySend(Unit)
-                                "video.export.cancelled", "video.frames.cancelled" -> {
-                                    val lane = if (event.optString("type") == "video.frames.cancelled") frames else export
+                                "video.voiceover.requested" -> voiceover.wake.trySend(Unit)
+                                "video.export.cancelled", "video.frames.cancelled", "video.voiceover.cancelled" -> {
+                                    val lane = when (event.optString("type")) {
+                                        "video.frames.cancelled" -> frames
+                                        "video.voiceover.cancelled" -> voiceover
+                                        else -> export
+                                    }
                                     val payload = event.optJSONObject("payload") ?: return@collect
                                     val id = payload.optString("jobId")
                                     if (id.isNotBlank() &&
@@ -164,12 +187,19 @@ object VideoExportHost {
                 kotlinx.coroutines.supervisorScope {
                     val task = async(start = CoroutineStart.LAZY) {
                         check(claimed.optString("kind", "export") == lane.kind) { "Video job kind changed" }
-                        if (lane.kind == "export") {
-                            val spec = VideoBridgeClient.json.decodeFromString<ClaimedVideoJob>(claimed.toString()).validate()
-                            Outcome(artifact = render(context, spec, ownedOutput))
-                        } else {
-                            val spec = VideoBridgeClient.json.decodeFromString<ClaimedFrameJob>(claimed.toString()).validate()
-                            Outcome(visual = VideoFrameReader.read(context, spec))
+                        when (lane.kind) {
+                            "export" -> {
+                                val spec = VideoBridgeClient.json.decodeFromString<ClaimedVideoJob>(claimed.toString()).validate()
+                                Outcome(artifact = render(context, spec, ownedOutput))
+                            }
+                            "voiceover" -> {
+                                val spec = VideoBridgeClient.json.decodeFromString<ClaimedVoiceoverJob>(claimed.toString()).validate()
+                                Outcome(voiceover = synthesizeVoiceoverReceipt(context, spec))
+                            }
+                            else -> {
+                                val spec = VideoBridgeClient.json.decodeFromString<ClaimedFrameJob>(claimed.toString()).validate()
+                                Outcome(visual = VideoFrameReader.read(context, spec))
+                            }
                         }
                     }
                     val running = Active(id, task)
@@ -181,6 +211,7 @@ object VideoExportHost {
                         result.put("status", "completed")
                         outcome.artifact?.let { result.put("artifact", it.receipt) }
                         outcome.visual?.let { result.put("visual", it) }
+                        outcome.voiceover?.let { result.put("voiceover", it) }
                     } catch (cancelled: CancellationException) {
                         ownedOutput.get()?.remove()
                         currentCoroutineContext().ensureActive()
@@ -197,6 +228,7 @@ object VideoExportHost {
                     artifact = null
                     result.remove("artifact")
                     result.remove("visual")
+                    result.remove("voiceover")
                     result.put("status", "cancelled").put("error", "Video job cancelled")
                 }
                 finish(host, id, result, artifact)
@@ -295,4 +327,30 @@ object VideoExportHost {
     }
 
     private const val TAG = "VideoExportHost"
+
+    private suspend fun synthesizeVoiceoverReceipt(
+        context: Context,
+        spec: ClaimedVoiceoverJob,
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val dir = File(context.filesDir, "video_voiceovers").apply { mkdirs() }
+        val wavFile = File(dir, "vo_${spec.planId}_${System.currentTimeMillis()}.wav")
+        val synthesized = VideoVoiceoverSynthesizer.synthesizeScript(
+            context = context,
+            script = spec.voiceoverScript,
+            outputFile = wavFile,
+            voice = spec.voiceoverSpeaker?.takeIf { it.isNotBlank() } ?: "zf_xiaobei",
+            speed = spec.voiceoverSpeed?.coerceIn(0.7f, 1.5f) ?: 1.05f,
+        )
+        val audioProfile = AudioBeatAnalyzer.analyzeWav(synthesized.wavFile)
+        JSONObject().apply {
+            put("planId", spec.planId)
+            put("contentUri", synthesized.contentUri)
+            put("probe", JSONObject(VideoBridgeClient.json.encodeToString(synthesized.probe)))
+            put("transcript", JSONObject(VideoBridgeClient.json.encodeToString(synthesized.transcript)))
+            if (audioProfile != null) {
+                put("audioProfile", JSONObject(VideoBridgeClient.json.encodeToString(audioProfile)))
+            }
+            put("label", "AI 配音")
+        }
+    }
 }

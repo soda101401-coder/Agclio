@@ -45,6 +45,7 @@ class VideoBridgeClient(
         val label: String? = null,
         val transcript: Transcript? = null,
         val useAsVoiceover: Boolean = false,
+        val audioProfile: AudioProfile? = null,
     )
 
     @Serializable
@@ -284,6 +285,7 @@ class VideoBridgeClient(
         label: String? = null,
         transcript: Transcript? = null,
         useAsVoiceover: Boolean = false,
+        audioProfile: AudioProfile? = null,
         scope: Scope? = null,
     ): AddedAssetResult = scoped(scope) { captured ->
         val payload = json.encodeToString(
@@ -294,6 +296,7 @@ class VideoBridgeClient(
                 label = label,
                 transcript = transcript,
                 useAsVoiceover = useAsVoiceover,
+                audioProfile = audioProfile,
             ),
         )
         val env = postJson<AddAssetEnvelope>(

@@ -33,7 +33,7 @@ use tokio::sync::Mutex;
 use agclio_video_plan::{
     build_plan_with_assets, pack_transcript, render_srt, AssetKind, ContactSheetArtifact,
     EditPatch, EditPlan, EditRequest, MediaAsset, MediaProbe, ShotCard, ShotSheet, Transcript,
-    PRIMARY_ASSET_ID, AudioTrackClip, AudioTrackRole, ClipEditOp,
+    PRIMARY_ASSET_ID, AudioProfile, AudioTrackClip, AudioTrackRole, ClipEditOp,
 };
 
 use super::mcp_protocol::negotiate_mcp_protocol_version;
@@ -136,18 +136,20 @@ struct CreateSessionBody {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct AddAssetBody {
+pub(super) struct AddAssetBody {
     #[serde(default)]
-    asset_id: Option<String>,
+    pub(super) asset_id: Option<String>,
     #[serde(default)]
-    kind: AssetKind,
-    probe: MediaProbe,
+    pub(super) kind: AssetKind,
+    pub(super) probe: MediaProbe,
     #[serde(default)]
-    label: Option<String>,
+    pub(super) label: Option<String>,
     #[serde(default)]
-    transcript: Option<Transcript>,
+    pub(super) transcript: Option<Transcript>,
     #[serde(default)]
-    use_as_voiceover: bool,
+    pub(super) use_as_voiceover: bool,
+    #[serde(default)]
+    pub(super) audio_profile: Option<AudioProfile>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -539,6 +541,7 @@ async fn add_asset_core(
             kind: body.kind,
             probe: body.probe,
             label: body.label,
+            audio_profile: body.audio_profile,
         };
         if let Some(existing) = record.assets.iter_mut().find(|a| a.asset_id == raw_id) {
             *existing = asset.clone();
@@ -559,8 +562,8 @@ async fn add_asset_core(
             let vo_patch = EditPatch {
                 add_clip_ops: vec![ClipEditOp::SetClipAudio {
                     segment_index: None,
-                    volume: 0.0,
-                    muted: true,
+                    volume: Some(0.0),
+                    muted: Some(true),
                 }],
                 remove_audio_track_ids: vec!["voiceover_primary".to_owned()],
                 add_audio_tracks: vec![AudioTrackClip {

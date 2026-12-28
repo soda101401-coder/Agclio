@@ -98,6 +98,23 @@ pub enum AssetKind {
 }
 
 /// Media asset registered in a multi-asset editing project (primary video, B-roll, image, BGM, voiceover).
+/// Compact on-device audio analysis profile (tempo, beat/energy peaks, speech spans)
+/// attached to audio/BGM/voiceover assets so agents can align cuts to audio rhythm.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioProfile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bpm: Option<f32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub beat_times_ms: Vec<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub peak_times_ms: Vec<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub speech_segments: Vec<(u64, u64)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peak_dbfs: Option<f32>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaAsset {
@@ -107,6 +124,8 @@ pub struct MediaAsset {
     pub probe: MediaProbe,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio_profile: Option<AudioProfile>,
 }
 
 impl MediaAsset {
@@ -116,6 +135,7 @@ impl MediaAsset {
             kind: AssetKind::Video,
             probe: probe.clone(),
             label: (!probe.file_name.is_empty()).then(|| probe.file_name.clone()),
+            audio_profile: None,
         }
     }
 }
@@ -776,6 +796,37 @@ pub enum ClipEditOp {
         #[serde(default)]
         keyframes: Vec<TransformKeyframe>,
     },
+    /// Rebuild Track 0 sequentially from explicit audio-driven clips (primary or B-roll assets)
+    /// so visual cuts follow a voiceover or script timeline without being capped by primary video length.
+    AssembleTimeline {
+        clips: Vec<TimelineClipSpec>,
+        #[serde(default = "default_true", rename = "muteVideoAudio")]
+        mute_video_audio: bool,
+    },
+}
+
+/// One clip entry used by `ClipEditOp::AssembleTimeline` for audio-driven visual assembly.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineClipSpec {
+    #[serde(default = "default_primary_asset_id")]
+    pub asset_id: String,
+    #[serde(default)]
+    pub src_start_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub src_end_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_duration_ms: Option<u64>,
+    #[serde(default)]
+    pub keep_audio: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop_rect: Option<CropRect>,
+    #[serde(default)]
+    pub crop_fit_mode: CropFitMode,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<VisualEffectSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition_in: Option<ClipTransition>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]

@@ -31,11 +31,11 @@ pub use captions::{
     render_srt, wrap_caption_lines,
 };
 pub use model::{
-    AspectRatio, AssetKind, AudioDuckingConfig, AudioTrackClip, AudioTrackRole,
+    AspectRatio, AssetKind, AudioDuckingConfig, AudioProfile, AudioTrackClip, AudioTrackRole,
     CaptionBackground, CaptionBackgroundStyle, CaptionEvent, CaptionPreset, CaptionStyleConfig, CaptionWordTiming, ClipEditOp, ClipTransition, ColorGrade, CropFitMode,
     CropRect, EasingKind, EditPatch, EditPlan, EditRequest, EditStyle, KeptSegment, MaskKind,
     MaskSpec, MediaAsset, MediaProbe, OverlayEntranceAnim, OverlayItem, OverlayKind,
-    OverlayPosition, PipTrackItem, PlanStats, SafeZone, ShortFormPreset, Token, TokenKind,
+    OverlayPosition, PipTrackItem, PlanStats, SafeZone, ShortFormPreset, TimelineClipSpec, Token, TokenKind,
     Transcript, TransformKeyframe, TransitionKind, VisualEffectKind, VisualEffectSpec,
     PRIMARY_ASSET_ID,
 };
@@ -44,7 +44,8 @@ pub use planner::{build_plan, build_plan_with_assets};
 pub use rules::StyleRules;
 pub use shots::{
     compile_shot_sheet_to_patch, compute_auto_reframe, compute_scan_interval_ms,
-    ContactSheetArtifact, ContactSheetCell, ReframeConfig, ReframeResult, ShotCard,
+    extract_narration_beats, hydrate_shot_cards_from_transcripts, hydrate_shot_sheet_from_cards,
+    ContactSheetArtifact, ContactSheetCell, NarrationBeat, ReframeConfig, ReframeResult, ShotCard,
     ShotEntryStatus, ShotKind, ShotSamplingMode, ShotScale, ShotSheet, ShotSheetEntry, SubjectBox,
     SubjectSample,
 };
@@ -344,6 +345,7 @@ mod tests {
                 content_uri: Some("content://media/external/video/media/99".to_owned()),
             },
             label: Some("产品特写".to_owned()),
+            audio_profile: None,
         };
         let mut req = EditRequest::default();
         req.clip_ops.push(ClipEditOp::InsertBroll {
@@ -399,6 +401,7 @@ mod tests {
                 content_uri: Some("content://media/external/video/media/43".to_owned()),
             },
             label: Some("片尾".to_owned()),
+            audio_profile: None,
         };
         let bgm = MediaAsset {
             asset_id: "bgm_1".to_owned(),
@@ -415,6 +418,7 @@ mod tests {
                 content_uri: Some("content://media/external/audio/media/7".to_owned()),
             },
             label: Some("BGM".to_owned()),
+            audio_profile: None,
         };
 
         let mut req = EditRequest::default();
@@ -536,6 +540,7 @@ mod tests {
             kind: AssetKind::Video,
             probe: pip_probe,
             label: Some("facecam.mp4".to_owned()),
+            audio_profile: None,
         };
         let mut sticker_probe = sample_probe();
         sticker_probe.duration_ms = 0;
@@ -545,6 +550,7 @@ mod tests {
             kind: AssetKind::Image,
             probe: sticker_probe,
             label: Some("promo.png".to_owned()),
+            audio_profile: None,
         };
 
         let mut req = EditRequest::default();
@@ -819,6 +825,7 @@ mod tests {
         let sheet = ShotSheet {
             title: "Feed Ad v1".to_owned(),
             preset: ShortFormPreset::FeedAd,
+            audio_driven: false,
             entries: vec![
                 ShotSheetEntry {
                     entry_id: "e1".to_owned(),
@@ -932,5 +939,133 @@ mod tests {
         });
         assert!(req.caption_font_id.is_none());
         assert!(req.caption_style.is_none());
+    }
+
+    #[test]
+    fn narration_beats_and_shot_card_audio_hydration_work_together() {
+        let transcript = Transcript {
+            language: "zh".to_owned(),
+            tokens: vec![
+                tok(0, "第一句开场。", 0, 1_500),
+                tok(1, "第二句看咖啡倒液", 1_600, 3_800),
+                tok(2, "结尾转化！", 4_400, 6_000),
+            ],
+        };
+        let beats = extract_narration_beats(&transcript, &[], 450);
+        assert_eq!(beats.len(), 3);
+        assert_eq!(beats[0].text, "第一句开场。");
+        assert_eq!(beats[1].start_ms, 1_600);
+        assert_eq!(beats[1].end_ms, 3_800);
+        assert_eq!(beats[2].word_anchor.start_token_id, Some(2));
+
+        let mut cards = vec![
+            ShotCard {
+                shot_id: "shot_1".to_owned(),
+                asset_id: PRIMARY_ASSET_ID.to_owned(),
+                start_ms: 1_500,
+                end_ms: 4_000,
+                keyframe_ms: 2_600,
+                width: 1080,
+                height: 1920,
+                has_audio: true,
+                summary: Some("手冲咖啡".to_owned()),
+                tags: vec!["咖啡".to_owned()],
+                subject_box: None,
+                shot_scale: Some(ShotScale::CloseUp),
+                motion_score: Some(0.55),
+                sharpness_score: Some(0.9),
+                has_embedded_text: None,
+                embedded_text_region: None,
+                mood: None,
+                contact_sheet_label: Some("A01".to_owned()),
+                shot_kind: Some(ShotKind::Action),
+                peak_ms: Some(2_700),
+                discard_reason: None,
+                cluster_id: None,
+                static_span_ms: None,
+                keep_for_export: Some(true),
+                clip_name: Some("01_倒咖啡".to_owned()),
+                transcript_snippet: None,
+                has_speech: None,
+            },
+        ];
+        hydrate_shot_cards_from_transcripts(&mut cards, &transcript, &BTreeMap::new());
+        assert_eq!(cards[0].has_speech, Some(true));
+        assert!(cards[0].transcript_snippet.as_deref().unwrap_or("").contains("第二句看咖啡倒液"));
+    }
+
+    #[test]
+    fn audio_driven_shot_sheet_hydrates_action_peak_and_assembles_primary_and_broll_timeline() {
+        let cards = vec![
+            ShotCard {
+                shot_id: "s_primary".to_owned(),
+                asset_id: PRIMARY_ASSET_ID.to_owned(),
+                start_ms: 2_000,
+                end_ms: 8_000,
+                keyframe_ms: 5_000,
+                width: 1080,
+                height: 1920,
+                has_audio: true,
+                summary: None,
+                tags: vec![],
+                subject_box: None,
+                shot_scale: None,
+                motion_score: Some(0.6),
+                sharpness_score: Some(0.9),
+                has_embedded_text: None,
+                embedded_text_region: None,
+                mood: None,
+                contact_sheet_label: None,
+                shot_kind: Some(ShotKind::Action),
+                peak_ms: Some(5_000),
+                discard_reason: None,
+                cluster_id: None,
+                static_span_ms: None,
+                keep_for_export: Some(true),
+                clip_name: None,
+                transcript_snippet: None,
+                has_speech: None,
+            },
+        ];
+        let mut sheet = ShotSheet {
+            title: "Voiceover Cut".to_owned(),
+            preset: ShortFormPreset::CommentaryMontage,
+            audio_driven: true,
+            entries: vec![ShotSheetEntry {
+                entry_id: "e1".to_owned(),
+                sentence_index: 0,
+                narration_text: "看动作高光".to_owned(),
+                word_anchor: None,
+                out_start_ms: 0,
+                out_end_ms: 2_000,
+                asset_id: String::new(),
+                src_start_ms: 0,
+                src_end_ms: None,
+                shot_id: Some("s_primary".to_owned()),
+                keep_primary_audio: false,
+                crop_rect: Some(CropRect { left: 0.1, top: 0.0, right: 0.9, bottom: 1.0 }),
+                crop_fit_mode: CropFitMode::Fill,
+                effect: Some(VisualEffectKind::ZoomPunch),
+                transition_in: Some(TransitionKind::FlashWhite),
+                status: ShotEntryStatus::Approved,
+            }],
+        };
+        hydrate_shot_sheet_from_cards(&mut sheet, &cards);
+        // Peak is at 5000ms, target duration is 2000ms -> centered around peak: [4000, 6000]
+        assert_eq!(sheet.entries[0].asset_id, PRIMARY_ASSET_ID);
+        assert_eq!(sheet.entries[0].src_start_ms, 4_000);
+        assert_eq!(sheet.entries[0].src_end_ms, Some(6_000));
+
+        let patch = compile_shot_sheet_to_patch(&sheet);
+        let mut req = EditRequest::default();
+        req.apply_patch(patch);
+        let plan = build_plan("p_audio_driven", 1, &sample_probe(), &Transcript::default(), &req);
+        assert_eq!(plan.kept_segments.len(), 1);
+        assert_eq!(plan.kept_segments[0].src_start_ms, 4_000);
+        assert_eq!(plan.kept_segments[0].src_end_ms, 6_000);
+        assert_eq!(plan.kept_segments[0].out_end_ms, 2_000);
+        assert!(plan.kept_segments[0].muted);
+        assert!(plan.kept_segments[0].crop_rect.is_some());
+        assert_eq!(plan.kept_segments[0].effects.len(), 1);
     }
 }

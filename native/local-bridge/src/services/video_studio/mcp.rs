@@ -32,10 +32,13 @@ fn tool_definitions() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "action": { "type": "string", "enum": ["list", "latest", "add_asset", "undo", "select_version"] },
+                    "action": { "type": "string", "enum": ["list", "latest", "add_asset", "synthesize_voiceover", "undo", "select_version"] },
                     "planId": { "type": "string", "description": "Optional session plan ID (defaults to latest active session)." },
                     "version": { "type": "integer", "description": "1-based version number to activate when action is select_version." },
-                    "asset": { "type": "object", "description": "Media asset to register when action is add_asset ({assetId, kind: video|image|audio, probe, label})." }
+                    "asset": { "type": "object", "description": "Media asset to register when action is add_asset ({assetId, kind: video|image|audio, probe, label, audioProfile})." },
+                    "script": { "type": "string", "description": "Narration script text to synthesize into an offline voiceover WAV + exact sentence-timed transcript when action is synthesize_voiceover." },
+                    "speaker": { "type": "string", "description": "Optional Kokoro voice/speaker ID for synthesize_voiceover." },
+                    "speed": { "type": "number", "description": "Optional speech speed multiplier (0.7..1.5) for synthesize_voiceover." }
                 },
                 "required": ["action"]
             }
@@ -309,6 +312,61 @@ pub(super) async fn handle_mcp_tool(
                     Err((_, err)) => mcp_tool_text(id, err, true),
                 }
             }
+            "synthesize_voiceover" => {
+                let plan_id = match resolve_target_plan_id(state, &args).await {
+                    Ok(pid) => pid,
+                    Err(err) => return mcp_tool_text(id, err, true),
+                };
+                let script = args.get("script").and_then(Value::as_str).unwrap_or("").trim().to_owned();
+                if script.is_empty() {
+                    return mcp_tool_text(id, "Missing non-empty script for synthesize_voiceover".to_owned(), true);
+                }
+                let speaker = args.get("speaker").and_then(Value::as_str).map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+                let speed = args.get("speed").and_then(Value::as_f64).map(|v| (v as f32).clamp(0.7, 1.5));
+                let rec = match required_record(state, &plan_id).await {
+                    Ok(r) => r,
+                    Err((_, err)) => return mcp_tool_text(id, err, true),
+                };
+                let Some(plan) = rec.active_plan().cloned() else {
+                    return mcp_tool_text(id, "Active video version missing".to_owned(), true);
+                };
+                let receipt = match jobs::synthesize_voiceover(state, plan, script, speaker, speed).await {
+                    Ok(r) => r,
+                    Err((_, err)) => return mcp_tool_text(id, err, true),
+                };
+                let body = AddAssetBody {
+                    asset_id: None,
+                    kind: AssetKind::Audio,
+                    probe: receipt.probe,
+                    label: receipt.label.or_else(|| Some("AI 配音".to_owned())),
+                    transcript: Some(receipt.transcript.clone()),
+                    use_as_voiceover: true,
+                    audio_profile: receipt.audio_profile.clone(),
+                };
+                match add_asset_core(state, &plan_id, body).await {
+                    Ok((snap, asset)) => {
+                        let beats = agclio_video_plan::extract_narration_beats(
+                            &receipt.transcript,
+                            &snap.plan.audio_tracks,
+                            450,
+                        );
+                        mcp_tool_text(
+                            id,
+                            serde_json::to_string_pretty(&json!({
+                                "planId": snap.plan_id,
+                                "activeVersion": snap.active_version,
+                                "asset": asset,
+                                "durationMs": asset.probe.duration_ms,
+                                "narrationBeatCount": beats.len(),
+                                "narrationBeats": beats,
+                            }))
+                            .unwrap_or_default(),
+                            false,
+                        )
+                    }
+                    Err((_, err)) => mcp_tool_text(id, err, true),
+                }
+            }
             "undo" | "select_version" => {
                 let plan_id = match resolve_target_plan_id(state, &args).await {
                     Ok(pid) => pid, Err(err) => return mcp_tool_text(id,err,true),
@@ -489,6 +547,17 @@ pub(super) async fn handle_mcp_tool(
         "video_storyboard" => {
             let action = args.get("action").and_then(Value::as_str).unwrap_or("");
             match action {
+                "get_edit_brief" => {
+                    let pause_split_ms = args.get("pauseSplitMs").and_then(Value::as_u64).unwrap_or(450);
+                    match storyboard::get_edit_brief_core(state, plan_id, pause_split_ms).await {
+                        Ok(brief) => mcp_tool_text(
+                            id,
+                            serde_json::to_string_pretty(&brief).unwrap_or_default(),
+                            false,
+                        ),
+                        Err((_, err)) => mcp_tool_text(id, err, true),
+                    }
+                }
                 "upsert_shots" => {
                     let shots: Vec<ShotCard> = match args.get("shots").cloned() {
                         Some(v) => match serde_json::from_value(v) {

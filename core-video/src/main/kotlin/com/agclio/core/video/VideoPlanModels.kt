@@ -37,11 +37,21 @@ enum class AssetKind {
 }
 
 @Serializable
+data class AudioProfile(
+    val bpm: Float? = null,
+    val beatTimesMs: List<Long> = emptyList(),
+    val peakTimesMs: List<Long> = emptyList(),
+    val speechSegments: List<List<Long>> = emptyList(),
+    val peakDbfs: Float? = null,
+)
+
+@Serializable
 data class MediaAsset(
     val assetId: String,
     val kind: AssetKind = AssetKind.VIDEO,
     val probe: MediaProbe,
     val label: String? = null,
+    val audioProfile: AudioProfile? = null,
 )
 
 @Serializable
@@ -882,6 +892,8 @@ data class ShotCard(
     val staticSpanMs: Long? = null,
     val keepForExport: Boolean? = null,
     val clipName: String? = null,
+    val transcriptSnippet: String? = null,
+    val hasSpeech: Boolean? = null,
 )
 
 @Serializable
@@ -952,6 +964,7 @@ data class ShotSheetEntry(
 data class ShotSheet(
     val title: String = "",
     val preset: ShortFormPreset = ShortFormPreset.NONE,
+    val audioDriven: Boolean = false,
     val entries: List<ShotSheetEntry> = emptyList(),
 )
 

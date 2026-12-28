@@ -3,9 +3,10 @@
 
 use super::*;
 use agclio_video_plan::{
-    compile_shot_sheet_to_patch, compute_auto_reframe, resolve_anchor_span, AspectRatio,
-    ClipEditOp, ContactSheetArtifact, CropFitMode, ReframeConfig, ReframeResult, ShotCard,
-    ShotKind, ShotSheet, ShotSheetEntry, SubjectSample,
+    compile_shot_sheet_to_patch, compute_auto_reframe, extract_narration_beats,
+    hydrate_shot_cards_from_transcripts, hydrate_shot_sheet_from_cards, resolve_anchor_span,
+    AspectRatio, AudioTrackRole, ClipEditOp, ContactSheetArtifact, CropFitMode, ReframeConfig,
+    ReframeResult, ShotCard, ShotKind, ShotSheet, ShotSheetEntry, SubjectSample,
 };
 
 #[derive(Debug, Deserialize)]
@@ -128,11 +129,22 @@ pub(super) async fn upsert_shots_core(
                 if card.clip_name.is_none() {
                     card.clip_name = existing.clip_name.clone();
                 }
+                if card.transcript_snippet.is_none() {
+                    card.transcript_snippet = existing.transcript_snippet.clone();
+                }
+                if card.has_speech.is_none() {
+                    card.has_speech = existing.has_speech;
+                }
                 *existing = card;
             } else {
                 record.shot_cards.push(card);
             }
         }
+        hydrate_shot_cards_from_transcripts(
+            &mut record.shot_cards,
+            &record.transcript,
+            &record.asset_transcripts,
+        );
         record.shot_cards.sort_by(|a, b| {
             a.asset_id
                 .cmp(&b.asset_id)
@@ -153,7 +165,12 @@ pub(super) async fn list_shots_core(
     tag: Option<&str>,
     include_discarded: bool,
 ) -> Result<Vec<ShotCard>, EditError> {
-    let record = required_record(state, plan_id).await?;
+    let mut record = required_record(state, plan_id).await?;
+    hydrate_shot_cards_from_transcripts(
+        &mut record.shot_cards,
+        &record.transcript,
+        &record.asset_transcripts,
+    );
     let tag_lower = tag.map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty());
     let asset_filter = asset_id.map(str::trim).filter(|s| !s.is_empty());
     Ok(record
@@ -239,6 +256,11 @@ pub(super) async fn compile_sheet_core(
 
     // Resolve any word-anchored shot-sheet entries against the current output speech timing
     // so B-roll assignments stay locked to narration sentences even after speech edits.
+    let vo_offset = active
+        .audio_tracks
+        .iter()
+        .find(|t| t.role == AudioTrackRole::Voiceover)
+        .map(|t| t.out_start_ms);
     for entry in &mut sheet.entries {
         if let Some(anchor) = entry.word_anchor.as_ref() {
             if let Some((start, end)) = resolve_anchor_span(
@@ -250,8 +272,31 @@ pub(super) async fn compile_sheet_core(
             ) {
                 entry.out_start_ms = start;
                 entry.out_end_ms = end;
+            } else if let Some(offset) = vo_offset {
+                // Fallback for audio-driven voiceover timelines longer than the initial video track.
+                let matched_tokens: Vec<_> = record
+                    .transcript
+                    .tokens
+                    .iter()
+                    .filter(|t| {
+                        !t.deleted
+                            && anchor.start_token_id.is_some_and(|s| t.id >= s)
+                            && anchor
+                                .end_token_id
+                                .or(anchor.start_token_id)
+                                .is_some_and(|e| t.id <= e)
+                    })
+                    .collect();
+                if let (Some(first), Some(last)) = (matched_tokens.first(), matched_tokens.last()) {
+                    entry.out_start_ms = offset.saturating_add(first.start_ms);
+                    entry.out_end_ms = offset.saturating_add(last.end_ms);
+                }
             }
         }
+    }
+    hydrate_shot_sheet_from_cards(&mut sheet, &record.shot_cards);
+    if !sheet.audio_driven && vo_offset.is_some() && !sheet.entries.is_empty() {
+        sheet.audio_driven = true;
     }
 
     let patch = compile_shot_sheet_to_patch(&sheet);
@@ -485,4 +530,93 @@ pub(super) async fn get_contact_sheets_http(
         .into_response(),
         Err(err) => edit_error_response(err),
     }
+}
+
+/// Builds a unified Audio + Script + BGM + Visual ShotCard brief in one call so the agent
+/// can plan audio-driven visual cuts without stitching together four separate tool calls.
+pub(super) async fn get_edit_brief_core(
+    state: &VideoStudioState,
+    plan_id: &str,
+    pause_split_ms: u64,
+) -> Result<Value, EditError> {
+    let mut record = required_record(state, plan_id).await?;
+    let active = record.active_plan().cloned().ok_or_else(|| {
+        edit_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Active video version missing",
+        )
+    })?;
+    hydrate_shot_cards_from_transcripts(
+        &mut record.shot_cards,
+        &record.transcript,
+        &record.asset_transcripts,
+    );
+
+    let has_voiceover = active
+        .audio_tracks
+        .iter()
+        .any(|t| t.role == AudioTrackRole::Voiceover);
+    let beats = extract_narration_beats(&record.transcript, &active.audio_tracks, pause_split_ms);
+    let narration_source = if has_voiceover {
+        "voiceover"
+    } else if !beats.is_empty() {
+        "primary_speech"
+    } else {
+        "none"
+    };
+    let narration_duration_ms = active
+        .audio_tracks
+        .iter()
+        .find(|t| t.role == AudioTrackRole::Voiceover)
+        .and_then(|t| t.src_end_ms.map(|e| e.saturating_sub(t.src_start_ms)))
+        .or_else(|| beats.last().map(|b| b.end_ms))
+        .unwrap_or(0);
+
+    let audio_assets: Vec<Value> = active
+        .assets
+        .iter()
+        .filter(|a| a.kind == agclio_video_plan::AssetKind::Audio || a.audio_profile.is_some())
+        .map(|a| {
+            json!({
+                "assetId": a.asset_id,
+                "kind": a.kind,
+                "label": a.label,
+                "durationMs": a.probe.duration_ms,
+                "hasTranscript": record.asset_transcripts.contains_key(&a.asset_id),
+                "audioProfile": a.audio_profile,
+            })
+        })
+        .collect();
+
+    let usable_shots: Vec<&ShotCard> = record
+        .shot_cards
+        .iter()
+        .filter(|c| c.shot_kind != Some(ShotKind::Discard))
+        .collect();
+    let discarded_count = record.shot_cards.len().saturating_sub(usable_shots.len());
+
+    let guidance = match (beats.is_empty(), usable_shots.is_empty(), record.contact_sheets.is_empty()) {
+        (true, true, _) => "No narration transcript or indexed shots yet. Inspect footage with get_contact_sheets or video_inspect, then write/import a script and call video_session(action='synthesize_voiceover') to generate timed narration beats.",
+        (true, false, _) => "Visual shots are indexed, but no narration audio/script is attached yet. Ask for or write a script matching these shots, then call video_session(action='synthesize_voiceover', script=...) to generate timed narrationBeats and assemble the edit.",
+        (false, true, false) => "Narration beats are ready and 3x3 contact sheets exist. Call get_contact_sheets -> upsert_shots to label visuals, then map each narrationBeat to a shotId in set_sheet(audioDriven=true) -> compile_sheet.",
+        (false, true, true) => "Narration beats are ready, but visual shots are not indexed yet. Call video_inspect(sceneOverview=true) or scan footage in Studio, then build ShotSheet entries matching each narrationBeat.",
+        (false, false, _) => "Both narrationBeats and indexed shots are ready. Match each narrationBeat (using wordAnchor + shotId) in video_storyboard(action='set_sheet', sheet={audioDriven: true, entries: [...]}) and call compile_sheet.",
+    };
+
+    Ok(json!({
+        "planId": record.plan_id,
+        "activeVersion": record.active_version,
+        "narrationSource": narration_source,
+        "narrationDurationMs": narration_duration_ms,
+        "narrationBeatCount": beats.len(),
+        "narrationBeats": beats,
+        "audioTracks": active.audio_tracks,
+        "audioAssets": audio_assets,
+        "shotCount": usable_shots.len(),
+        "discardedShotCount": discarded_count,
+        "shots": usable_shots,
+        "contactSheetCount": record.contact_sheets.len(),
+        "hasShotSheet": record.shot_sheet.is_some(),
+        "guidance": guidance,
+    }))
 }

@@ -1083,6 +1083,102 @@ fn apply_clip_ops(
                     }
                 }
             }
+            ClipEditOp::AssembleTimeline {
+                clips,
+                mute_video_audio,
+            } => {
+                if clips.is_empty() {
+                    warnings.push("Ignored assemble_timeline with empty clips list.".to_owned());
+                    continue;
+                }
+                let mut rebuilt = Vec::with_capacity(clips.len());
+                let mut cursor = 0u64;
+                for clip in clips {
+                    let Some(asset) = assets.get(clip.asset_id.as_str()) else {
+                        warnings.push(format!(
+                            "Ignored assemble_timeline clip for unknown assetId '{}'.",
+                            clip.asset_id
+                        ));
+                        continue;
+                    };
+                    if asset.kind == AssetKind::Audio {
+                        warnings.push(format!(
+                            "Ignored assemble_timeline clip for audio-only asset '{}'.",
+                            clip.asset_id
+                        ));
+                        continue;
+                    }
+                    let target_ms = clip.target_duration_ms.unwrap_or(0);
+                    let max_src = if asset.kind == AssetKind::Image && asset.probe.duration_ms == 0 {
+                        clip.src_end_ms.unwrap_or(target_ms.max(2_000))
+                    } else {
+                        asset.probe.duration_ms
+                    };
+                    let src_start = clip.src_start_ms.min(max_src);
+                    let req_end = clip
+                        .src_end_ms
+                        .unwrap_or_else(|| {
+                            if target_ms > 0 {
+                                src_start.saturating_add(target_ms)
+                            } else {
+                                max_src
+                            }
+                        })
+                        .min(max_src);
+                    let avail_src = req_end.saturating_sub(src_start);
+                    if avail_src == 0 && asset.kind != AssetKind::Image {
+                        warnings.push(format!(
+                            "Ignored assemble_timeline clip with empty source window for '{}'.",
+                            clip.asset_id
+                        ));
+                        continue;
+                    }
+                    let (final_src_end, speed, out_dur) = if asset.kind == AssetKind::Image {
+                        let d = target_ms.max(avail_src).max(1_000);
+                        (src_start + d, 1.0f32, d)
+                    } else if target_ms > 0 {
+                        if avail_src >= target_ms {
+                            (src_start + target_ms, 1.0f32, target_ms)
+                        } else {
+                            let ratio = (avail_src as f32 / target_ms as f32).clamp(0.25, 1.0);
+                            let dur = ((avail_src as f64) / (ratio as f64)).round().max(1.0) as u64;
+                            (req_end, ratio, dur)
+                        }
+                    } else {
+                        (req_end, 1.0f32, avail_src)
+                    };
+                    let muted = *mute_video_audio || !clip.keep_audio;
+                    rebuilt.push(KeptSegment {
+                        index: rebuilt.len(),
+                        asset_id: clip.asset_id.clone(),
+                        src_start_ms: src_start,
+                        src_end_ms: final_src_end,
+                        out_start_ms: cursor,
+                        out_end_ms: cursor + out_dur,
+                        scale: 1.0,
+                        focus_x: 0.5,
+                        focus_y: 0.38,
+                        rotation_degrees: 0,
+                        speed,
+                        volume: if muted { 0.0 } else { 1.0 },
+                        muted,
+                        audio_detached: false,
+                        color_grade: None,
+                        transition_in: clip.transition_in.filter(|t| t.kind != TransitionKind::None),
+                        transition_out: None,
+                        audio_fade_ms: 0,
+                        crop_rect: clip.crop_rect.and_then(|c| c.normalized()),
+                        crop_fit_mode: clip.crop_fit_mode,
+                        mask: None,
+                        effects: clip.effects.iter().copied().map(|e| e.clamped()).collect(),
+                        keyframes: Vec::new(),
+                    });
+                    cursor += out_dur;
+                }
+                if !rebuilt.is_empty() {
+                    *segments = rebuilt;
+                }
+            }
             ClipEditOp::SetClipKeyframes {
                 segment_index,
                 keyframes,

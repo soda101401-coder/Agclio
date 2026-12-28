@@ -451,6 +451,8 @@ async fn contact_sheet_persistence_and_mcp_image_blocks_roundtrip() {
             static_span_ms: None,
             keep_for_export: Some(true),
             clip_name: None,
+            transcript_snippet: None,
+            has_speech: None,
         }],
         true,
     )
@@ -582,6 +584,8 @@ async fn list_shots_filters_discarded_by_default_and_preserves_clip_name_and_act
                 static_span_ms: None,
                 keep_for_export: Some(true),
                 clip_name: None,
+                transcript_snippet: None,
+                has_speech: None,
             },
             agclio_video_plan::ShotCard {
                 shot_id: "d01".to_owned(),
@@ -609,6 +613,8 @@ async fn list_shots_filters_discarded_by_default_and_preserves_clip_name_and_act
                 static_span_ms: None,
                 keep_for_export: Some(false),
                 clip_name: None,
+                transcript_snippet: None,
+                has_speech: None,
             },
         ],
         true,
@@ -651,4 +657,271 @@ async fn list_shots_filters_discarded_by_default_and_preserves_clip_name_and_act
     assert_eq!(matched[0].shot_kind, Some(agclio_video_plan::ShotKind::Action));
     assert_eq!(matched[0].peak_ms, Some(2200));
     assert_eq!(matched[0].clip_name.as_deref(), Some("01_撕膜拿起"));
+}
+
+#[tokio::test]
+async fn edit_brief_unifies_narration_beats_bgm_profile_and_hydrated_shot_cards() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = test_state(dir.path());
+    seed(&state, "vp_w3c_brief").await;
+
+    // Register a BGM asset carrying on-device AudioProfile
+    let bgm_body = AddAssetBody {
+        asset_id: Some("bgm_1".to_owned()),
+        kind: AssetKind::Audio,
+        probe: MediaProbe {
+            duration_ms: 15_000,
+            width: 0,
+            height: 0,
+            fps: 0.0,
+            has_audio: true,
+            is_hdr: false,
+            rotation_degrees: 0,
+            file_name: "beat.mp3".to_owned(),
+            content_uri: Some("content://media/external/audio/media/88".to_owned()),
+        },
+        label: Some("轻快鼓点".to_owned()),
+        transcript: None,
+        use_as_voiceover: false,
+        audio_profile: Some(AudioProfile {
+            bpm: Some(122.0),
+            beat_times_ms: vec![500, 1000, 1500, 2000],
+            peak_times_ms: vec![2000, 6000],
+            speech_segments: vec![],
+            peak_dbfs: Some(-3.2),
+        }),
+    };
+    add_asset_core(&state, "vp_w3c_brief", bgm_body).await.unwrap();
+
+    // Upsert a primary shot card overlapping seeded transcript tokens
+    storyboard::upsert_shots_core(
+        &state,
+        "vp_w3c_brief",
+        vec![ShotCard {
+            shot_id: "s01".to_owned(),
+            asset_id: PRIMARY_ASSET_ID.to_owned(),
+            start_ms: 0,
+            end_ms: 3_500,
+            keyframe_ms: 1_500,
+            width: 1080,
+            height: 1920,
+            has_audio: true,
+            summary: Some("开场展示".to_owned()),
+            tags: vec!["开场".to_owned()],
+            subject_box: None,
+            shot_scale: Some(agclio_video_plan::ShotScale::Medium),
+            motion_score: Some(0.45),
+            sharpness_score: Some(0.9),
+            has_embedded_text: None,
+            embedded_text_region: None,
+            mood: None,
+            contact_sheet_label: Some("A01".to_owned()),
+            shot_kind: Some(agclio_video_plan::ShotKind::Action),
+            peak_ms: Some(1_600),
+            discard_reason: None,
+            cluster_id: None,
+            static_span_ms: None,
+            keep_for_export: Some(true),
+            clip_name: Some("01_开场".to_owned()),
+            transcript_snippet: None,
+            has_speech: None,
+        }],
+        true,
+    )
+    .await
+    .unwrap();
+
+    let brief = storyboard::get_edit_brief_core(&state, "vp_w3c_brief", 450)
+        .await
+        .unwrap();
+    assert_eq!(brief["narrationSource"].as_str(), Some("primary_speech"));
+    assert!(brief["narrationBeatCount"].as_u64().unwrap_or(0) >= 1);
+    assert_eq!(brief["audioAssets"].as_array().unwrap().len(), 1);
+    assert_eq!(brief["audioAssets"][0]["audioProfile"]["bpm"].as_f64(), Some(122.0));
+    let shots = brief["shots"].as_array().unwrap();
+    assert_eq!(shots.len(), 1);
+    assert_eq!(shots[0]["hasSpeech"].as_bool(), Some(true));
+    assert!(!shots[0]["transcriptSnippet"].as_str().unwrap_or("").is_empty());
+}
+
+#[tokio::test]
+async fn voiceover_synthesis_job_registers_primary_voiceover_and_compiles_audio_driven_sheet() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = test_state(dir.path());
+    seed(&state, "vp_w3c_vo").await;
+
+    // Seed two action shots on primary
+    storyboard::upsert_shots_core(
+        &state,
+        "vp_w3c_vo",
+        vec![
+            ShotCard {
+                shot_id: "shot_a".to_owned(),
+                asset_id: PRIMARY_ASSET_ID.to_owned(),
+                start_ms: 1_000,
+                end_ms: 4_000,
+                keyframe_ms: 2_500,
+                width: 1080,
+                height: 1920,
+                has_audio: true,
+                summary: Some("动作A".to_owned()),
+                tags: vec![],
+                subject_box: None,
+                shot_scale: None,
+                motion_score: Some(0.6),
+                sharpness_score: Some(0.9),
+                has_embedded_text: None,
+                embedded_text_region: None,
+                mood: None,
+                contact_sheet_label: None,
+                shot_kind: Some(agclio_video_plan::ShotKind::Action),
+                peak_ms: Some(2_500),
+                discard_reason: None,
+                cluster_id: None,
+                static_span_ms: None,
+                keep_for_export: Some(true),
+                clip_name: None,
+                transcript_snippet: None,
+                has_speech: None,
+            },
+            ShotCard {
+                shot_id: "shot_b".to_owned(),
+                asset_id: PRIMARY_ASSET_ID.to_owned(),
+                start_ms: 4_500,
+                end_ms: 7_500,
+                keyframe_ms: 6_000,
+                width: 1080,
+                height: 1920,
+                has_audio: true,
+                summary: Some("动作B".to_owned()),
+                tags: vec![],
+                subject_box: None,
+                shot_scale: None,
+                motion_score: Some(0.55),
+                sharpness_score: Some(0.85),
+                has_embedded_text: None,
+                embedded_text_region: None,
+                mood: None,
+                contact_sheet_label: None,
+                shot_kind: Some(agclio_video_plan::ShotKind::Action),
+                peak_ms: Some(6_000),
+                discard_reason: None,
+                cluster_id: None,
+                static_span_ms: None,
+                keep_for_export: Some(true),
+                clip_name: None,
+                transcript_snippet: None,
+                has_speech: None,
+            },
+        ],
+        true,
+    )
+    .await
+    .unwrap();
+
+    // Simulate user importing/synthesizing a voiceover with 2 timed sentences
+    let vo_transcript = Transcript {
+        language: "zh".to_owned(),
+        tokens: vec![
+            agclio_video_plan::Token {
+                id: 0,
+                text: "先看第一个细节。".to_owned(),
+                start_ms: 0,
+                end_ms: 2_000,
+                kind: agclio_video_plan::TokenKind::Word,
+                deleted: false,
+                confidence: Some(1.0),
+                reason: None,
+                timing_accuracy: None,
+            },
+            agclio_video_plan::Token {
+                id: 1,
+                text: "再看第二个亮点！".to_owned(),
+                start_ms: 2_100,
+                end_ms: 4_100,
+                kind: agclio_video_plan::TokenKind::Word,
+                deleted: false,
+                confidence: Some(1.0),
+                reason: None,
+                timing_accuracy: None,
+            },
+        ],
+    };
+    add_asset_core(
+        &state,
+        "vp_w3c_vo",
+        AddAssetBody {
+            asset_id: Some("vo_1".to_owned()),
+            kind: AssetKind::Audio,
+            probe: MediaProbe {
+                duration_ms: 4_100,
+                width: 0,
+                height: 0,
+                fps: 0.0,
+                has_audio: true,
+                is_hdr: false,
+                rotation_degrees: 0,
+                file_name: "vo.wav".to_owned(),
+                content_uri: Some("file:///tmp/vo.wav".to_owned()),
+            },
+            label: Some("AI 配音".to_owned()),
+            transcript: Some(vo_transcript),
+            use_as_voiceover: true,
+            audio_profile: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    // Build an audio-driven ShotSheet referencing shot_a and shot_b by shotId + wordAnchor
+    let resp = mcp::handle_mcp_tool(
+        &state,
+        json!(101),
+        "video_storyboard",
+        json!({
+            "action": "set_sheet",
+            "planId": "vp_w3c_vo",
+            "sheet": {
+                "title": "配音驱动混剪",
+                "preset": "commentary_montage",
+                "audioDriven": true,
+                "entries": [
+                    {
+                        "entryId": "e1",
+                        "sentenceIndex": 0,
+                        "narrationText": "先看第一个细节。",
+                        "wordAnchor": { "startTokenId": 0, "endTokenId": 0 },
+                        "outStartMs": 0,
+                        "outEndMs": 2000,
+                        "shotId": "shot_a",
+                        "keepPrimaryAudio": false,
+                        "status": "approved"
+                    },
+                    {
+                        "entryId": "e2",
+                        "sentenceIndex": 1,
+                        "narrationText": "再看第二个亮点！",
+                        "wordAnchor": { "startTokenId": 1, "endTokenId": 1 },
+                        "outStartMs": 2100,
+                        "outEndMs": 4100,
+                        "shotId": "shot_b",
+                        "keepPrimaryAudio": false,
+                        "status": "approved"
+                    }
+                ]
+            }
+        }),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let (snap, _) = storyboard::compile_sheet_core(&state, "vp_w3c_vo").await.unwrap();
+    assert_eq!(snap.plan.kept_segments.len(), 2);
+    // shot_a peak=2500ms, target=2000ms -> [1500, 3500]
+    assert_eq!(snap.plan.kept_segments[0].src_start_ms, 1_500);
+    assert_eq!(snap.plan.kept_segments[0].src_end_ms, 3_500);
+    // shot_b peak=6000ms, target=2000ms -> [5000, 7000]
+    assert_eq!(snap.plan.kept_segments[1].src_start_ms, 5_000);
+    assert_eq!(snap.plan.kept_segments[1].src_end_ms, 7_000);
+    assert!(snap.plan.kept_segments[0].muted && snap.plan.kept_segments[1].muted);
 }

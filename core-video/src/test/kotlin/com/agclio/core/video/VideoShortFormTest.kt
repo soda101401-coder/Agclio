@@ -381,4 +381,29 @@ class VideoShortFormTest {
         assertEquals(1, selected.size)
         assertEquals("01_咖啡_倒液_特写_2.4s.mp4", LosslessClipSlicer.buildSliceFileName(1, keepCard))
     }
+
+    @Test
+    fun audioBeatAnalyzer_detectsPeriodic120BpmPulsesAndSpeechSpans() {
+        val sampleRate = 16_000
+        val totalSamples = sampleRate * 4 // 4 seconds
+        val samples = ShortArray(totalSamples)
+        // Inject 8 crisp 120 BPM drum bursts (every 500ms, 80ms burst duration)
+        for (beat in 0 until 8) {
+            val start = beat * (sampleRate / 2) + 800
+            val len = (sampleRate * 0.08).toInt()
+            for (i in 0 until len) {
+                if (start + i < totalSamples) {
+                    val env = 1.0 - (i.toDouble() / len)
+                    samples[start + i] = (kotlin.math.sin(2.0 * Math.PI * 440.0 * i / sampleRate) * 24_000 * env).toInt().toShort()
+                }
+            }
+        }
+        val profile = AudioBeatAnalyzer.analyzeSamples(samples, sampleRate)
+        assertTrue("Expected >= 4 beats, got ${profile.beatTimesMs}", profile.beatTimesMs.size >= 4)
+        assertNotNull("Expected BPM estimate", profile.bpm)
+        assertTrue("Expected BPM near 120, got ${profile.bpm}", profile.bpm!! in 110f..130f)
+        assertTrue("Expected non-empty peakTimesMs", profile.peakTimesMs.isNotEmpty())
+        assertTrue("Expected non-empty speechSegments", profile.speechSegments.isNotEmpty())
+        assertTrue("Expected peakDbfs > -10dB, got ${profile.peakDbfs}", (profile.peakDbfs ?: -96f) > -10f)
+    }
 }
