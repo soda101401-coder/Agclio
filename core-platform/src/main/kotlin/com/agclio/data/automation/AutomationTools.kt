@@ -121,6 +121,14 @@ internal object AutomationTools {
         put(tool("android_list_apps", "List installed launchable apps as label and package name.", emptyList(),
             "filter" to prop("string", "Match apps whose label or package contains this")
         ))
+        put(tool("android_app_note",
+            "Save, list, or delete reusable per-app operating notes (navigation paths, direct intents/URIs, recurring popups or input quirks). Saved notes appear automatically when opening that app.",
+            listOf("action"),
+            "action" to prop("string", "Operation", listOf("save", "list", "delete")),
+            "package" to prop("string", "App package name, e.g. com.tencent.mm (defaults to current foreground app for save/delete; optional for list)"),
+            "text" to prop("string", "Concise reusable path, intent URI, or quirk for save (semantic labels, not coordinates or element ids)"),
+            "id" to prop("integer", "Note id for delete")
+        ))
         put(tool("android_launch_app", "Open an app by package name or label on the selected display and return its compact snapshot by default.", emptyList(),
             "package" to prop("string", "Package name, e.g. com.android.settings"),
             "name" to prop("string", "App label as shown in the launcher, e.g. Settings")

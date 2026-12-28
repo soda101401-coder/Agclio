@@ -160,12 +160,15 @@ const PREVIOUS_AUTOMATION: &str = "Use Android Automation to do this on the user
 
 const PREVIOUS_AUTOMATION_V2: &str = "Use Android Automation on the user's phone: $ARGUMENTS\nClarify an unclear goal. Follow the user's permissions. Ask the user to unlock a locked or sleeping phone.\nStart with android_get_ui_tree(compact=true) for UI context. Use android_screenshot for visual details.\nGroup predictable same-screen steps with android_batch. Navigate one action at a time. Dispatch each action once.\nVerify results using the returned snapshot and continue with its latest ids. Report the outcome. On refusal, pause, stop or timeout, report progress and wait for the user.";
 
+const PREVIOUS_AUTOMATION_V3: &str = "Complete on the user's phone: $ARGUMENTS\n- Start: open a known app/link directly via android_launch_app or android_open_intent (first step on an empty secondary display); otherwise call android_get_ui_tree(compact=true).\n- Read: use android_screenshot for visual details, android_get_status for display mode and screen state, android_list_apps for package names.\n- Act: chain same-screen steps with android_batch; use single actions for navigation and back via android_global_action(action=\"back\") or android_press_key(key=\"BACK\").\n- Continue: every action returns the updated compact snapshot and fresh element ids; reuse those ids and snapshot token directly.\n- Finish: pass expected_text with include_final_snapshot=false for a final text check, then report the verified result. On pause, stop, refusal or timeout, report progress to the user.";
+
 const AUTOMATION: &str = concat!(
     "Complete on the user's phone: $ARGUMENTS\n",
     "- Start: open a known app/link directly via android_launch_app or android_open_intent (first step on an empty secondary display); otherwise call android_get_ui_tree(compact=true).\n",
     "- Read: use android_screenshot for visual details, android_get_status for display mode and screen state, android_list_apps for package names.\n",
     "- Act: chain same-screen steps with android_batch; use single actions for navigation and back via android_global_action(action=\"back\") or android_press_key(key=\"BACK\").\n",
     "- Continue: every action returns the updated compact snapshot and fresh element ids; reuse those ids and snapshot token directly.\n",
+    "- Memory: saved app notes appear automatically on launch; use android_app_note(action=\"save\") only for reusable navigation paths, direct intents, or recurring quirks.\n",
     "- Finish: pass expected_text with include_final_snapshot=false for a final text check, then report the verified result. On pause, stop, refusal or timeout, report progress to the user."
 );
 
@@ -173,7 +176,7 @@ fn upgrade_automation(entry: &mut SlashCommandEntry) {
     // A user-edited command can still carry the builtin flag.
     if entry.builtin && entry.name == "automation" && entry.provider_scope.is_none()
         && entry.plugin_id.is_empty() && entry.skill.is_empty()
-        && matches!(entry.template.as_str(), LEGACY_AUTOMATION | PREVIOUS_AUTOMATION | PREVIOUS_AUTOMATION_V2)
+        && matches!(entry.template.as_str(), LEGACY_AUTOMATION | PREVIOUS_AUTOMATION | PREVIOUS_AUTOMATION_V2 | PREVIOUS_AUTOMATION_V3)
     {
         entry.template = AUTOMATION.to_owned();
     }

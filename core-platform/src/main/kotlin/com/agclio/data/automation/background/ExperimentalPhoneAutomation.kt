@@ -14,6 +14,7 @@ import com.agclio.data.automation.AndroidUiTreeRead
 import com.agclio.data.automation.AutomationAccessibilityService
 import com.agclio.data.automation.AutomationControl
 import com.agclio.data.automation.AutomationEditor
+import com.agclio.data.automation.PhoneAppMemory
 import com.agclio.data.automation.awaitGuiCondition
 import com.agclio.data.automation.awaitUiIdle
 import com.agclio.data.automation.resolveDisplayPage
@@ -78,6 +79,9 @@ internal object ExperimentalPhoneAutomation {
                 if (name == "android_get_device_info") return@execute text(com.agclio.data.automation.AndroidAutomation.deviceInfo(context, args.optString("sections"))
                     .put("operation_display", JSONObject().put("id", scope.displayId).put("width", scope.width).put("height", scope.height)).toString(2))
                 if (name == "android_list_apps") return@execute text(listApps(context, args.optString("filter")))
+                if (name == "android_app_note") {
+                    return@execute PhoneAppMemory.handleTool(context, args, scope.targetPackage.ifBlank { null })
+                }
                 fun currentElements(): ExperimentalPhoneElements =
                     cache?.takeIf { it.owner == owner && it.scope == scope && it.epoch == epoch }
                         ?: ExperimentalPhoneElements(owner, scope, epoch).also { cache = it }
@@ -103,7 +107,9 @@ internal object ExperimentalPhoneAutomation {
                         resolveLaunch(context, args) ?: return@execute error("No launchable app matches the request.")
                     if (page == null && scope.targetPackage == component.packageName &&
                         ExperimentalPhoneWindows.hasTarget(service, scope.displayId, component.packageName)) {
-                        return@execute finish(text("${component.packageName} is active on independent display #${scope.displayId}."))
+                        val activeMsg = PhoneAppMemory.withNotes(context, component.packageName, owner.toString(),
+                            "${component.packageName} is active on independent display #${scope.displayId}.", force = true)
+                        return@execute finish(text(activeMsg))
                     }
                     checkActive()
                     cache = null
@@ -112,9 +118,10 @@ internal object ExperimentalPhoneAutomation {
                         launched.independent) { "Independent display changed during launch; do not replay." }
                     scope = launched
                     val active = "${component.packageName} is active on independent display #${scope.displayId}."
-                    val message = if (page != null && args.optString("expected_text").isBlank()) {
+                    val baseMsg = if (page != null && args.optString("expected_text").isBlank()) {
                         "$active Page request dispatched. Verify the destination from the current view."
                     } else active
+                    val message = PhoneAppMemory.withNotes(context, component.packageName, owner.toString(), baseMsg, force = true)
                     return@execute finish(text(message))
                 }
                 if (scope.targetPackage.isBlank()) return@execute error("Secondary display is empty. Call android_launch_app or android_open_intent first.")
@@ -125,9 +132,10 @@ internal object ExperimentalPhoneAutomation {
                 if (name == "android_get_ui_tree") {
                     val timing = AndroidUiTreeRead()
                     val roots = ExperimentalPhoneWindows.roots(service, scope.displayId, args.optBoolean("all_windows"))
+                    val pkg = roots.firstOrNull()?.packageName?.toString()
                     val tree = elements.read(roots, args, timing)
                     checkActive()
-                    return@execute text(tree)
+                    return@execute text(PhoneAppMemory.withNotes(context, pkg, owner.toString(), tree))
                 }
                 if (name == "android_wait_for") {
                     return@execute waitFor(service, scope, args, ::checkActive).also { checkActive() }

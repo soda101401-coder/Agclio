@@ -27,6 +27,7 @@ pub(super) const PHONE_MCP_INSTRUCTIONS: &str = "Phone control workflow:\n\
 - Read: use android_screenshot for visual details, android_get_status for display mode and screen state, android_list_apps to find package names.\n\
 - Act: chain same-screen steps with android_batch; use single actions for navigation and back via android_global_action(action=\"back\") or android_press_key(key=\"BACK\").\n\
 - Continue: every action returns the updated compact snapshot and fresh element ids; use those ids and snapshot token directly for the next step or batch.\n\
+- Memory: saved app notes appear automatically on launch; use android_app_note(action=\"save\") only for reusable navigation paths, direct intents, or recurring quirks.\n\
 - Finish: for a final text check, pass expected_text with include_final_snapshot=false. On pause, stop, refusal or timeout, report progress to the user.";
 
 type OwnerGuard = Arc<dyn Fn(&SessionKey) -> bool + Send + Sync>;

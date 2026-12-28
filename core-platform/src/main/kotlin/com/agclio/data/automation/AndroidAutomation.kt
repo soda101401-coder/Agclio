@@ -35,22 +35,14 @@ object AndroidAutomation {
         "- Read: use android_screenshot for visual details, android_get_status for display mode and screen state, android_list_apps to find package names.\n" +
         "- Act: chain same-screen steps with android_batch; use single actions for navigation and back via android_global_action(action=\"back\") or android_press_key(key=\"BACK\").\n" +
         "- Continue: every action returns the updated compact snapshot and fresh element ids; use those ids and snapshot token directly for the next step or batch.\n" +
+        "- Memory: saved app notes appear automatically on launch; use android_app_note(action=\"save\") only for reusable navigation paths, direct intents, or recurring quirks.\n" +
         "- Finish: for a final text check, pass expected_text with include_final_snapshot=false. On pause, stop, refusal or timeout, report progress to the user."
 
     private const val ADB_NEEDED = "Enable Shizuku in Android Automation or connect ADB."
-
-    /** Elements of the latest android_get_ui_tree, by id. */
     private val elements = ConcurrentHashMap<String, AccessibilityNodeInfo>()
-
     private val elementSequence = java.util.concurrent.atomic.AtomicLong()
     @Volatile private var previousSnapshot: UiSnapshot? = null
-    internal fun forgetElements() {
-        elements.clear()
-        previousSnapshot = null
-    }
-
-    // ---------------- readiness ----------------
-
+    internal fun forgetElements() { elements.clear(); previousSnapshot = null }
     private fun component(context: Context) = ComponentName(context, AutomationAccessibilityService::class.java)
 
     fun isServiceRunning(): Boolean = AutomationAccessibilityService.instance != null
@@ -238,6 +230,7 @@ object AndroidAutomation {
             }
             "android_global_action" -> globalAction(svc, args.getString("action"))
             "android_list_apps" -> listApps(context, args.optString("filter"))
+            "android_app_note" -> PhoneAppMemory.handleTool(context, args, svc.foregroundPackage)
             "android_launch_app" -> launchApp(context, svc, args)
             "android_open_intent" -> openIntent(svc, args)
             "android_press_key" -> pressKey(svc, args.getString("key"))
@@ -568,7 +561,8 @@ object AndroidAutomation {
             out.toString()
         }
         read.report(count, truncated)
-        return result
+        val pkg = roots.firstOrNull()?.second?.packageName?.toString()
+        return PhoneAppMemory.withNotes(svc, pkg, "main:${svc.foregroundPackage.orEmpty()}", result)
     }
 
     private fun windowType(type: Int) = when (type) {
@@ -717,7 +711,7 @@ object AndroidAutomation {
         // Started from the accessibility service, which Android lets open activities from the background
         svc.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         svc.awaitIdle(500, 4_000)
-        return text("Opened $pkg. ${foreground(svc)}")
+        return text(PhoneAppMemory.withNotes(context, pkg, "main:$pkg", "Opened $pkg. ${foreground(svc)}", force = true))
     }
 
     private suspend fun openIntent(svc: AutomationAccessibilityService, args: JSONObject): JSONObject {

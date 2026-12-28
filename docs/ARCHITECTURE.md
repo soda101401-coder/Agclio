@@ -105,6 +105,8 @@ Android 自动化设置提供 APP 自有独立副屏基础：用户显式开启�
 
 副屏同窗操作复用 android_batch，按任务、控制会话和显示器代次绑定默认紧凑快照，逐步校验窗口及目标。副屏 `android_global_action(back)` 与 `android_press_key`（含批次按键）优先对聚焦编辑器执行 `ACTION_IME_ENTER`，其余按键经 Shizuku 绑定当前 displayId 注入（`InputManager` 优先，`input -d` 兜底）。动作和批次默认回读一次，沿用 UiSnapshot 差异格式，窗口、读取范围变化或截断时返回完整格式。副屏截图沿用系统指定显示器截图及受保护窗口处理，预览帧仅用于预览。AndroidPhoneHost 记录树读取和截图各阶段耗时及计数。
 
+主副屏共享应用操作记忆 `PhoneAppMemory`（`android_app_note` 工具，支持 `save`/`list`/`delete`）：按包名内存缓存并落盘至私有 JSON（每包上限 10 条语义路径/直达 Intent/避坑笔记，记录当时应用版本号）。调用 `android_launch_app`、`android_open_intent` 或本回合首次读到该包 UI 树时自动将笔记拼入回执，不增加额外工具轮次或磁盘阻塞。
+
 普通文字请求由当前对话里的 Agent 直接调用已挂载的手机工具，沿用本回合模型和推理档位，结果随原对话返回。`/automation` 是可选快捷指令。独立语音执行会话的档位规则见 [语音架构](voice-architecture.md)。
 
 - 无障碍已连接、手机控制就绪且本地 Bridge 已运行时，Android 主进程预先建立一条本机 WebSocket，连接时发送工具目录。主进程通过私有 Binder 请 `:runtime` 按当前 profile、宿主代次向 Rust 申请一次性票据，票据 15 秒内有效。主进程不持有宿主管理密钥。暂停、停止、关闭无障碍、切换 profile 或离开本地模式时断开旧连接。断线后只重建连接，绝不重放操作。空闲时不采集画面、不唤醒 CLI、不阻止系统回收进程。
