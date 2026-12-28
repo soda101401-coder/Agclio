@@ -88,7 +88,7 @@ object RunManager {
         if (running && wakeLock?.isHeld != true) {
             val ctx = appContext ?: return
             runCatching {
-                val pm = ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+                val pm = ctx.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager ?: return
                 wakeLock = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "Agclio:run").apply {
                     setReferenceCounted(false)
                     acquire(3 * 60 * 60 * 1000L)

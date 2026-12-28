@@ -313,7 +313,7 @@ object AndroidAutomation {
         val wanted = sections.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
         fun want(name: String) = wanted.isEmpty() || name in wanted
         val gb = 1024.0 * 1024 * 1024
-        fun gib(bytes: Long) = "%.2f GB".format(bytes / gb)
+        fun gib(bytes: Long) = "%.2f GB".format(java.util.Locale.US, bytes / gb)
         val info = JSONObject()
 
         if (want("battery")) info.put("battery", JSONObject().apply {
@@ -321,7 +321,7 @@ object AndroidAutomation {
             val bm = context.getSystemService(android.os.BatteryManager::class.java)
             val level = intent?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
             val scale = intent?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100) ?: 100
-            put("level_percent", if (level >= 0) level * 100 / scale.coerceAtLeast(1) else bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY))
+            put("level_percent", if (level >= 0) level * 100 / scale.coerceAtLeast(1) else (bm?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1))
             put("status", when (intent?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1)) {
                 android.os.BatteryManager.BATTERY_STATUS_CHARGING -> "charging"
                 android.os.BatteryManager.BATTERY_STATUS_FULL -> "full"
@@ -458,12 +458,12 @@ object AndroidAutomation {
             put("do_not_disturb", if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M)
                 nm.currentInterruptionFilter != android.app.NotificationManager.INTERRUPTION_FILTER_ALL else false)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
-                put("location_enabled", context.getSystemService(android.location.LocationManager::class.java).isLocationEnabled)
+                put("location_enabled", context.getSystemService(android.location.LocationManager::class.java)?.isLocationEnabled == true)
             put("developer_options", Settings.Global.getInt(context.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1)
             put("locale", java.util.Locale.getDefault().toLanguageTag())
             put("time_zone", java.util.TimeZone.getDefault().id)
             put("local_time", java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US).format(java.util.Date()))
-            put("uptime", android.os.SystemClock.elapsedRealtime().let { "%dd %02dh %02dm".format(it / 86_400_000, it / 3_600_000 % 24, it / 60_000 % 60) })
+            put("uptime", android.os.SystemClock.elapsedRealtime().let { "%dd %02dh %02dm".format(java.util.Locale.US, it / 86_400_000, it / 3_600_000 % 24, it / 60_000 % 60) })
             put("adb", AdbConnectManager.state.value.connectedDevice?.serial ?: "not connected")
         })
 

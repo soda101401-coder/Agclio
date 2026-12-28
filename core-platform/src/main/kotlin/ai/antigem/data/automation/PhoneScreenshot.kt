@@ -9,6 +9,7 @@ import ai.antigem.data.adb.AdbConnectManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.util.Locale
 
 internal const val DEFAULT_SCREENSHOT_MAX_WIDTH = 720
 internal const val DEFAULT_SCREENSHOT_QUALITY = 60
@@ -65,7 +66,7 @@ internal suspend fun phoneScreenshot(
             val factor = w.toFloat() / scaled.width
             val size = "${scaled.width}x${scaled.height}"
             val note = if (factor in 0.99f..1.01f) "Screenshot $size; image pixels are screen pixels."
-                else "Screenshot $size of a ${w}x$h screen: multiply image coordinates by ${"%.3f".format(factor)} for android_tap/android_swipe."
+                else "Screenshot $size of a ${w}x$h screen: multiply image coordinates by ${"%.3f".format(Locale.US, factor)} for android_tap/android_swipe."
             val content = JSONArray()
             if (binary == null) {
                 content.put(JSONObject().put("type", "image").put("mimeType", "image/jpeg")

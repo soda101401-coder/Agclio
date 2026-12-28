@@ -32,6 +32,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 
 enum class TranscriptFilter {
     ALL,
@@ -125,12 +126,12 @@ object VideoStudioUiLogic {
         val minutes = totalSeconds / 60L
         val seconds = totalSeconds % 60L
         val tenths = (safe % 1000L) / 100L
-        return "%02d:%02d.%d".format(minutes, seconds, tenths)
+        return "%02d:%02d.%d".format(Locale.US, minutes, seconds, tenths)
     }
 
     fun formatShortDuration(ms: Long): String {
         val seconds = (ms.coerceAtLeast(0L) / 100.0).toInt() / 10.0
-        return "%.1fs".format(seconds)
+        return "%.1fs".format(Locale.US, seconds)
     }
 }
 

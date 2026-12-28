@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import kotlinx.coroutines.flow.Flow
 import java.io.File
+import java.util.Locale
 
 /**
  * End-to-end Android video studio orchestrator bridging:
@@ -64,7 +65,7 @@ class VideoStudioPipeline(
                         Transcript(language = language, tokens = emptyList())
                     }
                     is AudioTrackExtractor.Result.Silent -> {
-                        skippedReason = "音轨峰值为 %.1f dBFS（判定为静音），已跳过转写。".format(extracted.peakDbfs)
+                        skippedReason = "音轨峰值为 %.1f dBFS（判定为静音），已跳过转写。".format(Locale.US, extracted.peakDbfs)
                         Transcript(language = language, tokens = emptyList())
                     }
                     is AudioTrackExtractor.Result.Extracted -> {

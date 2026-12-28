@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import java.util.Locale
 
 @Composable
 internal fun ControlIcon(
@@ -134,7 +135,7 @@ internal fun formatPlaybackClock(ms: Long): String {
     val h = total / 3600L
     val m = (total % 3600L) / 60L
     val s = total % 60L
-    return if (h > 0L) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+    return if (h > 0L) "%d:%02d:%02d".format(Locale.US, h, m, s) else "%d:%02d".format(Locale.US, m, s)
 }
 
 internal fun formatTime(ms: Int): String = formatPlaybackClock(ms.toLong())

@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
+import ai.antigem.data.local.LocalEnvironmentManager
 
 /** Logical resource opens are injected by the focused chat host. */
 val LocalRustAttachmentPreview = staticCompositionLocalOf<(suspend (ai.antigem.domain.model.ChatAttachment) -> ai.antigem.domain.model.ChatAttachment?)?> { null }
@@ -146,11 +147,8 @@ private fun isTextDocumentAttachment(attachment: ai.antigem.domain.model.ChatAtt
         )
 }
 
-private fun formatAttachmentSize(sizeBytes: Long): String? {
-    if (sizeBytes <= 0L) return null
-    val sizeKb = sizeBytes / 1024.0
-    return if (sizeKb >= 1024) String.format("%.1f MB", sizeKb / 1024.0) else String.format("%.0f KB", sizeKb)
-}
+private fun formatAttachmentSize(sizeBytes: Long): String? =
+    if (sizeBytes <= 0L) null else LocalEnvironmentManager.formatFileSize(sizeBytes)
 
 @Composable
 private fun UserMessageDocumentRow(

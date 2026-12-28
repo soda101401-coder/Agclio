@@ -68,6 +68,7 @@ import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import ai.antigem.data.local.LocalEnvironmentManager
 
 @Composable
 fun ImageAssetViewer(
@@ -108,12 +109,7 @@ fun ImageAssetViewer(
             imageSource = file
             withContext(Dispatchers.IO) {
                 if (file != null) {
-                    val bytes = file.length()
-                    fileSizeText = when {
-                        bytes < 1024 -> "$bytes B"
-                        bytes < 1024 * 1024 -> "${bytes / 1024} KB"
-                        else -> String.format("%.2f MB", bytes.toDouble() / (1024 * 1024))
-                    }
+                    fileSizeText = LocalEnvironmentManager.formatFileSize(file.length())
                     if (!isSvg) {
                         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                         BitmapFactory.decodeFile(file.absolutePath, options)

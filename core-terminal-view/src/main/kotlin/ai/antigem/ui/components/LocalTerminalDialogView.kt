@@ -152,9 +152,9 @@ internal fun LocalTerminalViewHost(
                             return scale
                         }
                         override fun onSingleTapUp(e: MotionEvent) {
-                            val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                            val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
                             this@apply.requestFocus()
-                            imm.showSoftInput(this@apply, 0)
+                            imm?.showSoftInput(this@apply, 0)
                         }
                         override fun shouldBackButtonBeMappedToEscape(): Boolean = false
                         override fun shouldEnforceCharBasedInput(): Boolean = true
@@ -266,8 +266,8 @@ internal fun LocalTerminalViewHost(
                     currentTerminalView = this
                     if (showKeyboardOnOpen) post {
                         requestFocus()
-                        val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-                        imm.showSoftInput(this, 0)
+                        val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                        imm?.showSoftInput(this, 0)
                     }
                 }
             },

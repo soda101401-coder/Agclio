@@ -56,6 +56,7 @@ import ai.antigem.ui.designsystem.dsEdgeMaterial
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsOpacityPressFeedback
 import ai.antigem.ui.designsystem.dsTopEdgeMaterial
+import java.util.Locale
 
 /**
  * Thin Jetpack Compose UI shell for Agclio Video Studio.
@@ -319,8 +320,8 @@ fun VideoStudioScreen(
             val savedSec = ((activePlan?.stats?.savedMs ?: 0L) / 1000.0)
             VideoAiEditSheet(
                 planVersion = state.activeVersion.coerceAtLeast(activePlan?.version ?: 1),
-                durationLabel = String.format("%.1fs", durationSec),
-                savedLabel = if (savedSec >= 0.1) String.format("%.1fs", savedSec) else "",
+                durationLabel = String.format(Locale.US, "%.1fs", durationSec),
+                savedLabel = if (savedSec >= 0.1) String.format(Locale.US, "%.1fs", savedSec) else "",
                 onSubmitInstruction = { prompt ->
                     controller.dismissSheet()
                     onAskAiToEdit?.invoke(prompt)

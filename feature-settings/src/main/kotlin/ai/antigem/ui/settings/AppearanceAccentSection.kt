@@ -61,6 +61,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import java.util.Locale
 
 /**
  * Accent seed palette, HSV + HEX custom color modal, and 4-way [ThemeColorStyle] selector.
@@ -494,7 +495,7 @@ private fun HsvSliderRow(
 
 private fun formatAccentHex(argb: Long): String {
     val rgb = (argb and 0xFFFFFFL).toInt()
-    return String.format("#%06X", rgb)
+    return String.format(Locale.US, "#%06X", rgb)
 }
 
 private fun parseAccentHex(input: String): Long? {

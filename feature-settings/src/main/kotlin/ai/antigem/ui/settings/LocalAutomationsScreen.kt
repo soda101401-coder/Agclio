@@ -631,7 +631,7 @@ private fun formatScheduleSummary(task: LocalAutomationTask): String = when (tas
     AutomationScheduleType.INTERVAL -> stringResource(R.string.local_automations_summary_interval, task.intervalMinutes)
     AutomationScheduleType.DAILY -> stringResource(
         R.string.local_automations_summary_daily,
-        "%02d:%02d".format(task.dailyHour, task.dailyMinute)
+        "%02d:%02d".format(Locale.US, task.dailyHour, task.dailyMinute)
     )
     AutomationScheduleType.ONCE -> stringResource(R.string.local_automations_summary_once)
 }
