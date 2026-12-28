@@ -1,5 +1,5 @@
-//! Official Antigravity marketplaces behind the existing shared extensions endpoint.
-use super::{invalid_input, now_ms, ExtensionsGatewayState};
+//! Read-only official Antigravity marketplaces. Native CLI inventory owns installation state.
+use super::{now_ms, ExtensionsGatewayState};
 use super::super::storage::{reply_err, resolve_profile, write_json_atomic};
 use axum::{extract::{Query, State}, http::{HeaderMap, StatusCode}, response::{IntoResponse, Response}, Json};
 use serde::{Deserialize, Serialize};
@@ -9,10 +9,6 @@ use std::{collections::{BTreeMap, HashSet}, fs, io, io::Read, path::Path};
 const MARKETPLACE_TTL_MS: i64 = 15 * 60 * 1000;
 const MAX_CATALOG_BYTES: usize = 4 * 1024 * 1024;
 const CATALOG_SCHEMA: u8 = 1;
-
-fn default_true() -> bool {
-    true
-}
 
 const MARKETPLACE_SOURCES: &[(&str, &str)] = &[
     (
@@ -49,23 +45,6 @@ pub struct MarketplaceExtensionDto {
     pub logo_url: Option<String>,
     #[serde(default)]
     pub keywords: Vec<String>,
-    #[serde(default)]
-    pub installed: bool,
-    #[serde(default)]
-    pub enabled: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct InstalledExtensionRecord {
-    pub id: String,
-    pub source: String,
-    #[serde(default)]
-    pub version: Option<String>,
-    #[serde(default = "default_true")]
-    pub enabled: bool,
-    #[serde(default)]
-    pub updated_at_ms: i64,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -79,15 +58,6 @@ struct MarketplaceCacheFile {
     entries: Vec<MarketplaceExtensionDto>,
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct InstalledExtensionsStore {
-    #[serde(default)]
-    installed: Vec<InstalledExtensionRecord>,
-    #[serde(default)]
-    updated_at_ms: i64,
-}
-
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct MarketplaceQuery {
@@ -99,29 +69,6 @@ pub(super) struct MarketplaceQuery {
     refresh: bool,
     #[serde(default)]
     cache_only: bool,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct MarketplaceMutationRequest {
-    /// One of `"install"`, `"uninstall"`, `"enable"`, `"disable"`, `"sync"`.
-    pub action: String,
-    #[serde(default)]
-    pub id: Option<String>,
-    #[serde(default)]
-    pub source: Option<String>,
-    #[serde(default)]
-    pub version: Option<String>,
-    #[serde(default)]
-    pub installed: Option<Vec<InstalledExtensionRecord>>,
-}
-
-fn read_installed_store(path: &Path) -> io::Result<InstalledExtensionsStore> {
-    match fs::read(path) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(io::Error::other),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(InstalledExtensionsStore::default()),
-        Err(err) => Err(err),
-    }
 }
 
 fn read_marketplace_cache(path: &Path) -> Option<MarketplaceCacheFile> {
@@ -166,8 +113,6 @@ fn parse_marketplace_payload(source: &str, raw: &Value) -> io::Result<Vec<Market
             homepage: catalog_text(&item["homepage"]).or_else(|| catalog_text(&item["url"])).map(str::to_owned),
             logo_url: catalog_text(&item["logo"]).map(str::to_owned),
             keywords: catalog_texts(&item["keywords"]).map(str::to_owned).collect(),
-            installed: false,
-            enabled: false,
         })
     }).collect())
 }
@@ -239,11 +184,6 @@ pub(super) async fn get_marketplace(
         Ok(p) => p,
         Err(err) => return reply_err(err),
     };
-    let installed_store = match read_installed_store(&state.marketplace_installed_path(&profile)) {
-        Ok(s) => s,
-        Err(err) => return reply_err(err),
-    };
-
     let selected_source = query
         .source
         .as_deref()
@@ -276,17 +216,6 @@ pub(super) async fn get_marketplace(
         }
     }
 
-    for entry in &mut all_entries {
-        if let Some(rec) = installed_store
-            .installed
-            .iter()
-            .find(|r| r.id == entry.id && (r.source.is_empty() || r.source == entry.source))
-        {
-            entry.installed = true;
-            entry.enabled = rec.enabled;
-        }
-    }
-
     if let Some(needle) = query
         .query
         .as_deref()
@@ -311,99 +240,9 @@ pub(super) async fn get_marketplace(
         "fromCache": from_cache,
         "logoMap": logo_map,
         "entries": all_entries,
-        "installed": installed_store.installed,
     }))
     .into_response()
 }
-
-pub(super) async fn mutate_marketplace(
-    State(state): State<ExtensionsGatewayState>,
-    headers: HeaderMap,
-    Json(req): Json<MarketplaceMutationRequest>,
-) -> Response {
-    let profile = match resolve_profile(&headers) {
-        Ok(p) => p,
-        Err(err) => return reply_err(err),
-    };
-    let action = req.action.trim().to_ascii_lowercase();
-    let lock = state.locks.for_profile(&profile);
-    let _guard = lock.write().await;
-    let path = state.marketplace_installed_path(&profile);
-    let mut store = match read_installed_store(&path) {
-        Ok(s) => s,
-        Err(err) => return reply_err(err),
-    };
-    let ts = now_ms();
-
-    match action.as_str() {
-        "install" => {
-            let id = match req.id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-                Some(id) => id.to_owned(),
-                None => return reply_err(invalid_input("missing extension id")),
-            };
-            let source = req
-                .source
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .unwrap_or(MARKETPLACE_SOURCES[0].0)
-                .to_owned();
-            store.installed.retain(|r| r.id != id);
-            store.installed.push(InstalledExtensionRecord {
-                id,
-                source,
-                version: req.version,
-                enabled: true,
-                updated_at_ms: ts,
-            });
-        }
-        "uninstall" | "remove" => {
-            let id = match req.id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-                Some(id) => id,
-                None => return reply_err(invalid_input("missing extension id")),
-            };
-            store.installed.retain(|r| r.id != id);
-        }
-        "enable" | "disable" => {
-            let id = match req.id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-                Some(id) => id,
-                None => return reply_err(invalid_input("missing extension id")),
-            };
-            let want_enabled = action == "enable";
-            if let Some(rec) = store.installed.iter_mut().find(|r| r.id == id) {
-                rec.enabled = want_enabled;
-                rec.updated_at_ms = ts;
-            } else {
-                return (
-                    StatusCode::NOT_FOUND,
-                    Json(json!({ "success": false, "error": format!("extension not installed: {id}") })),
-                )
-                    .into_response();
-            }
-        }
-        "sync" => {
-            store.installed = req.installed.unwrap_or_default();
-        }
-        _ => {
-            return reply_err(invalid_input(format!(
-                "unsupported marketplace action: {action}"
-            )))
-        }
-    }
-
-    store.updated_at_ms = ts;
-    if let Err(err) = write_json_atomic(&path, &store) {
-        return reply_err(err);
-    }
-    Json(json!({
-        "success": true,
-        "profile": profile,
-        "installed": store.installed,
-        "updatedAtMs": store.updated_at_ms,
-    }))
-    .into_response()
-}
-
 
 #[cfg(test)]
 mod tests {
@@ -472,6 +311,9 @@ mod tests {
         }).await.unwrap();
         assert!(cache && stale == fetched);
         assert_eq!(calls.load(Ordering::Relaxed), 2);
+        // An old shadow file must not affect the official catalog.
+        let old_file = state.home_dir.join(".agclio/marketplace/installed_default.json");
+        fs::write(&old_file, b"not a catalog").unwrap();
         let router: axum::Router =
             super::super::routes(home.path().to_path_buf(), state.session_store.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -480,9 +322,14 @@ mod tests {
             listener.local_addr().unwrap()
         );
         let gateway = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-        let response: Value = state.http.get(route_url).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+        let response: Value = state.http.get(route_url.as_str()).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
         assert_eq!(response["entries"][0]["id"], "test-plugin");
         assert_eq!(response["logoMap"]["test"], "https://example.test/p.svg");
+        assert!(response.get("installed").is_none());
+        assert!(response["entries"][0].get("installed").is_none());
+        assert_eq!(state.http.post(route_url.as_str()).body(r#"{"action":"install","id":"test-plugin"}"#)
+            .send().await.unwrap().status(), StatusCode::METHOD_NOT_ALLOWED);
+        assert_eq!(fs::read(old_file).unwrap().as_slice(), b"not a catalog");
         assert_eq!(calls.load(Ordering::Relaxed), 2);
         assert!(load_marketplace_source(&state, MARKETPLACE_SOURCES[0].0, &url, &MarketplaceQuery::default()).await.is_err());
         gateway.abort();

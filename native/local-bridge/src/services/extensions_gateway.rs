@@ -124,13 +124,6 @@ impl ExtensionsGatewayState {
             .join("marketplace")
             .join(format!("cache_{source}.json"))
     }
-
-    fn marketplace_installed_path(&self, profile: &str) -> PathBuf {
-        self.home_dir
-            .join(".agclio")
-            .join("marketplace")
-            .join(format!("installed_{profile}.json"))
-    }
 }
 
 pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
@@ -153,9 +146,7 @@ fn routes_with_state<S: Clone + Send + Sync + 'static>(state: ExtensionsGatewayS
         .route("/api/v2/dsh/pricing", get(get_dsh_pricing))
         .route(
             "/api/v2/extensions/marketplace",
-            get(marketplace::get_marketplace)
-                .post(marketplace::mutate_marketplace)
-                .layer(DefaultBodyLimit::max(MAX_BODY_BYTES)),
+            get(marketplace::get_marketplace),
         )
         .with_state(state)
 }

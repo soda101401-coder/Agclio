@@ -13,7 +13,6 @@ import java.nio.file.Files
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.session.AgclioV2ServicesClient
 import ai.antigem.data.session.MarketplaceExtensionV2
-import ai.antigem.data.session.MarketplaceMutationV2Request
 import ai.antigem.data.session.RustBridgeControlStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -167,16 +166,6 @@ class AgyNativePluginManager(context: Context) {
                 if (baseName == AgyNativeFeedbackLease.PLUGIN_NAME && action == "uninstall")
                     app.getSharedPreferences("agy_feedback_install", Context.MODE_PRIVATE).edit()
                         .remove(snapshot.runtimeId).apply()
-                runCatching {
-                    RustBridgeControlStore.mutateExtensionsMarketplace(
-                        MarketplaceMutationV2Request(
-                            action = action,
-                            id = cliTarget,
-                            source = marketplace ?: targetPlugin?.source,
-                            version = actual?.version,
-                        )
-                    )
-                }
                 after
             }
         }
@@ -261,17 +250,6 @@ class AgyNativePluginManager(context: Context) {
                 val after=AgyNativePluginSnapshot(runtimeId,reply.plugins.map { it.toNativePlugin() },expectedProfile)
                 val unconfirmed="AGY 安装结果未确认（$target）。请先核对官方插件列表，不要直接重试。"
                 check(after.plugins.any { it.qualifiedId == target }) { unconfirmed }
-                val installedVersion = after.plugins.firstOrNull { it.qualifiedId == target }?.version
-                runCatching {
-                    RustBridgeControlStore.mutateExtensionsMarketplace(
-                        MarketplaceMutationV2Request(
-                            action = "install",
-                            id = target,
-                            source = targetSource,
-                            version = installedVersion,
-                        )
-                    )
-                }
                 after
             }
         }
@@ -291,15 +269,6 @@ class AgyNativePluginManager(context: Context) {
                     AgyNativePluginImportScope.register(app,runtime,expectedProfile,path,false) { token ->
                         importPlugin(runtimeId,expectedProfile,"importstaged",token).output
                     }
-                }
-                runCatching {
-                    RustBridgeControlStore.mutateExtensionsMarketplace(
-                        MarketplaceMutationV2Request(
-                            action = "install",
-                            id = url ?: source.trim(),
-                            source = "repository",
-                        )
-                    )
                 }
                 output
             }

@@ -754,22 +754,6 @@ class AgclioV2ServicesClient(
         }
     }
 
-    suspend fun mutateExtensionsMarketplace(
-        request: MarketplaceMutationV2Request,
-        extraHeaders: Map<String, String> = emptyMap(),
-    ): Result<MarketplaceV2Response> = withContext(Dispatchers.IO) {
-        runCatching {
-            val body = SessionRuntimeJson.encodeToString(MarketplaceMutationV2Request.serializer(), request)
-            val req = Request.Builder()
-                .url("${baseUrl()}/api/v2/extensions/marketplace")
-                .applyHeaders(extraHeaders = extraHeaders)
-                .post(body.toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-            val raw = executeCheckedEnvelope(req)
-            SessionRuntimeJson.decodeFromString(MarketplaceV2Response.serializer(), raw)
-        }
-    }
-
     // ---- Preflight & Runtime Lifecycle (/api/v2/preflight, /api/v2/runtime/lifecycle) ----
 
     suspend fun getPreflight(

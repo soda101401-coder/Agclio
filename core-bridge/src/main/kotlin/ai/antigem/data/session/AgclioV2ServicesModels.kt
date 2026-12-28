@@ -435,19 +435,8 @@ data class MarketplaceExtensionV2(
     val author: String? = null,
     val category: String? = null,
     val homepage: String? = null,
-    val installed: Boolean = false,
-    val enabled: Boolean = false,
     val logoUrl: String? = null,
     val keywords: List<String> = emptyList(),
-)
-
-@Serializable
-data class InstalledExtensionRecordV2(
-    val id: String,
-    val source: String = "",
-    val version: String? = null,
-    val enabled: Boolean = true,
-    val updatedAtMs: Long = 0L,
 )
 
 @Serializable
@@ -456,18 +445,7 @@ data class MarketplaceV2Response(
     val profile: String = "default",
     val fromCache: Boolean = false,
     val entries: List<MarketplaceExtensionV2> = emptyList(),
-    val installed: List<InstalledExtensionRecordV2> = emptyList(),
-    val updatedAtMs: Long = 0L,
     val logoMap: Map<String, String> = emptyMap(),
-)
-
-@Serializable
-data class MarketplaceMutationV2Request(
-    val action: String,
-    val id: String? = null,
-    val source: String? = null,
-    val version: String? = null,
-    val installed: List<InstalledExtensionRecordV2>? = null,
 )
 
 // Preflight & Runtime Lifecycle (/api/v2/preflight, /api/v2/runtime/lifecycle)

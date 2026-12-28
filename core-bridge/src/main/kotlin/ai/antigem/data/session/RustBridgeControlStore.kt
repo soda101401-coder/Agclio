@@ -156,9 +156,6 @@ object RustBridgeControlStore {
     private val _agyCloudError = MutableStateFlow<String?>(null)
     val agyCloudError: StateFlow<String?> = _agyCloudError.asStateFlow()
 
-    private val _marketplace = MutableStateFlow<MarketplaceV2Response?>(null)
-    val marketplace: StateFlow<MarketplaceV2Response?> = _marketplace.asStateFlow()
-
     private val _refreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
 
@@ -212,7 +209,6 @@ object RustBridgeControlStore {
         _dshPricing.value = null
         _agyConfig.value = null
         clearAgyCloudState()
-        _marketplace.value = null
         _lastUpdatedAtMs.value = 0L
         _lastControlError.value = null
     }
@@ -559,24 +555,8 @@ object RustBridgeControlStore {
             query = query,
             refresh = refresh,
             cacheOnly = cacheOnly,
-        ).onSuccess { resp ->
-            if (isSameScope(captured)) {
-                _marketplace.value = resp
-                _lastUpdatedAtMs.value = System.currentTimeMillis()
-            }
-        }
-    }
-
-    suspend fun mutateExtensionsMarketplace(
-        request: MarketplaceMutationV2Request,
-    ): Result<MarketplaceV2Response> {
-        if (!canQueryBridgeNow()) return Result.failure(IllegalStateException("Rust host is not running"))
-        val captured = captureScope()
-        return client.mutateExtensionsMarketplace(request).onSuccess { resp ->
-            if (isSameScope(captured)) {
-                _marketplace.value = resp
-                _lastUpdatedAtMs.value = System.currentTimeMillis()
-            }
+        ).onSuccess {
+            if (isSameScope(captured)) _lastUpdatedAtMs.value = System.currentTimeMillis()
         }
     }
 
