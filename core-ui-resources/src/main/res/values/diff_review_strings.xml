@@ -30,4 +30,5 @@
     <string name="agclio_agy_review_footer">Read-only before-and-after preview from the current Hub trajectory. It may not include all workspace changes and does not restore files.</string>
     <string name="agclio_agy_review_turn">Turn %1$d</string>
     <string name="agclio_agy_review_other">Other changes</string>
+    <string name="diff_review_copy_failed">Could not copy the draft. Try again.</string>
 </resources>

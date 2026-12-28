@@ -30,4 +30,5 @@
     <string name="agclio_agy_review_footer">来源：当前 Hub 原生轨迹。只读前后内容预览，不代表当前工作区全部改动，也不执行文件恢复。</string>
     <string name="agclio_agy_review_turn">第 %1$d 轮</string>
     <string name="agclio_agy_review_other">其他变更</string>
+    <string name="diff_review_copy_failed">未能复制草稿，请重试。</string>
 </resources>

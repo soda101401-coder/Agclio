@@ -4,6 +4,8 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.daemon.DiffReviewDrafts
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.ui.components.AppToastHelper
+import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.copyPlainTextToClipboard
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -83,9 +85,12 @@ internal fun rememberDiffReviewControls(
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             confirmEnabled = draft.isNotBlank(),
             onDismiss = { draftDialog = false },
-            onConfirm = {
+            onConfirm = confirm@{
                 if (origin == null) {
-                    copyPlainTextToClipboard(context, path, draft, toastMessage = context.getString(R.string.code_block_copied))
+                    if (!copyPlainTextToClipboard(context, path, draft, toastMessage = context.getString(R.string.code_block_copied))) {
+                        AppToastHelper.showToast(context.getString(R.string.diff_review_copy_failed), ChatToastType.ERROR)
+                        return@confirm
+                    }
                 } else DiffReviewDrafts.offer(context, origin, draft)
                 store.edit().remove(draftKey).apply()
                 draft = ""
