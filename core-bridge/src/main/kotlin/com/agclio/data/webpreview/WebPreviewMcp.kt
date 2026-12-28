@@ -18,9 +18,9 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
 
     override fun instructions(context: Context?): String =
         "Controls Agclio's unified built-in controllable browser (Android WebView, auto-hosted in the background even when Run -> Preview is closed). " +
-            "Use web_preview_navigate and web_preview_tabs (list/new/select/close, up to 6 tabs) to manage pages, " +
-            "web_preview_snapshot (with diff=true after actions to save tokens) for compact @eN refs, " +
-            "web_preview_act for click/type/scroll/reload/wait_idle/wait_text/wait_selector (auto-settles DOM & network), " +
+            "Use web_preview_navigate (auto-returns initial @eN snapshot) and web_preview_tabs (list/new/select/close, up to 6 tabs) to manage pages, " +
+            "web_preview_act for click/type/scroll/reload/wait_* — pass a 'steps' array to batch deterministic multi-step flows (e.g. fill fields + submit) in one call; act auto-settles DOM/network and returns a compact +/- snapshot delta so you do not need a separate snapshot call, " +
+            "web_preview_snapshot when you need a fresh full or diff @eN tree, " +
             "web_preview_handoff when login, 2FA, CAPTCHA, or human confirmation is required (suspends until the user finishes and hands control back), " +
             "web_preview_audit for zero-vision layout/overflow/broken-image/a11y checks, " +
             "web_preview_console / web_preview_network / web_preview_storage for runtime state, " +
@@ -35,9 +35,11 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
         ))
         put(tool(
             name = "web_preview_navigate",
-            description = "Load a local dev server or web URL (e.g. http://localhost:5173) in Agclio's in-app Web Dev Preview.",
+            description = "Load a local dev server or web URL (e.g. http://localhost:5173) in Agclio's built-in browser. Auto-returns the initial @eN interactive snapshot by default.",
             properties = JSONObject().apply {
                 put("url", prop("string", "Target URL or localhost port (e.g. http://localhost:5173 or 5173)"))
+                put("include_snapshot", prop("boolean", "Attach the initial @eN DOM snapshot after load (default true)"))
+                put("max_elements", prop("integer", "Max interactive elements for auto-snapshot (default 80, max 250)"))
             },
             required = listOf("url"),
         ))
@@ -84,20 +86,40 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
         ))
         put(tool(
             name = "web_preview_act",
-            description = "Perform an action on the preview page: click/type on an @eN ref, scroll, reload, or wait_idle / wait_text / wait_selector. Click and type auto-settle DOM & network by default.",
+            description = "Perform one action or a batched 'steps' sequence (up to 12 steps) on the active page: click/type on @eN refs, scroll, reload, or wait_idle / wait_text / wait_selector. Auto-settles DOM & network and attaches a compact +/- snapshot delta by default.",
             properties = JSONObject().apply {
                 put("action", JSONObject().apply {
                     put("type", "string")
                     put("enum", JSONArray(listOf("click", "type", "scroll", "reload", "wait_idle", "wait_text", "wait_selector")))
-                    put("description", "Action to execute")
+                    put("description", "Single action to execute (omit when using 'steps')")
                 })
-                put("ref", prop("string", "Element ref from web_preview_snapshot (e.g. @e3), required for click and type"))
+                put("ref", prop("string", "Element ref from snapshot (e.g. @e3), required for click and type"))
                 put("value", prop("string", "Text to enter (for type), text to wait for (wait_text), or CSS selector (wait_selector)"))
                 put("delta_y", prop("integer", "Vertical scroll delta in pixels (default 400), optional for scroll"))
                 put("settle", prop("boolean", "Wait for DOM/network quiet window after click/type (default true)"))
                 put("timeout_ms", prop("integer", "Max wait duration in ms for settle or wait_* actions (default 3000, max 8000)"))
+                put("steps", JSONObject().apply {
+                    put("type", "array")
+                    put("description", "Optional ordered batch of up to 12 actions executed sequentially in one turn (stops on first failure and returns a single final snapshot delta)")
+                    put("items", JSONObject().apply {
+                        put("type", "object")
+                        put("properties", JSONObject().apply {
+                            put("action", JSONObject().apply {
+                                put("type", "string")
+                                put("enum", JSONArray(listOf("click", "type", "scroll", "reload", "wait_idle", "wait_text", "wait_selector")))
+                            })
+                            put("ref", prop("string", "Element ref (e.g. @e3)"))
+                            put("value", prop("string", "Input value, wait text, or CSS selector"))
+                            put("delta_y", prop("integer", "Scroll delta in pixels"))
+                            put("settle", prop("boolean", "Auto-settle after this step (default true)"))
+                            put("timeout_ms", prop("integer", "Step wait timeout in ms (default 3000, max 8000)"))
+                        })
+                        put("required", JSONArray(listOf("action")))
+                    })
+                })
+                put("include_snapshot", prop("boolean", "Attach a compact +/- snapshot delta after execution (default true)"))
+                put("max_elements", prop("integer", "Max interactive elements for auto-snapshot (default 80, max 250)"))
             },
-            required = listOf("action"),
         ))
         put(tool(
             name = "web_preview_audit",
@@ -154,7 +176,11 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
     override suspend fun callTool(context: Context, toolName: String, args: JSONObject): JSONObject {
         val result = when (toolName) {
             "web_preview_status" -> WebPreviewBridge.statusJson()
-            "web_preview_navigate" -> WebPreviewBridge.navigate(args.optString("url"))
+            "web_preview_navigate" -> WebPreviewBridge.navigate(
+                url = args.optString("url"),
+                includeSnapshot = args.optBoolean("include_snapshot", true),
+                maxElements = args.optInt("max_elements", 80).coerceIn(10, 250),
+            )
             "web_preview_viewport" -> WebPreviewBridge.setViewport(args.optString("mode"))
             "web_preview_console" -> WebPreviewBridge.getConsole(
                 level = args.optString("level").ifBlank { null },
@@ -169,14 +195,44 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
                 maxElements = args.optInt("max_elements", 80).coerceIn(10, 250),
                 diff = args.optBoolean("diff", false),
             )
-            "web_preview_act" -> WebPreviewBridge.act(
-                op = args.optString("action"),
-                ref = args.optString("ref").ifBlank { null },
-                value = if (args.has("value")) args.optString("value") else null,
-                deltaY = if (args.has("delta_y")) args.optInt("delta_y") else null,
-                settle = args.optBoolean("settle", true),
-                timeoutMs = args.optInt("timeout_ms", 3000),
-            )
+            "web_preview_act" -> {
+                val includeSnapshot = args.optBoolean("include_snapshot", true)
+                val maxElements = args.optInt("max_elements", 80).coerceIn(10, 250)
+                val rawSteps = args.optJSONArray("steps")
+                if (rawSteps != null && rawSteps.length() > 0) {
+                    val steps = buildList {
+                        for (i in 0 until rawSteps.length()) {
+                            val item = rawSteps.optJSONObject(i) ?: continue
+                            add(
+                                WebPreviewActionStep(
+                                    action = item.optString("action"),
+                                    ref = item.optString("ref").ifBlank { null },
+                                    value = if (item.has("value")) item.optString("value") else null,
+                                    deltaY = if (item.has("delta_y")) item.optInt("delta_y") else null,
+                                    settle = item.optBoolean("settle", true),
+                                    timeoutMs = item.optInt("timeout_ms", 3000),
+                                )
+                            )
+                        }
+                    }
+                    WebPreviewBridge.actBatch(
+                        steps = steps,
+                        includeSnapshot = includeSnapshot,
+                        maxElements = maxElements,
+                    )
+                } else {
+                    WebPreviewBridge.act(
+                        op = args.optString("action"),
+                        ref = args.optString("ref").ifBlank { null },
+                        value = if (args.has("value")) args.optString("value") else null,
+                        deltaY = if (args.has("delta_y")) args.optInt("delta_y") else null,
+                        settle = args.optBoolean("settle", true),
+                        timeoutMs = args.optInt("timeout_ms", 3000),
+                        includeSnapshot = includeSnapshot,
+                        maxElements = maxElements,
+                    )
+                }
+            }
             "web_preview_audit" -> WebPreviewBridge.audit()
             "web_preview_storage" -> WebPreviewBridge.getStorage()
             "web_preview_eval" -> WebPreviewBridge.evalExpr(args.optString("expression"))

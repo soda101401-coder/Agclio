@@ -108,6 +108,15 @@ data class WebPreviewHandoffState(
     val requestedAtMs: Long = System.currentTimeMillis(),
 )
 
+data class WebPreviewActionStep(
+    val action: String,
+    val ref: String? = null,
+    val value: String? = null,
+    val deltaY: Int? = null,
+    val settle: Boolean = true,
+    val timeoutMs: Int = 3000,
+)
+
 data class WebPreviewState(
     val source: WebPreviewSource? = null,
     val url: String = "",
@@ -173,6 +182,7 @@ object WebPreviewBridge {
     private const val MAX_PINS = 12
     private const val MAX_ROUTES = 12
     const val MAX_TABS = 6
+    const val MAX_BATCH_STEPS = 12
 
     private val _state = MutableStateFlow(WebPreviewState())
     val state: StateFlow<WebPreviewState> = _state.asStateFlow()
@@ -538,12 +548,31 @@ object WebPreviewBridge {
         }
     }
 
-    suspend fun navigate(url: String): JSONObject {
+    suspend fun navigate(
+        url: String,
+        includeSnapshot: Boolean = true,
+        maxElements: Int = 80,
+    ): JSONObject {
         val normalized = normalizeUrl(url)
         if (normalized.isBlank()) return errorJson("Invalid or empty URL")
         markAgentActivity()
         val host = ensureHost()
-        if (host != null) return host.navigate(normalized)
+        if (host != null) {
+            val res = host.navigate(normalized)
+            if (includeSnapshot && res.optBoolean("ok", false)) {
+                val snap = runCatching {
+                    snapshot(
+                        inViewportOnly = false,
+                        maxElements = maxElements.coerceIn(10, 250),
+                        diff = false,
+                    )
+                }.getOrNull()
+                if (snap != null && snap.optBoolean("ok", true)) {
+                    res.put("snapshot", snap)
+                }
+            }
+            return res
+        }
         requestOpen(normalized)
         return JSONObject().apply {
             put("ok", true)
@@ -736,35 +765,109 @@ object WebPreviewBridge {
         deltaY: Int?,
         settle: Boolean = true,
         timeoutMs: Int = 3000,
+        includeSnapshot: Boolean = true,
+        maxElements: Int = 80,
     ): JSONObject {
         markAgentActivity()
         val host = ensureHost() ?: return notAttachedJson()
         if (_state.value.agentPaused && op in setOf("click", "type", "scroll", "reload")) {
             return errorJson("Web Preview automation is paused by the user. Ask the user to tap Resume before retrying.")
         }
-        if (op == "reload") return host.reload()
-        val boundedTimeout = timeoutMs.coerceIn(200, 8000)
-        if (op == "wait_idle" || op == "wait_text" || op == "wait_selector") {
-            return pollWaitCondition(host, op, value, boundedTimeout)
+        val res = when (op) {
+            "reload" -> host.reload()
+            "wait_idle", "wait_text", "wait_selector" ->
+                pollWaitCondition(host, op, value, timeoutMs.coerceIn(200, 8000))
+            else -> {
+                val boundedTimeout = timeoutMs.coerceIn(200, 8000)
+                if (op == "click" || op == "type") {
+                    _beforeActionEvents.tryEmit(Unit)
+                }
+                val refArg = if (ref == null) "null" else JSONObject.quote(ref)
+                val valArg = if (value == null) "null" else JSONObject.quote(value)
+                val dyArg = deltaY?.toString() ?: "null"
+                val execRes = host.evaluateJson(
+                    "JSON.stringify(window.__agclioPreview?window.__agclioPreview.act(${JSONObject.quote(op)},$refArg,$valArg,$dyArg):{ok:false,error:'Probe not injected'})"
+                )
+                if (settle && execRes.optBoolean("ok", false) && (op == "click" || op == "type")) {
+                    val settleRes = pollWaitCondition(host, "wait_idle", null, boundedTimeout.coerceAtMost(2000))
+                    execRes.put("settled", settleRes.optBoolean("settled", false))
+                    execRes.put("waitedMs", settleRes.optLong("waitedMs", 0L))
+                    if (settleRes.has("pending")) execRes.put("pending", settleRes.optJSONArray("pending"))
+                    execRes.put("consoleErrors", settleRes.optInt("consoleErrors", _state.value.consoleErrors))
+                    execRes.put("networkErrors", settleRes.optInt("networkErrors", _state.value.networkErrors))
+                }
+                execRes
+            }
         }
-        if (op == "click" || op == "type") {
-            _beforeActionEvents.tryEmit(Unit)
-        }
-        val refArg = if (ref == null) "null" else JSONObject.quote(ref)
-        val valArg = if (value == null) "null" else JSONObject.quote(value)
-        val dyArg = deltaY?.toString() ?: "null"
-        val res = host.evaluateJson(
-            "JSON.stringify(window.__agclioPreview?window.__agclioPreview.act(${JSONObject.quote(op)},$refArg,$valArg,$dyArg):{ok:false,error:'Probe not injected'})"
-        )
-        if (settle && res.optBoolean("ok", false) && (op == "click" || op == "type")) {
-            val settleRes = pollWaitCondition(host, "wait_idle", null, boundedTimeout.coerceAtMost(2000))
-            res.put("settled", settleRes.optBoolean("settled", false))
-            res.put("waitedMs", settleRes.optLong("waitedMs", 0L))
-            if (settleRes.has("pending")) res.put("pending", settleRes.optJSONArray("pending"))
-            res.put("consoleErrors", settleRes.optInt("consoleErrors", _state.value.consoleErrors))
-            res.put("networkErrors", settleRes.optInt("networkErrors", _state.value.networkErrors))
+        if (includeSnapshot && res.optBoolean("ok", false)) {
+            attachAutoSnapshot(res, maxElements)
         }
         return res
+    }
+
+    suspend fun actBatch(
+        steps: List<WebPreviewActionStep>,
+        includeSnapshot: Boolean = true,
+        maxElements: Int = 80,
+    ): JSONObject {
+        if (steps.isEmpty()) return errorJson("steps must contain at least one action.")
+        if (steps.size > MAX_BATCH_STEPS) {
+            return errorJson("Too many batch steps (${steps.size}); maximum is $MAX_BATCH_STEPS.")
+        }
+        markAgentActivity()
+        ensureHost() ?: return notAttachedJson()
+        val results = JSONArray()
+        var completed = 0
+        var failedAt = -1
+        var failureError: String? = null
+        for ((index, step) in steps.withIndex()) {
+            val stepRes = act(
+                op = step.action,
+                ref = step.ref,
+                value = step.value,
+                deltaY = step.deltaY,
+                settle = step.settle,
+                timeoutMs = step.timeoutMs,
+                includeSnapshot = false,
+                maxElements = maxElements,
+            )
+            stepRes.put("stepIndex", index)
+            stepRes.put("action", step.action)
+            results.put(stepRes)
+            if (!stepRes.optBoolean("ok", false)) {
+                failedAt = index
+                failureError = stepRes.optString("error").ifBlank { "Step $index (${step.action}) failed." }
+                break
+            }
+            completed++
+        }
+        val out = JSONObject().apply {
+            put("ok", failedAt < 0)
+            put("completedSteps", completed)
+            put("totalSteps", steps.size)
+            put("results", results)
+            if (failedAt >= 0) {
+                put("failedAtIndex", failedAt)
+                put("error", failureError)
+            }
+        }
+        if (includeSnapshot) {
+            attachAutoSnapshot(out, maxElements)
+        }
+        return out
+    }
+
+    private suspend fun attachAutoSnapshot(target: JSONObject, maxElements: Int) {
+        val snap = runCatching {
+            snapshot(
+                inViewportOnly = false,
+                maxElements = maxElements.coerceIn(10, 250),
+                diff = lastSnapshotLines.isNotEmpty(),
+            )
+        }.getOrNull()
+        if (snap != null && snap.optBoolean("ok", true)) {
+            target.put("snapshot", snap)
+        }
     }
 
     private suspend fun pollWaitCondition(

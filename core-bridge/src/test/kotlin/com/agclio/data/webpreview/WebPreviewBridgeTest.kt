@@ -257,4 +257,77 @@ class WebPreviewBridgeTest {
             WebPreviewBridge.dismissLivePreview()
         }
     }
+
+    @Test
+    fun navigateAndActBatch_attachSnapshotsAndStopOnFirstFailure() = runBlocking {
+        var snapshotCalls = 0
+        val executedOps = mutableListOf<String>()
+        val fakeHost = object : WebPreviewHost {
+            override suspend fun navigate(url: String) = JSONObject().put("ok", true).put("url", url)
+            override suspend fun reload() = JSONObject().put("ok", true)
+            override suspend fun captureScreenshot(savePath: String?) = JSONObject().put("ok", true)
+            override suspend fun setViewport(viewport: WebPreviewViewport) = JSONObject().put("ok", true)
+            override suspend fun evaluateJson(script: String): JSONObject {
+                if (script.contains(".snapshot(")) {
+                    snapshotCalls++
+                    val lines = if (snapshotCalls == 1) {
+                        "@e1 [textbox] \"Email\"\n@e2 [button] \"Sign in\""
+                    } else {
+                        "@e1 [textbox] \"Email\" value=\"a@b.com\"\n@e2 [button] \"Sign in\"\n@e3 [status] \"Signed in\""
+                    }
+                    return JSONObject().put("ok", true).put("elements", lines)
+                }
+                if (script.contains(".checkWait(")) {
+                    return JSONObject().put("ok", true).put("settled", true)
+                }
+                if (script.contains(".act(")) {
+                    executedOps.add(script)
+                    if (script.contains("@e99")) {
+                        return JSONObject().put("ok", false).put("error", "Element ref @e99 not found")
+                    }
+                    return JSONObject().put("ok", true)
+                }
+                return JSONObject().put("ok", true)
+            }
+        }
+        try {
+            WebPreviewBridge.registerBackgroundHostProvider { fakeHost }
+            val nav = WebPreviewBridge.navigate("https://example.com", includeSnapshot = true)
+            assertTrue(nav.optBoolean("ok"))
+            val initialSnap = nav.optJSONObject("snapshot")
+            assertNotNull(initialSnap)
+            assertEquals("full", initialSnap?.optString("mode"))
+
+            val batch = WebPreviewBridge.actBatch(
+                steps = listOf(
+                    WebPreviewActionStep(action = "type", ref = "@e1", value = "a@b.com", settle = false),
+                    WebPreviewActionStep(action = "click", ref = "@e2", settle = true),
+                ),
+                includeSnapshot = true,
+            )
+            assertTrue(batch.optBoolean("ok"))
+            assertEquals(2, batch.optInt("completedSteps"))
+            assertEquals(2, executedOps.size)
+            val deltaSnap = batch.optJSONObject("snapshot")
+            assertNotNull(deltaSnap)
+            assertEquals("delta", deltaSnap?.optString("mode"))
+            assertTrue(deltaSnap?.optString("diff").orEmpty().contains("@e3"))
+
+            val failingBatch = WebPreviewBridge.actBatch(
+                steps = listOf(
+                    WebPreviewActionStep(action = "click", ref = "@e99", settle = false),
+                    WebPreviewActionStep(action = "click", ref = "@e2", settle = false),
+                ),
+                includeSnapshot = true,
+            )
+            assertFalse(failingBatch.optBoolean("ok"))
+            assertEquals(0, failingBatch.optInt("completedSteps"))
+            assertEquals(0, failingBatch.optInt("failedAtIndex"))
+            assertNotNull(failingBatch.optJSONObject("snapshot"))
+        } finally {
+            WebPreviewBridge.registerBackgroundHostProvider(null)
+            WebPreviewBridge.detachHost(fakeHost)
+            WebPreviewBridge.dismissLivePreview()
+        }
+    }
 }
