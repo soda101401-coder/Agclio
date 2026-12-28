@@ -229,6 +229,7 @@ class DshBackendService(
     suspend fun setMcpServerEnabled(name: String, enabled: Boolean): Result<Unit> = setMcpServerEnabledImpl(name, enabled)
     suspend fun ensureMemoryMcpAttached(force: Boolean = false): Result<Boolean> = ensureMemoryMcpAttachedImpl(force)
     suspend fun ensureWebPreviewMcpAttached(): Result<Boolean> = ensureWebPreviewMcpAttachedImpl()
+    suspend fun ensureNovelMemoryMcpAttached(): Result<Boolean> = ensureNovelMemoryMcpAttachedImpl()
     suspend fun probeMcpServer(name: String): Result<DshMcpProbeResult> = probeMcpServerImpl(name)
     suspend fun restartMcpServer(name: String): Result<Unit> = restartMcpServerImpl(name)
     fun dismissAccountAlert() = dismissAccountAlertImpl()

@@ -271,6 +271,8 @@ fn dispatch_http(
 // MCP JSON-RPC Endpoint: POST /api/mcp/novel-memory
 // ============================================================================
 
+pub const NOVEL_ROLE_HEADER: &str = "x-agclio-novel-role";
+
 pub async fn novel_memory_mcp(
     State(state): State<NovelMemoryState>,
     headers: HeaderMap,
@@ -334,8 +336,14 @@ pub async fn novel_memory_mcp(
                 .cloned()
                 .unwrap_or_else(|| json!({}));
 
+            let locked_role = headers
+                .get(NOVEL_ROLE_HEADER)
+                .and_then(|v| v.to_str().ok())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
             let outcome = tokio::task::spawn_blocking(move || {
-                execute_mcp_tool(&state, &tool_name, &args)
+                execute_mcp_tool(&state, &tool_name, &args, locked_role.as_deref())
             })
             .await;
 
@@ -361,6 +369,7 @@ fn execute_mcp_tool(
     state: &NovelMemoryState,
     tool_name: &str,
     args: &Value,
+    locked_role: Option<&str>,
 ) -> Result<Value, String> {
     let project_path = args.get("project_path").and_then(Value::as_str);
     let project = args.get("project").and_then(Value::as_str);
@@ -368,17 +377,26 @@ fn execute_mcp_tool(
 
     match tool_name {
         "novel_memory_compile" => {
-            let cue = parse_cue(args).map_err(|(_, m)| m)?;
+            let mut cue = parse_cue(args).map_err(|(_, m)| m)?;
+            if let Some(role) = locked_role {
+                cue.role = role.to_owned();
+            }
             let res = compile_working_memory(store.as_ref(), cue)?;
             serde_json::to_value(res).map_err(|e| e.to_string())
         }
         "novel_memory_propose_delta" => {
-            let proposal = parse_proposal(args).map_err(|(_, m)| m)?;
+            let mut proposal = parse_proposal(args).map_err(|(_, m)| m)?;
+            if let Some(role) = locked_role {
+                proposal.proposer_role = role.to_owned();
+            }
             let cand = store.propose_delta(proposal)?;
             serde_json::to_value(cand).map_err(|e| e.to_string())
         }
         "novel_memory_propose_opportunity" => {
-            let proposal = parse_opportunity(args).map_err(|(_, m)| m)?;
+            let mut proposal = parse_opportunity(args).map_err(|(_, m)| m)?;
+            if let Some(role) = locked_role {
+                proposal.proposer_role = role.to_owned();
+            }
             let opp = store.propose_opportunity(proposal)?;
             serde_json::to_value(opp).map_err(|e| e.to_string())
         }
@@ -460,6 +478,12 @@ fn mcp_tools_schema() -> Value {
                         "title": { "type": "string" },
                         "proposer_role": { "type": "string" },
                         "story_seq": { "type": "integer" },
+                        "write_origin": {
+                            "type": "string",
+                            "enum": ["finalized_prose", "author_explicit", "draft"],
+                            "description": "Use finalized_prose for reviewed chapter extractions, author_explicit when the author explicitly asks to remember something, and never commit draft into canon."
+                        },
+                        "author_instruction_excerpt": { "type": "string" },
                         "nodes_to_add": { "type": "array" },
                         "edges_to_add": { "type": "array" },
                         "node_ids_to_resolve": { "type": "array", "items": { "type": "string" } }

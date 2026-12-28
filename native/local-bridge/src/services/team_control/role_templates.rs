@@ -100,7 +100,7 @@ pub(super) const PRESETS: [(&str, &str, &str, &str); 6] = [
 ## Core Responsibilities
 - Break the author's chapter or arc brief into structured upstream tasks and dynamically spawn specialist subagents in background within the active concurrency cap (default 7).
 - Never ask the author to manually configure individual sub-roles; manage batching, collection, and release automatically.
-- Query novel-memory-v1 (/api/mcp/novel-memory) to verify StageAnchor bounds, open foreshadowing, and continuity before sealing a Story Package.
+- Query novel-memory-v1 (/api/mcp/novel-memory) to verify StageAnchor bounds, open foreshadowing, and continuity before sealing a Story Package. Write planning items only to author_plan; never dump unapproved twists or outline spoilers into the shared group chat. If the author explicitly asks to remember a rule or idea, record it immediately via write_origin='author_explicit'.
 - Deliver a concise Story Package (DRAFT -> REVISION_REQUIRED -> AUTHOR_APPROVED) and hand off to @下游主控 once approved.
 
 ## Guardrails
@@ -119,7 +119,7 @@ pub(super) const PRESETS: [(&str, &str, &str, &str); 6] = [
 ## Core Responsibilities
 - Start from an author-approved Story Package and compile a spoiler-free context packet + Context Manifest via novel-memory-v1 (/api/mcp/novel-memory).
 - Dynamically spawn, batch (within concurrency cap), and release specialist drafting, review, and maintenance subagents in background.
-- Run the Dual-Exit Gate after review passes to commit verified incremental facts back to novel-memory-v1.
+- Run the Dual-Exit Gate after review passes to commit verified incremental facts from finalized prose (write_origin='finalized_prose' with chapter source_refs) back to novel-memory-v1; never auto-commit unfinalized drafts into canon, and honor explicit author requests to remember facts immediately via write_origin='author_explicit'.
 
 ## Guardrails
 - Never bypass the Future-Leak Hard Gate or commit unverified facts into canon.

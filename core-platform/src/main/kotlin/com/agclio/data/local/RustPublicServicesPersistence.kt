@@ -79,6 +79,33 @@ internal suspend fun localVideoMcpEndpointImpl(
     )
 }
 
+internal suspend fun localNovelMemoryMcpEndpointImpl(
+    context: Context,
+    lockedRole: String? = null,
+): RustPublicServices.NovelMemoryMcpEndpoint? {
+    if (AuthPreferences.isRemoteEndpoint()) return null
+    val roleHeader = lockedRole?.trim()?.takeIf { it.isNotEmpty() }
+    val appContext = context.applicationContext
+    if (LocalServerManager.rustHostAvailable(appContext)) {
+        val session = LocalServerManager.ensureRustHost(appContext)
+        if ("novel-memory-v1" !in session.capabilities) return null
+        val headers = linkedMapOf(session.authHeaderName to "1").apply {
+            if (roleHeader != null) put("X-Agclio-Novel-Role", roleHeader)
+        }
+        return RustPublicServices.NovelMemoryMcpEndpoint(
+            url = session.baseUrl.trimEnd('/') + "/api/mcp/novel-memory",
+            headers = headers,
+        )
+    }
+    val fallbackHeaders = buildMap {
+        if (roleHeader != null) put("X-Agclio-Novel-Role", roleHeader)
+    }
+    return RustPublicServices.NovelMemoryMcpEndpoint(
+        url = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/mcp/novel-memory",
+        headers = fallbackHeaders,
+    )
+}
+
 internal fun RustPublicServices.memoryScopeImpl(runtimeId: String? = null): String {
     val context = app
     val endpoint = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')

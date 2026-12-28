@@ -106,6 +106,8 @@ fn dual_exit_isolation_and_hard_conflict_gate() {
             title: "初始化角色林深".to_owned(),
             proposer_role: "continuity".to_owned(),
             story_seq: 1,
+            write_origin: WriteOrigin::FinalizedProse,
+            author_instruction_excerpt: None,
             nodes_to_add: vec![n1],
             edges_to_add: Vec::new(),
             node_ids_to_resolve: Vec::new(),
@@ -137,6 +139,8 @@ fn dual_exit_isolation_and_hard_conflict_gate() {
             title: "冲突写入测试".to_owned(),
             proposer_role: "writer".to_owned(),
             story_seq: 2,
+            write_origin: WriteOrigin::FinalizedProse,
+            author_instruction_excerpt: None,
             nodes_to_add: vec![dup],
             edges_to_add: Vec::new(),
             node_ids_to_resolve: Vec::new(),
@@ -171,6 +175,8 @@ fn dual_exit_isolation_and_hard_conflict_gate() {
             title: "空边ID测试".to_owned(),
             proposer_role: "continuity".to_owned(),
             story_seq: 2,
+            write_origin: WriteOrigin::FinalizedProse,
+            author_instruction_excerpt: None,
             nodes_to_add: Vec::new(),
             edges_to_add: vec![empty_edge],
             node_ids_to_resolve: Vec::new(),
@@ -203,6 +209,8 @@ fn immutable_history_supersedes_and_trace_lineage() {
             title: "第7章信号判定".to_owned(),
             proposer_role: "continuity".to_owned(),
             story_seq: 7,
+            write_origin: WriteOrigin::FinalizedProse,
+            author_instruction_excerpt: None,
             nodes_to_add: vec![ch7],
             edges_to_add: Vec::new(),
             node_ids_to_resolve: Vec::new(),
@@ -237,6 +245,8 @@ fn immutable_history_supersedes_and_trace_lineage() {
             title: "第50章重释信号".to_owned(),
             proposer_role: "continuity".to_owned(),
             story_seq: 50,
+            write_origin: WriteOrigin::FinalizedProse,
+            author_instruction_excerpt: None,
             nodes_to_add: vec![ch50],
             edges_to_add: vec![edge],
             node_ids_to_resolve: Vec::new(),
@@ -323,8 +333,10 @@ fn future_leak_canary_and_epistemic_isolation() {
     let c = store
         .propose_delta(StateDeltaProposal {
             title: "装载金丝雀测试集".to_owned(),
-            proposer_role: "architect".to_owned(),
+            proposer_role: "continuity".to_owned(),
             story_seq: 45,
+            write_origin: WriteOrigin::FinalizedProse,
+            author_instruction_excerpt: None,
             nodes_to_add: vec![
                 n_ch10_reader,
                 n_ch10_author_secret,
@@ -481,6 +493,8 @@ fn multi_hop_cross_chapter_recall_and_budget_suppression() {
             title: "跨章三跳因果链".to_owned(),
             proposer_role: "continuity".to_owned(),
             story_seq: 51,
+            write_origin: WriteOrigin::FinalizedProse,
+            author_instruction_excerpt: None,
             nodes_to_add: vec![ch8, ch24, ch51, bg_node],
             edges_to_add: vec![e1, e2],
             node_ids_to_resolve: Vec::new(),
@@ -559,6 +573,8 @@ fn stale_propagation_stage_anchor_and_ledger_rebuild() {
                 title: "写入第3-4章".to_owned(),
                 proposer_role: "continuity".to_owned(),
                 story_seq: 4,
+            write_origin: WriteOrigin::FinalizedProse,
+            author_instruction_excerpt: None,
                 nodes_to_add: vec![hook, fact],
                 edges_to_add: Vec::new(),
                 node_ids_to_resolve: Vec::new(),
@@ -572,6 +588,8 @@ fn stale_propagation_stage_anchor_and_ledger_rebuild() {
                 title: "第12章回收芯片伏笔".to_owned(),
                 proposer_role: "continuity".to_owned(),
                 story_seq: 12,
+            write_origin: WriteOrigin::FinalizedProse,
+            author_instruction_excerpt: None,
                 nodes_to_add: Vec::new(),
                 edges_to_add: Vec::new(),
                 node_ids_to_resolve: vec!["thread_ch03_promise".to_owned()],
@@ -714,4 +732,246 @@ async fn mcp_jsonrpc_and_http_endpoints_end_to_end() {
             .unwrap();
     assert_eq!(http_body["ok"], true);
     assert_eq!(http_body["data"]["active_nodes"], 1);
+}
+
+#[test]
+fn write_origin_gate_blocks_drafts_requires_prose_and_allows_author_explicit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = JsonlGraphStore::open(tmp.path()).unwrap();
+
+    // 1. Draft write to canon (WorldFact) is hard-blocked on commit
+    let draft_node = make_node(
+        "fact_draft_1",
+        NodeKind::WorldChange,
+        "未定稿草稿事实",
+        "主角在草稿里临时断了一条手臂",
+        1,
+        EpistemicLayer::WorldFact,
+        vec![],
+    );
+    let draft_cand = store
+        .propose_delta(StateDeltaProposal {
+            title: "草稿误写测试".to_owned(),
+            proposer_role: "continuity".to_owned(),
+            story_seq: 1,
+            write_origin: WriteOrigin::Draft,
+            author_instruction_excerpt: None,
+            nodes_to_add: vec![draft_node],
+            edges_to_add: Vec::new(),
+            node_ids_to_resolve: Vec::new(),
+        })
+        .unwrap();
+    assert!(draft_cand
+        .precheck_conflicts
+        .iter()
+        .any(|c| c.code == "DRAFT_CANON_WRITE_FORBIDDEN" && c.severity == ConflictSeverity::Hard));
+    assert!(store.commit_candidate(&draft_cand.id, None).is_err());
+
+    // 2. FinalizedProse write pointing to an outline file is hard-blocked
+    let mut outline_node = make_node(
+        "fact_outline_1",
+        NodeKind::WorldChange,
+        "大纲未写进正文",
+        "大纲里计划第三卷炸毁基地",
+        2,
+        EpistemicLayer::WorldFact,
+        vec![],
+    );
+    outline_node.source_refs = vec![SourceRef {
+        file_path: "outlines/vol3_plan.md".to_owned(),
+        chapter: "第3卷大纲".to_owned(),
+        section: "s1".to_owned(),
+        line_start: Some(1),
+        line_end: Some(5),
+        content_sha256: "abc".to_owned(),
+        excerpt: "计划炸毁基地".to_owned(),
+    }];
+    let outline_cand = store
+        .propose_delta(StateDeltaProposal {
+            title: "大纲冒充正文测试".to_owned(),
+            proposer_role: "continuity".to_owned(),
+            story_seq: 2,
+            write_origin: WriteOrigin::FinalizedProse,
+            author_instruction_excerpt: None,
+            nodes_to_add: vec![outline_node],
+            edges_to_add: Vec::new(),
+            node_ids_to_resolve: Vec::new(),
+        })
+        .unwrap();
+    assert!(outline_cand
+        .precheck_conflicts
+        .iter()
+        .any(|c| c.code == "FINALIZED_PROSE_SOURCE_REQUIRED" && c.severity == ConflictSeverity::Hard));
+    assert!(store.commit_candidate(&outline_cand.id, None).is_err());
+
+    // 3. Upstream role cannot commit finalized_prose canon directly
+    let prose_node = make_node(
+        "fact_upstream_blocked",
+        NodeKind::Event,
+        "上游越权写正文正史",
+        "林深签署协议",
+        3,
+        EpistemicLayer::WorldFact,
+        vec![],
+    );
+    let upstream_cand = store
+        .propose_delta(StateDeltaProposal {
+            title: "上游越权测试".to_owned(),
+            proposer_role: "novel-upstream-lead".to_owned(),
+            story_seq: 3,
+            write_origin: WriteOrigin::FinalizedProse,
+            author_instruction_excerpt: None,
+            nodes_to_add: vec![prose_node],
+            edges_to_add: Vec::new(),
+            node_ids_to_resolve: Vec::new(),
+        })
+        .unwrap();
+    assert!(upstream_cand
+        .precheck_conflicts
+        .iter()
+        .any(|c| c.code == "UPSTREAM_CANON_PROSE_WRITE_FORBIDDEN" && c.severity == ConflictSeverity::Hard));
+    assert!(store.commit_candidate(&upstream_cand.id, None).is_err());
+
+    // 4. AuthorExplicit bypasses prose source_refs for both WorldFact and AuthorPlan
+    let mut explicit_rule = make_node(
+        "fact_author_rule",
+        NodeKind::WorldChange,
+        "作者拍板硬规则",
+        "曲率引擎启动后必须冷却72小时",
+        1,
+        EpistemicLayer::WorldFact,
+        vec![],
+    );
+    explicit_rule.source_refs.clear();
+    let mut explicit_plan = make_node(
+        "plan_author_twist",
+        NodeKind::OpenThread,
+        "后期隐藏反转",
+        "第80章揭露副舰长是双面卧底",
+        1,
+        EpistemicLayer::AuthorPlan,
+        vec![],
+    );
+    explicit_plan.source_refs.clear();
+
+    let explicit_cand = store
+        .propose_delta(StateDeltaProposal {
+            title: "作者主动要求记住".to_owned(),
+            proposer_role: "novel-upstream-lead".to_owned(),
+            story_seq: 1,
+            write_origin: WriteOrigin::AuthorExplicit,
+            author_instruction_excerpt: Some("帮我记一下：曲率引擎冷却72小时，另外第80章反转别让写手提前知道".to_owned()),
+            nodes_to_add: vec![explicit_rule, explicit_plan],
+            edges_to_add: Vec::new(),
+            node_ids_to_resolve: Vec::new(),
+        })
+        .unwrap();
+    assert!(explicit_cand.precheck_conflicts.is_empty());
+    store.commit_candidate(&explicit_cand.id, Some("author explicit".to_owned())).unwrap();
+
+    // Writer sees the author-explicit WorldFact, but NOT the AuthorPlan twist
+    let compiled = compile_working_memory(
+        &store,
+        CompileCue {
+            role: "writer".to_owned(),
+            story_seq: 5,
+            focus_entities: Vec::new(),
+            scene_goal: "曲率引擎冷却与副舰长".to_owned(),
+            char_budget: 8000,
+            observer_character_id: None,
+            allowed_epistemic_layers: None,
+        },
+    )
+    .unwrap();
+    let ids: Vec<&str> = compiled
+        .packet
+        .items
+        .iter()
+        .map(|i| i.node_id.as_str())
+        .collect();
+    assert!(ids.contains(&"fact_author_rule"));
+    assert!(!ids.contains(&"plan_author_twist"));
+}
+
+#[tokio::test]
+async fn mcp_role_header_locks_epistemic_view_against_spoofed_role() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = JsonlGraphStore::open(tmp.path()).unwrap();
+
+    let mut twist = make_node(
+        "plan_locked_twist",
+        NodeKind::OpenThread,
+        "绝密后期大纲",
+        "最终Boss是主角自己",
+        1,
+        EpistemicLayer::AuthorPlan,
+        vec![],
+    );
+    twist.source_refs.clear();
+    let mut fact = make_node(
+        "fact_locked_visible",
+        NodeKind::WorldChange,
+        "公开世界事实",
+        "空间站位于L2点",
+        1,
+        EpistemicLayer::WorldFact,
+        vec![],
+    );
+    fact.source_refs.clear();
+    let cand = store
+        .propose_delta(StateDeltaProposal {
+            title: "初始化隔离数据".to_owned(),
+            proposer_role: "novel-upstream-lead".to_owned(),
+            story_seq: 1,
+            write_origin: WriteOrigin::AuthorExplicit,
+            author_instruction_excerpt: Some("记一下设定和后期大纲".to_owned()),
+            nodes_to_add: vec![twist, fact],
+            edges_to_add: Vec::new(),
+            node_ids_to_resolve: Vec::new(),
+        })
+        .unwrap();
+    store.commit_candidate(&cand.id, None).unwrap();
+
+    let state = NovelMemoryState::new(tmp.path().to_path_buf());
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert(
+        super::api::NOVEL_ROLE_HEADER,
+        axum::http::HeaderValue::from_static("writer"),
+    );
+
+    // Caller tries to spoof role="architect", but x-agclio-novel-role="writer" overrides it.
+    let resp = novel_memory_mcp(
+        axum::extract::State(state),
+        headers,
+        axum::Json(serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 99,
+            "method": "tools/call",
+            "params": {
+                "name": "novel_memory_compile",
+                "arguments": {
+                    "project_path": tmp.path().to_string_lossy(),
+                    "role": "architect",
+                    "story_seq": 5,
+                    "scene_goal": "空间站和最终Boss",
+                    "char_budget": 8000
+                }
+            }
+        })),
+    )
+    .await;
+
+    let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let text = v["result"]["content"][0]["text"].as_str().unwrap();
+    let payload: serde_json::Value = serde_json::from_str(text).unwrap();
+    let packet_ids: Vec<&str> = payload["packet"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|item| item["node_id"].as_str())
+        .collect();
+    assert!(packet_ids.contains(&"fact_locked_visible"));
+    assert!(!packet_ids.contains(&"plan_locked_twist"));
+    assert_eq!(payload["manifest"]["cue"]["role"].as_str(), Some("writer"));
 }

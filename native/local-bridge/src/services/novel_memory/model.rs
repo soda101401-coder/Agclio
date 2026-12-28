@@ -53,6 +53,10 @@ pub enum EpistemicLayer {
 }
 
 impl EpistemicLayer {
+    pub fn is_canon_layer(&self) -> bool {
+        !matches!(self, Self::AuthorPlan)
+    }
+
     pub fn as_wire_str(&self) -> String {
         match self {
             Self::WorldFact => "world_fact".to_owned(),
@@ -217,11 +221,28 @@ pub enum CandidateStatus {
     Rejected,
 }
 
+/// Source provenance of a memory delta proposal.
+/// - `FinalizedProse`: extracted from reviewed, finalized chapter prose (primary canon source).
+/// - `AuthorExplicit`: explicitly instructed by the author to remember (bypasses prose file requirement).
+/// - `Draft`: unfinalized draft or brainstorming (hard-blocked from committing into canon layers).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WriteOrigin {
+    #[default]
+    FinalizedProse,
+    AuthorExplicit,
+    Draft,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StateDeltaProposal {
     pub title: String,
     pub proposer_role: String,
     pub story_seq: u64,
+    #[serde(default)]
+    pub write_origin: WriteOrigin,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author_instruction_excerpt: Option<String>,
     #[serde(default)]
     pub nodes_to_add: Vec<MemoryNode>,
     #[serde(default)]
@@ -236,6 +257,10 @@ pub struct StateDeltaCandidate {
     pub title: String,
     pub proposer_role: String,
     pub story_seq: u64,
+    #[serde(default)]
+    pub write_origin: WriteOrigin,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author_instruction_excerpt: Option<String>,
     #[serde(default)]
     pub nodes_to_add: Vec<MemoryNode>,
     #[serde(default)]

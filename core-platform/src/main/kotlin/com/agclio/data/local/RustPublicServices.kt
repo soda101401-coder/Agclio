@@ -69,6 +69,10 @@ object RustPublicServices {
         val url: String,
         val headers: Map<String, String> = emptyMap(),
     )
+    data class NovelMemoryMcpEndpoint(
+        val url: String,
+        val headers: Map<String, String> = emptyMap(),
+    )
     data class TeamMcpEndpoint(
         val url: String,
         val headers: Map<String, String> = emptyMap(),
@@ -120,6 +124,12 @@ object RustPublicServices {
     suspend fun localVideoMcpEndpoint(
         context: Context,
     ): VideoMcpEndpoint? = localVideoMcpEndpointImpl(context)
+
+    /** Resolves the loopback `/api/mcp/novel-memory` endpoint and optional role-lock header for local agents. */
+    suspend fun localNovelMemoryMcpEndpoint(
+        context: Context,
+        lockedRole: String? = null,
+    ): NovelMemoryMcpEndpoint? = localNovelMemoryMcpEndpointImpl(context, lockedRole)
 
     /** Resolves the loopback `/api/mcp/team` endpoint and caller auth headers for local agents. */
     suspend fun localTeamMcpEndpoint(

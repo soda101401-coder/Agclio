@@ -245,13 +245,92 @@ impl JsonlGraphStore {
                 }
             }
 
-            if node.source_refs.is_empty() {
-                findings.push(ConflictFinding {
-                    code: "MISSING_SOURCE_REF".to_owned(),
-                    severity: ConflictSeverity::Soft,
-                    message: format!("Node '{}' has no source_refs attached", node.id),
-                    conflicting_node_id: Some(node.id.clone()),
-                });
+            let is_canon = node.epistemic_layer.is_canon_layer();
+            let role_norm = proposal.proposer_role.trim().to_lowercase();
+            let is_upstream_role = matches!(
+                role_norm.as_str(),
+                "planner" | "architect" | "director" | "upstream" | "novel-upstream-lead"
+            );
+            let is_restricted_prose_writer = matches!(
+                role_norm.as_str(),
+                "writer" | "drafter" | "scene_writer" | "reader" | "blind_reader" | "beta_reader"
+            );
+
+            match proposal.write_origin {
+                WriteOrigin::Draft => {
+                    if is_canon {
+                        findings.push(ConflictFinding {
+                            code: "DRAFT_CANON_WRITE_FORBIDDEN".to_owned(),
+                            severity: ConflictSeverity::Hard,
+                            message: format!(
+                                "Node '{}' cannot commit unfinalized draft content into canon layer '{}'; finalize prose first or use write_origin='author_explicit' when the author asks to remember it",
+                                node.id,
+                                node.epistemic_layer.as_wire_str()
+                            ),
+                            conflicting_node_id: Some(node.id.clone()),
+                        });
+                    }
+                }
+                WriteOrigin::FinalizedProse => {
+                    if is_canon {
+                        if is_upstream_role {
+                            findings.push(ConflictFinding {
+                                code: "UPSTREAM_CANON_PROSE_WRITE_FORBIDDEN".to_owned(),
+                                severity: ConflictSeverity::Hard,
+                                message: format!(
+                                    "Upstream role '{}' cannot commit finalized_prose canon node '{}'; write planning items to author_plan or use write_origin='author_explicit' when instructed by the author",
+                                    proposal.proposer_role, node.id
+                                ),
+                                conflicting_node_id: Some(node.id.clone()),
+                            });
+                        } else if is_restricted_prose_writer {
+                            findings.push(ConflictFinding {
+                                code: "PROSE_WRITER_CANON_WRITE_FORBIDDEN".to_owned(),
+                                severity: ConflictSeverity::Hard,
+                                message: format!(
+                                    "Role '{}' cannot directly commit finalized_prose canon node '{}'; route finalized chapter extraction through downstream maintenance/continuity review",
+                                    proposal.proposer_role, node.id
+                                ),
+                                conflicting_node_id: Some(node.id.clone()),
+                            });
+                        }
+                        if !has_valid_finalized_prose_ref(&node.source_refs) {
+                            findings.push(ConflictFinding {
+                                code: "FINALIZED_PROSE_SOURCE_REQUIRED".to_owned(),
+                                severity: ConflictSeverity::Hard,
+                                message: format!(
+                                    "Canon node '{}' with write_origin='finalized_prose' requires a finalized prose source_ref (non-empty file_path and chapter, not an outline/draft path)",
+                                    node.id
+                                ),
+                                conflicting_node_id: Some(node.id.clone()),
+                            });
+                        }
+                    } else if node.source_refs.is_empty() {
+                        findings.push(ConflictFinding {
+                            code: "MISSING_SOURCE_REF".to_owned(),
+                            severity: ConflictSeverity::Soft,
+                            message: format!("Node '{}' has no source_refs attached", node.id),
+                            conflicting_node_id: Some(node.id.clone()),
+                        });
+                    }
+                }
+                WriteOrigin::AuthorExplicit => {
+                    let has_excerpt = proposal
+                        .author_instruction_excerpt
+                        .as_deref()
+                        .is_some_and(|s| !s.trim().is_empty());
+                    if !has_excerpt && node.summary.trim().is_empty() {
+                        findings.push(ConflictFinding {
+                            code: "AUTHOR_EXPLICIT_EVIDENCE_REQUIRED".to_owned(),
+                            severity: ConflictSeverity::Hard,
+                            message: format!(
+                                "Author-explicit node '{}' requires author_instruction_excerpt or a non-empty summary",
+                                node.id
+                            ),
+                            conflicting_node_id: Some(node.id.clone()),
+                        });
+                    }
+                }
             }
         }
 
@@ -396,6 +475,8 @@ impl MemoryStore for JsonlGraphStore {
             title: proposal.title,
             proposer_role: proposal.proposer_role,
             story_seq: proposal.story_seq,
+            write_origin: proposal.write_origin,
+            author_instruction_excerpt: proposal.author_instruction_excerpt,
             nodes_to_add: proposal.nodes_to_add,
             edges_to_add: proposal.edges_to_add,
             node_ids_to_resolve: proposal.node_ids_to_resolve,
@@ -515,6 +596,8 @@ impl MemoryStore for JsonlGraphStore {
             title: cand.title.clone(),
             proposer_role: cand.proposer_role.clone(),
             story_seq: cand.story_seq,
+            write_origin: cand.write_origin,
+            author_instruction_excerpt: cand.author_instruction_excerpt.clone(),
             nodes_to_add: cand.nodes_to_add.clone(),
             edges_to_add: cand.edges_to_add.clone(),
             node_ids_to_resolve: cand.node_ids_to_resolve.clone(),
@@ -922,4 +1005,27 @@ pub fn build_adjacency(snap: &MemorySnapshot) -> HashMap<String, Vec<MemoryEdge>
             .push(edge.clone());
     }
     adj
+}
+
+fn has_valid_finalized_prose_ref(refs: &[SourceRef]) -> bool {
+    refs.iter().any(|r| {
+        let path = r.file_path.trim().to_lowercase();
+        let chapter = r.chapter.trim();
+        if path.is_empty() || chapter.is_empty() {
+            return false;
+        }
+        let non_prose_markers = [
+            "outline",
+            "draft",
+            "scratch",
+            "worldbuilding",
+            "bible",
+            "notes",
+            "plan",
+            "大纲",
+            "草稿",
+            "设定",
+        ];
+        !non_prose_markers.iter().any(|m| path.contains(m))
+    })
 }
