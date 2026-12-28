@@ -31,7 +31,9 @@ class ColorAndPreviewTitleTest {
         assertEquals("AA", contrastGradeLabel(cobaltOnWhite))
 
         val lowContrast = colorContrastRatio(Color(0xFFCCCCCC), Color(0xFFFFFFFF))
-        assertEquals("低对比", contrastGradeLabel(lowContrast))
+        assertEquals("Low contrast", contrastGradeLabel(lowContrast))
+        assertEquals("低对比", contrastGradeLabel(lowContrast, "低对比"))
+        assertEquals("AA", contrastGradeLabel(cobaltOnWhite, "低对比"))
     }
 
     @Test
