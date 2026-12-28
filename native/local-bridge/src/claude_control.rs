@@ -129,8 +129,8 @@ impl ControlHost {
     pub(crate) async fn query_kind(&self,plan:Plan,kind:&str)->io::Result<Value> {
         query(self.clone(),plan,kind).await
     }
-    pub(crate) async fn status(&self,plan:Plan)->io::Result<Value> {
-        status_query(self.clone(),plan).await
+    pub(crate) async fn status(&self,plan:Plan,include_version:bool)->io::Result<Value> {
+        status_query(self.clone(),plan,include_version).await
     }
     pub(crate) async fn logout(&self,plan:Plan)->io::Result<Value> {
         // ACP v2 / Codex pattern: logout preemptively cancels any pending login
@@ -441,26 +441,44 @@ async fn cli_with_input(host:&ControlHost,plan:&Plan,args:&[&str],stdin:Option<V
     result.map(|code|(code,bytes))
 }
 
-async fn status_query(host:ControlHost,plan:Plan)->io::Result<Value> {
+async fn status_query(host:ControlHost,plan:Plan,include_version:bool)->io::Result<Value> {
     let _permit=host.query_gate.clone().try_acquire_owned().map_err(|_|invalid("Claude management busy"))?;
     if *host.shutdown.borrow() {return Err(invalid("Bridge stopping"));}
     if plan.execution_id.is_some(){return Err(invalid("Use separate supervised status commands for Linux"));}
-    let (version,auth)=tokio::join!(
-        cli(&host,&plan,&["--version"],Duration::from_secs(15)),
-        cli(&host,&plan,&["auth","status"],Duration::from_secs(20)));
-    let (code,out)=version?;
-    if code!=0 {return Err(invalid("Claude version probe failed; installation unconfirmed"));}
-    let version=std::str::from_utf8(&out).map_err(|_|invalid("Invalid Claude version output"))?.trim();
-    if version.is_empty() || version.len()>512 {return Err(invalid("Invalid Claude version output"));}
+    let (auth,version)=if include_version {
+        let (auth,version)=tokio::join!(
+            cli(&host,&plan,&["auth","status"],Duration::from_secs(20)),
+            cli(&host,&plan,&["--version"],Duration::from_secs(15)));
+        (auth,Some(version))
+    } else {
+        (cli(&host,&plan,&["auth","status"],Duration::from_secs(20)).await,None)
+    };
+    status_payload(auth,version)
+}
+
+// Native auth confirms that the executable ran. A requested version is independent metadata.
+fn status_payload(auth:io::Result<(i32,Vec<u8>)>,version:Option<io::Result<(i32,Vec<u8>)>>)->io::Result<Value> {
     let (code,out)=auth?;
     if !matches!(code,0|1) {return Err(invalid("Claude authentication status failed"));}
     let auth:Value=serde_json::from_slice(&out)?;
     if !auth.is_object() {return Err(invalid("Invalid Claude authentication status"));}
-    Ok(json!({"success":true,"installed":true,"version":version,"auth":auth}))
+    let mut result=json!({"success":true,"installed":true,"auth":auth});
+    if let Some(version)=version {
+        match version.and_then(|(code,out)| {
+            if code!=0 {return Err(invalid("Claude version probe failed"));}
+            let text=std::str::from_utf8(&out).map_err(|_|invalid("Invalid Claude version output"))?.trim();
+            if text.is_empty() || text.len()>512 {return Err(invalid("Invalid Claude version output"));}
+            Ok(text.to_owned())
+        }) {
+            Ok(text)=>result["version"]=json!(text),
+            Err(error)=>result["version_error"]=json!(error.to_string()),
+        }
+    }
+    Ok(result)
 }
 
 async fn status_route(State(host):State<ControlHost>,Json(plan):Json<Plan>)->Response {
-    match tokio::spawn(status_query(host,plan)).await {
+    match tokio::spawn(status_query(host,plan,true)).await {
         Ok(Ok(v))=>response(StatusCode::OK,v),
         Ok(Err(e))=>fail(StatusCode::CONFLICT,&e.to_string()),
         _=>fail(StatusCode::CONFLICT,"Claude status query stopped"),
@@ -585,6 +603,32 @@ pub(super) fn routes_with_host<S:Clone+Send+Sync+'static>(host:ControlHost)->Rou
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auth_receipt_is_independent_of_optional_version_probe() {
+        let auth=|| Ok((0,br#"{"loggedIn":true}"#.to_vec()));
+        let only_auth=status_payload(auth(),None).unwrap();
+        assert_eq!(only_auth["auth"]["loggedIn"],true);
+        assert!(only_auth.get("version").is_none());
+        let explicit=status_payload(auth(),Some(Ok((0,b" 2.1.200 (Claude Code)\n".to_vec())))).unwrap();
+        assert_eq!(explicit["version"],"2.1.200 (Claude Code)");
+        for invalid_version in [Ok((1,vec![])),Ok((0,vec![b'a';513])),Ok((0,vec![0xff])),Err(invalid("version unavailable"))] {
+            let result=status_payload(auth(),Some(invalid_version)).unwrap();
+            assert_eq!(result["auth"]["loggedIn"],true);
+            assert!(result.get("version").is_none());
+            assert!(result["version_error"].is_string());
+        }
+        let signed_out=status_payload(Ok((1,br#"{"loggedIn":false}"#.to_vec())),None).unwrap();
+        assert_eq!(signed_out["auth"]["loggedIn"],false);
+    }
+
+    #[test]
+    fn valid_version_cannot_rescue_failed_native_auth() {
+        for bad_auth in [Ok((2,br#"{"loggedIn":true}"#.to_vec())),Ok((0,b"invalid json".to_vec())),Ok((0,b"[]".to_vec())),Err(invalid("auth unavailable"))] {
+            assert!(status_payload(bad_auth,Some(Ok((0,b"2.1.200".to_vec())))).is_err());
+        }
+    }
+
     #[test]
     fn native_usage_receipt_requires_measured_windows_and_uses_the_initializing_account() {
         let init = json!({"account":{"email":"owner@example.test","organization":"Team"}});

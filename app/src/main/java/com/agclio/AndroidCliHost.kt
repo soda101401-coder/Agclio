@@ -169,8 +169,10 @@ internal object AndroidCliHost {
             "controlCatalog", "authStatus", "authAction" -> {
                 check(provider == "claude") { "Provider owns its native operation" }
                 val op = intent.string("operation") ?: if (kind == "authStatus") "status" else "info"
-                suspend fun read(operation: String): JSONObject = JSONObject(checkNotNull(RustClaudeRuntime.read(operation,
-                    cwd = intent.string("cwd"), sessionId = id, targetRuntimeId = runtime.id, expectedProfile = profile)))
+                suspend fun read(operation: String, includeVersion: Boolean = false): JSONObject =
+                    JSONObject(checkNotNull(RustClaudeRuntime.read(operation,
+                        cwd = intent.string("cwd"), sessionId = id, targetRuntimeId = runtime.id,
+                        expectedProfile = profile, includeVersion = includeVersion)))
                 fun merge(native: JSONObject) { for (key in native.keys()) if (key != "runtimeId") result.put(key, native.get(key)) }
                 when (kind) {
                     "controlCatalog" -> {
@@ -180,7 +182,7 @@ internal object AndroidCliHost {
                     "authStatus" -> when (op) {
                         "usage" -> merge(read("usage"))
                         "status" -> {
-                            val status = read("status")
+                            val status = read("status", includeVersion = intent.optBoolean("includeVersion"))
                             result.put("status", status)
                             if (intent.optBoolean("includeUsage") && status.optJSONObject("auth")?.optBoolean("loggedIn") == true) {
                                 try { merge(read("usage")) }

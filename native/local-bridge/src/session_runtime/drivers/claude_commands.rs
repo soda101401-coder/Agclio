@@ -163,7 +163,7 @@ impl ProviderDriver for ClaudeDriver {
             let control=self.host().control();
             let receipt=if managed { Some(self.request_claude_host(ctx,None,"authStatus",json!({"operation":"status","includeUsage":true})).await?) } else { None };
             if !managed && ctx.runtime_id.is_some(){return Err(DriverError::unavailable("Claude auth needs its trusted host control plan"));}
-            let native=if let Some(receipt)=receipt.as_ref(){receipt["status"].clone()}else{control.status(self.resolve_control_plan(&json!({}))?).await.map_err(map_io_err)?};
+            let native=if let Some(receipt)=receipt.as_ref(){receipt["status"].clone()}else{control.status(self.resolve_control_plan(&json!({}))?,false).await.map_err(map_io_err)?};
             let auth=&native["auth"];
             let logged=auth["loggedIn"].as_bool().ok_or_else(||DriverError::unavailable("Claude did not confirm authentication"))?;
             let mut status=ProviderAuthStatus::unknown(&ctx.profile,ProviderId::Claude);
@@ -948,7 +948,7 @@ impl ProviderDriver for ClaudeDriver {
                     return self.auth_action(&owner,action,params).await;
                 }
                 if matches!(action,"status"|"auth_status") {
-                    let reply=self.request_claude_host(ctx,scope,"authStatus",json!({"operation":"status"})).await?;
+                    let reply=self.request_claude_host(ctx,scope,"authStatus",json!({"operation":"status","includeVersion":action=="status"})).await?;
                     return Ok(reply["status"].clone());
                 }
                 if action=="info" || (matches!(action,"mcp"|"mcp_status") && !(params["live"].as_bool()==Some(true) && self.host().has_live_session(&key.conversation_id).await)) {
@@ -972,7 +972,7 @@ impl ProviderDriver for ClaudeDriver {
             match action {
                 "status" | "auth_status" => {
                     let plan = self.resolve_control_plan(&params)?;
-                    control.status(plan).await.map_err(map_io_err)
+                    control.status(plan,action=="status").await.map_err(map_io_err)
                 }
                 "login" | "login_start" => {
                     let plan = self.resolve_control_plan(&params)?;

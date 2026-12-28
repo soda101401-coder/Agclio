@@ -6,8 +6,6 @@ import com.agclio.domain.model.AgentKind
 import android.content.Context
 import java.io.File
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -610,7 +608,7 @@ object RustClaudeRuntime {
      * retried on Go. All calls use the authenticated current host.
      */
     suspend fun read(operation: String, cwd: String? = null, sessionId: String? = null,
-        targetRuntimeId: String? = null, expectedProfile: String? = null): String? = withContext(Dispatchers.IO) {
+        targetRuntimeId: String? = null, expectedProfile: String? = null, includeVersion: Boolean = true): String? = withContext(Dispatchers.IO) {
         require(operation in setOf("status", "info", "usage", "mcp", "settings"))
         val context = app ?: return@withContext null
         if (AuthPreferences.isRemoteEndpoint()) return@withContext null
@@ -667,16 +665,11 @@ object RustClaudeRuntime {
                     check(stillRuntime())
                     return@withLock JSONObject().put("success", true).put("installed", false).toString()
                 }
-                val (version, auth) = coroutineScope {
-                    val versionDeferred = async { scopedArgv(listOf(executable, "--version"), timeoutSeconds = 15) }
-                    val authDeferred = async { scopedArgv(listOf(executable, "auth", "status"), timeoutSeconds = 20) }
-                    versionDeferred.await() to authDeferred.await()
+                val status = readClaudeAuthStatus(executable, includeVersion) { argv, timeout ->
+                    scopedArgv(argv, timeout)
                 }
-                check(auth.exitCode in setOf(0, 1)) { "Claude authentication status failed." }
                 check(stillRuntime())
-                val versionText = if (version.exitCode == 0) version.output.trim() else ""
-                return@withLock JSONObject().put("success", true).put("installed", true)
-                    .put("version", versionText).put("bin_path", executable).put("auth", JSONObject(auth.output)).toString()
+                return@withLock status.toString()
             }
             val home = File(runtime.homePath).canonicalFile
             val host = LocalServerManager.ensureRustHost(context)
@@ -719,22 +712,9 @@ object RustClaudeRuntime {
                     .put("error", "Claude executable not found in the selected runtime.").toString()
             }
             val result = if (operation == "status") {
-                val (version, auth) = coroutineScope {
-                    val versionDeferred = async {
-                        scopedArgv(listOf(executable.absolutePath, "--version"),
-                            timeoutSeconds = 15, workingDir = directory.absolutePath, environment = environment)
-                    }
-                    val authDeferred = async {
-                        scopedArgv(listOf(executable.absolutePath, "auth", "status"),
-                            timeoutSeconds = 20, workingDir = directory.absolutePath, environment = environment)
-                    }
-                    versionDeferred.await() to authDeferred.await()
+                readClaudeAuthStatus(executable.absolutePath, includeVersion) { argv, timeout ->
+                    scopedArgv(argv, timeout, workingDir = directory.absolutePath, environment = environment)
                 }
-                check(auth.exitCode in setOf(0, 1)) { "Claude authentication status failed." }
-                val versionText = if (version.exitCode == 0) version.output.trim().take(512) else ""
-                JSONObject().put("success", true).put("installed", true)
-                    .put("version", versionText).put("auth", JSONObject(auth.output))
-                    .put("bin_path", executable.absolutePath)
             } else {
                 val plan = RustClaudeLinux.protocolPlan(runtime.buildLaunchPlan(RuntimeLaunchRequest(
                     listOf(executable.absolutePath), directory.absolutePath, environment, storageProfile = profile)))
