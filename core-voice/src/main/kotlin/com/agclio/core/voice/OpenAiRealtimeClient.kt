@@ -1,5 +1,6 @@
 package com.agclio.core.voice
 
+import com.agclio.data.local.SharedHttpClient
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -279,7 +280,7 @@ class OpenAiRealtimeClient(
             }
         }
 
-        private fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
+        private fun defaultHttpClient(): OkHttpClient = SharedHttpClient.root.newBuilder()
             .followRedirects(false)
             .followSslRedirects(false)
             .connectTimeout(15, TimeUnit.SECONDS)

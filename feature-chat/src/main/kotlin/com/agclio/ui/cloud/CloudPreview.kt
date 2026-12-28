@@ -132,6 +132,8 @@ fun CloudPausedSurfaceBanner(
     }
 }
 
+private val CONTENT_TYPE_CHARSET_REGEX = Regex("charset=([^;]+)", RegexOption.IGNORE_CASE)
+
 private val previewPortPatterns by lazy {
     listOf(
         Regex("""(?:--port|-p|PORT=|--listen)[ =]?(\d{2,5})\b"""),
@@ -464,7 +466,7 @@ private class SandboxProxy(private val conversationId: String) {
         }
         val type = hdrs.entries.firstOrNull { it.key.equals("content-type", true) }?.value.orEmpty()
         val mime = type.substringBefore(';').trim().ifBlank { "application/octet-stream" }
-        val charset = Regex("charset=([^;]+)", RegexOption.IGNORE_CASE).find(type)?.groupValues?.get(1)?.trim()
+        val charset = CONTENT_TYPE_CHARSET_REGEX.find(type)?.groupValues?.get(1)?.trim()
         val code = if (status in 100..299 || status in 400..599) status else 200
         if (r.truncated && mainFrame) android.util.Log.w("AgyCloud", "preview body truncated")
         return WebResourceResponse(mime, charset, code, reason(code), hdrs, r.body.inputStream())

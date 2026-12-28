@@ -277,6 +277,14 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
                 runCatching { com.agclio.data.files.CacheJanitor.trimAll(applicationContext) }
             }
         }
+        // Only evict idle HTTP connections under critical memory pressure so normal background
+        // switches keep warm TCP/TLS sockets intact and avoid reconnect latency on resume.
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE ||
+            level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+        ) {
+            runCatching { com.agclio.data.local.SharedHttpClient.root.connectionPool.evictAll() }
+            runCatching { com.agclio.data.remote.AgyBridgeService.instance.evictIdleConnections() }
+        }
     }
 
     private inline fun runStartupStep(name: String, block: () -> Unit) {

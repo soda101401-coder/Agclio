@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -54,7 +55,7 @@ private fun GitSourceControlContent(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val projections by IdeGitProjection.states.collectAsState()
+    val projections by IdeGitProjection.states.collectAsStateWithLifecycle()
     val projection = owner?.let { projections[it] }
     val snapshot = projection?.snapshot
     val status = snapshot?.status

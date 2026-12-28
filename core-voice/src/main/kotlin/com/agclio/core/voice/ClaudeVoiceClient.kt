@@ -1,5 +1,6 @@
 package com.agclio.core.voice
 
+import com.agclio.data.local.SharedHttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -160,7 +161,7 @@ class ClaudeVoiceClient(
             }
         }
 
-        private fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
+        private fun defaultHttpClient(): OkHttpClient = SharedHttpClient.root.newBuilder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)
             .build()

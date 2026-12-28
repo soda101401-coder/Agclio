@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 internal fun AutoOpenAgentSignIn(attempt: String?, url: String?, enabled: Boolean = true) {
@@ -34,7 +35,7 @@ fun OpenPendingDshSignIn(manager: DshAccountManager) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val state by lifecycle.currentStateFlow.collectAsState()
-    val account by manager.state.collectAsState()
+    val account by manager.state.collectAsStateWithLifecycle()
     val request = account.browserRequest
     LaunchedEffect(manager, request, state) {
         if (request == null || lifecycle.currentState != Lifecycle.State.RESUMED) return@LaunchedEffect

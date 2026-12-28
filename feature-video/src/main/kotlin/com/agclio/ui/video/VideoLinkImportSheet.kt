@@ -345,7 +345,13 @@ internal fun VideoLinkImportSheet(
                                 }
                             },
                             onRelease = { view ->
+                                view.onPause()
                                 view.stopLoading()
+                                view.webChromeClient = null
+                                view.webViewClient = WebViewClient()
+                                view.loadUrl("about:blank")
+                                view.clearHistory()
+                                view.removeAllViews()
                                 view.destroy()
                             },
                             modifier = Modifier.fillMaxWidth(),

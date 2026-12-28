@@ -49,11 +49,12 @@ object MemoryBlocks {
         lang.equals(LANG, ignoreCase = true) || lang.equals(LEGACY_LANG, ignoreCase = true)
 
     private val block = Regex("(?m)^[ \\t]*```(?:$LANG|$LEGACY_LANG)[^\\n]*\\n[\\s\\S]*?^[ \\t]*```[ \\t]*$\\n?")
+    private val excessNewlines = Regex("\\n{3,}")
 
     /** A reply without its memory blocks (what "Copy" puts on the clipboard). */
     fun strip(text: String): String =
         if (!text.contains(LANG) && !text.contains(LEGACY_LANG)) text
-        else block.replace(text, "").replace(Regex("\\n{3,}"), "\n\n")
+        else block.replace(text, "").replace(excessNewlines, "\n\n")
 
     data class Info(
         val file: String,

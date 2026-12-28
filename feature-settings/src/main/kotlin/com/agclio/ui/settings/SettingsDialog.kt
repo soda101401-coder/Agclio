@@ -46,7 +46,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -182,7 +182,7 @@ fun SettingsDialog(
     val mainMenuScrollState = rememberScrollState()
     val activationContext = androidx.compose.ui.platform.LocalContext.current
     val activationRuntime by remember(activationContext) { com.agclio.data.local.RuntimeEnvironments.observeCurrent(activationContext) }
-        .collectAsState(initial = com.agclio.data.local.RuntimeEnvironments.current(activationContext))
+        .collectAsStateWithLifecycle(initialValue = com.agclio.data.local.RuntimeEnvironments.current(activationContext))
     val localRuntimeReady = activationRuntime.isInstalled && activationRuntime.supportsStdio
     val agentRuntimeReady = localRuntimeReady || com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint()
     val dshRemote = com.agclio.data.local.DshLocalRuntime.usesRemoteEndpoint(activationContext)

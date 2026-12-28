@@ -1,5 +1,6 @@
 package com.agclio.core.video
 
+import com.agclio.data.local.SharedHttpClient
 import com.agclio.data.local.RustPublicServices
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
@@ -199,7 +200,7 @@ class VideoBridgeClient(
             explicitNulls = false
         }
 
-        private fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
+        private fun defaultHttpClient(): OkHttpClient = SharedHttpClient.root.newBuilder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .writeTimeout(60, TimeUnit.SECONDS)

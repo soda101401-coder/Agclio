@@ -1,5 +1,6 @@
 package com.agclio.core.video
 
+import com.agclio.data.local.SharedHttpClient
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -24,7 +25,7 @@ object LinkMediaImporter {
     private val unsupportedManifestExtensions = listOf(".m3u8", ".mpd")
 
     private val defaultClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        SharedHttpClient.root.newBuilder()
             .followRedirects(true)
             .followSslRedirects(true)
             .connectTimeout(15, TimeUnit.SECONDS)

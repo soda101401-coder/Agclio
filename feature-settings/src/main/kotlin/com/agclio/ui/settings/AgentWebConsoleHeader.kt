@@ -215,7 +215,13 @@ internal fun IsolatedAgentWebConsoleView(
         onReset = null,
         onRelease = { view ->
             onReleaseWebView(view)
+            view.onPause()
             view.stopLoading()
+            view.webChromeClient = null
+            view.webViewClient = WebViewClient()
+            view.loadUrl("about:blank")
+            view.clearHistory()
+            view.removeAllViews()
             runCatching {
                 val profile = WebViewCompat.getProfile(view)
                 if (profile.name == profileName) {

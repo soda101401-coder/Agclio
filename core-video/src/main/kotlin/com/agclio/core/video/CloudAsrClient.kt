@@ -1,5 +1,6 @@
 package com.agclio.core.video
 
+import com.agclio.data.local.SharedHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -337,7 +338,7 @@ class CloudAsrClient(
             return out
         }
 
-        private fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+        private fun defaultClient(): OkHttpClient = SharedHttpClient.root.newBuilder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(180, TimeUnit.SECONDS)
             .writeTimeout(120, TimeUnit.SECONDS)

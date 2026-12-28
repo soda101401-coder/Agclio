@@ -90,7 +90,7 @@ internal fun AgentConnectionStrip(
             looksLikeAuthError -> resources.getString(R.string.onboarding_chat_auth_required_detail, providerLabel)
             connectionError.isNullOrBlank() -> null
             else -> {
-                val normalized = connectionError.replace(Regex("\\s+"), " ").trim()
+                val normalized = connectionError.replace(COMPOSER_WHITESPACE_REGEX, " ").trim()
                 when {
                     normalized.isEmpty() -> resources.getString(R.string.onboarding_chat_connection_error_summary)
                     normalized.length <= 220 -> normalized
@@ -226,13 +226,16 @@ private fun extractMissingExecutable(error: String?): String? {
         return error.substring(idx2 + accessMarker.length).trim().substringAfterLast('/').takeIf { it.isNotBlank() }
     }
     if (error.contains("ENOENT", ignoreCase = true)) {
-        val candidate = Regex("""(?:spawn|exec|open|stat)\s+([^\s'"]+)""", RegexOption.IGNORE_CASE)
+        val candidate = ENOENT_EXECUTABLE_REGEX
             .find(error)?.groupValues?.getOrNull(1)?.substringAfterLast('/')
             ?.takeIf { it.isNotBlank() }
         return candidate ?: "acp"
     }
     return null
 }
+
+private val COMPOSER_WHITESPACE_REGEX = Regex("\\s+")
+private val ENOENT_EXECUTABLE_REGEX = Regex("""(?:spawn|exec|open|stat)\s+([^\s'"]+)""", RegexOption.IGNORE_CASE)
 
 private fun acpInstallGuide(resources: Resources, agent: AgentKind, missingBinary: String?): AcpInstallGuide {
     val bin = (missingBinary ?: "").lowercase()

@@ -1,5 +1,6 @@
 package com.agclio.core.voice
 
+import com.agclio.data.local.SharedHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -751,7 +752,7 @@ class AgyVoiceClient(
             return h == "127.0.0.1" || h == "localhost" || h == "::1" || h == "[::1]"
         }
 
-        private fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
+        private fun defaultHttpClient(): OkHttpClient = SharedHttpClient.root.newBuilder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)

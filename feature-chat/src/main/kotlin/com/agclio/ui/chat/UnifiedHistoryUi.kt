@@ -633,10 +633,13 @@ internal fun UnifiedHistoryBrowserDialog(
 }
 
 
+private val HTML_COMMENT_REGEX = Regex("<!--[\\s\\S]*?-->")
+private val MULTI_WHITESPACE_REGEX = Regex("\\s+")
+
 /** Drops hidden control markers (`<!-- tool_call:… -->`) and collapses whitespace for row previews. */
 internal fun cleanThreadPreview(raw: String): String =
-    raw.replace(Regex("<!--[\\s\\S]*?-->"), " ")
-        .replace(Regex("\\s+"), " ")
+    raw.replace(HTML_COMMENT_REGEX, " ")
+        .replace(MULTI_WHITESPACE_REGEX, " ")
         .trim()
 
 @OptIn(ExperimentalMaterial3Api::class)

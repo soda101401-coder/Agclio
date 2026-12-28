@@ -14,8 +14,10 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.Semaphore
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -32,9 +34,15 @@ internal class LinuxHttpsProxy private constructor(private val listener: ServerS
     val isAlive: Boolean get() = !closed.get() && !listener.isClosed && acceptThread.isAlive
     private val sockets = ConcurrentHashMap.newKeySet<Socket>()
     private val slots = Semaphore(32)
-    private val workers = Executors.newFixedThreadPool(64) { task ->
+    private val workers = ThreadPoolExecutor(
+        64,
+        64,
+        120L,
+        TimeUnit.SECONDS,
+        LinkedBlockingQueue(),
+    ) { task ->
         Thread(task, "linux-https-tunnel").apply { isDaemon = true }
-    }
+    }.apply { allowCoreThreadTimeOut(true) }
     private val acceptThread = Thread(::acceptLoop, "linux-https-listener").apply {
         isDaemon = true
         start()

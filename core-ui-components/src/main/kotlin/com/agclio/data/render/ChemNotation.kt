@@ -17,6 +17,10 @@ package com.agclio.data.render
 object ChemNotation {
 
     private val COMMAND = Regex("\\\\(ce|pu)\\s*\\{")
+    private val DEGREE_SPACE = Regex("(\\d)\\s+°")
+    private val FRAC_COEF = Regex("^\\((\\d+)/(\\d+)\\)(?=[A-Z(\\[]|$)")
+    private val NUM_COEF = Regex("^(\\d+/\\d+|\\d+(?:\\.\\d+)?)(?=[A-Ze(\\[\\{\\\\°]|[nxyz][A-Z(\\[]|$)")
+    private val DECIMAL_DOT = Regex("\\d\\.\\d")
 
     fun hasChem(latex: String): Boolean = latex.contains("\\ce") || latex.contains("\\pu")
 
@@ -75,7 +79,7 @@ object ChemNotation {
     }
 
     private fun ce(src: String): String {
-        var text = normalizeUnicode(src).replace(Regex("(\\d)\\s+°"), "$1°")
+        var text = normalizeUnicode(src).replace(DEGREE_SPACE, "$1°")
         UNICODE_ARROWS.forEach { (u, a) -> text = text.replace(u, " $a ") }
         val toks = tokenize(text)
         val out = StringBuilder()
@@ -216,8 +220,8 @@ object ChemNotation {
         var s = word
 
         // stoichiometric coefficient: 2, 0.5, 1/2, (1/2) (only before a formula, "(" or "[")
-        val frac = Regex("^\\((\\d+)/(\\d+)\\)(?=[A-Z(\\[]|$)").find(s)
-        val coef = Regex("^(\\d+/\\d+|\\d+(?:\\.\\d+)?)(?=[A-Ze(\\[\\{\\\\°]|[nxyz][A-Z(\\[]|$)").find(s)
+        val frac = FRAC_COEF.find(s)
+        val coef = NUM_COEF.find(s)
         if (frac != null) {
             out.append("\\frac{${frac.groupValues[1]}}{${frac.groupValues[2]}}")
             s = s.substring(frac.value.length)
@@ -355,7 +359,7 @@ object ChemNotation {
     /** A charge superscript: "." is a radical dot (^{.-} → •−), Roman oxidation states are upright (^{II}). */
     private fun radicalDots(sup: String): String = when {
         ROMAN.matches(sup) -> "\\mathrm{$sup}"
-        Regex("\\d\\.\\d").containsMatchIn(sup) -> sup
+        DECIMAL_DOT.containsMatchIn(sup) -> sup
         else -> sup.replace(".", "\\bullet ")
     }
     private val ROMAN = Regex("[IVX]+|[+-][IVX]+|0")

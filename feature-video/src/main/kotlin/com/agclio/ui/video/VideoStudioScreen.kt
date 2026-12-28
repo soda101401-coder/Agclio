@@ -25,7 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,7 +76,7 @@ fun VideoStudioScreen(
     val scope = rememberCoroutineScope()
     val controller = remember(context, scope) { VideoStudioController(context, scope) }
     val state = controller.state
-    val localVoiceState by AppVoiceModels.state.collectAsState()
+    val localVoiceState by AppVoiceModels.state.collectAsStateWithLifecycle()
     var seekRequestMs by remember { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(Unit) {
