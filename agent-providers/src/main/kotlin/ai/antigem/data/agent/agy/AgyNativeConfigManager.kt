@@ -13,8 +13,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.*
-import java.security.MessageDigest
 import android.util.Base64
+import ai.antigem.domain.util.sha256Hex
 
 enum class AgyNativeConfigKind(val title: String, val markdown: Boolean = false) {
     MCP("MCP"),
@@ -256,8 +256,7 @@ class AgyNativeConfigManager(context: Context) {
     companion object {
         private val gate=Mutex()
         private const val MAX_BYTES=128*1024
-        private fun fingerprint(bytes:ByteArray):String =
-            MessageDigest.getInstance("SHA-256").digest(bytes).joinToString(""){"%02x".format(it.toInt() and 255)}
+        private fun fingerprint(bytes:ByteArray):String = sha256Hex(bytes)
     }
 
 }

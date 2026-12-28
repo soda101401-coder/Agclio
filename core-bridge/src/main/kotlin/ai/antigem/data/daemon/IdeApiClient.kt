@@ -13,6 +13,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import ai.antigem.domain.util.sha256Hex
 
 data class ProjectItem(
     val name: String,
@@ -65,11 +66,7 @@ sealed class FileSaveResult {
     data class Error(val message: String) : FileSaveResult()
 }
 
-fun computeSha256(content: String): String {
-    val md = java.security.MessageDigest.getInstance("SHA-256")
-    val bytes = md.digest(content.toByteArray(Charsets.UTF_8))
-    return bytes.joinToString("") { "%02x".format(it) }
-}
+fun computeSha256(content: String): String = sha256Hex(content)
 
 object IdeApiClient {
     private const val TAG = "IdeApiClient"

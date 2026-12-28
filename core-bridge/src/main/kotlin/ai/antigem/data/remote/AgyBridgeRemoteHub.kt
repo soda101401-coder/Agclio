@@ -22,6 +22,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import ai.antigem.domain.util.sha256Hex
 
 internal suspend fun AgyBridgeService.remoteHubCall(
     path: String, body: JSONObject? = null, accountOperation: Boolean = false
@@ -121,9 +122,7 @@ internal suspend fun AgyBridgeService.remoteHubAccountsImpl(action: String, body
         check(RemoteServerManager.usesManagedRustAgy() && base == AuthPreferences.currentBridgeHttpUrl.trimEnd('/') &&
             header == AuthPreferences.currentFramedHeader) { "远程 Hub 连接已变化" }
     }
-    fun digest(email: String) = java.security.MessageDigest.getInstance("SHA-256")
-        .digest(email.trim().lowercase(java.util.Locale.ROOT).toByteArray())
-        .joinToString("") { "%02x".format(it.toInt() and 255) }
+    fun digest(email: String) = sha256Hex(email.trim().lowercase(java.util.Locale.ROOT))
     suspend fun request(observed: RemoteHubBinding, kind: String, args: JSONObject): JSONObject {
         verifySelection()
         val payload = JSONObject(args.toString()).put("generation", observed.generation).put("action", kind)
@@ -155,8 +154,7 @@ internal suspend fun AgyBridgeService.remoteHubAccountsImpl(action: String, body
             val expectedHeader = it.optString("expectedSaveHeaderDigest")
             it.remove("expectedSaveEndpoint")
             it.remove("expectedSaveHeaderDigest")
-            val headerDigest = java.security.MessageDigest.getInstance("SHA-256")
-                .digest(header.orEmpty().toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) }
+            val headerDigest = sha256Hex(header.orEmpty())
             if (expectedEndpoint != base || expectedHeader != headerDigest || expected.isBlank() ||
                 before.auth.loggedIn != true || digest(expected) != before.auth.accountIdentity)
                 return@withContext JSONObject().put("success", false).put("error", "account_changed")

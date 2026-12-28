@@ -1,6 +1,7 @@
 package ai.antigem.ui.ide
 
 import java.security.MessageDigest
+import ai.antigem.domain.util.toHexString
 
 internal fun diffReviewHash(vararg parts: String): String {
     val digest = MessageDigest.getInstance("SHA-256")
@@ -10,7 +11,7 @@ internal fun diffReviewHash(vararg parts: String): String {
         digest.update(0.toByte())
         digest.update(bytes)
     }
-    return digest.digest().joinToString("") { "%02x".format(it) }
+    return digest.digest().toHexString()
 }
 
 internal fun reviewCoordinates(lines: List<ParsedDiffLine>, first: Int, last: Int): String? {

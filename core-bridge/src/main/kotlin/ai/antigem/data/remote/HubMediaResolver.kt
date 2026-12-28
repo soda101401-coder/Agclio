@@ -19,6 +19,7 @@ import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.SharedHttpClient
 import ai.antigem.data.remote.services.AgyProjectService
 import android.util.LruCache
+import ai.antigem.domain.util.sha256Hex
 
 /**
  * App media access and preview caching. Use the shared filesystem first;
@@ -59,11 +60,6 @@ object HubMediaResolver {
     private fun cacheScope(): String = RustPublicServices.mediaCacheScope()
     private fun cacheKey(path: String, scope: String = cacheScope()): String =
         scope + "\n" + normalizeKey(path)
-
-    private fun sha256Hex(input: String): String =
-        java.security.MessageDigest.getInstance("SHA-256")
-            .digest(input.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
 
     private val externalDownloadClient by lazy {
         SharedHttpClient.root.newBuilder().connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)

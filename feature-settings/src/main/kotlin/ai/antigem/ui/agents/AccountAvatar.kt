@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import java.security.MessageDigest
+import ai.antigem.domain.util.sha256Hex
 
 /**
  * Circular user account avatar with automatic fallback chain:
@@ -121,11 +121,7 @@ fun AccountAvatar(
 private fun gravatarUrl(email: String): String? {
     val normalized = email.trim().lowercase()
     if (!normalized.contains("@")) return null
-    val digest = runCatching {
-        MessageDigest.getInstance("SHA-256")
-            .digest(normalized.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
-    }.getOrNull() ?: return null
+    val digest = runCatching { sha256Hex(normalized) }.getOrNull() ?: return null
     return "https://www.gravatar.com/avatar/$digest?s=160&d=404"
 }
 

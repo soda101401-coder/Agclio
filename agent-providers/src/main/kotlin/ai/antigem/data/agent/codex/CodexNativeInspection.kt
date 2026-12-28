@@ -33,6 +33,7 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import ai.antigem.data.agent.codex.CodexSessionFacade.*
+import ai.antigem.domain.util.sha256Hex
 
 internal fun CodexSessionFacade.parseGoal(raw: JsonObject?) : NativeGoal? {
     val id = raw.str("threadId") ?: return null
@@ -515,8 +516,7 @@ internal suspend fun CodexSessionFacade.shareNativeMemoryExcerptImpl(expected: N
     val origin = ai.antigem.data.memory.NativeMemoryOrigin.capture(
         "codex", "summary", expected.threadId, checkNotNull(expected.summary), text)
     if (origin.alreadyImported(notes, null)) return@runCatching false
-    val hash = java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
-        .joinToString("") { "%02x".format(it.toInt() and 255) }
+    val hash = sha256Hex(text)
     val saved = memory.save(id = null, file = "codex-memory-" + hash.take(24) + ".md",
         scope = "global", project = null, mode = "passive",
         description = "Codex 原生记忆摘要 · 已审核片段 · 会话 ${expected.threadId}",

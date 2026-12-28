@@ -24,7 +24,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
-import java.security.MessageDigest
+import ai.antigem.domain.util.sha256Hex
 
 internal data class ContextCatalogEdit(val id: String, val entry: GlobalContext.Entry?, val stamp: String = java.util.UUID.randomUUID().toString())
 internal data class ContextCatalogSnapshot(val confirmed: List<GlobalContext.Entry> = emptyList(), val pending: List<ContextCatalogEdit> = emptyList()) {
@@ -81,8 +81,7 @@ internal object GlobalContextCatalog {
                 "tunnel:$processIdentity:${RustPublicServices.sharedBridgeScope()}"
             } else RustPublicServices.mediaCacheScope()
         } else "local:$url"
-        val key = MessageDigest.getInstance("SHA-256").digest("$identity\n$profile".toByteArray())
-            .joinToString("") { "%02x".format(it) }
+        val key = sha256Hex("$identity\n$profile")
         return Owner(key, profile, url, remote)
     }
 

@@ -32,12 +32,10 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ai.antigem.ui.chat.ChatViewModel.*
+import ai.antigem.domain.util.sha256Hex
 
-private fun pendingScopeDigest(fields: List<String>): String {
-    val material = fields.joinToString("") { "${it.length}:$it" }
-    return java.security.MessageDigest.getInstance("SHA-256").digest(material.toByteArray(Charsets.UTF_8))
-        .joinToString("") { "%02x".format(it) }
-}
+private fun pendingScopeDigest(fields: List<String>): String =
+    sha256Hex(fields.joinToString("") { "${it.length}:$it" })
 
 internal fun pendingInputScope(origin: SendOrigin, id: String, fallbackAgent: String): String {
     val draft = id.isBlank() || id == "new" || (origin.pendingIsDraft && (origin.conversationId ?: "new") == id)

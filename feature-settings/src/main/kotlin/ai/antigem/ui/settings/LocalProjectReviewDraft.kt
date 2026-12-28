@@ -49,8 +49,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.security.MessageDigest
 import ai.antigem.ui.components.copyPlainTextToClipboard
+import ai.antigem.domain.util.sha256Hex
 
 private data class DraftTarget(val project: ProjectItem, val scope: InspectionDraftScope)
 
@@ -364,5 +364,4 @@ private fun rememberProject(context: Context, scope: InspectionDraftScope): Bool
     context.getSharedPreferences("project_review_selection", Context.MODE_PRIVATE)
         .edit().putString(selectionKey(scope), digest(scope.projectId)).commit()
 
-private fun digest(value: String): String =
-    MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
+private fun digest(value: String): String = sha256Hex(value)

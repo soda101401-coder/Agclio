@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import java.security.MessageDigest
 import java.util.UUID
+import ai.antigem.domain.util.toHexString
 
 /** Queue admission is not proof the coordinator read the result or resumed. */
 enum class TeamResultDelivery { NONE, UNCONFIRMED, QUEUED }
@@ -34,7 +35,7 @@ internal fun teamReceiptScope(profile: String, runtime: String, workspace: Strin
         digest.update("${bytes.size}:".encodeToByteArray())
         digest.update(bytes)
     }
-    return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    return digest.digest().toHexString()
 }
 
 /**
@@ -128,7 +129,7 @@ data class TeamNativeOwner(val profile:String,val provider:String,val conversati
 internal fun teamNodeId(owner:TeamNativeOwner,epoch:String):String {
     val hash=java.security.MessageDigest.getInstance("SHA-256")
     for(value in listOf(owner.profile,owner.provider,owner.conversationId,epoch)){val bytes=value.encodeToByteArray();hash.update("${bytes.size}:".encodeToByteArray());hash.update(bytes)}
-    return "team-"+hash.digest().joinToString(""){"%02x".format(it.toInt() and 0xff)}
+    return "team-"+hash.digest().toHexString()
 }
 internal fun TeamNativeOwner.toNativeJson()=org.json.JSONObject().put("profile",profile).put("provider",provider).put("conversationId",conversationId).put("runtimeId",runtimeId ?: org.json.JSONObject.NULL).put("generation",generation ?: org.json.JSONObject.NULL).put("executionId",executionId ?: org.json.JSONObject.NULL)
 

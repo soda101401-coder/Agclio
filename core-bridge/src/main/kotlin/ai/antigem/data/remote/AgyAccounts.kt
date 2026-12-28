@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import ai.antigem.domain.util.sha256Hex
 
 /**
  * Antigravity account switcher (Settings > Antigravity > Account & CLI). The bridge does the work: it keeps copies of
@@ -85,9 +86,7 @@ object AgyAccounts {
     private fun saveTarget(): SaveTarget {
         val binding = if (LocalServerManager.ownsAgyHub()) LocalServerManager.currentAgyHubRpcBinding() else null
         return SaveTarget(
-            selectedScope(), base(), java.security.MessageDigest.getInstance("SHA-256")
-                .digest(AuthPreferences.currentFramedHeader.orEmpty().toByteArray())
-                .joinToString("") { "%02x".format(it.toInt() and 255) },
+            selectedScope(), base(), sha256Hex(AuthPreferences.currentFramedHeader.orEmpty()),
             binding?.generation, binding?.hostGeneration, managedHub(),
         )
     }

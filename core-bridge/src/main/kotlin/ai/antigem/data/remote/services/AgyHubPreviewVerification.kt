@@ -7,9 +7,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import org.json.JSONObject
 import java.net.Proxy
-import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import ai.antigem.domain.util.sha256Hex
 
 /**
  * Native read-only readiness probe for the explicitly selected Rust Hub.
@@ -70,10 +70,7 @@ object AgyHubPreviewVerification {
                 val email = userStatus.optJSONObject("userStatus")?.protoString("email")
                     ?.trim()?.lowercase(Locale.ROOT)
                     ?.takeIf { it.isNotBlank() && it != "null" }
-                email?.let { value ->
-                    MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
-                        .joinToString("") { "%02x".format(it.toInt() and 255) }
-                }
+                email?.let(::sha256Hex)
             }.getOrNull()
         } else null
         return RuntimeBridgeHooks.AgyAuthObservation(signedIn, identity)

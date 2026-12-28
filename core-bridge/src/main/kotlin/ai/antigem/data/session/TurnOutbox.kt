@@ -9,7 +9,7 @@ import java.io.RandomAccessFile
 import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.StandardOpenOption
-import java.security.MessageDigest
+import ai.antigem.domain.util.sha256Hex
 
 /** Exact native send intent. Never a second session/transcript or an approval. */
 @Serializable
@@ -42,9 +42,8 @@ data class OfflineOutboxEntry(
 internal fun QueuedNativeTurn.summary() = OfflineOutboxEntry(intentId,key,createdAtMs,phase,
     displayText,attachmentCount,error,awaitingEditorTransfer)
 
-internal fun outboxDigest(fields: List<String>): String = MessageDigest.getInstance("SHA-256")
-    .digest(fields.joinToString("") { "${it.length}:$it" }.toByteArray(Charsets.UTF_8))
-    .joinToString("") { "%02x".format(it) }
+internal fun outboxDigest(fields: List<String>): String =
+    sha256Hex(fields.joinToString("") { "${it.length}:$it" })
 
 /**
  * File-backed, bounded application-private transport journal. One row per user
