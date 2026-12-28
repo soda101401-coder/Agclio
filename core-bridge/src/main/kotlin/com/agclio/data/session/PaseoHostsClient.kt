@@ -82,7 +82,7 @@ data class PaseoHostRemoveResponse(
 
 /**
  * Thin HTTP client for the Rust local-bridge Paseo desktop host control plane
- * (`/api/v2/paseo/hosts/*`). All Noise_NK E2EE handshakes, Ed25519 device auth,
+ * (`/api/v2/paseo/hosts` and its child routes). All Noise_NK E2EE handshakes, Ed25519 device auth,
  * and persistent WebSocket sessions run exclusively inside Rust.
  */
 class PaseoHostsClient(
