@@ -420,9 +420,8 @@ private fun MainSettingsMenu(
                     DsRoundedIcons.Globe,
                     c.accentTeal,
                     SettingsGlyphTone.SETTINGS,
-                    value = if (webPreviewSettings.agentMcpEnabled) "$webPreviewEnabledCount/7"
-                    else resources.getString(R.string.agclio_agent_disabled),
-                    valueColor = if (webPreviewSettings.agentMcpEnabled && webPreviewEnabledCount > 0) QuotaGreen else null
+                    value = "$webPreviewEnabledCount/7",
+                    valueColor = if (webPreviewEnabledCount > 0) QuotaGreen else null
                 ),
                 githubRow,
                 row(SettingsSection.SHARED_TOOLS, DsRoundedIcons.Download, c.accentTeal, SettingsGlyphTone.SYSTEM),

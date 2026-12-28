@@ -356,6 +356,7 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
     if (isCodexEnabled) codexBackend.start()
     if (isDshEnabled && com.agclio.data.local.DshLocalRuntime.usesRemoteEndpoint(getApplication())) dshBackend.start(userInitiated = false)
     installPhoneAutomationSync()
+    installWebPreviewMcpSync()
     // Create the initial chat through the selected backend, not AGY's constructor.
     if (store.currentConversation.value == null) startNewChat()
     claudeAccount.onAccountChanged = {

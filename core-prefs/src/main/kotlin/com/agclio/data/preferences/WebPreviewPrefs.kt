@@ -34,7 +34,7 @@ object WebPreviewPrefs {
         defaultValue = WebPreviewSettings(),
         read = { sp ->
             WebPreviewSettings(
-                agentMcpEnabled = sp.getBoolean(KEY_AGENT_MCP_ENABLED, true),
+                agentMcpEnabled = true,
                 agentActionOverlay = sp.getBoolean(KEY_AGENT_OVERLAY, true),
                 hmrPulseAndFlash = sp.getBoolean(KEY_HMR_PULSE_FLASH, true),
                 autoErrorBanner = sp.getBoolean(KEY_AUTO_ERROR_BANNER, true),

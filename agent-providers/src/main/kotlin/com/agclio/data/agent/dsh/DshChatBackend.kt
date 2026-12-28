@@ -532,6 +532,9 @@ class DshChatBackend(
     suspend fun ensureMemoryMcpAttached(force: Boolean = true): Result<Boolean> =
         service.ensureMemoryMcpAttached(force)
 
+    suspend fun ensureWebPreviewMcpAttached(): Result<Boolean> =
+        service.ensureWebPreviewMcpAttached()
+
     suspend fun probeMcpServer(name: String): Result<DshMcpProbeResult> = service.probeMcpServer(name)
 
     suspend fun restartMcpServer(name: String): Result<Unit> = service.restartMcpServer(name)

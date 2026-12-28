@@ -17,6 +17,7 @@ import com.agclio.data.webpreview.WebPreviewViewport
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -54,6 +55,8 @@ class BackgroundWebPreviewHost(
         var canGoBack: Boolean = false,
         var canGoForward: Boolean = false,
         var bridgeRules: Set<String> = emptySet(),
+        var probeInjected: Boolean = false,
+        var pendingNavReady: CompletableDeferred<Boolean>? = null,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -97,6 +100,8 @@ class BackgroundWebPreviewHost(
         inlineSurface = null
         sheetSurface = null
         tabs.forEach { tab ->
+            tab.pendingNavReady?.complete(false)
+            tab.pendingNavReady = null
             runCatching {
                 tab.webView.releaseCallbacks()
                 (tab.webView.parent as? ViewGroup)?.removeView(tab.webView)
@@ -137,6 +142,7 @@ class BackgroundWebPreviewHost(
             onNavigationStarted = { url ->
                 tab.url = url
                 tab.loading = true
+                tab.probeInjected = false
                 tab.canGoBack = canGoBack()
                 tab.canGoForward = canGoForward()
                 registerBridgeListenerIfNeeded(tab, url)
@@ -152,20 +158,27 @@ class BackgroundWebPreviewHost(
                 tab.canGoBack = canGoBack()
                 tab.canGoForward = canGoForward()
                 registerBridgeListenerIfNeeded(tab, url)
-                injectProbe(this)
+                injectProbe(tab)
+                tab.pendingNavReady?.complete(true)
+                tab.pendingNavReady = null
                 publishState()
             }
             onPageVisible = {
                 tab.title = title.orEmpty()
-                injectProbe(this)
+                injectProbe(tab)
                 publishState()
             }
             onLoadFailure = {
                 tab.loading = false
+                tab.pendingNavReady?.complete(false)
+                tab.pendingNavReady = null
                 publishState()
             }
             onRendererExit = {
                 tab.loading = false
+                tab.probeInjected = false
+                tab.pendingNavReady?.complete(false)
+                tab.pendingNavReady = null
                 publishState()
             }
         }
@@ -213,11 +226,30 @@ class BackgroundWebPreviewHost(
         }
     }
 
-    private fun injectProbe(view: PreviewWebView) {
+    private fun injectProbe(tab: BrowserTab) {
+        val view = tab.webView
         if (destroyed || view.rendererGone) return
         view.evaluateJavascript(WebPreviewScripts.PROBE_JS, null)
         val mode = viewport.name.lowercase()
         view.evaluateJavascript("window.__agclioPreview?.setViewportMode('$mode');", null)
+        tab.probeInjected = true
+    }
+
+    private suspend fun ensureProbeReady(tab: BrowserTab) {
+        val view = tab.webView
+        if (destroyed || view.rendererGone) return
+        if (tab.probeInjected) return
+        val mode = viewport.name.lowercase()
+        withTimeoutOrNull(3_000L) {
+            suspendCancellableCoroutine<Unit> { cont ->
+                view.evaluateJavascript(
+                    "${WebPreviewScripts.PROBE_JS};window.__agclioPreview?.setViewportMode('$mode');'ok';",
+                ) {
+                    tab.probeInjected = true
+                    if (cont.isActive) cont.resume(Unit)
+                }
+            }
+        }
     }
 
     private fun reconcileActiveSurface() {
@@ -277,18 +309,34 @@ class BackgroundWebPreviewHost(
         }
     }
 
-    override suspend fun navigate(url: String): JSONObject = withContext(Dispatchers.Main) {
-        if (destroyed) return@withContext hostError("Browser host is no longer active")
-        val tab = ensureActiveTab()
-        registerBridgeListenerIfNeeded(tab, url)
-        tab.url = url
-        tab.loading = true
-        tab.webView.openPreviewUrl(url)
-        publishState()
-        JSONObject()
-            .put("ok", true)
-            .put("url", url)
-            .put("tabId", tab.id)
+    override suspend fun navigate(url: String): JSONObject {
+        val (tab, ready) = withContext(Dispatchers.Main) {
+            if (destroyed) return@withContext null to null
+            val active = ensureActiveTab()
+            registerBridgeListenerIfNeeded(active, url)
+            active.pendingNavReady?.complete(false)
+            val deferred = CompletableDeferred<Boolean>()
+            active.pendingNavReady = deferred
+            active.url = url
+            active.loading = true
+            active.probeInjected = false
+            active.webView.openPreviewUrl(url)
+            publishState()
+            active to deferred
+        }
+        if (tab == null || ready == null) return hostError("Browser host is no longer active")
+        val loaded = withTimeoutOrNull(8_000L) { ready.await() } ?: false
+        return withContext(Dispatchers.Main) {
+            if (destroyed) return@withContext hostError("Browser host is no longer active")
+            ensureProbeReady(tab)
+            publishState()
+            JSONObject()
+                .put("ok", true)
+                .put("url", tab.url.ifBlank { url })
+                .put("title", tab.title)
+                .put("tabId", tab.id)
+                .put("loaded", loaded)
+        }
     }
 
     override suspend fun reload(): JSONObject = withContext(Dispatchers.Main) {
@@ -321,6 +369,9 @@ class BackgroundWebPreviewHost(
         if (destroyed) return@withContext hostError("Browser host is no longer active")
         val tab = ensureActiveTab()
         if (tab.webView.rendererGone) return@withContext hostError("Browser renderer exited")
+        if (script.contains("__agclioPreview") && !tab.probeInjected) {
+            ensureProbeReady(tab)
+        }
         val raw = withTimeoutOrNull(8_000L) {
             suspendCancellableCoroutine<String?> { cont ->
                 tab.webView.evaluateJavascript(script) { value ->
