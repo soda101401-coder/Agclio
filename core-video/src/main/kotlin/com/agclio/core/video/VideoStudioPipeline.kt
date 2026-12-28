@@ -130,15 +130,32 @@ class VideoStudioPipeline(
         uri: Uri,
         kind: AssetKind = AssetKind.VIDEO,
         label: String? = null,
+        transcribeAudio: Boolean = false,
+        useAsVoiceover: Boolean = false,
+        asrTranscriber: AsrTranscriber? = null,
+        language: String = "zh",
         scope: VideoBridgeClient.Scope? = null,
     ): VideoBridgeClient.AddedAssetResult {
         val captured = scope ?: bridgeClient.captureScope()
         val probe = SafMediaProber.probe(appContext, uri)
+        val shouldTranscribe = (transcribeAudio || useAsVoiceover) && probe.hasAudio
+        val transcript = if (shouldTranscribe) {
+            transcribeMediaUriOfflineFirst(
+                uri = uri,
+                durationMs = probe.durationMs,
+                asrTranscriber = asrTranscriber,
+                language = language,
+            )
+        } else {
+            null
+        }
         return bridgeClient.addAsset(
             planId = planId,
             probe = probe,
             kind = kind,
             label = label ?: probe.fileName.takeIf { it.isNotBlank() },
+            transcript = transcript,
+            useAsVoiceover = useAsVoiceover,
             scope = captured,
         )
     }
@@ -148,6 +165,35 @@ class VideoStudioPipeline(
         val contactSheetCount: Int,
         val storyboard: VideoBridgeClient.StoryboardSnapshot,
     )
+
+    private suspend fun transcribeMediaUriOfflineFirst(
+        uri: Uri,
+        durationMs: Long,
+        asrTranscriber: AsrTranscriber?,
+        language: String,
+    ): Transcript? {
+        val tempWav = File.createTempFile("agclio_voiceover_asr_", ".wav", appContext.cacheDir)
+        return try {
+            when (val extracted = AudioTrackExtractor.extractTo16kMonoWav(appContext, uri, tempWav, sourceDurationMs = durationMs)) {
+                is AudioTrackExtractor.Result.Extracted -> {
+                    val localSenseVoice = LocalSenseVoiceAsrTranscriber(appContext)
+                    val transcriber = localSenseVoice.takeIf { it.isAvailable() } ?: asrTranscriber
+                    if (transcriber != null) {
+                        transcriber.transcribe(extracted.wavFile, language = language)
+                    } else {
+                        LocalSilenceVadFallback.detectSpeechAndSilence(
+                            wavFile = extracted.wavFile,
+                            sampleRate = extracted.sampleRate,
+                            language = language,
+                        )
+                    }
+                }
+                else -> null
+            }
+        } finally {
+            runCatching { tempWav.delete() }
+        }
+    }
 
     suspend fun getStoryboard(
         planId: String,

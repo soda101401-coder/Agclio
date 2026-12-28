@@ -64,6 +64,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import com.agclio.core.video.AspectRatio
+import com.agclio.core.video.AudioTrackRole
 import com.agclio.core.video.CaptionBackground
 import com.agclio.core.video.CaptionBackgroundStyle
 import com.agclio.core.video.CaptionBitmapOverlay
@@ -121,6 +122,14 @@ internal fun VideoPreviewStage(
         ExoPlayer.Builder(context).build().apply {
             repeatMode = Player.REPEAT_MODE_OFF
         }
+    }
+    val voiceoverPlayer = remember(context, plan.planId) {
+        ExoPlayer.Builder(context).build().apply {
+            repeatMode = Player.REPEAT_MODE_OFF
+        }
+    }
+    DisposableEffect(voiceoverPlayer) {
+        onDispose { voiceoverPlayer.release() }
     }
 
     var textureViewRef by remember(player) { mutableStateOf<TextureView?>(null) }
@@ -241,6 +250,57 @@ internal fun VideoPreviewStage(
     }
     val customFontFamily = remember(plan.captionFontId) {
         VideoFontLibrary.resolveTypeface(context, plan.captionFontId)?.let { FontFamily(it) }
+    }
+    val activeVoiceoverTrack = remember(plan.audioTracks, currentOutMs, isComparingOriginal) {
+        if (isComparingOriginal) {
+            null
+        } else {
+            plan.audioTracks.firstOrNull { clip ->
+                clip.role == AudioTrackRole.VOICEOVER &&
+                    clip.volume > 0.01f &&
+                    currentOutMs >= clip.outStartMs &&
+                    (clip.outEndMs == null || currentOutMs <= clip.outEndMs)
+            }
+        }
+    }
+    val activeVoiceoverUri = remember(plan, sourceUri, activeVoiceoverTrack?.assetId) {
+        activeVoiceoverTrack?.let { VideoStudioUiLogic.resolveAssetUri(plan, sourceUri, it.assetId) }
+    }
+    var loadedVoiceoverUri by remember(voiceoverPlayer) { mutableStateOf<Uri?>(null) }
+
+    // Mirror primary segment mute/volume in preview so voiceover replaces muted original audio cleanly.
+    LaunchedEffect(player, activeSegment?.muted, activeSegment?.volume, isComparingOriginal) {
+        player.volume = when {
+            isComparingOriginal -> 1f
+            activeSegment?.muted == true -> 0f
+            else -> (activeSegment?.volume ?: 1f).coerceIn(0f, 1.5f)
+        }
+    }
+
+    // Keep external voiceover track synchronized with main preview playback & scrubbing.
+    LaunchedEffect(voiceoverPlayer, activeVoiceoverUri, activeVoiceoverTrack, actualPlaying, isVisible, isComparingOriginal, currentOutMs) {
+        val clip = activeVoiceoverTrack
+        val voUri = activeVoiceoverUri
+        if (clip == null || voUri == null || !isVisible || isComparingOriginal) {
+            if (voiceoverPlayer.isPlaying) voiceoverPlayer.pause()
+            return@LaunchedEffect
+        }
+        if (loadedVoiceoverUri != voUri) {
+            voiceoverPlayer.setMediaItem(MediaItem.fromUri(voUri))
+            voiceoverPlayer.prepare()
+            loadedVoiceoverUri = voUri
+        }
+        voiceoverPlayer.volume = clip.volume.coerceIn(0f, 1.5f)
+        val targetVoMs = (clip.srcStartMs + (currentOutMs - clip.outStartMs).coerceAtLeast(0L))
+            .let { pos -> clip.srcEndMs?.let { end -> pos.coerceAtMost(end) } ?: pos }
+        if (kotlin.math.abs(voiceoverPlayer.currentPosition - targetVoMs) > 220L) {
+            voiceoverPlayer.seekTo(targetVoMs)
+        }
+        if (actualPlaying && !voiceoverPlayer.isPlaying) {
+            voiceoverPlayer.play()
+        } else if (!actualPlaying && voiceoverPlayer.isPlaying) {
+            voiceoverPlayer.pause()
+        }
     }
 
     // `SafMediaProber` already stores display-oriented width/height; never swap rotation twice.

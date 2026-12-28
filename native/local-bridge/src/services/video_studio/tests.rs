@@ -41,6 +41,7 @@ pub(super) async fn seed(state: &VideoStudioState, plan_id: &str) {
         probe,
         assets: Vec::new(),
         transcript,
+        asset_transcripts: std::collections::BTreeMap::new(),
         active_version: 1,
         requests: vec![EditRequest::default()],
         versions: vec![plan],

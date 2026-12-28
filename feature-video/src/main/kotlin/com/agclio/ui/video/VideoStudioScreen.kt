@@ -146,6 +146,11 @@ fun VideoStudioScreen(
     ) { uri ->
         if (uri != null) controller.importCaptionFont(uri)
     }
+    val importVoiceoverLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) controller.addAuxiliaryAsset(uri, AssetKind.AUDIO, useAsVoiceover = true)
+    }
 
     val launchPicker = { openVideoLauncher.launch(arrayOf("video/*")) }
     val pageBg = MaterialTheme.colorScheme.background
@@ -430,6 +435,7 @@ fun VideoStudioScreen(
                     contactSheetCount = state.contactSheetCount,
                     onSelectSamplingMode = controller::setShotSamplingMode,
                     onIndexAssetPool = { controller.indexAssetPool() },
+                    onImportVoiceover = { importVoiceoverLauncher.launch(arrayOf("audio/*", "video/*")) },
                     onAddVideoAsset = { addVideoAssetLauncher.launch(arrayOf("video/*")) },
                     onAddAudioAsset = { addAudioAssetLauncher.launch(arrayOf("audio/*")) },
                     onAddImageAsset = { addImageAssetLauncher.launch(arrayOf("image/*")) },

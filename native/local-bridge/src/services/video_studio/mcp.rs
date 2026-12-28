@@ -65,6 +65,7 @@ fn tool_definitions() -> Value {
                 "type": "object",
                 "properties": {
                     "planId": { "type": "string", "description": "Optional video editing session plan ID (defaults to latest)." },
+                    "assetId": { "type": "string", "description": "Optional imported audio/voiceover assetId to inspect its local transcript (defaults to primary narration transcript)." },
                     "silenceThresholdMs": { "type": "integer", "description": "Pause grouping threshold in ms (default 500)." },
                     "version": { "type": "integer", "description": "Read an immutable plan version." },
                     "startMs": { "type":"integer", "description":"Source transcript range start." },
@@ -375,6 +376,7 @@ pub(super) async fn handle_mcp_tool(
                 "versionCount":snap.version_count,"probe":snap.plan.probe,"assets":snap.plan.assets,
                 "audioTracks":snap.plan.audio_tracks,"ducking":snap.plan.ducking,"overlays":snap.plan.overlays,
                 "shortFormPreset":snap.plan.short_form_preset,"pipTracks":snap.plan.pip_tracks,
+                "transcribedAssetIds":record.asset_transcripts.keys().cloned().collect::<Vec<_>>(),
                 "request":snap.request,"stats":snap.plan.stats,"captionCount":snap.plan.captions.len(),
                 "segmentCount":snap.plan.kept_segments.len(),"timeline":page});
             let visual=if req.scene_overview {
@@ -407,6 +409,23 @@ pub(super) async fn handle_mcp_tool(
                 .unwrap_or(500);
             match load_or_get_session(state, plan_id).await {
                 Ok(Some(rec)) => {
+                    if let Some(asset_id) = args.get("assetId").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty() && *s != agclio_video_plan::PRIMARY_ASSET_ID) {
+                        let Some(asset_transcript) = rec.asset_transcripts.get(asset_id) else {
+                            return mcp_tool_text(id, format!("No transcript found for assetId: {asset_id}"), true);
+                        };
+                        let start = args.get("startMs").and_then(Value::as_u64).unwrap_or(0);
+                        let end_default = asset_transcript.tokens.iter().map(|t| t.end_ms).max().unwrap_or(0);
+                        let end = args.get("endMs").and_then(Value::as_u64).unwrap_or(end_default);
+                        let filtered = Transcript {
+                            language: asset_transcript.language.clone(),
+                            tokens: asset_transcript.tokens.iter()
+                                .filter(|t| start < end && t.end_ms > start && t.start_ms < end)
+                                .cloned()
+                                .collect(),
+                        };
+                        let packed = pack_transcript(&filtered, threshold);
+                        return mcp_tool_text(id, format!("Plan {} · asset {} · {}–{}ms\n{}", rec.plan_id, asset_id, start, end, packed.markdown), false);
+                    }
                     let version=args.get("version").and_then(Value::as_u64).and_then(|v|u32::try_from(v).ok()).unwrap_or(rec.active_version);
                     let Some(plan)=rec.plan(version)else{return mcp_tool_text(id,"Version not found".into(),true)};
                     let start=args.get("startMs").and_then(Value::as_u64).unwrap_or(0);

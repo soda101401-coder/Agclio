@@ -818,7 +818,7 @@ class VideoStudioController(
         }
     }
 
-    fun addAuxiliaryAsset(uri: Uri, kind: AssetKind) {
+    fun addAuxiliaryAsset(uri: Uri, kind: AssetKind, useAsVoiceover: Boolean = false) {
         val plan = state.plan ?: return
         val primaryUri = state.sourceUri ?: return
         val previous = sessionScope ?: return
@@ -827,25 +827,43 @@ class VideoStudioController(
         runCatching {
             appContext.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
+        val asrSettings = state
         state = state.copy(isAddingAsset = true, errorMessage = null)
         activeJob = scope.launch {
             try {
                 val owner = selectedScope(previous)
                 if (!operations.isCurrent(revision)) return@launch
-                val added = pipeline.addAssetFromUri(
-                    planId = plan.planId,
-                    uri = uri,
-                    kind = kind,
-                    scope = owner,
-                )
+                val shouldTranscribe = kind == AssetKind.AUDIO || useAsVoiceover
+                val fallbackAsr = if (shouldTranscribe) {
+                    withContext(Dispatchers.IO) { buildAsrTranscriberOrNull(asrSettings) }
+                } else {
+                    null
+                }
+                val added = withContext(Dispatchers.IO) {
+                    pipeline.addAssetFromUri(
+                        planId = plan.planId,
+                        uri = uri,
+                        kind = if (useAsVoiceover) AssetKind.AUDIO else kind,
+                        transcribeAudio = shouldTranscribe,
+                        useAsVoiceover = useAsVoiceover,
+                        asrTranscriber = fallbackAsr,
+                        scope = owner,
+                    )
+                }
                 if (!operations.isCurrent(revision)) return@launch
                 check(pipeline.isCurrentScope(owner) && added.snapshot.plan.planId == plan.planId) { "剪辑工程已切换，请刷新。" }
+                val label = added.asset.label ?: added.asset.assetId
+                val notice = when {
+                    useAsVoiceover -> "已导入主配音并完成本地转写 · $label"
+                    kind == AssetKind.AUDIO -> "已导入音频并完成本地转写 · $label"
+                    else -> "已加入素材池 · $label"
+                }
                 publish(
                     snapshot = added.snapshot,
                     owner = owner,
                     uri = primaryUri,
                     replaceSource = false,
-                    syncNotice = "已加入素材池 · ${added.asset.label ?: added.asset.assetId}",
+                    syncNotice = notice,
                 )
                 if (kind == AssetKind.VIDEO) {
                     indexAssetPool(onlyAssetId = added.asset.assetId)

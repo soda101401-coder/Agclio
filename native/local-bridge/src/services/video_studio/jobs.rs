@@ -621,6 +621,8 @@ mod tests {
             kind: agclio_video_plan::AssetKind::Video,
             probe: broll_probe,
             label: Some("product_shot".into()),
+            transcript: None,
+            use_as_voiceover: false,
         }).await.unwrap();
 
         let copy=state.clone();

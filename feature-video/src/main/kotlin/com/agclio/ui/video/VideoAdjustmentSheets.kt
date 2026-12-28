@@ -319,6 +319,7 @@ internal fun VideoAssetsSheet(
     contactSheetCount: Int,
     onSelectSamplingMode: (ShotSamplingMode) -> Unit,
     onIndexAssetPool: () -> Unit,
+    onImportVoiceover: () -> Unit = {},
     onAddVideoAsset: () -> Unit,
     onAddAudioAsset: () -> Unit,
     onAddImageAsset: () -> Unit,
@@ -342,6 +343,13 @@ internal fun VideoAssetsSheet(
                 .padding(bottom = AgclioDesign.spacing.xl),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
+            DsButton(
+                text = "导入配音（支持音频 / MP4 抽音轨并本地转写）",
+                onClick = onImportVoiceover,
+                kind = DsButtonKind.PRIMARY,
+                enabled = !isAddingAsset,
+                modifier = Modifier.fillMaxWidth(),
+            )
             DsSectionHeader("导入辅助素材")
             Row(
                 modifier = Modifier

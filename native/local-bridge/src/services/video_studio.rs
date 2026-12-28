@@ -13,7 +13,7 @@
 //! - Safely materializes the built-in `video-edit` skill into `<home>/.agclio/skills/video-edit/SKILL.md`.
 
 use std::collections::hash_map::RandomState;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::hash::{BuildHasher, Hasher};
 use std::io;
@@ -33,7 +33,7 @@ use tokio::sync::Mutex;
 use agclio_video_plan::{
     build_plan_with_assets, pack_transcript, render_srt, AssetKind, ContactSheetArtifact,
     EditPatch, EditPlan, EditRequest, MediaAsset, MediaProbe, ShotCard, ShotSheet, Transcript,
-    PRIMARY_ASSET_ID,
+    PRIMARY_ASSET_ID, AudioTrackClip, AudioTrackRole, ClipEditOp,
 };
 
 use super::mcp_protocol::negotiate_mcp_protocol_version;
@@ -64,6 +64,8 @@ pub struct SessionRecord {
     #[serde(default)]
     pub assets: Vec<MediaAsset>,
     pub transcript: Transcript,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub asset_transcripts: BTreeMap<String, Transcript>,
     pub active_version: u32,
     pub requests: Vec<EditRequest>,
     pub versions: Vec<EditPlan>,
@@ -142,6 +144,10 @@ struct AddAssetBody {
     probe: MediaProbe,
     #[serde(default)]
     label: Option<String>,
+    #[serde(default)]
+    transcript: Option<Transcript>,
+    #[serde(default)]
+    use_as_voiceover: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -539,8 +545,56 @@ async fn add_asset_core(
         } else {
             record.assets.push(asset.clone());
         }
-        // Keep the active immutable version's asset pool synchronized so subsequent edits/exports see the new asset.
-        if let Some(active_plan) = record.versions.iter_mut().find(|p| p.version == record.active_version) {
+        if let Some(ref asset_transcript) = body.transcript {
+            record.asset_transcripts.insert(raw_id.clone(), asset_transcript.clone());
+        }
+        if body.use_as_voiceover {
+            if let Some(asset_transcript) = body.transcript {
+                if !asset_transcript.tokens.is_empty() {
+                    record.transcript = asset_transcript;
+                }
+            }
+            let parent = record.active_version;
+            let mut next_req = record.active_request();
+            let vo_patch = EditPatch {
+                add_clip_ops: vec![ClipEditOp::SetClipAudio {
+                    segment_index: None,
+                    volume: 0.0,
+                    muted: true,
+                }],
+                remove_audio_track_ids: vec!["voiceover_primary".to_owned()],
+                add_audio_tracks: vec![AudioTrackClip {
+                    clip_id: "voiceover_primary".to_owned(),
+                    asset_id: raw_id.clone(),
+                    role: AudioTrackRole::Voiceover,
+                    src_start_ms: 0,
+                    src_end_ms: (asset.probe.duration_ms > 0).then_some(asset.probe.duration_ms),
+                    out_start_ms: 0,
+                    out_end_ms: None,
+                    volume: 1.0,
+                    looping: false,
+                    fade_in_ms: 40,
+                    fade_out_ms: 80,
+                    duck_under_speech: false,
+                    word_anchor: None,
+                }],
+                ..Default::default()
+            };
+            next_req.apply_patch(vo_patch);
+            let next_version = record.versions.len() as u32 + 1;
+            let next_plan = build_plan_with_assets(
+                record.plan_id.clone(),
+                next_version,
+                &record.probe,
+                &record.assets,
+                &record.transcript,
+                &next_req,
+            );
+            record.requests.push(next_req);
+            record.versions.push(next_plan);
+            record.parent_versions.push(Some(parent));
+            record.active_version = next_version;
+        } else if let Some(active_plan) = record.versions.iter_mut().find(|p| p.version == record.active_version) {
             if let Some(existing) = active_plan.assets.iter_mut().find(|a| a.asset_id == raw_id) {
                 *existing = asset.clone();
             } else {
@@ -737,7 +791,7 @@ async fn create_session(State(state): State<VideoStudioState>, Json(mut body): J
         range_edits::normalize_initial(&mut body.request,body.probe.duration_ms)?;
         let plan = build_plan_with_assets(id.clone(), 1, &body.probe, &body.assets, &body.transcript, &body.request);
         let record = SessionRecord {
-            plan_id: id, probe: body.probe, assets: body.assets, transcript: body.transcript, active_version: 1,
+            plan_id: id, probe: body.probe, assets: body.assets, transcript: body.transcript, asset_transcripts: BTreeMap::new(), active_version: 1,
             requests: vec![body.request], versions: vec![plan], parent_versions: vec![None],
             shot_cards: Vec::new(),
             shot_sheet: None,
