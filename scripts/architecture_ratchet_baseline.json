@@ -26,8 +26,6 @@
     "native/local-bridge/src/protocols/acp.rs": 863,
     "native/local-bridge/src/services/agy_extras.rs": 1074,
     "native/local-bridge/src/services/agy_extras/native_config_fs.rs": 1000,
-    "native/local-bridge/src/services/comparison.rs": 912,
-    "native/local-bridge/src/services/conversation_catalog.rs": 998,
     "native/local-bridge/src/services/extensions_gateway.rs": 877,
     "native/local-bridge/src/services/mcp_memory.rs": 827,
     "native/local-bridge/src/services/mcp_team.rs": 1021,

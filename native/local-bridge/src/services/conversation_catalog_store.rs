@@ -1,0 +1,471 @@
+//! Profile-scoped catalog storage, row normalization, and native list merging.
+
+use super::{
+    ConversationCatalogRow, ConversationCatalogSnapshot, ConversationMutation,
+    MutateConversationRowRequest, UpsertCatalogRowsRequest,
+};
+use crate::{services::storage::write_json_atomic, session_runtime::types::ProviderId};
+use chrono::Utc;
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+static CATALOG_WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+// Transient ordering only: a native list started before a catalog mutation must not
+// resurrect the deleted entry or overwrite a newer explicit rename/archive.
+static CATALOG_MUTATION_EPOCHS: std::sync::LazyLock<std::sync::Mutex<HashMap<PathBuf, u64>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
+
+fn mutation_epoch(path: &Path) -> u64 {
+    *CATALOG_MUTATION_EPOCHS.lock().unwrap_or_else(|e| e.into_inner())
+        .get(path).unwrap_or(&0)
+}
+
+pub(crate) fn begin_session_list(home: &Path, profile: &str) -> io::Result<u64> {
+    Ok(mutation_epoch(&resolve_catalog_path(home, profile)?))
+}
+
+pub(crate) fn seed_session_rows(
+    home: &Path, profile: &str, rows: Vec<ConversationCatalogRow>, expected_epoch: u64,
+) -> io::Result<()> {
+    if rows.is_empty() { return Ok(()); }
+    let path = resolve_catalog_path(home, profile)?;
+    let _disk_guard = CATALOG_WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if mutation_epoch(&path) != expected_epoch { return Ok(()); }
+    let mut snapshot = read_snapshot(&path, profile)?;
+    let mut by_id: BTreeMap<_, _> = snapshot.rows.into_iter().map(|r| (catalog_key(&r), r)).collect();
+    let mut changed = false;
+    for raw in rows {
+        // One malformed provider row cannot lose valid summaries from another.
+        let Ok(mut row) = normalize_row(raw, false, true) else { continue; };
+        let key = catalog_key(&row);
+        if let Some(existing) = by_id.get_mut(&key) {
+            // A list supplies metadata only. Keep richer snapshot fields and do not
+            // infer deletion from an absent entry (native pagination may be partial).
+            let before = existing.clone();
+            if existing.local_optimistic || row.updated_at_ms > existing.updated_at_ms {
+                if !is_default_title(&row.title) { existing.title = row.title; }
+                if !row.workspace_uri.is_empty() { existing.workspace_uri = row.workspace_uri; }
+                if !row.preview.is_empty() { existing.preview = row.preview; }
+                existing.updated_at_ms = existing.updated_at_ms.max(row.updated_at_ms);
+                existing.archived = row.archived;
+                existing.local_optimistic = false;
+                existing.parent_conversation_id = row.parent_conversation_id.or(existing.parent_conversation_id.take());
+                existing.subagent_role = row.subagent_role.or(existing.subagent_role.take());
+                existing.hide_from_conversation_list |= row.hide_from_conversation_list;
+            }
+            if *existing != before {
+                existing.revision = existing.revision.saturating_add(1);
+                changed = true;
+            }
+        } else {
+            if row.title.is_empty() { row.title = DEFAULT_TITLE.to_owned(); }
+            row.revision = row.revision.max(1);
+            by_id.insert(key, row);
+            changed = true;
+        }
+    }
+    if changed {
+        snapshot.rows = by_id.into_values().collect();
+        sort_and_cap_rows(&mut snapshot.rows);
+        snapshot.updated_at_ms = Utc::now().timestamp_millis();
+        snapshot.revision = snapshot.revision.saturating_add(1);
+        write_json_atomic(&path, &snapshot)?;
+    }
+    Ok(())
+}
+
+const DEFAULT_TITLE: &str = "New Chat";
+const MAX_CATALOG_ROWS: usize = 2_000;
+const MAX_ID_LEN: usize = 256;
+const MAX_PREVIEW_CHARS: usize = 160;
+
+pub(crate) fn sync_session_row(
+    home_dir: &Path,
+    profile: &str,
+    row: ConversationCatalogRow,
+) -> io::Result<ConversationCatalogSnapshot> {
+    let path = resolve_catalog_path(home_dir, profile)?;
+    upsert_in_path(
+        &path,
+        profile,
+        UpsertCatalogRowsRequest {
+            source: Some("native".to_owned()),
+            rows: vec![row],
+            acknowledge_ids: Vec::new(),
+            updated_at_ms: None,
+        },
+    )
+}
+
+pub(crate) fn sync_mutate_row(
+    home_dir: &Path,
+    profile: &str,
+    provider: ProviderId,
+    id: String,
+    mutation: ConversationMutation,
+) -> io::Result<()> {
+    let path = resolve_catalog_path(home_dir, profile)?;
+    let _ = mutate_in_path(
+        &path,
+        profile,
+        MutateConversationRowRequest {
+            id,
+            provider:Some(provider),
+            mutation,
+            updated_at_ms: None,
+        },
+    )?;
+    Ok(())
+}
+
+pub(super) fn resolve_catalog_path(base: &Path, profile: &str) -> io::Result<PathBuf> {
+    if !crate::services::mcp_memory::persistence_scope::shared_profile(profile){return Err(io::Error::new(io::ErrorKind::InvalidInput,"invalid catalog profile"));}
+    let dir = base
+        .canonicalize()
+        .unwrap_or_else(|_| base.to_path_buf())
+        .join("agent-data")
+        .join("profiles")
+        .join(profile);
+    fs::create_dir_all(&dir)?;
+    Ok(dir.join("conversation_catalog.json"))
+}
+
+pub(super) fn sanitize_id(raw: &str) -> io::Result<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > MAX_ID_LEN || trimmed.chars().any(|c| c.is_control()) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid conversation id",
+        ));
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn truncate_chars(s: &str, max_chars: usize) -> String {
+    s.chars().take(max_chars).collect()
+}
+
+fn normalize_single_line(raw: &str, max_chars: usize) -> String {
+    let collapsed = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    truncate_chars(&collapsed, max_chars)
+}
+
+fn normalize_opt_str(raw: Option<String>) -> Option<String> {
+    raw.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
+}
+
+fn dedup_engines(
+    primary_agent: &str,
+    acp_provider: Option<&str>,
+    incoming: Vec<String>,
+) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for raw in incoming {
+        let lower = raw.trim().to_ascii_lowercase();
+        if !lower.is_empty() && seen.insert(lower.clone()) {
+            out.push(lower);
+        }
+    }
+    let canonical_engine = acp_provider
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|p| format!("acp:{}", p.to_ascii_lowercase()))
+        .or_else(|| {
+            let p = primary_agent.trim().to_ascii_lowercase();
+            if p.is_empty() { None } else { Some(p) }
+        });
+    if let Some(eng) = canonical_engine {
+        if seen.insert(eng.clone()) {
+            out.push(eng);
+        }
+    }
+    out
+}
+
+fn inferred_provider(row:&ConversationCatalogRow)->Option<ProviderId>{
+    row.provider.or_else(|| if row.acp_provider.as_deref().is_some_and(|p|!p.trim().is_empty()) || row.primary_agent.starts_with("acp:"){Some(ProviderId::Acp)}else{ProviderId::parse(&row.primary_agent)})
+}
+fn catalog_key(row:&ConversationCatalogRow)->(String,String){
+    (inferred_provider(row).map(|p|p.as_str().to_owned()).unwrap_or_else(||format!("legacy:{}",row.primary_agent.to_ascii_lowercase())),row.id.clone())
+}
+fn normalize_row(
+    mut row: ConversationCatalogRow,
+    source_is_local: bool,
+    acknowledged: bool,
+) -> io::Result<ConversationCatalogRow> {
+    row.id = sanitize_id(&row.id)?;
+    row.primary_agent = row.primary_agent.trim().to_ascii_lowercase();
+    row.acp_provider = normalize_opt_str(row.acp_provider);
+    row.provider=inferred_provider(&row);
+    row.workspace_uri = row.workspace_uri.trim().to_owned();
+    row.title = row.title.trim().to_owned();
+    row.preview = normalize_single_line(&row.preview, MAX_PREVIEW_CHARS);
+    row.parent_conversation_id = normalize_opt_str(row.parent_conversation_id);
+    row.subagent_role = normalize_opt_str(row.subagent_role);
+    row.engines = dedup_engines(
+        &row.primary_agent,
+        row.acp_provider.as_deref(),
+        row.engines,
+    );
+    row.local_optimistic = if acknowledged {
+        false
+    } else {
+        row.local_optimistic || source_is_local
+    };
+    Ok(row)
+}
+
+fn is_default_title(title: &str) -> bool {
+    let t = title.trim();
+    t.is_empty() || t.eq_ignore_ascii_case(DEFAULT_TITLE)
+}
+
+fn merge_row(existing: ConversationCatalogRow, incoming: ConversationCatalogRow) -> ConversationCatalogRow {
+    let mut engines = existing.engines.clone();
+    engines.extend(incoming.engines.clone());
+    let primary_agent = if !incoming.primary_agent.is_empty() {
+        incoming.primary_agent.clone()
+    } else {
+        existing.primary_agent.clone()
+    };
+    let acp_provider = incoming.acp_provider.clone().or_else(|| existing.acp_provider.clone());
+    let merged_engines = dedup_engines(&primary_agent, acp_provider.as_deref(), engines);
+
+    // Local arriving while native already exists: only let local overlay if timestamp is >= native.
+    if !existing.local_optimistic && incoming.local_optimistic && incoming.updated_at_ms < existing.updated_at_ms {
+        return existing;
+    }
+
+    let promoted_to_native = existing.local_optimistic && !incoming.local_optimistic;
+    let incoming_newer_or_equal = incoming.updated_at_ms >= existing.updated_at_ms;
+
+    let created_at_ms = if existing.created_at_ms > 0 {
+        existing.created_at_ms
+    } else {
+        incoming.created_at_ms
+    };
+    let updated_at_ms = existing.updated_at_ms.max(incoming.updated_at_ms);
+
+    let title = if !is_default_title(&incoming.title) && (incoming_newer_or_equal || is_default_title(&existing.title)) {
+        incoming.title
+    } else if !existing.title.is_empty() {
+        existing.title
+    } else {
+        DEFAULT_TITLE.to_owned()
+    };
+
+    let workspace_uri = if !incoming.workspace_uri.is_empty() {
+        incoming.workspace_uri
+    } else {
+        existing.workspace_uri
+    };
+    let preview = if !incoming.preview.is_empty() {
+        incoming.preview
+    } else {
+        existing.preview
+    };
+    let is_running = if incoming_newer_or_equal || promoted_to_native {
+        incoming.is_running
+    } else {
+        existing.is_running
+    };
+    let archived = if incoming_newer_or_equal {
+        incoming.archived
+    } else if promoted_to_native {
+        existing.archived || incoming.archived
+    } else {
+        existing.archived
+    };
+    let local_optimistic = if promoted_to_native {
+        false
+    } else {
+        incoming.local_optimistic && existing.local_optimistic
+    };
+
+    ConversationCatalogRow {
+        id: existing.id,
+        provider: existing.provider.or(incoming.provider),
+        title,
+        primary_agent,
+        acp_provider,
+        workspace_uri,
+        created_at_ms,
+        updated_at_ms,
+        is_running,
+        archived,
+        preview,
+        engines: merged_engines,
+        local_optimistic,
+        revision: existing.revision.saturating_add(1),
+        parent_conversation_id: incoming
+            .parent_conversation_id
+            .or(existing.parent_conversation_id),
+        subagent_role: incoming.subagent_role.or(existing.subagent_role),
+        hide_from_conversation_list: incoming.hide_from_conversation_list
+            || existing.hide_from_conversation_list,
+    }
+}
+
+fn sort_and_cap_rows(rows: &mut Vec<ConversationCatalogRow>) {
+    rows.sort_by(|a, b| {
+        b.updated_at_ms
+            .cmp(&a.updated_at_ms)
+            .then_with(|| b.is_running.cmp(&a.is_running))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    if rows.len() > MAX_CATALOG_ROWS {
+        rows.truncate(MAX_CATALOG_ROWS);
+    }
+}
+
+pub(super) fn read_snapshot(path: &Path, profile: &str) -> io::Result<ConversationCatalogSnapshot> {
+    match fs::read(path) {
+        Ok(bytes) => {
+            let mut snap: ConversationCatalogSnapshot = serde_json::from_slice(&bytes)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+            if snap.profile.is_empty() {
+                snap.profile = profile.to_owned();
+            }
+            if snap.profile != profile {return Err(io::Error::new(io::ErrorKind::InvalidData,"catalog profile mismatch"));}
+            for row in &mut snap.rows {row.provider=inferred_provider(row);}
+            Ok(snap)
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            Ok(ConversationCatalogSnapshot::empty(profile.to_owned()))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+pub(super) fn upsert_in_path(
+    path: &Path,
+    profile: &str,
+    req: UpsertCatalogRowsRequest,
+) -> io::Result<ConversationCatalogSnapshot> {
+    let _disk_guard=CATALOG_WRITE_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    let mut snapshot = read_snapshot(path, profile)?;
+    let source_is_local = req
+        .source
+        .as_deref()
+        .map(|s| s.eq_ignore_ascii_case("local"))
+        .unwrap_or(false);
+    let ack_set: HashSet<String> = req
+        .acknowledge_ids
+        .into_iter()
+        .filter_map(|id| sanitize_id(&id).ok())
+        .collect();
+
+    let mut by_id:BTreeMap<(String,String),ConversationCatalogRow>=snapshot.rows.into_iter().map(|r|(catalog_key(&r),r)).collect();
+    let incoming_keys:HashSet<(String,String)>=req.rows.iter().filter_map(|raw|sanitize_id(&raw.id).ok().map(|id|{let mut key=catalog_key(raw);key.1=id;key})).collect();
+    let ack_is_unique=|id:&str,rows:&BTreeMap<(String,String),ConversationCatalogRow>|rows.keys().chain(incoming_keys.iter()).filter(|k|k.1==id).collect::<HashSet<_>>().len()==1;
+    for ack_id in &ack_set {
+        if incoming_keys.iter().any(|k|k.1==*ack_id) || !ack_is_unique(ack_id,&by_id){continue;}
+        if let Some(row)=by_id.values_mut().find(|row|row.id==*ack_id && row.local_optimistic){row.local_optimistic=false;row.revision=row.revision.saturating_add(1);}
+    }
+    for raw in req.rows {
+        let id=sanitize_id(&raw.id)?;
+        let acked=ack_set.contains(&id)&&ack_is_unique(&id,&by_id);
+        let mut normalized=normalize_row(raw,source_is_local,acked)?;
+        let key=catalog_key(&normalized);
+        if let Some(existing)=by_id.remove(&key){by_id.insert(key,merge_row(existing,normalized));}
+        else{if normalized.title.is_empty(){normalized.title=DEFAULT_TITLE.to_owned();}normalized.revision=normalized.revision.max(1);by_id.insert(key,normalized);}
+    }
+
+    let mut rows: Vec<ConversationCatalogRow> = by_id.into_values().collect();
+    sort_and_cap_rows(&mut rows);
+    snapshot.rows = rows;
+    snapshot.updated_at_ms = req
+        .updated_at_ms
+        .filter(|&ts| ts > 0)
+        .unwrap_or_else(|| Utc::now().timestamp_millis());
+    snapshot.revision = snapshot.revision.saturating_add(1);
+
+    write_json_atomic(path, &snapshot)?;
+    Ok(snapshot)
+}
+
+pub(super) fn mutate_in_path(
+    path: &Path,
+    profile: &str,
+    req: MutateConversationRowRequest,
+) -> io::Result<(ConversationCatalogSnapshot, bool, bool)> {
+    let id = sanitize_id(&req.id)?;
+    let _disk_guard=CATALOG_WRITE_LOCK.lock().unwrap_or_else(|e|e.into_inner());
+    {
+        let mut epochs = CATALOG_MUTATION_EPOCHS.lock().unwrap_or_else(|e| e.into_inner());
+        let epoch = epochs.entry(path.to_path_buf()).or_default();
+        *epoch = epoch.saturating_add(1);
+    }
+    let mut snapshot = read_snapshot(path, profile)?;
+    let now = req
+        .updated_at_ms
+        .filter(|&ts| ts > 0)
+        .unwrap_or_else(|| Utc::now().timestamp_millis());
+
+    let matches = |r:&ConversationCatalogRow|r.id==id && req.provider.is_none_or(|p|inferred_provider(r)==Some(p));
+    if snapshot.rows.iter().filter(|r|matches(r)).count()>1 {return Err(io::Error::new(io::ErrorKind::InvalidInput,"ambiguous conversation; select provider"));}
+    let mut deleted = false;
+    let mut changed = false;
+
+    match req.mutation {
+        ConversationMutation::Delete => {
+            let before = snapshot.rows.len();
+            snapshot.rows.retain(|r| !matches(r));
+            deleted = snapshot.rows.len() < before;
+            changed = deleted;
+        }
+        ConversationMutation::Rename { title } => {
+            let clean = title.trim().to_owned();
+            if clean.is_empty() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "title cannot be blank",
+                ));
+            }
+            let row = snapshot
+                .rows
+                .iter_mut()
+                .find(|r| matches(r))
+                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "conversation not found"))?;
+            row.title = clean;
+            row.updated_at_ms = row.updated_at_ms.max(now);
+            row.revision = row.revision.saturating_add(1);
+            changed = true;
+        }
+        ConversationMutation::Archive { archived } => {
+            let row = snapshot
+                .rows
+                .iter_mut()
+                .find(|r| matches(r))
+                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "conversation not found"))?;
+            row.archived = archived;
+            row.updated_at_ms = row.updated_at_ms.max(now);
+            row.revision = row.revision.saturating_add(1);
+            changed = true;
+        }
+        ConversationMutation::SetRunning { is_running } => {
+            let row = snapshot
+                .rows
+                .iter_mut()
+                .find(|r| matches(r))
+                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "conversation not found"))?;
+            row.is_running = is_running;
+            row.updated_at_ms = row.updated_at_ms.max(now);
+            row.revision = row.revision.saturating_add(1);
+            changed = true;
+        }
+    }
+
+    if changed {
+        sort_and_cap_rows(&mut snapshot.rows);
+        snapshot.updated_at_ms = now;
+        snapshot.revision = snapshot.revision.saturating_add(1);
+        write_json_atomic(path, &snapshot)?;
+    }
+
+    Ok((snapshot, deleted, changed))
+}

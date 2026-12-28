@@ -1,0 +1,282 @@
+use super::*;
+use super::snapshot_store::sanitize_id;
+
+fn row(id: &str, agent: &str, updated_at_ms: i64) -> ConversationCatalogRow {
+    ConversationCatalogRow {
+        id: id.to_owned(),
+        provider:None,
+        title: format!("Title {id}"),
+        primary_agent: agent.to_owned(),
+        acp_provider: None,
+        workspace_uri: "file:///ws".to_owned(),
+        created_at_ms: updated_at_ms.saturating_sub(10),
+        updated_at_ms,
+        is_running: false,
+        archived: false,
+        preview: String::new(),
+        engines: Vec::new(),
+        local_optimistic: false,
+        revision: 0,
+        parent_conversation_id: None,
+        subagent_role: None,
+        hide_from_conversation_list: false,
+    }
+}
+
+#[test]
+fn native_list_seeds_metadata_without_pruning_other_rows_or_resurrecting_deleted() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = resolve_catalog_path(tmp.path(), "default").unwrap();
+    let start = begin_session_list(tmp.path(), "default").unwrap();
+    seed_session_rows(tmp.path(), "default", vec![row("a", "codex", 100), row("b", "claude", 200)], start).unwrap();
+    assert_eq!(read_snapshot(&path, "default").unwrap().rows.len(), 2);
+    let start = begin_session_list(tmp.path(), "default").unwrap();
+    let mut renamed = row("a", "codex", 300);
+    renamed.title = "Native rename".into();
+    seed_session_rows(tmp.path(), "default", vec![renamed], start).unwrap();
+    let snapshot = read_snapshot(&path, "default").unwrap();
+    assert_eq!(snapshot.rows.len(), 2);
+    assert_eq!(snapshot.rows[0].title, "Native rename");
+    sync_mutate_row(tmp.path(), "default", ProviderId::Codex, "a".into(), ConversationMutation::Delete).unwrap();
+    seed_session_rows(tmp.path(), "default", vec![row("a", "codex", 400)], start).unwrap();
+    let snapshot = read_snapshot(&path, "default").unwrap();
+    assert_eq!(snapshot.rows.len(), 1);
+    assert_eq!(snapshot.rows[0].id, "b");
+    let separate = begin_session_list(tmp.path(), "other").unwrap();
+    seed_session_rows(tmp.path(), "other", vec![row("a", "codex", 400)], separate).unwrap();
+    let other = resolve_catalog_path(tmp.path(), "other").unwrap();
+    assert_eq!(read_snapshot(&other, "other").unwrap().rows[0].id, "a");
+}
+
+#[test]
+fn manual_titles_are_not_cut_to_automatic_seed_limits() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = resolve_catalog_path(tmp.path(), "default").unwrap();
+    let native = row("session", "codex", 100);
+    sync_session_row(tmp.path(), "default", native).unwrap();
+    let title = "Long manual title ".repeat(14);
+    sync_mutate_row(tmp.path(), "default", ProviderId::Codex, "session".into(),
+        ConversationMutation::Rename { title: title.clone() }).unwrap();
+    assert_eq!(read_snapshot(&path, "default").unwrap().rows[0].title, title.trim());
+}
+
+#[test]
+fn merges_and_deduplicates_rows_sorted_by_updated_at_and_running() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = resolve_catalog_path(tmp.path(), "default").unwrap();
+    let mut r1 = row("c1", "codex", 100);
+    r1.engines = vec!["codex".into()];
+    let mut r1_dup = row("c1", "codex", 200);
+    r1_dup.engines = vec!["claude".into()];
+    let mut r2 = row("c2", "claude", 200);
+    r2.is_running = true;
+
+    let snap = upsert_in_path(
+        &path,
+        "default",
+        UpsertCatalogRowsRequest {
+            source: Some("native".into()),
+            rows: vec![r1, r1_dup, r2],
+            acknowledge_ids: vec![],
+            updated_at_ms: Some(300),
+        },
+    )
+    .unwrap();
+
+    assert_eq!(snap.revision, 1);
+    assert_eq!(snap.rows.len(), 2);
+    assert_eq!(snap.rows[0].id, "c2");
+    assert_eq!(snap.rows[1].id, "c1");
+    assert!(snap.rows[1].engines.contains(&"codex".to_owned()));
+    assert!(snap.rows[1].engines.contains(&"claude".to_owned()));
+}
+
+#[test]
+fn promotes_local_optimistic_row_to_native_and_preserves_created_at() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = resolve_catalog_path(tmp.path(), "default").unwrap();
+
+    let mut local = row("c1", "codex", 150);
+    local.title = "Draft chat".into();
+    local.created_at_ms = 100;
+    local.local_optimistic = true;
+    upsert_in_path(
+        &path,
+        "default",
+        UpsertCatalogRowsRequest {
+            source: Some("local".into()),
+            rows: vec![local],
+            acknowledge_ids: vec![],
+            updated_at_ms: Some(150),
+        },
+    )
+    .unwrap();
+
+    let mut native = row("c1", "codex", 250);
+    native.title = "New Chat".into();
+    native.created_at_ms = 0;
+    native.local_optimistic = false;
+    let snap = upsert_in_path(
+        &path,
+        "default",
+        UpsertCatalogRowsRequest {
+            source: Some("native".into()),
+            rows: vec![native],
+            acknowledge_ids: vec!["c1".into()],
+            updated_at_ms: Some(250),
+        },
+    )
+    .unwrap();
+
+    assert_eq!(snap.revision, 2);
+    assert!(!snap.rows[0].local_optimistic);
+    assert_eq!(snap.rows[0].created_at_ms, 100);
+    assert_eq!(snap.rows[0].updated_at_ms, 250);
+    assert_eq!(snap.rows[0].title, "Draft chat");
+    assert_eq!(snap.rows[0].revision, 2);
+}
+
+#[test]
+fn applies_rename_archive_set_running_and_delete_mutations() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = resolve_catalog_path(tmp.path(), "default").unwrap();
+    upsert_in_path(
+        &path,
+        "default",
+        UpsertCatalogRowsRequest {
+            rows: vec![row("c1", "claude", 100)],
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    assert!(mutate_in_path(
+        &path,
+        "default",
+        MutateConversationRowRequest {
+            id: "c1".into(),
+            provider:None,
+            mutation: ConversationMutation::Rename { title: "   ".into() },
+            updated_at_ms: Some(110),
+        },
+    )
+    .is_err());
+
+    let (s1, _, _) = mutate_in_path(
+        &path,
+        "default",
+        MutateConversationRowRequest {
+            id: "c1".into(),
+            provider:None,
+            mutation: ConversationMutation::Rename { title: "Renamed".into() },
+            updated_at_ms: Some(120),
+        },
+    )
+    .unwrap();
+    assert_eq!(s1.rows[0].title, "Renamed");
+
+    let (s2, _, _) = mutate_in_path(
+        &path,
+        "default",
+        MutateConversationRowRequest {
+            id: "c1".into(),
+            provider:None,
+            mutation: ConversationMutation::Archive { archived: true },
+            updated_at_ms: Some(130),
+        },
+    )
+    .unwrap();
+    assert!(s2.rows[0].archived);
+    assert_eq!(filter_snapshot(s2.clone(), None, None, false, None, 10).rows.len(), 0);
+    assert_eq!(filter_snapshot(s2, None, None, true, None, 10).rows.len(), 1);
+
+    let (s3, _, _) = mutate_in_path(
+        &path,
+        "default",
+        MutateConversationRowRequest {
+            id: "c1".into(),
+            provider:None,
+            mutation: ConversationMutation::SetRunning { is_running: true },
+            updated_at_ms: Some(140),
+        },
+    )
+    .unwrap();
+    assert!(s3.rows[0].is_running);
+
+    let (_, deleted1, _) = mutate_in_path(
+        &path,
+        "default",
+        MutateConversationRowRequest {
+            id: "c1".into(),
+            provider:None,
+            mutation: ConversationMutation::Delete,
+            updated_at_ms: Some(150),
+        },
+    )
+    .unwrap();
+    let (_, deleted2, _) = mutate_in_path(
+        &path,
+        "default",
+        MutateConversationRowRequest {
+            id: "c1".into(),
+            provider:None,
+            mutation: ConversationMutation::Delete,
+            updated_at_ms: Some(160),
+        },
+    )
+    .unwrap();
+    assert!(deleted1);
+    assert!(!deleted2);
+}
+
+#[test]
+fn native_catalog_same_id_stays_distinct_and_mutates_only_owner(){
+    let tmp=tempfile::tempdir().unwrap();let path=resolve_catalog_path(tmp.path(),"default").unwrap();
+    let mut a=row("same","codex",100);a.provider=Some(ProviderId::Codex);
+    let mut b=row("same","claude",200);b.provider=Some(ProviderId::Claude);
+    let snap=upsert_in_path(&path,"default",UpsertCatalogRowsRequest{rows:vec![a,b],..Default::default()}).unwrap();assert_eq!(snap.rows.len(),2);
+    assert!(mutate_in_path(&path,"default",MutateConversationRowRequest{id:"same".into(),provider:None,mutation:ConversationMutation::Delete,updated_at_ms:None}).is_err());
+    sync_mutate_row(tmp.path(),"default",ProviderId::Codex,"same".into(),ConversationMutation::Rename{title:"only Codex".into()}).unwrap();
+    let snap=read_snapshot(&path,"default").unwrap();assert_eq!(snap.rows.iter().find(|r|r.provider==Some(ProviderId::Codex)).unwrap().title,"only Codex");assert_eq!(snap.rows.iter().find(|r|r.provider==Some(ProviderId::Claude)).unwrap().title,"Title same");
+    sync_mutate_row(tmp.path(),"default",ProviderId::Codex,"same".into(),ConversationMutation::Delete).unwrap();assert_eq!(read_snapshot(&path,"default").unwrap().rows[0].provider,Some(ProviderId::Claude));
+}
+
+#[test]
+fn filters_by_agent_workspace_archived_query_and_limit() {
+    let mut r_claude = row("c1", "claude", 300);
+    r_claude.title = "Rust migration".into();
+    let mut r_acp = row("c2", "claude", 200);
+    r_acp.acp_provider = Some("gemini".into());
+    r_acp.subagent_role = Some("Code Auditor".into());
+    let snap = ConversationCatalogSnapshot {
+        profile: "default".into(),
+        updated_at_ms: 300,
+        revision: 1,
+        rows: vec![r_claude, r_acp],
+    };
+
+    let only_claude = filter_snapshot(snap.clone(), Some("claude"), None, false, None, 10);
+    assert_eq!(only_claude.rows.len(), 1);
+    assert_eq!(only_claude.rows[0].id, "c1");
+
+    let only_gemini = filter_snapshot(snap.clone(), Some("gemini"), None, false, None, 10);
+    assert_eq!(only_gemini.rows.len(), 1);
+    assert_eq!(only_gemini.rows[0].id, "c2");
+
+    let by_role = filter_snapshot(snap, None, None, false, Some("auditor"), 10);
+    assert_eq!(by_role.rows.len(), 1);
+    assert_eq!(by_role.rows[0].id, "c2");
+}
+
+#[test]
+fn rejects_path_traversal_profiles_and_invalid_ids() {
+    let mut headers = HeaderMap::new();
+    headers.insert(super::super::storage::ENV_HEADER, "shared:../escape".parse().unwrap());
+    assert!(resolve_profile(&headers).is_err());
+
+    headers.insert(super::super::storage::ENV_HEADER, "../escape".parse().unwrap());
+    assert!(resolve_profile(&headers).is_err());
+
+    assert!(sanitize_id("   ").is_err());
+    assert!(sanitize_id(&"a".repeat(257)).is_err());
+}
