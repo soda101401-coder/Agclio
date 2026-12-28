@@ -23,7 +23,7 @@ internal object AutomationTools {
                     put("expected_text", prop("string",
                         "Wait up to five seconds for this text after the action."))
                     put("include_final_snapshot", prop("boolean",
-                        "Default true. Reuse the returned compact snapshot for verification and the next action."))
+                        "Default true. Use false with expected_text for final verification only. Keep true to continue with fresh IDs."))
                 }
             })
             if (required.isNotEmpty()) put("required", JSONArray(required))
@@ -37,6 +37,8 @@ internal object AutomationTools {
         val args = JSONObject()
             .put("element_id", prop("string", "Current target for tap, type or scroll.").put("pattern", "^(bg[0-9]+)?e[0-9]+$"))
             .put("text", prop("string", "Replacement or exact wait text. Single line, up to 256 characters."))
+            .put("append", prop("boolean", "Append when typing. Default false."))
+            .put("submit", prop("boolean", "Submit after typing. Default false."))
             .put("direction", prop("string", "Scroll direction", listOf("up", "down", "left", "right")))
             .put("key", prop("string", "Key or chord for the current editor, e.g. ENTER."))
             .put("timeout_ms", timeout("Timeout for android_wait_for. Default 5000."))
@@ -74,7 +76,7 @@ internal object AutomationTools {
         put(tool("android_batch",
             "Group steps for stable targets on one unlocked screen. Use the latest complete compact=true snapshot " +
                 "with default options, including action readbacks. For bg IDs use ENTER on the focused editor for key steps. " +
-                "Args: android_tap(element_id), android_type_text(element_id,text), android_scroll(element_id,direction), " +
+                "Args: android_tap(element_id), android_type_text(element_id,text,append?,submit?), android_scroll(element_id,direction), " +
                 "android_press_key(key), android_wait_for(text,timeout_ms optional). Use single actions for navigation. " +
                 "Verify with a wait step or the final snapshot. On halt, report completed_steps and the reason.",
             listOf("snapshot", "steps"),
@@ -83,7 +85,7 @@ internal object AutomationTools {
                 put("minItems", 1); put("maxItems", 20)
                 put("items", batchStep())
             },
-            "include_final_snapshot" to prop("boolean", "Return a compact readback or smaller diff at completion. Default true.")
+            "include_final_snapshot" to prop("boolean", "Default true. Use false when the final wait step verifies the goal. Keep true for fresh IDs.")
         ))
         put(tool("android_screenshot",
             "Screenshot of the whole screen as an image. Returns {is_sensitive: true, requires_human_takeover: true} if the app blocks screenshots (FLAG_SECURE). Tap coordinates are screen pixels; the result says how to convert if the image was scaled.",

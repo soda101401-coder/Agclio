@@ -17,7 +17,6 @@ import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
-import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import com.agclio.data.adb.AdbConnectManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -35,7 +34,7 @@ object AndroidAutomation {
         "and android_screenshot for visual details. Act on current element ids or screen coordinates. " +
         "Group predictable same-screen steps with android_batch. Use single actions for navigation. " +
         "Verify each result from the returned snapshot and continue with its latest ids. Refresh stale views with since_snapshot. " +
-        "For text confirmation use expected_text or a batch wait step. Dispatch each action once. " +
+        "For final text confirmation use expected_text or a last batch wait step with include_final_snapshot=false. Dispatch each action once. " +
         "On refusal, pause, stop or timeout, report progress and wait for the user."
 
     private const val ADB_NEEDED = "Enable Shizuku in Android Automation or connect ADB."
@@ -162,7 +161,7 @@ object AndroidAutomation {
         val foregroundAdmitted = com.agclio.data.automation.background.ExperimentalPhoneAutomation.foregroundScope(admitted) ?: return error("Independent display selected; use its scoped phone connection.")
         return try {
             AutomationControl.execute(svc, name, foregroundAdmitted) { checkActive, generation ->
-                if (name == "android_batch") return@execute prepareBatch(svc, args, generation, foregroundAdmitted).execute(afterReview = false)
+                if (name == "android_batch") return@execute prepareBatch(svc, args, generation, foregroundAdmitted).execute()
                 fun revoked() = error("Automatic foreground UI access is no longer authorized. Unlock the phone and check Phone Control. Do not retry here.")
                 if (currentAutomaticRead != null) {
                     if (!currentAutomaticRead()) return@execute revoked()
@@ -506,6 +505,9 @@ object AndroidAutomation {
             val resId = node.viewIdResourceName?.substringAfter(":id/").orEmpty()
             val actionable = node.isClickable || node.isLongClickable || node.isEditable || node.isScrollable || node.isCheckable
             val matches = filter == null || listOf(label, desc, hint, resId).any { it.contains(filter, ignoreCase = true) }
+            val inspectChild = compact && filter == null && !bounds && canLabelFromChild(node)
+            val single = if (inspectChild) read.child(node, 0) else null
+            val folded = if (inspectChild) buttonLabel(node, single) else null
             var childDepth = depth
             if ((actionable || label.isNotEmpty() || desc.isNotEmpty()) && matches) {
                 if (count >= max) { truncated = true; return }
@@ -514,7 +516,7 @@ object AndroidAutomation {
                 elements[id] = node
                 node.getBoundsInScreen(rect)
                 if (shortRows != null) {
-                    shortRows[id] = compactRow(node, rect, label, desc, hint, resId, bounds)
+                    shortRows[id] = compactRow(node, rect, folded ?: label, desc, hint, resId, bounds)
                 } else {
                     out.append("  ".repeat(depth)).append('[').append(id).append("] ").append(node.className?.toString()?.substringAfterLast('.') ?: "View")
                     if (label.isNotEmpty()) out.append(" \"").append(label.take(120).replace('\n', ' ')).append('"')
@@ -538,6 +540,10 @@ object AndroidAutomation {
                     out.append('\n')
                 }
                 if (filter == null) childDepth = depth + 1
+            }
+            if (inspectChild) {
+                if (folded == null && single != null) walk(single, childDepth)
+                return
             }
             for (i in 0 until node.childCount) {
                 if (truncated) return
@@ -644,14 +650,7 @@ object AndroidAutomation {
             node ?: return staleElement(id)
             val scrollable = generateSequence(node) { it.parent }.firstOrNull { it.isScrollable }
                 ?: return error("$id isn't inside anything scrollable. Omit element_id to swipe instead.")
-            val specific = when (direction) {
-                "up" -> AccessibilityAction.ACTION_SCROLL_UP
-                "down" -> AccessibilityAction.ACTION_SCROLL_DOWN
-                "left" -> AccessibilityAction.ACTION_SCROLL_LEFT
-                else -> AccessibilityAction.ACTION_SCROLL_RIGHT
-            }
-            val generic = if (direction == "down" || direction == "right") AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
-            val ok = scrollable.performAction(specific.id) || scrollable.performAction(generic)
+            val ok = scrollable.scrollNode(direction) { AndroidUiTreeRead.ownsElement(svc, scrollable) }
             svc.awaitIdle()
             return if (ok) text("Scrolled $direction.") else error("It can't scroll $direction any further.")
         }

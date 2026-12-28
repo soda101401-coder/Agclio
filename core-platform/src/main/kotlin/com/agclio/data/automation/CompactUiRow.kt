@@ -55,3 +55,28 @@ private fun collectFlags(node: AccessibilityNodeInfo): Set<String> {
     if (node.isPassword) set.add("pwd")
     return set
 }
+
+/** Fold only an unambiguous, passive leaf into its clickable parent in compact snapshots. */
+internal fun canLabelFromChild(node: AccessibilityNodeInfo): Boolean =
+    node.childCount == 1 && node.isClickable && !node.isEditable && !node.isScrollable &&
+        !node.isPassword && !AutomationEditor.isSensitiveInputType(node.inputType) &&
+        node.text.isNullOrBlank() && node.contentDescription.isNullOrBlank() && node.hintText.isNullOrBlank()
+
+internal fun buttonLabel(parent: AccessibilityNodeInfo, child: AccessibilityNodeInfo?): String? {
+    if (child == null || child.windowId != parent.windowId || child.packageName != parent.packageName ||
+        !child.isVisibleToUser || child.childCount != 0 || child.isClickable || child.isLongClickable ||
+        child.isCheckable || child.isEditable || child.isScrollable || child.isSelected || child.isFocused || child.isFocusable ||
+        child.isEnabled != parent.isEnabled || child.isPassword || AutomationEditor.isSensitiveInputType(child.inputType) ||
+        !child.viewIdResourceName.isNullOrEmpty() || !child.hintText.isNullOrBlank()) return null
+    return soleLabel(child.text?.toString(), child.contentDescription?.toString())
+}
+
+internal fun soleLabel(text: String?, description: String?): String? {
+    val label = text?.trim().orEmpty()
+    val desc = description?.trim().orEmpty()
+    return when {
+        label.isEmpty() -> desc.takeIf { it.isNotEmpty() }
+        desc.isEmpty() || label == desc -> label
+        else -> null
+    }
+}

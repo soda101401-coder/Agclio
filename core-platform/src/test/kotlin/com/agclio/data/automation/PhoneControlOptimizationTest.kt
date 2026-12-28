@@ -12,6 +12,23 @@ import org.junit.Test
 
 class PhoneControlOptimizationTest {
     @Test
+    fun compactButtonNeedsOneUnambiguousLabel() {
+        assertEquals("Search", soleLabel(" Search ", "Search"))
+        assertEquals("搜索", soleLabel(null, " 搜索 "))
+        assertEquals("Search", soleLabel("Search", null))
+        assertEquals(null, soleLabel("Search", "Open filters"))
+        assertEquals(null, soleLabel(" ", null))
+    }
+
+    @Test
+    fun finalTextWaitCanFinishWithoutReadingAnotherTree() = runBlocking {
+        val result = runGuiBatch(1, {}, {}, null)
+        assertEquals(1, result.completed)
+        assertEquals(null, result.stopped)
+        assertEquals(null, result.readback)
+    }
+
+    @Test
     fun batchChecksEachBoundaryOnceAndVerifiesReadback() = runBlocking {
         val events = mutableListOf<String>()
         val result = runGuiBatch(2, { events.add("check") }, { events.add("step$it") }) {
@@ -131,12 +148,17 @@ class PhoneControlOptimizationTest {
         val tapSnapDesc = tap.getJSONObject("inputSchema").getJSONObject("properties")
             .getJSONObject("include_final_snapshot").getString("description")
         assertTrue(tapSnapDesc.contains("Default true"))
+        assertTrue(tapSnapDesc.contains("expected_text"))
 
         val batch = byName.getValue("android_batch")
         val batchProps = batch.getJSONObject("inputSchema").getJSONObject("properties")
         assertTrue(batchProps.getJSONObject("include_final_snapshot").getString("description").contains("Default true"))
-        val stepEnum = batchProps.getJSONObject("steps").getJSONObject("items")
-            .getJSONObject("properties").getJSONObject("tool").getJSONArray("enum")
+        val fields = batchProps.getJSONObject("steps").getJSONObject("items").getJSONObject("properties")
+        val args = fields.getJSONObject("args").getJSONObject("properties")
+        for (option in listOf("append", "submit")) {
+            assertEquals("boolean", args.getJSONObject(option).getString("type"))
+        }
+        val stepEnum = fields.getJSONObject("tool").getJSONArray("enum")
         val allowed = (0 until stepEnum.length()).map { stepEnum.getString(it) }
         assertTrue("android_press_key" in allowed)
     }

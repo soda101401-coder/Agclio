@@ -9,6 +9,8 @@ import com.agclio.data.automation.AutomationAccessibilityService
 import com.agclio.data.automation.AutomationEditor
 import com.agclio.data.automation.GuiBatchStop
 import com.agclio.data.automation.UiSnapshot
+import com.agclio.data.automation.buttonLabel
+import com.agclio.data.automation.canLabelFromChild
 import com.agclio.data.automation.compactRow
 import org.json.JSONObject
 
@@ -30,10 +32,23 @@ internal class ExperimentalPhoneElements(
         previous = null
     }
 
-    fun setText(node: AccessibilityNodeInfo, text: String) =
-        node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+    fun setText(
+        node: AccessibilityNodeInfo, text: String, append: Boolean, submit: Boolean, checkActive: () -> Unit,
+    ): Boolean {
+        if (!node.isEnabled || !node.isEditable || !ownsSafeNode(node)) return false
+        val existing = if (append && !node.isShowingHintText) node.text?.toString().orEmpty() else ""
+        val accepted = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, existing + text)
         })
+        if (accepted && submit) {
+            checkActive()
+            if (!node.refresh() || !node.isEnabled || !node.isEditable || !ownsSafeNode(node) ||
+                !node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)) {
+                throw GuiBatchStop("Text was set. Inspect the editor to verify submission.")
+            }
+        }
+        return accepted
+    }
 
     fun batch(service: AutomationAccessibilityService, args: JSONObject, valid: () -> Boolean): AndroidUiBatch {
         val snapshot = previous ?: throw GuiBatchStop("Read a compact snapshot on this display first.")
@@ -74,13 +89,20 @@ internal class ExperimentalPhoneElements(
             val resourceId = node.viewIdResourceName?.substringAfter(":id/").orEmpty()
             val relevant = node.isClickable || node.isLongClickable || node.isEditable || node.isScrollable ||
                 node.isCheckable || label.isNotEmpty() || desc.isNotEmpty()
+            val inspectChild = compact && filter == null && !bounds && canLabelFromChild(node)
+            val single = if (inspectChild) timing.child(node, 0) else null
+            val folded = if (inspectChild) buttonLabel(node, single) else null
             if (relevant && (filter == null || listOf(label, desc, hint, resourceId).any { it.contains(filter, true) })) {
                 if (rows.size >= max) { truncated = true; return }
                 val id = "bg${scope.generation}e${sequence.incrementAndGet()}"
                 next[id] = node
                 node.getBoundsInScreen(rect)
                 rows[id] = (if (compact) "" else "  ".repeat(depth)) +
-                    compactRow(node, rect, label, desc, hint, resourceId, bounds || !compact)
+                    compactRow(node, rect, folded ?: label, desc, hint, resourceId, bounds || !compact)
+            }
+            if (inspectChild) {
+                if (folded == null && single != null) walk(single, window, depth + 1)
+                return
             }
             for (i in 0 until node.childCount) {
                 if (truncated) return

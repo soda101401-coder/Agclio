@@ -15,6 +15,7 @@ import com.agclio.data.automation.AutomationControl
 import com.agclio.data.automation.AutomationEditor
 import com.agclio.data.automation.awaitGuiCondition
 import com.agclio.data.automation.resolveDisplayPage
+import com.agclio.data.automation.scrollNode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONArray
@@ -79,8 +80,9 @@ internal object ExperimentalPhoneAutomation {
                     if (expected.isNotBlank()) {
                         val verified = waitFor(service, scope, JSONObject().put("text", expected), ::checkActive)
                         if (verified.optBoolean("isError")) return error("Action dispatched. Inspect the display to verify the result.")
+                        result.getJSONArray("content").put(JSONObject().put("type", "text").put("text", "Expected text observed."))
                     }
-                    if (args.optBoolean("include_final_snapshot", true)) appendReadback(service, currentElements(), result, ::checkActive)
+                    if (args.optBoolean("include_final_snapshot", true)) appendReadback(service, currentElements(), result)
                     checkActive()
                     return result
                 }
@@ -99,17 +101,15 @@ internal object ExperimentalPhoneAutomation {
                         launched.independent) { "Independent display changed during launch; do not replay." }
                     scope = launched
                     val active = "${component.packageName} is active on independent display #${scope.displayId}."
-                    val message = when {
-                        page == null -> active
-                        args.optString("expected_text").isNotBlank() -> "$active Expected text observed."
-                        else -> "$active Page request dispatched. Verify the destination from the current view."
-                    }
+                    val message = if (page != null && args.optString("expected_text").isBlank()) {
+                        "$active Page request dispatched. Verify the destination from the current view."
+                    } else active
                     return@execute finish(text(message))
                 }
                 if (scope.targetPackage.isBlank()) return@execute error("The independent display is empty. Open an app first.")
                 val elements = currentElements()
                 if (name == "android_batch") {
-                    return@execute elements.batch(service, args) { selected() && validDisplay() }.execute(afterReview = false)
+                    return@execute elements.batch(service, args) { selected() && validDisplay() }.execute()
                 }
                 if (name == "android_get_ui_tree") {
                     val timing = AndroidUiTreeRead()
@@ -136,7 +136,7 @@ internal object ExperimentalPhoneAutomation {
                             args.optLong("duration_ms", 300), ::checkActive)
                     }
                     "android_scroll" -> scroll(service, scope, root, elements, args, ::checkActive)
-                    "android_type_text" -> type(scope, root, elements, args, ::checkActive)
+                    "android_type_text" -> type(root, elements, args, ::checkActive)
                     "android_press_key" -> {
                         val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
                         if (args.optString("key").uppercase().removePrefix("KEYCODE_") !in setOf("ENTER", "66") ||
@@ -163,9 +163,8 @@ internal object ExperimentalPhoneAutomation {
 
     private fun appendReadback(
         service: AutomationAccessibilityService, elements: ExperimentalPhoneElements,
-        result: JSONObject, checkActive: () -> Unit,
+        result: JSONObject,
     ) {
-        checkActive()
         val timing = AndroidUiTreeRead()
         val value = try {
             ExperimentalPhoneWindows.root(service, elements.scope.displayId)?.let { elements.readback(it, timing) }
@@ -217,23 +216,17 @@ internal object ExperimentalPhoneAutomation {
     ): JSONObject {
         val direction = args.getString("direction").lowercase()
         val id = args.optString("element_id")
-        val specific = when (direction) {
-            "up" -> AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP
-            "down" -> AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN
-            "left" -> AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT
-            "right" -> AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT
-            else -> return error("Unknown scroll direction.")
-        }
         if (id.isNotBlank()) {
             val node = elements.find(root, id) ?: return error("Stale independent-display element.")
             val scrollable = generateSequence(node) { it.parent }.firstOrNull { it.isScrollable }
                 ?: return error("The target element is not scrollable.")
-            val fallback = if (direction == "down" || direction == "right") AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
-                else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
             checkActive()
             check(ExperimentalPhoneWindows.owns(scrollable, scope.displayId)) { "The scroll target moved out of the independent display." }
-            val action = if (scrollable.actionList.any { it.id == specific.id }) specific.id else fallback
-            return if (scrollable.performAction(action)) text("Target scrolled.") else error("The target refused scrolling.")
+            val ok = scrollable.scrollNode(direction) {
+                checkActive()
+                ExperimentalPhoneWindows.owns(scrollable, scope.displayId)
+            }
+            return if (ok) text("Target scrolled.") else error("The target refused scrolling.")
         }
         val d = args.optDouble("distance", 0.5).coerceIn(0.1, 0.9).toFloat()
         val cx = scope.width / 2f
@@ -242,13 +235,14 @@ internal object ExperimentalPhoneAutomation {
             "down" -> 0f to -cy * d
             "up" -> 0f to cy * d
             "right" -> -cx * d to 0f
-            else -> cx * d to 0f
+            "left" -> cx * d to 0f
+            else -> return error("Unknown scroll direction.")
         }
         return swipe(service, scope, cx - dx, cy - dy, cx + dx, cy + dy, 350, checkActive)
     }
 
     private fun type(
-        scope: ExperimentalPhoneSession.Scope, root: AccessibilityNodeInfo, elements: ExperimentalPhoneElements, args: JSONObject, checkActive: () -> Unit,
+        root: AccessibilityNodeInfo, elements: ExperimentalPhoneElements, args: JSONObject, checkActive: () -> Unit,
     ): JSONObject {
         val id = args.optString("element_id")
         val node = (if (id.isNotBlank()) elements.find(root, id) else root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT))
@@ -258,17 +252,9 @@ internal object ExperimentalPhoneAutomation {
             return error("The target editor is unavailable or protected.")
         val input = args.getString("text")
         if (input.isEmpty()) return error("No text to type.")
-        val existing = if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
-        val replacement = if (args.optBoolean("append")) existing + input else input
         checkActive()
-        check(ExperimentalPhoneWindows.owns(node, scope.displayId)) { "The editor moved out of the independent display." }
-        val ok = elements.setText(node, replacement)
-        if (!ok) return error("The target editor refused SET_TEXT.")
-        if (args.optBoolean("submit")) {
-            checkActive()
-            if (!ExperimentalPhoneWindows.owns(node, scope.displayId) ||
-                !node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id))
-                return error("Text was set; target declined Submit. Inspect before retrying.")
+        if (!elements.setText(node, input, args.optBoolean("append"), args.optBoolean("submit"), checkActive)) {
+            return error("The target editor refused SET_TEXT.")
         }
         return text("Target text set without using the device's global keyboard.")
     }
