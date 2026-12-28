@@ -18,8 +18,6 @@ import com.agclio.data.local.sharedBridgeScope
 import com.agclio.data.preferences.AuthPreferences
 import com.agclio.data.session.AgclioSessionClient
 import com.agclio.data.session.AgclioV2ServicesClient
-import com.agclio.data.session.AuthPhase
-import com.agclio.data.session.ProviderAuthStatus
 import com.agclio.data.session.runAgyNativeAuthStream
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -45,7 +43,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
-import java.util.UUID
 
 /**
  * Thin UI/lifecycle facade replacing deleted legacy `AcpChatBackend`.
@@ -247,16 +244,6 @@ class AcpSessionFacade private constructor(
 
     private fun agyProfile():String=if(AuthPreferences.isRemoteEndpoint())AgentPersistentStorage.DEFAULT_PROFILE else AgentPersistentStorage.activeProfile(app)
 
-    private fun agyAccount(status:ProviderAuthStatus?,runtimeId:String):AgyAcpAccount {
-        val signedIn=status?.phase==AuthPhase.SIGNED_IN
-        return AgyAcpAccount(runtimeId=runtimeId,state=when(status?.phase){
-            AuthPhase.SIGNED_IN->"authenticated"
-            AuthPhase.SIGNED_OUT,AuthPhase.EXPIRED->"unauthenticated"
-            else->"unknown"
-        },email=status?.email?:status?.accountLabel,offersGoogleLogin=!signedIn&&!AuthPreferences.isRemoteEndpoint(),canLogout=signedIn,
-            version=null,verifiedSession=signedIn,verificationError=status?.error)
-    }
-
     suspend fun probeAgyAccount(targetRuntimeId: String? = null, atRest: Boolean = false): AgyAcpAccount {
         val selected = RuntimeEnvironments.current(app)
         val remote = AuthPreferences.isRemoteEndpoint()
@@ -264,6 +251,7 @@ class AcpSessionFacade private constructor(
         val runtimeId = targetRuntimeId ?: selected.id
         val route = RustPublicServices.sharedBridgeScope()
         val generation = LocalServerManager.rustHostConnection().generation
+        val owner = AgyAcpAccountOwner(profile, runtimeId, RustBridgeControlStore.authProjectionScope(), remote)
         fun current() = remote == AuthPreferences.isRemoteEndpoint() && profile == agyProfile() &&
             route == RustPublicServices.sharedBridgeScope() &&
             (remote || (RuntimeEnvironments.current(app).identity == selected.identity &&
@@ -284,12 +272,9 @@ class AcpSessionFacade private constructor(
             }
         } else null
         check(current()) { "AGY account scope changed" }
-        return agyAccount(status, status?.runtimeId ?: runtimeId).also { _agyAcpAccount.value = it }
-    }
-
-    fun prepareAgyTerminalLogin(): String = UUID.randomUUID().toString()
-    fun finishAgyTerminalLogin(@Suppress("UNUSED_PARAMETER") id: String) {
-        _agyAcpAccount.value = null
+        return (status?.let { projectAgyAcpAccount(owner, it) }
+            ?: visibleAgyAcpAccount(owner, _agyAcpAccount.value, null)
+            ?: projectAgyAcpAccount(owner, null)).also { _agyAcpAccount.value = it }
     }
 
     private val agyAuthPresentation=Mutex()
@@ -308,6 +293,7 @@ class AcpSessionFacade private constructor(
                 }
             }
             val route=RustPublicServices.sharedBridgeScope();val hostGeneration=LocalServerManager.rustHostConnection().generation
+            val owner=AgyAcpAccountOwner(profile,selected.id,RustBridgeControlStore.authProjectionScope(),remote)
             fun current()=selectedStillCurrent()&&route==RustPublicServices.sharedBridgeScope()&&(remote||LocalServerManager.rustHostConnection().generation==hostGeneration)
             check(current()){ "AGY authentication scope changed" }
             val pinned=AgclioV2ServicesClient.forPinnedSharedBridge()
@@ -319,7 +305,7 @@ class AcpSessionFacade private constructor(
             val observed=pinned.probeProviderAuth(ProviderId.AGY,profile=profile,runtimeId=receipt.runtimeId,mayDispatch=::current).getOrThrow()
             val generation=((observed.nativeExt as? JsonObject)?.get("generation") as? JsonPrimitive)?.longOrNull
             check(current()&&observed.runtimeId==receipt.runtimeId&&observed.profile==profile.removePrefix("shared:")&&generation==receipt.generation){"AGY authentication owner changed"}
-            val confirmed=agyAccount(observed,receipt.runtimeId)
+            val confirmed=projectAgyAcpAccount(owner.copy(runtimeId=receipt.runtimeId),observed)
             _agyAcpAccount.value=confirmed
             RustBridgeControlStore.refreshAuthStatuses(profile)
             if(action=="logout"){check(confirmed.state=="unauthenticated"){"AGY native logout was not confirmed"};return confirmed}

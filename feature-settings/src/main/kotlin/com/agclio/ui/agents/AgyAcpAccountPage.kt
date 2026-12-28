@@ -3,6 +3,10 @@ package com.agclio.ui.agents
 import android.app.Application
 import com.agclio.core.resources.R
 import com.agclio.data.agent.acp.AcpSessionFacade
+import com.agclio.data.agent.acp.AgyAcpAccountOwner
+import com.agclio.data.agent.acp.visibleAgyAcpAccount
+import com.agclio.data.session.RustBridgeControlStore
+import com.agclio.data.session.ProviderId
 import com.agclio.data.local.AgentPersistentStorage
 import com.agclio.data.local.LocalCliJobs
 import com.agclio.data.local.LinuxEnvironmentManager
@@ -66,7 +70,17 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
     var cliStatus by remember(runtime.identity) { mutableStateOf<SharedTools.EnvToolStatus?>(null) }
     val cliAvailable = cliStatus?.installed
     val observedAccount by backend.agyAcpAccount.collectAsStateWithLifecycle()
-    val account = observedAccount?.takeIf { it.runtimeId == runtime.id && !AuthPreferences.currentRemoteMode }
+    val activeProfile by remember(context) { AgentPersistentStorage.observeActiveProfile(context) }
+        .collectAsStateWithLifecycle(initialValue = AgentPersistentStorage.activeProfileOrNull(context))
+    val rustCatalog by RustBridgeControlStore.scopedAuthCatalog.collectAsStateWithLifecycle()
+    val hostStatus by LocalServerManager.rustHostStatus.collectAsStateWithLifecycle()
+    val remoteMode by remember(context) { AuthPreferences.getInstance(context).observeRemoteMode() }
+        .collectAsStateWithLifecycle(initialValue = AuthPreferences.currentRemoteMode)
+    val transport = remember(hostStatus, rustCatalog, activeProfile, remoteMode) { RustBridgeControlStore.authProjectionScope() }
+    val account = activeProfile?.takeUnless { remoteMode }?.let { profile ->
+        val owner = AgyAcpAccountOwner(profile, runtime.id, transport)
+        visibleAgyAcpAccount(owner, observedAccount, RustBridgeControlStore.currentAuthRow(rustCatalog, ProviderId.AGY, profile, runtime.id))
+    }
     var operation by remember { mutableStateOf<Job?>(null) }
     var busy by remember { mutableStateOf(false) }
     var signingIn by remember { mutableStateOf(false) }
@@ -74,7 +88,6 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
     var failure by remember { mutableStateOf<String?>(null) }
     var alternateLogin by remember(runtime.id) { mutableStateOf(false) }
     var terminal by remember { mutableStateOf<LocalPtySession?>(null) }
-    var terminalOperation by remember { mutableStateOf<String?>(null) }
     val loginUrl by backend.agyLoginUrl.collectAsStateWithLifecycle()
     var confirmLogout by remember { mutableStateOf(false) }
     var releases by remember(runtime.id) { mutableStateOf<SharedToolInventory?>(null) }
@@ -122,7 +135,6 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
             failure = context.getString(R.string.agclio_agy_account_runtime_unavailable)
             return@run
         }
-        cliStatus = null
         val receipt = SharedTools.inspectSelectedCli(context, selected, "agy")
         if (RuntimeEnvironments.current(context).identity != selected.identity) return@run
         cliStatus = receipt
@@ -133,22 +145,19 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
     val environmentStates by LinuxEnvironmentManager.states.collectAsStateWithLifecycle()
     val executorRevision by LinuxEnvironmentManager.executorChanges.collectAsStateWithLifecycle()
     val environmentPhase = RuntimeEnvironments.independentDistro(runtime)?.let { environmentStates[it]?.phase }
-    LaunchedEffect(runtime.identity, environmentPhase, executorRevision, runtime.isInstalled, installing, installJob?.inventoryRevision) {
+    LaunchedEffect(runtime.identity, activeProfile, remoteMode, environmentPhase, executorRevision, runtime.isInstalled, installing, installJob?.inventoryRevision) {
         releases = null
         confirmVersion = null
         operation?.cancel()
         operation?.join()
         terminal?.close()
         terminal = null
-        terminalOperation?.let(backend::finishAgyTerminalLogin)
-        terminalOperation = null
         if (!installing) refresh()
     }
     DisposableEffect(Unit) {
         onDispose {
             operation?.cancel()
             terminal?.close()
-            terminalOperation?.let(backend::finishAgyTerminalLogin)
         }
     }
 
@@ -211,30 +220,23 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                                         "AGY executable is not available in the selected environment"
                                     }
                                     check(RuntimeEnvironments.current(context).identity == selected.identity)
-                                    val token = backend.prepareAgyTerminalLogin()
-                                    try {
-                                        val id = "agy-login-" + UUID.randomUUID()
-                                        val profile = AgentPersistentStorage.activeProfile(context.applicationContext)
-                                        val guestEnv = AgentPersistentStorage.guestAgentEnvironment(
-                                            context.applicationContext,
-                                            selected,
-                                            profile,
-                                        )
-                                        terminal = com.agclio.data.local.LocalTerminalManager.openDedicatedSession(
-                                            context = context.applicationContext,
-                                            id = id,
-                                            title = context.getString(R.string.agclio_agy_account_terminal_title),
-                                            tmuxSessionName = id,
-                                            workingDirectory = selected.homePath,
-                                            command = RuntimeEnvironments.nativeCliPtyCommand(selected, bin, listOf("acp", "--login")),
-                                            localRuntime = selected,
-                                            environment = guestEnv,
-                                        )
-                                        terminalOperation = token
-                                    } catch (failure: Exception) {
-                                        backend.finishAgyTerminalLogin(token)
-                                        throw failure
-                                    }
+                                    val id = "agy-login-" + UUID.randomUUID()
+                                    val profile = AgentPersistentStorage.activeProfile(context.applicationContext)
+                                    val guestEnv = AgentPersistentStorage.guestAgentEnvironment(
+                                        context.applicationContext,
+                                        selected,
+                                        profile,
+                                    )
+                                    terminal = com.agclio.data.local.LocalTerminalManager.openDedicatedSession(
+                                        context = context.applicationContext,
+                                        id = id,
+                                        title = context.getString(R.string.agclio_agy_account_terminal_title),
+                                        tmuxSessionName = id,
+                                        workingDirectory = selected.homePath,
+                                        command = RuntimeEnvironments.nativeCliPtyCommand(selected, bin, listOf("acp", "--login")),
+                                        localRuntime = selected,
+                                        environment = guestEnv,
+                                    )
                                 }
                             } else {
                                 run(login = true) {
@@ -504,8 +506,6 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
         fun closeTerminal() {
             session.close()
             terminal = null
-            terminalOperation?.let(backend::finishAgyTerminalLogin)
-            terminalOperation = null
             refresh(liveAuth = true)
         }
         AcpTerminalLoginDialog(

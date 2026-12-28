@@ -1,6 +1,7 @@
 package com.agclio.ui.chat
 
 import com.agclio.data.session.AuthPhase
+import com.agclio.data.agent.claude.ClaudeStatus
 import com.agclio.data.session.ProviderAuthStatus
 import com.agclio.data.session.ProviderId
 import kotlinx.serialization.json.JsonPrimitive
@@ -35,5 +36,12 @@ class ChatVisibleProviderAuthTest {
         assertNull(signedIn.copy(phase = AuthPhase.ERROR).authBlock())
         assertNull(signedIn.copy(phase = AuthPhase.UNKNOWN, email = "old@example.com").authBlock())
         assertNull(signedIn.authBlock())
+    }
+
+    @Test fun installedOrCachedIdentityNeverManufacturesAnOnlineClaudeService() {
+        assertEquals(ClaudeStatus.BRIDGE_OFFLINE, projectClaudeOwnerState(ClaudeStatus.BRIDGE_OFFLINE,null,false))
+        assertEquals(ClaudeStatus.ERROR, projectClaudeOwnerState(ClaudeStatus.ERROR,signedIn,false))
+        assertEquals(ClaudeStatus.SIGNED_OUT, projectClaudeOwnerState(ClaudeStatus.READY,signedIn.copy(phase=AuthPhase.EXPIRED),false))
+        assertEquals(ClaudeStatus.READY, projectClaudeOwnerState(ClaudeStatus.SIGNED_OUT,signedIn,false))
     }
 }

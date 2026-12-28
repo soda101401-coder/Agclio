@@ -23,10 +23,11 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object RustOpenCodeRuntime {
     data class Status(val installed: Boolean, val running: Boolean, val binary: String? = null,
-        val version: String? = null, val error: String? = null, val starting: Boolean = false)
+        val version: String? = null, val error: String? = null, val starting: Boolean = false,
+        val nativeGeneration: String? = null, val nativeProfile: String? = null)
 
     data class Connection(val host: RustLocalBridge.Session, val generation: String,
-        val runtimeId: String)
+        val runtimeId: String, val profile: String? = null)
 
     // This is not a data class: the short-lived server secret must never
     // appear in a generated toString() or ordinary diagnostic log.
@@ -57,16 +58,17 @@ object RustOpenCodeRuntime {
         native: JSONObject, exited: AtomicBoolean = AtomicBoolean(),
         observationEnded: AtomicBoolean = AtomicBoolean(true)): Binding {
         val generation = native.getString("generation")
+        val profile = native.optString("profile").takeIf { it.isNotBlank() && it != "null" }
         val instance = instances.instance(runtime.id)
         instance.binding?.takeIf {
-            it.host === host && it.connection.generation == generation && it.live
+            it.host === host && it.connection.generation == generation && it.connection.profile == profile && it.live
         }?.let { return it }
         val password = native.getString("password")
         val terminal = TerminalTarget(runtime, native.getString("executable"),
             "http://127.0.0.1:${native.getInt("port")}",
             mapOf("OPENCODE_PASSWORD" to password, "OPENCODE_SERVER_PASSWORD" to password))
         return Binding(native.getString("version"),
-            Connection(host, generation, runtime.id), terminal,
+            Connection(host, generation, runtime.id, profile), terminal,
             exited, observationEnded).also {
             instances.setBinding(instance, it)
         }
@@ -335,7 +337,7 @@ object RustOpenCodeRuntime {
                 binary == null -> "当前环境未找到可用的 OpenCode CLI。"
                 binding != null && reported == null -> "Rust Host 未收到 OpenCode 原生服务状态。"
                 else -> instances[id]?.error
-            })
+            }, nativeGeneration = binding?.connection?.generation, nativeProfile = binding?.connection?.profile)
     }
 
     /** The TUI must join the same server, not discover or spawn a second one. */

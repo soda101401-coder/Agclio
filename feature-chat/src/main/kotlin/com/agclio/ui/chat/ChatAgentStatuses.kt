@@ -10,6 +10,11 @@ import com.agclio.data.remote.SystemConnectionState
 import com.agclio.data.remote.SystemStatus
 import com.agclio.data.remote.localAgyHubConnection
 import com.agclio.data.session.AuthPhase
+import com.agclio.data.agent.acp.AgyAcpAccountOwner
+import com.agclio.data.agent.acp.visibleAgyAcpAccount
+import com.agclio.data.agent.opencode.OpenCodeState
+import com.agclio.data.agent.opencode.scopedOpenCodeStatus
+import com.agclio.data.local.RustOpenCodeRuntime
 import com.agclio.data.session.ProviderAuthStatus
 import com.agclio.data.session.ProviderId
 import com.agclio.data.session.RustBridgeControlStore
@@ -187,22 +192,6 @@ internal data class ChatAgentStatuses(
 internal fun AgentStatusEntry?.suppressStaleSignedOut(rustSignedIn: Boolean): AgentStatusEntry? =
     this?.takeUnless { rustSignedIn && it.isSignedOut && !it.needsInstall }
 
-/** Shared Orca-style projector helper coercing local Rust-hosted offline states from preflight/auth evidence. */
-internal fun <T> coerceRustBackedState(
-    current: T,
-    localRustHostRunning: Boolean,
-    isOffline: Boolean,
-    preflight: com.agclio.data.session.PreflightProviderStatus?,
-    auth: ProviderAuthStatus?,
-    notInstalledState: T,
-    readyFallbackState: T,
-): T = if (!localRustHostRunning || !isOffline) {
-    current
-} else when {
-    preflight?.binaryInstalled == true || auth?.phase == AuthPhase.SIGNED_IN -> readyFallbackState
-    else -> current
-}
-
 @Composable
 internal fun rememberChatAgentStatuses(
     viewModel: ChatViewModel,
@@ -219,8 +208,8 @@ internal fun rememberChatAgentStatuses(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val openCodePending = if (mode.isOpenCode) viewModel.openCodePendingPermissions.collectAsStateWithLifecycle().value else emptyList()
-    val openCodeState by viewModel.openCodeState.collectAsStateWithLifecycle()
-    val openCodeStatus by viewModel.openCodeStatus.collectAsStateWithLifecycle()
+    val openCodeReceipts by viewModel.openCodeBackend.statusReceipts.collectAsStateWithLifecycle()
+    val openCodeBindingRevision by RustOpenCodeRuntime.bindingRevision.collectAsStateWithLifecycle()
     val openCodeModelsError = if (mode.isOpenCode) viewModel.openCodeChatModelsError.collectAsStateWithLifecycle().value else null
     val codexState by viewModel.codexState.collectAsStateWithLifecycle()
     val codexStatus by viewModel.codexStatus.collectAsStateWithLifecycle()
@@ -300,7 +289,6 @@ internal fun rememberChatAgentStatuses(
         if (mode.isOpenCode) viewModel.refreshAgentModelsForChat(AgentKind.OPENCODE)
         if (mode.isDsh) viewModel.refreshAgentModelsForChat(AgentKind.DSH, dshRuntimeReady = true)
     }
-    val openCodeChatState = openCodeState
 
     val claudePending = if (mode.isClaude) viewModel.claudePendingPermissions.collectAsStateWithLifecycle().value else emptyList()
     val claudeStatus by viewModel.claudeAccountStatus.collectAsStateWithLifecycle()
@@ -314,17 +302,6 @@ internal fun rememberChatAgentStatuses(
     val claudeForeignRuntime = claudeBound && claudeSessionOwner != null && claudeSessionOwner != runtimeSelection.id
     val claudeRustAuth = authFor(ProviderId.CLAUDE, runtimeId = claudeSessionOwner ?: runtimeSelection.id)
     val usesClaudeByok = mode.isClaude && com.agclio.data.agent.claude.ClaudeSessionFacade.providerOf(selectedModelId).isNotEmpty()
-    fun displayClaudeState(state: com.agclio.data.agent.claude.ClaudeStatus, auth: ProviderAuthStatus?) =
-        when {
-            state == com.agclio.data.agent.claude.ClaudeStatus.NOT_INSTALLED ||
-                state == com.agclio.data.agent.claude.ClaudeStatus.BRIDGE_OUTDATED -> state
-            usesClaudeByok -> if (state == com.agclio.data.agent.claude.ClaudeStatus.SIGNED_OUT ||
-                state == com.agclio.data.agent.claude.ClaudeStatus.SIGNING_IN) com.agclio.data.agent.claude.ClaudeStatus.READY else state
-            auth.authBlock() == ChatAuthBlock.SIGNING_IN -> com.agclio.data.agent.claude.ClaudeStatus.SIGNING_IN
-            auth.authBlock() == ChatAuthBlock.SIGN_IN -> com.agclio.data.agent.claude.ClaudeStatus.SIGNED_OUT
-            auth?.phase == AuthPhase.SIGNED_IN -> com.agclio.data.agent.claude.ClaudeStatus.READY
-            else -> state
-        }
     val claudeOwnerState = when {
         !claudeBound -> claudeState
         claudeSessionOwner == null -> com.agclio.data.agent.claude.ClaudeStatus.ERROR
@@ -337,7 +314,7 @@ internal fun rememberChatAgentStatuses(
     val claudeChatAuth = claudeRustAuth.takeUnless {
         localEndpoint || usesClaudeByok || claudeBound && claudeSessionOwner != runtimeSelection.id
     }
-    val claudeChatState = displayClaudeState(claudeOwnerState, claudeChatAuth)
+    val claudeChatState = projectClaudeOwnerState(claudeOwnerState, claudeChatAuth, usesClaudeByok)
     val openClaudeChatLogin = {
         if (claudeForeignRuntime) AppToastHelper.showToast(
             context.getString(R.string.agclio_chat_connection_claude_login_in_runtime, claudeSessionOwner ?: context.getString(R.string.agclio_chat_connection_unknown_runtime)),
@@ -392,7 +369,11 @@ internal fun rememberChatAgentStatuses(
         com.agclio.data.agent.acp.AcpPreferences.get(context).selection(AgentKind.AGY) == "acp"
     val agyAcpMode = !AuthPreferences.isRemoteEndpoint() &&
         (currentConv?.acpProvider == "agy" || selectedAgyAcpMode)
-    val observedAgyAcpAccount by viewModel.observedAgyAcpAccount.collectAsStateWithLifecycle()
+    val cachedAgyAcpAccount by viewModel.observedAgyAcpAccount.collectAsStateWithLifecycle()
+    val observedAgyAcpAccount = activeProfile?.takeIf { localEndpoint }?.let { profile ->
+        val owner = AgyAcpAccountOwner(profile, runtimeSelection.id, RustBridgeControlStore.authProjectionScope())
+        visibleAgyAcpAccount(owner, cachedAgyAcpAccount, authFor(ProviderId.AGY))
+    }
     val agyAcpLoginUrl by viewModel.observedAgyAcpLoginUrl.collectAsStateWithLifecycle()
     var agyAcpSigningIn by remember { mutableStateOf(false) }
     val agyAcpLoginScope = rememberCoroutineScope()
@@ -433,7 +414,20 @@ internal fun rememberChatAgentStatuses(
     val showAgyStatus = mode.isAgy || AgentKind.AGY in enabledAgents
     val codexRustAuth = authFor(ProviderId.CODEX, !localEndpoint)
     val openCodeOwner = currentConv?.id?.takeIf { mode.isOpenCode }?.let(viewModel::openCodeNativeRuntimeId)
-    val openCodeRustAuth = authFor(ProviderId.OPENCODE, openCodeOwner == null || openCodeOwner == runtimeSelection.id, openCodeOwner ?: runtimeSelection.id)
+    val historicalOpenCode = localEndpoint && mode.isOpenCode && currentConv?.id?.takeIf { it.isNotBlank() }?.let {
+        !viewModel.openCodeBackend.rustBackend.isDraft(it)
+    } == true
+    val foreignOpenCode = localEndpoint && (openCodeOwner?.let { it != runtimeSelection.id } ?: historicalOpenCode)
+    val selectedOpenCode = remember(openCodeReceipts, openCodeBindingRevision, runtimeSelection.id, activeProfile, rustHostStatus, rustAuthCatalog, localEndpoint) {
+        scopedOpenCodeStatus(openCodeReceipts, viewModel.openCodeBackend.statusOwner(runtimeSelection.id))
+    }
+    val focusedOpenCode = remember(selectedOpenCode, openCodeOwner, foreignOpenCode, openCodeReceipts, openCodeBindingRevision, activeProfile, rustHostStatus, rustAuthCatalog) {
+        if (foreignOpenCode) openCodeOwner?.let { scopedOpenCodeStatus(openCodeReceipts, viewModel.openCodeBackend.statusOwner(it)) } else selectedOpenCode
+    }
+    val openCodeState = selectedOpenCode?.state ?: OpenCodeState.OFFLINE
+    val openCodeStatus = selectedOpenCode?.status
+    val openCodeChatState = focusedOpenCode?.state ?: OpenCodeState.OFFLINE
+    val openCodeRustAuth = if (foreignOpenCode && openCodeOwner == null) null else authFor(ProviderId.OPENCODE, runtimeId = openCodeOwner ?: runtimeSelection.id)
     val agyIsAcpRoute = isAgyAcpChat || (agyAcpMode && !(mode.isAgy && currentConv?.sessionId?.isNotBlank() == true))
     val selectedCodexState = when {
         codexState == com.agclio.data.agent.codex.CodexState.NOT_INSTALLED ||
@@ -469,45 +463,16 @@ internal fun rememberChatAgentStatuses(
     val focusedPreflightProvider = if (currentConv?.acpProvider != null) null else when {
         mode.isAgy && !agyIsAcpRoute && agyRuntimeId == runtimeSelection.id -> ProviderId.AGY
         mode.isClaude && !claudeForeignRuntime -> ProviderId.CLAUDE
-        mode.isOpenCode && (openCodeOwner == null || openCodeOwner == runtimeSelection.id) -> ProviderId.OPENCODE
+        mode.isOpenCode && !foreignOpenCode -> ProviderId.OPENCODE
         mode.isCodex && (codexOwner == null || codexInSelectedRuntime) -> ProviderId.CODEX
         mode.isDsh && !dshRemote -> ProviderId.DSH
         else -> null
     }
     val focusedRustPreflight = focusedPreflightProvider?.let(preflights::get)
-    val localRustHostRunning = localEndpoint &&
-        rustHostStatus is com.agclio.data.local.LocalServerStatus.Running
     var agyWaking by remember { mutableStateOf(false) }
-    val effectiveClaudeState = displayClaudeState(claudeState, claudeRustAuth).let { state ->
-        coerceRustBackedState(
-            current = state,
-            localRustHostRunning = localRustHostRunning,
-            isOffline = state == com.agclio.data.agent.claude.ClaudeStatus.BRIDGE_OFFLINE,
-            preflight = preflights[ProviderId.CLAUDE],
-            auth = claudeRustAuth,
-            notInstalledState = com.agclio.data.agent.claude.ClaudeStatus.NOT_INSTALLED,
-            readyFallbackState = com.agclio.data.agent.claude.ClaudeStatus.READY,
-        )
-    }
-    val effectiveOpenCodeState = coerceRustBackedState(
-        current = openCodeChatState,
-        localRustHostRunning = localRustHostRunning,
-        isOffline = openCodeChatState == com.agclio.data.agent.opencode.OpenCodeState.OFFLINE ||
-            openCodeChatState == com.agclio.data.agent.opencode.OpenCodeState.ERROR,
-        preflight = preflights[ProviderId.OPENCODE],
-        auth = openCodeRustAuth,
-        notInstalledState = com.agclio.data.agent.opencode.OpenCodeState.NOT_INSTALLED,
-        readyFallbackState = com.agclio.data.agent.opencode.OpenCodeState.INACTIVE,
-    )
-    val effectiveCodexState = coerceRustBackedState(
-        current = selectedCodexState,
-        localRustHostRunning = localRustHostRunning,
-        isOffline = selectedCodexState == com.agclio.data.agent.codex.CodexState.OFFLINE,
-        preflight = preflights[ProviderId.CODEX],
-        auth = codexRustAuth,
-        notInstalledState = com.agclio.data.agent.codex.CodexState.NOT_INSTALLED,
-        readyFallbackState = com.agclio.data.agent.codex.CodexState.INACTIVE,
-    )
+    // Native service availability and installed binaries are distinct evidence.
+    val effectiveClaudeState = projectClaudeOwnerState(claudeState, claudeRustAuth, usesClaudeByok)
+    val effectiveCodexState = selectedCodexState
     val agyHubEntry = if (showAgyStatus) {
         com.agclio.ui.agents.agyStatusEntry(
             state = agyConnection,
@@ -617,8 +582,8 @@ internal fun rememberChatAgentStatuses(
     ) else claudeEntry
     val openCodeEntry = if (mode.isOpenCode || AgentKind.OPENCODE in enabledAgents) {
         com.agclio.ui.agents.openCodeStatusEntry(
-            state = effectiveOpenCodeState,
-            status = openCodeStatus,
+            state = openCodeChatState,
+            status = focusedOpenCode?.status,
             serverRestarting = if (localEndpoint) rustRestarting else serverRestarting,
             onSetup = {
                 onOpenSettings(ChatSettingsRequest(openCodePage = com.agclio.ui.opencode.OpenCodeSettingsPage.SERVER))
@@ -675,7 +640,7 @@ internal fun rememberChatAgentStatuses(
     } else codexEntry
     val linuxStates by com.agclio.data.local.LinuxEnvironmentManager.states.collectAsStateWithLifecycle()
     val currentLinuxInstall = com.agclio.data.local.LinuxTerminalRuntime.entries.firstOrNull { "app:linux:${it.container}" == runtimeSelection.id }?.let { linuxStates[it] }
-    val isLocalRuntimeMissing = localEndpoint && currentConv?.isCloud != true && !(mode.isDsh && dshRemote) && (!runtimeSelection.isInstalled || !runtimeSelection.supportsStdio)
+    val isLocalRuntimeMissing = localEndpoint && currentConv?.isCloud != true && !(mode.isDsh && dshRemote) && !foreignOpenCode && (!runtimeSelection.isInstalled || !runtimeSelection.supportsStdio)
     val openRuntimeSetup = { onOpenSettings(ChatSettingsRequest(section = SettingsSection.SERVERS)) }
     val openDshAccountSettings = { onOpenSettings(ChatSettingsRequest(section = com.agclio.ui.settings.SettingsSection.DSH_PAGE, dshPage = com.agclio.ui.dsh.DshSettingsPage.ACCOUNT)) }
     val openDshServerSettings = { onOpenSettings(ChatSettingsRequest(section = com.agclio.ui.settings.SettingsSection.DSH_PAGE, dshPage = com.agclio.ui.dsh.DshSettingsPage.SERVER)) }

@@ -48,6 +48,7 @@ pub(crate) struct Host {
 
 struct Running {
     generation: String,
+    profile: Option<String>,
     execution_id: String,
     executable: String,
     port: u16,
@@ -64,7 +65,7 @@ impl Running {
 
     fn binding(&self) -> Value {
         json!({"success": true, "bound": true, "generation": self.generation,
-            "execution_id": self.execution_id, "executable": self.executable,
+            "execution_id": self.execution_id, "profile": self.profile, "executable": self.executable,
             "port": self.port, "password": self.password, "version": self.version})
     }
 
@@ -242,7 +243,7 @@ impl Host {
                     let (stop, _) = watch::channel(true);
                     let (_, done) = watch::channel(Some(Err(cleanup.to_string())));
                     *current = Some(Running {
-                        generation, execution_id: plan.execution_id,
+                        generation, profile: bound_profile.clone(), execution_id: plan.execution_id,
                         executable: plan.executable, port, password,
                         version: String::new(), stop, done,
                     });
@@ -273,7 +274,7 @@ impl Host {
             let cleanup = finish_process(status);
             done.send_replace(Some(cleanup.map_err(|error| error.to_string())));
         });
-        let running = Running { generation, execution_id,
+        let running = Running { generation, profile: bound_profile, execution_id,
             executable: plan.executable, port, password,
             version, stop, done: completion };
         let result = running.binding();
@@ -534,11 +535,21 @@ mod lifecycle_tests {
         -> (watch::Receiver<bool>, watch::Sender<Option<Result<(), String>>>) {
         let (stop, stopping) = watch::channel(false);
         let (done, completion) = watch::channel(None);
-        let running = Running { generation: generation.into(), execution_id: "original-record".into(),
+        let running = Running { generation: generation.into(), profile: Some("work".into()), execution_id: "original-record".into(),
             executable: "/bin/opencode".into(), port: 12345, password: "test".into(),
             version: "test".into(), stop, done: completion };
         host.instances.lock().unwrap().insert(runtime.into(), Arc::new(AsyncMutex::new(Some(running))));
         (stopping, done)
+    }
+
+    #[tokio::test]
+    async fn existing_binding_reports_its_actual_profile() {
+        let temp = tempfile::tempdir().unwrap();
+        let host = test_host(temp.path());
+        let (_stop, _done) = insert_running(&host, "app:linux:ubuntu", "account-owner");
+        let binding = host.binding("app:linux:ubuntu").await;
+        assert_eq!(binding["profile"], "work");
+        assert_eq!(binding["generation"], "account-owner");
     }
 
     #[tokio::test]

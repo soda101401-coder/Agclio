@@ -53,7 +53,9 @@ data class OpenCodeStatus(
     val version: String? = null,
     val error: String? = null,
     val logs: List<String>? = null,
-    val uptime_seconds: Long? = null
+    val uptime_seconds: Long? = null,
+    @kotlinx.serialization.Transient val nativeGeneration: String? = null,
+    @kotlinx.serialization.Transient val nativeProfile: String? = null,
 )
 
 @Serializable
@@ -441,7 +443,8 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         if (usesRustRuntime()) {
             val status = RustOpenCodeRuntime.status(nativeContext())
             OpenCodeStatus(success = true, installed = status.installed, running = status.running,
-                starting = status.starting, binary = status.binary, version = status.version, error = status.error)
+                starting = status.starting, binary = status.binary, version = status.version, error = status.error,
+                nativeGeneration = status.nativeGeneration, nativeProfile = status.nativeProfile)
         } else if (managedRemote()) {
             OpenCodeJson.decodeFromString<OpenCodeStatus>(execute(Request.Builder().url(url("/status")).get().build()))
         } else {

@@ -183,11 +183,23 @@ class OpenCodeSessionFacade(
     val hiddenModels: StateFlow<Set<String>> = prefs.hiddenModels
     val hiddenProviders: StateFlow<Set<String>> = prefs.hiddenProviders
 
-    private val _state = MutableStateFlow(OpenCodeState.INACTIVE)
-    val state: StateFlow<OpenCodeState> = _state.asStateFlow()
+    // Existing native status reads retain one confirmed projection per exact owner.
+    // No extra polls, launches, or probes are introduced for historical chats.
+    internal val _statusReceipts = MutableStateFlow<Map<OpenCodeStatusOwner, OpenCodeStatusReceipt>>(emptyMap())
+    val statusReceipts = _statusReceipts.asStateFlow()
+    internal val pendingStatusOwner = MutableStateFlow<OpenCodeStatusOwner?>(null)
+    private val selectedStatusOwner = observeOpenCodeStatusOwner().stateIn(scope, SharingStarted.Eagerly, statusOwner())
+    private val selectedStatus = combine(selectedStatusOwner, statusReceipts) { owner, receipts ->
+        scopedOpenCodeStatus(receipts, owner)
+    }.stateIn(scope, SharingStarted.Eagerly, null)
+    val state: StateFlow<OpenCodeState> = combine(selectedStatusOwner, selectedStatus, pendingStatusOwner) { owner, receipt, pending ->
+        receipt?.takeIf { it.owner == owner }?.state ?: if (owner != null && owner == pending) OpenCodeState.CHECKING else OpenCodeState.OFFLINE
+    }.stateIn(scope, SharingStarted.Eagerly, OpenCodeState.OFFLINE)
+    val status: StateFlow<OpenCodeStatus?> = combine(selectedStatusOwner, selectedStatus) { owner, receipt ->
+        receipt?.takeIf { it.owner == owner }?.status
+    }.stateIn(scope, SharingStarted.Eagerly, null)
 
-    private val _status = MutableStateFlow<OpenCodeStatus?>(null)
-    val status: StateFlow<OpenCodeStatus?> = _status.asStateFlow()
+    fun statusOwner(runtimeId: String? = null): OpenCodeStatusOwner? = captureOpenCodeStatusOwner(runtimeId)
 
     private val _connectedProviders = MutableStateFlow<List<String>>(emptyList())
     val connectedProviders: StateFlow<List<String>> = _connectedProviders.asStateFlow()
@@ -385,7 +397,6 @@ class OpenCodeSessionFacade(
     fun onAppForegrounded() = rustBackend.onAppForegrounded()
     fun retryConnections() = rustBackend.retryConnections()
     fun onDefaultRuntimeChanged() { scope.launch { refreshStatus() } }
-    suspend fun markInactiveIfIdle() { if (!isStreaming.value) _state.value = OpenCodeState.INACTIVE }
 
     fun selectModel(modelId: String) = rustBackend.selectModel(modelId)
 
@@ -408,35 +419,18 @@ class OpenCodeSessionFacade(
         it.agent == com.agclio.domain.model.AgentKind.OPENCODE && it.acpProvider == null
     }
 
-    suspend fun refreshStatus(showProgress: Boolean = false) {
-        if (showProgress || _status.value == null) _state.value = OpenCodeState.CHECKING
-        client.status().onSuccess { actual ->
-            _status.value = actual
-            _state.value = when {
-                actual.starting -> OpenCodeState.CHECKING
-                actual.running -> OpenCodeState.READY
-                !actual.installed -> OpenCodeState.NOT_INSTALLED
-                !actual.error.isNullOrBlank() -> OpenCodeState.ERROR
-                else -> OpenCodeState.INACTIVE
-            }
-            if (actual.running) rustBackend.refreshSessions()
-        }.onFailure {
-            if (it is CancellationException) throw it
-            _state.value = when {
-                it is OpenCodeUnavailableException && it.disabled -> OpenCodeState.DISABLED
-                it is OpenCodeUnavailableException && it.outdated -> OpenCodeState.OUTDATED
-                else -> OpenCodeState.OFFLINE
-            }
-        }
-    }
+    suspend fun refreshStatus(showProgress: Boolean = false) = refreshScopedOpenCodeStatus(showProgress)
 
     fun restartServer(onDone: (String?) -> Unit = {}) {
         scope.launch {
-            _state.value = OpenCodeState.CHECKING
-            val failure = client.restart().exceptionOrNull()
-            if (failure is CancellationException) throw failure
-            refreshStatus()
-            onDone(failure?.message)
+            val owner = statusOwner()
+            if (scopedOpenCodeStatus(_statusReceipts.value, owner) == null) pendingStatusOwner.value = owner
+            try {
+                val failure = client.restart().exceptionOrNull()
+                if (failure is CancellationException) throw failure
+                refreshStatus()
+                onDone(failure?.message)
+            } finally { pendingStatusOwner.compareAndSet(owner, null) }
         }
     }
 
