@@ -104,8 +104,15 @@ internal suspend fun CodexSessionFacade.nativeChildrenImpl(parentId: String) : R
     requireCurrentCodexThread(parentId)
     if (isUncreatedDraft(parentId)) return@runCatching NativeChildInventory(emptyList(), false)
     check(isCurrentNativeThreadIntent(parentId)) { "请先连接当前原生 Codex 会话。" }
-    val binding = existingBackgroundTerminalBinding(parentId)
-    val receipt = client.nativeInventory(binding, parentId, "thread/children/inventory") { requireCurrentCodexThread(parentId) }
+    // Like cold child history, this only reads the already established original runtime.
+    val runtimeId = nativeRuntimeId(parentId)
+    val binding = if (client.usesRustRuntime()) {
+        checkNotNull(RustCodexRuntime.existingBinding(application, checkNotNull(runtimeId))) { "Codex 原运行环境未连接" }
+    } else null
+    val receipt = client.nativeInventory(binding, parentId, "thread/children/inventory") {
+        requireCurrentCodexThread(parentId)
+        check(nativeRuntimeId(parentId) == runtimeId) { "Codex 会话归属已变化" }
+    }
     val children = receipt.a("children") ?: error("Codex 未返回原生子会话目录。")
     NativeChildInventory(children.map { raw ->
         val row = raw.obj() ?: error("Invalid child thread")
