@@ -66,6 +66,8 @@ cargo xtask apk --mode release-fast \
 
 `xtask` 校验原生输入、包名、版本和 ARM64；签名包再验签和检查 16 KB 对齐。通过后把 APK 和 `SHA256SUMS` 写入 `output/`。私有交付前核对提交、版本、证书和实际下载的 SHA-256；覆盖安装须另做真机验收。变慢时先看现有日志：分开记录依赖下载、原生准备、Gradle 和验包；区分 `UP-TO-DATE`、`FROM-CACHE` 与实际重跑，不用一次冷构建推算热构建。Linux 服务器和运行环境独立构建，不随 APK 更新。
 
+历史 Termux 引导的 `glibc-min-arm64.tar.xz` 仅作为旧包诊断样本保留在 `native/runtime-core/fixtures/`，不进入新 APK；Termux 导入和独立 Linux 使用各自实际安装的文件。
+
 签名 APK 的 Rust Bridge 由 `xtask apk` 对独立 APK 输入副本剥离普通符号；原始 JNI 缓存和 Debug 输入不变。剥离前保存完整原件到 `output/rust-symbols/<原始 ELF SHA256>.so`，每包保存 `apk-<APK SHA256>.json`（关联原件、APK 内 ELF 的 SHA256），并校验 Android 装载字段与载荷未变。CI 将符号作为独立私有 Actions 工件保留 7 天，不随公开 APK Release 或常规 APK 工件发布；本机按 ELF SHA 去重保留，供后续诊断。
 
 ## 构建签名

@@ -122,7 +122,6 @@ android {
 
     if (privateDev) sourceSets.getByName("release").res.srcDir("src/privateDev/res")
     sourceSets.getByName("main").apply {
-        assets.srcDir("src/abi/arm64/assets")
         jniLibs.srcDir(layout.buildDirectory.get().asFile.resolve("crest/jniLibs"))
         assets.srcDir(layout.buildDirectory.get().asFile.resolve("crest/assets"))
         jniLibs.srcDir(layout.buildDirectory.get().asFile.resolve("termux-jni/jniLibs"))
