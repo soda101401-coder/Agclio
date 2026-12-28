@@ -269,7 +269,7 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
         return Err(format!("Android SDK Build Tools 36.0.0 required (missing {})", aapt2.display()));
     }
 
-    let expected_cert = fs::read_to_string(root.join(".github/release/antigem-cn-cert.sha256"))
+    let expected_cert = fs::read_to_string(root.join(".github/release/android-release-signing-cert.sha256"))
         .map_err(|e| format!("Failed to read expected signing cert sha256: {e}"))?
         .trim()
         .to_lowercase();

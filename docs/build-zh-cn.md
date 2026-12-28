@@ -72,7 +72,7 @@ cargo xtask apk --mode release-fast \
 
 ## 构建签名
 
-独立宿主从仓库外私有位置读取 `ANTIGEM_KEYSTORE` 和私有口令配置；Actions 使用现有 Secrets。变量和证书基准见 [签名配置](SIGNING.md)。签名前后必须匹配 [当前证书 SHA-256](../.github/release/antigem-cn-cert.sha256)，不匹配就停，不临时生成密钥，不改包名。
+独立宿主从仓库外私有位置读取 `ANTIGEM_KEYSTORE` 和私有口令配置；Actions 使用现有 Secrets。变量和证书基准见 [签名配置](SIGNING.md)。签名前后必须匹配 [当前证书 SHA-256](../.github/release/android-release-signing-cert.sha256)，不匹配就停，不临时生成密钥，不改包名。
 
 以后换签名另行处理：经确认后同步更换私有签名配置和仓库证书基准。若仍需覆盖安装，须先确认构建链支持 [Android 签名轮换](https://developer.android.com/tools/apksigner) 并真机验证从旧 APK 升级；只换新密钥不保证能覆盖安装。
 
