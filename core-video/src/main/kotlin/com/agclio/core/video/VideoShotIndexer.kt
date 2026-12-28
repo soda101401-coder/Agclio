@@ -29,6 +29,8 @@ import kotlin.math.min
 import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
@@ -516,6 +518,7 @@ object VideoShotIndexer {
             }
 
             for (t in scanTimes) {
+                currentCoroutineContext().ensureActive()
                 val frame = withContext(Dispatchers.Main.immediate) {
                     opened.getFrame(t).await()
                 }

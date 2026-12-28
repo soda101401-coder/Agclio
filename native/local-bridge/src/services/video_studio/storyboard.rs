@@ -8,6 +8,36 @@ use agclio_video_plan::{
     AspectRatio, AudioTrackRole, ClipEditOp, ContactSheetArtifact, CropFitMode, ReframeConfig,
     ReframeResult, ShotCard, ShotKind, ShotSheet, ShotSheetEntry, SubjectSample,
 };
+use base64::Engine as _;
+
+fn sanitize_sheet_id(raw: &str, fallback_idx: usize) -> String {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(64)
+        .collect();
+    if cleaned.is_empty() {
+        format!("sheet_{fallback_idx}")
+    } else {
+        cleaned
+    }
+}
+
+fn sheets_dir(store_dir: &std::path::Path, plan_id: &str) -> Option<std::path::PathBuf> {
+    valid_plan_id(plan_id).then(|| store_dir.join(format!("{plan_id}_sheets")))
+}
+
+fn sheet_blob_path(
+    store_dir: &std::path::Path,
+    plan_id: &str,
+    sheet_id: &str,
+) -> Option<std::path::PathBuf> {
+    if !valid_plan_id(plan_id) || !valid_plan_id(sheet_id) {
+        return None;
+    }
+    Some(store_dir.join(format!("{plan_id}_sheets")).join(format!("{sheet_id}.jpg")))
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -436,6 +466,67 @@ pub(super) async fn save_contact_sheets_core(
     sheets: Vec<ContactSheetArtifact>,
     replace_all: bool,
 ) -> Result<(PlanSnapshot, usize), EditError> {
+    let store_dir = state.store_dir.clone();
+    let pid_for_blobs = plan_id.to_owned();
+    let mut normalized_sheets = Vec::with_capacity(sheets.len());
+    let mut blobs_to_write: Vec<(String, Vec<u8>)> = Vec::with_capacity(sheets.len());
+    for (idx, mut sheet) in sheets.into_iter().enumerate() {
+        let trimmed_b64 = sheet.jpeg_base64.trim();
+        if trimmed_b64.is_empty() {
+            continue;
+        }
+        let sid = sanitize_sheet_id(&sheet.sheet_id, idx + 1);
+        sheet.sheet_id = sid.clone();
+        if sheet.mime_type.trim().is_empty() {
+            sheet.mime_type = "image/jpeg".to_owned();
+        }
+        if let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(trimmed_b64) {
+            if !decoded.is_empty() {
+                blobs_to_write.push((sid, decoded));
+                // Strip binary JPEG payload from SessionRecord JSON; stored on disk as `<plan_id>_sheets/<sheet_id>.jpg`.
+                sheet.jpeg_base64.clear();
+            }
+        }
+        normalized_sheets.push(sheet);
+    }
+
+    if !blobs_to_write.is_empty() || replace_all {
+        let keep_ids: std::collections::BTreeSet<String> = blobs_to_write
+            .iter()
+            .map(|(sid, _)| sid.clone())
+            .collect();
+        tokio::task::spawn_blocking(move || -> Result<(), String> {
+            let Some(dir) = sheets_dir(&store_dir, &pid_for_blobs) else {
+                return Err("Invalid planId for contact sheets".to_owned());
+            };
+            if !blobs_to_write.is_empty() {
+                std::fs::create_dir_all(&dir).map_err(|e| format!("create sheets dir: {e}"))?;
+            }
+            if replace_all && dir.is_dir() {
+                if let Ok(entries) = std::fs::read_dir(&dir) {
+                    for entry in entries.flatten() {
+                        let name = entry.file_name().to_string_lossy().to_string();
+                        if let Some(stem) = name.strip_suffix(".jpg") {
+                            if !keep_ids.contains(stem) {
+                                let _ = std::fs::remove_file(entry.path());
+                            }
+                        }
+                    }
+                }
+            }
+            for (sid, bytes) in blobs_to_write {
+                if let Some(target) = sheet_blob_path(&store_dir, &pid_for_blobs, &sid) {
+                    std::fs::write(&target, &bytes)
+                        .map_err(|e| format!("write contact sheet {sid}: {e}"))?;
+                }
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|e| edit_error(StatusCode::INTERNAL_SERVER_ERROR, format!("Contact sheet I/O join error: {e}")))?
+        .map_err(|e| edit_error(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    }
+
     transact(state, plan_id, move |loaded| {
         let mut record =
             loaded.ok_or_else(|| edit_error(StatusCode::NOT_FOUND, "Session not found"))?;
@@ -443,17 +534,7 @@ pub(super) async fn save_contact_sheets_core(
             record.contact_sheets.clear();
         }
         let now_ms = chrono::Utc::now().timestamp_millis();
-        for mut sheet in sheets {
-            if sheet.jpeg_base64.trim().is_empty() {
-                continue;
-            }
-            sheet.sheet_id = sheet.sheet_id.trim().to_owned();
-            if sheet.sheet_id.is_empty() {
-                sheet.sheet_id = format!("sheet_{}", record.contact_sheets.len() + 1);
-            }
-            if sheet.mime_type.trim().is_empty() {
-                sheet.mime_type = "image/jpeg".to_owned();
-            }
+        for mut sheet in normalized_sheets {
             if sheet.created_at_ms == 0 {
                 sheet.created_at_ms = now_ms;
             }
@@ -498,6 +579,29 @@ pub(super) async fn list_contact_sheets_core(
     if let Some(cap) = limit {
         matched.truncate(cap.clamp(1, 8));
     }
+
+    // Re-hydrate externalized JPEG blobs lazily on demand (keeps SessionRecord JSON tiny).
+    let needs_disk = matched.iter().any(|s| s.jpeg_base64.trim().is_empty());
+    if needs_disk {
+        let store_dir = state.store_dir.clone();
+        let pid = plan_id.to_owned();
+        matched = tokio::task::spawn_blocking(move || {
+            for sheet in &mut matched {
+                if !sheet.jpeg_base64.trim().is_empty() {
+                    continue;
+                }
+                if let Some(path) = sheet_blob_path(&store_dir, &pid, &sheet.sheet_id) {
+                    if let Ok(bytes) = std::fs::read(&path) {
+                        sheet.jpeg_base64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+                    }
+                }
+            }
+            matched
+        })
+        .await
+        .map_err(|e| edit_error(StatusCode::INTERNAL_SERVER_ERROR, format!("Contact sheet read join error: {e}")))?;
+    }
+
     Ok((matched, total, shots_count))
 }
 

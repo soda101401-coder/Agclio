@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,7 +51,9 @@ import com.agclio.ui.designsystem.DsSheetHeightPolicy
 import com.agclio.ui.designsystem.DsSnapBottomSheet
 import com.agclio.ui.designsystem.DsSquircleShape
 import com.agclio.ui.designsystem.dsGroupedCardColor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -78,7 +81,12 @@ internal fun VideoLinkImportSheet(
     var rawInput by remember { mutableStateOf("") }
     var phase by remember { mutableStateOf<LinkImportPhase>(LinkImportPhase.Idle) }
     var expandWebView by remember { mutableStateOf(false) }
+    var downloadJob by remember { mutableStateOf<Job?>(null) }
     val sniffHandled = remember { AtomicBoolean(false) }
+
+    DisposableEffect(Unit) {
+        onDispose { downloadJob?.cancel() }
+    }
 
     // Pre-fill from clipboard if it contains a valid HTTP(S) URL.
     LaunchedEffect(Unit) {
@@ -100,16 +108,24 @@ internal fun VideoLinkImportSheet(
         return parts.takeIf { it.isNotEmpty() }?.joinToString("; ")
     }
 
+    fun cancelDownload() {
+        downloadJob?.cancel()
+        downloadJob = null
+        sniffHandled.set(false)
+        phase = LinkImportPhase.Idle
+    }
+
     fun startDownload(
         mediaUrl: String,
         referer: String?,
         userAgent: String?,
         cookieHeader: String?,
     ) {
+        downloadJob?.cancel()
         phase = LinkImportPhase.Downloading(progress = 0f)
-        scope.launch {
-            runCatching {
-                LinkMediaImporter.downloadVideo(
+        downloadJob = scope.launch {
+            try {
+                val file = LinkMediaImporter.downloadVideo(
                     context = context,
                     mediaUrl = mediaUrl,
                     referer = referer,
@@ -119,9 +135,10 @@ internal fun VideoLinkImportSheet(
                         phase = LinkImportPhase.Downloading(progress = fraction)
                     },
                 )
-            }.onSuccess { file ->
                 onImported(Uri.fromFile(file))
-            }.onFailure { err ->
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (err: Exception) {
                 sniffHandled.set(false)
                 phase = LinkImportPhase.Failed(err.message ?: "视频下载失败，请检查链接或重试")
             }
@@ -389,6 +406,12 @@ internal fun VideoLinkImportSheet(
                             )
                         }
                     }
+                    DsButton(
+                        text = "取消下载",
+                        onClick = ::cancelDownload,
+                        kind = DsButtonKind.SECONDARY,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
 
                 is LinkImportPhase.Failed -> {

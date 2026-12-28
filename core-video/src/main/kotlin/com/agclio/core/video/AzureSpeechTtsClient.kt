@@ -6,6 +6,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -166,15 +167,122 @@ object AzureSpeechTtsClient {
         return v.contains('-') && v.length >= 8
     }
 
-    internal fun buildSsml(text: String, voiceName: String, speed: Float = 1.0f): String {
+    private const val MAX_SENTENCES_PER_BATCH = 4
+    private const val MAX_CHARS_PER_BATCH = 260
+
+    internal fun buildSsml(text: String, voiceName: String, speed: Float = 1.0f): String =
+        buildBatchSsml(listOf(text), voiceName = voiceName, speed = speed, pauseBetweenSentencesMs = 0L)
+
+    /**
+     * Groups sentences into small batches (up to [maxSentencesPerBatch] sentences and
+     * [maxCharsPerBatch] chars) so long scripts stay well under Azure F0's 20 req/min throttle
+     * while keeping batch boundaries anchored to exact PCM sample counts.
+     */
+    internal fun batchSentences(
+        sentences: List<String>,
+        maxSentencesPerBatch: Int = MAX_SENTENCES_PER_BATCH,
+        maxCharsPerBatch: Int = MAX_CHARS_PER_BATCH,
+    ): List<List<String>> {
+        if (sentences.isEmpty()) return emptyList()
+        val batches = mutableListOf<List<String>>()
+        val current = mutableListOf<String>()
+        var currentChars = 0
+        for (raw in sentences) {
+            val s = raw.trim()
+            if (s.isEmpty()) continue
+            val wouldOverflow = current.isNotEmpty() &&
+                (current.size >= maxSentencesPerBatch || currentChars + s.length > maxCharsPerBatch)
+            if (wouldOverflow) {
+                batches += current.toList()
+                current.clear()
+                currentChars = 0
+            }
+            current += s
+            currentChars += s.length
+        }
+        if (current.isNotEmpty()) {
+            batches += current.toList()
+        }
+        return batches
+    }
+
+    internal fun buildBatchSsml(
+        sentences: List<String>,
+        voiceName: String,
+        speed: Float = 1.0f,
+        pauseBetweenSentencesMs: Long = 160L,
+    ): String {
         val cleanVoice = voiceName.trim().ifEmpty { AzureSpeechTtsConfig.DEFAULT_VOICE }
         val locale = inferVoiceLocale(cleanVoice)
         val rate = formatProsodyRate(speed)
-        val escaped = escapeXml(text.trim())
+        val breakMs = pauseBetweenSentencesMs.coerceIn(0L, 1_500L)
+        val body = buildString {
+            sentences.forEachIndexed { idx, s ->
+                append(escapeXml(s.trim()))
+                if (idx < sentences.lastIndex && breakMs > 0L) {
+                    append("<break time='${breakMs}ms'/>")
+                }
+            }
+        }
         return "<speak version='1.0' xml:lang='$locale'>" +
             "<voice name='${escapeXml(cleanVoice)}'>" +
-            "<prosody rate='$rate'>$escaped</prosody>" +
+            "<prosody rate='$rate'>$body</prosody>" +
             "</voice></speak>"
+    }
+
+    /**
+     * Distributes a batch's exact PCM duration across its constituent sentences proportionally
+     * to spoken weight while locking batch start/end to exact sample boundaries (zero drift).
+     */
+    internal fun distributeBatchSentenceTimings(
+        sentences: List<String>,
+        batchStartMs: Long,
+        batchDurationMs: Long,
+        pauseBetweenSentencesMs: Long = 160L,
+    ): List<Pair<Long, Long>> {
+        if (sentences.isEmpty()) return emptyList()
+        val safeDur = batchDurationMs.coerceAtLeast(100L)
+        if (sentences.size == 1) {
+            return listOf(batchStartMs to (batchStartMs + safeDur))
+        }
+        val gapCount = sentences.size - 1
+        val totalBreakMs = (gapCount * pauseBetweenSentencesMs.coerceIn(0L, 1_500L))
+            .coerceAtMost(safeDur / 3L)
+        val perBreakMs = if (gapCount > 0) totalBreakMs / gapCount else 0L
+        val speechBudgetMs = (safeDur - totalBreakMs).coerceAtLeast(sentences.size * 80L)
+        val weights = sentences.map { sentenceSpokenWeight(it) }
+        val totalWeight = weights.sum().coerceAtLeast(1.0)
+
+        val out = mutableListOf<Pair<Long, Long>>()
+        var cursor = batchStartMs
+        val batchEnd = batchStartMs + safeDur
+        sentences.forEachIndexed { idx, _ ->
+            if (idx == sentences.lastIndex) {
+                val end = batchEnd.coerceAtLeast(cursor + 80L)
+                out += cursor to end
+            } else {
+                val dur = ((speechBudgetMs.toDouble() * weights[idx]) / totalWeight)
+                    .roundToInt()
+                    .toLong()
+                    .coerceAtLeast(80L)
+                val end = (cursor + dur).coerceAtMost(batchEnd)
+                out += cursor to end
+                cursor = (end + perBreakMs).coerceAtMost(batchEnd)
+            }
+        }
+        return out
+    }
+
+    private fun sentenceSpokenWeight(sentence: String): Double {
+        var w = 0.0
+        for (ch in sentence) {
+            when {
+                ch.isWhitespace() -> Unit
+                ch == '，' || ch == ',' || ch == '、' || ch == '；' || ch == ';' -> w += 1.4
+                else -> w += 1.0
+            }
+        }
+        return w.coerceAtLeast(1.0)
     }
 
     /**
@@ -186,24 +294,58 @@ object AzureSpeechTtsClient {
         text: String,
         voiceOverride: String? = null,
         speed: Float = 1.0f,
+    ): ByteArray = synthesizeBatchPcm(
+        config = config,
+        sentences = listOf(text),
+        voiceOverride = voiceOverride,
+        speed = speed,
+        pauseBetweenSentencesMs = 0L,
+    )
+
+    /**
+     * Synthesizes a small batch of sentences in one Azure Speech REST call (with single
+     * backoff retry on transient HTTP 429) and returns raw 24 kHz mono 16-bit PCM bytes.
+     */
+    suspend fun synthesizeBatchPcm(
+        config: AzureSpeechTtsConfig,
+        sentences: List<String>,
+        voiceOverride: String? = null,
+        speed: Float = 1.0f,
+        pauseBetweenSentencesMs: Long = 160L,
     ): ByteArray = withContext(Dispatchers.IO) {
         val apiKey = config.apiKey.trim()
         require(apiKey.isNotEmpty()) { "请先配置 Azure 语音服务 API Key" }
         val url = buildEndpointUrl(config.region)
         val voice = voiceOverride?.takeIf { isAzureVoiceId(it) } ?: config.voice
-        val ssml = buildSsml(text = text, voiceName = voice, speed = speed)
+        val ssml = buildBatchSsml(
+            sentences = sentences,
+            voiceName = voice,
+            speed = speed,
+            pauseBetweenSentencesMs = pauseBetweenSentencesMs,
+        )
 
-        val request = Request.Builder()
-            .url(url)
-            .header("Ocp-Apim-Subscription-Key", apiKey)
-            .header("X-Microsoft-OutputFormat", OUTPUT_FORMAT_24K_PCM)
-            .header("User-Agent", "Agclio")
-            .post(ssml.toRequestBody(SSML_MEDIA_TYPE))
-            .build()
+        var attempt = 0
+        while (true) {
+            attempt += 1
+            val request = Request.Builder()
+                .url(url)
+                .header("Ocp-Apim-Subscription-Key", apiKey)
+                .header("X-Microsoft-OutputFormat", OUTPUT_FORMAT_24K_PCM)
+                .header("User-Agent", "Agclio")
+                .post(ssml.toRequestBody(SSML_MEDIA_TYPE))
+                .build()
 
-        httpClient.newCall(request).execute().use { resp ->
-            val bytes = resp.body?.bytes() ?: ByteArray(0)
-            if (!resp.isSuccessful) {
+            var retryAfter429 = false
+            val resultBytes = httpClient.newCall(request).execute().use { resp ->
+                val bytes = resp.body?.bytes() ?: ByteArray(0)
+                if (resp.isSuccessful) {
+                    if (bytes.isEmpty()) throw IOException("Azure 语音返回空音频数据")
+                    return@use bytes
+                }
+                if (resp.code == 429 && attempt == 1) {
+                    retryAfter429 = true
+                    return@use null
+                }
                 val hint = when (resp.code) {
                     401, 403 -> "Azure 语音密钥无效或区域（${config.region}）不匹配，请检查配置"
                     429 -> "Azure 语音请求过于频繁或已达本月免费额度上限（F0 50万字/月）"
@@ -212,10 +354,11 @@ object AzureSpeechTtsClient {
                 }
                 throw IOException(hint)
             }
-            if (bytes.isEmpty()) {
-                throw IOException("Azure 语音返回空音频数据")
+            if (resultBytes != null) return@withContext resultBytes
+            if (retryAfter429) {
+                delay(2_000L)
             }
-            bytes
         }
+        error("Unreachable")
     }
 }

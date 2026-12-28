@@ -159,33 +159,45 @@ object VideoVoiceoverSynthesizer {
             ((pauseBetweenSentencesMs.coerceIn(0L, 1_500L) * SAMPLE_RATE_HZ / 1000L) * BYTES_PER_SAMPLE).toInt(),
         )
 
+        val batches = AzureSpeechTtsClient.batchSentences(sentences)
         var cursorBytes = 0L
-        sentences.forEachIndexed { idx, sentence ->
-            val startMs = pcmBytesToDurationMs(cursorBytes)
-            val sentencePcm = AzureSpeechTtsClient.synthesizeSentencePcm(
+        var tokenId = 0
+        batches.forEachIndexed { batchIdx, batch ->
+            val batchStartMs = pcmBytesToDurationMs(cursorBytes)
+            val batchPcm = AzureSpeechTtsClient.synthesizeBatchPcm(
                 config = azureConfig,
-                text = sentence,
+                sentences = batch,
                 voiceOverride = voiceOverride,
                 speed = speed.coerceIn(0.6f, 1.8f),
+                pauseBetweenSentencesMs = pauseBetweenSentencesMs,
             )
             // Ensure 16-bit PCM sample alignment (even byte count).
-            val alignedLen = sentencePcm.size and 1.inv()
+            val alignedLen = batchPcm.size and 1.inv()
             if (alignedLen > 0) {
-                pcmBuffer.write(sentencePcm, 0, alignedLen)
+                pcmBuffer.write(batchPcm, 0, alignedLen)
                 cursorBytes += alignedLen.toLong()
             }
-            val endMs = pcmBytesToDurationMs(cursorBytes).coerceAtLeast(startMs + 100L)
-            tokens += Token(
-                id = idx,
-                text = sentence,
-                startMs = startMs,
-                endMs = endMs,
-                kind = TokenKind.WORD,
-                deleted = false,
-                confidence = 1.0f,
-                timingAccuracy = "azure_tts_exact",
+            val batchDurMs = (pcmBytesToDurationMs(cursorBytes) - batchStartMs).coerceAtLeast(100L)
+            val timings = AzureSpeechTtsClient.distributeBatchSentenceTimings(
+                sentences = batch,
+                batchStartMs = batchStartMs,
+                batchDurationMs = batchDurMs,
+                pauseBetweenSentencesMs = pauseBetweenSentencesMs,
             )
-            if (idx < sentences.lastIndex && pauseBytes.isNotEmpty()) {
+            batch.forEachIndexed { i, sentence ->
+                val (sMs, eMs) = timings[i]
+                tokens += Token(
+                    id = tokenId++,
+                    text = sentence,
+                    startMs = sMs,
+                    endMs = eMs,
+                    kind = TokenKind.WORD,
+                    deleted = false,
+                    confidence = 1.0f,
+                    timingAccuracy = if (batch.size == 1) "azure_tts_exact" else "azure_tts_batched",
+                )
+            }
+            if (batchIdx < batches.lastIndex && pauseBytes.isNotEmpty()) {
                 pcmBuffer.write(pauseBytes)
                 cursorBytes += pauseBytes.size.toLong()
             }

@@ -984,3 +984,45 @@ async fn add_session_asset_http_returns_plan_and_voiceover_preserves_primary_tra
     assert_eq!(v2.kept_segments[0].src_start_ms, 0);
     assert_eq!(v2.kept_segments[0].src_end_ms, v2.probe.duration_ms);
 }
+
+#[tokio::test]
+async fn contact_sheets_externalize_jpeg_blobs_out_of_session_json_and_rehydrate_on_read() {
+    use base64::Engine as _;
+    let dir = tempfile::tempdir().unwrap();
+    let state = test_state(dir.path());
+    seed(&state, "vp_ext_sheets").await;
+
+    let sample_b64 = base64::engine::general_purpose::STANDARD.encode(b"\xff\xd8\xff\xe0fakejpeg");
+    let sheet = agclio_video_plan::ContactSheetArtifact {
+        sheet_id: "sheet_01".to_owned(),
+        asset_id: Some("primary".to_owned()),
+        sampling_mode: agclio_video_plan::ShotSamplingMode::Auto,
+        cols: 3,
+        rows: 3,
+        width: 960,
+        height: 1704,
+        mime_type: "image/jpeg".to_owned(),
+        jpeg_base64: sample_b64.clone(),
+        cells: vec![],
+        created_at_ms: 1_700_000_000_000,
+    };
+    let (_, count) = storyboard::save_contact_sheets_core(&state, "vp_ext_sheets", vec![sheet], true)
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
+
+    // SessionRecord on disk & in memory must NOT keep inline base64 JPEG bloat.
+    let rec = required_record(&state, "vp_ext_sheets").await.unwrap();
+    assert_eq!(rec.contact_sheets.len(), 1);
+    assert!(rec.contact_sheets[0].jpeg_base64.is_empty());
+    let jpg_path = state.store_dir.join("vp_ext_sheets_sheets").join("sheet_01.jpg");
+    assert!(jpg_path.is_file());
+
+    // Reading via list_contact_sheets_core must transparently re-hydrate exact Base64.
+    let (loaded, total, _) = storyboard::list_contact_sheets_core(&state, "vp_ext_sheets", None, Some(4))
+        .await
+        .unwrap();
+    assert_eq!(total, 1);
+    assert_eq!(loaded.len(), 1);
+    assert_eq!(loaded[0].jpeg_base64, sample_b64);
+}

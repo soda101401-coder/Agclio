@@ -317,11 +317,13 @@ internal fun VideoAssetsSheet(
     isAddingAsset: Boolean,
     shotSamplingMode: ShotSamplingMode,
     isIndexingShots: Boolean,
+    indexProgressLabel: String? = null,
     isSlicingExport: Boolean,
     shotCards: List<ShotCard>,
     contactSheetCount: Int,
     onSelectSamplingMode: (ShotSamplingMode) -> Unit,
     onIndexAssetPool: () -> Unit,
+    onCancelIndexAssetPool: () -> Unit = {},
     onOpenOnlineVoiceover: () -> Unit = {},
     onImportVoiceover: () -> Unit = {},
     onExportLosslessSlices: () -> Unit,
@@ -475,7 +477,11 @@ internal fun VideoAssetsSheet(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(
-                            text = if (isIndexingShots) "正在扫描镜头并合成拼图…" else "扫描并生成 3×3 镜头拼图",
+                            text = if (isIndexingShots) {
+                                indexProgressLabel ?: "正在扫描镜头并合成拼图…"
+                            } else {
+                                "扫描并生成 3×3 镜头拼图"
+                            },
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -495,10 +501,21 @@ internal fun VideoAssetsSheet(
                         )
                     }
                     if (isIndexingShots) {
-                        DsBlockScanIndicator(
-                            color = MaterialTheme.colorScheme.primary,
-                            blockCount = 4,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                        ) {
+                            DsBlockScanIndicator(
+                                color = MaterialTheme.colorScheme.primary,
+                                blockCount = 4,
+                            )
+                            DsButton(
+                                text = "取消",
+                                onClick = onCancelIndexAssetPool,
+                                kind = DsButtonKind.TEXT,
+                                size = DsButtonSize.COMPACT,
+                            )
+                        }
                     } else {
                         Text(
                             text = "扫描",

@@ -55,8 +55,8 @@ const BUILTIN_VIDEO_SKILL_MD: &str = include_str!("../../../../docs/skills/video
 const BUILTIN_SKILL_MARKER: &str = "<!-- agclio-builtin-skill: video-edit -->";
 const BUILTIN_TREND_SKILL_MD: &str = include_str!("../../../../docs/skills/video-trend/SKILL.md");
 const BUILTIN_TREND_SKILL_MARKER: &str = "<!-- agclio-builtin-skill: video-trend -->";
-const MAX_SESSION_BODY_BYTES: usize = 4 * 1024 * 1024;
-const MAX_MCP_BODY_BYTES: usize = 64 * 1024;
+const MAX_SESSION_BODY_BYTES: usize = 16 * 1024 * 1024;
+const MAX_MCP_BODY_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

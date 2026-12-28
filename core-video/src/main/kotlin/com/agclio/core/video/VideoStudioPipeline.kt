@@ -2,6 +2,8 @@ package com.agclio.core.video
 
 import android.content.Context
 import android.net.Uri
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import java.io.File
 import java.util.Locale
@@ -266,24 +268,29 @@ class VideoStudioPipeline(
         mode: ShotSamplingMode = ShotSamplingMode.AUTO,
         onlyAssetId: String? = null,
         scope: VideoBridgeClient.Scope? = null,
+        onProgress: (current: Int, total: Int, assetLabel: String) -> Unit = { _, _, _ -> },
     ): FootageIndexSummary {
         val captured = scope ?: bridgeClient.captureScope()
         val targets = buildList {
             if (onlyAssetId == null || onlyAssetId == PRIMARY_ASSET_ID) {
-                add(PRIMARY_ASSET_ID to plan.probe)
+                add(Triple(PRIMARY_ASSET_ID, plan.probe, plan.probe.fileName.ifBlank { "主视频" }))
             }
             for (asset in plan.assets) {
                 if (asset.kind != AssetKind.VIDEO) continue
                 if (onlyAssetId != null && asset.assetId != onlyAssetId) continue
                 if (asset.assetId != PRIMARY_ASSET_ID) {
-                    add(asset.assetId to asset.probe)
+                    val label = asset.label?.takeIf { it.isNotBlank() }
+                        ?: asset.probe.fileName.ifBlank { asset.assetId }
+                    add(Triple(asset.assetId, asset.probe, label))
                 }
             }
         }
         val allShots = mutableListOf<ShotCard>()
         val allSheets = mutableListOf<ContactSheetArtifact>()
         var nextLabel = 1
-        for ((assetId, probe) in targets) {
+        targets.forEachIndexed { idx, (assetId, probe, label) ->
+            currentCoroutineContext().ensureActive()
+            onProgress(idx + 1, targets.size, label)
             val res = VideoShotIndexer.indexAsset(
                 context = appContext,
                 assetId = assetId,

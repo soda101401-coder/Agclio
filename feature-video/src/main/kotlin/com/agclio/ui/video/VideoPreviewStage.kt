@@ -141,12 +141,9 @@ internal fun VideoPreviewStage(
     var textureViewRef by remember(player) { mutableStateOf<TextureView?>(null) }
 
     val useClippedPlaylist = !isComparingOriginal && plan.keptSegments.isNotEmpty()
-    val playlistKey = remember(sourceUri, useClippedPlaylist, plan.planId, plan.version, plan.keptSegments, plan.assets) {
-        Triple(
-            sourceUri,
-            useClippedPlaylist,
-            plan.keptSegments.map { Triple(it.assetId, it.srcStartMs, it.srcEndMs) },
-        )
+    val segmentTopology = plan.keptSegments.map { Triple(it.assetId, it.srcStartMs, it.srcEndMs) }
+    val playlistKey = remember(sourceUri, useClippedPlaylist, segmentTopology) {
+        Triple(sourceUri, useClippedPlaylist, segmentTopology)
     }
 
     var actualPlaying by remember(player) { mutableStateOf(false) }
@@ -202,6 +199,7 @@ internal fun VideoPreviewStage(
 
     // The exact loaded source/segments are authoritative, not the just-composed desired list.
     LaunchedEffect(player, playlistKey) {
+        if (loadedPlaylist == playlistKey) return@LaunchedEffect
         val wasPlaying = player.playWhenReady && isVisible
         val anchorSrcMs = currentSourceMs.coerceIn(0L, plan.probe.durationMs)
         loadedPlaylist = null

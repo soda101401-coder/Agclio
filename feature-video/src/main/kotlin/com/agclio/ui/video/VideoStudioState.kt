@@ -127,6 +127,7 @@ data class VideoStudioUiState(
     val isAddingAsset: Boolean = false,
     val shotSamplingMode: ShotSamplingMode = ShotSamplingMode.AUTO,
     val isIndexingShots: Boolean = false,
+    val indexProgressLabel: String? = null,
     val contactSheetCount: Int = 0,
     val isSlicingExport: Boolean = false,
     val importedFonts: List<ImportedFont> = emptyList(),
@@ -345,6 +346,7 @@ class VideoStudioController(
             isAddingAsset = false,
             isSynthesizingVoiceover = false,
             isIndexingShots = if (replaceSource) false else previous.isIndexingShots,
+            indexProgressLabel = if (replaceSource) null else previous.indexProgressLabel,
             isSlicingExport = if (replaceSource) false else previous.isSlicingExport,
         )
         loadStoryboardAsync(snapshot.plan.planId, owner)
@@ -410,6 +412,12 @@ class VideoStudioController(
                     errorMessage = failure.message ?: "视频解析失败，请重试")
             }
         }
+    }
+
+    fun cancelIngest() {
+        if (!state.isBusyIngesting) return
+        beginOperation()
+        state = state.copy(ingestStage = null, errorMessage = null)
     }
 
     fun applyPatch(patch: EditPatch) {
@@ -535,7 +543,7 @@ class VideoStudioController(
                     exportState = null, savedToGalleryMessage = null, audioSkippedReason = null, errorMessage = null, syncBannerMessage = null,
                     workspaceTab = VideoStudioWorkspaceTab.TRANSCRIPT, shotCards = emptyList(), shotSheet = null,
                     contactSheetCount = 0, replacingEntryId = null, isAutoReframing = false, isAddingAsset = false,
-                    isSynthesizingVoiceover = false, isIndexingShots = false, isSlicingExport = false)
+                    isSynthesizingVoiceover = false, isIndexingShots = false, indexProgressLabel = null, isSlicingExport = false)
             }
             recentScope = null
             state = state.copy(recentSessions = emptyList())
@@ -1054,12 +1062,24 @@ class VideoStudioController(
         state = state.copy(shotSamplingMode = mode)
     }
 
+    fun cancelIndexAssetPool() {
+        indexJob?.cancel()
+        indexJob = null
+        if (state.isIndexingShots || state.indexProgressLabel != null) {
+            state = state.copy(isIndexingShots = false, indexProgressLabel = null)
+        }
+    }
+
     fun indexAssetPool(onlyAssetId: String? = null) {
         val plan = state.plan ?: return
         val previous = sessionScope ?: return
         if (state.isIndexingShots) return
         val mode = state.shotSamplingMode
-        state = state.copy(isIndexingShots = true, errorMessage = null)
+        state = state.copy(
+            isIndexingShots = true,
+            indexProgressLabel = "正在准备镜头扫描…",
+            errorMessage = null,
+        )
         indexJob?.cancel()
         indexJob = scope.launch {
             try {
@@ -1069,10 +1089,20 @@ class VideoStudioController(
                     mode = mode,
                     onlyAssetId = onlyAssetId,
                     scope = owner,
+                    onProgress = { current, total, assetLabel ->
+                        scope.launch {
+                            if (state.plan?.planId == plan.planId && state.isIndexingShots) {
+                                state = state.copy(
+                                    indexProgressLabel = "正在扫描 $current/$total · $assetLabel",
+                                )
+                            }
+                        }
+                    },
                 )
                 if (state.plan?.planId == plan.planId && pipeline.isCurrentScope(owner)) {
                     state = state.copy(
                         isIndexingShots = false,
+                        indexProgressLabel = null,
                         shotCards = summary.storyboard.shotCards,
                         shotSheet = summary.storyboard.shotSheet,
                         contactSheetCount = summary.storyboard.contactSheetCount,
@@ -1085,6 +1115,7 @@ class VideoStudioController(
                 if (state.plan?.planId == plan.planId) {
                     state = state.copy(
                         isIndexingShots = false,
+                        indexProgressLabel = null,
                         errorMessage = failure.message ?: "素材镜头扫描失败",
                     )
                 }

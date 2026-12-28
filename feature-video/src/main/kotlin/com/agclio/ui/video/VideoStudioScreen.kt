@@ -219,10 +219,21 @@ fun VideoStudioScreen(
                         VideoStudioPipeline.IngestStage.Planning -> "正在生成剪辑方案…"
                         null -> "正在处理…"
                     }
-                    DsLoadingState(
-                        label = stageLabel,
-                        subtitle = "全程零拷贝读取，不占用额外存储空间",
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+                    ) {
+                        DsLoadingState(
+                            label = stageLabel,
+                            subtitle = "全程零拷贝读取，不占用额外存储空间",
+                        )
+                        DsButton(
+                            text = "取消导入",
+                            onClick = controller::cancelIngest,
+                            kind = DsButtonKind.SECONDARY,
+                            size = DsButtonSize.COMPACT,
+                        )
+                    }
                 }
             }
 
@@ -433,11 +444,13 @@ fun VideoStudioScreen(
                     isAddingAsset = state.isAddingAsset,
                     shotSamplingMode = state.shotSamplingMode,
                     isIndexingShots = state.isIndexingShots,
+                    indexProgressLabel = state.indexProgressLabel,
                     isSlicingExport = state.isSlicingExport,
                     shotCards = state.shotCards,
                     contactSheetCount = state.contactSheetCount,
                     onSelectSamplingMode = controller::setShotSamplingMode,
                     onIndexAssetPool = { controller.indexAssetPool() },
+                    onCancelIndexAssetPool = controller::cancelIndexAssetPool,
                     onOpenOnlineVoiceover = { controller.openSheet(VideoStudioSheet.VOICEOVER) },
                     onImportVoiceover = { importVoiceoverLauncher.launch(arrayOf("audio/*", "video/*")) },
                     onExportLosslessSlices = controller::batchExportLosslessSlices,
