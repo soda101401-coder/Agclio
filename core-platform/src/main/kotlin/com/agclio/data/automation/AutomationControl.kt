@@ -80,8 +80,8 @@ object AutomationControl {
         AutomationNotice.render(context, next)
     }
 
-    internal suspend fun execute(svc: AutomationAccessibilityService, tool: String, args: JSONObject,
-                                 admitted: (() -> Boolean)? = null, action: suspend (checkActive: () -> Unit) -> JSONObject): JSONObject {
+    internal suspend fun execute(svc: AutomationAccessibilityService, tool: String,
+                                 admitted: (() -> Boolean)? = null, action: suspend (checkActive: () -> Unit, epoch: Long) -> JSONObject): JSONObject {
         initialize(svc)
         val epoch = generation
         return calls.withLock {
@@ -90,7 +90,6 @@ object AutomationControl {
                     AutomationAccessibilityService.instance === svc && admitted?.invoke() != false) { "Automation paused, stopped or changed. Wait for the user." }
             }
             checkActive()
-            val batch = if (tool == "android_batch") AndroidAutomation.prepareBatch(svc, args, epoch, admitted) else null
             val title = AutomationNotice.title(svc, tool)
             synchronized(this) {
                 checkActive()
@@ -104,7 +103,7 @@ object AutomationControl {
                 // state and native owner determine admission, not the action or UI label.
                 checkActive()
                 dispatched = true
-                batch?.execute(afterReview = false) ?: action(::checkActive)
+                action(::checkActive, epoch)
             } finally {
                 synchronized(this) {
                     if (epoch == generation) {

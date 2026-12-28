@@ -1,32 +1,67 @@
 package com.agclio.data.automation.background
 
 import android.graphics.Rect
+import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
+import com.agclio.data.automation.AndroidUiBatch
 import com.agclio.data.automation.AndroidUiTreeRead
+import com.agclio.data.automation.AutomationAccessibilityService
 import com.agclio.data.automation.AutomationEditor
+import com.agclio.data.automation.GuiBatchStop
 import com.agclio.data.automation.UiSnapshot
 import com.agclio.data.automation.compactRow
 import org.json.JSONObject
 
 /** Element IDs belong to exactly one experimental display generation and authenticated turn. */
 internal class ExperimentalPhoneElements(
-    val owner: ExperimentalPhoneOwner, val scope: ExperimentalPhoneSession.Scope,
+    val owner: ExperimentalPhoneOwner, val scope: ExperimentalPhoneSession.Scope, val epoch: Long,
 ) {
-    private val elements = LinkedHashMap<String, AccessibilityNodeInfo>()
+    private var elements = linkedMapOf<String, AccessibilityNodeInfo>()
     private var previous: UiSnapshot? = null
-    private companion object { val sequence = java.util.concurrent.atomic.AtomicLong() }
+    private companion object {
+        val sequence = java.util.concurrent.atomic.AtomicLong()
+    }
 
-    fun read(root: AccessibilityNodeInfo, args: JSONObject): String = read(listOf(root), args)
+    fun snapshotScope(base: String, compact: Boolean = true, allWindows: Boolean = false) =
+        "${scope.displayId}:${scope.generation}:$compact:$allWindows:$base"
 
-    fun read(roots: List<AccessibilityNodeInfo>, args: JSONObject): String {
-        require(roots.isNotEmpty()) { "No readable independent-display window." }
-        val old = previous
+    fun clear() {
         elements.clear()
         previous = null
+    }
+
+    fun setText(node: AccessibilityNodeInfo, text: String) =
+        node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        })
+
+    fun batch(service: AutomationAccessibilityService, args: JSONObject, valid: () -> Boolean): AndroidUiBatch {
+        val snapshot = previous ?: throw GuiBatchStop("Read a compact snapshot on this display first.")
+        return AndroidUiBatch(service, epoch, args, snapshot, valid, { id ->
+            elements[id]?.takeIf { it.refresh() && ownsSafeNode(it) }
+        }, this) { getRoot ->
+            val timing = AndroidUiTreeRead()
+            readback(getRoot(), timing)
+        }
+    }
+
+    fun ownsSafeNode(node: AccessibilityNodeInfo) =
+        !node.isPassword && !AutomationEditor.isSensitiveInputType(node.inputType) &&
+            ExperimentalPhoneWindows.owns(node, scope.displayId)
+
+    fun readback(root: AccessibilityNodeInfo, timing: AndroidUiTreeRead): String =
+        read(listOf(root), JSONObject().put("compact", true).put("since_snapshot", previous?.token.orEmpty()), timing)
+
+    fun read(roots: List<AccessibilityNodeInfo>, args: JSONObject, timing: AndroidUiTreeRead): String {
+        timing.rootsReady()
+        require(roots.isNotEmpty()) { "No readable independent-display window." }
+        val old = previous
+        clear()
         val filter = args.optString("filter").ifBlank { null }
         val compact = args.optBoolean("compact") || args.optString("since_snapshot").isNotBlank()
         val bounds = args.optBoolean("include_bounds")
         val max = args.optInt("max_elements", if (compact) 120 else 300).coerceIn(10, 2000)
+        val next = linkedMapOf<String, AccessibilityNodeInfo>()
         val rows = linkedMapOf<String, String>()
         var truncated = false
         val rect = Rect()
@@ -42,26 +77,29 @@ internal class ExperimentalPhoneElements(
             if (relevant && (filter == null || listOf(label, desc, hint, resourceId).any { it.contains(filter, true) })) {
                 if (rows.size >= max) { truncated = true; return }
                 val id = "bg${scope.generation}e${sequence.incrementAndGet()}"
-                elements[id] = node
+                next[id] = node
                 node.getBoundsInScreen(rect)
                 rows[id] = (if (compact) "" else "  ".repeat(depth)) +
                     compactRow(node, rect, label, desc, hint, resourceId, bounds || !compact)
             }
             for (i in 0 until node.childCount) {
                 if (truncated) return
-                node.getChild(i, AndroidUiTreeRead.PREFETCH)?.let { walk(it, window, depth + 1) }
+                timing.child(node, i)?.let { walk(it, window, depth + 1) }
             }
         }
         roots.forEach { walk(it, it.windowId, 0) }
+        timing.walkFinished()
         val root = roots.first()
         val rootScopes = roots.joinToString(":") { UiSnapshot.scope(it.windowId, it.packageName?.toString().orEmpty(), filter, max, bounds) }
         val snapshot = UiSnapshot.capture(
-            "${scope.displayId}:${scope.generation}:$rootScopes",
+            snapshotScope(rootScopes, compact, args.optBoolean("all_windows")),
             rows, truncated,
         )
+        check(roots.all { ExperimentalPhoneWindows.owns(it, scope.displayId) }) { "Target window moved. Read again." }
+        elements = next
         previous = snapshot
         return "Experimental display #${scope.displayId}: ${root.packageName}\n" +
-            snapshot.render(rows, old, args.optString("since_snapshot"))
+            snapshot.render(rows, old, args.optString("since_snapshot")).also { timing.report(rows.size, truncated, scope.displayId) }
     }
 
     fun find(root: AccessibilityNodeInfo, id: String): AccessibilityNodeInfo? =

@@ -146,8 +146,8 @@ object AndroidAutomation {
         val snapshot = previousSnapshot ?: throw GuiBatchStop("Read a compact snapshot first.")
         return AndroidUiBatch(svc, epoch, args, snapshot, admitted, { id ->
             elements[id]?.takeIf { it.refresh() && it.isVisibleToUser && AndroidUiTreeRead.ownsElement(svc, it) }
-        }) { root ->
-            uiTree(svc, JSONObject().put("since_snapshot", snapshot.token), compact = true, checkedRoot = root)
+        }) { getRoot ->
+            uiTree(svc, JSONObject().put("since_snapshot", snapshot.token), compact = true, checkedRoot = getRoot())
         }
     }
 
@@ -161,7 +161,8 @@ object AndroidAutomation {
         if (currentAutomaticRead != null && name != "android_get_ui_tree") return error("Read capability only.")
         val foregroundAdmitted = com.agclio.data.automation.background.ExperimentalPhoneAutomation.foregroundScope(admitted) ?: return error("Independent display selected; use its scoped phone connection.")
         return try {
-            AutomationControl.execute(svc, name, args, foregroundAdmitted) { checkActive ->
+            AutomationControl.execute(svc, name, foregroundAdmitted) { checkActive, generation ->
+                if (name == "android_batch") return@execute prepareBatch(svc, args, generation, foregroundAdmitted).execute(afterReview = false)
                 fun revoked() = error("Automatic foreground UI access is no longer authorized. Unlock the phone and check Phone Control. Do not retry here.")
                 if (currentAutomaticRead != null) {
                     if (!currentAutomaticRead()) return@execute revoked()

@@ -33,11 +33,11 @@ internal class AndroidUiTreeRead {
         walkEnd = System.nanoTime()
     }
 
-    fun report(rows: Int, truncated: Boolean) {
+    fun report(rows: Int, truncated: Boolean, displayId: Int = Display.DEFAULT_DISPLAY) {
         val end = System.nanoTime()
         Log.d("AndroidPhoneHost", "treeMs=${(end - start) / 1_000_000} rootsMs=${(rootsEnd - start) / 1_000_000} " +
             "childrenMs=${childNs / 1_000_000} walkOtherMs=${(walkEnd - rootsEnd - childNs) / 1_000_000} " +
-            "finishMs=${(end - walkEnd) / 1_000_000} childCalls=$childCalls rows=$rows truncated=$truncated")
+            "finishMs=${(end - walkEnd) / 1_000_000} childCalls=$childCalls rows=$rows truncated=$truncated display=$displayId")
     }
 
     companion object {

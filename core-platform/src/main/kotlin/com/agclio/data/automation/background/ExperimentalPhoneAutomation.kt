@@ -7,7 +7,6 @@ import android.content.Intent
 import android.content.ComponentName
 import android.graphics.Path
 import android.graphics.Rect
-import android.os.Bundle
 import android.view.Display
 import android.view.accessibility.AccessibilityNodeInfo
 import com.agclio.data.automation.AndroidUiTreeRead
@@ -48,23 +47,18 @@ internal object ExperimentalPhoneAutomation {
         admitted: () -> Boolean, binary: ((ByteArray) -> Unit)?,
     ): JSONObject {
         val service = AutomationAccessibilityService.instance ?: return error("Accessibility service disconnected.")
-        if (name == "android_batch") return error("Experimental display supports single scoped actions. Use the latest readback.")
         val mode = ExperimentalPhoneSession.modeGeneration
         var scope = initial
-        fun valid(): Boolean = admitted() && ExperimentalPhoneSession.enabled &&
-            ExperimentalPhoneSession.modeGeneration == mode &&
-            scope.independent && scope.displayId != Display.DEFAULT_DISPLAY &&
-            ExperimentalPhoneSession.isCurrent(scope) &&
-            AutomationControl.automaticUiReadGeneration(service) != null
+        fun selected() = admitted() && ExperimentalPhoneSession.enabled && ExperimentalPhoneSession.modeGeneration == mode
+        fun validDisplay() = scope.independent && scope.displayId != Display.DEFAULT_DISPLAY &&
+            ExperimentalPhoneSession.isCurrent(scope)
         return try {
             // Reuse phone admission/serialization. A launch deliberately changes the target scope;
             // bind the physical display generation, then adopt only the returned same-display receipt.
-            AutomationControl.execute(service, name, args, {
-                admitted() && ExperimentalPhoneSession.enabled && ExperimentalPhoneSession.modeGeneration == mode
-            }) { control ->
+            AutomationControl.execute(service, name, ::selected) { control, epoch ->
                 fun checkActive() {
                     control()
-                    check(valid()) { "Independent display scope changed or phone locked; do not replay." }
+                    check(validDisplay() && AutomationControl.automaticUiReadGeneration(service) == epoch) { "Independent display scope changed or phone locked; do not replay." }
                 }
                 checkActive()
                 if (name == "android_get_status") return@execute text(JSONObject()
@@ -76,6 +70,20 @@ internal object ExperimentalPhoneAutomation {
                 if (name == "android_get_device_info") return@execute text(com.agclio.data.automation.AndroidAutomation.deviceInfo(context, args.optString("sections"))
                     .put("operation_display", JSONObject().put("id", scope.displayId).put("width", scope.width).put("height", scope.height)).toString(2))
                 if (name == "android_list_apps") return@execute text(listApps(context, args.optString("filter")))
+                fun currentElements(): ExperimentalPhoneElements =
+                    cache?.takeIf { it.owner == owner && it.scope == scope && it.epoch == epoch }
+                        ?: ExperimentalPhoneElements(owner, scope, epoch).also { cache = it }
+                suspend fun finish(result: JSONObject): JSONObject {
+                    checkActive()
+                    val expected = args.optString("expected_text")
+                    if (expected.isNotBlank()) {
+                        val verified = waitFor(service, scope, JSONObject().put("text", expected), ::checkActive)
+                        if (verified.optBoolean("isError")) return error("Action dispatched. Inspect the display to verify the result.")
+                    }
+                    if (args.optBoolean("include_final_snapshot", true)) appendReadback(service, currentElements(), result, ::checkActive)
+                    checkActive()
+                    return result
+                }
                 if (name == "android_launch_app") {
                     val component = resolveLaunch(context, args) ?: return@execute error("No launchable app matches the request.")
                     val launched = ExperimentalPhoneSession.launch(scope, component).getOrThrow()
@@ -83,29 +91,27 @@ internal object ExperimentalPhoneAutomation {
                         launched.independent) { "Independent display changed during launch; do not replay." }
                     scope = launched
                     cache = null
-                    checkActive()
                     val result = text("Opened ${component.packageName} on independent display #${scope.displayId}.")
-                    if (args.optBoolean("include_final_snapshot", true)) {
-                        appendReadback(service, scope, owner, result, ::checkActive)
-                    }
-                    return@execute result
+                    return@execute finish(result)
                 }
                 if (scope.targetPackage.isBlank()) return@execute error("The independent display is empty. Open an app first.")
-                val readTree = name == "android_get_ui_tree"
-                // Only a full traversal benefits from descendant prefetch. Other actions still
-                // validate the real active window and query any required target nodes normally.
-                val roots = ExperimentalPhoneWindows.roots(service, scope.displayId,
-                    readTree && args.optBoolean("all_windows"),
-                    prefetch = if (readTree) AndroidUiTreeRead.PREFETCH else 0)
-                val root = roots.firstOrNull() ?: return@execute error("No readable interactive window on the independent display.")
-                val elements = cache?.takeIf { it.owner == owner && it.scope == scope } ?: ExperimentalPhoneElements(owner, scope)
-                    .also { cache = it }
+                val elements = currentElements()
+                if (name == "android_batch") {
+                    return@execute elements.batch(service, args) { selected() && validDisplay() }.execute(afterReview = false)
+                }
+                if (name == "android_get_ui_tree") {
+                    val timing = AndroidUiTreeRead()
+                    val roots = ExperimentalPhoneWindows.roots(service, scope.displayId, args.optBoolean("all_windows"))
+                    val tree = elements.read(roots, args, timing)
+                    checkActive()
+                    return@execute text(tree)
+                }
+                if (name == "android_wait_for") {
+                    return@execute waitFor(service, scope, args, ::checkActive).also { checkActive() }
+                }
+                val root = ExperimentalPhoneWindows.root(service, scope.displayId, prefetch = 0)
+                    ?: return@execute error("No readable interactive window on the independent display.")
                 val result = when (name) {
-                    "android_get_ui_tree" -> {
-                        val result = elements.read(roots, args)
-                        check(roots.all { ExperimentalPhoneWindows.owns(it, scope.displayId) }) { "The target windows moved; read again." }
-                        text(result)
-                    }
                     "android_screenshot" -> {
                         val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
                         if (focused != null && sensitive(focused)) return@execute error("Protected editor; manual takeover required.")
@@ -131,20 +137,10 @@ internal object ExperimentalPhoneAutomation {
                             else error("The target editor refused Enter.")
                         }
                     }
-                    "android_wait_for" -> waitFor(service, scope, args, ::checkActive)
                     else -> error("This Android operation has no independent-display implementation. It was not sent to the user's screen.")
                 }
-                checkActive()
-                if (!result.optBoolean("isError") && name in ACTIONS) {
-                    val expected = args.optString("expected_text")
-                    if (expected.isNotBlank()) {
-                        val verified = waitFor(service, scope, JSONObject().put("text", expected), ::checkActive)
-                        if (verified.optBoolean("isError")) return@execute error("Action dispatched, target text not observed. Inspect before retrying.")
-                    }
-                    if (args.optBoolean("include_final_snapshot", true)) appendReadback(service, scope, owner, result, ::checkActive)
-                }
-                checkActive()
-                result
+                if (!result.optBoolean("isError") && name in ACTIONS) finish(result)
+                else result.also { checkActive() }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -154,19 +150,21 @@ internal object ExperimentalPhoneAutomation {
     }
 
     private fun appendReadback(
-        service: AutomationAccessibilityService, scope: ExperimentalPhoneSession.Scope,
-        owner: ExperimentalPhoneOwner, result: JSONObject, checkActive: () -> Unit,
+        service: AutomationAccessibilityService, elements: ExperimentalPhoneElements,
+        result: JSONObject, checkActive: () -> Unit,
     ) {
         checkActive()
-        val root = ExperimentalPhoneWindows.root(service, scope.displayId)
-        val elements = cache?.takeIf { it.owner == owner && it.scope == scope } ?: ExperimentalPhoneElements(owner, scope)
-            .also { cache = it }
-        val value = root?.let {
-            val result = elements.read(it, JSONObject().put("compact", true))
-            if (ExperimentalPhoneWindows.owns(it, scope.displayId)) result else null
+        val timing = AndroidUiTreeRead()
+        val value = try {
+            ExperimentalPhoneWindows.root(service, elements.scope.displayId)?.let { elements.readback(it, timing) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: IllegalStateException) {
+            null
+        } ?: run {
+            elements.clear()
+            "Action dispatched. Read the independent display to verify the result."
         }
-            ?: "Action dispatched. Independent display readback unavailable. Do not replay."
-        checkActive()
         result.getJSONArray("content").put(JSONObject().put("type", "text").put("text", value))
     }
 
@@ -252,9 +250,7 @@ internal object ExperimentalPhoneAutomation {
         val replacement = if (args.optBoolean("append")) existing + input else input
         checkActive()
         check(ExperimentalPhoneWindows.owns(node, scope.displayId)) { "The editor moved out of the independent display." }
-        val ok = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, replacement)
-        })
+        val ok = elements.setText(node, replacement)
         if (!ok) return error("The target editor refused SET_TEXT.")
         if (args.optBoolean("submit")) {
             checkActive()

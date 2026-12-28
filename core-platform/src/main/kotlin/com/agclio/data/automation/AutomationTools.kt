@@ -30,12 +30,12 @@ internal object AutomationTools {
         })
     }
 
-    private val elementId = "element_id" to prop("string", "Element id from the latest tree or action readback, e.g. e12")
+    private val elementId = "element_id" to prop("string", "Element id from the latest tree or action readback, e.g. e12 or bg1e12")
 
     private fun batchStep(): JSONObject {
         fun timeout(description: String) = prop("integer", description).put("minimum", 100).put("maximum", 5000)
         val args = JSONObject()
-            .put("element_id", prop("string", "Current target for tap, type or scroll.").put("pattern", "^e[0-9]+$"))
+            .put("element_id", prop("string", "Current target for tap, type or scroll.").put("pattern", "^(bg[0-9]+)?e[0-9]+$"))
             .put("text", prop("string", "Replacement or exact wait text. Single line, up to 256 characters."))
             .put("direction", prop("string", "Scroll direction", listOf("up", "down", "left", "right")))
             .put("key", prop("string", "Key or chord for the current editor, e.g. ENTER."))
@@ -66,14 +66,14 @@ internal object AutomationTools {
             emptyList(),
             "filter" to prop("string", "Match elements whose text, description, hint or resource id contains this (case-insensitive)"),
             "all_windows" to prop("boolean", "Include every window (status bar, keyboard, dialogs, other split-screen app). Default false"),
-            "compact" to prop("boolean", "Use a short active-window snapshot with fresh e-ids. Default false. Requires unlocked screen."),
+            "compact" to prop("boolean", "Use a short active-window snapshot with fresh element IDs. Default false. Requires unlocked screen."),
             "include_bounds" to prop("boolean", "Include full bounds as well as centers in compact output. Default false."),
             "since_snapshot" to prop("string", "Pass the previous token for a diff or full refresh. Follow old>new mappings and use the new ids."),
             "max_elements" to prop("integer", "Maximum elements to list (default 300, compact 120)")
         ))
         put(tool("android_batch",
             "Group steps for stable targets on one unlocked screen. Use the latest complete compact=true snapshot " +
-                "with default options, including action readbacks. " +
+                "with default options, including action readbacks. For bg IDs use ENTER on the focused editor for key steps. " +
                 "Args: android_tap(element_id), android_type_text(element_id,text), android_scroll(element_id,direction), " +
                 "android_press_key(key), android_wait_for(text,timeout_ms optional). Use single actions for navigation. " +
                 "Verify with a wait step or the final snapshot. On halt, report completed_steps and the reason.",
@@ -116,7 +116,7 @@ internal object AutomationTools {
             "x2" to prop("number", "End x"), "y2" to prop("number", "End y"),
             "duration_ms" to prop("integer", "How long the swipe takes (default 300; longer = slower drag)")
         ))
-        put(tool("android_global_action", "System navigation: back, home, recent apps, notification shade, quick settings, power menu, lock screen, split screen.",
+        put(tool("android_global_action", "Main-screen system navigation: back, home, recent apps, notification shade, quick settings, power menu, lock screen, split screen.",
             listOf("action"),
             "action" to prop("string", "Action", listOf("back", "home", "recents", "notifications", "quick_settings", "power_dialog", "lock_screen", "split_screen"))
         ))
@@ -127,18 +127,18 @@ internal object AutomationTools {
             "package" to prop("string", "Package name, e.g. com.android.settings"),
             "name" to prop("string", "App label as shown in the launcher, e.g. Settings")
         ))
-        put(tool("android_open_intent", "Start an activity with an intent: open a link or deep link (https:, tel:, geo:, market:…) or a settings page (action android.settings.WIFI_SETTINGS).",
+        put(tool("android_open_intent", "On the main screen start an activity with an intent: open a link or deep link (https:, tel:, geo:, market:…) or a settings page (action android.settings.WIFI_SETTINGS).",
             emptyList(),
             "action" to prop("string", "Intent action (default android.intent.action.VIEW)"),
             "uri" to prop("string", "Data URI"),
             "package" to prop("string", "Open in this app")
         ))
-        put(tool("android_wait_for", "Wait until text appears (or disappears) on screen, or, without text, until the screen stops changing.", emptyList(),
+        put(tool("android_wait_for", "Wait for text to appear or disappear on the selected display. On the main screen omit text to wait for idle.", emptyList(),
             "text" to prop("string", "Text or description to wait for"),
             "gone" to prop("boolean", "Wait for the text to disappear instead"),
             "timeout_ms" to prop("integer", "Give up after this long (default 5000, max 30000)")
         ))
-        put(tool("android_press_key", "Press a hardware or keyboard key, e.g. ENTER, DEL, VOLUME_UP, POWER, MEDIA_PLAY_PAUSE, or a key code number. BACK, HOME and APP_SWITCH work without ADB; other keys use Shizuku or ADB.",
+        put(tool("android_press_key", "On an independent display use ENTER on the focused editor. On the main display press a hardware or keyboard key, e.g. ENTER, DEL, VOLUME_UP, POWER, MEDIA_PLAY_PAUSE, or a key code number. BACK, HOME and APP_SWITCH work without ADB; other keys use Shizuku or ADB.",
             listOf("key"),
             "key" to prop("string", "Key name (KEYCODE_ prefix optional) or key code")
         ))

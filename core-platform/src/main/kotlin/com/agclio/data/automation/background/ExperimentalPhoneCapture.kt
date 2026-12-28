@@ -22,6 +22,7 @@ internal object ExperimentalPhoneCapture {
         args: JSONObject, binary: ((ByteArray) -> Unit)?, checkActive: () -> Unit,
     ): JSONObject {
         checkActive()
+        val start = System.nanoTime()
         val captured = suspendCancellableCoroutine<Result<AccessibilityService.ScreenshotResult>> { continuation ->
             service.takeScreenshot(scope.displayId, service.mainExecutor, object : AccessibilityService.TakeScreenshotCallback {
                 override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
@@ -35,6 +36,7 @@ internal object ExperimentalPhoneCapture {
                 }
             })
         }
+        val received = System.nanoTime()
         val failure = captured.exceptionOrNull()
         if (failure is AutomationAccessibilityService.ScreenshotError &&
             failure.code == AccessibilityService.ERROR_TAKE_SCREENSHOT_SECURE_WINDOW) {
@@ -54,9 +56,11 @@ internal object ExperimentalPhoneCapture {
                         bitmap, width, (bitmap.height * width / bitmap.width).coerceAtLeast(1), true
                     ) else bitmap
                     try {
-                        val jpeg = ByteArrayOutputStream().also {
+                        val prepared = System.nanoTime()
+                        val jpeg = ByteArrayOutputStream(32 * 1024).also {
                             check(scaled.compress(Bitmap.CompressFormat.JPEG, quality, it))
                         }.toByteArray()
+                        val encoded = System.nanoTime()
                         checkActive()
                         val content = JSONArray()
                         if (binary == null) content.put(JSONObject().put("type", "image").put("mimeType", "image/jpeg")
@@ -65,6 +69,9 @@ internal object ExperimentalPhoneCapture {
                             check(jpeg.size <= 16 * 1024 * 1024 - 4096) { "Screenshot too large." }
                             binary(jpeg)
                         }
+                        android.util.Log.d("AndroidPhoneHost", "display=${scope.displayId} captureMs=${(received - start) / 1_000_000} " +
+                            "prepareMs=${(prepared - received) / 1_000_000} jpegMs=${(encoded - prepared) / 1_000_000} " +
+                            "packMs=${(System.nanoTime() - encoded) / 1_000_000} bytes=${jpeg.size}")
                         content.put(JSONObject().put("type", "text").put("text",
                             "Experimental display #${scope.displayId}, screenshot ${scaled.width}x${scaled.height}; " +
                                 "display ${scope.width}x${scope.height}. Scale coordinates to the display dimensions."))

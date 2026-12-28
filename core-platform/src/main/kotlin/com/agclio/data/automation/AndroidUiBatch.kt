@@ -2,13 +2,15 @@
 package com.agclio.data.automation
 
 import com.agclio.core.platform.R
+import com.agclio.data.automation.background.ExperimentalPhoneElements
+import com.agclio.data.automation.background.ExperimentalPhoneWindows
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** A single local foreground transaction. No generic tool dispatch, coordinates, intents or shell fallback. */
+/** A local transaction bound to one display and window. No generic tool dispatch, coordinates, intents or shell fallback. */
 internal class AndroidUiBatch(
     private val service: AutomationAccessibilityService,
     private val epoch: Long,
@@ -16,7 +18,8 @@ internal class AndroidUiBatch(
     private val snapshot: UiSnapshot,
     private val admitted: (() -> Boolean)?,
     private val resolve: (String) -> AccessibilityNodeInfo?,
-    private val readTree: (AccessibilityNodeInfo) -> String
+    private val display: ExperimentalPhoneElements? = null,
+    private val readTree: (getRoot: () -> AccessibilityNodeInfo) -> String
 ) {
     private data class Step(
         val tool: String, val id: String, val text: String, val direction: String, val timeout: Long,
@@ -32,7 +35,9 @@ internal class AndroidUiBatch(
 
     private fun activeRoot(prefetch: Int = 0): AccessibilityNodeInfo {
         checkAccess()
-        return AndroidUiTreeRead.root(service, prefetch) ?: throw GuiBatchStop("No active window.")
+        val root = if (display == null) AndroidUiTreeRead.root(service, prefetch)
+            else ExperimentalPhoneWindows.root(service, display.scope.displayId, prefetch = prefetch)
+        return root ?: throw GuiBatchStop("No active window.")
     }
 
     private val origin = activeRoot()
@@ -80,12 +85,14 @@ internal class AndroidUiBatch(
     init {
         args.only("snapshot", "steps", "include_final_snapshot")
         require(!args.has("include_final_snapshot") || args.get("include_final_snapshot") is Boolean)
+        val base = UiSnapshot.scope(window, pkg, null, 120, false)
         require(pkg.isNotBlank() && pkg != service.packageName && window >= 0 &&
-            snapshot.accepts(args.optString("snapshot"), UiSnapshot.scope(window, pkg, null, 120, false))) {
+            snapshot.accepts(args.optString("snapshot"), display?.snapshotScope(base) ?: base)) {
             "Use the latest complete unfiltered compact snapshot with default options."
         }
         val items = args.getJSONArray("steps")
         require(items.length() in 1..20) { "Expected 1 to 20 steps." }
+        val elementId = Regex(if (display == null) "e[0-9]+" else "bg${display.scope.generation}e[0-9]+")
         steps = List(items.length()) { i ->
             val raw = items.getJSONObject(i)
             raw.only("tool", "args", "guard")
@@ -99,7 +106,7 @@ internal class AndroidUiBatch(
             if (a.has("key")) require(a.get("key") is String)
             val expected = clean(guard.optString("expect_text"))
             val id = a.optString("element_id")
-            if (tool != "android_wait_for" && tool != "android_press_key") require(Regex("e[0-9]+").matches(id)) { "Expected a current e-id." }
+            if (tool != "android_wait_for" && tool != "android_press_key") require(elementId.matches(id)) { "Use a current element ID." }
             val text = clean(if (tool == "android_press_key") a.optString("key") else a.optString("text"))
             val direction = a.optString("direction")
             when (tool) {
@@ -114,6 +121,9 @@ internal class AndroidUiBatch(
                     a.only("key")
                     val keyName = text.trim()
                     val upper = keyName.uppercase().removePrefix("KEYCODE_")
+                    if (display != null) require(upper == "ENTER" || upper == "66") {
+                        "Use ENTER on the independent display's focused editor."
+                    }
                     require(Regex("^[A-Za-z0-9_+]+$").matches(keyName)) { "Invalid key in UI batch." }
                     require(upper !in setOf("HOME", "3", "APP_SWITCH", "187", "POWER", "26", "SLEEP", "223")) {
                         "Window-leaving system keys are not allowed in UI batch."
@@ -150,7 +160,7 @@ internal class AndroidUiBatch(
             val found = awaitGuiCondition(service.uiChanges, step.timeout, ::checkAccess) {
                 checkedRoot().findAccessibilityNodeInfosByText(query).any { node ->
                     node.isVisibleToUser && !node.isPassword && node.windowId == window &&
-                        node.packageName?.toString() == pkg && (node.text?.toString() == query || node.contentDescription?.toString() == query)
+                        display?.ownsSafeNode(node) != false && node.packageName?.toString() == pkg && (node.text?.toString() == query || node.contentDescription?.toString() == query)
                 }
             }
             if (!found) throw GuiBatchStop("Condition timed out.")
@@ -160,13 +170,15 @@ internal class AndroidUiBatch(
             val root = checkedRoot()
             checkAccess()
             val normalizedKey = step.text.trim().replace(Regex("^KEYCODE_", RegexOption.IGNORE_CASE), "")
-            var ok = AutomationEditor.sendKeyChord(service, normalizedKey, service.resolveSafeTarget(allowSelfPackage = false))
-            if (!ok && (normalizedKey.equals("enter", ignoreCase = true) || normalizedKey.equals("return", ignoreCase = true))) {
+            var ok = display == null && AutomationEditor.sendKeyChord(service, normalizedKey, service.resolveSafeTarget(allowSelfPackage = false))
+            if (!ok && (display != null || normalizedKey.equals("enter", ignoreCase = true) || normalizedKey.equals("return", ignoreCase = true))) {
                 val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
                 if (focused != null && focused.isEnabled && focused.isEditable &&
                     !focused.isPassword && !AutomationEditor.isSensitiveInputType(focused.inputType) &&
-                    focused.windowId == window
+                    focused.windowId == window && (display == null ||
+                        (focused.packageName?.toString() == pkg && display.ownsSafeNode(focused)))
                 ) {
+                    checkAccess()
                     ok = focused.performAction(AccessibilityAction.ACTION_IME_ENTER.id)
                 }
             }
@@ -176,9 +188,10 @@ internal class AndroidUiBatch(
         val node = target(step).first
         checkedRoot()
         checkAccess()
+        if (display != null && !display.ownsSafeNode(node)) throw GuiBatchStop("Target moved or protected.")
         val ok = when (step.tool) {
             "android_tap" -> node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            "android_type_text" -> AutomationEditor.commitText(
+            "android_type_text" -> if (display != null) display.setText(node, step.text) else AutomationEditor.commitText(
                 svc = service,
                 text = step.text,
                 explicitNode = node,
@@ -195,18 +208,22 @@ internal class AndroidUiBatch(
         if (!ok) throw GuiBatchStop("Android did not accept the action. Do not replay.")
     }
 
+    private fun clearElements() {
+        if (display == null) AndroidAutomation.forgetElements() else display.clear()
+    }
+
     suspend fun execute(afterReview: Boolean): JSONObject {
         if (afterReview && !awaitGuiCondition(service.uiChanges, 6000, ::checkAccess) { sameScreen(activeRoot()) }) {
             throw GuiBatchStop("Return to the reviewed screen. No actions sent.")
         }
         val result = try {
             runGuiBatch(steps.size, { checkedRoot() }, { perform(steps[it]) },
-                if (readRequested) ({ readTree(checkedRoot(AndroidUiTreeRead.PREFETCH)) }) else null)
+                if (readRequested) ({ readTree { checkedRoot(AndroidUiTreeRead.PREFETCH) } }) else null)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            AndroidAutomation.forgetElements()
+            clearElements()
             throw cancelled
         }
-        if (result.readback == null) AndroidAutomation.forgetElements()
+        if (result.readback == null) clearElements()
         val report = JSONObject()
             .put("status", if (result.stopped == null) "completed" else "halted")
             .put("completed_steps", result.completed)

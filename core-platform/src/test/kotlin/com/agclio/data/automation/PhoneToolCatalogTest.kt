@@ -32,6 +32,11 @@ class PhoneToolCatalogTest {
         val steps = batch.getJSONObject("inputSchema").getJSONObject("properties").getJSONObject("steps")
         val fields = steps.getJSONObject("items").getJSONObject("properties")
         val args = fields.getJSONObject("args").getJSONObject("properties")
+        val ids = Regex(args.getJSONObject("element_id").getString("pattern"))
+        assertTrue(ids.matches("e12"))
+        assertTrue(ids.matches("bg34e12"))
+        assertFalse(ids.matches("bge12"))
+        assertFalse(ids.matches("bg34e12extra"))
         val guard = fields.getJSONObject("guard").getJSONObject("properties")
         for (key in listOf("element_id", "text", "key", "direction")) {
             assertEquals("string", args.getJSONObject(key).getString("type"))
