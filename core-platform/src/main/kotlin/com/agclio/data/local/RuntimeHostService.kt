@@ -14,7 +14,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Message
 import android.os.Messenger
-import android.os.PowerManager
 import android.os.SystemClock
 import java.util.UUID
 import kotlinx.coroutines.*
@@ -58,7 +57,7 @@ class RuntimeHostService : Service() {
     internal val clientEnvironments = mutableMapOf<IBinder, MutableSet<LinuxTerminalRuntime>>()
     internal val inspections = mutableMapOf<IBinder, MutableSet<Job>>()
     internal val desiredDns = java.util.concurrent.atomic.AtomicReference<Set<LinuxTerminalRuntime>>(emptySet())
-    private var wake: PowerManager.WakeLock? = null
+    private val wakeCoordinator by lazy { RuntimeHostWakeCoordinator(AndroidRuntimeHostWakeLocks(this)) }
     private var dnsJob: Job? = null
     private var lastDns = emptyMap<LinuxTerminalRuntime, LinuxDnsState>()
 
@@ -654,7 +653,7 @@ class RuntimeHostService : Service() {
             if (recent.size == remaining) recent.removeFirst()
             recent.addLast(entry)
         }
-        return RuntimeHostSnapshot(generation, android.os.Process.myPid(), foreground, wake?.isHeld == true,
+        return RuntimeHostSnapshot(generation, android.os.Process.myPid(), foreground, wakeCoordinator.isCpuHeld,
             active.size + if (bridgeActive()) 1 else 0, (active.take(8) + recent.toList().asReversed()).map { it.session })
     }
     private fun sendSnapshot(client: Messenger, snapshot: RuntimeHostSnapshot = current()) = send(client, RuntimeHostProtocol.SNAPSHOT,
@@ -685,21 +684,8 @@ class RuntimeHostService : Service() {
                 getString(com.agclio.core.platform.R.string.runtime_host_notification_stop), stop).build()).build()
     }
 
-    @Volatile
-    private var lastWakeRefreshMs = 0L
-
     internal fun noteActiveIo() {
-        if (!foreground) return
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (now - lastWakeRefreshMs < WAKE_REFRESH_THROTTLE_MS) return
-        lastWakeRefreshMs = now
-        runCatching {
-            val lock = wake ?: checkNotNull(getSystemService(PowerManager::class.java))
-                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Agclio:runtime")
-                .apply { setReferenceCounted(false) }
-                .also { wake = it }
-            lock.acquire(ACTIVE_PTY_WAKE_TIMEOUT_MS)
-        }
+        wakeCoordinator.noteActiveIo(foreground)
     }
 
     private fun syncWake() {
@@ -708,20 +694,7 @@ class RuntimeHostService : Service() {
             RuntimeSharedBridgeScope.selected.value?.foreground == true, bridgeIdleConfirmed)
         val hasNonInteractiveJob = bridgeWake || activeJobs.any { it.pty == null }
         val needed = foreground && (bridgeWake || activeJobs.isNotEmpty())
-        runCatching {
-            if (needed) {
-                if (wake == null) wake = checkNotNull(getSystemService(PowerManager::class.java))
-                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Agclio:runtime").apply { setReferenceCounted(false) }
-                val timeoutMs = if (hasNonInteractiveJob) ACTIVE_BUILD_WAKE_TIMEOUT_MS else ACTIVE_PTY_WAKE_TIMEOUT_MS
-                val now = android.os.SystemClock.elapsedRealtime()
-                if (wake?.isHeld != true || (hasNonInteractiveJob && now - lastWakeRefreshMs >= WAKE_REFRESH_THROTTLE_MS)) {
-                    lastWakeRefreshMs = now
-                    wake?.acquire(timeoutMs)
-                }
-            } else if (wake?.isHeld == true) {
-                wake?.release()
-            }
-        }
+        wakeCoordinator.sync(needed = needed, hasNonInteractiveJob = hasNonInteractiveJob)
     }
 
     internal fun publish() {
@@ -776,7 +749,7 @@ class RuntimeHostService : Service() {
         LinuxGuestDns.stop()
         LinuxHttpsProxy.closeProcessEndpoint()
         clients.keys.toList().forEach(::removeClient)
-        runCatching { if (wake?.isHeld == true) wake?.release() }
+        wakeCoordinator.releaseAll()
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
         // A destroyed service with work cannot leave a live parent PID behind.
@@ -788,9 +761,6 @@ class RuntimeHostService : Service() {
     companion object {
         private const val CHANNEL = "agclio-runtime"
         private const val NOTIFICATION = 8807
-        private const val ACTIVE_PTY_WAKE_TIMEOUT_MS = 2L * 60L * 1000L
-        private const val ACTIVE_BUILD_WAKE_TIMEOUT_MS = 10L * 60L * 1000L
-        private const val WAKE_REFRESH_THROTTLE_MS = 30L * 1000L
         fun isRuntimeProcess(context: Context): Boolean =
             Application.getProcessName() == context.packageName + ":runtime"
     }
