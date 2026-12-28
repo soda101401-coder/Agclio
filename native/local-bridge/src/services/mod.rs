@@ -34,6 +34,7 @@ pub mod mcp_team;
 pub mod team_control;
 pub(crate) mod attachment_resources;
 pub(crate) mod shared_mcp;
+pub(crate) mod mcp_oauth;
 pub(crate) mod skills_catalog;
 pub mod projects;
 pub(crate) mod video_studio;

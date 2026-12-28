@@ -8,6 +8,10 @@ import com.agclio.data.agent.extensions.SharedMcpDefinition
 import com.agclio.data.agent.extensions.SharedMcpManager
 import com.agclio.data.agent.extensions.SharedMcpSnapshot
 import com.agclio.data.agent.extensions.SharedMcpState
+import com.agclio.data.local.SharedMcpOAuthClient
+import com.agclio.data.local.SharedMcpOAuthRecord
+import com.agclio.data.local.SharedMcpOAuthStatus
+import com.agclio.data.local.SharedMcpOAuthStore
 import com.agclio.data.remote.AndroidAutomationMcpPreset
 import com.agclio.data.remote.AndroidLocalBridgeServer
 import com.agclio.domain.model.AgentKind
@@ -92,6 +96,9 @@ internal fun SharedMcpContent(
     var showAdvanced by remember(owner, selectedDefId) { mutableStateOf(false) }
     var enableSelection by remember(owner) { mutableStateOf<SharedMcpDefinition?>(null) }
     var lastReceipt by remember(owner) { mutableStateOf<com.agclio.data.agent.extensions.SharedMcpBatchResult?>(null) }
+    var oauthRecords by remember(owner) { mutableStateOf<Map<String, SharedMcpOAuthRecord>>(emptyMap()) }
+    var oauthBusy by remember(owner) { mutableStateOf(false) }
+    var oauthError by remember(owner, selectedDefId) { mutableStateOf<String?>(null) }
 
     suspend fun refresh(force: Boolean = true) { SharedMcpSettingsRead.refresh(manager, owner, force).getOrThrow() }
     fun perform(onSkipped: () -> Unit = {}, action: suspend () -> Unit) {
@@ -129,7 +136,10 @@ internal fun SharedMcpContent(
         finally { busy = false }
     }
 
-    androidx.compose.runtime.SideEffect { onBusyChanged(mutating || importBusy) }
+    LaunchedEffect(snapshot?.definitions) {
+        oauthRecords = runCatching { SharedMcpOAuthStore.readAll(context) }.getOrDefault(emptyMap())
+    }
+    androidx.compose.runtime.SideEffect { onBusyChanged(mutating || importBusy || oauthBusy) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onBusyChanged(false) } }
     val addCardDraft = draft?.takeIf { editing == null }
     addCardDraft?.let { initial ->
@@ -430,12 +440,32 @@ internal fun SharedMcpContent(
                                         )
                                     )
                                 }
+                                val isOAuthCandidate = activeDef.remote && activeDef.url.isNotBlank() &&
+                                    !AndroidAutomationMcpPreset.isAppPreset(activeDef.url, activeDef.headers)
+                                if (isOAuthCandidate) {
+                                    val oauthRecord = oauthRecords[activeDef.id]?.takeIf { it.serverUrl == activeDef.url.trim() }
+                                    val oauthStatus = oauthRecord?.statusAt(System.currentTimeMillis() / 1000L)
+                                        ?: SharedMcpOAuthStatus.NONE
+                                    val oauthLabel = when (oauthStatus) {
+                                        SharedMcpOAuthStatus.AUTHORIZED -> "已授权"
+                                        SharedMcpOAuthStatus.EXPIRING_SOON -> "即将过期"
+                                        SharedMcpOAuthStatus.EXPIRED -> "已过期"
+                                        SharedMcpOAuthStatus.NONE -> "未授权"
+                                    }
+                                    add(DsKeyValueItem("OAuth", oauthLabel))
+                                }
                                 if (activeDef.nativeName.isNotBlank() && activeDef.nativeName != activeDef.name) {
                                     add(DsKeyValueItem("ID", activeDef.nativeName, monospace = true))
                                 }
                             }
 
                             DsKeyValueCard(detailRows)
+                            oauthError?.let { message ->
+                                DsHintBanner(
+                                    text = message,
+                                    tone = DsStatusTone.DANGER
+                                )
+                            }
                             if (oldPhoneAddress) {
                                 DsHintBanner(
                                     text = stringResource(
@@ -445,7 +475,105 @@ internal fun SharedMcpContent(
                                     tone = DsStatusTone.WARNING
                                 )
                             }
+                            val isOAuthCandidate = activeDef.remote && activeDef.url.isNotBlank() &&
+                                !AndroidAutomationMcpPreset.isAppPreset(activeDef.url, activeDef.headers)
+                            val oauthRecord = if (isOAuthCandidate) {
+                                oauthRecords[activeDef.id]?.takeIf { it.serverUrl == activeDef.url.trim() }
+                            } else {
+                                null
+                            }
                             val sheetActions = buildList<@Composable () -> Unit> {
+                                if (isOAuthCandidate) {
+                                    add {
+                                        DsSettingsRow(
+                                            title = if (oauthRecord == null) "OAuth 授权" else "重新授权 OAuth",
+                                            subtitle = if (oauthBusy) "等待浏览器完成授权…" else null,
+                                            icon = DsRoundedIcons.Key,
+                                            showChevron = true,
+                                            enabled = !busy && !oauthBusy,
+                                            onClick = {
+                                                oauthBusy = true
+                                                oauthError = null
+                                                scope.launch {
+                                                    var activeSessionId: String? = null
+                                                    try {
+                                                        val session = SharedMcpOAuthClient.startAuthorization(context, activeDef.url)
+                                                        activeSessionId = session.sessionId
+                                                        SharedMcpOAuthClient.openAuthorizationInBrowser(context, session.authorizationUrl)
+                                                        val record = SharedMcpOAuthClient.awaitAndSave(context, activeDef.id, activeDef.url, session)
+                                                        activeSessionId = null
+                                                        manager.updateAuthorizationHeader(activeDef.id, record.authorizationHeaderValue())
+                                                        oauthRecords = runCatching { SharedMcpOAuthStore.readAll(context) }.getOrDefault(oauthRecords)
+                                                        refresh(true)
+                                                    } catch (cancelled: CancellationException) {
+                                                        activeSessionId?.let { kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { SharedMcpOAuthClient.cancelAuthorization(context, it) } }
+                                                        throw cancelled
+                                                    } catch (e: Exception) {
+                                                        activeSessionId?.let { SharedMcpOAuthClient.cancelAuthorization(context, it) }
+                                                        oauthError = e.message?.takeIf { it.isNotBlank() } ?: "OAuth 授权失败"
+                                                    } finally {
+                                                        oauthBusy = false
+                                                    }
+                                                }
+                                            }
+                                        )
+                                    }
+                                    if (oauthRecord?.refreshToken != null) {
+                                        add {
+                                            DsSettingsRow(
+                                                title = "刷新 OAuth Token",
+                                                icon = DsRoundedIcons.Refresh,
+                                                enabled = !busy && !oauthBusy,
+                                                onClick = {
+                                                    oauthBusy = true
+                                                    oauthError = null
+                                                    scope.launch {
+                                                        try {
+                                                            val refreshed = SharedMcpOAuthClient.refreshAndSave(context, activeDef.id, activeDef.url)
+                                                            manager.updateAuthorizationHeader(activeDef.id, refreshed.authorizationHeaderValue())
+                                                            oauthRecords = runCatching { SharedMcpOAuthStore.readAll(context) }.getOrDefault(oauthRecords)
+                                                            refresh(true)
+                                                        } catch (cancelled: CancellationException) {
+                                                            throw cancelled
+                                                        } catch (e: Exception) {
+                                                            oauthError = e.message?.takeIf { it.isNotBlank() } ?: "刷新 Token 失败"
+                                                        } finally {
+                                                            oauthBusy = false
+                                                        }
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
+                                    if (oauthRecord != null) {
+                                        add {
+                                            DsSettingsRow(
+                                                title = "断开 OAuth 授权",
+                                                icon = DsRoundedIcons.Logout,
+                                                destructive = true,
+                                                enabled = !busy && !oauthBusy,
+                                                onClick = {
+                                                    oauthBusy = true
+                                                    oauthError = null
+                                                    scope.launch {
+                                                        try {
+                                                            SharedMcpOAuthStore.remove(context, activeDef.id)
+                                                            manager.updateAuthorizationHeader(activeDef.id, null)
+                                                            oauthRecords = runCatching { SharedMcpOAuthStore.readAll(context) }.getOrDefault(emptyMap())
+                                                            refresh(true)
+                                                        } catch (cancelled: CancellationException) {
+                                                            throw cancelled
+                                                        } catch (e: Exception) {
+                                                            oauthError = e.message?.takeIf { it.isNotBlank() } ?: "清除 OAuth 授权失败"
+                                                        } finally {
+                                                            oauthBusy = false
+                                                        }
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
                                 add {
                                     DsSettingsRow(
                                         title = stringResource(R.string.shared_mcp_advanced),

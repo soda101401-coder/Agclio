@@ -470,7 +470,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         "conversation-catalog-v1",
     ]);
     if host_core.is_some() {
-        capabilities.extend(["acp-stdio-host-v1", "acp-owned-connection-v1", "services-inventory-v1"]);
+        capabilities.extend(["acp-stdio-host-v1", "acp-owned-connection-v1", "services-inventory-v1", "mcp-oauth-v1"]);
         if bootstrap::persistence_lease_root().is_some() { capabilities.extend(["memory-runtime-scope-v1","checkpoint-runtime-scope-v1","checkpoint-restore-idle-v1","termux-persistence-scope-v1","archive-restore-idle-v1"]); }
         capabilities.extend(["codex-stdio", "codex-dynamic-binding", "codex-instances-v1", "git-runtime-binding", "opencode-config-v1", "opencode-termux-config-v1", "opencode-termux-owner-v2"]);
         if bootstrap::shared_mcp_catalog().is_some() {

@@ -217,7 +217,17 @@ class SharedMcpManager(context:Context,private val agy:AgyMcpManager,private val
     suspend fun add(definition:SharedMcpDefinition)=withContext(Dispatchers.IO){mutex.withLock{val snap=SharedMcpCatalogStore.read(app);SharedMcpCatalogStore.change(app,snap,"register",definition.id,org.json.JSONObject(json.encodeToString(definition)));Unit}}
     suspend fun replace(definition:SharedMcpDefinition)=withContext(Dispatchers.IO){mutex.withLock{val snap=SharedMcpCatalogStore.read(app);val old=decodeCatalog(snap.content).single{it.id==definition.id};val payload=org.json.JSONObject(json.encodeToString(definition));if(old.assignments.isEmpty())SharedMcpCatalogStore.change(app,snap,"replaceUnassigned",definition.id,payload)else{val scope=scopeId();checkScope(scope);SharedMcpCatalogStore.native(app,snap,"replace",definition.id,"agy",scope,replacement=payload)};Unit}}
     suspend fun assignGenericAcp(id:String,enabled:Boolean)=withContext(Dispatchers.IO){mutex.withLock{val scope=scopeId();val snap=SharedMcpCatalogStore.read(app);checkScope(scope);SharedMcpCatalogStore.change(app,snap,"assignAcp",id,runtimeId=scope,enabled=enabled);Unit}}
-    suspend fun remove(id:String)=withContext(Dispatchers.IO){mutex.withLock{val snap=SharedMcpCatalogStore.read(app);SharedMcpCatalogStore.change(app,snap,"remove",id);Unit}}
+    suspend fun remove(id:String)=withContext(Dispatchers.IO){mutex.withLock{val snap=SharedMcpCatalogStore.read(app);SharedMcpCatalogStore.change(app,snap,"remove",id);com.agclio.data.local.SharedMcpOAuthStore.remove(app,id);Unit}}
+    suspend fun updateAuthorizationHeader(id:String,authorizationValue:String?)=withContext(Dispatchers.IO){mutex.withLock{
+        val snap=SharedMcpCatalogStore.read(app)
+        val old=decodeCatalog(snap.content).single{it.id==id}
+        require(old.remote){"OAuth authorization is only supported for remote HTTP MCP servers"}
+        val updated=old.copy(headers=com.agclio.data.local.SharedMcpOAuthStore.withAuthorizationHeader(old.headers,authorizationValue))
+        val payload=org.json.JSONObject(json.encodeToString(updated))
+        if(old.assignments.isEmpty())SharedMcpCatalogStore.change(app,snap,"replaceUnassigned",updated.id,payload)
+        else{val scope=scopeId();checkScope(scope);SharedMcpCatalogStore.native(app,snap,"replace",updated.id,"agy",scope,replacement=payload)}
+        Unit
+    }}
     suspend fun assign(id:String,agent:AgentKind,enable:Boolean,agyWorkspace:String?=null)=withContext(Dispatchers.IO){mutex.withLock{val scope=scopeId();val snap=SharedMcpCatalogStore.read(app);checkScope(scope);SharedMcpCatalogStore.native(app,snap,"assign",id,agent.name.lowercase(java.util.Locale.ROOT),scope,enable,agyWorkspace.takeIf{agent==AgentKind.AGY&&agyAcpSelected()});Unit}}
     suspend fun setNativeAgyEnabled(id:String,enabled:Boolean,workspace:String?=null)=withContext(Dispatchers.IO){mutex.withLock{val scope=scopeId();val snap=SharedMcpCatalogStore.read(app);checkScope(scope);SharedMcpCatalogStore.native(app,snap,"toggle",id,"agy",scope,enabled,workspace);Unit}}
     companion object{

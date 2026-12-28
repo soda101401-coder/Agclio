@@ -329,6 +329,7 @@ impl SessionRuntime {
             .merge(crate::services::worktrees::routes(self.clone(),self.workspace_root.clone()))
             .merge(crate::services::comparison::routes(self.clone(),self.workspace_root.clone()))
             .merge(crate::services::shared_mcp::routes(self.host_requests.clone()))
+            .merge(crate::services::mcp_oauth::routes())
             .merge(self.voice.routes(self.host_requests.clone()))
             .merge(crate::services::agy_extras::native_extension_routes(
                 self.host_requests.clone(),
