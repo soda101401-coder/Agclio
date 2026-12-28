@@ -227,6 +227,9 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
                 }
             }
             runStartupStep("ExternalMcpGateway") {
+                com.agclio.data.remote.ExternalMcpExtensions.hostServiceController = { ctx, active ->
+                    com.agclio.data.service.ExternalMcpHostService.sync(ctx, active)
+                }
                 com.agclio.data.remote.ExternalMcpGateway.configure(
                     context = applicationContext,
                     agentBridge = com.agclio.data.remote.AppExternalMcpAgentBridge(this@AgclioApplication),

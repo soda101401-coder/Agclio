@@ -1,7 +1,6 @@
 package com.agclio.data.remote
 
 import android.content.Context
-import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -21,9 +20,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.*
 
 /**
- * Local loopback-only MCP Streamable HTTP server for external on-device clients (e.g. Super XiaoAi).
- * Binds strictly to 127.0.0.1 with constant-time Bearer token authentication, persisted port/token,
- * and opt-in permission switches for agent inspection and execution.
+ * Local & opt-in LAN MCP Streamable HTTP server for external clients.
+ * Defaults strictly to loopback (127.0.0.1); LAN access binds 0.0.0.0 with private-CIDR/VPN
+ * filtering, constant-time Bearer token auth, Origin rejection, per-IP 429 rate limiting,
+ * notification-based runtime approval for sensitive tools, and a 200-entry audit ring buffer.
  */
 object ExternalMcpGateway {
     const val DEFAULT_PORT = 18923
@@ -46,25 +46,37 @@ object ExternalMcpGateway {
 
     data class State(
         val url: String? = null,
+        val lanUrls: List<String> = emptyList(),
         val port: Int? = null,
         val starting: Boolean = false,
         val failed: Boolean = false,
+        val allowLanAccess: Boolean = false,
         val checks: Set<Check> = emptySet(),
         val allowReadSessions: Boolean = true,
         val allowDriveAgent: Boolean = false,
-        val connected: Boolean = false
+        val allowPhoneRead: Boolean = false,
+        val allowPhoneAct: Boolean = false,
+        val allowAppFunctions: Boolean = false,
+        val connected: Boolean = false,
+        val auditCount: Int = 0
     )
 
     private val current = MutableStateFlow(State())
     val state = current.asStateFlow()
+
+    private val rateLimiter = ExternalMcpAccess.AuthRateLimiter()
+    private val auditLog = ExternalMcpAuditLog()
+    private val versions = listOf("2025-11-25", "2025-06-18", "2025-03-26")
 
     private var server: ServerSocket? = null
     private var workers: ExecutorService? = null
     private var generation = 0L
     private var authorization = ""
     private var mcpSessionId = ""
-    private val versions = listOf("2025-11-25", "2025-06-18", "2025-03-26")
+    private var boundLanEnabled = false
+    private var boundLanHosts: Set<String> = emptySet()
 
+    @Volatile private var appContext: Context? = null
     @Volatile private var store: ExternalMcpStore = InMemoryExternalMcpStore()
     @Volatile private var agentBridge: ExternalMcpAgentBridge? = null
     @Volatile private var permissionChecker: ((Check) -> Boolean)? = null
@@ -78,6 +90,7 @@ object ExternalMcpGateway {
         agentBridge: ExternalMcpAgentBridge? = null,
         checkPermission: ((Check) -> Boolean)? = null
     ) {
+        appContext = context.applicationContext
         if (store is InMemoryExternalMcpStore) {
             store = AndroidExternalMcpStore(context)
         }
@@ -93,9 +106,13 @@ object ExternalMcpGateway {
         checkPermission: ((Check) -> Boolean)? = null
     ) {
         stop(persistDisabled = false)
+        appContext = null
         this.store = store
         this.agentBridge = agentBridge
         this.permissionChecker = checkPermission
+        rateLimiter.clear()
+        auditLog.clear()
+        ExternalMcpApproval.reset(null)
         syncStateFromStore()
     }
 
@@ -120,12 +137,17 @@ object ExternalMcpGateway {
 
         val ticket = ++generation
         val requestedPort = preferredPort ?: store.port
+        val lanEnabled = store.allowLanAccess
         current.value = current.value.copy(
             starting = true,
             failed = false,
+            allowLanAccess = lanEnabled,
             checks = store.allowedChecks,
             allowReadSessions = store.allowReadSessions,
-            allowDriveAgent = store.allowDriveAgent
+            allowDriveAgent = store.allowDriveAgent,
+            allowPhoneRead = store.allowPhoneRead,
+            allowPhoneAct = store.allowPhoneAct,
+            allowAppFunctions = store.allowAppFunctions
         )
         val workerSeq = AtomicInteger(1)
         val pool = Executors.newFixedThreadPool(MAX_WORKERS) { runnable ->
@@ -135,8 +157,10 @@ object ExternalMcpGateway {
 
         thread(name = "Agclio-MCP-accept", isDaemon = true) {
             try {
-                openLoopbackSocket(requestedPort).use { socket ->
+                openSocket(requestedPort, lanEnabled).use { socket ->
                     val boundPort = socket.localPort
+                    val lanIps = if (lanEnabled) ExternalMcpAccess.enumerateLanAddresses() else emptyList()
+                    val lanUrls = lanIps.map { ExternalMcpAccess.formatUrl(it, boundPort) }
                     val key = synchronized(this) {
                         if (ticket != generation) return@thread
                         val persisted = store.token.takeIf { it.startsWith("Bearer ") && it.length >= 39 }
@@ -144,17 +168,25 @@ object ExternalMcpGateway {
                         server = socket
                         authorization = resolved
                         mcpSessionId = UUID.randomUUID().toString()
+                        boundLanEnabled = lanEnabled
+                        boundLanHosts = lanIps.toSet()
                         current.value = current.value.copy(
                             url = "http://127.0.0.1:$boundPort/mcp",
+                            lanUrls = lanUrls,
                             port = boundPort,
                             starting = false,
                             failed = false,
+                            allowLanAccess = lanEnabled,
                             checks = store.allowedChecks,
                             allowReadSessions = store.allowReadSessions,
-                            allowDriveAgent = store.allowDriveAgent
+                            allowDriveAgent = store.allowDriveAgent,
+                            allowPhoneRead = store.allowPhoneRead,
+                            allowPhoneAct = store.allowPhoneAct,
+                            allowAppFunctions = store.allowAppFunctions
                         )
                         resolved
                     }
+                    if (lanEnabled) appContext?.let { ExternalMcpExtensions.hostServiceController?.invoke(it, true) }
                     check(key.isNotEmpty())
                     while (!socket.isClosed) {
                         socket.soTimeout = 30_000
@@ -168,11 +200,11 @@ object ExternalMcpGateway {
                                 accepted.use { client ->
                                     try {
                                         client.soTimeout = HEADER_READ_TIMEOUT_MS
-                                        handle(client, boundPort, ticket)
+                                        handle(client, boundPort, ticket, lanEnabled, boundLanHosts)
                                     } catch (_: IOException) {
                                         // Timed out or disconnected.
                                     } catch (_: RuntimeException) {
-                                        runCatching { respond(client, 400) }
+                                        runCatching { ExternalMcpExtensions.respond(client, 400) }
                                     }
                                 }
                             }
@@ -191,8 +223,11 @@ object ExternalMcpGateway {
                         workers = null
                         authorization = ""
                         mcpSessionId = ""
+                        boundLanEnabled = false
+                        boundLanHosts = emptySet()
                         current.value = current.value.copy(
                             url = null,
+                            lanUrls = emptyList(),
                             port = null,
                             starting = false,
                             failed = true,
@@ -200,23 +235,24 @@ object ExternalMcpGateway {
                         )
                     }
                 }
+                appContext?.let { ExternalMcpExtensions.hostServiceController?.invoke(it, false) }
             }
         }
     }
 
-    private fun openLoopbackSocket(preferredPort: Int): ServerSocket {
-        val loopback = InetAddress.getByName("127.0.0.1")
+    private fun openSocket(preferredPort: Int, lanEnabled: Boolean): ServerSocket {
+        val bindAddr = InetAddress.getByName(if (lanEnabled) "0.0.0.0" else "127.0.0.1")
         if (preferredPort in 1024..65535) {
             runCatching {
                 return ServerSocket().apply {
                     reuseAddress = true
-                    bind(InetSocketAddress(loopback, preferredPort), 16)
+                    bind(InetSocketAddress(bindAddr, preferredPort), 16)
                 }
             }
         }
         return ServerSocket().apply {
             reuseAddress = true
-            bind(InetSocketAddress(loopback, 0), 16)
+            bind(InetSocketAddress(bindAddr, 0), 16)
         }
     }
 
@@ -226,15 +262,36 @@ object ExternalMcpGateway {
         if (persistDisabled) store.enabled = false
         authorization = ""
         mcpSessionId = ""
+        boundLanEnabled = false
+        boundLanHosts = emptySet()
+        ExternalMcpApproval.reset(appContext)
         runCatching { server?.close() }
         server = null
         runCatching { workers?.shutdownNow() }
         workers = null
+        appContext?.let { ExternalMcpExtensions.hostServiceController?.invoke(it, false) }
         current.value = State(
+            allowLanAccess = store.allowLanAccess,
             checks = store.allowedChecks,
             allowReadSessions = store.allowReadSessions,
-            allowDriveAgent = store.allowDriveAgent
+            allowDriveAgent = store.allowDriveAgent,
+            allowPhoneRead = store.allowPhoneRead,
+            allowPhoneAct = store.allowPhoneAct,
+            allowAppFunctions = store.allowAppFunctions,
+            auditCount = auditLog.snapshot().size
         )
+    }
+
+    @Synchronized
+    fun setAllowLanAccess(value: Boolean) {
+        val changed = store.allowLanAccess != value
+        store.allowLanAccess = value
+        current.value = current.value.copy(allowLanAccess = value)
+        if (changed && (server != null || current.value.starting)) {
+            val port = store.port
+            stop(persistDisabled = false)
+            start(preferredPort = port, persistEnabled = false)
+        }
     }
 
     @Synchronized
@@ -257,9 +314,29 @@ object ExternalMcpGateway {
     }
 
     @Synchronized
+    fun setAllowPhoneRead(value: Boolean) {
+        store.allowPhoneRead = value
+        current.value = current.value.copy(allowPhoneRead = value)
+    }
+
+    @Synchronized
+    fun setAllowPhoneAct(value: Boolean) {
+        store.allowPhoneAct = value
+        current.value = current.value.copy(allowPhoneAct = value)
+    }
+
+    @Synchronized
+    fun setAllowAppFunctions(value: Boolean) {
+        store.allowAppFunctions = value
+        current.value = current.value.copy(allowAppFunctions = value)
+    }
+
+    @Synchronized
     fun rotate() {
         val fresh = newKey()
         store.token = fresh
+        ExternalMcpApproval.reset(appContext)
+        rateLimiter.clear()
         if (server != null) {
             authorization = fresh
             mcpSessionId = UUID.randomUUID().toString()
@@ -271,11 +348,52 @@ object ExternalMcpGateway {
     fun authorizationForCopy(): String? = authorization.takeIf { it.isNotEmpty() && server != null }
 
     @Synchronized
+    fun configSnippetForCopy(): String? {
+        val auth = authorizationForCopy() ?: return null
+        val targetUrl = current.value.lanUrls.firstOrNull() ?: current.value.url ?: return null
+        return ExternalMcpExtensions.buildConfigSnippet(targetUrl, auth)
+    }
+
+    fun auditEntries(): List<ExternalMcpAuditEntry> = auditLog.snapshot()
+
+    fun clearAuditLog() {
+        auditLog.clear()
+        current.value = current.value.copy(auditCount = 0)
+    }
+
+    private fun recordAudit(
+        remoteIp: String,
+        tool: String,
+        tier: ExternalMcpTier,
+        decision: ExternalMcpDecision,
+        durationMs: Long,
+        summary: String = ""
+    ) {
+        auditLog.record(
+            ExternalMcpAuditEntry(
+                timestampMs = System.currentTimeMillis(),
+                remoteIp = remoteIp,
+                tool = tool,
+                tier = tier,
+                decision = decision,
+                durationMs = durationMs.coerceAtLeast(0L),
+                summary = summary
+            )
+        )
+        current.value = current.value.copy(auditCount = auditLog.snapshot().size)
+    }
+
+    @Synchronized
     private fun syncStateFromStore() {
         current.value = current.value.copy(
+            allowLanAccess = store.allowLanAccess,
             checks = store.allowedChecks,
             allowReadSessions = store.allowReadSessions,
-            allowDriveAgent = store.allowDriveAgent
+            allowDriveAgent = store.allowDriveAgent,
+            allowPhoneRead = store.allowPhoneRead,
+            allowPhoneAct = store.allowPhoneAct,
+            allowAppFunctions = store.allowAppFunctions,
+            auditCount = auditLog.snapshot().size
         )
     }
 
@@ -284,8 +402,21 @@ object ExternalMcpGateway {
         ticket == generation && authorization.isNotEmpty() &&
             MessageDigest.isEqual(authorization.toByteArray(), presented.toByteArray())
 
-    // One bounded request per connection. Native clients only, no browser CORS or redirects.
-    private fun handle(client: Socket, boundPort: Int, ticket: Long) {
+    // One bounded request per connection. Native/LAN clients only, no browser CORS or redirects.
+    private fun handle(
+        client: Socket,
+        boundPort: Int,
+        ticket: Long,
+        lanEnabled: Boolean,
+        lanHosts: Set<String>
+    ) {
+        val remoteAddr = client.inetAddress
+        val remoteIp = remoteAddr?.hostAddress?.substringBefore('%') ?: "unknown"
+        val isLoopbackClient = remoteAddr?.isLoopbackAddress == true
+        if (!isLoopbackClient && (!lanEnabled || remoteAddr == null || !ExternalMcpAccess.isPrivateOrLanAddress(remoteAddr))) {
+            return ExternalMcpExtensions.respond(client, 403)
+        }
+
         val input = client.getInputStream().buffered()
         val start = System.nanoTime()
         var headerBudget = MAX_HEADER_BYTES
@@ -306,7 +437,7 @@ object ExternalMcpGateway {
 
         val request = readLine().split(' ')
         if (request.size != 3 || request[1] != "/mcp" || request[2] != "HTTP/1.1") {
-            return respond(client, 400)
+            return ExternalMcpExtensions.respond(client, 400)
         }
         val headers = mutableMapOf<String, String>()
         while (true) {
@@ -317,66 +448,69 @@ object ExternalMcpGateway {
             headers[key] = header.substringAfter(':').trim()
         }
 
-        val hostHeader = headers["host"].orEmpty().lowercase()
-        val validHost = hostHeader == "127.0.0.1:$boundPort" || hostHeader == "localhost:$boundPort"
-        if (!validHost || "origin" in headers) return respond(client, 403)
+        val hostHeader = headers["host"].orEmpty()
+        if (!ExternalMcpAccess.isValidHostHeader(hostHeader, boundPort, lanEnabled, lanHosts) || "origin" in headers) {
+            return ExternalMcpExtensions.respond(client, 403)
+        }
+
+        rateLimiter.retryAfterSeconds(remoteIp)?.let { retryAfter ->
+            recordAudit(remoteIp, "auth", ExternalMcpTier.READ_ONLY, ExternalMcpDecision.RATE_LIMITED, 0L)
+            return ExternalMcpExtensions.respond(client, 429, retryAfterSeconds = retryAfter)
+        }
 
         val auth = headers["authorization"].orEmpty()
-        if (!authorized(ticket, auth)) return respond(client, 401)
+        if (!authorized(ticket, auth)) {
+            rateLimiter.recordFailure(remoteIp)
+            return ExternalMcpExtensions.respond(client, 401)
+        }
 
         val method = request[0]
-        if (method == "DELETE") {
-            return respond(client, 204, sessionId = mcpSessionId)
-        }
-        if (method != "POST") return respond(client, 405)
+        if (method == "DELETE") return ExternalMcpExtensions.respond(client, 204, sessionId = mcpSessionId)
+        if (method != "POST") return ExternalMcpExtensions.respond(client, 405)
 
-        if ("content-encoding" in headers) return respond(client, 400)
+        if ("content-encoding" in headers) return ExternalMcpExtensions.respond(client, 400)
         if (!headers["content-type"].orEmpty().substringBefore(';').trim().equals("application/json", true)) {
-            return respond(client, 415)
+            return ExternalMcpExtensions.respond(client, 415)
         }
-        if (headers["mcp-protocol-version"]?.let { it !in versions } == true) return respond(client, 400)
+        if (headers["mcp-protocol-version"]?.let { it !in versions } == true) return ExternalMcpExtensions.respond(client, 400)
         val clientSessionId = headers["mcp-session-id"]
         if (clientSessionId != null && (clientSessionId.isEmpty() || clientSessionId.length > 128)) {
-            return respond(client, 400)
+            return ExternalMcpExtensions.respond(client, 400)
         }
 
         val bodyBytes = when (val te = headers["transfer-encoding"]) {
             null -> {
-                val size = headers["content-length"]?.toIntOrNull() ?: return respond(client, 411)
-                if (size !in 1..MAX_BODY_BYTES) return respond(client, 413)
-                readExact(input, size, ::withinReadDeadline)
+                val size = headers["content-length"]?.toIntOrNull() ?: return ExternalMcpExtensions.respond(client, 411)
+                if (size !in 1..MAX_BODY_BYTES) return ExternalMcpExtensions.respond(client, 413)
+                ExternalMcpExtensions.readExact(input, size, ::withinReadDeadline)
             }
             else -> {
-                if ("content-length" in headers) return respond(client, 400)
-                if (!te.equals("chunked", ignoreCase = true)) return respond(client, 400)
-                readChunkedBody(input, ::readLine, ::withinReadDeadline)
-                    ?: return respond(client, 413)
+                if ("content-length" in headers) return ExternalMcpExtensions.respond(client, 400)
+                if (!te.equals("chunked", ignoreCase = true)) return ExternalMcpExtensions.respond(client, 400)
+                ExternalMcpExtensions.readChunkedBody(input, MAX_BODY_BYTES, ::readLine, ::withinReadDeadline) ?: return ExternalMcpExtensions.respond(client, 413)
             }
         }
-        if (bodyBytes.isEmpty()) return respond(client, 400)
+        if (bodyBytes.isEmpty()) return ExternalMcpExtensions.respond(client, 400)
 
         val body = bodyBytes.decodeToString(throwOnInvalidSequence = true)
         require(body.count { it == '[' || it == '{' } <= MAX_JSON_NESTING_TOKENS)
-        val req = Json.parseToJsonElement(body) as? JsonObject ?: return respond(client, 400)
-        if (!authorized(ticket, auth)) return respond(client, 401)
-        if (req["jsonrpc"] != JsonPrimitive("2.0")) return respond(client, 400)
+        val req = Json.parseToJsonElement(body) as? JsonObject ?: return ExternalMcpExtensions.respond(client, 400)
+        if (!authorized(ticket, auth)) return ExternalMcpExtensions.respond(client, 401)
+        if (req["jsonrpc"] != JsonPrimitive("2.0")) return ExternalMcpExtensions.respond(client, 400)
 
         val rpcMethod = (req["method"] as? JsonPrimitive)?.takeIf { it.isString }?.content
         val id = req["id"]
         if (id == null && rpcMethod?.startsWith("notifications/") == true) {
-            return respond(client, 202, sessionId = mcpSessionId)
+            return ExternalMcpExtensions.respond(client, 202, sessionId = mcpSessionId)
         }
-        if (id !is JsonPrimitive || (!id.isString && id.longOrNull == null)) return respond(client, 400)
+        if (id !is JsonPrimitive || (!id.isString && id.longOrNull == null)) return ExternalMcpExtensions.respond(client, 400)
         val params = req["params"] as? JsonObject
 
         val response = buildJsonObject {
             put("jsonrpc", "2.0")
             put("id", id)
             fun error(code: Int, message: String) {
-                putJsonObject("error") {
-                    put("code", code)
-                    put("message", message)
-                }
+                putJsonObject("error") { put("code", code); put("message", message) }
             }
             when (rpcMethod) {
                 "initialize" -> {
@@ -386,7 +520,7 @@ object ExternalMcpGateway {
                         putJsonObject("result") {
                             put("protocolVersion", versions.firstOrNull { it == version } ?: versions.first())
                             putJsonObject("capabilities") { putJsonObject("tools") {} }
-                            putJsonObject("serverInfo") { put("name", "Agclio"); put("version", "2.0") }
+                            putJsonObject("serverInfo") { put("name", "Agclio"); put("version", "2.1") }
                         }
                         synchronized(this@ExternalMcpGateway) {
                             if (authorized(ticket, auth)) current.value = current.value.copy(connected = true)
@@ -394,147 +528,13 @@ object ExternalMcpGateway {
                     }
                 }
                 "ping" -> putJsonObject("result") {}
-                "tools/list" -> putJsonObject("result") {
-                    putJsonArray("tools") { appendEnabledTools() }
-                }
-                "tools/call" -> handleToolCall(params, ticket, auth, id, ::error)
+                "tools/list" -> putJsonObject("result") { putJsonArray("tools") { ExternalMcpExtensions.appendBuiltInTools(this, current.value, agentBridge != null, MAX_SESSION_LIMIT, MAX_WAIT_SECONDS) } }
+                "tools/call" -> handleToolCall(params, ticket, auth, id, remoteIp, !isLoopbackClient, ::error)
                 else -> error(-32601, "Method not found")
             }
         }
-        if (!authorized(ticket, auth)) return respond(client, 401)
-        respond(client, 200, response.toString(), sessionId = mcpSessionId)
-    }
-
-    private fun readExact(
-        input: java.io.InputStream,
-        size: Int,
-        withinDeadline: () -> Boolean
-    ): ByteArray {
-        val bytes = ByteArray(size)
-        var offset = 0
-        while (offset < size) {
-            require(withinDeadline())
-            val read = input.read(bytes, offset, size - offset)
-            require(read > 0)
-            offset += read
-        }
-        return bytes
-    }
-
-    /** Returns decoded bytes, or null if the chunked payload exceeds [MAX_BODY_BYTES]. */
-    private fun readChunkedBody(
-        input: java.io.InputStream,
-        readLine: () -> String,
-        withinDeadline: () -> Boolean
-    ): ByteArray? {
-        val out = ByteArrayOutputStream()
-        while (true) {
-            val sizeLine = readLine().substringBefore(';').trim()
-            val chunkSize = sizeLine.toIntOrNull(16) ?: throw IllegalArgumentException("Invalid chunk size")
-            require(chunkSize >= 0)
-            if (chunkSize == 0) {
-                while (readLine().isNotEmpty()) {
-                    // Consume optional trailers.
-                }
-                break
-            }
-            if (out.size() + chunkSize > MAX_BODY_BYTES) return null
-            val chunk = readExact(input, chunkSize, withinDeadline)
-            out.write(chunk)
-            require(withinDeadline() && input.read() == 13 && input.read() == 10)
-        }
-        return out.toByteArray()
-    }
-
-    private fun JsonArrayBuilder.appendEnabledTools() {
-        val snapshot = current.value
-        val hasBridge = agentBridge != null
-
-        addTool(
-            name = "agclio_status",
-            description = "Check local MCP gateway status, ready agents count, and active running sessions count."
-        )
-
-        if (snapshot.allowReadSessions && hasBridge) {
-            addTool(
-                name = "agclio_list_agents",
-                description = "List available coding agents on the phone with readiness status and default flag."
-            )
-            addTool(
-                name = "agclio_list_sessions",
-                description = "List recent Agclio agent conversations.",
-                properties = {
-                    putJsonObject("limit") {
-                        put("type", "integer")
-                        put("description", "Maximum number of sessions to return (1-50, default 10).")
-                        put("minimum", 1)
-                        put("maximum", MAX_SESSION_LIMIT)
-                    }
-                }
-            )
-            addTool(
-                name = "agclio_get_session",
-                description = "Get a session's current execution status, latest assistant reply, and any pending approval/input prompt.",
-                properties = {
-                    putJsonObject("session_id") {
-                        put("type", "string")
-                        put("description", "Target conversation/session ID (or use request_id).")
-                    }
-                    putJsonObject("agent") { put("type", "string"); put("description", "Disambiguate the session provider.") }
-                    putJsonObject("request_id") { put("type", "string"); put("description", "Poll this exact external run receipt.") }
-                },
-                required = emptyList()
-            )
-        }
-
-        if (snapshot.allowDriveAgent && hasBridge) {
-            addTool(
-                name = "agclio_run_agent",
-                description = "Send a prompt to an Agclio agent on the phone (starts a new chat or continues an existing session).",
-                properties = {
-                    putJsonObject("prompt") {
-                        put("type", "string")
-                        put("description", "Instruction or question to send to the agent.")
-                    }
-                    putJsonObject("agent") {
-                        put("type", "string")
-                        put("description", "Optional enabled agent ID from agclio_list_agents; defaults to the saved new-chat provider.")
-                    }
-                    putJsonObject("session_id") {
-                        put("type", "string")
-                        put("description", "Optional existing session ID to continue. Omit to start a new chat.")
-                    }
-                    putJsonObject("request_id") { put("type", "string"); put("description", "Stable unique request ID for a safe retry.") }
-                    putJsonObject("target") { put("type", "string"); put("description", "Native provider target for new ACP sessions.") }
-                    putJsonObject("wait_seconds") {
-                        put("type", "integer")
-                        put("description", "Bounded wait in seconds (0-25, default 10). An unconfirmed turn returns unknown; poll agclio_get_session.")
-                        put("minimum", 0)
-                        put("maximum", MAX_WAIT_SECONDS)
-                    }
-                },
-                required = listOf("prompt"),
-                readOnlyHint = false,
-                openWorldHint = true
-            )
-            addTool(
-                name = "agclio_stop_session",
-                description = "Stop or cancel an actively running Agclio agent session.",
-                properties = {
-                    putJsonObject("session_id") {
-                        put("type", "string")
-                        put("description", "Active session ID to stop.")
-                    }
-                    putJsonObject("agent") { put("type", "string"); put("description", "Disambiguate the session provider.") }
-                    putJsonObject("turn_id") { put("type", "string"); put("description", "Expected current native turn ID.") }
-                },
-                required = listOf("session_id"),
-                readOnlyHint = false,
-                idempotentHint = false
-            )
-        }
-
-        snapshot.checks.forEach { addTool(it.tool, it.description) }
+        if (!authorized(ticket, auth)) return ExternalMcpExtensions.respond(client, 401)
+        ExternalMcpExtensions.respond(client, 200, response.toString(), sessionId = mcpSessionId)
     }
 
     private fun JsonObjectBuilder.handleToolCall(
@@ -542,22 +542,36 @@ object ExternalMcpGateway {
         ticket: Long,
         auth: String,
         rpcId: JsonElement,
+        remoteIp: String,
+        isRemoteLan: Boolean,
         error: (Int, String) -> Unit
     ) {
         val toolName = (params?.get("name") as? JsonPrimitive)?.takeIf { it.isString }?.content
             ?: return error(-32602, "Missing tool name")
-        val rawArgs = params["arguments"]
-        val args = when (rawArgs) {
+        val args = when (val rawArgs = params["arguments"]) {
             null -> JsonObject(emptyMap())
             is JsonObject -> rawArgs
             else -> return error(-32602, "arguments must be an object")
         }
+
+        val callStartMs = System.currentTimeMillis()
+        val tier = ExternalMcpPolicy.classifyTool(toolName)
 
         fun rejectUnknownKeys(allowed: Set<String>): Boolean {
             if (args.keys.any { it !in allowed }) {
                 error(-32602, "Unsupported argument")
                 return true
             }
+            return false
+        }
+
+        fun checkApproval(): Boolean {
+            if (!ExternalMcpPolicy.requiresRuntimeApproval(tier, isRemoteLan)) return true
+            val decision = ExternalMcpApproval.requestApproval(appContext, toolName, tier, remoteIp)
+            if (decision == ExternalMcpDecision.ALLOWED) return true
+            recordAudit(remoteIp, toolName, tier, decision, System.currentTimeMillis() - callStartMs)
+            val msg = if (decision == ExternalMcpDecision.TIMEOUT) "Approval timed out" else "Approval denied by user"
+            error(-32001, msg)
             return false
         }
 
@@ -568,12 +582,12 @@ object ExternalMcpGateway {
             fun allowed() = authorized(ticket, auth) &&
                 (if (drive) current.value.allowDriveAgent else current.value.allowReadSessions)
             if (bridge == null || !allowed()) return error(-32602, "Tool unavailable")
+            if (!checkApproval()) return
             val result = runCatching { bridge.call(operation, payload, ::allowed) }
                 .getOrElse {
+                    recordAudit(remoteIp, toolName, tier, ExternalMcpDecision.ERROR, System.currentTimeMillis() - callStartMs)
                     if (!allowed()) return error(-32603, "Tool authorization changed")
                     if (operation == "run_agent") {
-                        // Lost transport does not prove non-dispatch. Preserve the
-                        // request ID so the caller can query instead of replaying.
                         putResult(buildJsonObject {
                             put("status", "unknown")
                             put("request_id", payload["request_id"] ?: JsonNull)
@@ -584,15 +598,24 @@ object ExternalMcpGateway {
                     return error(-32603, "Local Agent request not confirmed")
                 }
             if (!allowed()) return error(-32603, "Tool authorization changed")
-            putResult(result.toString(), isError = result["status"]?.jsonPrimitive?.content == "failed")
+            val isErr = result["status"]?.jsonPrimitive?.content == "failed"
+            recordAudit(
+                remoteIp, toolName, tier,
+                if (isErr) ExternalMcpDecision.ERROR else ExternalMcpDecision.ALLOWED,
+                System.currentTimeMillis() - callStartMs
+            )
+            putResult(result.toString(), isError = isErr)
         }
+
         fun validOptionalStrings(vararg keys: String) = keys.all { key ->
             args[key] == null || args[key] is JsonNull || parseOptionalString(args, key) != null
         }
+
         when (toolName) {
             "agclio_status" -> {
                 if (rejectUnknownKeys(emptySet())) return
                 if (!snapshot.allowReadSessions || bridge == null) {
+                    recordAudit(remoteIp, toolName, tier, ExternalMcpDecision.ALLOWED, System.currentTimeMillis() - callStartMs)
                     putResult(buildJsonObject { put("status", "ready") }.toString())
                 } else forward("status", args)
             }
@@ -614,86 +637,76 @@ object ExternalMcpGateway {
                 forward("get_session", args)
             }
             "agclio_run_agent" -> {
-                if (rejectUnknownKeys(setOf("prompt","agent","session_id","wait_seconds","request_id","target"))) return
+                if (rejectUnknownKeys(setOf("prompt", "agent", "session_id", "wait_seconds", "request_id", "target"))) return
                 val prompt = parseRequiredString(args, "prompt") ?: return error(-32602, "Missing or invalid prompt")
                 if (!validOptionalStrings("agent", "session_id", "request_id", "target"))
                     return error(-32602, "Invalid agent/session/request/target")
                 val wait = parseOptionalInt(args, "wait_seconds", DEFAULT_WAIT_SECONDS, 0, MAX_WAIT_SECONDS)
                     ?: return error(-32602, "Invalid wait_seconds")
-                // Older callers have no explicit id. Deduplicate the same RPC ID and intent
-                // within the current paired gateway generation; new clients should
-                // supply a durable request_id across reconnects/app restarts.
                 val requestId = parseOptionalString(args, "request_id") ?: UUID.nameUUIDFromBytes(
-                    (mcpSessionId + ":" + rpcId.toString() + ":" + JsonObject(args.toSortedMap().filterKeys { it != "wait_seconds" }).toString()).toByteArray(Charsets.UTF_8)).toString()
-                forward("run_agent", JsonObject(args + mapOf("prompt" to JsonPrimitive(prompt),
-                    "wait_seconds" to JsonPrimitive(wait), "request_id" to JsonPrimitive(requestId))), drive = true)
+                    (mcpSessionId + ":" + rpcId.toString() + ":" +
+                        JsonObject(args.toSortedMap().filterKeys { it != "wait_seconds" }).toString()).toByteArray(Charsets.UTF_8)
+                ).toString()
+                forward("run_agent", JsonObject(args + mapOf(
+                    "prompt" to JsonPrimitive(prompt),
+                    "wait_seconds" to JsonPrimitive(wait),
+                    "request_id" to JsonPrimitive(requestId)
+                )), drive = true)
             }
             "agclio_stop_session" -> {
-                if (rejectUnknownKeys(setOf("session_id","agent","turn_id"))) return
-                if (parseRequiredString(args, "session_id") == null || !validOptionalStrings("agent","turn_id"))
+                if (rejectUnknownKeys(setOf("session_id", "agent", "turn_id"))) return
+                if (parseRequiredString(args, "session_id") == null || !validOptionalStrings("agent", "turn_id"))
                     return error(-32602, "Missing or invalid session/agent/turn")
                 forward("stop_session", args, drive = true)
             }
             else -> {
                 val chosen = snapshot.checks.firstOrNull { it.tool == toolName }
-                if (chosen == null) return error(-32602, "Tool unavailable")
-                if (rejectUnknownKeys(emptySet())) return
-                if (!authorized(ticket, auth)) return error(-32603, "Unauthorized")
-                val checker = permissionChecker ?: return error(-32603, "Check unavailable")
-                val allowed = runCatching { checker(chosen) }.getOrNull()
-                if (chosen !in current.value.checks) error(-32602, "Tool unavailable")
-                else if (allowed == null) error(-32603, "Check unavailable")
-                else putResult("${chosen.label}=$allowed")
+                if (chosen != null) {
+                    if (rejectUnknownKeys(emptySet())) return
+                    if (!authorized(ticket, auth)) return error(-32603, "Unauthorized")
+                    val checker = permissionChecker ?: return error(-32603, "Check unavailable")
+                    val allowed = runCatching { checker(chosen) }.getOrNull()
+                    if (chosen !in current.value.checks) error(-32602, "Tool unavailable")
+                    else if (allowed == null) error(-32603, "Check unavailable")
+                    else {
+                        recordAudit(remoteIp, toolName, tier, ExternalMcpDecision.ALLOWED, System.currentTimeMillis() - callStartMs)
+                        putResult("${chosen.label}=$allowed")
+                    }
+                    return
+                }
+                if (ExternalMcpExtensions.isExtendedToolEnabled(toolName, snapshot)) {
+                    val ctx = appContext ?: return error(-32603, "Android context unavailable")
+                    if (!authorized(ticket, auth)) return error(-32603, "Unauthorized")
+                    if (!checkApproval()) return
+                    val outcome = runCatching { ExternalMcpExtensions.callExtendedTool(ctx, toolName, args) }
+                    val (text, isErr) = outcome.getOrElse { ex ->
+                        recordAudit(remoteIp, toolName, tier, ExternalMcpDecision.ERROR, System.currentTimeMillis() - callStartMs)
+                        return error(-32603, ex.message ?: "Tool execution failed")
+                    }
+                    recordAudit(
+                        remoteIp, toolName, tier,
+                        if (isErr) ExternalMcpDecision.ERROR else ExternalMcpDecision.ALLOWED,
+                        System.currentTimeMillis() - callStartMs
+                    )
+                    putResult(text, isError = isErr)
+                    return
+                }
+                error(-32602, "Tool unavailable")
             }
         }
     }
 
-    private fun parseRequiredString(args: JsonObject, key: String): String? {
-        val primitive = args[key] as? JsonPrimitive ?: return null
-        if (!primitive.isString) return null
-        return primitive.content.trim().takeIf { it.isNotEmpty() }
-    }
+    private fun parseRequiredString(args: JsonObject, key: String): String? =
+        (args[key] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }
 
-    private fun parseOptionalString(args: JsonObject, key: String): String? {
-        val el = args[key] ?: return null
-        val primitive = el as? JsonPrimitive ?: return null
-        if (!primitive.isString) return null
-        return primitive.content.trim().takeIf { it.isNotEmpty() }
-    }
+    private fun parseOptionalString(args: JsonObject, key: String): String? =
+        (args[key] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }
 
     private fun parseOptionalInt(args: JsonObject, key: String, default: Int, min: Int, max: Int): Int? {
         val el = args[key]?.takeUnless { it is JsonNull } ?: return default
         val primitive = el as? JsonPrimitive ?: return null
         if (primitive.isString) return null
-        val parsed = primitive.intOrNull ?: return null
-        return parsed.takeIf { it in min..max }
-    }
-
-    private fun JsonArrayBuilder.addTool(
-        name: String,
-        description: String,
-        properties: JsonObjectBuilder.() -> Unit = {},
-        required: List<String> = emptyList(),
-        readOnlyHint: Boolean = true,
-        idempotentHint: Boolean = false,
-        openWorldHint: Boolean = false
-    ) = addJsonObject {
-        put("name", name)
-        put("description", description)
-        putJsonObject("inputSchema") {
-            put("type", "object")
-            putJsonObject("properties", properties)
-            if (required.isNotEmpty()) {
-                putJsonArray("required") { required.forEach { add(JsonPrimitive(it)) } }
-            }
-            put("additionalProperties", false)
-        }
-        putJsonObject("annotations") {
-            put("readOnlyHint", readOnlyHint)
-            if (!readOnlyHint) put("destructiveHint", false)
-            if (idempotentHint) put("idempotentHint", true)
-            if (openWorldHint) put("openWorldHint", true)
-        }
+        return primitive.intOrNull?.takeIf { it in min..max }
     }
 
     private fun JsonObjectBuilder.putResult(value: String, isError: Boolean = false) = putJsonObject("result") {
@@ -701,34 +714,4 @@ object ExternalMcpGateway {
         if (isError) put("isError", true)
     }
 
-    private fun respond(client: Socket, code: Int, body: String = "", sessionId: String? = null) {
-        val data = body.toByteArray()
-        val reason = when (code) {
-            200 -> "OK"
-            202 -> "Accepted"
-            204 -> "No Content"
-            400 -> "Bad Request"
-            401 -> "Unauthorized"
-            403 -> "Forbidden"
-            405 -> "Method Not Allowed"
-            411 -> "Length Required"
-            413 -> "Payload Too Large"
-            415 -> "Unsupported Media Type"
-            else -> "Error"
-        }
-        val head = buildString {
-            append("HTTP/1.1 $code $reason\r\n")
-            if (code == 401) append("WWW-Authenticate: Bearer\r\n")
-            if (code == 405) append("Allow: POST, DELETE\r\n")
-            if (!sessionId.isNullOrEmpty() && code < 400) append("Mcp-Session-Id: $sessionId\r\n")
-            append("Cache-Control: no-store\r\nConnection: close\r\n")
-            if (data.isNotEmpty()) append("Content-Type: application/json\r\n")
-            append("Content-Length: ${data.size}\r\n\r\n")
-        }
-        client.getOutputStream().apply {
-            write(head.toByteArray())
-            if (data.isNotEmpty()) write(data)
-            flush()
-        }
-    }
 }
