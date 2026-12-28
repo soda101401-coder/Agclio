@@ -503,7 +503,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     let mut session_store_cleanup = None;
     let mut runtime_lifecycle = None;
     let mut residency_host=None;
-    let mut residency_runtime=None;
+    let mut cli_stop_state = None;
     let mut residency_inventory=None;
     let mut app = Router::new().route("/api/health", any(health));
     if let Some(auth) = auth {
@@ -740,23 +740,22 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         session_store_cleanup = Some(session_rt.store().clone());
         runtime_lifecycle = Some(session_rt.lifecycle_handle());
         residency_host=session_rt.host_requests_handle();
-        residency_runtime=Some(session_rt.clone());
         if let Some(ref tc_plane) = team_control_plane {
             tc_plane.attach_session_runtime(session_rt.clone());
         }
         protected = protected.merge(session_rt.routes());
         if agy_hub_cleanup.is_some() { capabilities.push("agy-native-auth-stream-v2"); }
-        protected = protected.merge(session_runtime::cli_stop_idle::routes(
-            session_runtime::cli_stop_idle::CliStopIdleState {
-                runtime: Some(session_rt.clone()),
-                store: session_store_cleanup.clone(),
-                codex: local_codex_cleanup.clone(),
-                claude: local_claude_cleanup.clone(),
-                opencode: local_opencode_cleanup.clone(),
-                dsh: dsh_cleanup.clone(),
-                agy_hub: residency_inventory.as_ref().and_then(|inv| inv.agy_hub.clone()),
-            },
-        ));
+        let cli_stop = session_runtime::cli_stop_idle::CliStopIdleState {
+            runtime: Some(session_rt.clone()),
+            store: session_store_cleanup.clone(),
+            codex: local_codex_cleanup.clone(),
+            claude: local_claude_cleanup.clone(),
+            opencode: local_opencode_cleanup.clone(),
+            dsh: dsh_cleanup.clone(),
+            agy_hub: residency_inventory.as_ref().and_then(|inv| inv.agy_hub.clone()),
+        };
+        protected = protected.merge(session_runtime::cli_stop_idle::routes(cli_stop.clone()));
+        cli_stop_state = Some(cli_stop);
         capabilities.push("cli-stop-idle-v1");
         if bootstrap::android().is_some() {
             if let Some(broker)=session_rt.host_requests_handle() {
@@ -795,15 +794,17 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     }
     // Android owns its selected Linux environment and enabled CLI process
     // lifetime. No Rust focus/background/pressure reaper runs in that host.
-    if let Some(lifecycle) = runtime_lifecycle.clone().filter(|_| bootstrap::android().is_none()) {
-        let codex_reaper = local_codex_cleanup.clone();
-        let claude_reaper = local_claude_cleanup.clone();
-        let opencode_reaper = local_opencode_cleanup.clone();
-        let dsh_reaper = dsh_cleanup.clone();
+    if let Some((lifecycle, cli_stop)) = runtime_lifecycle.zip(cli_stop_state)
+        .filter(|_| bootstrap::android().is_none())
+    {
         let reaper_shutdown = shutdown.clone();
-        let store=session_store_cleanup.clone();
         tokio::spawn(async move {
-            use session_runtime::{residency::{Key,Candidate,Residency,Strategy},types::ProviderId};
+            use session_runtime::{
+                cli_stop_idle::ResidentTarget,
+                residency::{Candidate, Key, Residency, Strategy},
+                types::ProviderId,
+            };
+            let store = cli_stop.store.as_ref();
             let mut residency=Residency::default();let origin=std::time::Instant::now();
             let mut ticker = tokio::time::interval(Duration::from_secs(if residency_host.is_some(){5}else{15}));
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -821,12 +822,12 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                             let native_idle_opt_in = policy.mode == session_runtime::RuntimeLifecycleMode::OnDemand
                                 && policy.idle_reap_secs >= 30;
                             let mut keys: Vec<Key> = Vec::new();
-                            if let Some(h) = &codex_reaper { keys.extend(h.residency_keys(&activity.profile)); }
-                            if let Some(h) = &opencode_reaper { keys.extend(h.residency_keys()); }
+                            if let Some(h) = &cli_stop.codex { keys.extend(h.residency_keys(&activity.profile)); }
+                            if let Some(h) = &cli_stop.opencode { keys.extend(h.residency_keys()); }
                             if native_idle_opt_in {
                                 if let Some(binding) = &host_binding {
-                                    if let Some(h) = &claude_reaper { keys.extend(h.residency_keys(&binding.runtime_id)); }
-                                    if let Some(h) = &dsh_reaper { keys.extend(h.residency_key(&activity.profile, &binding.runtime_id)); }
+                                    if let Some(h) = &cli_stop.claude { keys.extend(h.residency_keys(&binding.runtime_id)); }
+                                    if let Some(h) = &cli_stop.dsh { keys.extend(h.residency_key(&activity.profile, &binding.runtime_id)); }
                                 }
                             }
                             let reserved = match &residency_inventory {
@@ -836,8 +837,8 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                             let candidates = keys.into_iter().map(|key| Candidate {
                                 focused: activity.focused(key.provider, &key.runtime),
                                 protected: activity.external_work
-                                    || residency_runtime.as_ref().is_some_and(|r| r.independent_host_work())
-                                    || store.as_ref().is_some_and(|s| s.runtime_has_active_work(key.provider, &key.runtime)),
+                                    || cli_stop.runtime.as_ref().is_some_and(|r| r.independent_host_work())
+                                    || store.is_some_and(|s| s.runtime_has_active_work(key.provider, &key.runtime)),
                                 key,
                             }).collect();
                             let strategy = policy.strategy.unwrap_or(if policy.mode == session_runtime::RuntimeLifecycleMode::KeepWarm {
@@ -848,9 +849,9 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                             for key in residency.recheck_budget(now, strategy, bg, activity.pressure, candidates, startup, reserved) {
                                 let still = broker.observed_activity().is_some_and(|a| a.profile == activity.profile
                                     && !a.external_work && !a.focused(key.provider, &key.runtime));
-                                if !still || residency_runtime.as_ref().is_some_and(|r| r.independent_host_work())
+                                if !still || cli_stop.runtime.as_ref().is_some_and(|r| r.independent_host_work())
                                     || *lifecycle.read().unwrap_or_else(|e| e.into_inner()) != policy
-                                    || store.as_ref().is_some_and(|s| s.runtime_has_active_work(key.provider, &key.runtime)) {
+                                    || store.is_some_and(|s| s.runtime_has_active_work(key.provider, &key.runtime)) {
                                     residency.deferred(&key, now);
                                     continue;
                                 }
@@ -859,13 +860,12 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                                     residency.deferred(&key, now);
                                     continue;
                                 }
-                                let released = match key.provider {
-                                    ProviderId::Codex => if let Some(h) = &codex_reaper { h.reap_resident(&key.runtime, &key.generation).await } else { false },
-                                    ProviderId::Opencode => if let Some(h) = &opencode_reaper { h.reap_resident(&key.runtime, &key.generation, store.as_ref()).await } else { false },
-                                    ProviderId::Claude => if let Some(h) = &claude_reaper { h.reap_resident(&key.runtime, &key.generation, idle_floor).await } else { false },
-                                    ProviderId::Dsh => if let Some(h) = &dsh_reaper { h.reap_resident(&activity.profile, &key.runtime, &key.generation, idle_floor, store.as_ref()).await } else { false },
-                                    _ => false,
+                                let target = ResidentTarget {
+                                    runtime: &key.runtime,
+                                    generation: &key.generation,
+                                    profile: Some(&activity.profile),
                                 };
+                                let released = cli_stop.reap(key.provider, idle_floor, Some(target)).await > 0;
                                 if !released { residency.deferred(&key, now); }
                             }
                             continue
@@ -874,17 +874,8 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                             continue;
                         }
                         let idle_after = Duration::from_secs(policy.idle_reap_secs);
-                        if let Some(ref host) = codex_reaper {
-                            let _ = host.reap_idle(idle_after).await;
-                        }
-                        if let Some(ref host) = claude_reaper {
-                            let _ = host.reap_idle(idle_after).await;
-                        }
-                        if let Some(ref host) = opencode_reaper {
-                            let _ = host.reap_idle(idle_after, store.as_ref()).await;
-                        }
-                        if let Some(ref host) = dsh_reaper {
-                            let _ = host.reap_idle(idle_after, store.as_ref()).await;
+                        for provider in [ProviderId::Codex, ProviderId::Claude, ProviderId::Opencode, ProviderId::Dsh] {
+                            let _ = cli_stop.reap(provider, idle_after, None).await;
                         }
                     }
                 }

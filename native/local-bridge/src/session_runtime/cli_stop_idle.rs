@@ -34,6 +34,76 @@ pub(crate) struct CliStopIdleState {
     pub agy_hub: Option<crate::agy_hub_host::LocalInventory>,
 }
 
+pub(crate) struct ResidentTarget<'a> {
+    pub runtime: &'a str,
+    pub generation: &'a str,
+    pub profile: Option<&'a str>,
+}
+
+impl CliStopIdleState {
+    fn has_live(&self, provider: ProviderId) -> bool {
+        match provider {
+            ProviderId::Codex => self.codex.as_ref().is_some_and(|host| host.active_count() > 0),
+            ProviderId::Claude => self.claude.as_ref().is_some_and(|host| host.active_count() > 0),
+            ProviderId::Opencode => self.opencode.as_ref().is_some_and(|host| host.active_count() > 0),
+            ProviderId::Dsh => self.dsh.as_ref().is_some_and(|host| host.occupied_count() > 0),
+            ProviderId::Agy => self.agy_hub.as_ref().is_some_and(|host| host.has_live()),
+            _ => false,
+        }
+    }
+
+    // The caller decides when to reap and checks work leases; both policies
+    // use these same native stop operations and their provider-specific receipts.
+    pub(crate) async fn reap(
+        &self,
+        provider: ProviderId,
+        idle_after: Duration,
+        target: Option<ResidentTarget<'_>>,
+    ) -> usize {
+        let store = self.store.as_ref();
+        match provider {
+            ProviderId::Codex => {
+                let Some(host) = &self.codex else { return 0 };
+                match target {
+                    Some(t) => usize::from(host.reap_resident(t.runtime, t.generation).await),
+                    None => host.reap_idle(idle_after).await,
+                }
+            }
+            ProviderId::Claude => {
+                let Some(host) = &self.claude else { return 0 };
+                match target {
+                    Some(t) => usize::from(host.reap_resident(t.runtime, t.generation, idle_after).await),
+                    None => host.reap_idle(idle_after).await,
+                }
+            }
+            ProviderId::Opencode => {
+                let Some(host) = &self.opencode else { return 0 };
+                match target {
+                    Some(t) => usize::from(host.reap_resident(t.runtime, t.generation, store).await),
+                    None => host.reap_idle(idle_after, store).await,
+                }
+            }
+            ProviderId::Dsh => {
+                let Some(host) = &self.dsh else { return 0 };
+                match target {
+                    Some(ResidentTarget { runtime, generation, profile: Some(profile) }) => {
+                        usize::from(host.reap_resident(profile, runtime, generation, idle_after, store).await)
+                    }
+                    _ => host.reap_idle(idle_after, store).await,
+                }
+            }
+            ProviderId::Agy => {
+                let Some(host) = &self.agy_hub else { return 0 };
+                match target {
+                    Some(t) => usize::from(host.reap_resident(t.runtime, t.generation, idle_after, store).await),
+                    None => host.reap_idle(idle_after, store).await,
+                }
+            }
+            _ => 0,
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct StopIdleRequest {
@@ -97,79 +167,13 @@ async fn stop_idle(
         }
     }
 
-    let (stopped, had_live) = match req.provider {
-        ProviderId::Codex => match &state.codex {
-            Some(host) => {
-                let had_live = host.active_count() > 0;
-                let stopped = match (runtime_filter, generation_filter) {
-                    (Some(rt), Some(generation)) => usize::from(host.reap_resident(rt, generation).await),
-                    _ => host.reap_idle(idle_after).await,
-                };
-                (stopped, had_live)
-            }
-            None => (0, false),
-        },
-        ProviderId::Claude => match &state.claude {
-            Some(host) => {
-                let had_live = host.active_count() > 0;
-                let stopped = match (runtime_filter, generation_filter) {
-                    (Some(rt), Some(generation)) => {
-                        usize::from(host.reap_resident(rt, generation, idle_after).await)
-                    }
-                    _ => host.reap_idle(idle_after).await,
-                };
-                (stopped, had_live)
-            }
-            None => (0, false),
-        },
-        ProviderId::Opencode => match &state.opencode {
-            Some(host) => {
-                let had_live = host.active_count() > 0;
-                let stopped = match (runtime_filter, generation_filter) {
-                    (Some(rt), Some(generation)) => {
-                        usize::from(host.reap_resident(rt, generation, state.store.as_ref()).await)
-                    }
-                    _ => host.reap_idle(idle_after, state.store.as_ref()).await,
-                };
-                (stopped, had_live)
-            }
-            None => (0, false),
-        },
-        ProviderId::Dsh => match &state.dsh {
-            Some(host) => {
-                let had_live = host.occupied_count() > 0;
-                let stopped = match (
-                    req.profile.as_deref().filter(|s| !s.trim().is_empty()),
-                    runtime_filter,
-                    generation_filter,
-                ) {
-                    (Some(profile), Some(rt), Some(generation)) => usize::from(
-                        host.reap_resident(profile, rt, generation, idle_after, state.store.as_ref())
-                            .await,
-                    ),
-                    _ => host.reap_idle(idle_after, state.store.as_ref()).await,
-                };
-                (stopped, had_live)
-            }
-            None => (0, false),
-        },
-        ProviderId::Agy => match &state.agy_hub {
-            Some(host) => {
-                let had_live = host.has_live();
-                let stopped = match (runtime_filter, generation_filter) {
-                    (Some(rt), Some(generation)) => usize::from(
-                        host.reap_resident(rt, generation, idle_after, state.store.as_ref())
-                            .await,
-                    ),
-                    _ => host.reap_idle(idle_after, state.store.as_ref()).await,
-                };
-                (stopped, had_live)
-            }
-            None => (0, false),
-        },
-        _ => (0, false),
-    };
-
+    let target = runtime_filter.zip(generation_filter).map(|(runtime, generation)| ResidentTarget {
+        runtime,
+        generation,
+        profile: req.profile.as_deref().filter(|s| !s.trim().is_empty()),
+    });
+    let had_live = state.has_live(req.provider);
+    let stopped = state.reap(req.provider, idle_after, target).await;
     let busy = had_live && stopped == 0;
     (
         StatusCode::OK,
