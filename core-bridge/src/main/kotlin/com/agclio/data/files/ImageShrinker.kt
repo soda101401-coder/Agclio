@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.graphics.Rect
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import androidx.annotation.RequiresApi
@@ -63,6 +64,10 @@ object ImageShrinker {
     fun fromFileBatch(file: File, mimeType: String): List<Shrunk> =
         shrinkBatch(Input({ file.inputStream() }, file = file), mimeType, file.length(), allowTiling = true)
 
+    /** Encodes an already-decoded bitmap (e.g. annotated screenshot) under the same byte-budget loop; caller retains ownership. */
+    fun fromBitmap(bitmap: Bitmap, maxBytes: Int = MAX_ENCODED_BYTES): Shrunk =
+        Shrunk(encodeWithinBudget(bitmap, maxBytes), "image/jpeg")
+
     private fun shrinkBatch(input: Input, mimeType: String, size: Long, allowTiling: Boolean): List<Shrunk> {
         val header = sniffHeader(input)
         val sniffedMime = header?.let { ImageContainerGuard.sniffMimeType(it) }
@@ -80,10 +85,14 @@ object ImageShrinker {
         }
         val w = bounds.outWidth
         val h = bounds.outHeight
+        if (ImageContainerGuard.exceedsPixelBudget(w, h)) return emptyList()
 
-        // Only pass through original bytes when magic-byte-verified, within 2000 px, and within KEEP_BYTES.
+        val nonNormalOrientation = hasNonNormalExifOrientation(input, sniffedMime)
+
+        // Only pass through original bytes when magic-byte-verified, upright, within 2000 px, and within KEEP_BYTES.
         val passthroughMime = sniffedMime?.takeIf {
-            it in ImageContainerGuard.SAFE_PASSTHROUGH_MIMES &&
+            !nonNormalOrientation &&
+                it in ImageContainerGuard.SAFE_PASSTHROUGH_MIMES &&
                 w in 1..MAX_SIDE && h in 1..MAX_SIDE &&
                 (size in 1..KEEP_BYTES || size <= 0L)
         }
@@ -94,7 +103,7 @@ object ImageShrinker {
             }
         }
 
-        if (allowTiling && w > 0 && h > 0) {
+        if (allowTiling && !nonNormalOrientation && w > 0 && h > 0) {
             val slices = ImageContainerGuard.computeTileSlices(w, h, MAX_SIDE)
             if (slices.size > 1) {
                 val tiled = decodeTiled(input, w, slices)
@@ -124,6 +133,21 @@ object ImageShrinker {
         }
     }.getOrNull()
 
+    private fun hasNonNormalExifOrientation(input: Input, sniffedMime: String?): Boolean {
+        if (sniffedMime != "image/jpeg" && sniffedMime != "image/webp" &&
+            sniffedMime != "image/heic" && sniffedMime != "image/heif"
+        ) return false
+        return runCatching {
+            input.open()?.use { stream ->
+                val orientation = ExifInterface(stream).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL,
+                )
+                orientation != ExifInterface.ORIENTATION_NORMAL && orientation != ExifInterface.ORIENTATION_UNDEFINED
+            } ?: false
+        }.getOrDefault(false)
+    }
+
     private fun readBoundedBytes(input: Input, maxBytes: Int): ByteArray? = runCatching {
         input.open()?.use { stream ->
             val out = ByteArrayOutputStream(min(maxBytes, 64 * 1024))
@@ -150,6 +174,7 @@ object ImageShrinker {
             input.open()?.use { openRegionDecoder(it) }
         }.getOrNull() ?: return emptyList()
 
+        val perTileBudget = ImageContainerGuard.tileByteBudget(slices.size, MAX_ENCODED_BYTES)
         return try {
             val results = ArrayList<Shrunk>(slices.size)
             for (slice in slices) {
@@ -164,7 +189,7 @@ object ImageShrinker {
                 }.getOrNull() ?: return emptyList()
                 val fitted = fitMaxSide(region)
                 val bytes = try {
-                    encodeWithinBudget(fitted)
+                    encodeWithinBudget(fitted, perTileBudget)
                 } finally {
                     fitted.recycle()
                 }
@@ -193,6 +218,7 @@ object ImageShrinker {
             ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                 val w = info.size.width
                 val h = info.size.height
+                check(!ImageContainerGuard.exceedsPixelBudget(w, h)) { "Image exceeds pixel budget" }
                 val scale = minOf(1f, MAX_SIDE.toFloat() / max(w, h))
                 if (scale < 1f) {
                     decoder.setTargetSize(max(1, (w * scale).roundToInt()), max(1, (h * scale).roundToInt()))
@@ -236,24 +262,24 @@ object ImageShrinker {
      * Encodes to JPEG within [MAX_ENCODED_BYTES]: tries quality steps first, then area-ratio downscales
      * until the encoded payload fits safely under downstream provider inline limits.
      */
-    private fun encodeWithinBudget(source: Bitmap): ByteArray {
+    private fun encodeWithinBudget(source: Bitmap, maxBytes: Int = MAX_ENCODED_BYTES): ByteArray {
         val opaque = flattenAlpha(source)
         var working: Bitmap = opaque
         try {
             var bestBytes = compressJpeg(working, ImageContainerGuard.ADAPTIVE_JPEG_QUALITIES[0])
-            if (bestBytes.size <= MAX_ENCODED_BYTES) return bestBytes
+            if (bestBytes.size <= maxBytes) return bestBytes
 
             for (i in 1 until ImageContainerGuard.ADAPTIVE_JPEG_QUALITIES.size) {
                 val candidate = compressJpeg(working, ImageContainerGuard.ADAPTIVE_JPEG_QUALITIES[i])
                 if (candidate.size < bestBytes.size) bestBytes = candidate
-                if (bestBytes.size <= MAX_ENCODED_BYTES) return bestBytes
+                if (bestBytes.size <= maxBytes) return bestBytes
             }
 
             val lowestQuality = ImageContainerGuard.ADAPTIVE_JPEG_QUALITIES.last()
             repeat(ImageContainerGuard.ADAPTIVE_MAX_SCALE_ROUNDS) {
                 val currentBig = max(working.width, working.height)
                 if (currentBig <= ImageContainerGuard.ADAPTIVE_MIN_EDGE) return bestBytes
-                val rawFactor = ImageContainerGuard.computeAdaptiveScaleFactor(bestBytes.size, MAX_ENCODED_BYTES)
+                val rawFactor = ImageContainerGuard.computeAdaptiveScaleFactor(bestBytes.size, maxBytes)
                 val factor = max(rawFactor, ImageContainerGuard.ADAPTIVE_MIN_EDGE.toFloat() / currentBig.toFloat())
                 val nextW = max(1, (working.width * factor).roundToInt())
                 val nextH = max(1, (working.height * factor).roundToInt())
@@ -265,7 +291,7 @@ object ImageShrinker {
 
                 val candidate = compressJpeg(working, lowestQuality)
                 if (candidate.size < bestBytes.size) bestBytes = candidate
-                if (bestBytes.size <= MAX_ENCODED_BYTES) return bestBytes
+                if (bestBytes.size <= maxBytes) return bestBytes
             }
             return bestBytes
         } finally {

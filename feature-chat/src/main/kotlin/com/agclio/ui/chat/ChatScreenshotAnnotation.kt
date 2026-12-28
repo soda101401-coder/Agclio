@@ -59,7 +59,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -485,10 +484,7 @@ private fun renderScreenshot(source: Bitmap, boxes: List<ScreenshotBox>): ByteAr
         canvas.drawColor(android.graphics.Color.WHITE)
         canvas.drawBitmap(source, 0f, 0f, null)
         drawMarks(canvas, copy.width.toFloat(), copy.height.toFloat(), boxes, Paint(Paint.ANTI_ALIAS_FLAG))
-        return ByteArrayOutputStream().use { bytes ->
-            check(copy.compress(Bitmap.CompressFormat.JPEG, 90, bytes))
-            bytes.toByteArray()
-        }
+        return ImageShrinker.fromBitmap(copy).bytes
     } finally {
         copy.recycle()
     }

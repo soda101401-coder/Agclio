@@ -17,6 +17,9 @@ internal object ImageContainerGuard {
     const val TILE_MAX_COUNT = 6
     const val ADAPTIVE_MIN_EDGE = 512
     const val ADAPTIVE_MAX_SCALE_ROUNDS = 4
+    const val MAX_SOURCE_PIXELS = 100_000_000L
+    const val MAX_TILED_TOTAL_BYTES = 7_500_000
+    const val MIN_TILE_BUDGET_BYTES = 900_000
 
     private const val MAX_TIFF_OFFSET = 512L * 1024L * 1024L
     private const val MAX_TIFF_ENTRIES = 65535L
@@ -142,6 +145,18 @@ internal object ImageContainerGuard {
             }
         }
         return if (slices.size > 1) slices else emptyList()
+    }
+
+    /** Rejects pathological/decompression-bomb headers before allocating native decode buffers. */
+    fun exceedsPixelBudget(width: Int, height: Int, maxPixels: Long = MAX_SOURCE_PIXELS): Boolean {
+        if (width <= 0 || height <= 0 || maxPixels <= 0L) return false
+        return width.toLong() * height.toLong() > maxPixels
+    }
+
+    /** Tightens per-tile raw byte budget when a tall screenshot splits into multiple tiles so total turn payload stays bounded. */
+    fun tileByteBudget(tileCount: Int, singleImageMaxBytes: Int = ImageShrinker.MAX_ENCODED_BYTES): Int {
+        if (tileCount <= 1) return singleImageMaxBytes
+        return (MAX_TILED_TOTAL_BYTES / tileCount).coerceIn(MIN_TILE_BUDGET_BYTES, singleImageMaxBytes)
     }
 
     /** Computes the next linear downscale factor when an encoded JPEG still exceeds the raw byte budget. */

@@ -118,9 +118,20 @@ class ImageShrinkerTest {
     }
 
     @Test
-    fun constantsStaySafelyUnderDownstreamInlineLimits() {
+    fun pixelBudgetAndPerTileBudgetStayWithinSafeBounds() {
         assertEquals(2000, ImageShrinker.MAX_SIDE)
         assertTrue(ImageShrinker.MAX_ENCODED_BYTES < 3_500_000)
+
+        assertFalse(ImageContainerGuard.exceedsPixelBudget(8192, 6144)) // ~50 MP photo
+        assertFalse(ImageContainerGuard.exceedsPixelBudget(10000, 10000)) // exact 100 MP boundary
+        assertTrue(ImageContainerGuard.exceedsPixelBudget(10001, 10000))
+        assertTrue(ImageContainerGuard.exceedsPixelBudget(60000, 60000))
+
+        assertEquals(ImageShrinker.MAX_ENCODED_BYTES, ImageContainerGuard.tileByteBudget(1))
+        assertEquals(ImageShrinker.MAX_ENCODED_BYTES, ImageContainerGuard.tileByteBudget(2))
+        assertEquals(2_500_000, ImageContainerGuard.tileByteBudget(3))
+        assertEquals(1_250_000, ImageContainerGuard.tileByteBudget(6))
+        assertTrue(ImageContainerGuard.tileByteBudget(6) * 6 <= ImageContainerGuard.MAX_TILED_TOTAL_BYTES)
     }
 
     private fun ftypBox(major: String, compat: List<String>): ByteArray {
