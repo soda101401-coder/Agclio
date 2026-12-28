@@ -27,7 +27,9 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -44,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -361,6 +364,61 @@ internal fun ChatComposerLiveStrips(
     }
 }
 
+/**
+ * Unified compact pill chip for auxiliary strips rendered above the chat composer
+ * (pending thread references/handoffs, Plan Mode, archived callout, prompt suggestions, DSH dock).
+ * Enforces a consistent 32dp minimum height, hairline border, and `labelMedium` typography.
+ */
+@Composable
+internal fun ComposerCompactChip(
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    contentPadding: PaddingValues = PaddingValues(
+        horizontal = AgclioDesign.spacing.md,
+        vertical = AgclioDesign.spacing.xs,
+    ),
+    content: @Composable RowScope.() -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pillShape = RoundedCornerShape(AgclioDesign.radii.pill)
+    Surface(
+        modifier = modifier.then(if (onClick != null) Modifier.pressScaleFeedback(interaction) else Modifier),
+        shape = pillShape,
+        color = containerColor,
+        contentColor = contentColor,
+        border = BorderStroke(
+            width = AgclioDesign.borders.hairline,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+        ),
+        tonalElevation = AgclioDesign.elevation.flat,
+        shadowElevation = AgclioDesign.elevation.flat,
+    ) {
+        Row(
+            modifier = Modifier
+                .heightIn(min = 32.dp)
+                .clip(pillShape)
+                .then(
+                    if (onClick != null) {
+                        Modifier.clickable(
+                            interactionSource = interaction,
+                            indication = LocalIndication.current,
+                            role = Role.Button,
+                            onClick = onClick,
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
+                .padding(contentPadding),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+            content = content,
+        )
+    }
+}
+
 @Composable
 private fun ArchivedChatCalloutBanner(
     onUnarchive: () -> Unit,
@@ -375,50 +433,26 @@ private fun ArchivedChatCalloutBanner(
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val interaction = remember { MutableInteractionSource() }
-        val pillShape = RoundedCornerShape(AgclioDesign.radii.pill)
         val contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-        Surface(
-            modifier = Modifier.pressScaleFeedback(interaction),
-            shape = pillShape,
-            color = MaterialTheme.colorScheme.secondaryContainer,
+        ComposerCompactChip(
+            onClick = onUnarchive,
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
             contentColor = contentColor,
-            border = BorderStroke(
-                AgclioDesign.borders.hairline,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-            ),
-            tonalElevation = AgclioDesign.elevation.flat,
-            shadowElevation = AgclioDesign.elevation.flat,
         ) {
-            Row(
-                modifier = Modifier
-                    .heightIn(min = 32.dp)
-                    .clip(pillShape)
-                    .clickable(
-                        interactionSource = interaction,
-                        indication = LocalIndication.current,
-                        role = Role.Button,
-                        onClick = onUnarchive,
-                    )
-                    .padding(
-                        horizontal = AgclioDesign.spacing.md,
-                        vertical = AgclioDesign.spacing.xs,
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-            ) {
-                Text(
-                    text = stringResource(R.string.composer_archived_chat_label),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = contentColor,
-                )
-                Text(
-                    text = "· ${stringResource(R.string.chat_history_drawer_unarchive)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = contentColor.copy(alpha = AgclioDesign.alpha.secondaryText),
-                )
-            }
+            Text(
+                text = stringResource(R.string.composer_archived_chat_label),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "· ${stringResource(R.string.chat_history_drawer_unarchive)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = contentColor.copy(alpha = AgclioDesign.alpha.secondaryText),
+                maxLines = 1,
+            )
         }
     }
 }
@@ -440,20 +474,9 @@ private fun PromptSuggestionsStrip(
         horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val pillShape = RoundedCornerShape(AgclioDesign.radii.pill)
         suggestions.forEach { suggestion ->
-            val interaction = remember(suggestion) { MutableInteractionSource() }
-            Surface(
-                modifier = Modifier.pressScaleFeedback(interaction),
-                shape = pillShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                border = BorderStroke(
-                    AgclioDesign.borders.hairline,
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                ),
-                tonalElevation = AgclioDesign.elevation.flat,
-                shadowElevation = AgclioDesign.elevation.flat,
+            ComposerCompactChip(
+                onClick = { onSelect(suggestion) },
             ) {
                 Text(
                     text = suggestion,
@@ -461,18 +484,6 @@ private fun PromptSuggestionsStrip(
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .clip(pillShape)
-                        .clickable(
-                            interactionSource = interaction,
-                            indication = LocalIndication.current,
-                            role = Role.Button,
-                            onClick = { onSelect(suggestion) },
-                        )
-                        .padding(
-                            horizontal = AgclioDesign.spacing.md,
-                            vertical = AgclioDesign.spacing.xs,
-                        ),
                 )
             }
         }
@@ -493,62 +504,37 @@ private fun PlanModeStatusBar(
             ),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val interaction = remember { MutableInteractionSource() }
-        val pillShape = RoundedCornerShape(AgclioDesign.radii.pill)
         val contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-        Surface(
-            modifier = Modifier.pressScaleFeedback(interaction),
-            shape = pillShape,
-            color = MaterialTheme.colorScheme.primaryContainer,
+        ComposerCompactChip(
+            onClick = onExit,
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentColor = contentColor,
-            border = BorderStroke(
-                AgclioDesign.borders.hairline,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-            ),
-            tonalElevation = AgclioDesign.elevation.flat,
-            shadowElevation = AgclioDesign.elevation.flat
         ) {
-            Row(
-                modifier = Modifier
-                    .heightIn(min = 32.dp)
-                    .clip(pillShape)
-                    .clickable(
-                        interactionSource = interaction,
-                        indication = LocalIndication.current,
-                        role = Role.Button,
-                        onClick = onExit
-                    )
-                    .padding(
-                        horizontal = AgclioDesign.spacing.md,
-                        vertical = AgclioDesign.spacing.xs
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-            ) {
-                Icon(
-                    imageVector = DsRoundedIcons.Plan,
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.size(AgclioDesign.iconSizes.xs)
-                )
-                Text(
-                    text = stringResource(R.string.chat_plan_mode_label),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = contentColor
-                )
-                Text(
-                    text = "· ${stringResource(R.string.chat_plan_mode_exit)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = contentColor.copy(alpha = AgclioDesign.alpha.secondaryText)
-                )
-                Icon(
-                    imageVector = DsRoundedIcons.Close,
-                    contentDescription = stringResource(R.string.chat_plan_mode_exit_description),
-                    tint = contentColor.copy(alpha = AgclioDesign.alpha.secondaryText),
-                    modifier = Modifier.size(AgclioDesign.iconSizes.xs)
-                )
-            }
+            Icon(
+                imageVector = DsRoundedIcons.Plan,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(AgclioDesign.iconSizes.xs)
+            )
+            Text(
+                text = stringResource(R.string.chat_plan_mode_label),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = contentColor,
+                maxLines = 1,
+            )
+            Text(
+                text = "· ${stringResource(R.string.chat_plan_mode_exit)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = contentColor.copy(alpha = AgclioDesign.alpha.secondaryText),
+                maxLines = 1,
+            )
+            Icon(
+                imageVector = DsRoundedIcons.Close,
+                contentDescription = stringResource(R.string.chat_plan_mode_exit_description),
+                tint = contentColor.copy(alpha = AgclioDesign.alpha.secondaryText),
+                modifier = Modifier.size(AgclioDesign.iconSizes.xs)
+            )
         }
     }
 }

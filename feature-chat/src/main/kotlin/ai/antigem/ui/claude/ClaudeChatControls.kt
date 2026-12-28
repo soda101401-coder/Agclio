@@ -52,6 +52,8 @@ import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsMetricBar
 import ai.antigem.ui.designsystem.DsSectionFooter
@@ -338,24 +340,19 @@ fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeSessionFacad
 @Composable
 fun ReadOnlySubagentNote(agentType: String?, modifier: Modifier = Modifier) {
     val typeName = agentType?.takeIf { it.isNotBlank() }
-    Surface(
-        modifier = modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-    ) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(DsRoundedIcons.Branch, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = if (typeName == null) {
-                    stringResource(R.string.claude_chat_controls_read_only_subagent)
-                } else {
-                    stringResource(R.string.claude_chat_controls_read_only_subagent_named, typeName)
-                },
-                fontSize = 12.5.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
-            )
-        }
+    val text = if (typeName == null) {
+        stringResource(R.string.claude_chat_controls_read_only_subagent)
+    } else {
+        stringResource(R.string.claude_chat_controls_read_only_subagent_named, typeName)
     }
+    DsHintBanner(
+        text = text,
+        icon = DsRoundedIcons.Branch,
+        tone = DsStatusTone.NEUTRAL,
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs),
+    )
 }
 

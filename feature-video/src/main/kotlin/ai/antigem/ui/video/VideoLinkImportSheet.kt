@@ -35,11 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import ai.antigem.core.resources.R
 import ai.antigem.core.video.LinkMediaImporter
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsBlockScanIndicator
@@ -48,11 +45,10 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsCard
 import ai.antigem.ui.designsystem.DsProgress
-import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetHeightPolicy
 import ai.antigem.ui.designsystem.DsSnapBottomSheet
 import ai.antigem.ui.designsystem.DsSquircleShape
-import ai.antigem.ui.designsystem.DsTopBarIconButton
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -156,28 +152,16 @@ internal fun VideoLinkImportSheet(
         onDismiss = onDismiss,
         dismissible = !isWorking,
         heightPolicy = DsSheetHeightPolicy.CONTENT_FIT,
-    ) { dismiss ->
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = AgclioDesign.sizes.sheetHeaderMinHeight)
-                .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = AgclioDesign.spacing.xs),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "从链接导入",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            if (!isWorking) {
-                DsTopBarIconButton(
-                    icon = DsRoundedIcons.Close,
-                    contentDescription = stringResource(R.string.accounts_ui_close),
-                    onClick = dismiss,
-                )
-            }
-        }
+    ) { _ ->
+        DsSheetHeader(
+            title = "从链接导入",
+            showDefaultClose = !isWorking,
+            modifier = Modifier.padding(
+                start = AgclioDesign.spacing.screenHorizontal,
+                end = AgclioDesign.spacing.screenHorizontal,
+                bottom = AgclioDesign.spacing.sm,
+            ),
+        )
 
         Column(
             modifier = Modifier

@@ -19,6 +19,7 @@ import ai.antigem.theme.AppColors
 import ai.antigem.ui.agents.AgentSheetHeader
 import ai.antigem.ui.agents.ApprovalChoice
 import ai.antigem.ui.agents.ApprovalItem
+import ai.antigem.ui.chat.ComposerCompactChip
 import ai.antigem.ui.components.AgentRequestFrame
 import ai.antigem.ui.components.openAgentSignInBrowser
 import ai.antigem.ui.designsystem.DsActionPair
@@ -67,7 +68,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -344,7 +344,7 @@ internal fun DshSessionToolsStrip(
     }
 }
 
-/** Neutral V1 status pill chip: neutral tonal surface without colored borders; semantic color is confined to the live dot. */
+/** Unified composer-strip compact pill chip; semantic color is confined to the live dot. */
 @Composable
 private fun DshDockChip(
     icon: ImageVector,
@@ -352,42 +352,30 @@ private fun DshDockChip(
     live: Boolean,
     onClick: () -> Unit
 ) {
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
-    ) {
-        Row(
-            modifier = Modifier.padding(
-                horizontal = AgclioDesign.spacing.md,
-                vertical = AgclioDesign.spacing.xs + AgclioDesign.spacing.xxs
-            ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs + AgclioDesign.spacing.xxs)
-        ) {
-            if (live) {
-                Box(
-                    modifier = Modifier
-                        .size(AgclioDesign.spacing.xs + AgclioDesign.spacing.xxs)
-                        .clip(CircleShape)
-                        .background(AppColors.success)
-                )
-            } else {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(AgclioDesign.iconSizes.xs)
-                )
-            }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1
+    ComposerCompactChip(onClick = onClick) {
+        if (live) {
+            Box(
+                modifier = Modifier
+                    .size(AgclioDesign.spacing.xs + AgclioDesign.spacing.xxs)
+                    .clip(CircleShape)
+                    .background(AppColors.success)
+            )
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(AgclioDesign.iconSizes.xs)
             )
         }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

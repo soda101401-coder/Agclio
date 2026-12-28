@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,16 +46,22 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsCard
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetHeightPolicy
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsSnapBottomSheet
 import ai.antigem.ui.designsystem.DsSquircleShape
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsRowPressHighlight
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
@@ -482,28 +487,15 @@ private fun SheetHeader(
     title: String,
     onDone: (() -> Unit)?,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = AgclioDesign.sizes.sheetHeaderMinHeight)
-            .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = AgclioDesign.spacing.xs),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        if (onDone != null) {
-            DsButton(
-                text = "完成",
-                onClick = onDone,
-                kind = DsButtonKind.TEXT,
-                size = DsButtonSize.COMPACT,
-            )
-        }
-    }
+    DsSheetHeader(
+        title = title,
+        showDefaultClose = onDone != null,
+        modifier = Modifier.padding(
+            start = AgclioDesign.spacing.screenHorizontal,
+            end = AgclioDesign.spacing.screenHorizontal,
+            bottom = AgclioDesign.spacing.sm,
+        ),
+    )
 }
 
 /**
@@ -636,11 +628,7 @@ private fun BorderlessFormFieldRow(
 
 @Composable
 private fun SheetRowDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(start = AgclioDesign.spacing.lg),
-        thickness = AgclioDesign.borders.hairline,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-    )
+    DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
 }
 
 @Composable
@@ -660,94 +648,46 @@ internal fun VideoAiEditSheet(
             "自动精剪并准备 1080p 导出" to "请按 video-edit 标准流程完成精剪（去口癖、重录、长停顿，开启清晰字幕），生成新版本后告诉我节省了多少时长，如无问题再帮我触发 1080p 导出。",
         )
     }
+    val subtitleText = "当前版本 v$planVersion · $durationLabel" +
+        if (savedLabel.isNotBlank()) "（已省 $savedLabel）" else ""
+
     DsBottomSheet(
         onDismiss = onDismiss,
+        title = "AI 智能剪辑",
+        subtitle = subtitleText,
         skipPartiallyExpanded = true,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
-                .padding(bottom = AgclioDesign.spacing.xl),
+        DsSheetScrollColumn(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(
+                start = AgclioDesign.spacing.screenHorizontal,
+                end = AgclioDesign.spacing.screenHorizontal,
+                bottom = AgclioDesign.spacing.xl,
+            ),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = "AI 智能剪辑",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = "当前版本 v$planVersion · $durationLabel" + if (savedLabel.isNotBlank()) "（已省 $savedLabel）" else "",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
             Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
-                Text(
-                    text = "快捷指令",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                presets.forEach { (title, prompt) ->
-                    val interaction = remember { MutableInteractionSource() }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(AgclioDesign.radii.md))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .clickable(
-                                interactionSource = interaction,
-                                indication = null,
-                                onClick = { onSubmitInstruction(prompt) },
-                            )
-                            .padding(horizontal = AgclioDesign.spacing.md, vertical = 12.dp),
-                    ) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
-                Text(
-                    text = "自定义剪辑要求",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 76.dp)
-                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(AgclioDesign.radii.md))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .padding(AgclioDesign.spacing.md),
-                ) {
-                    if (instruction.isBlank()) {
-                        Text(
-                            text = "例如：删掉开头卡壳、把「阿克里奥」改成 Agclio、输出 9:16 竖屏…",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    BasicTextField(
-                        value = instruction,
-                        onValueChange = { instruction = it },
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(
-                            color = MaterialTheme.colorScheme.onSurface,
-                        ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        modifier = Modifier.fillMaxWidth(),
+                DsSectionHeader("快捷指令")
+                DsSettingsGroup(count = presets.size) { index ->
+                    val (title, prompt) = presets[index]
+                    DsSettingsRow(
+                        title = title,
+                        onClick = { onSubmitInstruction(prompt) },
+                        showChevron = true,
                     )
                 }
             }
+
+            DsTextField(
+                value = instruction,
+                onValueChange = { instruction = it },
+                label = "自定义剪辑要求",
+                placeholder = "例如：删掉开头卡壳、把「阿克里奥」改成 Agclio、输出 9:16 竖屏…",
+                singleLine = false,
+                minLines = 3,
+                maxLines = 5,
+                modifier = Modifier.fillMaxWidth(),
+            )
 
             DsButton(
                 text = "交给 AI 智能体剪辑",
