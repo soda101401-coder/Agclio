@@ -5,15 +5,6 @@ import com.agclio.data.session.RunPhase
 import com.agclio.data.session.SessionMessage
 import com.agclio.data.session.SessionSnapshot
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -84,101 +75,63 @@ internal fun teamObservedPhase(snapshot: SessionSnapshot): TeamSessionStatus? = 
 
 /** Shared client-side observation of the existing v2 projection, not a second native state machine. */
 internal class TeamTurnObservation(
-    private val client: AgclioSessionClient,
+    client: AgclioSessionClient,
     private val owner: TeamNativeOwner,
     private val live: () -> Boolean,
     private val isolatedDot: Boolean = false,
 ) {
     private val key = com.agclio.data.session.SessionKey(owner.profile,
         com.agclio.data.session.ProviderId.entries.single { it.wire == owner.provider }, owner.conversationId)
-    private val headers = owner.dotHeaders()
+    val feed = TeamTurnFeed(client, key, live, owner.dotHeaders())
     private var lastObserved: SessionSnapshot? = null
-
-    suspend fun <T> withDotExecution(
-        expectedOwner: TeamNativeOwner,
-        current: () -> Boolean,
-        onUpdate: suspend (DotGroupExecutionUpdate) -> Unit,
-        run: suspend () -> T,
-    ): T {
-        if (owner != expectedOwner || !live()) return run()
-        // A queued send runs alongside awaitNextTurn. Capture the display baseline before it
-        // can dispatch, then use this exact snapshot for native observation instead of a second GET.
-        val result = client.snapshot(key, headers)
-        result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
-        val initial = result.getOrNull()?.takeIf { current() && live() && owner.dotSnapshotBelongs(it) }
-            ?: return run()
-        val projection = client.dotExecutionProjection(owner, initial, headers, { current() && live() }, onUpdate)
-        return withContext(DotExecutionBinding(this, initial, projection)) { run() }
-    }
 
     suspend fun observe(
         update: suspend (TeamSessionStatus) -> Unit,
         onText: suspend (String) -> Unit,
         onSnapshot: suspend (SessionSnapshot) -> Unit = {},
         begin: (suspend () -> String?)? = null,
-    ): NativeTeamOutcome = coroutineScope {
-        if (!live()) return@coroutineScope NativeTeamOutcome(TeamSessionStatus.UNCONFIRMED)
-        val dotExecution = currentCoroutineContext()[DotExecutionBinding]?.takeIf { it.observer === this@TeamTurnObservation }
-        val projection = dotExecution?.projection
-        try {
-            val now = dotExecution?.initial ?: client.snapshot(key, headers).getOrThrow()
+    ): NativeTeamOutcome {
+        if (!live()) return NativeTeamOutcome(TeamSessionStatus.UNCONFIRMED)
+        return try {
+            val now = feed.initialSnapshot()
             val baseline = if (begin == null) lastObserved ?: now else now
             fun belongs(s: SessionSnapshot) = live() && owner.dotSnapshotBelongs(s) &&
                 s.bridgeEpoch == baseline.bridgeEpoch && s.revision >= baseline.revision
-            if (!belongs(now)) return@coroutineScope NativeTeamOutcome(TeamSessionStatus.UNCONFIRMED)
+            if (!belongs(now)) return NativeTeamOutcome(TeamSessionStatus.UNCONFIRMED)
             val previous = owner.nativeTeamReceipt(baseline)?.first
             var expected: String? = null
-            var launchOnce = begin
             var lastText = ""
-            var result: NativeTeamOutcome? = null
-            repeat(2) {
-                if (result != null) return@repeat
-                val stream = client.openStream(key, extraHeaders = headers)
-                stream.use {
-                    val resync = MutableStateFlow(false)
-                    val watch = launch(start = CoroutineStart.UNDISPATCHED) { stream.resyncRequests.collect { resync.value = true } }
-                    try {
-                        launchOnce?.let { start ->
-                            launchOnce = null
-                            expected = start()
-                            update(TeamSessionStatus.RUNNING)
-                        }
-                        combine(stream.snapshot, stream.disconnect, resync) { snapshot, disconnected, gap ->
-                            Triple(snapshot, disconnected, gap)
-                        }.first { (snapshot, disconnected, gap) ->
-                            if (snapshot != null && belongs(snapshot)) {
-                                onSnapshot(snapshot)
-                                val receipt = owner.nativeTeamReceipt(snapshot)?.takeIf { (id, _) ->
-                                    id != previous && (expected == null || id == expected)
-                                }
-                                projection?.accept(snapshot) {
-                                    receipt == null && disconnected == null && !gap &&
-                                        stream.disconnect.value == null && !resync.value
-                                }
-                                val text = teamObservedText(snapshot, baseline, receipt?.first ?: expected, receipt != null)
-                                if (text.isNotBlank() && text != lastText && (!isolatedDot || receipt != null)) {
-                                    lastText = text
-                                    onText(text)
-                                }
-                                if (receipt != null) {
-                                    lastObserved = snapshot
-                                    result = NativeTeamOutcome(receipt.second, text.ifBlank { snapshot.runState.error.orEmpty() })
-                                    return@first true
-                                }
-                                teamObservedPhase(snapshot)?.let { update(it) }
-                            }
-                            disconnected != null || gap || !live() || (snapshot != null && !belongs(snapshot))
-                        }
-                    } finally {
-                        watch.cancel()
-                        projection?.revoke()
-                    }
+            feed.observe(begin = begin?.let { start ->
+                suspend {
+                    expected = start()
+                    update(TeamSessionStatus.RUNNING)
+                    null
                 }
-            }
-            if (result == null) projection?.reconcile()
-            // On confirmed completion the Rust receipt already includes the tools committed
-            // by that turn. They were projected above before returning the native outcome.
-            result ?: NativeTeamOutcome(TeamSessionStatus.UNCONFIRMED, lastText)
+            }) consume@ { frame ->
+                val snapshot = frame.snapshot
+                if (snapshot != null && belongs(snapshot)) {
+                    onSnapshot(snapshot)
+                    val receipt = owner.nativeTeamReceipt(snapshot)?.takeIf { (id, _) ->
+                        id != previous && (expected == null || id == expected)
+                    }
+                    frame.project(terminal = receipt != null)
+                    val text = teamObservedText(snapshot, baseline, receipt?.first ?: expected, receipt != null)
+                    if (text.isNotBlank() && text != lastText && (!isolatedDot || receipt != null)) {
+                        lastText = text
+                        onText(text)
+                    }
+                    if (receipt != null) {
+                        lastObserved = snapshot
+                        return@consume TeamTurnFeed.Decision.Settled(
+                            NativeTeamOutcome(receipt.second, text.ifBlank { snapshot.runState.error.orEmpty() }),
+                        )
+                    }
+                    teamObservedPhase(snapshot)?.let { update(it) }
+                }
+                if (frame.disconnected != null || frame.gap || !live() || (snapshot != null && !belongs(snapshot)))
+                    TeamTurnFeed.Decision.Reconnect
+                else TeamTurnFeed.Decision.Await
+            } ?: NativeTeamOutcome(TeamSessionStatus.UNCONFIRMED, lastText)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -186,4 +139,3 @@ internal class TeamTurnObservation(
         }
     }
 }
-

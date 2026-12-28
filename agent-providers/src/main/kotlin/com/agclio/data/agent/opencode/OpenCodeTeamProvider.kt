@@ -10,13 +10,6 @@ import com.agclio.domain.model.AgentKind
 import com.agclio.domain.model.ChatAttachment
 import android.app.Application
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -63,8 +56,11 @@ internal class OpenCodeTeamProvider(private val app:Application):NativeTeamProvi
             throw failure
         }
     }
-    private inner class Child(private val backend:OpenCodeSessionFacade,private val target:OpenCodeBridgeClient.McpLocation,private val binding:TeamRuntimeBinding,created:SessionSnapshot,private val client:AgclioSessionClient,private val dispatch:TeamDispatchClient,private val headers:Map<String,String>,private val cwd:String):NativeTeamChild{
+    private inner class Child(private val backend:OpenCodeSessionFacade,private val target:OpenCodeBridgeClient.McpLocation,private val binding:TeamRuntimeBinding,created:SessionSnapshot,private val client:AgclioSessionClient,private val dispatch:TeamDispatchClient,private val headers:Map<String,String>,private val cwd:String):NativeTeamChild,DotTurnObserver{
         private val key=created.key;override val id=key.conversationId;override val nativeOwner=TeamNativeOwner(key.profile,key.provider.wire,key.conversationId,target.runtimeId,generation=target.connection?.generation);private val cancelled=AtomicBoolean();private val closed=AtomicBoolean();private var lastObserved=created
+        override val turnFeed = TeamTurnFeed(client, key,
+            live = { binding.isLive() && target.connection?.host?.isAlive == true },
+            headers = headers, streamHeaders = emptyMap())
         private var scopedActor=false
         override val nativeCapabilities get()=capabilities.copy(supportsMultiHop=scopedActor)
         suspend fun prepareScopedTeam(endpoint:com.agclio.data.local.RustPublicServices.TeamMcpEndpoint?){
@@ -97,16 +93,62 @@ internal class OpenCodeTeamProvider(private val app:Application):NativeTeamProvi
         override suspend fun queueAndObserveTurnWithAttachments(text:String,attachments:List<ChatAttachment>,onText:suspend(String)->Unit):NativeTeamOutcome?=if(cancelled.get()||closed.get()||!binding.isLive())null else observe({},onText){send(text,attachments,TeamDeliveryMode.QUEUE)}
         override suspend fun cancel():Boolean{if(closed.get()||!cancelled.compareAndSet(false,true))return false;return runCatching{snapshot();val r=dispatch.dispatchCancel(key,checkNotNull(target.runtimeId),headers).getOrThrow() as? JsonObject;r?.get("interrupted")?.jsonPrimitive?.booleanOrNull==true}.onFailure{if(it is CancellationException)throw it}.getOrDefault(false).also{if(!it)cancelled.set(false)}}
         override suspend fun close(){if(!closed.compareAndSet(false,true))return;scopedActor=false;client.nativeAction(key,"team_scope_release",extraHeaders=headers,runtimeId=target.runtimeId,prepareHostTransport=false).onFailure{if(it is CancellationException)throw it}}
-        private suspend fun observe(update:suspend(TeamSessionStatus)->Unit,onText:suspend(String)->Unit,enqueue:(suspend()->Boolean)?):NativeTeamOutcome=coroutineScope{
-            try{val now=snapshot();val initial=if(enqueue==null)lastObserved else now;check(now.bridgeEpoch==initial.bridgeEpoch);val baseline=counter(initial);val before=initial.messages.associate{it.id to it.text};var pending=enqueue;var outcome:NativeTeamOutcome?=null;var last=""
-                repeat(2){if(outcome!=null)return@repeat;client.openStream(key).use{stream->val gap=MutableStateFlow(false);val watch=launch(start=CoroutineStart.UNDISPATCHED){stream.resyncRequests.collect{gap.value=true}}
-                    try{if(pending!=null){val once=pending!!;pending=null;if(!once()){outcome=NativeTeamOutcome(TeamSessionStatus.UNCONFIRMED);return@use}}
-                        combine(stream.snapshot,stream.disconnect,gap){s,d,g->Triple(s,d,g)}.first{(s,d,g)->if(d!=null){outcome=NativeTeamOutcome(TeamSessionStatus.UNCONFIRMED);true}else if(g)true else if(s==null)false else if(!belongs(s)||s.bridgeEpoch!=initial.bridgeEpoch){outcome=NativeTeamOutcome(TeamSessionStatus.UNCONFIRMED);true}else{
-                            val text=s.messages.filter{it.role=="assistant"&&before[it.id]!=it.text}.joinToString("\n"){it.text};if(text.isNotBlank()&&text!=last){last=text;onText(text)}
-                            when(s.runState.phase){RunPhase.RUNNING->update(TeamSessionStatus.RUNNING);RunPhase.WAITING_APPROVAL->update(if(s.pendingApprovals.any{it.kind.contains("form")||it.kind.contains("question")})TeamSessionStatus.WAITING_INPUT else TeamSessionStatus.WAITING_APPROVAL);RunPhase.CANCELLING->update(TeamSessionStatus.CANCEL_REQUESTED);else->Unit}
-                            if(counter(s)>baseline){lastObserved=s;outcome=NativeTeamOutcome(when(marker(s)?.str("kind")){"completed"->TeamSessionStatus.COMPLETED;"cancelled"->TeamSessionStatus.CANCELLED;"failed"->TeamSessionStatus.FAILED;else->TeamSessionStatus.UNCONFIRMED},text);true}else false}}
-                    }finally{watch.cancel()}}};outcome?:NativeTeamOutcome(TeamSessionStatus.UNCONFIRMED)
-            }catch(cancelled:CancellationException){throw cancelled}catch(_:Exception){NativeTeamOutcome(TeamSessionStatus.UNCONFIRMED)}
+        private suspend fun observe(
+            update: suspend (TeamSessionStatus) -> Unit,
+            onText: suspend (String) -> Unit,
+            enqueue: (suspend () -> Boolean)?,
+        ): NativeTeamOutcome {
+            val unconfirmed = NativeTeamOutcome(TeamSessionStatus.UNCONFIRMED)
+            return try {
+                val now = turnFeed.initialSnapshot()
+                check(belongs(now))
+                backend.client.verifyLocation(target)
+                val initial = if (enqueue == null) lastObserved else now
+                check(now.bridgeEpoch == initial.bridgeEpoch)
+                val baseline = counter(initial)
+                val before = initial.messages.associate { it.id to it.text }
+                var lastText = ""
+                turnFeed.observe(begin = enqueue?.let { once ->
+                    suspend { if (once()) null else unconfirmed }
+                }) consume@ { frame ->
+                    if (frame.disconnected != null) return@consume TeamTurnFeed.Decision.Settled(unconfirmed)
+                    if (frame.gap) return@consume TeamTurnFeed.Decision.Reconnect
+                    val row = frame.snapshot ?: return@consume TeamTurnFeed.Decision.Await
+                    if (!belongs(row) || row.bridgeEpoch != initial.bridgeEpoch) {
+                        return@consume TeamTurnFeed.Decision.Settled(unconfirmed)
+                    }
+                    val terminal = counter(row) > baseline
+                    frame.project(terminal)
+                    val text = row.messages.filter { it.role == "assistant" && before[it.id] != it.text }
+                        .joinToString("\n") { it.text }
+                    if (text.isNotBlank() && text != lastText) {
+                        lastText = text
+                        onText(text)
+                    }
+                    when (row.runState.phase) {
+                        RunPhase.RUNNING -> update(TeamSessionStatus.RUNNING)
+                        RunPhase.WAITING_APPROVAL -> update(if (row.pendingApprovals.any {
+                            it.kind.contains("form") || it.kind.contains("question")
+                        }) TeamSessionStatus.WAITING_INPUT else TeamSessionStatus.WAITING_APPROVAL)
+                        RunPhase.CANCELLING -> update(TeamSessionStatus.CANCEL_REQUESTED)
+                        else -> Unit
+                    }
+                    if (terminal) {
+                        lastObserved = row
+                        val status = when (marker(row)?.str("kind")) {
+                            "completed" -> TeamSessionStatus.COMPLETED
+                            "cancelled" -> TeamSessionStatus.CANCELLED
+                            "failed" -> TeamSessionStatus.FAILED
+                            else -> TeamSessionStatus.UNCONFIRMED
+                        }
+                        TeamTurnFeed.Decision.Settled(NativeTeamOutcome(status, text))
+                    } else TeamTurnFeed.Decision.Await
+                } ?: unconfirmed
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                unconfirmed
+            }
         }
     }
 }

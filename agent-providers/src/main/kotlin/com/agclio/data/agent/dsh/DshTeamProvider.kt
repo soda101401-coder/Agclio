@@ -12,14 +12,7 @@ import com.agclio.domain.model.AgentKind
 import com.agclio.domain.model.ChatAttachment
 import android.app.Application
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import java.util.concurrent.atomic.AtomicBoolean
@@ -50,8 +43,9 @@ internal class DshTeamProvider(private val app:Application,private val currentHo
         check(child.belongs(created)&&created.key.profile==binding.profile&&created.key.provider==ProviderId.DSH&&created.key.conversationId.isNotBlank())
         try{if(request.isolatedDotBranch||request.dotImMode)DotIsolatedSessionRegistry.get(app).register(child.id);child.prepareScopedTeam();return child}catch(failure:Exception){withContext(NonCancellable){runCatching{child.close()}.exceptionOrNull()?.let(failure::addSuppressed)};throw failure}
     }
-    private class Child(private val client:AgclioSessionClient,private val dispatch:TeamDispatchClient,created:SessionSnapshot,private val runtimeId:String,private val generation:String,private val live:()->Boolean,private val baseCapabilities:TeamProviderCapabilities,private val endpoint:RustPublicServices.TeamMcpEndpoint?):NativeTeamChild{
+    private class Child(private val client:AgclioSessionClient,private val dispatch:TeamDispatchClient,created:SessionSnapshot,private val runtimeId:String,private val generation:String,private val live:()->Boolean,private val baseCapabilities:TeamProviderCapabilities,private val endpoint:RustPublicServices.TeamMcpEndpoint?):NativeTeamChild,DotTurnObserver{
         private val key=created.key;override val id=key.conversationId;override val nativeOwner=TeamNativeOwner(key.profile,key.provider.wire,key.conversationId,runtimeId,generation=generation);private val closed=AtomicBoolean();private val cancelled=AtomicBoolean();private var lastObserved=created
+        override val turnFeed = TeamTurnFeed(client, key, live)
         private var scopedActor:String?=null
         override val nativeCapabilities get()=baseCapabilities.copy(supportsMultiHop=scopedActor!=null)
         suspend fun prepareScopedTeam(){
@@ -81,18 +75,65 @@ internal class DshTeamProvider(private val app:Application,private val currentHo
         override suspend fun queueAndObserveTurnWithAttachments(text:String,attachments:List<ChatAttachment>,onText:suspend(String)->Unit):NativeTeamOutcome?=if(closed.get()||cancelled.get()||!live())null else observe({},onText){send(text,attachments,TeamDeliveryMode.QUEUE)}
         override suspend fun close(){if(closed.compareAndSet(false,true)&&live())native("team_close")}
         override suspend fun cancel():Boolean{if(closed.get()||!live()||!cancelled.compareAndSet(false,true))return false;return runCatching{val r=dispatch.dispatchCancel(key,generation).getOrThrow() as? JsonObject;r?.get("accepted")?.jsonPrimitive?.booleanOrNull==true}.onFailure{if(it is CancellationException)throw it}.getOrDefault(false).also{if(!it)cancelled.set(false)}}
-        private suspend fun observe(update:suspend(TeamSessionStatus)->Unit,onText:suspend(String)->Unit,enqueue:(suspend()->Boolean)?):NativeTeamOutcome=coroutineScope{
-            try{if(!live()||closed.get()||cancelled.get())return@coroutineScope NativeTeamOutcome(TeamSessionStatus.UNCONFIRMED);val now=snapshot();val initial=if(enqueue==null)lastObserved else now;check(initial.bridgeEpoch==now.bridgeEpoch);val before=initial.messages.associate{it.id to it.text};val baseline=counter(initial)
-                fun reply(s:SessionSnapshot):String{val changed=s.messages.filter{it.role=="assistant"&&before[it.id]!=it.text};val durable=changed.filter{(it.meta as? JsonObject)?.str("type") in setOf("message/assistant","assistant/message")};return (durable.ifEmpty{changed}).joinToString("\n"){it.text}}
-                var pending=enqueue;var result:NativeTeamOutcome?=null;var lastText=""
-                repeat(2){if(result!=null)return@repeat;client.openStream(key).use{stream->val resync=MutableStateFlow(false);val watch=launch(start=CoroutineStart.UNDISPATCHED){stream.resyncRequests.collect{resync.value=true}}
-                    try{if(pending!=null){val once=pending!!;pending=null;if(!once()){result=NativeTeamOutcome(TeamSessionStatus.UNCONFIRMED);return@use}}
-                        combine(stream.snapshot,stream.disconnect,resync){s,d,r->Triple(s,d,r)}.first{(s,d,r)->if(d!=null){result=NativeTeamOutcome(TeamSessionStatus.UNCONFIRMED);true}else if(r)true else if(s==null)false else if(!belongs(s)||s.bridgeEpoch!=initial.bridgeEpoch){result=NativeTeamOutcome(TeamSessionStatus.UNCONFIRMED);true}else{
-                            val text=reply(s);if(text.isNotBlank()&&text!=lastText){lastText=text;onText(text)}
-                            when(s.runState.phase){RunPhase.RUNNING->update(TeamSessionStatus.RUNNING);RunPhase.WAITING_APPROVAL->update(if(s.pendingApprovals.any{it.kind=="dsh_question"})TeamSessionStatus.WAITING_INPUT else TeamSessionStatus.WAITING_APPROVAL);RunPhase.CANCELLING->update(TeamSessionStatus.CANCEL_REQUESTED);else->Unit}
-                            if(counter(s)>baseline){lastObserved=s;result=NativeTeamOutcome(when(marker(s)?.str("kind")){"completed"->TeamSessionStatus.COMPLETED;"cancelled"->TeamSessionStatus.CANCELLED;"failed"->TeamSessionStatus.FAILED;else->TeamSessionStatus.UNCONFIRMED},text);true}else false}}
-                    }finally{watch.cancel()}}};result?:NativeTeamOutcome(TeamSessionStatus.UNCONFIRMED)
-            }catch(cancelled:CancellationException){throw cancelled}catch(_:Exception){NativeTeamOutcome(TeamSessionStatus.UNCONFIRMED)}
+        private suspend fun observe(
+            update: suspend (TeamSessionStatus) -> Unit,
+            onText: suspend (String) -> Unit,
+            enqueue: (suspend () -> Boolean)?,
+        ): NativeTeamOutcome {
+            val unconfirmed = NativeTeamOutcome(TeamSessionStatus.UNCONFIRMED)
+            return try {
+                if (!live() || closed.get() || cancelled.get()) return unconfirmed
+                val now = turnFeed.initialSnapshot()
+                check(belongs(now)) { "DSH Team owner changed" }
+                val initial = if (enqueue == null) lastObserved else now
+                check(now.bridgeEpoch == initial.bridgeEpoch)
+                val baseline = counter(initial)
+                val before = initial.messages.associate { it.id to it.text }
+                var lastText = ""
+                turnFeed.observe(begin = enqueue?.let { once ->
+                    suspend { if (once()) null else unconfirmed }
+                }) consume@ { frame ->
+                    if (frame.disconnected != null) return@consume TeamTurnFeed.Decision.Settled(unconfirmed)
+                    if (frame.gap) return@consume TeamTurnFeed.Decision.Reconnect
+                    val row = frame.snapshot ?: return@consume TeamTurnFeed.Decision.Await
+                    if (!belongs(row) || row.bridgeEpoch != initial.bridgeEpoch) {
+                        return@consume TeamTurnFeed.Decision.Settled(unconfirmed)
+                    }
+                    val terminal = counter(row) > baseline
+                    frame.project(terminal)
+                    val changed = row.messages.filter { it.role == "assistant" && before[it.id] != it.text }
+                    val durable = changed.filter {
+                        (it.meta as? JsonObject)?.str("type") in setOf("message/assistant", "assistant/message")
+                    }
+                    val text = durable.ifEmpty { changed }.joinToString("\n") { it.text }
+                    if (text.isNotBlank() && text != lastText) {
+                        lastText = text
+                        onText(text)
+                    }
+                    when (row.runState.phase) {
+                        RunPhase.RUNNING -> update(TeamSessionStatus.RUNNING)
+                        RunPhase.WAITING_APPROVAL -> update(if (row.pendingApprovals.any {
+                            it.kind == "dsh_question"
+                        }) TeamSessionStatus.WAITING_INPUT else TeamSessionStatus.WAITING_APPROVAL)
+                        RunPhase.CANCELLING -> update(TeamSessionStatus.CANCEL_REQUESTED)
+                        else -> Unit
+                    }
+                    if (terminal) {
+                        lastObserved = row
+                        val status = when (marker(row)?.str("kind")) {
+                            "completed" -> TeamSessionStatus.COMPLETED
+                            "cancelled" -> TeamSessionStatus.CANCELLED
+                            "failed" -> TeamSessionStatus.FAILED
+                            else -> TeamSessionStatus.UNCONFIRMED
+                        }
+                        TeamTurnFeed.Decision.Settled(NativeTeamOutcome(status, text))
+                    } else TeamTurnFeed.Decision.Await
+                } ?: unconfirmed
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                unconfirmed
+            }
         }
     }
 }

@@ -249,12 +249,13 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
         private val dispatch = TeamDispatchClient({ codexBinding.session.baseUrl }, { mapOf(codexBinding.session.authHeaderName to "1") }, readTimeoutSeconds = 150)
         private val route = mapOf(AgclioSessionClient.CODEX_GENERATION_HEADER to codexBinding.generation.toString())
         private val session = AgclioSessionClient({ codexBinding.session.baseUrl }, { mapOf(codexBinding.session.authHeaderName to "1") })
-        override val turnObservation by lazy {
+        private val turnObservation by lazy {
             TeamTurnObservation(session,
                 TeamNativeOwner(key.profile, key.provider.wire, id, binding.runtime.id, codexBinding.generation.toString()),
                 live = { binding.isLive() && RustCodexRuntime.isActiveBinding(app, codexBinding) },
                 isolatedDot = isolatedDotBranch)
         }
+        override val turnFeed get() = turnObservation.feed
         private var observedSettings: JsonObject? = null
         @Volatile private var running = false
         @Volatile private var canceled = false

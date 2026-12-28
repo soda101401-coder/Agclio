@@ -17,8 +17,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
-import kotlin.coroutines.AbstractCoroutineContextElement
-import kotlin.coroutines.CoroutineContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -182,18 +180,6 @@ internal class DotExecutionProjection(
     }
 }
 
-internal interface DotTurnObserver {
-    val turnObservation: TeamTurnObservation
-}
-
-internal class DotExecutionBinding(
-    val observer: TeamTurnObservation,
-    val initial: SessionSnapshot,
-    val projection: DotExecutionProjection,
-) : AbstractCoroutineContextElement(Key) {
-    companion object Key : CoroutineContext.Key<DotExecutionBinding>
-}
-
 internal fun AgclioSessionClient.dotExecutionProjection(
     owner: TeamNativeOwner,
     initial: SessionSnapshot,
@@ -220,9 +206,9 @@ internal suspend fun <T> NativeTeamChild.observeDotExecution(
     val active = AtomicBoolean(true)
     fun current() = active.get() && ownsMember() && nativeOwner == owner &&
         host.isAlive && RustPublicServices.localTeamHosts.value === host
-    (this@observeDotExecution as? DotTurnObserver)?.turnObservation?.let { observer ->
+    (this@observeDotExecution as? DotTurnObserver)?.turnFeed?.let { feed ->
         return@coroutineScope try {
-            observer.withDotExecution(owner, ::current, onUpdate, run)
+            feed.withDotExecution(owner, ::current, onUpdate, run)
         } finally {
             active.set(false)
         }

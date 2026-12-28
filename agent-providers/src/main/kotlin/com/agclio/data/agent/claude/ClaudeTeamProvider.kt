@@ -2,6 +2,7 @@ package com.agclio.data.agent.claude
 
 import com.agclio.data.agent.AgentPreferences
 import com.agclio.data.agent.acp.AcpPreferences
+import com.agclio.data.agent.team.DotTurnObserver
 import com.agclio.data.agent.team.NativeTeamChild
 import com.agclio.data.agent.team.TeamNativeOwner
 import com.agclio.data.agent.team.NativeTeamOutcome
@@ -12,6 +13,7 @@ import com.agclio.data.agent.team.TeamMemberProfile
 import com.agclio.data.agent.team.TeamProviderCapabilities
 import com.agclio.data.agent.team.TeamRuntimeBinding
 import com.agclio.data.agent.team.TeamSessionStatus
+import com.agclio.data.agent.team.TeamTurnFeed
 import com.agclio.data.agent.team.formatTeamPromptWithAttachments
 import com.agclio.data.agent.team.resolveValidatedTeamCwd
 import com.agclio.data.local.LocalServerManager
@@ -28,14 +30,7 @@ import com.agclio.domain.model.AgentKind
 import com.agclio.domain.model.ChatAttachment
 import android.app.Application
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObject
@@ -164,7 +159,7 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
         override val id: String,
         private val spawn: BridgeConfigFrame,
         private val binding: TeamRuntimeBinding,
-    ) : NativeTeamChild {
+    ) : NativeTeamChild, DotTurnObserver {
         @Volatile private var canceled = false
         private val cleanedUp = AtomicBoolean(false)
         private val key = SessionKey(binding.profile, ProviderId.CLAUDE, id)
@@ -173,7 +168,8 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
             get() = owner?.takeIf { it.isCurrent() && binding.isLive() }?.let {
                 TeamNativeOwner(key.profile, key.provider.wire, key.conversationId, binding.runtime.id, it.generation.toString())
             }
-        private var session: AgclioSessionClient? = null
+        override var turnFeed: TeamTurnFeed? = null
+            private set
         private var dispatch: TeamDispatchClient? = null
         private var lastObserved: SessionSnapshot? = null
         private fun route(): Map<String, String> = mapOf("x-agclio-team-generation" to checkNotNull(owner).generation.toString())
@@ -220,7 +216,8 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
                 val sessionClient = AgclioSessionClient({ host.baseUrl }, { mapOf(host.authHeaderName to "1") })
                 val opened = sessionClient.resumeSession(key, extraHeaders = runtimeHeaders()).getOrThrow()
                 check(opened.key == key && opened.canonicalMeta.runtimeId == binding.runtime.id && exact.isCurrent()) { "Claude Team owner changed" }
-                session = sessionClient
+                // Claude publishes its receipt before projecting the rest of the same Rust event.
+                turnFeed = TeamTurnFeed(sessionClient, key, ::liveOwner, runtimeHeaders(), reconcileTerminal = true)
                 lastObserved = opened
                 dispatch = TeamDispatchClient({ host.baseUrl }, { mapOf(host.authHeaderName to "1") }, readTimeoutSeconds = 150)
                 if (spawn.mcp_config != null) {
@@ -288,117 +285,73 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
             update: suspend (TeamSessionStatus) -> Unit,
             onText: suspend (String) -> Unit,
             enqueue: (suspend () -> Boolean)?,
-        ): NativeTeamOutcome = coroutineScope {
-            val sessionClient = session ?: return@coroutineScope NativeTeamOutcome(TeamSessionStatus.FAILED, "Claude session unavailable.")
-            try {
-                if (canceled) return@coroutineScope NativeTeamOutcome(TeamSessionStatus.CANCELLED)
-                if (!liveOwner()) return@coroutineScope NativeTeamOutcome(TeamSessionStatus.FAILED, "Claude Team owner changed")
-                val now = sessionClient.snapshot(key, extraHeaders = runtimeHeaders()).getOrThrow()
+        ): NativeTeamOutcome {
+            val feed = turnFeed ?: return NativeTeamOutcome(TeamSessionStatus.FAILED, "Claude session unavailable.")
+            fun failure(text: String) = NativeTeamOutcome(
+                if (canceled) TeamSessionStatus.CANCELLED else TeamSessionStatus.FAILED, text,
+            )
+            return try {
+                if (canceled || !liveOwner()) return failure(if (canceled) "" else "Claude Team owner changed")
+                val now = feed.initialSnapshot()
                 val initial = if (enqueue == null) (lastObserved ?: now) else now
-                if (!belongs(now) || initial.bridgeEpoch != now.bridgeEpoch) {
-                    return@coroutineScope NativeTeamOutcome(TeamSessionStatus.FAILED, "Claude Team owner changed")
-                }
+                if (!belongs(now) || initial.bridgeEpoch != now.bridgeEpoch) return failure("Claude Team owner changed")
                 val before = initial.messages.associate { it.id to it.text }
                 val baselineTurnId = (receiptOf(initial)?.get("turnId") as? JsonPrimitive)?.contentOrNull
-                var pending = enqueue
-                var result: NativeTeamOutcome? = null
                 var lastAssistantText = ""
-                repeat(2) {
-                    if (result != null) return@repeat
-                    sessionClient.openStream(key, extraHeaders = runtimeHeaders()).use { stream ->
-                        val resync = MutableStateFlow(false)
-                        val watch = launch(start = CoroutineStart.UNDISPATCHED) {
-                            stream.resyncRequests.collect { resync.value = true }
-                        }
-                        try {
-                            if (pending != null) {
-                                val once = pending!!
-                                pending = null
-                                if (!once()) {
-                                    result = NativeTeamOutcome(
-                                        if (canceled) TeamSessionStatus.CANCELLED else TeamSessionStatus.FAILED,
-                                        "Failed to send prompt to Claude child.",
-                                    )
-                                    return@use
-                                }
-                            }
-                            combine(stream.snapshot, stream.disconnect, resync) { s, d, r -> Triple(s, d, r) }.first { (s, d, r) ->
-                                if (canceled) {
-                                    result = NativeTeamOutcome(TeamSessionStatus.CANCELLED, lastAssistantText)
-                                    true
-                                } else if (d != null) {
-                                    result = NativeTeamOutcome(
-                                        if (canceled) TeamSessionStatus.CANCELLED else TeamSessionStatus.FAILED,
-                                        d.message?.takeIf { it.isNotBlank() } ?: lastAssistantText,
-                                    )
-                                    true
-                                } else if (r) {
-                                    true
-                                } else if (s == null) {
-                                    false
-                                } else if (!belongs(s) || s.bridgeEpoch != initial.bridgeEpoch) {
-                                    result = NativeTeamOutcome(
-                                        if (canceled) TeamSessionStatus.CANCELLED else TeamSessionStatus.FAILED,
-                                        lastAssistantText,
-                                    )
-                                    true
-                                } else {
-                                    val changedText = s.messages
-                                        .filter { it.role == "assistant" && before[it.id] != it.text }
-                                        .joinToString("\n") { it.text }
-                                        .trim()
-                                    if (changedText.isNotBlank() && changedText != lastAssistantText) {
-                                        lastAssistantText = changedText
-                                        onText(changedText)
-                                    }
-                                    when (s.runState.phase) {
-                                        RunPhase.RUNNING -> update(TeamSessionStatus.RUNNING)
-                                        RunPhase.WAITING_APPROVAL -> {
-                                            val waitingInput = s.pendingApprovals.any {
-                                                it.kind == "can_use_tool" && it.title == "AskUserQuestion"
-                                            }
-                                            update(if (waitingInput) TeamSessionStatus.WAITING_INPUT else TeamSessionStatus.WAITING_APPROVAL)
-                                        }
-                                        RunPhase.CANCELLING -> update(TeamSessionStatus.CANCEL_REQUESTED)
-                                        else -> Unit
-                                    }
-                                    val receipt = receiptOf(s)
-                                    val turnId = (receipt?.get("turnId") as? JsonPrimitive)?.contentOrNull
-                                    if (receipt != null && !turnId.isNullOrBlank() && turnId != baselineTurnId) {
-                                        lastObserved = s
-                                        val receiptStatus = (receipt["status"] as? JsonPrimitive)?.contentOrNull
-                                        val summary = (receipt["summary"] as? JsonPrimitive)?.contentOrNull
-                                            ?.takeIf { it.isNotBlank() }
-                                            ?: lastAssistantText.ifBlank { s.runState.error.orEmpty() }
-                                        val status = when {
-                                            canceled -> TeamSessionStatus.CANCELLED
-                                            receiptStatus == "COMPLETED" -> TeamSessionStatus.COMPLETED
-                                            receiptStatus == "CANCELLED" -> TeamSessionStatus.CANCELLED
-                                            else -> TeamSessionStatus.FAILED
-                                        }
-                                        result = NativeTeamOutcome(status, summary)
-                                        true
-                                    } else {
-                                        false
-                                    }
-                                }
-                            }
-                        } finally {
-                            watch.cancel()
-                        }
+                feed.observe(begin = enqueue?.let { once ->
+                    suspend { if (once()) null else failure("Failed to send prompt to Claude child.") }
+                }) consume@ { frame ->
+                    if (canceled) return@consume TeamTurnFeed.Decision.Settled(failure(lastAssistantText))
+                    frame.disconnected?.let {
+                        return@consume TeamTurnFeed.Decision.Settled(failure(it.message?.takeIf(String::isNotBlank) ?: lastAssistantText))
                     }
-                }
-                result ?: NativeTeamOutcome(
-                    if (canceled) TeamSessionStatus.CANCELLED else TeamSessionStatus.FAILED,
-                    lastAssistantText,
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                NativeTeamOutcome(
-                    if (canceled) TeamSessionStatus.CANCELLED else TeamSessionStatus.FAILED,
-                    e.message ?: "Claude child stream failed.",
-                )
+                    if (frame.gap) return@consume TeamTurnFeed.Decision.Reconnect
+                    val snapshot = frame.snapshot ?: return@consume TeamTurnFeed.Decision.Await
+                    if (!belongs(snapshot) || snapshot.bridgeEpoch != initial.bridgeEpoch) {
+                        return@consume TeamTurnFeed.Decision.Settled(failure(lastAssistantText))
+                    }
+                    val receipt = receiptOf(snapshot)
+                    val turnId = (receipt?.get("turnId") as? JsonPrimitive)?.contentOrNull
+                    val terminal = receipt != null && !turnId.isNullOrBlank() && turnId != baselineTurnId
+                    frame.project(terminal)
+                    val changedText = snapshot.messages
+                        .filter { it.role == "assistant" && before[it.id] != it.text }
+                        .joinToString("\n") { it.text }
+                        .trim()
+                    if (changedText.isNotBlank() && changedText != lastAssistantText) {
+                        lastAssistantText = changedText
+                        onText(changedText)
+                    }
+                    when (snapshot.runState.phase) {
+                        RunPhase.RUNNING -> update(TeamSessionStatus.RUNNING)
+                        RunPhase.WAITING_APPROVAL -> {
+                            val waitingInput = snapshot.pendingApprovals.any {
+                                it.kind == "can_use_tool" && it.title == "AskUserQuestion"
+                            }
+                            update(if (waitingInput) TeamSessionStatus.WAITING_INPUT else TeamSessionStatus.WAITING_APPROVAL)
+                        }
+                        RunPhase.CANCELLING -> update(TeamSessionStatus.CANCEL_REQUESTED)
+                        else -> Unit
+                    }
+                    if (terminal) {
+                        lastObserved = snapshot
+                        val receiptStatus = (receipt["status"] as? JsonPrimitive)?.contentOrNull
+                        val summary = (receipt["summary"] as? JsonPrimitive)?.contentOrNull
+                            ?.takeIf { it.isNotBlank() }
+                            ?: lastAssistantText.ifBlank { snapshot.runState.error.orEmpty() }
+                        val status = when {
+                            canceled -> TeamSessionStatus.CANCELLED
+                            receiptStatus == "COMPLETED" -> TeamSessionStatus.COMPLETED
+                            receiptStatus == "CANCELLED" -> TeamSessionStatus.CANCELLED
+                            else -> TeamSessionStatus.FAILED
+                        }
+                        TeamTurnFeed.Decision.Settled(NativeTeamOutcome(status, summary))
+                    } else TeamTurnFeed.Decision.Await
+                } ?: failure(lastAssistantText)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                failure(error.message ?: "Claude child stream failed.")
             }
         }
 

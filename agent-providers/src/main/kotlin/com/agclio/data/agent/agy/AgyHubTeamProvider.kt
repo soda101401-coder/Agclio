@@ -222,11 +222,12 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
                 put("modelEnum",modelEnum);put("autoExecutionPolicy",autoExecutionPolicy);put("deliveryStrategy",strategy);put("clientMessageId",UUID.randomUUID().toString());put("generation",hubOwner.generation);put("isSupplement",supplement)
             },extraHeaders=route)
         }
-        override val turnObservation by lazy {
+        private val turnObservation by lazy {
             TeamTurnObservation(session,
                 TeamNativeOwner(key.profile, key.provider.wire, id, binding.runtime.id, hubOwner.generation.toString()),
                 live = { binding.isLive() && host.isAlive && currentHost() === host && LocalServerManager.isCurrentAgyHubRpcBinding(hubOwner) })
         }
+        override val turnFeed get() = turnObservation.feed
         private val hubUrl = AuthPreferences.currentHubUrl
         private val modelEnum = AgyHubClient.resolveModelEnum(modelId)
 
