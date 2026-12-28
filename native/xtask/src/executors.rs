@@ -86,6 +86,7 @@ pub fn compute_inputs_fingerprint(root: &Path, lock: &ExecutorsLock) -> Result<S
         root.join(&lock.termux_jni.source),
         root.join("native/runtime-core/verify_elf.py"),
         root.join("native/xtask/src/executors.rs"),
+        root.join("native/xtask/src/executors_build.rs"),
         root.join("native/xtask/src/elf.rs"),
     ];
 

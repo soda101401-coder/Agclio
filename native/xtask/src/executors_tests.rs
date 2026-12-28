@@ -183,6 +183,7 @@ fn fingerprint_hashes_crest_and_burrow_patches_deterministically() {
         lock.termux_jni.source.as_str(),
         "native/runtime-core/verify_elf.py",
         "native/xtask/src/executors.rs",
+        "native/xtask/src/executors_build.rs",
         "native/xtask/src/elf.rs",
         "app/build.gradle.kts",
     ];
@@ -223,6 +224,12 @@ fn fingerprint_hashes_crest_and_burrow_patches_deterministically() {
         fp_both,
         compute_inputs_fingerprint(&fake_root, &lock).unwrap()
     );
+
+    let recipe = fake_root.join("native/xtask/src/executors_build.rs");
+    fs::write(&recipe, "changed executor build recipe\n").unwrap();
+    let fp_recipe = compute_inputs_fingerprint(&fake_root, &lock).unwrap();
+    assert_ne!(fp_both, fp_recipe);
+    assert_eq!(fp_recipe, compute_inputs_fingerprint(&fake_root, &lock).unwrap());
 
     let _ = fs::remove_dir_all(&fake_root);
 }
