@@ -458,6 +458,51 @@ class WebPreviewBridgeTest {
     }
 
     @Test
+    fun batchSkipsIntermediateTypeSettleAndRoutesHistoryAndKeys() = runBlocking {
+        var idleWaits = 0
+        var backs = 0
+        var forwards = 0
+        val scripts = mutableListOf<String>()
+        val host = object : WebPreviewHost {
+            override suspend fun navigate(url: String) = JSONObject().put("ok", true)
+            override suspend fun reload() = JSONObject().put("ok", true)
+            override suspend fun captureScreenshot(savePath: String?) = JSONObject().put("ok", true)
+            override suspend fun setViewport(viewport: WebPreviewViewport) = JSONObject().put("ok", true)
+            override suspend fun goBack(): JSONObject { backs++; return JSONObject().put("ok", true).put("op", "back") }
+            override suspend fun goForward(): JSONObject { forwards++; return JSONObject().put("ok", true).put("op", "forward") }
+            override suspend fun evaluateJson(script: String): JSONObject {
+                scripts.add(script)
+                return when {
+                    "wait_idle" in script -> { idleWaits++; JSONObject().put("ok", true).put("settled", true) }
+                    ".snapshot(" in script -> JSONObject().put("ok", true).put("elements", "@e1 [textbox]")
+                    else -> JSONObject().put("ok", true)
+                }
+            }
+        }
+        try {
+            WebPreviewBridge.registerBackgroundHostProvider { host }
+            val result = WebPreviewBridge.actBatch(listOf(
+                WebPreviewActionStep("type", ref = "@e1", value = "alice"),
+                WebPreviewActionStep("type", ref = "@e2", value = "secret", submit = true),
+                WebPreviewActionStep("press_key", value = "Escape", settle = false),
+                WebPreviewActionStep("back", settle = false),
+                WebPreviewActionStep("forward", settle = false),
+            ))
+            assertTrue(result.getBoolean("ok"))
+            assertEquals(5, result.getInt("completedSteps"))
+            assertEquals(1, idleWaits)
+            assertEquals(1, backs)
+            assertEquals(1, forwards)
+            assertTrue(scripts.any { "\"type\",\"@e2\",\"secret\",null,true" in it })
+            assertTrue(scripts.any { "\"press_key\",null,\"Escape\"" in it })
+        } finally {
+            WebPreviewBridge.registerBackgroundHostProvider(null)
+            WebPreviewBridge.detachHost(host)
+            WebPreviewBridge.dismissLivePreview()
+        }
+    }
+
+    @Test
     fun openTakeoverPausesAutomationAndRedactsThePageUntilExplicitResume() = runBlocking {
         val browser = TestHandoffHost()
         WebPreviewBridge.attachHost(browser)

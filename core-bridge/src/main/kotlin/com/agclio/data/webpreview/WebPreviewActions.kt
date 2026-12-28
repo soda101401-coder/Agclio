@@ -21,6 +21,7 @@ data class WebPreviewActionStep(
     val deltaY: Int? = null,
     val settle: Boolean? = null,
     val timeoutMs: Int = 3000,
+    val submit: Boolean = false,
 )
 
 // An explicit wait supplies the next condition. A caller-specified settle always wins.
@@ -76,7 +77,13 @@ internal suspend fun runPreviewSteps(
     var failedAt = -1
     var failureError: String? = null
     for ((index, step) in steps.withIndex()) {
-        val stepRes = execute(step, step.settle ?: !steps.getOrNull(index + 1).isExplicitWait())
+        val nextStep = steps.getOrNull(index + 1)
+        val defaultSettle = when {
+            nextStep.isExplicitWait() -> false
+            step.action == "type" && !step.submit && nextStep != null -> false
+            else -> true
+        }
+        val stepRes = execute(step, step.settle ?: defaultSettle)
         stepRes.put("stepIndex", index)
         stepRes.put("action", step.action)
         results.put(stepRes)
@@ -158,27 +165,39 @@ internal object WebPreviewWait {
 
 internal suspend fun performPreviewAction(
     target: PreviewActionOwner, op: String, ref: String?, value: String?, deltaY: Int?,
-    settle: Boolean, timeoutMs: Int, beforeAction: () -> Unit,
+    settle: Boolean, timeoutMs: Int, submit: Boolean = false, beforeAction: () -> Unit,
 ): JSONObject {
     val host = target.host
     if (WebPreviewBridge.state.value.agentPaused) return browserUnderHumanControl()
     if (!target.current(document = ref != null)) return previewOwnerChanged()
+    val boundedTimeout = timeoutMs.coerceIn(200, 8000)
     val res = when (op) {
         "reload" -> host.reload { target.current() }
+        "back" -> host.goBack().also {
+            if (settle && it.optBoolean("ok", false)) {
+                val settleRes = WebPreviewWait.await(host, "wait_idle", null, boundedTimeout.coerceAtMost(2000)) { target.current() }
+                it.put("settled", settleRes.optBoolean("settled", false)).put("waitedMs", settleRes.optLong("waitedMs", 0L))
+            }
+        }
+        "forward" -> host.goForward().also {
+            if (settle && it.optBoolean("ok", false)) {
+                val settleRes = WebPreviewWait.await(host, "wait_idle", null, boundedTimeout.coerceAtMost(2000)) { target.current() }
+                it.put("settled", settleRes.optBoolean("settled", false)).put("waitedMs", settleRes.optLong("waitedMs", 0L))
+            }
+        }
         "wait_idle", "wait_text", "wait_selector" ->
-            WebPreviewWait.await(host, op, value, timeoutMs.coerceIn(200, 8000)) { target.current() }
+            WebPreviewWait.await(host, op, value, boundedTimeout) { target.current() }
         else -> {
-            val boundedTimeout = timeoutMs.coerceIn(200, 8000)
-            if (op == "click" || op == "type") {
+            if (op == "click" || op == "type" || op == "press_key") {
                 beforeAction()
             }
             val refArg = if (ref == null) "null" else JSONObject.quote(ref)
             val valArg = if (value == null) "null" else JSONObject.quote(value)
             val dyArg = deltaY?.toString() ?: "null"
             val execRes = host.evaluateJson(
-                "JSON.stringify(window.__agclioPreview?window.__agclioPreview.act(${JSONObject.quote(op)},$refArg,$valArg,$dyArg):{ok:false,error:'Probe not injected'})"
+                "JSON.stringify(window.__agclioPreview?window.__agclioPreview.act(${JSONObject.quote(op)},$refArg,$valArg,$dyArg,$submit):{ok:false,error:'Probe not injected'})"
             ) { target.current(document = ref != null) }
-            if (settle && execRes.optBoolean("ok", false) && (op == "click" || op == "type")) {
+            if (settle && execRes.optBoolean("ok", false) && (op == "click" || op == "type" || op == "press_key")) {
                 val settleRes = WebPreviewWait.await(host, "wait_idle", null, boundedTimeout.coerceAtMost(2000)) { target.current() }
                 execRes.put("settled", settleRes.optBoolean("settled", false))
                 execRes.put("waitedMs", settleRes.optLong("waitedMs", 0L))

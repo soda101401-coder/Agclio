@@ -609,19 +609,13 @@ object WebPreviewBridge {
     }
 
     suspend fun act(
-        op: String,
-        ref: String?,
-        value: String?,
-        deltaY: Int?,
-        settle: Boolean = true,
-        timeoutMs: Int = 3000,
-        includeSnapshot: Boolean = true,
-        maxElements: Int = 80,
+        op: String, ref: String?, value: String?, deltaY: Int?, settle: Boolean = true,
+        timeoutMs: Int = 3000, includeSnapshot: Boolean = true, maxElements: Int = 80, submit: Boolean = false,
     ): JSONObject {
         markAgentActivity()
         val host = ensureHost() ?: return notAttachedJson()
         val target = owner(host)
-        val result = performPreviewAction(target, op, ref, value, deltaY, settle, timeoutMs) {
+        val result = performPreviewAction(target, op, ref, value, deltaY, settle, timeoutMs, submit) {
             _beforeActionEvents.tryEmit(Unit)
         }
         if (includeSnapshot && result.optBoolean("ok", false)) attachAutoSnapshot(result, maxElements, target)
@@ -629,19 +623,15 @@ object WebPreviewBridge {
     }
 
     suspend fun actBatch(
-        steps: List<WebPreviewActionStep>,
-        includeSnapshot: Boolean = true,
-        maxElements: Int = 80,
+        steps: List<WebPreviewActionStep>, includeSnapshot: Boolean = true, maxElements: Int = 80,
     ): JSONObject {
         if (steps.isEmpty()) return errorJson("steps must contain at least one action.")
-        if (steps.size > MAX_BATCH_STEPS) {
-            return errorJson("Too many batch steps (${steps.size}); maximum is $MAX_BATCH_STEPS.")
-        }
+        if (steps.size > MAX_BATCH_STEPS) return errorJson("Too many batch steps (${steps.size}); maximum is $MAX_BATCH_STEPS.")
         markAgentActivity()
         val host = ensureHost() ?: return notAttachedJson()
         val target = owner(host)
         val out = runPreviewSteps(steps) { step, settle ->
-            performPreviewAction(target, step.action, step.ref, step.value, step.deltaY, settle, step.timeoutMs) {
+            performPreviewAction(target, step.action, step.ref, step.value, step.deltaY, settle, step.timeoutMs, step.submit) {
                 _beforeActionEvents.tryEmit(Unit)
             }
         }

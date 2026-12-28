@@ -526,44 +526,7 @@ object WebPreviewScripts {
       });
     } catch (_) {}
   }
-  function act(op, ref, value, deltaY) {
-    if (op === 'scroll') {
-      window.scrollBy({ top: typeof deltaY === 'number' ? deltaY : 400, behavior: 'instant' });
-      return { ok: true, op: 'scroll', scrollY: Math.round(window.scrollY) };
-    }
-    const el = refToEl.get(ref);
-    if (!el || !el.isConnected) {
-      return { ok: false, error: 'Element ref ' + ref + ' not found or detached. Run web_preview_snapshot again.' };
-    }
-    el.scrollIntoView({ block: 'center', behavior: 'instant' });
-    emitActionVisual(op, ref, el);
-    if (op === 'click') {
-      if (el.disabled) return { ok: false, error: 'Element ' + ref + ' is disabled' };
-      el.focus && el.focus();
-      el.click();
-      return { ok: true, op: 'click', ref };
-    }
-    if (op === 'type') {
-      const str = value == null ? '' : String(value);
-      el.focus && el.focus();
-      if (el.tagName === 'INPUT' && (el.type === 'checkbox' || el.type === 'radio')) {
-        el.click();
-        return { ok: true, op: 'type', ref, checked: !!el.checked };
-      }
-      const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype
-        : el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
-      const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-      const prev = el.value;
-      if (setter) setter.call(el, str); else el.value = str;
-      if (el._valueTracker && typeof el._valueTracker.setValue === 'function') {
-        el._valueTracker.setValue(prev);
-      }
-      el.dispatchEvent(new Event('input', { bubbles: true }));
-      el.dispatchEvent(new Event('change', { bubbles: true }));
-      return { ok: true, op: 'type', ref };
-    }
-    return { ok: false, error: 'Unsupported action: ' + op };
-  }
+${WebPreviewProbes.ACTION_DISPATCH_JS}
   function highlightSelector(sel) {
     try {
       const el = sel ? document.querySelector(sel) : null;

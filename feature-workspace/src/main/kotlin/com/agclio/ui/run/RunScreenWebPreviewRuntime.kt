@@ -74,6 +74,20 @@ internal fun createDevPreviewHost(
         else previewError("No page to reload")
     }
 
+    override suspend fun goBack(): JSONObject = withPage { view ->
+        if (view.canGoBack()) {
+            view.goBack()
+            JSONObject().put("ok", true).put("op", "back")
+        } else previewError("No previous page in browser history")
+    }
+
+    override suspend fun goForward(): JSONObject = withPage { view ->
+        if (view.canGoForward()) {
+            view.goForward()
+            JSONObject().put("ok", true).put("op", "forward")
+        } else previewError("No forward page in browser history")
+    }
+
     override suspend fun setViewport(viewport: WebPreviewViewport): JSONObject = withPage { view ->
         applyViewport(view, viewport)
         JSONObject().put("ok", true).put("viewport", viewport.name.lowercase())

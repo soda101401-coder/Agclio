@@ -1,10 +1,17 @@
 package com.agclio.data.webpreview
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
 import com.agclio.data.remote.AndroidLocalBridgeServer
 import com.agclio.data.remote.LocalMcpEndpointProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
 
 /**
  * Local MCP endpoint (`/web-preview`) exposing Agclio's in-app Dev Preview WebView
@@ -17,12 +24,12 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
     override val endpoint = AndroidLocalBridgeServer.McpEndpoint.WEB_PREVIEW
 
     override fun instructions(context: Context?): String =
-        "Use web_preview_navigate for the initial @eN snapshot and web_preview_tabs for up to 6 tabs. " +
-            "Group predictable actions in web_preview_act steps. Follow a click or edit with wait_text or wait_selector " +
-            "for a specific outcome. Reuse the returned snapshot delta and refresh with web_preview_snapshot as needed. " +
-            "Use web_preview_handoff for login, 2FA, CAPTCHA or confirmation. " +
-            "Inspect layout with web_preview_audit, runtime state with web_preview_console, web_preview_network or web_preview_storage, " +
-            "and visuals with web_preview_viewport and web_preview_screenshot."
+        "Built-in browser workflow:\n" +
+            "- Start: open URLs or localhost ports directly with web_preview_navigate (returns the initial @eN snapshot); manage up to 6 tabs with web_preview_tabs.\n" +
+            "- Act: chain same-page steps in web_preview_act (click, type with optional submit, press_key, scroll, back, forward, reload, wait_text, wait_selector, wait_idle); reuse the returned +/- snapshot delta and @eN refs directly.\n" +
+            "- Inspect: use web_preview_audit for zero-vision layout checks, web_preview_console / web_preview_network / web_preview_storage for runtime state, and web_preview_screenshot for inline visual inspection.\n" +
+            "- Handoff: call web_preview_handoff for manual login, 2FA, CAPTCHA, or user confirmation.\n" +
+            "- Refresh: call web_preview_snapshot(diff=true) when you need a fresh ref map after out-of-band page changes."
 
     override suspend fun tools(context: Context): JSONArray = JSONArray().apply {
         put(tool(
@@ -81,19 +88,21 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
                 put("diff", prop("boolean", "Return compact +/- delta against the previous snapshot to save tokens. Default false."))
             },
         ))
+        val actOps = listOf("click", "type", "press_key", "scroll", "back", "forward", "reload", "wait_idle", "wait_text", "wait_selector")
         put(tool(
             name = "web_preview_act",
-            description = "Perform one action or a batched 'steps' sequence (up to 12 steps) on the active page: click/type on @eN refs, scroll, reload, or wait_idle / wait_text / wait_selector. Returns a snapshot delta. A timed-out wait ends the batch at failedAtIndex.",
+            description = "Run one action or a batched 'steps' sequence (up to 12 steps) on the active page: click, type (supports contenteditable and optional submit), press_key (Enter/Escape/Tab/arrows), scroll, back, forward, reload, or wait_idle / wait_text / wait_selector. Returns a compact +/- snapshot delta.",
             properties = JSONObject().apply {
                 put("action", JSONObject().apply {
                     put("type", "string")
-                    put("enum", JSONArray(listOf("click", "type", "scroll", "reload", "wait_idle", "wait_text", "wait_selector")))
+                    put("enum", JSONArray(actOps))
                     put("description", "Action for a single-step call")
                 })
-                put("ref", prop("string", "Element ref from snapshot (e.g. @e3), required for click and type"))
-                put("value", prop("string", "Text to enter (for type), text to wait for (wait_text), or CSS selector (wait_selector)"))
+                put("ref", prop("string", "Element ref from snapshot (e.g. @e3); required for click/type, optional for press_key"))
+                put("value", prop("string", "Text for type, key name for press_key (e.g. Enter, Escape, Tab), text for wait_text, or CSS selector for wait_selector"))
+                put("submit", prop("boolean", "Press Enter/submit after type (default false)"))
                 put("delta_y", prop("integer", "Vertical scroll delta in pixels (default 400), optional for scroll"))
-                put("settle", prop("boolean", "Wait for DOM/network quiet window after click/type (default true)"))
+                put("settle", prop("boolean", "Wait for DOM/network quiet window after click/type/press_key/back/forward (default true; intermediate batch type steps skip settle unless submit=true)"))
                 put("timeout_ms", prop("integer", "Max wait duration in ms for settle or wait_* actions (default 3000, max 8000)"))
                 put("steps", JSONObject().apply {
                     put("type", "array")
@@ -103,12 +112,13 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
                         put("properties", JSONObject().apply {
                             put("action", JSONObject().apply {
                                 put("type", "string")
-                                put("enum", JSONArray(listOf("click", "type", "scroll", "reload", "wait_idle", "wait_text", "wait_selector")))
+                                put("enum", JSONArray(actOps))
                             })
                             put("ref", prop("string", "Element ref (e.g. @e3)"))
-                            put("value", prop("string", "Input value, wait text, or CSS selector"))
+                            put("value", prop("string", "Input text, key name, wait text, or CSS selector"))
+                            put("submit", prop("boolean", "Press Enter/submit after type (default false)"))
                             put("delta_y", prop("integer", "Scroll delta in pixels"))
-                            put("settle", prop("boolean", "After click/type, default to the next explicit wait or DOM/network quiet. Set true for both."))
+                            put("settle", prop("boolean", "Override default settle behavior for this step"))
                             put("timeout_ms", prop("integer", "Step wait timeout in ms (default 3000, max 8000)"))
                         })
                         put("required", JSONArray(listOf("action")))
@@ -138,9 +148,12 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
         ))
         put(tool(
             name = "web_preview_screenshot",
-            description = "Capture the live preview viewport as a PNG saved to disk and return its file path and pixel dimensions.",
+            description = "Capture the live preview viewport as a PNG saved to disk and return an inline JPEG image alongside its path and dimensions by default.",
             properties = JSONObject().apply {
                 put("save_path", prop("string", "Optional absolute file path for the PNG. Defaults to app cache directory."))
+                put("include_image", prop("boolean", "Return the compressed JPEG inline in the response (default true). Set false for path only."))
+                put("max_width", prop("integer", "Scale inline JPEG to at most this width in pixels (default 720)"))
+                put("quality", prop("integer", "Inline JPEG quality 10-100 (default 60)"))
             },
         ))
         put(tool(
@@ -173,14 +186,44 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
     override suspend fun callTool(context: Context, toolName: String, args: JSONObject): JSONObject {
         val result = dispatchBrowserTool(toolName, args)
         val isError = result.has("ok") && !result.optBoolean("ok", true)
+        val content = JSONArray()
+        if (!isError && toolName == "web_preview_screenshot" && args.optBoolean("include_image", true)) {
+            val maxWidth = args.optInt("max_width", 720).coerceIn(200, 2000)
+            val quality = args.optInt("quality", 60).coerceIn(10, 100)
+            encodeInlineJpeg(result.optString("path"), maxWidth, quality)?.let { base64 ->
+                content.put(JSONObject().put("type", "image").put("mimeType", "image/jpeg").put("data", base64))
+            }
+        }
+        content.put(JSONObject().put("type", "text").put("text", result.toString()))
         return JSONObject().apply {
             if (isError) put("isError", true)
-            put("content", JSONArray().apply {
-                put(JSONObject().apply {
-                    put("type", "text")
-                    put("text", result.toString())
-                })
-            })
+            put("content", content)
+        }
+    }
+
+    private suspend fun encodeInlineJpeg(path: String, maxWidth: Int, quality: Int): String? {
+        if (path.isBlank()) return null
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val file = File(path)
+                if (!file.isFile) return@runCatching null
+                val raw = BitmapFactory.decodeFile(file.absolutePath) ?: return@runCatching null
+                try {
+                    val scaled = if (raw.width > maxWidth) Bitmap.createScaledBitmap(
+                        raw, maxWidth, (raw.height * maxWidth / raw.width).coerceAtLeast(1), true
+                    ) else raw
+                    try {
+                        val bytes = ByteArrayOutputStream(32 * 1024).also {
+                            check(scaled.compress(Bitmap.CompressFormat.JPEG, quality, it))
+                        }.toByteArray()
+                        Base64.encodeToString(bytes, Base64.NO_WRAP)
+                    } finally {
+                        if (scaled !== raw) scaled.recycle()
+                    }
+                } finally {
+                    raw.recycle()
+                }
+            }.getOrNull()
         }
     }
 
@@ -235,6 +278,7 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
                                         deltaY = if (item.has("delta_y")) item.optInt("delta_y") else null,
                                         settle = if (item.has("settle")) item.optBoolean("settle", true) else null,
                                         timeoutMs = item.optInt("timeout_ms", 3000),
+                                        submit = item.optBoolean("submit", false),
                                     )
                                 )
                             }
@@ -255,6 +299,7 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
                         timeoutMs = args.optInt("timeout_ms", 3000),
                         includeSnapshot = includeSnapshot,
                         maxElements = maxElements,
+                        submit = args.optBoolean("submit", false),
                     )
                 }
             }

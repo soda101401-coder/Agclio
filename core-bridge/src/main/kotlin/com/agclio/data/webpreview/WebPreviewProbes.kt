@@ -502,4 +502,102 @@ internal object WebPreviewProbes {
   }
 
 """.trimIndent()
+
+    val ACTION_DISPATCH_JS: String = """
+  function dispatchKey(target, rawKey) {
+    const key = String(rawKey || 'Enter').trim() || 'Enter';
+    const keyMap = {
+      Enter: ['Enter', 13], Escape: ['Escape', 27], Esc: ['Escape', 27],
+      Tab: ['Tab', 9], Backspace: ['Backspace', 8], Delete: ['Delete', 46],
+      Space: ['Space', 32], ' ': ['Space', 32],
+      ArrowUp: ['ArrowUp', 38], ArrowDown: ['ArrowDown', 40],
+      ArrowLeft: ['ArrowLeft', 37], ArrowRight: ['ArrowRight', 39],
+    };
+    const mapped = keyMap[key] || [key.length === 1 ? 'Key' + key.toUpperCase() : key, key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0];
+    const normKey = key === 'Esc' ? 'Escape' : key === 'Space' ? ' ' : key;
+    const init = { key: normKey, code: mapped[0], keyCode: mapped[1], which: mapped[1], bubbles: true, cancelable: true };
+    const downNotCancelled = target.dispatchEvent(new KeyboardEvent('keydown', init));
+    if (normKey === 'Enter' || normKey.length === 1) {
+      target.dispatchEvent(new KeyboardEvent('keypress', init));
+    }
+    target.dispatchEvent(new KeyboardEvent('keyup', init));
+    if (normKey === 'Enter' && downNotCancelled && target.form) {
+      if (typeof target.form.requestSubmit === 'function') target.form.requestSubmit();
+      else target.form.submit();
+    }
+    return normKey;
+  }
+  function act(op, ref, value, deltaY, submit) {
+    if (op === 'scroll') {
+      window.scrollBy({ top: typeof deltaY === 'number' ? deltaY : 400, behavior: 'instant' });
+      return { ok: true, op: 'scroll', scrollY: Math.round(window.scrollY) };
+    }
+    if (op === 'press_key') {
+      const target = ref ? refToEl.get(ref) : (document.activeElement || document.body);
+      if (!target || !target.isConnected) {
+        return { ok: false, error: 'Target element not found for press_key.' };
+      }
+      if (ref) {
+        target.scrollIntoView({ block: 'center', behavior: 'instant' });
+        target.focus && target.focus();
+      }
+      const key = dispatchKey(target, value);
+      return { ok: true, op: 'press_key', key, ref: ref || undefined };
+    }
+    const el = refToEl.get(ref);
+    if (!el || !el.isConnected) {
+      return { ok: false, error: 'Element ref ' + ref + ' not found or detached. Run web_preview_snapshot again.' };
+    }
+    el.scrollIntoView({ block: 'center', behavior: 'instant' });
+    emitActionVisual(op, ref, el);
+    if (op === 'click') {
+      if (el.disabled) return { ok: false, error: 'Element ' + ref + ' is disabled' };
+      const r = el.getBoundingClientRect();
+      const cx = Math.round(r.left + r.width / 2);
+      const cy = Math.round(r.top + r.height / 2);
+      const mouseInit = { bubbles: true, cancelable: true, view: window, clientX: cx, clientY: cy, button: 0, buttons: 1 };
+      if (typeof PointerEvent === 'function') {
+        el.dispatchEvent(new PointerEvent('pointerdown', Object.assign({ pointerId: 1, pointerType: 'touch', isPrimary: true }, mouseInit)));
+      }
+      el.dispatchEvent(new MouseEvent('mousedown', mouseInit));
+      el.focus && el.focus();
+      if (typeof PointerEvent === 'function') {
+        el.dispatchEvent(new PointerEvent('pointerup', Object.assign({ pointerId: 1, pointerType: 'touch', isPrimary: true }, mouseInit, { buttons: 0 })));
+      }
+      el.dispatchEvent(new MouseEvent('mouseup', Object.assign({}, mouseInit, { buttons: 0 })));
+      el.click();
+      return { ok: true, op: 'click', ref };
+    }
+    if (op === 'type') {
+      const str = value == null ? '' : String(value);
+      el.focus && el.focus();
+      if (el.tagName === 'INPUT' && (el.type === 'checkbox' || el.type === 'radio')) {
+        el.click();
+        return { ok: true, op: 'type', ref, checked: !!el.checked };
+      }
+      if (el.isContentEditable) {
+        el.textContent = str;
+        const inputEv = typeof InputEvent === 'function'
+          ? new InputEvent('input', { bubbles: true, data: str, inputType: 'insertText' })
+          : new Event('input', { bubbles: true });
+        el.dispatchEvent(inputEv);
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      } else {
+        const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype
+          : el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+        const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+        const prev = el.value;
+        if (setter) setter.call(el, str); else el.value = str;
+        if (el._valueTracker && typeof el._valueTracker.setValue === 'function') {
+          el._valueTracker.setValue(prev);
+        }
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      if (submit === true) dispatchKey(el, 'Enter');
+      return { ok: true, op: 'type', ref, submitted: submit === true };
+    }
+    return { ok: false, error: 'Unsupported action: ' + op };
+  }
+""".trimIndent()
 }
