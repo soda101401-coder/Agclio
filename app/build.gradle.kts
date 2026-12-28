@@ -273,7 +273,10 @@ dependencies {
   implementation(libs.kotlinx.serialization.json)
 
   // Image Loading (Coil for Markdown Images and IDE Asset Viewer)
+  implementation("io.coil-kt:coil:2.7.0")
   implementation("io.coil-kt:coil-svg:2.7.0")
+  // The application host consumes the remote bridge JSch Session API.
+  implementation("com.github.mwiede:jsch:0.2.20")
 
   implementation("com.google.guava:listenablefuture:1.0")
 

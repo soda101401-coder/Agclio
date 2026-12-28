@@ -1418,7 +1418,7 @@ async fn composer_http_dispatch_keeps_session_owned_slash_and_expands_on_other_p
 #[tokio::test]
 async fn outbox_receipt_query_never_dispatches_and_preserves_scope_after_restart() {
     use axum::{extract::{State,Query},http::{HeaderMap,StatusCode},Json};
-    use super::{read_send_receipt,CommandQuery,types::SessionCommand,turn_receipts};
+    use super::{turn_submission::read_send_receipt,CommandQuery,types::SessionCommand,turn_receipts};
     let home=tempfile::tempdir().unwrap();
     let make=||SessionRuntime::builder_with_home(home.path().to_owned()).build();
     let key=SessionKey::validated("work",ProviderId::Codex,"offline-thread").unwrap();

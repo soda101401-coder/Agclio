@@ -148,7 +148,7 @@ async fn exercises_codex_lifecycle_attachments_config_and_native_actions() {
 
 #[tokio::test]
 async fn codex_send_receipt_requires_native_turn_id_and_never_resends_unknown() {
-    use crate::session_runtime::{dispatch_command, read_send_receipt, CommandQuery, SessionRuntime,
+    use crate::session_runtime::{dispatch_command, turn_submission::read_send_receipt, CommandQuery, SessionRuntime,
         types::SessionCommand};
     use axum::{extract::{State, Query}, http::{HeaderMap, StatusCode}, Json};
 
