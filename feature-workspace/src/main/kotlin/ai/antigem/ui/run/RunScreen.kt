@@ -38,6 +38,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import org.json.JSONArray
 
 /** The last folder the Run panel worked in, and the recent ones, kept across app starts. */
@@ -165,16 +167,28 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
         return true
     }
 
+    fun showRunLaunchFailure() {
+        ai.antigem.ui.components.AppToastHelper.showToast(
+            context.getString(R.string.run_screen_a_run_failed),
+            ai.antigem.ui.components.ChatToastType.ERROR
+        )
+    }
+
     fun start(name: String, command: String, cwd: String?, env: Map<String, String>? = null, args: List<String>? = null) {
         if (!readyToRun()) return
         val resolved = RunConfigManager.resolveVariables(command, null, folder)
         val workingDir = RunConfigManager.resolveWorkingDir(cwd, null, folder).orEmpty()
         val owner = designTarget()?.takeIf(designTargetStillSelected)
-        val run = RunManager.start(context, name, RunConfigManager.commandWithOptions(resolved, args, env), workingDir,
-            designTarget = owner)
-        if (folder.isNotBlank()) prefs.remember(folder)
-        RunPanel.selectedRunId.value = run.id
-        activeTab = RunScreenTab.RUNS
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                val run = RunManager.start(context, name, RunConfigManager.commandWithOptions(resolved, args, env), workingDir,
+                    designTarget = owner)
+                if (folder.isNotBlank()) prefs.remember(folder)
+                RunPanel.selectedRunId.value = run.id
+                activeTab = RunScreenTab.RUNS
+            } catch (c: CancellationException) { throw c }
+            catch (_: Exception) { showRunLaunchFailure() }
+        }
     }
 
     fun saveCommand(edit: CommandEdit, config: RunConfiguration, global: Boolean) {
@@ -260,7 +274,13 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
                         isVisible = isVisible,
                         selected = selectedRun ?: runs.lastOrNull(),
                         onSelect = { RunPanel.selectedRunId.value = it },
-                        onRestart = { id -> if (readyToRun()) RunManager.restart(context, id) },
+                        onRestart = { id ->
+                            if (readyToRun()) scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                try { RunManager.restart(context, id) }
+                                catch (c: CancellationException) { throw c }
+                                catch (_: Exception) { showRunLaunchFailure() }
+                            }
+                        },
                         onOpenPreview = { run, url ->
                             WebPreviewBridge.requestOpen(url, run.previewSource(url))
                             activeTab = RunScreenTab.PREVIEW

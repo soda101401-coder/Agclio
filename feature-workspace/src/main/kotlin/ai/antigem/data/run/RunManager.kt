@@ -5,7 +5,9 @@ import android.util.Log
 import com.termux.terminal.TerminalBuffer
 import ai.antigem.data.ide.shellQuote
 import ai.antigem.data.local.LocalPtySession
+import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.preferences.SshConnectionSettings
 import ai.antigem.data.webpreview.DesignTarget
 import ai.antigem.data.webpreview.WebPreviewBinding
 import ai.antigem.data.webpreview.WebPreviewSource
@@ -17,6 +19,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -100,14 +103,15 @@ object RunManager {
 
     fun find(id: String): RunEntry? = _runs.value.find { it.id == id }
 
-    fun start(
+    suspend fun start(
         context: Context, name: String, command: String, folder: String, origin: String = "panel",
         designTarget: DesignTarget? = null,
     ): RunEntry {
         appContext = context.applicationContext
         val id = UUID.randomUUID().toString()
         val binding = designTarget?.let(WebPreviewBinding::capture)
-        val (session, tmux) = createSession(context.applicationContext, id, name, command, folder)
+        val sshSettings = readRunSshSettings(context.applicationContext)
+        val (session, tmux) = createSession(context.applicationContext, id, name, command, folder, sshSettings)
         val owner = binding?.takeIf {
             tmux == null && session.runtime?.id == it.target.runtimeId &&
                 session.workingDirectory == it.target.cwd && it.isCurrent()
@@ -120,12 +124,14 @@ object RunManager {
     }
 
     /** Runs the same command again in the same tab (stops the old process first if it still runs). */
-    fun restart(context: Context, id: String) {
-        val old = find(id) ?: return
+    suspend fun restart(context: Context, id: String) {
+        val selected = find(id) ?: return
+        val sshSettings = readRunSshSettings(context.applicationContext)
+        val old = find(id)?.takeIf { it.session === selected.session } ?: return
         watchers.remove(id)?.cancel()
         if (old.status == RunStatus.RUNNING) kill(old)
         stopRequested.remove(id)
-        val (session, tmux) = createSession(context.applicationContext, id, old.name, old.command, old.folder)
+        val (session, tmux) = createSession(context.applicationContext, id, old.name, old.command, old.folder, sshSettings)
         val fresh = old.copy(
             session = session, tmuxName = tmux, status = RunStatus.RUNNING, exitCode = null,
             startedAt = System.currentTimeMillis(), finishedAt = null,
@@ -255,12 +261,25 @@ object RunManager {
         session.close()
     }
 
-    private fun createSession(context: Context, id: String, name: String, command: String, folder: String): Pair<LocalPtySession, String?> {
+    // UI may use a synchronous projection, but dispatch must use the selected persisted SSH target.
+    private suspend fun readRunSshSettings(context: Context): SshConnectionSettings? {
+        if (!AuthPreferences.remoteShell) return null
+        val connection = RustPublicServices.editorConnectionScope()
+        val settings = AuthPreferences.getInstance(context).sshSettings.first()
+        check(AuthPreferences.remoteShell && RustPublicServices.editorConnectionScope() == connection) {
+            "Run connection changed before launch"
+        }
+        return settings
+    }
+
+    private fun createSession(
+        context: Context, id: String, name: String, command: String, folder: String,
+        sshSettings: SshConnectionSettings?,
+    ): Pair<LocalPtySession, String?> {
         val dir = folder.takeIf { it.isNotBlank() }
         val header = "printf '\\033[1;32m▶ %s\\033[0m\\n' ${shellQuote(command)}"
-        if (AuthPreferences.remoteShell) {
-            val prefs = AuthPreferences.getInstance(context)
-            val (host, port, user, pass) = prefs.getSshSettingsSync()
+        if (sshSettings != null) {
+            val (host, port, user, pass) = sshSettings
             val tmux = "antigem-run-" + id.take(8)
             val cd = if (dir != null) "cd ${shellQuote(dir)} || exit 1; " else ""
             // Typed into the session's shell: the exit marker carries the code, then the shell (and the tmux session) ends

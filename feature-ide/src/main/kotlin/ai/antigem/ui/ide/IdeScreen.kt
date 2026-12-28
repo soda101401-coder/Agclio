@@ -54,6 +54,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import ai.antigem.ui.designsystem.rememberRouteMotionSettled
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -126,6 +129,7 @@ fun IdeScreen(
     var selectedProfileName by remember { mutableStateOf<String?>(null) }
     // The IDE's run goes through RunManager (so the Run panel shows it too); closing the runner here still stops it
     var currentRun by remember { mutableStateOf<IdeRunSelection.Visible?>(null) }
+    var pendingIdeRun by remember { mutableStateOf<Job?>(null) }
     val allRuns by ai.antigem.data.run.RunManager.runs.collectAsStateWithLifecycle()
     val projectPath = activeProject?.path
     val shownConnection = ai.antigem.data.local.RustPublicServices.editorConnectionScope()
@@ -135,6 +139,8 @@ fun IdeScreen(
         ?: resumeOwner?.let { IdeRunSelection.previous(it, allRuns) }
     val runnerSession: LocalPtySession? = shownRun?.session
     fun closeIdeRun() {
+        pendingIdeRun?.cancel()
+        pendingIdeRun = null
         shownRun?.let {
             IdeRunSelection.forget(it)
             ai.antigem.data.run.RunManager.remove(it.id)
@@ -166,19 +172,31 @@ fun IdeScreen(
         val resolvedCwd = RunConfigManager.resolveWorkingDir(profile.cwd, activeTabPath, projectPath)
 
         closeIdeRun()
-        val run = ai.antigem.data.run.RunManager.start(
-            context, profile.name, RunConfigManager.commandWithOptions(resolvedCmd, profile.args, profile.env), resolvedCwd.orEmpty(), origin = "ide"
-        )
-        currentRun = IdeRunSelection.Visible(activeProject?.path, resumeOwner?.key, shownConnection, run)
         val project = activeProject?.path
         val owner = resumeOwner
-        if (owner != null && project != null) coroutineScope.launch {
-            val verified = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                ai.antigem.data.local.LocalEditorWorkspace.capture(context, project) == owner &&
-                    owner.ownsDirectory(context, run.folder)
+        pendingIdeRun = coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val run = try {
+                ai.antigem.data.run.RunManager.start(
+                    context, profile.name, RunConfigManager.commandWithOptions(resolvedCmd, profile.args, profile.env), resolvedCwd.orEmpty(), origin = "ide"
+                )
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                ai.antigem.ui.components.AppToastHelper.showToast(
+                    context.getString(ai.antigem.core.resources.R.string.run_screen_a_run_failed),
+                    ai.antigem.ui.components.ChatToastType.ERROR
+                )
+                return@launch
             }
-            if (verified && ai.antigem.data.run.RunManager.find(run.id)?.session === run.session) {
-                IdeRunSelection.remember(owner, run)
+            currentRun = IdeRunSelection.Visible(project, owner?.key, shownConnection, run)
+            if (owner != null && project != null) {
+                val verified = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    ai.antigem.data.local.LocalEditorWorkspace.capture(context, project) == owner &&
+                        owner.ownsDirectory(context, run.folder)
+                }
+                if (verified && ai.antigem.data.run.RunManager.find(run.id)?.session === run.session) {
+                    IdeRunSelection.remember(owner, run)
+                }
             }
         }
     }
