@@ -25,7 +25,7 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
 
     override fun instructions(context: Context?): String =
         "Built-in browser workflow:\n" +
-            "- Start: open URLs or localhost ports directly with web_preview_navigate (returns the initial @eN snapshot); manage up to 6 tabs with web_preview_tabs.\n" +
+            "- Start: open URLs or localhost ports directly with web_preview_navigate (public web URLs default to desktop, localhost defaults to mobile; pass viewport or call web_preview_viewport to switch desktop/tablet/mobile); manage up to 6 tabs with web_preview_tabs.\n" +
             "- Act: chain same-page steps in web_preview_act (click, type with optional submit, press_key, scroll, back, forward, reload, wait_text, wait_selector, wait_idle); reuse the returned +/- snapshot delta and @eN refs directly.\n" +
             "- Inspect: use web_preview_audit for zero-vision layout checks, web_preview_console / web_preview_network / web_preview_storage for runtime state, and web_preview_screenshot for inline visual inspection.\n" +
             "- Handoff: call web_preview_handoff for manual login, 2FA, CAPTCHA, or user confirmation.\n" +
@@ -39,9 +39,14 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
         ))
         put(tool(
             name = "web_preview_navigate",
-            description = "Load a local dev server or web URL (e.g. http://localhost:5173) in Agclio's built-in browser. Auto-returns the initial @eN interactive snapshot by default.",
+            description = "Load a local dev server or web URL (e.g. http://localhost:5173) in Agclio's built-in browser. Public web URLs default to desktop mode; localhost defaults to mobile. Auto-returns the initial @eN interactive snapshot by default.",
             properties = JSONObject().apply {
                 put("url", prop("string", "Target URL or localhost port (e.g. http://localhost:5173 or 5173)"))
+                put("viewport", JSONObject().apply {
+                    put("type", "string")
+                    put("enum", JSONArray(listOf("mobile", "tablet", "desktop")))
+                    put("description", "Optional viewport mode applied before loading (desktop, tablet, or mobile)")
+                })
                 put("include_snapshot", prop("boolean", "Attach the initial @eN DOM snapshot after load (default true)"))
                 put("max_elements", prop("integer", "Max interactive elements for auto-snapshot (default 80, max 250)"))
             },
@@ -242,6 +247,7 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
                 url = args.optString("url"),
                 includeSnapshot = args.optBoolean("include_snapshot", true),
                 maxElements = args.optInt("max_elements", 80).coerceIn(10, 250),
+                viewport = args.optString("viewport").ifBlank { null },
             )
             "web_preview_viewport" -> WebPreviewBridge.setViewport(args.optString("mode"))
             "web_preview_console" -> WebPreviewBridge.getConsole(

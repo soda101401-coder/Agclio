@@ -134,6 +134,7 @@ interface WebPreviewHost {
     suspend fun onActivated() = Unit
     suspend fun captureScreenshot(savePath: String?): JSONObject
     suspend fun setViewport(viewport: WebPreviewViewport): JSONObject
+    suspend fun applyViewport(viewport: WebPreviewViewport, reload: Boolean): JSONObject = setViewport(viewport)
 
     suspend fun listTabs(): JSONObject = JSONObject().put("ok", true).put("tabs", JSONArray())
     suspend fun newTab(url: String? = null): JSONObject =
@@ -146,6 +147,27 @@ interface WebPreviewHost {
         JSONObject().put("ok", false).put("error", "Navigation history is not supported by the active preview host.")
     suspend fun goForward(): JSONObject =
         JSONObject().put("ok", false).put("error", "Navigation history is not supported by the active preview host.")
+}
+
+internal fun parseWebPreviewViewport(mode: String?): WebPreviewViewport? = when (mode?.trim()?.lowercase()) {
+    "mobile" -> WebPreviewViewport.MOBILE
+    "tablet" -> WebPreviewViewport.TABLET
+    "desktop" -> WebPreviewViewport.DESKTOP
+    else -> null
+}
+
+internal fun defaultViewportForUrl(url: String): WebPreviewViewport {
+    val host = runCatching { java.net.URI(url).host?.lowercase()?.trim('[', ']') }.getOrNull().orEmpty()
+    val isLocalDev = host.isBlank() ||
+        host == "localhost" ||
+        host == "127.0.0.1" ||
+        host == "::1" ||
+        host == "0.0.0.0" ||
+        host.endsWith(".local") ||
+        host.startsWith("10.") ||
+        host.startsWith("192.168.") ||
+        Regex("^172\\.(1[6-9]|2\\d|3[01])\\.").containsMatchIn(host)
+    return if (isLocalDev) WebPreviewViewport.MOBILE else WebPreviewViewport.DESKTOP
 }
 
 internal fun previewStatusJson(s: WebPreviewState, docEpoch: Int): JSONObject {

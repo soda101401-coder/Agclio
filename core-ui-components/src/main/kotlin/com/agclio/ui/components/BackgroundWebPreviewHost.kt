@@ -253,6 +253,30 @@ class BackgroundWebPreviewHost(
         }
     }
 
+    private fun offscreenSizePx(): Pair<Int, Int> {
+        val density = context.resources.displayMetrics.density
+        return when (viewport) {
+            WebPreviewViewport.DESKTOP -> 1280 to 800
+            WebPreviewViewport.TABLET -> 768 to 1024
+            WebPreviewViewport.MOBILE -> (390 * density).roundToInt().coerceAtMost(1080) to
+                (844 * density).roundToInt().coerceAtMost(2340)
+        }
+    }
+
+    private fun syncOffscreenBounds() {
+        val (width, height) = offscreenSizePx()
+        offscreenContainer.translationY = -height.toFloat()
+        if (offscreenContainer.parent == null) {
+            // Keep background rendering outside the Compose input tree.
+            activityContent.addView(offscreenContainer, 0, ViewGroup.LayoutParams(width, height))
+        } else {
+            val lp = offscreenContainer.layoutParams
+            if (lp == null || lp.width != width || lp.height != height) {
+                offscreenContainer.layoutParams = ViewGroup.LayoutParams(width, height)
+            }
+        }
+    }
+
     private fun reconcileActiveSurface() {
         if (destroyed) return
         if (tabs.isEmpty()) {
@@ -262,13 +286,8 @@ class BackgroundWebPreviewHost(
         val visibleTarget = sheetSurface ?: inlineSurface ?: offscreenContainer
         tabs.forEach { tab ->
             val target = if (tab.id == activeTabId) visibleTarget else offscreenContainer
-            if (target === offscreenContainer && offscreenContainer.parent == null) {
-                val density = context.resources.displayMetrics.density
-                val width = (390 * density).roundToInt()
-                val height = (844 * density).roundToInt()
-                offscreenContainer.translationY = -height.toFloat()
-                // Keep background rendering outside the Compose input tree.
-                activityContent.addView(offscreenContainer, 0, ViewGroup.LayoutParams(width, height))
+            if (target === offscreenContainer) {
+                syncOffscreenBounds()
             }
             val view = tab.webView
             val currentParent = view.parent as? ViewGroup
@@ -388,18 +407,24 @@ class BackgroundWebPreviewHost(
         } else hostError("No forward page in tab history")
     }
 
-    override suspend fun setViewport(viewport: WebPreviewViewport): JSONObject = withContext(Dispatchers.Main) {
+    override suspend fun setViewport(viewport: WebPreviewViewport): JSONObject =
+        applyViewport(viewport, reload = true)
+
+    override suspend fun applyViewport(viewport: WebPreviewViewport, reload: Boolean): JSONObject = withContext(Dispatchers.Main) {
         if (destroyed) return@withContext hostError("Browser host is no longer active")
         this@BackgroundWebPreviewHost.viewport = viewport
         val desktop = viewport == WebPreviewViewport.DESKTOP
         val mode = viewport.name.lowercase()
+        if (offscreenContainer.parent != null) syncOffscreenBounds()
         tabs.forEach { tab ->
             tab.webView.settings.userAgentString = if (desktop) BACKGROUND_DESKTOP_USER_AGENT else null
             tab.webView.evaluateJavascript("window.__agclioPreview?.setViewportMode('$mode');", null)
         }
-        val active = tabs.firstOrNull { it.id == activeTabId }
-        if (active != null && !active.webView.url.isNullOrBlank()) {
-            active.webView.reloadPreview()
+        if (reload) {
+            val active = tabs.firstOrNull { it.id == activeTabId }
+            if (active != null && !active.webView.url.isNullOrBlank()) {
+                active.webView.reloadPreview()
+            }
         }
         JSONObject().put("ok", true).put("viewport", mode)
     }

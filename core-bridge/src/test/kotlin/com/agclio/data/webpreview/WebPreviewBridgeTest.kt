@@ -230,6 +230,43 @@ class WebPreviewBridgeTest {
     }
 
     @Test
+    fun navigate_autoSelectsDesktopForPublicWebAndAllowsExplicitOverride() = runBlocking {
+        val applied = mutableListOf<Pair<WebPreviewViewport, Boolean>>()
+        val fakeHost = object : WebPreviewHost {
+            override suspend fun navigate(url: String) = JSONObject().put("ok", true).put("url", url)
+            override suspend fun reload() = JSONObject().put("ok", true)
+            override suspend fun evaluateJson(script: String) = JSONObject().put("ok", true)
+            override suspend fun captureScreenshot(savePath: String?) = JSONObject().put("ok", true)
+            override suspend fun setViewport(viewport: WebPreviewViewport) = applyViewport(viewport, reload = true)
+            override suspend fun applyViewport(viewport: WebPreviewViewport, reload: Boolean): JSONObject {
+                applied.add(viewport to reload)
+                return JSONObject().put("ok", true).put("viewport", viewport.name.lowercase())
+            }
+        }
+        WebPreviewBridge.attachHost(fakeHost)
+        try {
+            val webRes = WebPreviewBridge.navigate("https://example.com", includeSnapshot = false)
+            assertEquals("desktop", webRes.optString("viewport"))
+            assertEquals(listOf(WebPreviewViewport.DESKTOP to false), applied)
+
+            val localRes = WebPreviewBridge.navigate("http://localhost:5173", includeSnapshot = false)
+            assertEquals("mobile", localRes.optString("viewport"))
+            assertEquals(listOf(WebPreviewViewport.DESKTOP to false, WebPreviewViewport.MOBILE to false), applied)
+
+            val pinnedRes = WebPreviewBridge.navigate("http://localhost:5173", includeSnapshot = false, viewport = "desktop")
+            assertEquals("desktop", pinnedRes.optString("viewport"))
+            assertEquals(WebPreviewViewport.DESKTOP, WebPreviewBridge.state.value.viewport)
+
+            // Once explicitly pinned, subsequent navigations keep the chosen viewport until switched.
+            val keptRes = WebPreviewBridge.navigate("http://localhost:3000", includeSnapshot = false)
+            assertEquals("desktop", keptRes.optString("viewport"))
+        } finally {
+            WebPreviewBridge.detachHost(fakeHost)
+            WebPreviewBridge.dismissLivePreview()
+        }
+    }
+
+    @Test
     fun requestHandoff_suspendsUntilCompleteHandoffAndHandlesTimeout() = runBlocking {
         val host = object : WebPreviewHost {
             override suspend fun navigate(url: String) = JSONObject()

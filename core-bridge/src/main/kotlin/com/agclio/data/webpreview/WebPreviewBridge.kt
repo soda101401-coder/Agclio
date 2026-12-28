@@ -120,6 +120,8 @@ object WebPreviewBridge {
 
     @Volatile
     private var docEpoch: Int = 0
+    @Volatile
+    private var viewportExplicitlySet: Boolean = false
 
     fun registerBackgroundHostProvider(provider: (suspend () -> WebPreviewHost?)?) {
         backgroundHostProvider = provider
@@ -143,6 +145,7 @@ object WebPreviewBridge {
         if (activeHost === host) {
             completeHandoff(resume = false)
             activeHost = null
+            viewportExplicitlySet = false
             onPageStarted()
             _state.update {
                 it.copy(
@@ -402,13 +405,24 @@ object WebPreviewBridge {
         url: String,
         includeSnapshot: Boolean = true,
         maxElements: Int = 80,
+        viewport: String? = null,
     ): JSONObject {
         val normalized = normalizeUrl(url)
         if (normalized.isBlank()) return errorJson("Invalid or empty URL")
+        val requestedViewport = if (viewport.isNullOrBlank()) null else {
+            parseWebPreviewViewport(viewport) ?: return errorJson("Unsupported viewport '$viewport'. Use mobile, tablet, or desktop.")
+        }
+        val desiredViewport = requestedViewport ?: if (!viewportExplicitlySet) defaultViewportForUrl(normalized) else null
+        if (requestedViewport != null) viewportExplicitlySet = true
         markAgentActivity()
         val host = ensureHost()
         if (host != null) {
+            if (desiredViewport != null && desiredViewport != _state.value.viewport) {
+                _state.update { it.copy(viewport = desiredViewport) }
+                host.applyViewport(desiredViewport, reload = false)
+            }
             val res = host.navigate(normalized)
+            if (res.optBoolean("ok", false)) res.put("viewport", _state.value.viewport.name.lowercase())
             if (includeSnapshot && res.optBoolean("ok", false) && res.optBoolean("loaded", true) &&
                 isActiveHost(host) && res.optString("tabId", _state.value.activeTabId) == _state.value.activeTabId
             ) {
@@ -417,13 +431,11 @@ object WebPreviewBridge {
             }
             return res
         }
+        if (desiredViewport != null) _state.update { it.copy(viewport = desiredViewport) }
         requestOpen(normalized)
-        return JSONObject().apply {
-            put("ok", true)
-            put("loaded", false)
-            put("url", normalized)
-            put("note", "Preview host is not mounted yet; queued URL for when the browser host starts.")
-        }
+        return JSONObject().put("ok", true).put("loaded", false).put("url", normalized)
+            .put("viewport", _state.value.viewport.name.lowercase())
+            .put("note", "Preview host is not mounted yet; queued URL for when the browser host starts.")
     }
 
     suspend fun manageTabs(
@@ -542,12 +554,9 @@ object WebPreviewBridge {
     }
 
     suspend fun setViewport(mode: String): JSONObject {
-        val target = when (mode.trim().lowercase()) {
-            "mobile" -> WebPreviewViewport.MOBILE
-            "tablet" -> WebPreviewViewport.TABLET
-            "desktop" -> WebPreviewViewport.DESKTOP
-            else -> return errorJson("Unsupported viewport '$mode'. Use mobile, tablet, or desktop.")
-        }
+        val target = parseWebPreviewViewport(mode)
+            ?: return errorJson("Unsupported viewport '$mode'. Use mobile, tablet, or desktop.")
+        viewportExplicitlySet = true
         _state.update { it.copy(viewport = target) }
         val host = ensureHost() ?: return JSONObject().put("ok", true).put("viewport", target.name.lowercase())
         return host.setViewport(target)
