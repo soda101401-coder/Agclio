@@ -1,4 +1,4 @@
-//! Native ACP `period-v1` usage capture, scoped to live `acp_host::Host` channels.
+//! Native ACP `period-v1` usage capture, scoped to live stdio turns.
 use crate::services::usage_ledger::{
     period_meter::{Consent, NativeSample, NativeScope, Observation, TokenCounters},
     period_store,
@@ -6,33 +6,25 @@ use crate::services::usage_ledger::{
 use serde_json::Value;
 use std::{
     collections::BTreeMap,
-    path::Path,
-    sync::atomic::{AtomicU64, Ordering},
+    path::{Path, PathBuf},
 };
+use tokio::sync::mpsc;
 
-static ACP_EPOCHS: AtomicU64 = AtomicU64::new(1);
 const MAX_SESSIONS: usize = 128;
+const MAX_PENDING_OBSERVATIONS: usize = 256;
+type PendingObservation = (PathBuf, Observation);
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum SourceMode {
-    CumulativeUpdate,
-    TokenUsage,
-}
-
-#[derive(Default)]
-struct ActiveSession {
-    active: Option<(String, Consent)>,
-    epoch: u64,
+struct ActiveTurn {
+    id: String,
+    consent: Consent,
     ordinal: u64,
-    consent_generation: u64,
-    last_touch_ms: i64,
-    last_absolute: Option<TokenCounters>,
-    source_mode: Option<SourceMode>,
+    started_at_ms: i64,
 }
 
 #[derive(Default)]
 pub(super) struct Capture {
-    by_session: BTreeMap<(String, String), ActiveSession>,
+    active: BTreeMap<(String, String, String), ActiveTurn>,
+    writer: Option<mpsc::Sender<PendingObservation>>,
 }
 
 impl Capture {
@@ -40,64 +32,69 @@ impl Capture {
         &mut self,
         root: &Path,
         execution_id: &str,
+        profile: &str,
         session_id: &str,
         turn_id: &str,
         now_ms: i64,
     ) {
-        let key = (execution_id.to_owned(), session_id.to_owned());
+        let key = (
+            execution_id.to_owned(),
+            profile.to_owned(),
+            session_id.to_owned(),
+        );
         let Ok(privacy) = period_store::privacy(root) else {
-            self.by_session.remove(&key);
+            self.active.remove(&key);
             return;
         };
         let consent = privacy.consent();
-        if consent.generation == 0
-            || consent
-                .collect_since_ms
-                .is_none_or(|since| now_ms < since)
-        {
-            self.by_session.remove(&key);
+        if consent.generation == 0 || consent.collect_since_ms.is_none_or(|since| now_ms < since) {
+            self.active.remove(&key);
             return;
         }
-        if !self.by_session.contains_key(&key) && self.by_session.len() >= MAX_SESSIONS {
+        if !self.active.contains_key(&key) && self.active.len() >= MAX_SESSIONS {
             if let Some(oldest) = self
-                .by_session
+                .active
                 .iter()
-                .min_by_key(|(_, state)| state.last_touch_ms)
+                .min_by_key(|(_, state)| state.started_at_ms)
                 .map(|(k, _)| k.clone())
             {
-                self.by_session.remove(&oldest);
+                self.active.remove(&oldest);
             }
         }
-        let state = self.by_session.entry(key).or_default();
-        if state.consent_generation != consent.generation {
-            state.consent_generation = consent.generation;
-            state.epoch = ACP_EPOCHS.fetch_add(1, Ordering::Relaxed);
-            state.ordinal = 0;
-            state.last_absolute = None;
-            state.source_mode = None;
-        } else if state.epoch == 0 {
-            state.epoch = ACP_EPOCHS.fetch_add(1, Ordering::Relaxed);
-        }
-        state.active = Some((turn_id.to_owned(), consent));
-        state.last_touch_ms = now_ms;
+        self.active.insert(
+            key,
+            ActiveTurn {
+                id: turn_id.to_owned(),
+                consent,
+                ordinal: 0,
+                started_at_ms: now_ms,
+            },
+        );
     }
 
-    pub(super) fn finish_turn(&mut self, execution_id: &str, session_id: &str, turn_id: &str) {
-        let key = (execution_id.to_owned(), session_id.to_owned());
-        if let Some(state) = self.by_session.get_mut(&key) {
-            if state
-                .active
-                .as_ref()
-                .is_some_and(|(active, _)| active == turn_id)
-            {
-                state.active = None;
-            }
+    pub(super) fn finish_turn(
+        &mut self,
+        execution_id: &str,
+        profile: &str,
+        session_id: &str,
+        turn_id: &str,
+    ) {
+        let key = (
+            execution_id.to_owned(),
+            profile.to_owned(),
+            session_id.to_owned(),
+        );
+        if self
+            .active
+            .get(&key)
+            .is_some_and(|state| state.id == turn_id)
+        {
+            self.active.remove(&key);
         }
     }
 
     pub(super) fn drop_execution(&mut self, execution_id: &str) {
-        self.by_session
-            .retain(|(exec, _), _| exec != execution_id);
+        self.active.retain(|(exec, _, _), _| exec != execution_id);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -112,42 +109,31 @@ impl Capture {
         update: &Value,
         observed_at_ms: i64,
     ) -> Option<Observation> {
-        let kind = update["sessionUpdate"].as_str()?;
-        let (mode, counters, model) = match kind {
-            "usage_update" => {
-                let obj = update.get("cumulativeUsage")?.as_object()?;
-                let counters = parse_usage_object(obj)?;
-                (SourceMode::CumulativeUpdate, counters, None)
-            }
-            "token_usage" => {
-                let obj = update.get("usage")?.as_object()?;
-                let counters = parse_usage_object(obj)?;
-                let model = update
-                    .get("model")
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .filter(|s| valid_id(s))
-                    .map(str::to_owned);
-                (SourceMode::TokenUsage, counters, model)
-            }
-            _ => return None,
-        };
-        if !valid_id(profile) || !valid_id(session_id) || !valid_id(runtime_id) || !valid_id(home)
-        {
+        // ACP token_usage reports *new* usage; equal samples are distinct calls.
+        // usage_update.cumulativeUsage is a session/subagent snapshot that can
+        // include restored history and the same calls. It remains a projection,
+        // never period usage; see https://agentclientprotocol.com/rfds/token-usage.
+        if update["sessionUpdate"] != "token_usage" {
             return None;
         }
-        let key = (execution_id.to_owned(), session_id.to_owned());
-        let state = self.by_session.get_mut(&key)?;
-        let (turn_id, consent) = state.active.as_ref()?;
-        if state.source_mode.is_some_and(|prev| prev != mode) {
+        let counters = parse_usage_object(update.get("usage")?.as_object()?)?;
+        let model = update
+            .get("model")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| valid_id(s))
+            .map(str::to_owned);
+        if !valid_id(profile) || !valid_id(session_id) || !valid_id(runtime_id) || !valid_id(home) {
             return None;
         }
-        if state.last_absolute == Some(counters) {
-            return None;
-        }
-        let ordinal = state.ordinal.checked_add(1)?;
-        let lineage = format!("acp:{execution_id}:{}", state.epoch);
-        let obs = Observation {
+        let key = (
+            execution_id.to_owned(),
+            profile.to_owned(),
+            session_id.to_owned(),
+        );
+        let state = self.active.get_mut(&key)?;
+        state.ordinal = state.ordinal.checked_add(1)?;
+        Some(Observation {
             scope: NativeScope {
                 profile: profile.to_owned(),
                 provider: "acp".into(),
@@ -156,29 +142,46 @@ impl Capture {
                     .map(str::trim)
                     .filter(|s| valid_id(s))
                     .map(str::to_owned),
+                // ACP accounts are for display, not a verified ledger identity.
                 account: None,
                 thread: session_id.to_owned(),
             },
-            consent_generation: consent.generation,
-            source_id: format!("{execution_id}:{turn_id}:{ordinal}"),
+            consent_generation: state.consent.generation,
+            source_id: format!("{execution_id}:{}:{}", state.id, state.ordinal),
             runtime: runtime_id.to_owned(),
             runtime_generation: execution_id.to_owned(),
             occurred_at_ms: None,
             observed_at_ms,
             model,
-            sample: NativeSample::Absolute {
-                lineage,
-                ordinal,
-                total: counters,
-                baseline_only: false,
-                first_live_response: ordinal == 1,
+            sample: NativeSample::Transaction {
+                tokens: counters,
+                // The protocol may report multiple calls in one update.
+                requests: None,
+                money: None,
             },
-        };
-        state.source_mode = Some(mode);
-        state.ordinal = ordinal;
-        state.last_absolute = Some(counters);
-        state.last_touch_ms = observed_at_ms;
-        Some(obs)
+        })
+    }
+
+    pub(super) fn enqueue(&mut self, root: PathBuf, fact: Observation) {
+        if self.writer.as_ref().is_none_or(mpsc::Sender::is_closed) {
+            let (tx, rx) = mpsc::channel(MAX_PENDING_OBSERVATIONS);
+            tokio::spawn(write_in_order(rx));
+            self.writer = Some(tx);
+        }
+        if let Some(writer) = &self.writer {
+            // Optional metering never stalls a native turn or replays a write.
+            // Each transaction is independent, so a dropped row cannot inflate a later one.
+            let _ = writer.try_send((root, fact));
+        }
+    }
+}
+
+async fn write_in_order(mut pending: mpsc::Receiver<PendingObservation>) {
+    while let Some((root, fact)) = pending.recv().await {
+        let _ = tokio::task::spawn_blocking(move || {
+            period_store::record(&root, fact, crate::session_runtime::types::now_ms())
+        })
+        .await;
     }
 }
 
@@ -189,45 +192,36 @@ fn valid_id(s: &str) -> bool {
 fn parse_usage_object(obj: &serde_json::Map<String, Value>) -> Option<TokenCounters> {
     let input = obj.get("inputTokens").and_then(Value::as_u64);
     let output = obj.get("outputTokens").and_then(Value::as_u64);
-    let cached = obj.get("cachedReadTokens").and_then(Value::as_u64);
+    let cached_read = obj.get("cachedReadTokens").and_then(Value::as_u64);
+    let cached_write = obj.get("cachedWriteTokens").and_then(Value::as_u64);
     let thought = obj.get("thoughtTokens").and_then(Value::as_u64);
     let total = obj.get("totalTokens").and_then(Value::as_u64);
-    if input.is_none()
-        && output.is_none()
-        && cached.is_none()
-        && thought.is_none()
-        && total.is_none()
-    {
-        return None;
-    }
-    let uncached_input = match (input, cached) {
-        (Some(inp), Some(c)) => inp.checked_sub(c),
-        (Some(inp), None) => Some(inp),
-        _ => None,
-    };
-    let (visible_output, reasoning_output, gross_output) = match (output, thought, input, total) {
+
+    let uncached_input = input
+        .zip(cached_read)
+        .zip(cached_write)
+        .and_then(|((inp, read), write)| inp.checked_sub(read)?.checked_sub(write));
+    let (visible_output, gross_output) = match (output, thought, input, total) {
+        // Continue accepting legacy adapters that explicitly report reasoning
+        // outside outputTokens, only when the reported total proves that split.
         (Some(out), Some(th), Some(inp), Some(tot))
-            if inp.saturating_add(out).saturating_add(th) == tot =>
+            if inp.checked_add(out).and_then(|n| n.checked_add(th)) == Some(tot)
+                && inp.checked_add(out) != Some(tot) =>
         {
-            (Some(out), Some(th), out.checked_add(th))
+            (Some(out), out.checked_add(th))
         }
-        (Some(out), Some(th), _, _) if out >= th => (Some(out - th), Some(th), Some(out)),
-        (Some(out), None, _, _) => (Some(out), None, Some(out)),
-        (None, Some(th), _, _) => (None, Some(th), Some(th)),
-        (Some(out), Some(th), _, _) => (Some(out), Some(th), out.checked_add(th)),
-        _ => (None, None, None),
+        (Some(out), Some(th), _, _) => (out.checked_sub(th), Some(out)),
+        (Some(out), None, _, _) => (None, Some(out)),
+        _ => (None, None),
     };
-    let gross_total = total.or_else(|| match (input, gross_output) {
-        (Some(inp), Some(out)) => inp.checked_add(out),
-        _ => None,
-    });
+    let gross_total = total.or_else(|| input.zip(gross_output).and_then(|(i, o)| i.checked_add(o)));
     let counters = TokenCounters {
         uncached_input,
-        cache_read_input: cached,
-        cache_write_input: None,
+        cache_read_input: cached_read,
+        cache_write_input: cached_write,
         gross_input: input,
         visible_output,
-        reasoning_output,
+        reasoning_output: thought,
         gross_output,
         gross_total,
     };
@@ -237,144 +231,215 @@ fn parse_usage_object(obj: &serde_json::Map<String, Value>) -> Option<TokenCount
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::usage_ledger::period_store::{PreviousConsent, migrate_consent};
+    use crate::services::usage_ledger::period_meter::Outcome;
     use serde_json::json;
 
-    #[test]
-    fn acp_token_usage_records_model_and_thought_tokens_with_consent() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path();
-        migrate_consent(
-            root,
-            PreviousConsent {
-                collection_started_at_ms: Some(1_000),
-            },
-            1_000,
+    fn token(input: u64, output: u64) -> Value {
+        json!({"sessionUpdate":"token_usage","model":"model-a","usage":{
+            "inputTokens":input,"outputTokens":output,"cachedReadTokens":10,
+            "cachedWriteTokens":5,"thoughtTokens":3,"totalTokens":input+output,
+        }})
+    }
+
+    fn open(root: &Path) -> i64 {
+        let at = crate::session_runtime::types::now_ms() - 1000;
+        period_store::change_privacy(root, 0, period_store::PrivacyChange::Enable, at).unwrap();
+        at
+    }
+
+    fn observe(capture: &mut Capture, update: &Value, at: i64) -> Option<Observation> {
+        capture.accept(
+            "execution-a",
+            "profile-a",
+            "session-a",
+            Some("cli-a"),
+            "runtime-a",
+            "/home-a",
+            update,
+            at,
         )
-        .unwrap();
-        let mut capture = Capture::default();
-        capture.begin_turn(root, "exec-1", "ses-1", "acp-prompt-1", 2_000);
-        let obs = capture
-            .accept(
-                "exec-1",
-                "default",
-                "ses-1",
-                Some("gemini-cli"),
-                "acp:gemini-cli",
-                "/tmp/acp-home",
-                &json!({
-                    "sessionUpdate": "token_usage",
-                    "model": "gemini-2.5-pro",
-                    "usage": {
-                        "inputTokens": 18000,
-                        "outputTokens": 2500,
-                        "cachedReadTokens": 4000,
-                        "thoughtTokens": 500,
-                        "totalTokens": 21000
-                    }
-                }),
-                2_100,
-            )
-            .expect("expected observation");
-        assert_eq!(obs.scope.provider, "acp");
-        assert_eq!(obs.scope.instance.as_deref(), Some("gemini-cli"));
-        assert_eq!(obs.model.as_deref(), Some("gemini-2.5-pro"));
-        let NativeSample::Absolute {
-            ordinal,
-            total,
-            first_live_response,
-            ..
-        } = obs.sample
-        else {
-            panic!("expected absolute sample");
-        };
-        assert_eq!(ordinal, 1);
-        assert!(first_live_response);
-        assert_eq!(total.uncached_input, Some(14000));
-        assert_eq!(total.cache_read_input, Some(4000));
-        assert_eq!(total.visible_output, Some(2500));
-        assert_eq!(total.reasoning_output, Some(500));
-        assert_eq!(total.gross_output, Some(3000));
-        assert_eq!(total.gross_total, Some(21000));
-
-        // Recording persists cleanly into period_store and projection.
-        period_store::record(root, obs, 2_200).unwrap();
-
-        // Mixing usage_update.cumulativeUsage on the same session is ignored to avoid double-counting.
-        assert!(
-            capture
-                .accept(
-                    "exec-1",
-                    "default",
-                    "ses-1",
-                    Some("gemini-cli"),
-                    "acp:gemini-cli",
-                    "/tmp/acp-home",
-                    &json!({
-                        "sessionUpdate": "usage_update",
-                        "cumulativeUsage": {
-                            "inputTokens": 20000,
-                            "outputTokens": 3000,
-                            "totalTokens": 23000
-                        }
-                    }),
-                    2_300,
-                )
-                .is_none()
-        );
     }
 
     #[test]
-    fn acp_usage_update_declines_without_consent_or_after_turn_finish() {
+    fn equal_and_smaller_acp_calls_are_distinct_transactions_without_cumulative_history() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
+        let at = open(root);
         let mut capture = Capture::default();
-        // No consent seeded yet -> begin_turn does not arm session.
-        capture.begin_turn(root, "exec-2", "ses-2", "acp-prompt-1", 2_000);
+        capture.begin_turn(root, "execution-a", "profile-a", "session-a", "t", at + 1);
+        let historical = json!({"sessionUpdate":"usage_update","used":30,"size":1000,
+            "cumulativeUsage":{"totalTokens":999_999,"inputTokens":900_000,"outputTokens":99_999}});
+        assert!(observe(&mut capture, &historical, at + 2).is_none());
+        let mut receipts = Vec::new();
+        for (i, frame) in [token(100, 20), token(100, 20), token(40, 5)]
+            .iter()
+            .enumerate()
+        {
+            let fact = observe(&mut capture, frame, at + 3 + i as i64).expect("native call");
+            assert_eq!(fact.scope.instance.as_deref(), Some("cli-a"));
+            assert_eq!(fact.model.as_deref(), Some("model-a"));
+            let NativeSample::Transaction {
+                tokens, requests, ..
+            } = &fact.sample
+            else {
+                panic!("ACP token_usage is not an absolute sample");
+            };
+            assert_eq!(tokens.cache_read_input, Some(10));
+            assert_eq!(tokens.cache_write_input, Some(5));
+            assert_eq!(tokens.uncached_input, Some(if i == 2 { 25 } else { 85 }));
+            assert_eq!(tokens.visible_output, Some(if i == 2 { 2 } else { 17 }));
+            assert_eq!(*requests, None);
+            receipts.push(fact);
+        }
+        assert!(observe(&mut capture, &historical, at + 6).is_none());
+        for receipt in receipts.iter().cloned() {
+            assert_eq!(
+                period_store::record(root, receipt, at + 7).unwrap(),
+                Outcome::Recorded
+            );
+        }
+        assert_eq!(
+            period_store::record(root, receipts[0].clone(), at + 8).unwrap(),
+            Outcome::Duplicate
+        );
+        let mut totals = Vec::new();
+        period_store::visit_period(root, "profile-a", at, at + 10, |_, row| {
+            totals.push(row.tokens.gross_total.unwrap());
+        })
+        .unwrap();
+        assert_eq!(totals, vec![120, 120, 45]);
+    }
+
+    #[test]
+    fn exact_profile_execution_and_turn_lifetime_fence_native_usage() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let at = open(root);
+        let mut capture = Capture::default();
+        capture.begin_turn(root, "execution-a", "profile-a", "session-a", "t", at + 1);
+        let update = token(100, 20);
         assert!(
             capture
                 .accept(
-                    "exec-2",
-                    "default",
-                    "ses-2",
-                    Some("codex-acp"),
-                    "acp:codex-acp",
-                    "/tmp/acp-home",
-                    &json!({
-                        "sessionUpdate": "usage_update",
-                        "cumulativeUsage": { "inputTokens": 100, "outputTokens": 50, "totalTokens": 150 }
-                    }),
-                    2_100,
+                    "execution-a",
+                    "profile-b",
+                    "session-a",
+                    None,
+                    "r",
+                    "/h",
+                    &update,
+                    at + 2
                 )
                 .is_none()
+        );
+        assert!(
+            capture
+                .accept(
+                    "execution-b",
+                    "profile-a",
+                    "session-a",
+                    None,
+                    "r",
+                    "/h",
+                    &update,
+                    at + 2
+                )
+                .is_none()
+        );
+        capture.finish_turn("execution-a", "profile-a", "session-a", "other-turn");
+        assert!(observe(&mut capture, &update, at + 2).is_some());
+        capture.finish_turn("execution-a", "profile-a", "session-a", "t");
+        assert!(observe(&mut capture, &update, at + 3).is_none());
+        capture.begin_turn(
+            root,
+            "execution-a",
+            "profile-a",
+            "session-a",
+            "next",
+            at + 4,
+        );
+        capture.drop_execution("execution-a");
+        assert!(observe(&mut capture, &update, at + 5).is_none());
+        capture.begin_turn(
+            root,
+            "execution-b",
+            "profile-a",
+            "session-a",
+            "next",
+            at + 6,
+        );
+        assert!(
+            capture
+                .accept(
+                    "execution-b",
+                    "profile-a",
+                    "session-a",
+                    None,
+                    "r",
+                    "/h",
+                    &update,
+                    at + 7
+                )
+                .is_some()
+        );
+        assert!(observe(&mut capture, &update, at + 7).is_none());
+    }
+
+    #[tokio::test]
+    async fn writer_drains_native_transactions_in_order_and_rechecks_current_consent() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let at = open(root);
+        let mut capture = Capture::default();
+        capture.begin_turn(root, "execution-a", "profile-a", "session-a", "one", at + 1);
+        let a = observe(&mut capture, &token(100, 20), at + 2).unwrap();
+        let b = observe(&mut capture, &token(40, 5), at + 3).unwrap();
+        let (send, receive) = mpsc::channel(3);
+        send.try_send((root.to_path_buf(), a.clone())).unwrap();
+        send.try_send((root.to_path_buf(), b)).unwrap();
+        send.try_send((root.to_path_buf(), a.clone())).unwrap();
+        drop(send);
+        write_in_order(receive).await;
+        let mut rows = Vec::new();
+        period_store::visit_period(root, "profile-a", at, at + 100, |_, row| {
+            rows.push((row.source_id.clone(), row.tokens.gross_total.unwrap()));
+        })
+        .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                ("execution-a:one:1".into(), 120),
+                ("execution-a:one:2".into(), 45)
+            ]
         );
 
-        migrate_consent(
+        let consent = period_store::privacy(root).unwrap().consent();
+        period_store::change_privacy(
             root,
-            PreviousConsent {
-                collection_started_at_ms: Some(1_000),
-            },
-            1_000,
+            consent.generation,
+            period_store::PrivacyChange::Disable,
+            at + 10,
         )
         .unwrap();
-        capture.begin_turn(root, "exec-2", "ses-2", "acp-prompt-2", 2_200);
-        capture.finish_turn("exec-2", "ses-2", "acp-prompt-2");
-        assert!(
-            capture
-                .accept(
-                    "exec-2",
-                    "default",
-                    "ses-2",
-                    Some("codex-acp"),
-                    "acp:codex-acp",
-                    "/tmp/acp-home",
-                    &json!({
-                        "sessionUpdate": "usage_update",
-                        "cumulativeUsage": { "inputTokens": 100, "outputTokens": 50, "totalTokens": 150 }
-                    }),
-                    2_300,
-                )
-                .is_none()
-        );
+        let mut late = a;
+        late.source_id = "late-receipt".into();
+        let (send, receive) = mpsc::channel(1);
+        send.try_send((root.to_path_buf(), late)).unwrap();
+        drop(send);
+        write_in_order(receive).await;
+        let mut count = 0;
+        period_store::visit_period(root, "profile-a", at, at + 100, |_, _| count += 1).unwrap();
+        assert_eq!(count, 2);
+    }
+
+    #[test]
+    fn missing_breakdown_is_not_reported_as_zero() {
+        let usage = json!({"totalTokens":120,"inputTokens":100,"outputTokens":20});
+        let got = parse_usage_object(usage.as_object().unwrap()).unwrap();
+        assert_eq!(got.gross_total, Some(120));
+        assert_eq!(got.gross_input, Some(100));
+        assert_eq!(got.gross_output, Some(20));
+        assert_eq!(got.uncached_input, None);
+        assert_eq!(got.visible_output, None);
     }
 }

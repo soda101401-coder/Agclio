@@ -22,6 +22,7 @@ struct ActiveThread {
     active: Option<(String, Consent)>,
     active_model: Option<String>,
     model_ambiguous: bool,
+    observed_active_usage: bool,
     epoch: u64,
     ordinal: u64,
     last_touch_ms: i64,
@@ -129,6 +130,7 @@ impl Capture {
                 .or_else(|| id(&params["model"]))
                 .map(str::to_owned);
             state.model_ambiguous = false;
+            state.observed_active_usage = false;
             state.last_touch_ms = observed_at_ms;
             return Ok(Outcome::Baseline);
         }
@@ -144,7 +146,7 @@ impl Capture {
                     .is_some_and(|(active_turn, _)| active_turn == turn)
                 {
                     if state.active_model.as_deref().is_some_and(|prev| prev != to_model)
-                        && state.last_absolute.is_some()
+                        && state.observed_active_usage
                     {
                         state.model_ambiguous = true;
                         state.active_model = None;
@@ -169,6 +171,7 @@ impl Capture {
                 state.active = None;
                 state.active_model = None;
                 state.model_ambiguous = false;
+                state.observed_active_usage = false;
                 state.last_touch_ms = observed_at_ms;
             }
             return Ok(Outcome::Declined);
@@ -236,10 +239,12 @@ impl Capture {
             state.active = None;
             state.active_model = None;
             state.model_ambiguous = false;
+            state.observed_active_usage = false;
             state.last_absolute = None;
         } else {
             state.ordinal = ordinal;
             state.last_absolute = Some(frame.absolute);
+            state.observed_active_usage = true;
             state.last_touch_ms = observed_at_ms;
         }
         outcome
@@ -419,5 +424,37 @@ mod tests {
         .unwrap();
         models2.sort();
         assert_eq!(models2, vec![None, Some("gpt-5.4-mini".to_owned())]);
+    }
+
+    #[test]
+    fn reroute_before_first_usage_in_next_turn_is_not_ambiguous_due_to_history() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().canonicalize().unwrap();
+        let at = now_ms() - 1_000;
+        period_store::change_privacy(&path, 0, period_store::PrivacyChange::Enable, at).unwrap();
+        let mut capture = Capture::new(path.clone(), &path, "work".into(), "r".into(), 1, 1).unwrap();
+        let known_start = |t| json!({"method":"turn/started","params":{"threadId":"th","turn":{"id":t,"model":"model-a"}}});
+        let reroute = |t| json!({"method":"model/rerouted","params":{"threadId":"th","turnId":t,"fromModel":"model-a","toModel":"model-b"}});
+        capture.accept(&known_start("old"), at + 1).unwrap();
+        assert_eq!(capture.accept(&usage("th", "old", 50, 50), at + 2).unwrap(), Outcome::Recorded);
+        capture.accept(&turn("th", "old", "turn/completed"), at + 3).unwrap();
+
+        capture.accept(&known_start("new"), at + 4).unwrap();
+        capture.accept(&reroute("new"), at + 5).unwrap();
+        assert_eq!(capture.accept(&usage("th", "new", 100, 50), at + 6).unwrap(), Outcome::Recorded);
+        capture.accept(&turn("th", "new", "turn/completed"), at + 7).unwrap();
+
+        capture.accept(&known_start("mixed"), at + 8).unwrap();
+        assert_eq!(capture.accept(&usage("th", "mixed", 150, 50), at + 9).unwrap(), Outcome::Recorded);
+        capture.accept(&reroute("mixed"), at + 10).unwrap();
+        assert_eq!(capture.accept(&usage("th", "mixed", 200, 50), at + 11).unwrap(), Outcome::Recorded);
+
+        let mut models = Vec::new();
+        period_store::visit_period(&path, "work", at, at + 100, |_, entry| {
+            if entry.source_id == "new" { assert_eq!(entry.model.as_deref(), Some("model-b")); }
+            models.push(entry.model.clone());
+        }).unwrap();
+        models.sort();
+        assert_eq!(models, vec![None, Some("model-a".into()), Some("model-a".into()), Some("model-b".into())]);
     }
 }

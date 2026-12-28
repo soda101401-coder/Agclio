@@ -273,6 +273,7 @@ impl Host {
             .begin_turn(
                 &root,
                 &ch.execution_id,
+                profile,
                 session_id,
                 turn_id,
                 crate::session_runtime::types::now_ms(),
@@ -298,15 +299,12 @@ impl Host {
             self.usage_capture
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .finish_turn(&execution_id, session_id, turn_id);
+                .finish_turn(&execution_id, profile, session_id, turn_id);
         }
     }
 
     fn capture_acp_usage(&self, execution_id: &str, profile: &str, session_id: &str, update: &Value) {
-        if !matches!(
-            update["sessionUpdate"].as_str(),
-            Some("usage_update" | "token_usage")
-        ) {
+        if update["sessionUpdate"] != "token_usage" {
             return;
         }
         let Some(root) = self.usage_statistics_root() else {
@@ -331,28 +329,12 @@ impl Host {
             ),
         };
         let now = crate::session_runtime::types::now_ms();
-        let obs = self
-            .usage_capture
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .accept(
-                execution_id,
-                profile,
-                session_id,
-                provider_id.as_deref(),
-                &runtime_id,
-                &home,
-                update,
-                now,
-            );
-        if let Some(obs) = obs {
-            tokio::task::spawn_blocking(move || {
-                let _ = crate::services::usage_ledger::period_store::record(
-                    &root,
-                    obs,
-                    crate::session_runtime::types::now_ms(),
-                );
-            });
+        let mut capture = self.usage_capture.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(obs) = capture.accept(
+            execution_id, profile, session_id, provider_id.as_deref(),
+            &runtime_id, &home, update, now,
+        ) {
+            capture.enqueue(root, obs);
         }
     }
 
