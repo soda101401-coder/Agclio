@@ -268,3 +268,19 @@ fn claude_quota_event_is_a_generation_bound_refresh_hint_not_an_account_receipt(
     assert_eq!(ext["rateLimit"], event);
     assert!(ext["quotaGroups"].is_null());
 }
+
+#[test]
+fn claude_model_effort_capabilities_are_native_and_not_a_fixed_list() {
+    assert_eq!(native_claude_efforts(&json!({"value":"old","supportsEffort":false})), Some(Vec::new()));
+    assert_eq!(native_claude_efforts(&json!({"value":"unknown","supportsEffort":true})), None);
+    let wrapped=json!({"id":"model","native":{"value":"model","supportedEffortLevels":["low","future-effort"]}});
+    let choices=native_claude_efforts(&wrapped).unwrap();
+    assert_eq!(choices,vec![json!({"id":"default","label":"Default","value":null}),json!("low"),json!("future-effort")]);
+    let store=SessionStore::new();
+    let key=SessionKey::validated("default", ProviderId::Claude,"native-effort").unwrap();
+    project_claude_stream_event(&store,&key,&json!({"type":"system","subtype":"init","model":"model","models":[wrapped],"effort":"future-effort"}));
+    let snap=store.snapshot(&key).unwrap();
+    assert_eq!(snap.config_options.iter().find(|o|o.id=="effort").unwrap().choices,choices);
+    project_claude_stream_event(&store,&key,&json!({"type":"system","subtype":"status","effortLevel":null}));
+    assert!(store.snapshot(&key).unwrap().config_options.iter().find(|o|o.id=="effort").unwrap().value.is_null());
+}

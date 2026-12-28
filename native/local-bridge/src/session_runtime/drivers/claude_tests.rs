@@ -535,3 +535,12 @@ async fn deferred_control_keeps_native_rejection_and_does_not_repeat_it() {
     driver.send_turn(&ctx,&key,json!("next"),vec![],json!({}),None).await.unwrap();
     assert_eq!(written_rx.recv().await.unwrap()["type"],"user");
 }
+
+#[test]
+fn claude_void_effort_ack_is_not_native_observation() {
+    let req=json!({"subtype":"apply_flag_settings","settings":{"effortLevel":"high"}});
+    let ack=acknowledged_claude_control(&req,&json!({"subtype":"success","response":{}})).unwrap();
+    assert!(ack["settings"].get("effortLevel").is_none());
+    let actual=acknowledged_claude_control(&req,&json!({"subtype":"success","response":{"applied":{"effortLevel":"medium"}}})).unwrap();
+    assert_eq!(actual["settings"]["effortLevel"], "medium");
+}

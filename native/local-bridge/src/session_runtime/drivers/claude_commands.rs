@@ -238,7 +238,7 @@ impl ProviderDriver for ClaudeDriver {
             let snapshot=key.and_then(|k|self.store.snapshot(k));
             let mut options=snapshot.as_ref().map(|s|s.config_options.clone()).unwrap_or_default();
             let managed=self.managed_profile_config(&ctx.profile)?.is_some();
-            let mut models=options.iter().find(|o|o.id=="model").map(|o|o.choices.clone()).unwrap_or_default();
+            let mut models:Vec<Value>=options.iter().find(|o|o.id=="model").map(|o|o.choices.iter().map(super::super::claude_projection::native_claude_model).cloned().collect()).unwrap_or_default();
             let mut discovery=if managed{"initializedSession"}else{"fixedHost"};
             let mut observed_runtime=None::<String>;
             if models.is_empty() && managed {
@@ -277,9 +277,9 @@ impl ProviderDriver for ClaudeDriver {
                 let id=m.as_str().or_else(||m["value"].as_str()).or_else(||m["id"].as_str())?;
                 if id.is_empty(){return None;}
                 let label=m["displayName"].as_str().unwrap_or(id);
-                let efforts_arr=m["supportedEffortLevels"].as_array();
-                let efforts:Vec<Value>=efforts_arr.map(|v|v.iter().filter(|v|v.as_str().is_some_and(|s|!s.is_empty())).cloned().collect()).unwrap_or_default();
-                model_control_meta.insert(id.to_owned(),crate::session_runtime::types::ModelControlMeta{efforts_known:Some(efforts_arr.is_some()),thinking_known:None,default_effort:None});
+                let native_efforts=super::super::claude_projection::native_claude_efforts(&m);
+                let efforts=native_efforts.clone().unwrap_or_default();
+                model_control_meta.insert(id.to_owned(),crate::session_runtime::types::ModelControlMeta{efforts_known:Some(native_efforts.is_some()),thinking_known:None,default_effort:None});
                 let mut bound=Vec::new();
                 if !efforts.is_empty(){bound.push(ConfigOption{id:"effort".into(),category:"thought_level".into(),label:"Effort".into(),description:None,control_type:None,value:Value::Null,choices:efforts});}
                 if let Some(mut perm)=base_permission.clone(){
@@ -295,9 +295,11 @@ impl ProviderDriver for ClaudeDriver {
             if !choices.is_empty(){
                 upsert_config_option(&mut options,ConfigOption{id:"model".into(),category:"model".into(),label:"Model".into(),description:None,control_type:None,value:selected.as_ref().map(|s|json!(s)).unwrap_or(Value::Null),choices});
             }
-            let effort_levels=selected_info.as_ref().and_then(|m|m["supportedEffortLevels"].as_array()).map(|v|v.iter().filter(|v|v.as_str().is_some_and(|s|!s.is_empty())).cloned().collect::<Vec<_>>()).unwrap_or_default();
-            if let Some(option)=options.iter_mut().find(|o|o.id=="effort"){option.choices=effort_levels.clone();}
-            else if !effort_levels.is_empty(){options.push(ConfigOption{id:"effort".into(),category:"thought_level".into(),label:"Effort".into(),description:None,control_type:None,value:Value::Null,choices:effort_levels});}
+            if let Some(effort_levels)=selected_info.as_ref().and_then(super::super::claude_projection::native_claude_efforts) {
+                if effort_levels.is_empty(){options.retain(|o|o.id!="effort");}
+                else if let Some(option)=options.iter_mut().find(|o|o.id=="effort"){option.choices=effort_levels;}
+                else {options.push(ConfigOption{id:"effort".into(),category:"thought_level".into(),label:"Effort".into(),description:None,control_type:None,value:Value::Null,choices:effort_levels});}
+            }
             if let Some(option)=options.iter_mut().find(|o|o.id=="permission_mode"){
                 if selected_info.as_ref().is_some_and(|m|m["supportsAutoMode"]==false){option.choices.retain(|c|c.as_str()!=Some("auto"));}
             }
@@ -657,6 +659,7 @@ impl ProviderDriver for ClaudeDriver {
             let requests = build_config_control_requests(&patch)?;
             self.ensure_event_bridge(key).await;
             let mut responses = Vec::new();
+            let mut deferred_effort=false;
             for req in &requests {
                 let previous_mode = if req["subtype"] == "set_permission_mode" {
                     self.store.snapshot(key).and_then(|snap| {
@@ -689,7 +692,7 @@ impl ProviderDriver for ClaudeDriver {
                     Err(err) => return Err(err),
                 };
                 let confirmed = acknowledged_claude_control(req, &resp)?;
-                self.project_confirmed_config(key, confirmed, previous_mode.as_deref());
+                deferred_effort |= self.project_confirmed_config(key, req, confirmed, previous_mode.as_deref());
                 if let Some(sub)=req["subtype"].as_str() {
                     self.store.apply_delta_if(key,SessionDelta::NativeExtPatched{patch:json!({"pendingConfigRejected":{(sub):Value::Null}})},
                         |snap|snap.is_some_and(|s|!s.native_ext["pendingConfigRejected"][sub].is_null()));
@@ -698,6 +701,7 @@ impl ProviderDriver for ClaudeDriver {
             }
             Ok(json!({
                 "written": true,
+                "deferred": deferred_effort,
                 "requests": requests,
                 "responses": responses,
             }))

@@ -160,4 +160,15 @@ class RustSessionControlProjectionTest {
         assertEquals(com.agclio.data.agent.AgentControlWriteState.Rejected("not allowed"),rejected.transition?.state)
         org.junit.Assert.assertNull(project(ProviderId.CODEX,rejection).transition)
     }
+    @Test fun claudeAcknowledgedEffortIsPreparedNotObserved() {
+        val opts=listOf(ConfigOption(id="effort",category="thought_level",label="Effort",
+            value=JsonPrimitive("medium"),choices=listOf(JsonPrimitive("medium"),JsonPrimitive("high"))))
+        val snapshot=runningSnapshot(ProviderId.CLAUDE,nativeExt=kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"acceptedConfig":{"apply_flag_settings":{"settings":{"effortLevel":"high"}}}}"""
+        )).copy(configOptions=opts)
+        val control=snapshot.projectChatControls(AgentConnection.READY,emptyList(),"").options.single()
+        assertEquals("medium",control.selectedId)
+        assertEquals("high",control.transition?.targetId)
+        assertEquals(com.agclio.data.agent.AgentControlWriteState.PreparedForNextTurn,control.transition?.state)
+    }
 }

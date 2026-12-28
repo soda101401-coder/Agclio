@@ -339,7 +339,7 @@ impl ClaudeDriver {
         }
         if let Some(old) = self.store.inspect_snapshot(key, |s| s.native_ext.clone()) {
             if !snap.native_ext.is_object(){snap.native_ext=json!({});}
-            for field in ["claudeOwner","cwd","runtimeIntent","hostPreparePending","pendingConfig","pendingConfigRejected","previousPermissionMode"]{if let Some(actual)=old.get(field){snap.native_ext[field]=actual.clone();}}
+            for field in ["claudeOwner","cwd","runtimeIntent","hostPreparePending","pendingConfig","pendingConfigRejected","acceptedConfig","previousPermissionMode"]{if let Some(actual)=old.get(field){snap.native_ext[field]=actual.clone();}}
         }
         self.store.replace_snapshot_at_revision(snap, Some(revision)).unwrap_or_else(|| self.store.snapshot_or_empty(key))
     }
@@ -656,6 +656,8 @@ fn acknowledged_claude_control(request: &Value, receipt: &Value) -> Result<Value
             if request["settings"].get("effortLevel").is_some() {
                 if let Some(value) = observed.get("effortLevel").or_else(|| observed.get("effort")) {
                     confirmed["settings"]["effortLevel"] = value.clone();
+                } else if let Some(settings)=confirmed["settings"].as_object_mut() {
+                    settings.remove("effortLevel");
                 }
             }
             if request["settings"].get("fastMode").is_some() {
@@ -738,7 +740,7 @@ fn apply_config_patch_to_store(store: &SessionStore, key: &SessionKey, requests:
                     let Some(value) = req["settings"].get(field) else { continue };
                     let Some(option) = opts.iter_mut().find(|option| option.id == id) else { continue };
                     match field {
-                        "effortLevel" => option.value = if value.is_null() { json!("default") } else { value.clone() },
+                        "effortLevel" => option.value = value.clone(),
                         "fastMode" => {
                             if let Some(fast) = value.as_bool() { option.value = json!(if fast { "on" } else { "off" }); }
                         }

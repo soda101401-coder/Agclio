@@ -98,9 +98,15 @@ private fun SessionSnapshot.projectClaudeControl(option: ConfigOption): AgentCon
         return control.copy(transition = AgentControlTransition(it, AgentControlWriteState.PreparedForNextTurn))
     }
     val rejected = (ext["pendingConfigRejected"] as? JsonObject)?.get(subtype) as? JsonObject
-    val rejectedTarget = target(rejected?.get("request") as? JsonObject) ?: return control
-    val reason = (rejected?.get("error") as? JsonPrimitive)?.contentOrNull ?: return control
-    return control.copy(transition = AgentControlTransition(rejectedTarget, AgentControlWriteState.Rejected(reason)))
+    val rejectedTarget = target(rejected?.get("request") as? JsonObject)
+    val reason = (rejected?.get("error") as? JsonPrimitive)?.contentOrNull
+    if(rejectedTarget!=null && reason!=null) return control.copy(transition = AgentControlTransition(rejectedTarget, AgentControlWriteState.Rejected(reason)))
+    // Native void ACK accepted a preference for a later request, never replay it.
+    if(option.id=="effort") {
+        val accepted=(ext["acceptedConfig"] as? JsonObject)?.get(subtype) as? JsonObject
+        target(accepted)?.let { return control.copy(transition=AgentControlTransition(it,AgentControlWriteState.PreparedForNextTurn)) }
+    }
+    return control
 }
 
 internal fun SessionSnapshot.projectChatControls(
