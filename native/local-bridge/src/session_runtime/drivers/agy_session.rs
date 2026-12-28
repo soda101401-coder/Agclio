@@ -72,6 +72,7 @@ impl ProviderDriver for AgyDriver {
                 "GetMcpServerStates".to_owned(),
                 "ToggleMcpServer".to_owned(),
                 "RefreshMcpServers".to_owned(),
+                "PrepareMcpOAuth".to_owned(),
                 "CompleteMcpOAuth".to_owned(),
                 "ListTerminals".to_owned(),
                 "CloseTerminal".to_owned(),

@@ -441,7 +441,8 @@ internal fun RustPublicServices.workspaceEditorRoute(
     val read = request.method == "GET" && path in editorReads
     val write = request.method == "POST" && path in editorWrites
     if (!read && !write) {
-        if (path == "/api/mcp/config" && request.method in setOf("GET", "POST")) {
+        if ((path == "/api/mcp/config" && request.method in setOf("GET", "POST")) ||
+            (path == "/api/mcp/config/edit" && request.method == "POST")) {
             return mcpConfigRoute(context, request)
         }
         throw IOException("Rust IDE 服务不支持此请求。")

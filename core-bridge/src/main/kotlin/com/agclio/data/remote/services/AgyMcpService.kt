@@ -6,6 +6,7 @@ import com.agclio.data.remote.AgyAccounts
 import com.agclio.domain.model.McpServerSpec
 import com.agclio.domain.model.McpServerState
 import com.agclio.domain.model.McpToolInfo
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.put
@@ -13,8 +14,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Native MCP settings use Rust unary actions. Streaming state and the Android
- * challenge/browser authorization run over framed gRPC-Web JSON without generated protobuf stubs.
+ * Native MCP settings and managed OAuth challenge/receipt use Rust. The APP opens the authorized browser URL;
+ * native live streaming and explicitly unmanaged remote Hubs retain their original transport.
  */
 class AgyMcpService {
     companion object {
@@ -95,9 +96,21 @@ class AgyMcpService {
     }
 
     class OAuthAttempt internal constructor(val serverName: String, val authUrl: String,
-        internal val stillCurrent: () -> Boolean, internal val hubUrl: String)
+        internal val stillCurrent: () -> Boolean, internal val hubUrl: String, internal val owner: AgyMcpOwner? = null)
 
     suspend fun prepareOAuth(serverName: String, hubUrl: String = AuthPreferences.currentHubUrl): Result<OAuthAttempt> =
+        if (AuthPreferences.isRemoteEndpoint() && !com.agclio.data.remote.RemoteServerManager.usesManagedRustAgy())
+            legacyPrepareOAuth(serverName, hubUrl)
+        else try {
+            val owner = captureAgyMcpOwner(hubUrl) { true }
+            val receipt = agyMcpOwnedAction(owner, "PrepareMcpOAuth") { put("serverName", serverName) }.getOrThrow()
+            val url = safeMcpAuthUrl((receipt["authUrl"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty())
+                ?: error("原生服务没有提供安全授权地址")
+            Result.success(OAuthAttempt(serverName, url, { runCatching { owner.requireCurrent() }.isSuccess }, hubUrl, owner))
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) { Result.failure(failure) }
+
+    private suspend fun legacyPrepareOAuth(serverName: String, hubUrl: String): Result<OAuthAttempt> =
         withAgyHubJsonAccount(hubUrl) { client ->
             val before = origin(hubUrl)
             val native = client.unary("GetMcpServerStates", JSONObject(), requireBody = true)
@@ -110,7 +123,25 @@ class AgyMcpService {
             OAuthAttempt(serverName, url, { runCatching { origin(hubUrl) == before }.getOrDefault(false) }, hubUrl)
         }
 
-    suspend fun completeOAuth(attempt: OAuthAttempt, code: String): Result<Unit> =
+    suspend fun completeOAuth(attempt: OAuthAttempt, code: String): Result<Unit> {
+        val owner = attempt.owner ?: return legacyCompleteOAuth(attempt, code)
+        return try {
+            val trimmed = code.trim()
+            require(trimmed.length in 1..4096 && trimmed.none { it.isWhitespace() || it.isISOControl() } &&
+                !trimmed.contains("://")) { "请粘贴官方页面提供的授权码" }
+            owner.requireCurrent()
+            agyMcpOwnedAction(owner, "CompleteMcpOAuth") {
+                put("serverName", attempt.serverName)
+                put("expectedAuthUrl", attempt.authUrl)
+                put("authorizationCode", trimmed)
+            }.getOrThrow()
+            owner.requireCurrent()
+            Result.success(Unit)
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) { Result.failure(failure) }
+    }
+
+    private suspend fun legacyCompleteOAuth(attempt: OAuthAttempt, code: String): Result<Unit> =
         withAgyHubJsonAccount(attempt.hubUrl) { client ->
             val trimmed = code.trim()
             require(trimmed.length in 1..4096 && trimmed.none { it.isWhitespace() || it.isISOControl() } &&
@@ -132,6 +163,53 @@ class AgyMcpService {
             check(attempt.stillCurrent())
             Unit
         }
+
+    /** Unified native edit: one Rust-owned storage and reload transaction.
+     * Explicit legacy remote Hubs retain the original raw-file protocol. */
+    suspend fun editConfig(
+        operation: String,
+        serverName: String,
+        value: JSONObject? = null,
+        expectedContent: String? = null,
+        enabled: Boolean? = null,
+        hubUrl: String = AuthPreferences.currentHubUrl,
+        stillCurrent: () -> Boolean = { true },
+    ): Result<Unit> = try {
+        check(stillCurrent() && hubUrl == AuthPreferences.currentHubUrl)
+        if (AuthPreferences.isRemoteEndpoint() &&
+            !com.agclio.data.remote.RemoteServerManager.usesManagedRustAgy()) {
+            // Legacy raw configuration writers have no typed-edit route.
+            if (operation == "toggle") {
+                toggleMcpServer(serverName, checkNotNull(enabled), hubUrl, stillCurrent).getOrThrow()
+            } else {
+                val raw = checkNotNull(com.agclio.data.daemon.IdeApiClient.getMcpConfig(stillCurrent))
+                check(expectedContent == null || raw == expectedContent) { "原生 MCP 配置已变化，请刷新。" }
+                val config = JSONObject(raw)
+                val rows = config.optJSONObject("mcpServers") ?: JSONObject().also { config.put("mcpServers", it) }
+                when (operation) {
+                    "set" -> rows.put(serverName, checkNotNull(value))
+                    "remove" -> { check(rows.has(serverName)); rows.remove(serverName) }
+                    else -> error("未知原生 MCP 配置操作")
+                }
+                com.agclio.data.daemon.IdeApiClient.saveMcpConfig(config.toString(), raw, stillCurrent)
+                refreshMcpServers(hubUrl, stillCurrent = stillCurrent).getOrThrow()
+            }
+        } else {
+            val owner = try {
+                captureAgyMcpOwner(hubUrl, stillCurrent)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) { if (operation == "toggle") throw failure else null }
+            val guard = { stillCurrent() && (owner == null || runCatching { owner.requireCurrent() }.isSuccess) }
+            val intent = JSONObject().put("operation", operation).put("serverName", serverName)
+            value?.let { intent.put("value", it) }
+            enabled?.let { intent.put("enabled", it) }
+            expectedContent?.let { intent.put("expectedContent", it) }
+            owner?.let { intent.put("hubOwner", it.asJson()) }
+            com.agclio.data.daemon.IdeApiClient.editMcpConfig(intent, guard)
+        }
+        Result.success(Unit)
+    } catch (cancelled: CancellationException) { throw cancelled }
+    catch (failure: Exception) { Result.failure(failure) }
 
     suspend fun refreshMcpServers(
         hubUrl: String = AuthPreferences.currentHubUrl,

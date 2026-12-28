@@ -9,7 +9,6 @@ import com.agclio.data.agent.opencode.OpenCodeBridgeClient
 import com.agclio.data.daemon.IdeApiClient
 import com.agclio.data.local.*
 import com.agclio.data.preferences.AuthPreferences
-import com.agclio.data.remote.AgyHubClient
 import com.agclio.data.session.*
 import com.agclio.domain.model.AgentKind
 import com.agclio.protocol.dsh.DshExtensionsProtocol
@@ -96,14 +95,10 @@ suspend fun executeSharedMcpNative(context:Context,runtime:RuntimeEnvironment,pr
                     val entries=obj(before["mcpServers"]);val name=named(entries);val match=matched(name?.let{obj(entries?.get(it))})
                     suspend fun update(enable:Boolean){
                         requireScope()
-                        val next=entries.orEmpty().toMutableMap()
-                        if(enable)next[def.nativeName]=expected else next.remove(checkNotNull(name))
-                        check(IdeApiClient.saveMcpConfig(JsonObject(before+("mcpServers" to JsonObject(next))).toString(),
-                            expectedContent=encoded,stillCurrent=scopeCurrent))
-                        AgyHubClient().refreshMcpServers(stillCurrent=scopeCurrent).getOrElse { failure ->
-                            if(failure is kotlinx.coroutines.CancellationException) throw failure
-                            throw IllegalStateException("Native AGY MCP config was saved, but Hub refresh was not confirmed; reread before retrying",failure)
-                        }
+                        com.agclio.data.remote.services.AgyMcpService.instance.editConfig(
+                            if(enable)"set" else "remove",if(enable)def.nativeName else checkNotNull(name),
+                            value=if(enable)JSONObject(expected.toString())else null,
+                            expectedContent=encoded,stillCurrent=scopeCurrent).getOrThrow()
                     }
                     Projection(observation(name!=null,match,match,name),{update(true)},{update(false)})
                 }

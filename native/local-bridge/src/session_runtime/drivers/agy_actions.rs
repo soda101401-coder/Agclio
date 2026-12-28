@@ -209,6 +209,9 @@ impl AgyDriver {
                 "ToggleMcpServer" | "toggle_mcp_server" |
                 "RefreshMcpServers" | "refresh_mcp_servers" =>
                     mcp_actions::execute(self, ctx, key, action, params).await,
+                "PrepareMcpOAuth" => mcp_actions::execute(self,ctx,key,action,params).await,
+                "CompleteMcpOAuth" | "complete_mcp_oauth" if params.get("expectedAuthUrl").is_some() =>
+                    mcp_actions::execute(self,ctx,key,action,params).await,
                 "CompleteMcpOAuth" | "complete_mcp_oauth" => {
                     let target = self.resolve_catalog_target(ctx,key,&params).await?;
                     let name = params["serverName"]

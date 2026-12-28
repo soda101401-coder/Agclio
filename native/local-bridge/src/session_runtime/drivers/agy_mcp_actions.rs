@@ -4,7 +4,11 @@ use super::*;
 pub(super) async fn execute(
     driver: &AgyDriver, ctx: &DriverContext, key: &SessionKey, action: &str, params: Value,
 ) -> Result<Value, DriverError> {
-    let (method, body) = request(action, &params)?;
+    let oauth = matches!(action,"PrepareMcpOAuth"|"CompleteMcpOAuth"|"complete_mcp_oauth");
+    if oauth && (!params["expectedAccount"].is_string() || !params["generation"].is_u64()) {
+        return Err(DriverError::conflict("Native MCP authorization owner must be reviewed"));
+    }
+    let (method, body) = if oauth {("GetMcpServerStates",json!({}))} else {request(action, &params)?};
     let target = if ctx.runtime_selection().is_none() && !params["runtimeId"].is_string()
         && key.conversation_id == "provider-defaults" && key.profile == ctx.profile
         && params["generation"].is_u64()
@@ -27,12 +31,58 @@ pub(super) async fn execute(
     };
     confirm_account(&target, &params).await?;
     driver.confirm_read_owner(ctx, &target).await?;
-    let receipt = native_receipt(&target, method, &body).await?;
+    let mut receipt = native_receipt(&target, method, &body).await?;
+    let completing = oauth && action != "PrepareMcpOAuth";
+    if oauth {
+        let name = params["serverName"].as_str().filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| DriverError::bad_request("Native MCP server name missing"))?;
+        let url = oauth_url(&receipt,name)?;
+        if completing {
+            if params["expectedAuthUrl"].as_str()!=Some(url) {
+                return Err(DriverError::conflict("Native MCP authorization challenge changed"));
+            }
+            let code=params["authorizationCode"].as_str().map(str::trim)
+                .filter(|s| !s.is_empty() && s.len()<=4096 && !s.contains("://") &&
+                    !s.chars().any(|c|c.is_whitespace()||c.is_control()))
+                .ok_or_else(||DriverError::bad_request("Invalid native MCP authorization code"))?;
+            driver.confirm_read_owner(ctx,&target).await?;
+            confirm_account(&target,&params).await?;
+            driver.rpc(&target,"CompleteMcpOAuth",&json!({"serverName":name,"authorizationCode":code}),DEFAULT_RPC_TIMEOUT)
+                .await.map_err(unknown_oauth)?;
+            receipt=json!({"confirmed":true});
+        } else { receipt=json!({"authUrl":url}); }
+    }
     // A mutation may have reached the original Hub; a changed owner invalidates
     // its receipt, never authorizes replay on the new owner.
-    driver.confirm_read_owner(ctx, &target).await?;
-    confirm_account(&target, &params).await?;
+    let observed=async {
+        driver.confirm_read_owner(ctx, &target).await?;
+        confirm_account(&target, &params).await
+    }.await;
+    if completing { observed.map_err(unknown_oauth)?; } else { observed?; }
     Ok(receipt)
+}
+
+
+fn unknown_oauth(mut error:DriverError)->DriverError{
+    error.outcome=Some("unknown");
+    error.message="Native MCP authorization outcome unconfirmed; refresh before retrying".into();
+    error
+}
+
+fn oauth_url<'a>(receipt:&'a Value,name:&str)->Result<&'a str,DriverError>{
+    let rows=receipt["states"].as_array().ok_or_else(||DriverError::unavailable("Native MCP state unavailable"))?;
+    let mut matching=rows.iter().filter(|row|row.pointer("/spec/serverName").and_then(Value::as_str)==Some(name));
+    let native=matching.next().ok_or_else(||DriverError::conflict("Native MCP server changed"))?;
+    if matching.next().is_some(){return Err(DriverError::conflict("Native MCP server ambiguous"));}
+    let plugin=native["needsPluginSignIn"].as_bool().or_else(||native["needsPluginSignIn"].as_str().map(|s|s.eq_ignore_ascii_case("true"))).unwrap_or(false);
+    if plugin{return Err(DriverError::conflict("This plugin requires its native plugin authorization"));}
+    let raw=native["authUrl"].as_str().filter(|s|!s.trim().is_empty()&&s.len()<=8192)
+        .ok_or_else(||DriverError::unavailable("Native MCP authorization URL missing"))?;
+    let url=reqwest::Url::parse(raw).map_err(|_|DriverError::unavailable("Native MCP authorization URL invalid"))?;
+    if url.scheme()!="https"||url.host_str().is_none()||!url.username().is_empty()||url.password().is_some(){
+        return Err(DriverError::unavailable("Native MCP authorization URL invalid"));
+    }
+    Ok(raw)
 }
 
 fn request(action: &str, params: &Value) -> Result<(&'static str, Value), DriverError> {
@@ -113,6 +163,22 @@ mod tests {
         wire.extend((status.len() as u32).to_be_bytes());
         wire.extend(status);
         wire
+    }
+
+    #[test]
+    fn oauth_requires_exact_native_challenge_and_no_plugin_override(){
+        let mut receipt=json!({"states":[{"spec":{"serverName":"a"},"authUrl":"https://example.test/oauth?nonce=1"}]});
+        assert_eq!(oauth_url(&receipt,"a").unwrap(),"https://example.test/oauth?nonce=1");
+        assert!(oauth_url(&receipt,"b").is_err());
+        receipt["states"][0]["needsPluginSignIn"]=json!(true);
+        assert!(oauth_url(&receipt,"a").is_err());
+        receipt["states"][0]["needsPluginSignIn"]=json!(false);
+        receipt["states"][0]["authUrl"]=json!("https://embedded:secret@example.test/oauth");
+        assert!(oauth_url(&receipt,"a").is_err());
+        receipt["states"][0]["authUrl"]=json!("https://example.test/oauth?nonce=1");
+        let duplicate=receipt["states"][0].clone();
+        receipt["states"].as_array_mut().unwrap().push(duplicate);
+        assert!(oauth_url(&receipt,"a").is_err());
     }
 
     #[tokio::test]

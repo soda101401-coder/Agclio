@@ -2,13 +2,15 @@
 //! volume, not the unmounted guest rootfs shadow of HOME.
 use super::agy_extras::lock_runtime_storage;
 use super::mcp_memory::{persistence_scope, SharedStoreState};
-use super::storage::resolve_profile;
+use super::storage::{resolve_profile, ProfileLocks};
+#[path = "agy_mcp_edit.rs"]
+mod edit;
 use crate::session_runtime::host_requests::HostRequests;
 use axum::{
     extract::State,
     http::{HeaderMap, Method, StatusCode},
     response::{IntoResponse, Response},
-    routing::any,
+    routing::{any,post},
     Json, Router,
 };
 use serde_json::{json, Value};
@@ -24,12 +26,14 @@ use std::{
 struct ConfigState {
     home_dir: PathBuf,
     host: Option<HostRequests>,
+    locks: ProfileLocks,
 }
 
 pub(super) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf, host: Option<HostRequests>) -> Router<S> {
     Router::new()
         .route("/api/mcp/config", any(mcp_config))
-        .with_state(ConfigState { home_dir, host })
+        .route("/api/mcp/config/edit",post(edit::perform))
+        .with_state(ConfigState { home_dir, host, locks: ProfileLocks::new() })
 }
 
 fn mcp_config_paths(home: &Path) -> [PathBuf; 2] {
@@ -195,42 +199,68 @@ async fn mcp_config(
             Ok(json!({"success": true, "path": path, "content": current.to_string(), "config": current}))
         }
     };
-    let android = state.host.filter(HostRequests::has_android_binding);
-    let path = state.home_dir;
-    let job = if let Some(host) = android {
-        let Some(runtime) = headers.get("x-agclio-agy-mcp-runtime").and_then(|h| h.to_str().ok()) else {
-            return mcp_error(StatusCode::BAD_REQUEST, "Missing Android AGY MCP binding");
-        };
-        let profile = match resolve_profile(&headers) {
-            Ok(value) => value,
-            Err(e) => return storage_error(e),
-        };
-        let stamp = match host.selected_runtime_stamp(&profile, runtime).await {
-            Ok(stamp) => stamp,
-            Err(_) => return mcp_error(StatusCode::CONFLICT, "Selected Android AGY runtime changed"),
-        };
-        let runtime = runtime.to_owned();
-        tokio::task::spawn_blocking(move || {
-            host.with_selected_runtime_stamp(&stamp, || {
-                let lease_root = crate::bootstrap::persistence_lease_root()
-                    .ok_or_else(|| io::Error::new(io::ErrorKind::WouldBlock, "Missing Android storage lease directory"))?;
-                let environment = runtime.strip_prefix("app:linux:").unwrap_or("termux");
-                let _storage = lock_runtime_storage(&lease_root, environment)?;
-                let install_identity = stamp["installIdentity"].as_str()
-                    .ok_or_else(|| io::Error::new(io::ErrorKind::WouldBlock, "Missing AGY installation identity"))?;
-                apply(&managed_home(&path, &runtime, &profile, install_identity)?)
-            })
-        })
-    } else {
-        tokio::task::spawn_blocking(move || {
-            let state = SharedStoreState { home_dir: path, memory_namespace: None };
-            persistence_scope::with_scope(&state, &headers, |scoped| apply(&scoped.home_dir))
-        })
-    };
-    match job.await {
-        Ok(Ok(receipt)) => Json(receipt).into_response(),
-        Ok(Err(error)) => storage_error(error),
-        Err(_) => mcp_error(StatusCode::INTERNAL_SERVER_ERROR, "MCP configuration task stopped"),
+    match ConfigAccess::resolve(state, headers).await {
+        Ok(access) => match access.run(apply).await {
+            Ok(receipt) => Json(receipt).into_response(), Err(response) => response,
+        },
+        Err(response) => response,
+    }
+}
+
+/// The original platform/volume stamp is reused by each stage of a single
+/// native configuration mutation. No second path resolver or host probe.
+#[derive(Clone)]
+enum ConfigAccess {
+    Android { host: HostRequests, stamp: Value, path: PathBuf, runtime: String, profile: String, lock: std::sync::Arc<tokio::sync::RwLock<()>> },
+    Remote { path: PathBuf, headers: HeaderMap, profile: String, lock: std::sync::Arc<tokio::sync::RwLock<()>> },
+}
+impl ConfigAccess {
+    async fn resolve(state: ConfigState, headers: HeaderMap) -> Result<Self,Response> {
+        let profile = resolve_profile(&headers).map_err(storage_error)?;
+        let lock = state.locks.for_profile(&profile);
+        let path = state.home_dir;
+        if let Some(host) = state.host.filter(HostRequests::has_android_binding) {
+            let runtime = headers.get("x-agclio-agy-mcp-runtime").and_then(|h| h.to_str().ok())
+                .ok_or_else(|| mcp_error(StatusCode::BAD_REQUEST,"Missing Android AGY MCP binding"))?.to_owned();
+            let stamp = host.selected_runtime_stamp(&profile,&runtime).await
+                .map_err(|_| mcp_error(StatusCode::CONFLICT,"Selected Android AGY runtime changed"))?;
+            Ok(Self::Android{host,stamp,path,runtime,profile,lock})
+        } else { Ok(Self::Remote{path,headers,profile,lock}) }
+    }
+    fn profile(&self) -> &str {
+        match self { Self::Android{profile,..}|Self::Remote{profile,..}=>profile }
+    }
+    fn runtime(&self) -> Option<&str> {
+        match self { Self::Android{runtime,..}=>Some(runtime),Self::Remote{..}=>None }
+    }
+    async fn run<T:Send+'static>(&self,apply:impl FnOnce(&Path)->io::Result<T>+Send+'static)->Result<T,Response>{
+        let access=self.clone();
+        // Serialize a real disk read/CAS/write with the old raw route too;
+        // do not hold this storage lock across a network reload.
+        let lock=match self{Self::Android{lock,..}|Self::Remote{lock,..}=>lock.clone()};
+        let guard=lock.write_owned().await;
+        let job=tokio::task::spawn_blocking(move|| {
+            let _guard=guard;
+            match access {
+            Self::Android{host,stamp,path,runtime,profile,..}=>host.with_selected_runtime_stamp(&stamp,||{
+                let lease_root=crate::bootstrap::persistence_lease_root()
+                    .ok_or_else(||io::Error::new(io::ErrorKind::WouldBlock,"Missing Android storage lease directory"))?;
+                let environment=runtime.strip_prefix("app:linux:").unwrap_or("termux");
+                let _storage=lock_runtime_storage(&lease_root,environment)?;
+                let install_identity=stamp["installIdentity"].as_str()
+                    .ok_or_else(||io::Error::new(io::ErrorKind::WouldBlock,"Missing AGY installation identity"))?;
+                apply(&managed_home(&path,&runtime,&profile,install_identity)?)
+            }),
+            Self::Remote{path,headers,..}=>{
+                let state=SharedStoreState{home_dir:path,memory_namespace:None};
+                persistence_scope::with_scope(&state,&headers,|scoped|apply(&scoped.home_dir))
+            }
+            }
+        });
+        match job.await {
+            Ok(Ok(receipt))=>Ok(receipt),Ok(Err(error))=>Err(storage_error(error)),
+            Err(_)=>Err(mcp_error(StatusCode::INTERNAL_SERVER_ERROR,"MCP configuration task stopped")),
+        }
     }
 }
 

@@ -27,13 +27,17 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-/** Settings transport only. Rust dispatches each unary operation to the bound native Hub. */
-internal suspend fun agyMcpAction(
-    hubUrl: String,
-    action: String,
-    stillCurrent: () -> Boolean = { true },
-    request: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit = {},
-): Result<JsonObject> = try {
+/** Capture the same observed scope for native RPCs and native configuration edits. */
+internal class AgyMcpOwner(
+    val bridge: String, val scope: String, val runtime: String?, val profile: String,
+    val generation: Long, val account: String, val hostGeneration: String?,
+    val requireCurrent: () -> Unit,
+) {
+    fun asJson() = org.json.JSONObject().put("runtimeId", runtime ?: org.json.JSONObject.NULL)
+        .put("profile", profile).put("generation", generation).put("expectedAccount", account)
+}
+
+internal suspend fun captureAgyMcpOwner(hubUrl: String, stillCurrent: () -> Boolean): AgyMcpOwner {
     check(stillCurrent() && hubUrl == AuthPreferences.currentHubUrl) { "AGY Hub 已切换，请刷新。" }
     val bridge = AuthPreferences.currentBridgeHttpUrl
     val scope = RustPublicServices.sharedBridgeScope()
@@ -67,23 +71,46 @@ internal suspend fun agyMcpAction(
             "AGY Hub 或账户已切换，请刷新核对。"
         }
     }
-    val client = AgclioSessionClient(baseUrlProvider = { bridge }, requestAuthorizer = { original ->
-        requireOwner()
-        val routed = if (local == null) original else original.newBuilder().tag(
+    requireOwner()
+    return AgyMcpOwner(bridge, scope, runtime, profile, generation, account, local?.hostGeneration, ::requireOwner)
+}
+
+/** Settings transport only. Rust dispatches each unary operation to the bound native Hub. */
+internal suspend fun agyMcpAction(
+    hubUrl: String,
+    action: String,
+    stillCurrent: () -> Boolean = { true },
+    request: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit = {},
+): Result<JsonObject> = try {
+    agyMcpOwnedAction(captureAgyMcpOwner(hubUrl, stillCurrent), action, request)
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (failure: Exception) {
+    Result.failure(failure)
+}
+
+internal suspend fun agyMcpOwnedAction(
+    owner: AgyMcpOwner,
+    action: String,
+    request: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit = {},
+): Result<JsonObject> = try {
+    val client = AgclioSessionClient(baseUrlProvider = { owner.bridge }, requestAuthorizer = { original ->
+        owner.requireCurrent()
+        val routed = owner.hostGeneration?.let { generation -> original.newBuilder().tag(
             RustPublicServices.ExistingSessionHost::class.java,
-            RustPublicServices.ExistingSessionHost(local.hostGeneration),
-        ).build()
-        RustPublicServices.routeSharedBridge(routed, scope, AgclioSessionClient.CAPABILITY).also { requireOwner() }
+            RustPublicServices.ExistingSessionHost(generation),
+        ).build() } ?: original
+        RustPublicServices.routeSharedBridge(routed, owner.scope, AgclioSessionClient.CAPABILITY).also { owner.requireCurrent() }
     })
     val params = buildJsonObject {
         request()
-        put("generation", generation)
-        put("expectedAccount", account)
+        put("generation", owner.generation)
+        put("expectedAccount", owner.account)
     }
-    val receipt = client.nativeAction(SessionKey(profile, ProviderId.AGY, "provider-defaults"), action, params,
-        runtimeId = runtime, prepareHostTransport = false,
-        mayDispatch = { requireOwner(); true }).getOrThrow()
-    requireOwner()
+    val receipt = client.nativeAction(SessionKey(owner.profile, ProviderId.AGY, "provider-defaults"), action, params,
+        runtimeId = owner.runtime, prepareHostTransport = false,
+        mayDispatch = { owner.requireCurrent(); true }).getOrThrow()
+    owner.requireCurrent()
     Result.success(receipt as? JsonObject ?: error("原生 AGY MCP 回执无效。"))
 } catch (cancelled: CancellationException) {
     throw cancelled

@@ -343,36 +343,9 @@ class AgyMcpManager(
         backendScope.launch {
             if (readOrigin() != origin) return@launch
             val current = { readOrigin() == origin }
-            val persistenceError = try {
-                // Freeze the original owner and disk version before any native mutation.
-                val raw = checkNotNull(com.agclio.data.daemon.IdeApiClient.getMcpConfig(current))
-                val config = JSONObject(raw)
-                val target = config.optJSONObject("mcpServers")?.optJSONObject(serverName)
-                agyHubClient.toggleMcpServer(serverName, enabled, origin.hub, current).getOrThrow()
-                try {
-                    if (target != null && target.optBoolean("disabled", false) == enabled) {
-                        val observed = checkNotNull(com.agclio.data.daemon.IdeApiClient.getMcpConfig(current))
-                        val persistedTarget = JSONObject(observed).optJSONObject("mcpServers")?.optJSONObject(serverName)
-                        // Some native versions persist Toggle themselves. Do not rewrite
-                        // any already-confirmed state or overwrite a concurrent editor.
-                        if (persistedTarget == null || persistedTarget.optBoolean("disabled", false) == enabled) {
-                            target.put("disabled", !enabled)
-                            com.agclio.data.daemon.IdeApiClient.saveMcpConfig(
-                                config.toString(2), expectedContent = raw, stillCurrent = current,
-                            )
-                        }
-                    }
-                    null
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    "原生启停已确认，但持久配置未确认：${failure.message}"
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                failure.message ?: "MCP 启停未确认，请刷新核对。"
-            }
+            val persistenceError = AgyMcpService.instance.editConfig("toggle", serverName,
+                enabled = enabled, hubUrl = origin.hub, stillCurrent = current)
+                .exceptionOrNull()?.let { it.message ?: "MCP 启停未确认，请刷新核对。" }
             if (readOrigin() != origin) return@launch
             loadMcpJob?.cancel()
             loadMcpServersNow()
@@ -388,11 +361,6 @@ class AgyMcpManager(
             try {
                 require(isSafeMcpName(spec.serverName)) { "无效的 MCP 服务器名称：禁止路径分隔符、遍历段或控制字符。" }
                 val origin = readOrigin()
-                val rawConfig = com.agclio.data.daemon.IdeApiClient.getMcpConfig()
-                    ?: error("无法读取原生 MCP 配置。")
-                val json = JSONObject(rawConfig)
-                val serversObj = json.optJSONObject("mcpServers") ?: JSONObject().also { json.put("mcpServers", it) }
-
                 val serverObj: JSONObject = if (!rawJsonString.isNullOrBlank()) {
                     JSONObject(rawJsonString).also { validateServerConfigSecurity(it) }
                 } else {
@@ -430,16 +398,12 @@ class AgyMcpManager(
                         }
                     }
                 }
-                serversObj.put(spec.serverName, serverObj)
-
-                check(readOrigin() == origin) { "Hub 已切换，请刷新。" }
-                check(com.agclio.data.daemon.IdeApiClient.saveMcpConfig(json.toString(2), expectedContent = rawConfig, stillCurrent = { readOrigin() == origin })) { "无法将配置保存到 mcp_config.json" }
-                if (readOrigin() != origin) return@launch
-                val refresh = agyHubClient.refreshMcpServers(origin.hub) { readOrigin() == origin }
+                val result = AgyMcpService.instance.editConfig("set", spec.serverName, serverObj,
+                    hubUrl = origin.hub, stillCurrent = { readOrigin() == origin })
                 if (readOrigin() != origin) return@launch
                 loadMcpServers()
-                if (refresh.isSuccess) _mcpStatusMessage.value = "已保存“${spec.serverName}”。"
-                else _mcpErrorMessage.value = "配置已保存，但原生刷新失败：${refresh.exceptionOrNull()?.message}"
+                if (result.isSuccess) _mcpStatusMessage.value = "已保存“${spec.serverName}”。"
+                else _mcpErrorMessage.value = result.exceptionOrNull()?.message
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
@@ -459,20 +423,12 @@ class AgyMcpManager(
             try {
                 require(isSafeMcpName(serverName)) { "无效的 MCP 服务器名称。" }
                 val origin = readOrigin()
-                val rawConfig = com.agclio.data.daemon.IdeApiClient.getMcpConfig()
-                    ?: error("无法读取原生 MCP 配置。")
-                val json = JSONObject(rawConfig)
-                val serversObj = json.optJSONObject("mcpServers")
-                check(serversObj != null && serversObj.has(serverName)) { "该服务不在用户 MCP 配置中，请在所属插件或工作区管理。" }
-                serversObj.remove(serverName)
-                check(readOrigin() == origin) { "Hub 已切换，请刷新。" }
-                check(com.agclio.data.daemon.IdeApiClient.saveMcpConfig(json.toString(2), expectedContent = rawConfig, stillCurrent = { readOrigin() == origin })) { "无法删除原生 MCP 配置。" }
-                if (readOrigin() != origin) return@launch
-                val refresh = agyHubClient.refreshMcpServers(origin.hub) { readOrigin() == origin }
+                val result = AgyMcpService.instance.editConfig("remove", serverName,
+                    hubUrl = origin.hub, stillCurrent = { readOrigin() == origin })
                 if (readOrigin() != origin) return@launch
                 loadMcpServers()
-                if (refresh.isSuccess) _mcpStatusMessage.value = "已删除“$serverName”的配置。"
-                else _mcpErrorMessage.value = "配置已删除，但原生刷新失败：${refresh.exceptionOrNull()?.message}"
+                if (result.isSuccess) _mcpStatusMessage.value = "已删除“$serverName”的配置。"
+                else _mcpErrorMessage.value = result.exceptionOrNull()?.message
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {

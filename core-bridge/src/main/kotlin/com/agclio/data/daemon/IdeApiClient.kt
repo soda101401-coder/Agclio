@@ -318,6 +318,25 @@ object IdeApiClient {
         return true
     }
 
+    /** One native row edit, persistence compare-and-swap and native reload receipt.
+     * A distinct endpoint is intentional: an old raw-config server must never interpret an intent as file content. */
+    suspend fun editMcpConfig(intent: JSONObject, stillCurrent: () -> Boolean): JSONObject = withContext(Dispatchers.IO) {
+        requireMcpOwner(stillCurrent)
+        val request = Request.Builder().url("$baseUrl/api/mcp/config/edit")
+            .tag(McpConfigGuard::class.java, McpConfigGuard(stillCurrent))
+            .post(intent.toString().toRequestBody(JSON_MEDIA_TYPE)).build()
+        client.newCall(request).execute().use { response ->
+            val receipt = runCatching { JSONObject(response.body?.string().orEmpty()) }
+                .getOrElse { throw IOException("原生 MCP 编辑回执无效（HTTP ${response.code}）。", it) }
+            requireMcpOwner(stillCurrent)
+            if (!response.isSuccessful || !receipt.optBoolean("success") || !receipt.optBoolean("nativeConfirmed")) {
+                throw IOException(receipt.optString("error").takeIf { it.isNotBlank() }
+                    ?: "原生 MCP 编辑未确认，请刷新核对。")
+            }
+            receipt
+        }
+    }
+
     private fun requireMcpOwner(stillCurrent: () -> Boolean) {
         if (!stillCurrent()) throw IOException("MCP 配置所属连接已切换，请刷新。")
     }
