@@ -114,8 +114,12 @@ internal fun ChatBlockCopyActions(
                 }
                 BlockAction("Markdown", DsRoundedIcons.Code) {
                     showMenu = false
-                    copyPlainTextToClipboard(context, markdown, label = "Markdown")
-                    AppToastHelper.showToast(context.getString(R.string.code_block_copied), ChatToastType.SUCCESS)
+                    copyPlainTextToClipboard(
+                        context = context,
+                        label = "Markdown",
+                        text = markdown,
+                        toastMessage = context.getString(R.string.code_block_copied),
+                    )
                 }
             }
             }

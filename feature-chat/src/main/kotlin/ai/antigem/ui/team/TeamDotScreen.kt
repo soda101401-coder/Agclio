@@ -544,8 +544,12 @@ internal fun TeamDotConversation(
             contextTarget = null
         },
         onCopy = { target ->
-            copyPlainTextToClipboard(context, target.text, label = "Dot")
-            AppToastHelper.showToast(context.getString(R.string.code_block_copied), ChatToastType.SUCCESS)
+            copyPlainTextToClipboard(
+                context = context,
+                label = "Dot",
+                text = target.text,
+                toastMessage = context.getString(R.string.code_block_copied),
+            )
             contextTarget = null
         },
         onSelectText = { target ->

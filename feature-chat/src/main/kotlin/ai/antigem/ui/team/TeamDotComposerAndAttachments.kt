@@ -40,7 +40,6 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import ai.antigem.ui.components.copyPlainTextToClipboard
 import android.os.Build
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsTypingDotsIndicator

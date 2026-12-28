@@ -33,6 +33,7 @@ import androidx.compose.ui.text.input.ImeAction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import ai.antigem.ui.components.openExternalUrl as launchExternalUrl
+import java.util.Locale
 
 /** The only manual marketplace-source form. MCP and skills have their own library entrypoints. */
 @Composable
@@ -158,7 +159,7 @@ internal fun openExternalUrl(context: Context, url: String) {
 }
 
 internal fun formatCompactCount(count: Long): String = when {
-    count >= 1_000_000L -> String.format("%.1fM", count / 1_000_000.0)
-    count >= 1_000L -> String.format("%.1fk", count / 1_000.0)
+    count >= 1_000_000L -> String.format(Locale.US, "%.1fM", count / 1_000_000.0)
+    count >= 1_000L -> String.format(Locale.US, "%.1fk", count / 1_000.0)
     else -> count.toString()
 }

@@ -291,9 +291,11 @@ fun copyReadingMarkdownToClipboard(
     markdown: String,
     label: String = "Message"
 ) {
-    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
     val payload = formatMarkdownForReadingClipboard(markdown)
-    clipboard.setPrimaryClip(ClipData.newHtmlText(label, payload.plainText, payload.htmlText))
+    runCatching {
+        clipboard.setPrimaryClip(ClipData.newHtmlText(label, payload.plainText, payload.htmlText))
+    }
 }
 
 /** Writes a Markdown table as TSV + HTML `<table>` to the Android system clipboard. */
@@ -302,17 +304,9 @@ fun copyTableToClipboard(
     table: MarkdownBlock.Table,
     label: String = "Table"
 ) {
-    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
     val payload = formatTableForClipboard(table)
-    clipboard.setPrimaryClip(ClipData.newHtmlText(label, payload.plainText, payload.htmlText))
-}
-
-/** Writes the original text (including raw Markdown, diagnostics and code) to the Android system clipboard. */
-fun copyPlainTextToClipboard(
-    context: Context,
-    text: String,
-    label: String = "Text"
-) {
-    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+    runCatching {
+        clipboard.setPrimaryClip(ClipData.newHtmlText(label, payload.plainText, payload.htmlText))
+    }
 }

@@ -317,7 +317,7 @@ internal fun MessageContentActionBar(
                 if (readingModeCopy) {
                     copyReadingMarkdownToClipboard(context, text, label = "Message")
                 } else {
-                    copyPlainTextToClipboard(context, text, label = "Message")
+                    copyPlainTextToClipboard(context = context, label = "Message", text = text)
                 }
                 copied = true
                 AppToastHelper.showToast(context.getString(copiedLabel), ChatToastType.SUCCESS)

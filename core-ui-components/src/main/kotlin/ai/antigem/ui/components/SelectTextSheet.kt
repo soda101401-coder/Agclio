@@ -65,7 +65,7 @@ fun SelectTextSheet(content: String, onDismiss: () -> Unit) {
                     onBack = onDismiss,
                     onCopy = {
                         if (markdown) {
-                            copyPlainTextToClipboard(context, content, label = "Markdown")
+                            copyPlainTextToClipboard(context = context, label = "Markdown", text = content)
                         } else {
                             copyReadingMarkdownToClipboard(context, content, label = "已复制回复")
                         }

@@ -22,6 +22,7 @@ import java.io.InputStreamReader
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 /**
  * Export and sharing use the same message-selection and legacy AGY fallback.
@@ -182,7 +183,9 @@ object ConversationShareHelper {
         messages: List<ChatMessage>
     ): String {
         val sb = StringBuilder()
-        val dateStr = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).format(Date())
+        val dateStr = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
+            .apply { timeZone = TimeZone.getTimeZone("UTC") }
+            .format(Date())
 
         // Header Line
         val header = JSONObject().apply {
