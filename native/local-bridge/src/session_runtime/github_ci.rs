@@ -1,12 +1,13 @@
 //! Explicit GitHub CI repair preview/confirmation. GitHub data is read-only,
 //! untrusted evidence; the existing SessionCommand receipt owns delivery.
 use super::{
-    CommandQuery, SessionRuntime, dispatch_command,
+    CommandQuery, SessionRuntime,
     driver::{BoxFuture, DriverContext, DriverError},
     err_response,
     host_requests::{HostRequest, HostRequests},
     transport_context,
-    types::{ProviderId, SessionCommand, SessionKey},
+    turn_submission::{self, SendEvidence, SendIntent, SubmittedTurn},
+    types::{ProviderId, SessionKey},
 };
 use axum::{
     Json, Router,
@@ -750,36 +751,18 @@ async fn confirm(
         }
     };
     let reviewed = json!(&body.reviewed_prompt);
-    let fingerprint = match super::turn_receipts::fingerprint(
-        &key,
-        ctx.runtime_id.as_deref(),
-        &ctx,
-        &reviewed,
-        &[],
-        &json!({}),
-        None,
+    let (_, receipt) = match turn_submission::lookup_intent(
+        &runtime, &key, &ctx, ctx.runtime_id.as_deref(), &body.client_txn_id,
+        SendEvidence { input: &reviewed, attachments: &[], params: &json!({}), delivery: None },
     ) {
         Ok(value) => value,
         Err(_) => return err_response(super::turn_receipts::unconfirmed()),
     };
-    match runtime
-        .turn_receipts
-        .lookup(&key, &body.client_txn_id, &fingerprint)
-    {
-        Ok(super::turn_receipts::Lookup::Accepted(ack)) => {
-            return Json(json!({
-                "success":true,"result":ack,"deduplicated":true,"receiptRecovered":true,
-                "resourcesPending":true
-            }))
-            .into_response();
-        }
-        Ok(super::turn_receipts::Lookup::Mismatch) => {
-            return err_response(super::turn_receipts::mismatched());
-        }
-        Ok(super::turn_receipts::Lookup::Unconfirmed) | Err(_) => {
-            return err_response(super::turn_receipts::unconfirmed());
-        }
-        Ok(super::turn_receipts::Lookup::Missing) => {}
+    match receipt {
+        super::turn_receipts::Lookup::Accepted(ack) => return SubmittedTurn::Recovered(ack).into_response(),
+        super::turn_receipts::Lookup::Mismatch => return err_response(super::turn_receipts::mismatched()),
+        super::turn_receipts::Lookup::Unconfirmed => return err_response(super::turn_receipts::unconfirmed()),
+        super::turn_receipts::Lookup::Missing => {}
     }
     let refreshed = async {
         let (reader, cwd) = scoped_reader(&runtime, &headers, &req).await?;
@@ -815,14 +798,11 @@ async fn confirm(
             return err_response(error);
         }
     };
-    dispatch_command(
-        State(runtime),
-        headers,
-        axum::extract::Query(CommandQuery {
-            profile: Some(req.profile),
-            runtime_id: req.runtime_id,
-        }),
-        Json(SessionCommand::Send {
+    turn_submission::request_submit(
+        &runtime,
+        &headers,
+        CommandQuery { profile: Some(req.profile), runtime_id: req.runtime_id },
+        SendIntent {
             provider: req.provider,
             conversation_id: req.conversation_id,
             input: value["prompt"].clone(),
@@ -833,9 +813,10 @@ async fn confirm(
             timeout_ms: None,
             client_txn_id: Some(body.client_txn_id),
             delivery_mode: None,
-        }),
+        },
     )
     .await
+    .map_or_else(err_response, IntoResponse::into_response)
 }
 
 pub(super) fn routes<S: Clone + Send + Sync + 'static>(runtime: SessionRuntime) -> Router<S> {

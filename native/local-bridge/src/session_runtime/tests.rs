@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 
 mod store_tests;
+mod typed_submission_tests;
 
 static MOCK_DELETES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 static MOCK_RECEIPT_SENDS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);

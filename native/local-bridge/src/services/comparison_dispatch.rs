@@ -131,9 +131,9 @@ impl Service {
             if parallel {
                 drop(gate.take());
             }
-            let response = dispatch_comparison_task(
-                s.runtime.clone(),
-                headers,
+            let submission = dispatch_comparison_task(
+                &s.runtime,
+                &headers,
                 ctx.profile.clone(),
                 ctx.runtime_id.clone(),
                 snap.key,
@@ -141,24 +141,10 @@ impl Service {
                 txn,
             )
             .await;
-            let status = response.status();
-            let body = axum::body::to_bytes(response.into_body(), 2 * 1024 * 1024)
-                .await
-                .ok()
-                .and_then(|b| serde_json::from_slice::<Value>(&b).ok());
-            let accepted = status.is_success()
-                && body.as_ref().is_some_and(|b| {
-                    b["success"] == true
-                        && (b["receiptDurable"] == true
-                            || b["deduplicated"] == true && b["receiptRecovered"] == true)
-                });
-            // Only the underlying native dispatcher can classify a confirmed non-dispatch.
-            // Rejection or transport failure is reported explicitly, not assumed success.
-            let rejected = body.as_ref().is_some_and(|b| {
-                matches!(
-                    b["outcome"].as_str(),
-                    Some("notDispatched" | "notSupported")
-                )
+            let accepted = submission.as_ref().is_ok_and(|turn| turn.is_durably_accepted());
+            // Only native dispatch can classify a confirmed non-dispatch.
+            let rejected = submission.as_ref().is_err_and(|error| {
+                matches!(error.outcome, Some("notDispatched" | "notSupported"))
             });
             // Avoid lock inversion with a workspace writer queued by another
             // request: the native send already returned its receipt.
@@ -185,14 +171,8 @@ impl Service {
                 None
             };
             if accepted {
-                if let Some(b) = body.as_ref() {
-                    r.alternatives[slot].native_turn_id = b["result"]["turnId"]
-                        .as_str()
-                        .or_else(|| b["result"]["result"]["turn"]["id"].as_str())
-                        .or_else(|| b["result"]["turn"]["id"].as_str())
-                        .filter(|id| !id.is_empty())
-                        .map(str::to_owned);
-                }
+                r.alternatives[slot].native_turn_id = submission.as_ref().ok()
+                    .and_then(|turn| turn.native_turn_id()).map(str::to_owned);
             }
             r.alternatives[slot].dispatch = if accepted {
                 Dispatch::Accepted

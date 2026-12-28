@@ -1,9 +1,11 @@
 //! One-shot execution of an occurrence claimed by the Android host ledger.
  //! Scheduling and OS keep-awake remain outside Rust. This route uses the same
  //! session driver, generation-pinned native receipt and cancellation as the app.
-use super::{dispatch_command,err_response,transport_context,CommandQuery,SessionRuntime,
-    driver::DriverError,types::{ProviderId,SessionCommand,SessionKey}};
-use axum::{body::to_bytes,extract::{Query,State},http::HeaderMap,response::{IntoResponse,Response},Json};
+use super::{
+    CommandQuery, SessionRuntime, driver::DriverError, err_response, transport_context,
+    turn_submission::{self, SendIntent}, types::ProviderId,
+};
+use axum::{Json, extract::State, http::HeaderMap, response::{IntoResponse, Response}};
 use serde::Deserialize;
 use serde_json::{json,Value};
 use std::time::Duration;
@@ -22,26 +24,16 @@ impl Execution{
         &&(30000..=480000).contains(&self.timeout_ms)
         &&if matches!(self.provider,ProviderId::Acp){target}else{self.target.is_none()}
     }
-    fn query(&self)->Query<CommandQuery>{Query(CommandQuery{profile:Some(self.profile.clone()),runtime_id:Some(self.runtime_id.clone())})}
-    fn creation(&self)->Value{
+    fn query(&self)->CommandQuery{CommandQuery{profile:Some(self.profile.clone()),runtime_id:Some(self.runtime_id.clone())}}
+    fn creation_params(&self)->Value{
         let mut p=json!({"cwd":self.cwd});
         match self.provider {
             ProviderId::Acp=>p["providerId"]=json!(self.target),
             _=>{}
         }
-        json!({"command":"create","provider":self.provider,"params":p})
+        p
     }
 }
-async fn command(rt:&SessionRuntime,headers:&HeaderMap,q:&Execution,body:Value)->Result<Value,DriverError>{
-    let command:SessionCommand=serde_json::from_value(body).map_err(|e|DriverError::bad_request(e.to_string()))?;
-    let response=dispatch_command(State(rt.clone()),headers.clone(),q.query(),Json(command)).await;
-    let ok=response.status().is_success();
-    let bytes=to_bytes(response.into_body(),8*1024*1024).await.map_err(|_|DriverError::internal("Scheduled command response unavailable"))?;
-    let result:Value=serde_json::from_slice(&bytes).map_err(|_|DriverError::internal("Invalid scheduled command response"))?;
-    if !ok||result["success"]!=true{return Err(DriverError::conflict(result["error"].as_str().unwrap_or("Native command unconfirmed")));}
-    Ok(result)
-}
-
 pub(super) async fn execute(State(rt):State<SessionRuntime>,headers:HeaderMap,Json(req):Json<Execution>)->Response{
     if !rt.host_requests.as_ref().is_some_and(|h|h.authorized(&headers)){
         return err_response(DriverError::bad_request("Host control authorization required"));
@@ -58,16 +50,20 @@ pub(super) async fn execute(State(rt):State<SessionRuntime>,headers:HeaderMap,Js
     // The deadline includes native startup, create and send. A cancelled HTTP
     // operation is not a reason to retry a command whose native receipt is absent.
     let result=tokio::time::timeout(limit,async {
-        let created=command(&rt,&headers,&req,req.creation()).await?;
-        let key:SessionKey=serde_json::from_value(created["snapshot"]["key"].clone())
-            .map_err(|_|DriverError::internal("Native creation returned no session key"))?;
+        let created = turn_submission::request_create(&rt, &headers, req.query(),
+            req.provider, req.creation_params()).await?;
+        let key = created.snapshot.key;
         if key.profile!=ctx.profile||key.provider!=req.provider{return Err(DriverError::conflict("Scheduled native owner changed"));}
-        {
-            command(&rt,&headers,&req,json!({"command":"send","provider":req.provider,
-              "conversationId":key.conversation_id,"input":req.prompt,
-              "clientTxnId":req.run_id,"params":{"agclioScheduledTxn":req.run_id},
-              "timeoutMs":req.timeout_ms})).await?;
-        }
+        turn_submission::request_submit(&rt, &headers, req.query(), SendIntent {
+            provider: req.provider,
+            conversation_id: key.conversation_id,
+            input: json!(&req.prompt),
+            client_txn_id: Some(req.run_id.clone()),
+            params: json!({"agclioScheduledTxn":req.run_id}),
+            timeout_ms: Some(req.timeout_ms),
+            attachments: vec![],
+            delivery_mode: None,
+        }).await?;
         loop{
             let current=rt.voice.turns.scheduled_receipt(&rt.store,&ctx.profile,&req.run_id);
             if current["terminal"]==true{return Ok::<_,DriverError>(current);}
@@ -100,7 +96,7 @@ pub(super) async fn cancel(State(rt):State<SessionRuntime>,headers:HeaderMap,Jso
   use super::*;
   fn sample(p:ProviderId)->Execution{Execution{run_id:"01234567-1234-1234-1234-012345678901".into(),profile:"work".into(),runtime_id:"app:linux:debian".into(),provider:p,cwd:"/home".into(),prompt:"review".into(),timeout_ms:480000,target:None}}
   #[test] fn does_not_invent_nested_provider(){
-    let mut acp=sample(ProviderId::Acp);assert!(!acp.valid());acp.target=Some("registered-acp".into());assert!(acp.valid());assert_eq!(acp.creation()["params"]["providerId"],"registered-acp");assert!(acp.creation()["params"]["initialPrompt"].is_null());
-    for provider in [ProviderId::Codex,ProviderId::Claude,ProviderId::Opencode,ProviderId::Dsh,ProviderId::Agy]{let r=sample(provider);assert!(r.valid());assert!(r.creation()["params"]["initialPrompt"].is_null());}
+    let mut acp=sample(ProviderId::Acp);assert!(!acp.valid());acp.target=Some("registered-acp".into());assert!(acp.valid());assert_eq!(acp.creation_params()["providerId"],"registered-acp");assert!(acp.creation_params()["initialPrompt"].is_null());
+    for provider in [ProviderId::Codex,ProviderId::Claude,ProviderId::Opencode,ProviderId::Dsh,ProviderId::Agy]{let r=sample(provider);assert!(r.valid());assert!(r.creation_params().get("initialPrompt").is_none());assert!(r.creation_params().get("providerId").is_none());}
   }
 }

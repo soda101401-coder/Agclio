@@ -24,6 +24,7 @@ pub mod types;
 pub(crate) mod voice_turns;
 mod scheduled_turn;
 mod turn_receipts;
+mod turn_submission;
 mod memory_jobs;
 mod github_ci;
 
@@ -290,7 +291,7 @@ impl SessionRuntime {
             .route("/api/v2/memory/extraction/test", post(memory_jobs::test))
             .route("/api/v2/sessions", get(list_sessions))
             .route("/api/v2/sessions/snapshot", get(get_snapshot))
-            .route("/api/v2/sessions/receipt", post(read_send_receipt).layer(DefaultBodyLimit::max(MAX_COMMAND_BYTES)))
+            .route("/api/v2/sessions/receipt", post(turn_submission::read_send_receipt).layer(DefaultBodyLimit::max(MAX_COMMAND_BYTES)))
             .route("/api/local/automation/execute", post(scheduled_turn::execute))
             .route("/api/local/external-mcp", post(external_mcp::call))
             .route("/api/local/automation/cancel", post(scheduled_turn::cancel))
@@ -1192,55 +1193,34 @@ async fn prepare_interactive_composer(
     Ok(Some(result))
 }
 
-/// A product comparison sends a fixed task through the same command path as chat.
-pub(crate) async fn dispatch_comparison_task(runtime:SessionRuntime, headers:HeaderMap,
-    profile:String, runtime_id:Option<String>, key:SessionKey, task:String, txn:String) -> Response {
-    dispatch_command(State(runtime),headers,Query(CommandQuery{profile:Some(profile),runtime_id}),
-        Json(SessionCommand::Send{provider:key.provider,conversation_id:key.conversation_id,
-            input:json!(task),attachments:vec![],params:json!({}),timeout_ms:None,
-            client_txn_id:Some(txn),delivery_mode:None})).await
+/// Comparison keeps its own reservation/owner checks, then uses native admission.
+pub(crate) async fn dispatch_comparison_task(runtime: &SessionRuntime, headers: &HeaderMap,
+    profile: String, runtime_id: Option<String>, key: SessionKey, task: String, txn: String,
+) -> Result<turn_submission::SubmittedTurn, DriverError> {
+    turn_submission::request_submit(runtime, headers, CommandQuery { profile: Some(profile), runtime_id },
+        turn_submission::SendIntent { provider: key.provider, conversation_id: key.conversation_id,
+            input: json!(task), attachments: vec![], params: json!({}), timeout_ms: None,
+            client_txn_id: Some(txn), delivery_mode: None }).await
 }
 
-// Read-only recovery of the exact native admission fingerprint. A missing or
-// reserved row never invokes a driver and does not authorize automatic replay.
-async fn read_send_receipt(
-    State(runtime): State<SessionRuntime>,
-    headers: HeaderMap,
-    Query(query): Query<CommandQuery>,
-    Json(command): Json<SessionCommand>,
-) -> Response {
-    let ctx = match transport_context(&headers, query.profile, query.runtime_id) {
-        Ok(c) => c, Err(e) => return err_response(e),
-    };
-    let SessionCommand::Send {provider, conversation_id, input, attachments, mut params,
-        client_txn_id: Some(id), delivery_mode, ..} = command else {
-        return err_response(DriverError::bad_request("A send intent ID is required"));
-    };
-    if id.is_empty() || id.len()>128 || id.trim()!=id || id.chars().any(char::is_control) ||
-        params.get("clientTxnId").is_some_and(|v|v.as_str()!=Some(id.as_str())) {
-        return err_response(DriverError::bad_request("Invalid send intent ID"));
+fn begin_command(runtime: &SessionRuntime, headers: &HeaderMap, query: CommandQuery,
+    allows_shutdown: bool, target: Option<(ProviderId, &str)>,
+) -> Result<(CommandLease, DriverContext), DriverError> {
+    let active = runtime.command_lease();
+    if runtime.is_shutting_down() && !allows_shutdown {
+        return Err(DriverError::unavailable("Bridge is shutting down"));
     }
-    let key = match SessionKey::validated(&ctx.profile,provider,conversation_id) {
-        Ok(k)=>k,Err(e)=>return err_response(DriverError::bad_request(e)),
-    };
-    let _guard = runtime.lock_session(&key).await;
-    let owner = runtime.store.inspect_snapshot(&key,|s|s.canonical_meta.runtime_id.clone()).flatten();
-    if let (Some(expected),Some(actual))=(ctx.runtime_id.as_deref(),owner.as_deref()){
-        if expected!=actual{return err_response(DriverError::conflict("Session belongs to another runtime"));}
+    let mut ctx = transport_context(headers, query.profile, query.runtime_id)?;
+    ctx.host_requests = runtime.host_requests.clone();
+    if let (Some(requested), Some((provider, id))) = (ctx.runtime_id.as_deref(), target) {
+        let key = SessionKey::validated(&ctx.profile, provider, id).map_err(DriverError::bad_request)?;
+        if runtime.store.inspect_snapshot(&key, |snapshot| {
+            snapshot.canonical_meta.runtime_id.as_deref().is_some_and(|owner| owner != requested)
+        }).unwrap_or(false) {
+            return Err(DriverError::conflict("Session belongs to another runtime"));
+        }
     }
-    // Same product-only metadata removal as dispatch_command/send.
-    let _ = memory_jobs::take_config(&mut params);
-    let fingerprint=match turn_receipts::fingerprint(&key,ctx.runtime_id.as_deref().or(owner.as_deref()),
-        &ctx,&input,&attachments,&params,delivery_mode.as_ref()) {
-        Ok(f)=>f,Err(_)=>return err_response(DriverError::bad_request("Cannot fingerprint send intent")),
-    };
-    match runtime.turn_receipts.lookup(&key,&id,&fingerprint) {
-        Ok(turn_receipts::Lookup::Accepted(ack))=>Json(json!({"success":true,"receiptStatus":"accepted","result":ack})).into_response(),
-        Ok(turn_receipts::Lookup::Missing)=>Json(json!({"success":true,"receiptStatus":"missing"})).into_response(),
-        Ok(turn_receipts::Lookup::Unconfirmed)=>Json(json!({"success":true,"receiptStatus":"unconfirmed"})).into_response(),
-        Ok(turn_receipts::Lookup::Mismatch)=>err_response(turn_receipts::mismatched()),
-        Err(_)=>err_response(turn_receipts::unconfirmed()),
-    }
+    Ok((active, ctx))
 }
 
 async fn dispatch_command(
@@ -1249,67 +1229,22 @@ async fn dispatch_command(
     Query(query): Query<CommandQuery>,
     Json(command): Json<SessionCommand>,
 ) -> Response {
-    let _active=runtime.command_lease();
-    if runtime.is_shutting_down() && !matches!(command, SessionCommand::Cancel { .. }) {
-        return err_response(DriverError::unavailable("Bridge is shutting down"));
-    }
-    let mut ctx = match transport_context(&headers, query.profile, query.runtime_id) {
-        Ok(c) => c,
+    let (_active, ctx) = match begin_command(&runtime, &headers, query,
+        matches!(&command, SessionCommand::Cancel { .. }), command.session_target()) {
+        Ok(value) => value,
         Err(e) => return err_response(e),
     };
-    ctx.host_requests=runtime.host_requests.clone();
-    if let (Some(requested), Some((provider, id))) = (ctx.runtime_id.as_deref(), command.session_target()) {
-        let key = match SessionKey::validated(&ctx.profile, provider, id) {
-            Ok(key) => key,
-            Err(err) => return err_response(DriverError::bad_request(err)),
-        };
-        if runtime.store.inspect_snapshot(&key, |snapshot| {
-            snapshot.canonical_meta.runtime_id.as_deref().is_some_and(|owner| owner != requested)
-        }).unwrap_or(false) {
-            return err_response(DriverError::conflict("Session belongs to another runtime"));
-        }
-    }
-    let _workspace_admission=if matches!(&command,SessionCommand::Create{..}|SessionCommand::Resume{..}){Some(runtime.workspace_read_guard().await)}else{None};
     match command {
-        SessionCommand::Create { provider, mut params } => {
-            if provider==ProviderId::Acp {
-                if params["agclioAcpDraft"]["preview"]!=true {
-                    let stored=params["agclioAcpDraft"]["id"].as_str().and_then(|id|SessionKey::validated(&ctx.profile,provider,id).ok())
-                        .and_then(|key|drivers::acp::acp_catalog_snapshot(&runtime.store,&key,ctx.runtime_id.as_deref(),params["providerId"].as_str(),params["cwd"].as_str()));
-                    if let Some(scope)=stored.as_ref().and_then(|snapshot|drivers::acp::acp_defaults_scope(&runtime.store,snapshot)){
-                        runtime.provider_defaults.merge_into_draft_controls_scoped(&ctx.profile,provider,ctx.runtime_id.as_deref(),&mut params,Some(&scope));
-                    }
-                }
-            } else { runtime.provider_defaults.merge_into_draft_controls(&ctx.profile, provider, ctx.runtime_id.as_deref(), &mut params); }
-            if let Err(error) = draft_controls::create(provider, &mut params) { return err_response(error); }
-            // Remove the product-only extraction configuration before native RPC.
-            let _=memory_jobs::take_config(&mut params);
-            let voice_txn=match voice_turns::take_tracked(&mut params,runtime.host_requests.as_ref().is_some_and(|h|h.authorized(&headers))){Ok(v)=>v,Err(e)=>return err_response(e)};
-            if voice_txn.as_deref().is_some_and(|id|runtime.voice.turns.is_scheduled(&ctx.profile,id))&&!runtime.host_requests.as_ref().is_some_and(|h|h.authorized(&headers)){return err_response(DriverError::bad_request("Scheduled transaction requires host control"));}
-            if voice_txn.is_some(){return err_response(DriverError::bad_request("Voice turns require an existing native session"));}
-            if let Some(id)=voice_txn.as_deref(){params["clientMessageId"]=json!(id);}
-            let driver = match runtime.driver(provider) {
-                Ok(d) => d,
-                Err(e) => return err_response(e),
-            };
-            let home=runtime.store.sync().map(|s|s.home_dir());
-            let key=SessionKey{profile:ctx.profile.clone(),provider,conversation_id:"pending-create".into()};
-            let resource=match resources::stage_native(home,&key,None,&[],&mut params,true).await{Ok(v)=>v,Err(e)=>return err_response(DriverError::bad_request(e.to_string()))};
-            if let Err(e)=runtime.voice.turns.admit_create(&ctx,voice_txn.as_deref()){resources::abort_native(home,resource,true).await;return err_response(e);}
-            if !runtime.voice.turns.allow_dispatch(&ctx.profile,voice_txn.as_deref()){resources::abort_native(home,resource,true).await;return err_response(DriverError::conflict("Voice transaction ended before create"));}
-            match driver.create_session(&ctx, params).await {
-                Ok(snapshot) => {
-                    let committed=resources::finish_native(home,resource,&snapshot.key,Some(&snapshot)).await;
-                    Json(json!({ "success": true, "snapshot": snapshot,"resourcesPending":!committed })).into_response()
-                }
-                Err(e) => {runtime.voice.turns.fail(&ctx.profile,voice_txn.as_deref(),e.message.clone());resources::abort_native(home,resource,matches!(e.outcome,Some("notDispatched"|"notSupported"))).await;err_response(e)},
-            }
+        SessionCommand::Create { provider, params } => {
+            turn_submission::create(&runtime, &headers, ctx, provider, params)
+                .await.map_or_else(err_response, IntoResponse::into_response)
         }
         SessionCommand::Resume {
             provider,
             conversation_id,
             params,
         } => {
+            let _workspace_admission = runtime.workspace_read_guard().await;
             let key = match SessionKey::validated(&ctx.profile, provider, conversation_id) {
                 Ok(k) => k,
                 Err(e) => return err_response(DriverError::bad_request(e)),
@@ -1327,173 +1262,13 @@ async fn dispatch_command(
             }
         }
         SessionCommand::Send {
-            provider,
-            conversation_id,
-            input,
-            attachments,
-            params,
-            timeout_ms,
-            client_txn_id,
-            delivery_mode,
+            provider, conversation_id, input, attachments, params, timeout_ms, client_txn_id, delivery_mode,
         } => {
-            let key = match SessionKey::validated(&ctx.profile, provider, conversation_id) {
-                Ok(k) => k,
-                Err(e) => return err_response(DriverError::bad_request(e)),
+            let intent = turn_submission::SendIntent {
+                provider, conversation_id, input, attachments, params, timeout_ms, client_txn_id, delivery_mode,
             };
-            let driver = match runtime.driver(provider) {
-                Ok(d) => d,
-                Err(e) => return err_response(e),
-            };
-            // Background extraction preferences cannot change native send idempotency.
-            let mut params = params;
-            let extraction=memory_jobs::take_config(&mut params);
-            let txn_id = match client_txn_id {
-                Some(id) if !id.trim().is_empty() && id.len()<=128 && id.trim()==id && !id.chars().any(char::is_control) => Some(id),
-                Some(_) => return err_response(DriverError::bad_request("Invalid client transaction ID")),
-                None=>None,
-            };
-            // Fingerprint before memory expansion, host-resource staging and
-            // native bind mutation: only the caller's transport/intent matters.
-            if let Some(id)=txn_id.as_deref() {
-                if params.get("clientTxnId").is_some_and(|v|v.as_str()!=Some(id)) {
-                    return err_response(DriverError::bad_request("Conflicting client transaction ID"));
-                }
-            }
-            let _session_guard = runtime.lock_session(&key).await;
-            // CI repair uses the ordinary Send path, but its user-reviewed
-            // target workspace must still be this exact non-archived session.
-            // Remove the product-only fence before native params/fingerprint.
-            if let Some(expected)=params.as_object_mut().and_then(|p|p.remove("agclioCiTargetCwd")){
-                if !expected.as_str().is_some_and(|cwd|github_ci::target_matches(&runtime,&key,ctx.runtime_id.as_deref(),cwd)){
-                    let mut error=DriverError::conflict("CI repair target workspace or owner changed");
-                    error.outcome=None;
-                    return err_response(error);
-                }
-            }
-            let fingerprint=if let Some(id)=txn_id.as_deref(){
-                let owner=runtime.store.inspect_snapshot(&key,|s|s.canonical_meta.runtime_id.clone()).flatten();
-                let f=match turn_receipts::fingerprint(&key,ctx.runtime_id.as_deref().or(owner.as_deref()),
-                    &ctx,&input,&attachments,&params,delivery_mode.as_ref()){
-                    Ok(f)=>f,Err(_)=>return err_response(DriverError::bad_request("Cannot fingerprint send intent")),
-                };
-                match runtime.turn_receipts.lookup(&key,id,&f){
-                    Ok(turn_receipts::Lookup::Missing)=>{},
-                    Ok(turn_receipts::Lookup::Accepted(ack))=>return Json(json!({"success":true,"result":ack,
-                        "deduplicated":true,"receiptRecovered":true,"resourcesPending":true})).into_response(),
-                    Ok(turn_receipts::Lookup::Unconfirmed)=>return err_response(turn_receipts::unconfirmed()),
-                    Ok(turn_receipts::Lookup::Mismatch)=>return err_response(turn_receipts::mismatched()),
-                    Err(_)=>return err_response(turn_receipts::unconfirmed()),
-                }
-                Some(f)
-            }else{None};
-            // Fingerprint above covers the original frozen intent, not its provider-specific projection.
-            if provider != ProviderId::Acp && params["agclioComposer"]["firstTurn"] == true {
-                runtime.provider_defaults.merge_into_draft_controls(&ctx.profile, provider, ctx.runtime_id.as_deref(), &mut params);
-            }
-            if let Err(error) = draft_controls::turn(provider, &mut params) { return err_response(error); }
-            // Application voice receipt binds to the exact existing native send.
-            let voice_txn=match voice_turns::take_tracked(&mut params,runtime.host_requests.as_ref().is_some_and(|h|h.authorized(&headers))){Ok(v)=>v,Err(e)=>return err_response(e)};
-            if voice_txn.as_deref().is_some_and(|id|runtime.voice.turns.is_scheduled(&ctx.profile,id))&&!runtime.host_requests.as_ref().is_some_and(|h|h.authorized(&headers)){return err_response(DriverError::bad_request("Scheduled transaction requires host control"));}
-            if voice_txn.as_deref().is_some_and(|id|txn_id.as_deref()!=Some(id)){return err_response(DriverError::bad_request("Voice transaction must match send idempotency ID"));}
-            let input = if params.get("agclioComposer").is_some() {
-                let Some(text) = input.as_str() else { return err_response(DriverError::bad_request("Composer input must be text")); };
-                match prepare_interactive_composer(&runtime, &key, &mut params, text, true).await {
-                    Ok(Some(prepared)) => json!(prepared),
-                    Ok(None) => input,
-                    Err(e) => return err_response(e),
-                }
-            } else { input };
-            // Optional Rust-owned lexical memory recall when requested or enabled on params.
-            if txn_id.is_some() || delivery_mode.is_some() {
-                if params.is_null() {
-                    params = json!({});
-                }
-                if let Some(obj) = params.as_object_mut() {
-                    if let Some(ref id) = txn_id {
-                        obj.entry("clientTxnId".to_owned()).or_insert_with(|| json!(id));
-                    }
-                    if let Some(mode) = delivery_mode {
-                        obj.entry("deliveryMode".to_owned()).or_insert_with(|| json!(mode));
-                    }
-                }
-            }
-            if params
-                .get("injectMemory")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false)
-            {
-                if let (Some(sync), Some(text)) = (
-                    runtime.store.sync(),
-                    input
-                        .as_str()
-                        .or_else(|| input.get("text").and_then(|v| v.as_str())),
-                ) {
-                    let project = params
-                        .get("cwd")
-                        .or_else(|| params.get("project"))
-                        .and_then(|v| v.as_str());
-                    if let Some(recalled) = sync.recall_memory(project, text) {
-                        if let Some(obj) = params.as_object_mut() {
-                            obj.insert("recalledMemory".to_owned(), json!(recalled));
-                        }
-                    }
-                }
-            }
-            let ctx=if voice_txn.is_some(){match driver.pin_voice_owner(&ctx,&key,&params).await{Ok(v)=>v,Err(e)=>return err_response(e)}}else{ctx};
-            let home=runtime.store.sync().map(|s|s.home_dir());
-            let resource_snapshot=runtime.store.snapshot(&key);
-            let resource=match resources::stage_native(home,&key,resource_snapshot.as_ref(),&attachments,&mut params,false).await{Ok(v)=>v,Err(e)=>return err_response(DriverError::bad_request(e.to_string()))};
-            if let Err(e)=runtime.voice.turns.admit_send(&runtime.store,&key,voice_txn.as_deref(),&ctx){resources::abort_native(home,resource,true).await;return err_response(e);}
-            if !runtime.voice.turns.allow_dispatch(&ctx.profile,voice_txn.as_deref()){resources::abort_native(home,resource,true).await;return err_response(DriverError::conflict("Voice transaction ended before send"));}
-            // The durable admission must precede the first possible native write.
-            // Dropping this HTTP future cannot erase uncertainty or permit a replay.
-            if let (Some(id),Some(f))=(txn_id.as_deref(),fingerprint.as_deref()) {
-                if let Err(_)=runtime.turn_receipts.reserve(&key,id,f) {
-                    let error=turn_receipts::unconfirmed();
-                    runtime.voice.turns.fail(&ctx.profile,voice_txn.as_deref(),error.message.clone());
-                    resources::abort_native(home,resource,true).await;
-                    return err_response(error);
-                }
-            }
-            let memory_job=if voice_txn.is_none(){if let (Some(config),Some(txn))=(extraction,txn_id.as_deref()){
-                runtime.memory_jobs.reserve(&runtime,&key,txn,config,&input).await
-            }else{None}}else{None};
-            match driver
-                .submit_turn(&ctx, &key, input, attachments, params, timeout_ms)
-                .await
-            {
-                Ok(result) => {
-                    // Save native admission before any cancellable post-send work.
-                    // A receipt records delivery, not a fabricated finished turn.
-                    let durable=match (txn_id.as_deref(),fingerprint.as_deref()){
-                        (Some(id),Some(f))=>runtime.turn_receipts.accept(&key,id,f,&result).is_ok(),
-                        _=>true,
-                    };
-                    if durable{runtime.memory_jobs.accept(memory_job,&result);}else{runtime.memory_jobs.rejected(memory_job,false);}
-                    let after=runtime.store.snapshot(&key);
-                    let committed=resources::finish_native(home,resource,&key,after.as_ref().or(resource_snapshot.as_ref())).await;
-                    if runtime.voice.turns.accept(&runtime.store,voice_txn.as_deref(),&key,&result){if let Some(id)=voice_txn.as_deref(){runtime.voice.turns.cancel_exact(&runtime,&key,id).await;}}
-                    Json(json!({ "success": true, "result": result,"resourcesPending":!committed,"receiptDurable":durable })).into_response()
-                }
-                Err(e)=>{
-                    let not_dispatched=matches!(e.outcome,Some("notDispatched"|"notSupported"));
-                    runtime.memory_jobs.rejected(memory_job,not_dispatched);
-                    if not_dispatched {
-                        if let (Some(id),Some(f))=(txn_id.as_deref(),fingerprint.as_deref()) {
-                            // Only a native-confirmed rejection permits identical retry.
-                            // If removal is not confirmed, preserve unknown instead.
-                            if runtime.turn_receipts.release_rejected(&key,id,f).is_err(){
-                                runtime.voice.turns.fail(&ctx.profile,voice_txn.as_deref(),"Native send receipt is unconfirmed");
-                                resources::abort_native(home,resource,true).await;
-                                return err_response(turn_receipts::unconfirmed());
-                            }
-                        }
-                    }
-                    runtime.voice.turns.fail(&ctx.profile,voice_txn.as_deref(),e.message.clone());
-                    resources::abort_native(home,resource,not_dispatched).await;
-                    err_response(e)
-                },
-            }
+            turn_submission::submit(&runtime, &headers, ctx, intent)
+                .await.map_or_else(err_response, IntoResponse::into_response)
         }
         SessionCommand::Cancel {
             provider,
