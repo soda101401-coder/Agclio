@@ -129,6 +129,7 @@ class OpenCodeSessionFacade(
         val source: String,
         val destination: String,
         internal val location: OpenCodeBridgeClient.McpLocation,
+        internal val bridgeScope: String,
     ) {
         internal val submitted = AtomicBoolean(false)
     }

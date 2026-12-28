@@ -347,6 +347,20 @@ class CodexBridgeClient(
         return result
     }
 
+    internal suspend fun nativeInventory(
+        binding: RustCodexRuntime.Binding?, threadId: String, action: String,
+        params: JsonObject = JsonObject(emptyMap()), verify: () -> Unit,
+    ): JsonObject {
+        val result = scopedNativeAction(binding, threadId, action, params, verify).obj()
+            ?: error("Codex 未返回原生目录回执。")
+        val key = result.o("key")
+        check(key.str("profile") == (binding?.profile ?: "default") &&
+            key.str("provider") == ProviderId.CODEX.wire && key.str("conversationId") == threadId) {
+            "Codex 原生目录所属会话已变化。"
+        }
+        return result
+    }
+
     private suspend fun scopedNativeAction(
         binding: RustCodexRuntime.Binding?, conversationId: String, action: String,
         params: JsonObject, verify: () -> Unit,

@@ -417,6 +417,7 @@ class CodexSessionFacade(
         val itemId: String, val processId: String, val command: String, val cwd: String,
         val osPid: Long?, val cpuPercent: Double?, val rssKb: Long?,
         internal val generation: Long? = null,
+        internal val ownerScope: String? = null,
     )
     internal fun requireCurrentCodexThread(threadId: String) = requireCurrentCodexThreadImpl(threadId)
 
@@ -448,7 +449,6 @@ class CodexSessionFacade(
     data class NativeChild(val id: String, val title: String, val role: String?, val model: String?, val status: String, val archived: Boolean)
     data class NativeChildInventory(val children: List<NativeChild>, val truncated: Boolean)
     data class NativeChildHistory(val messages: List<ChatMessage>, val truncated: Boolean, val status: String)
-    internal val nativeChildParents = java.util.concurrent.ConcurrentHashMap<String, String>()
     internal val _nativeChildrenRevision = MutableStateFlow(0L)
     val nativeChildrenRevision: StateFlow<Long> = _nativeChildrenRevision.asStateFlow()
     suspend fun nativeChildren(parentId: String): Result<NativeChildInventory> = nativeChildrenImpl(parentId)

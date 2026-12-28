@@ -182,7 +182,6 @@ internal fun CodexSessionFacade.stopImpl() {
 
 internal fun CodexSessionFacade.detachImpl() {
     _effectivePermission.value = null
-    nativeChildParents.clear()
     requestedPermission.value = "inherit"
     _nativeServiceTierChoice.value = null
     _nativeServiceTiers.value = emptyMap()

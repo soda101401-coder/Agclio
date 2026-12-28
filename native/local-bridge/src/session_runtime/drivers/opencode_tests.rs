@@ -493,3 +493,43 @@ async fn deferred_runtime_config_replays_the_same_native_writes_and_reload() {
     driver.send_turn(&ctx,&key,json!("Check image"),vec![],json!({}),None).await.unwrap();
     assert_eq!(config_writes(&recorded.lock().unwrap()),expected);
 }
+
+#[tokio::test]
+async fn reviewed_history_move_accepts_once_and_export_uses_native_archive() {
+    use axum::response::IntoResponse;
+    let calls=Arc::new(Mutex::new(Vec::<String>::new()));
+    let capture=calls.clone();
+    let app=Router::new().fallback(any(move |request:Request| {
+        let capture=capture.clone();
+        async move {
+            let url=request.uri().path_and_query().unwrap().to_string();
+            let method=request.method().to_string();
+            capture.lock().unwrap().push(format!("{method} {url}"));
+            match (method.as_str(),url.as_str()) {
+                ("GET","/api/session/active")=>Json(json!({"data":{}})).into_response(),
+                ("GET","/api/session/move-root/inbox")=>Json(json!({"data":[]})).into_response(),
+                ("GET","/api/session/move-root")=>Json(json!({"data":{"id":"move-root","location":{"directory":"/source"}}})).into_response(),
+                ("POST","/api/session/move-root/move")=>StatusCode::NO_CONTENT.into_response(),
+                ("GET","/api/experimental/session/move-root/export?sanitize=true")=>Json(json!({"data":{"info":{"id":"move-root"},"messages":[]}})).into_response(),
+                _=>StatusCode::NOT_FOUND.into_response(),
+            }
+        }
+    }));
+    let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port=listener.local_addr().unwrap().port();
+    tokio::spawn(async move {axum::serve(listener,app).await.unwrap()});
+    let proxy=OpenCodeProxy::managed().unwrap();
+    proxy.publish_for_runtime("linux-runtime-a",port,"secret","gen-1").unwrap();
+    let driver=OpenCodeDriver::new(proxy,SessionStore::new());
+    let ctx=DriverContext{profile:"default".into(),opencode_generation:Some("gen-1".into()),..Default::default()};
+    let key=SessionKey::validated("default",ProviderId::Opencode,"move-root").unwrap();
+    let review=driver.native_action(&ctx,&key,"move_review",json!({"directory":"/dest"})).await.unwrap();
+    assert_eq!(review["source"],"/source");
+    assert!(driver.native_action(&ctx,&key,"move_session",json!({"directory":"/dest","expectedSource":"/wrong"})).await.is_err());
+    let result=driver.native_action(&ctx,&key,"move_session",json!({"directory":"/dest","expectedSource":"/source"})).await.unwrap();
+    assert_eq!(result["accepted"],true);
+    assert_eq!(result["observed"],false);
+    let export=driver.native_action(&ctx,&key,"export",json!({"sanitize":true})).await.unwrap();
+    assert_eq!(export["data"]["info"]["id"],"move-root");
+    assert_eq!(calls.lock().unwrap().iter().filter(|s|s.starts_with("POST")).count(),1);
+}

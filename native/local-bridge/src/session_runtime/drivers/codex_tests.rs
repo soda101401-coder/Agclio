@@ -676,3 +676,38 @@ async fn codex_cold_history_rejects_wrong_child_and_repeated_cursor() {
     assert!(driver.native_action(&ctx, &parent, history::READ_ACTION, json!({"childId":"other-child"})).await.is_err());
     assert!(driver.native_action(&ctx, &parent, history::READ_ACTION, json!({"childId":"child"})).await.is_err());
 }
+
+#[tokio::test]
+async fn native_children_and_terminal_inventory_use_original_parent_and_reviewed_process() {
+    let calls = Arc::new(Mutex::new(Vec::<String>::new()));
+    let trace = calls.clone();
+    let driver = CodexDriver::new(CodexSource::Mock(Arc::new(move |method, params| {
+        trace.lock().unwrap().push(method.to_owned());
+        match method {
+            "thread/list" if params["parentThreadId"] == "parent" =>
+                json!({"success":false,"code":-32602}),
+            "thread/list" if params["archived"] == true => json!({"success":true,"result":{"data":[]}}),
+            "thread/list" => json!({"success":true,"result":{"data":[
+                {"id":"child","source":{"subAgent":{"thread_spawn":{"parent_thread_id":"parent"}}}},
+                {"id":"unrelated","parentThreadId":"another"}
+            ]}}),
+            "thread/backgroundTerminals/list" => json!({"success":true,"result":{"data":[
+                {"processId":"process","itemId":"item","command":"ls"}]}}),
+            "thread/backgroundTerminals/terminate" => {
+                assert_eq!(params,json!({"threadId":"parent","processId":"process"}));
+                json!({"success":true,"result":{"terminated":true}})
+            }
+            _ => panic!("Unexpected native operation: {method}"),
+        }
+    }),None), SessionStore::new());
+    let key = SessionKey::validated("default",ProviderId::Codex,"parent").unwrap();
+    let ctx = DriverContext{profile:"default".into(),..Default::default()};
+    let children = driver.native_action(&ctx,&key,inventory::CHILDREN,json!({})).await.unwrap();
+    assert_eq!(children["children"].as_array().unwrap().len(),1);
+    assert_eq!(children["children"][0]["id"],"child");
+    assert!(driver.native_action(&ctx,&key,inventory::TERMINATE,
+        json!({"processId":"process","itemId":"other","command":"ls"})).await.is_err());
+    assert_eq!(driver.native_action(&ctx,&key,inventory::TERMINATE,
+        json!({"processId":"process","itemId":"item","command":"ls"})).await.unwrap()["terminated"],true);
+    assert_eq!(calls.lock().unwrap().iter().filter(|m|*m=="thread/backgroundTerminals/terminate").count(),1);
+}

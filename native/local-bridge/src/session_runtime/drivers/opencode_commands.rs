@@ -2,6 +2,8 @@ use super::*;
 
 #[path = "opencode_context.rs"]
 mod context;
+#[path = "opencode_transfer.rs"]
+mod transfer;
 use super::super::opencode_approvals::{legacy_location, session_directory};
 
 fn native_interaction_reply(pending: &crate::session_runtime::types::ApprovalItem, result: Option<&Value>, error: Option<&Value>) -> Result<Option<(&'static str, Value)>, DriverError> {
@@ -746,6 +748,9 @@ let mut opts=vec![option("model","model","Model",json!(selected),choices),option
             if matches!(action, "context" | "session.context" | "revert_status") {
                 return self.read_context_action(ctx, key, action).await;
             }
+            if matches!(action, "move_review" | "move_session" | "session.move" | "export" | "session.export") {
+                return self.native_transfer(ctx, key, action, &params).await;
+            }
             let prepared=self.resolved_context_with_host(ctx,Some(key)).await?;
             let (base,password,client)=self.upstream(&prepared,Some(key))?;
             let sid = encode_seg(&key.conversation_id);
@@ -897,19 +902,6 @@ let mut opts=vec![option("model","model","Model",json!(selected),choices),option
                     )
                     .await
                 }
-                "move_session" | "session.move" => {
-                    let target_dir = require_str(&params, &["directory", "cwd"])?;
-                    let delivery = params["delivery"].as_str().unwrap_or("queue");
-                    dispatch_simple(
-                        &client,
-                        Method::POST,
-                        format!("{base}/session/{sid}/move"),
-                        &password,
-                        Some(&json!({ "directory": target_dir, "delivery": delivery })),
-                        "move session",
-                    )
-                    .await
-                }
                 "agents" | "agent_list" | "agent.list" => {
                     dispatch_simple(&client, Method::GET, append_directory_query(&format!("{base}/agent"), dir), &password, None, "agent list").await
                 }
@@ -973,18 +965,6 @@ let mut opts=vec![option("model","model","Model",json!(selected),choices),option
                 }
                 "active" | "session.active" => {
                     dispatch_simple(&client, Method::GET, format!("{base}/session/active"), &password, None, "active sessions").await
-                }
-                "export" | "session.export" => {
-                    let sanitize = params["sanitize"].as_bool().unwrap_or(false);
-                    dispatch_simple(
-                        &client,
-                        Method::GET,
-                        format!("{base}/experimental/session/{sid}/export?sanitize={sanitize}"),
-                        &password,
-                        None,
-                        "export session",
-                    )
-                    .await
                 }
                 _ => Err(DriverError::not_implemented(format!(
                     "OpenCode native action '{action}' is not supported"

@@ -245,6 +245,8 @@ mod queue;
 mod team;
 #[path = "codex_history.rs"]
 mod history;
+#[path = "codex_inventory.rs"]
+mod inventory;
 
 fn resolve_codex_native_action(
     action: &str,

@@ -606,6 +606,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             ).with_native_team(native_team.as_ref().map(|(team,_)|team.clone())));
             session_builder = session_builder.register_driver(oc_driver);
             capabilities.push("opencode-native-directory-actions-v1");
+            capabilities.push("opencode-native-transfer-v1");
         }
         let agy_driver = session_runtime::drivers::agy::AgyDriver::new(session_builder.store());
         session_builder = session_builder.register_driver(Arc::new(agy_driver));
@@ -631,6 +632,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                         session_builder.store(),
                     ).with_provider_defaults(session_builder.provider_defaults()));
                     session_builder = session_builder.register_driver(codex_driver);
+                    capabilities.push("codex-native-inventory-v1");
                     protected = protected.merge(codex.routes());
                     let stop_bridge = shutdown_requested.clone();
                     let bridge_exited = shutdown.clone();
@@ -676,6 +678,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                 session_builder.store(),
             ).with_provider_defaults(session_builder.provider_defaults()).with_native_team(native_team));
             session_builder = session_builder.register_driver(codex_driver);
+            capabilities.push("codex-native-inventory-v1");
             protected = protected.merge(codex_routes);
             local_codex_cleanup = Some(codex_host.clone());
             let claude_host = if claude_enabled {

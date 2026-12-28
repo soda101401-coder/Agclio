@@ -1,6 +1,9 @@
 package com.agclio.data.agent.codex
 
 import com.agclio.data.local.RustCodexRuntime
+import com.agclio.data.local.hasSharedBridgeCapability
+import com.agclio.data.local.sharedBridgeScope
+import com.agclio.data.local.RustPublicServices
 import com.agclio.data.preferences.AuthPreferences
 import com.agclio.data.agent.opencode.a
 import com.agclio.data.agent.opencode.long
@@ -28,61 +31,54 @@ internal suspend fun CodexSessionFacade.existingBackgroundTerminalBinding(thread
             "当前 Codex 会话的原生实例或代次未确认，无法查询后台终端。"
         }
 
+internal fun terminalOwnerScope(binding: RustCodexRuntime.Binding?): String =
+    binding?.bindingId ?: RustPublicServices.sharedBridgeScope()
+
+private fun CodexSessionFacade.usesOwnedInventory() =
+    client.usesRustRuntime() || RustPublicServices.hasSharedBridgeCapability("codex-native-inventory-v1")
+
 internal suspend fun CodexSessionFacade.nativeBackgroundTerminalsImpl(threadId: String, binding: RustCodexRuntime.Binding?) : Result<List<NativeBackgroundTerminal>> = runCatching {
+    if (!usesOwnedInventory()) return@runCatching legacyBackgroundTerminals(threadId, binding).getOrThrow()
     requireCurrentCodexThread(threadId)
     if (isUncreatedDraft(threadId)) return@runCatching emptyList()
     check(isCurrentNativeThreadIntent(threadId)) { "请先连接当前原生 Codex 会话。" }
     val owner = existingBackgroundTerminalBinding(threadId)
     if (binding != null) check(owner?.bindingId == binding.bindingId) { "Codex 原生会话归属已变化。" }
     val pinned = binding ?: owner
-    val values = linkedMapOf<String, NativeBackgroundTerminal>()
-    val seen = mutableSetOf<String>()
-    var cursor: String? = null
-    repeat(10) {
-        val response = client.rpc("thread/backgroundTerminals/list", buildJsonObject {
-            put("threadId", threadId)
-            put("limit", 100)
-            cursor?.let { put("cursor", it) }
-        }, binding = pinned).getOrThrow().obj()
+    val scope = terminalOwnerScope(pinned)
+    client.nativeInventory(pinned, threadId, "thread/backgroundTerminals/inventory") {
         requireCurrentCodexThread(threadId)
-        val page = response.a("data") ?: error("Invalid background terminal response")
-        check(page.size <= 100)
-        for (entry in page.mapNotNull { it.obj() }) {
-            val processId = entry.str("processId") ?: continue
-            val itemId = entry.str("itemId") ?: continue
-            values[processId] = NativeBackgroundTerminal(itemId, processId, entry.str("command").orEmpty(),
-                entry.str("cwd").orEmpty(), entry.long("osPid"),
-                entry.str("cpuPercent")?.toDoubleOrNull(), entry.long("rssKb"), pinned?.generation)
-        }
-        val next = response.str("nextCursor")
-        if (next.isNullOrBlank() || next == "null") return@runCatching values.values.toList()
-        check(seen.add(next)) { "Repeated background terminal cursor" }
-        cursor = next
-    }
-    error("Background terminal discovery exceeded 10 pages")
+        check(terminalOwnerScope(pinned) == scope) { "Codex 所属连接已切换。" }
+    }.a("data")?.mapNotNull { raw ->
+        val entry = raw.obj() ?: return@mapNotNull null
+        val itemId = entry.str("itemId") ?: return@mapNotNull null
+        val processId = entry.str("processId") ?: return@mapNotNull null
+        NativeBackgroundTerminal(itemId, processId, entry.str("command").orEmpty(),
+            entry.str("cwd").orEmpty(), entry.long("osPid"), entry.str("cpuPercent")?.toDoubleOrNull(),
+            entry.long("rssKb"), pinned?.generation, scope)
+    } ?: error("Codex 未返回后台终端目录。")
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
 internal suspend fun CodexSessionFacade.terminateNativeBackgroundTerminalImpl(threadId: String, terminal: NativeBackgroundTerminal) : Result<Boolean> = runCatching {
+    if (!usesOwnedInventory()) return@runCatching legacyTerminateBackgroundTerminal(threadId, terminal).getOrThrow()
     requireCurrentCodexThread(threadId)
     val binding = existingBackgroundTerminalBinding(threadId)
-    check(terminal.generation == binding?.generation) { "Codex 实例已重启，请重新查询后台终端。" }
-    val current = nativeBackgroundTerminals(threadId, binding).getOrThrow().singleOrNull {
-        it.processId == terminal.processId && it.itemId == terminal.itemId && it.command == terminal.command
-    } ?: error("后台终端已经结束或发生变化。")
-    requireCurrentCodexThread(threadId)
-    client.rpc("thread/backgroundTerminals/terminate", buildJsonObject {
-        put("threadId", threadId)
-        put("processId", current.processId)
-    }, binding = binding).getOrThrow().obj().str("terminated")?.toBooleanStrictOrNull() ?: error("Invalid termination response")
+    check(terminal.generation == binding?.generation && terminal.ownerScope == terminalOwnerScope(binding)) { "Codex 实例已切换，请重新查询后台终端。" }
+    client.nativeInventory(binding, threadId, "thread/backgroundTerminals/terminateReviewed", buildJsonObject {
+        put("processId",terminal.processId); put("itemId",terminal.itemId); put("command",terminal.command)
+    }) {
+        requireCurrentCodexThread(threadId)
+        check(terminal.ownerScope == terminalOwnerScope(binding)) { "Codex 所属连接已切换。" }
+    }.str("terminated")?.toBooleanStrictOrNull()
+        ?: error("Codex 未确认后台终端停止结果。")
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
 internal suspend fun CodexSessionFacade.cleanNativeBackgroundTerminalsImpl(threadId: String) : Result<Unit> = runCatching {
+    if (!usesOwnedInventory()) return@runCatching legacyCleanBackgroundTerminals(threadId).getOrThrow()
     requireCurrentCodexThread(threadId)
     check(isCurrentNativeThreadIntent(threadId)) { "当前会话尚未连接原生 Codex" }
     val binding = existingBackgroundTerminalBinding(threadId)
-    client.rpc("thread/backgroundTerminals/clean", buildJsonObject {
-        put("threadId", threadId)
-    }, binding = binding).getOrThrow()
+    client.nativeInventory(binding, threadId, "thread/backgroundTerminals/clean") { requireCurrentCodexThread(threadId) }
     Unit
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
@@ -103,63 +99,21 @@ internal fun CodexSessionFacade.nativeChildStatus(status: JsonObject?, latestTur
         else -> type ?: "unknown"
     }
 
-internal fun CodexSessionFacade.rememberNativeChild(id: String, parentId: String) {
-    if (id != parentId && nativeChildParents.size < 2048) nativeChildParents[id] = parentId
-}
-
 internal suspend fun CodexSessionFacade.nativeChildrenImpl(parentId: String) : Result<NativeChildInventory> = runCatching {
+    if (!usesOwnedInventory()) return@runCatching legacyNativeChildren(parentId).getOrThrow()
     requireCurrentCodexThread(parentId)
     if (isUncreatedDraft(parentId)) return@runCatching NativeChildInventory(emptyList(), false)
     check(isCurrentNativeThreadIntent(parentId)) { "请先连接当前原生 Codex 会话。" }
-    val binding = client.captureLocalBinding(parentId)
-    val children = linkedMapOf<String, NativeChild>()
-    var truncated = false
-    var nativeParentFilter = true
-    for (archived in listOf(false, true)) {
-        var cursor: String? = null
-        val seen = mutableSetOf<String>()
-        suspend fun page() = client.rpc("thread/list", buildJsonObject {
-            put("limit", 100)
-            put("archived", archived)
-            put("sourceKinds", buildJsonArray { add(JsonPrimitive("subAgentThreadSpawn")) })
-            put("modelProviders", JsonArray(emptyList()))
-            if (nativeParentFilter) put("parentThreadId", parentId)
-            cursor?.let { put("cursor", it) }
-        }, timeoutMs = 10_000, binding = binding)
-        for (pageIndex in 0 until 10) {
-            var response = page()
-            // Older servers may reject the experimental relationship filter.
-            // The existing ancestry check also covers servers that ignore it.
-            if (nativeParentFilter && cursor == null &&
-                (response.exceptionOrNull() as? CodexRpcException)?.code == -32602) {
-                nativeParentFilter = false
-                response = page()
-            }
-            val result = response.getOrThrow().obj()
-            requireCurrentCodexThread(parentId)
-            val page = result.a("data") ?: error("Invalid child thread list")
-            check(page.size <= 100) { "Unexpected child thread page size" }
-            for (thread in page.mapNotNull { it.obj() }) {
-                if (nativeParentId(thread) != parentId) continue
-                val childId = thread.str("id")?.takeIf { it.isNotBlank() } ?: continue
-                val childTitle = thread.str("name")?.takeIf { it.isNotBlank() }
-                    ?: thread.str("preview")?.takeIf { it.isNotBlank() }
-                    ?: childId
-                val childRole = thread.str("agentRole")?.takeIf { it.isNotBlank() }
-                val childModel = thread.str("model")?.takeIf { it.isNotBlank() }
-                client.rememberThreadBinding(childId, binding)
-                rememberNativeChild(childId, parentId)
-                children[childId] = NativeChild(childId, childTitle, childRole,
-                    childModel, nativeChildStatus(thread.o("status")), archived)
-            }
-            val next = result.str("nextCursor")
-            if (next.isNullOrBlank() || next == "null") break
-            check(seen.add(next)) { "Repeated child thread cursor" }
-            cursor = next
-            if (pageIndex == 9) truncated = true
-        }
-    }
-    NativeChildInventory(children.values.toList(), truncated)
+    val binding = existingBackgroundTerminalBinding(parentId)
+    val receipt = client.nativeInventory(binding, parentId, "thread/children/inventory") { requireCurrentCodexThread(parentId) }
+    val children = receipt.a("children") ?: error("Codex 未返回原生子会话目录。")
+    NativeChildInventory(children.map { raw ->
+        val row = raw.obj() ?: error("Invalid child thread")
+        val id = row.str("id") ?: error("Missing child ID")
+        client.rememberThreadBinding(id, binding)
+        NativeChild(id, row.str("title").orEmpty(), row.str("role"), row.str("model"),
+            row.str("status") ?: "unknown", row.str("archived") == "true")
+    }, receipt.str("truncated") == "true")
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
 internal suspend fun CodexSessionFacade.nativeChildHistoryImpl(parentId: String, childId: String) : Result<NativeChildHistory> = runCatching {
@@ -175,7 +129,6 @@ internal suspend fun CodexSessionFacade.nativeChildHistoryImpl(parentId: String,
     val messages = decodeColdCodexHistory(childId, result)
     requireCurrentCodexThread(parentId)
     client.rememberThreadBinding(childId, binding)
-    rememberNativeChild(childId, parentId)
     val truncated = (result["truncated"] as? JsonPrimitive)?.content == "true"
     NativeChildHistory(messages, truncated, nativeChildStatus(result.o("status"), result.o("latestTurn")))
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }

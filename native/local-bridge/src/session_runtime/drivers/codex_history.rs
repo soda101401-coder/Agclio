@@ -34,7 +34,7 @@ impl CodexDriver {
 
     // Cold history is read-only: it can read an unimported thread or a thread
     // on a restarted generation of its *same* runtime. Never prepare/resume.
-    fn history_read_context(&self, ctx: &DriverContext, key: &SessionKey) -> Result<DriverContext, DriverError> {
+    pub(super) fn history_read_context(&self, ctx: &DriverContext, key: &SessionKey) -> Result<DriverContext, DriverError> {
         if key.profile != ctx.profile {
             return Err(DriverError::conflict("Codex storage profile changed"));
         }
@@ -68,10 +68,7 @@ impl CodexDriver {
             self.history_read_context(&ctx, &child_key)?;
             let reply = self.rpc(&ctx, "thread/read", json!({"threadId": child}), Duration::from_secs(10)).await?;
             let thread = &extract_rpc_result(&reply)?["thread"];
-            let subagent = &thread["source"]["subAgent"];
-            let spawn = subagent.get("threadSpawn").or_else(|| subagent.get("thread_spawn"));
-            let parent = thread["parentThreadId"].as_str().or_else(|| spawn.and_then(|s|
-                s["parentThreadId"].as_str().or_else(|| s["parent_thread_id"].as_str())));
+            let parent = inventory::parent_id(thread);
             if thread["id"].as_str() != Some(child) || parent != Some(key.conversation_id.as_str()) {
                 return Err(DriverError::conflict("Codex child belongs to another session"));
             }

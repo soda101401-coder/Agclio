@@ -14,6 +14,7 @@ import com.agclio.data.local.RustPublicServices
 import com.agclio.data.local.hasSharedBridgeCapability
 import com.agclio.data.local.sharedBridgeScope
 import com.agclio.data.preferences.AuthPreferences
+import com.agclio.data.session.openCodeTransfer
 import com.agclio.data.session.readFocusedOpenCodeContext
 import com.agclio.data.session.requestFocusedOpenCodeCompaction
 import kotlinx.coroutines.CancellationException
@@ -217,6 +218,23 @@ internal suspend fun OpenCodeSessionFacade.confirmNativeImportImpl(review: Nativ
     }.onFailure { if (it is CancellationException) throw it }
 }
 
+private fun OpenCodeSessionFacade.usesRustTransfer(location: OpenCodeBridgeClient.McpLocation): Boolean =
+    location.isNative || RustPublicServices.hasSharedBridgeCapability("opencode-native-transfer-v1")
+
+private suspend fun OpenCodeSessionFacade.nativeTransfer(
+    id: String, location: OpenCodeBridgeClient.McpLocation, action: String, params: JsonObject,
+    stillCurrent: () -> Boolean,
+): JsonElement {
+    val bridge = RustPublicServices.sharedBridgeScope()
+    client.verifyLocation(location)
+    val response = rustBackend.openCodeTransfer(id, action, params, location.runtimeId, location.connection?.generation) {
+        RustPublicServices.sharedBridgeScope() == bridge && stillCurrent()
+    }.getOrThrow()
+    client.verifyLocation(location)
+    check(RustPublicServices.sharedBridgeScope() == bridge && stillCurrent()) { "OpenCode 会话归属已变化。" }
+    return response
+}
+
 private suspend fun OpenCodeSessionFacade.readMoveSource(id: String, location: OpenCodeBridgeClient.McpLocation): JsonObject {
     check(conversations.value.any { it.id == id }) { "原生会话列表已失效，请刷新。" }
     check(currentConversation.value?.id != id) { "请先离开要移动的聊天，再操作历史记录。" }
@@ -240,12 +258,23 @@ internal suspend fun OpenCodeSessionFacade.prepareNativeMoveImpl(id: String): Re
     runCatching {
         val location = locationForNativeSession(id)
         val destination = nativeTransferDirectory() ?: error("请先通过工作区入口选择目标项目。")
-        val session = readMoveSource(id, location)
-        val source = session.o("location").str("directory") ?: error("会话缺少源目录。")
+        val bridgeScope = RustPublicServices.sharedBridgeScope()
+        val native = usesRustTransfer(location)
+        fun current() = RustPublicServices.sharedBridgeScope() == bridgeScope &&
+            conversations.value.any { it.id == id } && currentConversation.value?.id != id && nativeTransferDirectory() == destination
+        check(current()) { "源会话或目标工作区已变化，请重新审阅。" }
+        val session = if (native) nativeTransfer(id, location, "move_review",
+            buildJsonObject { put("directory", destination) }, ::current).obj()
+        else readMoveSource(id, location)
+        if (native) check(session.o("key").str("conversationId") == id && session.str("destination") == destination) {
+            "OpenCode 未返回对应会话的移动审阅。"
+        }
+        val source = (if (native) session.str("source") else session.o("location").str("directory"))
+            ?: error("会话缺少源目录。")
         check(source != destination) { "会话已在该工作区。" }
-        check(nativeTransferDirectory() == destination) { "目标项目已切换，请重新审阅。" }
+        check(current()) { "目标项目已切换，请重新审阅。" }
         client.verifyLocation(location)
-        NativeMoveReview(id, session.str("title").orEmpty(), source, destination, location)
+        NativeMoveReview(id, session.str("title").orEmpty(), source, destination, location, bridgeScope)
     }.onFailure { if (it is CancellationException) throw it }
 }
 
@@ -253,16 +282,33 @@ internal suspend fun OpenCodeSessionFacade.prepareNativeMoveImpl(id: String): Re
 internal suspend fun OpenCodeSessionFacade.confirmNativeMoveImpl(review: NativeMoveReview): Result<Boolean> = withContext(Dispatchers.IO) {
     runCatching {
         client.verifyLocation(review.location)
-        val before = readMoveSource(review.id, review.location)
-        check(
-            before.o("location").str("directory") == review.source &&
-                nativeTransferDirectory() == review.destination,
-        ) { "源会话或目标工作区已变化，请重新审阅。" }
+        fun current() = RustPublicServices.sharedBridgeScope() == review.bridgeScope &&
+            conversations.value.any { it.id == review.id } && currentConversation.value?.id != review.id &&
+            nativeTransferDirectory() == review.destination
+        check(current()) { "源会话或目标工作区已变化，请重新审阅。" }
+        val native = usesRustTransfer(review.location)
+        if (!native) {
+            val before = readMoveSource(review.id, review.location)
+            check(before.o("location").str("directory") == review.source && current()) {
+                "源会话或目标工作区已变化，请重新审阅。"
+            }
+        }
         check(review.submitted.compareAndSet(false, true)) { "移动请求已经提交，请先检查历史和待处理任务。" }
         try {
-            client.moveNativeSession(review.id, review.destination, review.location).getOrThrow()
-            val after = client.get("/session/${review.id}", review.location).getOrNull().obj().o("data")
-            after.str("id") == review.id && after.o("location").str("directory") == review.destination
+            if (native) {
+                val receipt = nativeTransfer(review.id, review.location, "move_session", buildJsonObject {
+                    put("directory", review.destination); put("expectedSource", review.source); put("delivery", "queue")
+                }, ::current).obj()
+                check(receipt.o("key").str("conversationId") == review.id &&
+                    receipt.str("destination") == review.destination && receipt.str("accepted") == "true") {
+                    "OpenCode 未确认接受移动。"
+                }
+                receipt.str("observed") == "true"
+            } else {
+                client.moveNativeSession(review.id, review.destination, review.location).getOrThrow()
+                val after = client.get("/session/${review.id}", review.location).getOrNull().obj().o("data")
+                after.str("id") == review.id && after.o("location").str("directory") == review.destination
+            }
         } finally {
             rustBackend.refreshSessions()
         }
@@ -341,7 +387,13 @@ internal suspend fun OpenCodeSessionFacade.exportNativeSessionImpl(id: String, s
         check(conversations.value.any { it.id == id }) {
             "会话列表已失效或该会话尚未建立，请刷新后重试。"
         }
-        client.exportNativeSession(id, sanitize, scope).getOrThrow()
+        if (usesRustTransfer(scope)) {
+            // The native archive is generated by OpenCode, never by display-message reconstruction.
+            // Physical file creation and the user's save/share destination remain with Android.
+            nativeTransfer(id, scope, "export", buildJsonObject { put("sanitize", sanitize) }) {
+                conversations.value.any { it.id == id }
+            }.toString()
+        } else client.exportNativeSession(id, sanitize, scope).getOrThrow()
     }.onFailure { if (it is CancellationException) throw it }
 }
 
