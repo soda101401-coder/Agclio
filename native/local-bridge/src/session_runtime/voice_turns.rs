@@ -4,10 +4,10 @@ use axum::{extract::{Query,State},http::HeaderMap,response::{IntoResponse,Respon
 use serde::Deserialize;use serde_json::{json,Value};use std::{collections::{HashMap,HashSet},sync::{Arc,Mutex},time::{Duration,Instant}};
 const TTL:Duration=Duration::from_secs(300);
 #[derive(Clone,Default)]pub(crate) struct VoiceTurns{inner:Arc<Mutex<HashMap<(String,String),Record>>>}
-#[derive(Clone)]struct Record{scheduled:bool,reserved:bool,key:Option<SessionKey>,ctx:Option<DriverContext>,initial_ids:HashSet<String>,initial_revision:u64,owner:Option<Value>,native_turn_id:Option<String>,observed_active_id:Option<String>,initial_receipt:Value,initial_prompt:bool,prompt_id:Option<String>,accepted:bool,started:bool,cancel_requested:bool,terminal:Option<String>,error:Option<String>,text:String,revision:u64,expires:Instant}
-impl Record{fn pending()->Self{Self{scheduled:false,reserved:false,key:None,ctx:None,initial_ids:HashSet::new(),initial_revision:0,owner:None,native_turn_id:None,observed_active_id:None,initial_receipt:Value::Null,initial_prompt:false,prompt_id:None,accepted:false,started:false,cancel_requested:false,terminal:None,error:None,text:String::new(),revision:0,expires:Instant::now()+TTL}}
- fn finish(&mut self,state:&str,error:Option<String>){self.terminal=Some(state.into());self.error=error;self.expires=Instant::now()+if self.scheduled{Duration::from_secs(1800)}else{TTL};}
- fn reply(&self)->Value{json!({"success":true,"phase":self.terminal.as_deref().unwrap_or(if self.cancel_requested{"cancelling"}else if self.started{"running"}else{"pending"}),"conversationId":self.key.as_ref().map(|k|&k.conversation_id),"turnId":self.native_turn_id,"text":self.text,"revision":self.revision,"error":self.error,"terminal":self.terminal.is_some()})}
+#[derive(Clone)]struct Record{scheduled:bool,reserved:bool,key:Option<SessionKey>,ctx:Option<DriverContext>,initial_ids:HashSet<String>,initial_revision:u64,owner:Option<Value>,native_turn_id:Option<String>,observed_active_id:Option<String>,initial_receipt:Value,initial_prompt:bool,prompt_id:Option<String>,accepted:bool,started:bool,cancel_requested:bool,terminal:Option<String>,error:Option<String>,text:String,active_tool:Option<String>,revision:u64,expires:Instant}
+impl Record{fn pending()->Self{Self{scheduled:false,reserved:false,key:None,ctx:None,initial_ids:HashSet::new(),initial_revision:0,owner:None,native_turn_id:None,observed_active_id:None,initial_receipt:Value::Null,initial_prompt:false,prompt_id:None,accepted:false,started:false,cancel_requested:false,terminal:None,error:None,text:String::new(),active_tool:None,revision:0,expires:Instant::now()+TTL}}
+ fn finish(&mut self,state:&str,error:Option<String>){self.terminal=Some(state.into());self.error=error;self.active_tool=None;self.expires=Instant::now()+if self.scheduled{Duration::from_secs(1800)}else{TTL};}
+ fn reply(&self)->Value{json!({"success":true,"phase":self.terminal.as_deref().unwrap_or(if self.cancel_requested{"cancelling"}else if self.started{"running"}else{"pending"}),"conversationId":self.key.as_ref().map(|k|&k.conversation_id),"turnId":self.native_turn_id,"text":self.text,"activeTool":self.active_tool,"revision":self.revision,"error":self.error,"terminal":self.terminal.is_some()})}
  fn can_cancel(&self,s:&SessionSnapshot)->bool{
    if self.terminal.is_some()||!self.accepted||!self.cancel_requested||self.owner.as_ref()!=Some(&owner(s))||!active(s.run_state.phase){return false;}
    self.owns_active(s)
@@ -57,6 +57,7 @@ impl Record{fn pending()->Self{Self{scheduled:false,reserved:false,key:None,ctx:
   }
   if let Some(id)=self.native_turn_id.as_deref(){
    let text=snap.messages.iter().filter(|m|m.role=="assistant"&&!self.initial_ids.contains(&m.id)&&m.turn_id.as_deref()==Some(id)).map(|m|m.text.as_str()).collect::<Vec<_>>().join("\n\n");if !text.is_empty(){self.text=text;}
+   self.active_tool=snap.messages.iter().filter(|m|m.role=="assistant"&&!self.initial_ids.contains(&m.id)&&m.turn_id.as_deref()==Some(id)).flat_map(|m|m.tool_calls.iter()).rev().find(|t|t.status.eq_ignore_ascii_case("running")||t.status.eq_ignore_ascii_case("pending")).map(|t|t.name.clone());
    let same_active=self.observed_active_id.as_deref()==Some(id);
    if same_active&&snap.revision>self.initial_revision&&!active(snap.run_state.phase){
     if snap.run_state.phase==RunPhase::Error{self.finish("failed",snap.run_state.error.clone());}

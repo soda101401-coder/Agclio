@@ -32,7 +32,15 @@ class LocalVoiceWorkerHost private constructor(
 
     data class Worker(val id: String, val focus: RuntimeBridgeHooks.PhoneFocusScope, val model: String, val effort: String, val effortConfirmed: Boolean, val phone: Boolean)
 
-    data class Receipt(val conversationId: String?, val phase: String, val terminal: Boolean, val text: String, val revision: Long?, val error: String?)
+    data class Receipt(
+        val conversationId: String?,
+        val phase: String,
+        val terminal: Boolean,
+        val text: String,
+        val revision: Long?,
+        val error: String?,
+        val activeTool: String? = null,
+    )
 
     fun isCurrent(): Boolean = LocalServerManager.isCurrentRustHost(host) &&
         !AuthPreferences.isRemoteEndpoint() && AgentPersistentStorage.configuredProfile(context) == profile &&
@@ -77,7 +85,8 @@ class LocalVoiceWorkerHost private constructor(
         Receipt(reply.optString("conversationId").takeUnless { it.isBlank() || it == "null" },
             reply.getString("phase"), reply.optBoolean("terminal"), reply.optString("text"),
             if (reply.has("revision") && !reply.isNull("revision")) reply.getLong("revision") else null,
-            reply.optString("error").takeUnless { it.isBlank() || it == "null" })
+            reply.optString("error").takeUnless { it.isBlank() || it == "null" },
+            reply.optString("activeTool").takeUnless { it.isBlank() || it == "null" })
     }
 
     suspend fun finish(transactionId: String, cancel: Boolean) = runInterruptible(Dispatchers.IO) {

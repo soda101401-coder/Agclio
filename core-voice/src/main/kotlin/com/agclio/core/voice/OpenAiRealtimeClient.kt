@@ -171,7 +171,7 @@ class OpenAiRealtimeClient(
                                     put("properties", buildJsonObject {
                                         put("instruction", buildJsonObject {
                                             put("type", "string")
-                                            put("description", "Clear, self-contained task for the coding agent.")
+                                            put("description", "Clear, self-contained task for the agent, including phone, app, or workspace actions.")
                                         })
                                     })
                                     put("required", buildJsonArray { add(JsonPrimitive("instruction")) })
@@ -190,6 +190,7 @@ class OpenAiRealtimeClient(
                             })
                             put("turn_detection", buildJsonObject {
                                 put("type", "server_vad")
+                                put("silence_duration_ms", 450)
                                 put("create_response", true)
                                 put("interrupt_response", bargeInEnabled)
                             })

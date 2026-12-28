@@ -225,7 +225,8 @@ internal fun rememberChatVoiceBinding(
                             if (!message.isNullOrBlank()) AppToastHelper.showToast(message.take(256), ChatToastType.ERROR)
                             activeController?.onAgentTurnEndedWithoutReply()
                         },
-                        { activeController?.updatePhoneCallThinkingTier(it) })
+                        { activeController?.updatePhoneCallThinkingTier(it) },
+                        { activeController?.updateCascadedWorkingStatus(formatVoiceWorkerToolLabel(it)) })
                 } else if (!canSendVoice()) false else {
                     val backend=voiceBackend() ?: return@VoiceModeSessionController false
                     releaseVoiceReceipt()
@@ -338,7 +339,9 @@ internal fun rememberChatVoiceBinding(
             onExecuteAgentTask = { instruction ->
                 workerRequest?.let { request ->
                     return@VoiceModeSessionController withContext(Dispatchers.Main.immediate) {
-                        worker.execute(request, instruction, ::isOriginConversation)
+                        worker.execute(request, instruction, ::isOriginConversation) {
+                            activeController?.updateCascadedWorkingStatus(formatVoiceWorkerToolLabel(it))
+                        }
                     }
                 }
                 val deferred = withContext(Dispatchers.Main.immediate) {
@@ -754,15 +757,9 @@ internal fun rememberChatVoiceBinding(
         }
     }
 
-    val availableVoices = remember(
-        session.engine,
-        localVoiceState.phase,
-        localVoiceState.hasTtsModel,
-        settings.ttsProvider,
-        settings.ttsBaseUrl,
-        settings.ttsVoice,
-        settings.localTtsVoice
-    ) {
+    val availableVoices = remember(session.engine, localVoiceState.phase, localVoiceState.hasTtsModel,
+        localVoiceState.hasTtsV10, localVoiceState.hasTtsV11, settings.ttsProvider, settings.ttsBaseUrl,
+        settings.ttsVoice, settings.localTtsVoice) {
         resolveAvailableVoices(context, session.engine, localVoiceState, settings)
     }
     val dictationSupported = settings.voiceEnabled && settings.dictationEnabled && !readOnly

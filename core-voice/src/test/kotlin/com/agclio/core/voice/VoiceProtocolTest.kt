@@ -78,6 +78,7 @@ class VoiceProtocolTest {
         assertEquals("audio", session["output_modalities"]!!.jsonArray[0].jsonPrimitive.content)
         val turnDetection = session["audio"]!!.jsonObject["input"]!!.jsonObject["turn_detection"]!!.jsonObject
         assertEquals("server_vad", turnDetection["type"]?.jsonPrimitive?.content)
+        assertEquals(450, turnDetection["silence_duration_ms"]!!.jsonPrimitive.content.toInt())
         assertTrue(turnDetection["interrupt_response"]!!.jsonPrimitive.boolean)
 
         assertEquals(
@@ -115,6 +116,10 @@ class VoiceProtocolTest {
         assertEquals(
             "START_OF_ACTIVITY_INTERRUPTS",
             setup["realtimeInputConfig"]!!.jsonObject["activityHandling"]?.jsonPrimitive?.content
+        )
+        assertEquals(
+            450,
+            setup["realtimeInputConfig"]!!.jsonObject["automaticActivityDetection"]!!.jsonObject["silenceDurationMs"]!!.jsonPrimitive.content.toInt()
         )
         assertTrue(setup.containsKey("inputAudioTranscription"))
         assertTrue(setup.containsKey("outputAudioTranscription"))
@@ -284,6 +289,7 @@ class VoiceProtocolTest {
     fun `live talker tool calls and cascaded spoken prompt work`() {
         val geminiSetup = GeminiLiveClient.buildSetupPayload("gemini-2.5-flash-native-audio-preview-12-2025", "Puck", "Base", true, enableAgentBridge = true)
         assertTrue(geminiSetup.contains(AGENT_TASK_TOOL_NAME))
+        assertTrue(geminiSetup.contains("phone"))
         val geminiCall = GeminiLiveClient.parseServerMessage(
             """{"toolCall":{"functionCalls":[{"id":"c1","name":"$AGENT_TASK_TOOL_NAME","args":{"instruction":"run tests"}}]}}"""
         ).filterIsInstance<GeminiLiveEvent.ToolCall>().single()

@@ -33,8 +33,14 @@ data class DictationRequestConfig(
     val promptHint: String,
     val hardwareAecEnabled: Boolean,
     val autoStopOnSilence: Boolean = false,
-    val allowAutoFallback: Boolean = false
-)
+    val allowAutoFallback: Boolean = false,
+    val silenceAutoStopMs: Long = DEFAULT_SILENCE_AUTO_STOP_MS
+) {
+    companion object {
+        const val DEFAULT_SILENCE_AUTO_STOP_MS = 1_200L
+        const val VOICE_CALL_SILENCE_AUTO_STOP_MS = 550L
+    }
+}
 
 /**
  * Controls push-to-talk / toggle voice dictation for chat input and cascaded Voice Mode.
@@ -68,6 +74,8 @@ class VoiceDictationController(
     private var audioEngine: DuplexAudioEngine? = null
     private var pcmBuffer: ByteArrayOutputStream? = null
     private var agyFrames: Channel<ByteArray>? = null
+    @Volatile private var activeVad: AndroidVoiceInference.LocalVadSession? = null
+    private var vadInitJob: Job? = null
     @Volatile internal var activeConfig: DictationRequestConfig? = null
     private var transcribeJob: Job? = null
     @Volatile private var claudePendingText = ""
@@ -471,10 +479,11 @@ class VoiceDictationController(
             }
             _amplitudeFlow.value = rms
             if (config.autoStopOnSilence) {
+                val stopFrames = silenceFramesFor(config.silenceAutoStopMs)
                 if (rms >= SPEECH_RMS_THRESHOLD) {
                     sawSpeechActivity = true
                     silenceFrames = 0
-                } else if (sawSpeechActivity && ++silenceFrames >= SILENCE_AUTO_STOP_FRAMES) {
+                } else if (sawSpeechActivity && ++silenceFrames >= stopFrames) {
                     sawSpeechActivity = false
                     mainHandler.post { if (agyFrames === frames) finishAgyCapture() }
                 }
@@ -508,6 +517,24 @@ class VoiceDictationController(
             hardwareAecEnabled = config.hardwareAecEnabled
         )
         audioEngine = engine
+        val stopFrames = silenceFramesFor(config.silenceAutoStopMs)
+        if (config.autoStopOnSilence) {
+            vadInitJob?.cancel()
+            vadInitJob = scope.launch(Dispatchers.IO) {
+                val opened = AndroidVoiceInference.openVadSession(
+                    appContext,
+                    minSilenceSec = (config.silenceAutoStopMs / 1000f).coerceIn(0.35f, 1.5f)
+                )
+                if (opened != null) {
+                    if (activeConfig === config && audioEngine === engine) {
+                        activeVad?.close()
+                        activeVad = opened
+                    } else {
+                        opened.close()
+                    }
+                }
+            }
+        }
 
         runCatching {
             engine.start(
@@ -534,12 +561,19 @@ class VoiceDictationController(
                     }
                     _amplitudeFlow.value = rms
                     if (config.autoStopOnSilence) {
-                        if (rms >= SPEECH_RMS_THRESHOLD) {
+                        val vad = activeVad
+                        if (vad != null) {
+                            if (vad.feedPcm16(frame)) {
+                                sawSpeechActivity = false
+                                silenceFrames = 0
+                                mainHandler.post { if (activeConfig === config) finalizeBufferedCapture(config) }
+                            }
+                        } else if (rms >= SPEECH_RMS_THRESHOLD) {
                             sawSpeechActivity = true
                             silenceFrames = 0
                         } else if (sawSpeechActivity) {
                             silenceFrames++
-                            if (silenceFrames >= SILENCE_AUTO_STOP_FRAMES) {
+                            if (silenceFrames >= stopFrames) {
                                 sawSpeechActivity = false
                                 silenceFrames = 0
                                 mainHandler.post { if (activeConfig === config) finalizeBufferedCapture(config) }
@@ -625,9 +659,15 @@ class VoiceDictationController(
     }
 
     private fun stopAudioEngine() {
+        vadInitJob?.cancel()
+        vadInitJob = null
+        activeVad?.close()
+        activeVad = null
         audioEngine?.stop()
         audioEngine = null
     }
+
+    private fun silenceFramesFor(ms: Long): Int = (ms / 20L).toInt().coerceIn(15, 150)
 
     internal fun finishNeedsModelSetup() {
         cleanupRecognizer()

@@ -180,6 +180,7 @@ class GeminiLiveClient(
                     put("realtimeInputConfig", buildJsonObject {
                         put("automaticActivityDetection", buildJsonObject {
                             put("disabled", false)
+                            put("silenceDurationMs", 450)
                         })
                         put("activityHandling", activityHandling)
                     })
@@ -197,7 +198,7 @@ class GeminiLiveClient(
                                             put("properties", buildJsonObject {
                                                 put("instruction", buildJsonObject {
                                                     put("type", "STRING")
-                                                    put("description", "Clear, self-contained task for the coding agent.")
+                                                    put("description", "Clear, self-contained task for the agent, including phone, app, or workspace actions.")
                                                 })
                                             })
                                             put("required", buildJsonArray { add(JsonPrimitive("instruction")) })

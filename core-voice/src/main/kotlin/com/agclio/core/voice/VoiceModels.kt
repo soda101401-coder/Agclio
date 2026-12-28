@@ -137,7 +137,7 @@ data class VoiceSettings(
             "shimmer",
             "verse"
         )
-        val LOCAL_TTS_VOICES: List<String> get() = AppVoiceModels.KOKORO_VOICES
+        val LOCAL_TTS_VOICES: List<String> get() = AppVoiceModels.availableTtsVoices()
     }
 }
 

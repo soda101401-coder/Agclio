@@ -246,6 +246,50 @@ class VoiceReadAloudController(
         }
     }
 
+    fun toggleLocalVoicePreview(voice: String, sampleText: String, speed: Float = 1.0f) {
+        val previewId = "local-voice-preview"
+        val current = _state.value
+        if (current.isSpeaking && current.speakingMessageId == previewId) {
+            stop()
+            return
+        }
+        stop()
+        val text = sampleText.trim()
+        if (text.isEmpty()) return
+        val lease = VoiceReadAloudAudioLease(appContext) { stop() }
+        setActiveAudioLease(lease)
+        if (!lease.acquire()) {
+            releaseActiveAudioLease(lease)
+            _state.value = ReadAloudState(speakingMessageId = null, isSpeaking = false, error = "Audio busy.")
+            return
+        }
+        _state.value = ReadAloudState(speakingMessageId = previewId, isSpeaking = true, error = null)
+        val config = TtsRequestConfig(
+            provider = TtsProviderKind.APP_LOCAL,
+            baseUrl = "",
+            model = "",
+            voice = voice,
+            speed = speed,
+            allowSystemFallback = false,
+        )
+        speakJob = scope.launch(Dispatchers.IO) {
+            try {
+                speakSentencesWithConfig(listOf(text), config)
+                if (isActive) _state.value = ReadAloudState(speakingMessageId = null, isSpeaking = false)
+            } catch (t: Throwable) {
+                if (isActive) {
+                    _state.value = ReadAloudState(
+                        speakingMessageId = null,
+                        isSpeaking = false,
+                        error = t.message ?: "Voice preview failed."
+                    )
+                }
+            } finally {
+                releaseActiveAudioLease(lease)
+            }
+        }
+    }
+
     fun speak(messageId: String, rawText: String) {
         stop()
         VoicePreferences.init(appContext)

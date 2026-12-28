@@ -322,13 +322,14 @@ class VoiceModeSessionController(
     }
 
     fun updateCascadedWorkingStatus(toolLabel: String?) {
-        if (!sessionActive || activeEngine != VoiceModeEngine.AGENT_CASCADED) return
-        if (_state.value.phase != VoiceSessionPhase.THINKING) return
+        if (!sessionActive || _state.value.phase != VoiceSessionPhase.THINKING) return
+        if (activeEngine != VoiceModeEngine.AGENT_CASCADED &&
+            activeEngine != VoiceModeEngine.OPENAI_REALTIME &&
+            activeEngine != VoiceModeEngine.GEMINI_LIVE
+        ) return
         val detail = if (!toolLabel.isNullOrBlank()) {
             if (zh()) "正在处理：$toolLabel…" else "Working: $toolLabel…"
-        } else {
-            null
-        }
+        } else null
         _state.update { cur -> if (cur.statusDetail != detail) cur.copy(statusDetail = detail) else cur }
     }
 
@@ -478,6 +479,17 @@ class VoiceModeSessionController(
         cascadedTtsSession?.close()
         cascadedTtsSession = readAloudController.openCascadedTtsSession()
         startCascadedTtsPipeline()
+        val effectiveTts = readAloudController.resolveEffectiveTtsConfig(settings)
+        val useLocalStt = settings.voiceModeSttProvider == SttProviderKind.APP_LOCAL ||
+            (settings.voiceModeSttProvider == SttProviderKind.AUTO &&
+                resolveAutoSttConfig?.invoke(settings.autoSendOnSilence)?.provider == SttProviderKind.APP_LOCAL)
+        val useLocalTts = effectiveTts.provider == TtsProviderKind.APP_LOCAL
+        if (useLocalStt || useLocalTts) {
+            com.agclio.data.local.AndroidVoiceInference.prewarm(
+                appContext, settings.dictationLanguage, useLocalStt, useLocalTts, effectiveTts.voice
+            )
+            if (useLocalStt) scope.launch(Dispatchers.IO) { com.agclio.data.local.AppVoiceModels.ensureVadModel(appContext) }
+        }
         amplitudeCollectorJob = scope.launch {
             launch {
                 dictationController.amplitudeFlow.collect { amp ->
@@ -583,9 +595,10 @@ class VoiceModeSessionController(
                 needsVoiceModelSetup = false
             )
         }
-        val config = if (settings.voiceModeSttProvider == SttProviderKind.AUTO) {
-            resolveAutoSttConfig?.invoke(settings.autoSendOnSilence) ?: DictationRequestConfig(
-                provider = SttProviderKind.SYSTEM_OFFLINE,
+        val auto = settings.voiceModeSttProvider == SttProviderKind.AUTO
+        val baseConfig = (if (auto) resolveAutoSttConfig?.invoke(settings.autoSendOnSilence) else null)
+            ?: DictationRequestConfig(
+                provider = if (auto) SttProviderKind.SYSTEM_OFFLINE else settings.voiceModeSttProvider,
                 baseUrl = settings.voiceModeSttBaseUrl,
                 model = settings.voiceModeSttModel,
                 apiKeySlot = VoiceCredentialSlot.VOICE_MODE_STT,
@@ -593,20 +606,9 @@ class VoiceModeSessionController(
                 promptHint = settings.dictationPromptHint,
                 hardwareAecEnabled = settings.hardwareAecEnabled,
                 autoStopOnSilence = settings.autoSendOnSilence,
-                allowAutoFallback = true
+                allowAutoFallback = auto,
             )
-        } else {
-            DictationRequestConfig(
-                provider = settings.voiceModeSttProvider,
-                baseUrl = settings.voiceModeSttBaseUrl,
-                model = settings.voiceModeSttModel,
-                apiKeySlot = VoiceCredentialSlot.VOICE_MODE_STT,
-                language = settings.dictationLanguage,
-                promptHint = settings.dictationPromptHint,
-                hardwareAecEnabled = settings.hardwareAecEnabled,
-                autoStopOnSilence = settings.autoSendOnSilence
-            )
-        }
+        val config = baseConfig.copy(silenceAutoStopMs = DictationRequestConfig.VOICE_CALL_SILENCE_AUTO_STOP_MS)
         dictationController.startWithConfig(
             config = config,
             onPartial = { partial -> _state.update { it.copy(userTranscript = partial) } },

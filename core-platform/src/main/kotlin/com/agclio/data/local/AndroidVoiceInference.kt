@@ -9,6 +9,9 @@ import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
+import com.k2fsa.sherpa.onnx.SileroVadModelConfig
+import com.k2fsa.sherpa.onnx.Vad
+import com.k2fsa.sherpa.onnx.VadModelConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,6 +42,8 @@ data class TimedVoiceToken(
 /** Actual Android JNI inference with no external process, socket, or API credentials. */
 object AndroidVoiceInference {
     private const val ASR_SAMPLE_RATE = 16_000
+    private const val VAD_WINDOW_SAMPLES = 512
+    private const val MODEL_IDLE_RELEASE_MS = 45_000L
     private const val TARGET_WINDOW_SEC = 18
     private const val MAX_WINDOW_SEC = 25
     private const val VALLEY_SEARCH_SEC = 5
@@ -48,9 +53,110 @@ object AndroidVoiceInference {
     private val batchSttMutex = Mutex()
     private val ttsMutex = Mutex()
     private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var stt: OfflineRecognizer? = null
+    private var sttLanguageKey: String? = null
+    private var sttReleaseJob: Job? = null
     private var tts: OfflineTts? = null
+    private var ttsTarget: LocalVoiceInstallTarget? = null
     private var releaseJob: Job? = null
     private val threads get() = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
+
+    class LocalVadSession internal constructor(private val vad: Vad) {
+        private val window = FloatArray(VAD_WINDOW_SAMPLES)
+        private var filled = 0
+        @Volatile private var closed = false
+        @Volatile var sawSpeech: Boolean = false
+            private set
+
+        @Synchronized
+        fun feedPcm16(pcm16: ByteArray): Boolean {
+            if (closed) return false
+            val sampleCount = pcm16.size / 2
+            var i = 0
+            while (i < sampleCount) {
+                val lo = pcm16[2 * i].toInt() and 0xff
+                val hi = pcm16[2 * i + 1].toInt() shl 8
+                window[filled++] = (lo or hi).toShort() / 32768f
+                i++
+                if (filled == VAD_WINDOW_SAMPLES) {
+                    vad.acceptWaveform(window)
+                    filled = 0
+                    if (vad.isSpeechDetected()) sawSpeech = true
+                    if (!vad.empty()) {
+                        while (!vad.empty()) vad.pop()
+                        return true
+                    }
+                }
+            }
+            return false
+        }
+
+        @Synchronized
+        fun close() {
+            if (closed) return
+            closed = true
+            runCatching { vad.release() }
+        }
+    }
+
+    fun openVadSession(context: Context, minSilenceSec: Float = 0.45f): LocalVadSession? {
+        val model = AppVoiceModels.vadModelFile(context) ?: return null
+        return runCatching {
+            val vad = Vad(
+                config = VadModelConfig(
+                    sileroVadModelConfig = SileroVadModelConfig(
+                        model = model.absolutePath,
+                        threshold = 0.5f,
+                        minSilenceDuration = minSilenceSec.coerceIn(0.25f, 1.5f),
+                        minSpeechDuration = 0.2f,
+                        windowSize = VAD_WINDOW_SAMPLES,
+                        maxSpeechDuration = 30.0f,
+                    ),
+                    sampleRate = ASR_SAMPLE_RATE,
+                    numThreads = 1,
+                    provider = "cpu",
+                    debug = false,
+                )
+            )
+            LocalVadSession(vad)
+        }.getOrNull()
+    }
+
+    fun prewarm(
+        context: Context,
+        sttLanguage: String = "",
+        includeStt: Boolean = false,
+        includeTts: Boolean = false,
+        ttsVoice: String = AppVoiceModels.DEFAULT_TTS_VOICE,
+    ) {
+        val app = context.applicationContext
+        if (includeStt && AppVoiceModels.isInstalled(app, LocalVoiceInstallTarget.STT)) {
+            cleanup.launch {
+                runCatching {
+                    sttMutex.withLock {
+                        if (!AppVoiceModels.isInstalled(app, LocalVoiceInstallTarget.STT)) return@withLock
+                        sttReleaseJob?.cancel()
+                        ensureSttLocked(app, sttLanguage)
+                        scheduleSttReleaseLocked()
+                    }
+                }
+            }
+        }
+        if (includeTts && (AppVoiceModels.isInstalled(app, LocalVoiceInstallTarget.TTS_V10) ||
+                AppVoiceModels.isInstalled(app, LocalVoiceInstallTarget.TTS))
+        ) {
+            cleanup.launch {
+                runCatching {
+                    ttsMutex.withLock {
+                        val (target, _) = AppVoiceModels.resolveTtsSelection(app, ttsVoice)
+                        releaseJob?.cancel()
+                        ensureTtsLocked(app, target)
+                        scheduleTtsReleaseLocked()
+                    }
+                }
+            }
+        }
+    }
 
     private fun recognizer(
         dir: File,
@@ -115,13 +221,15 @@ object AndroidVoiceInference {
                     } finally { stream.release() }
                 } finally { asr.release() }
             }
-            LocalVoiceInstallTarget.TTS -> {
+            LocalVoiceInstallTarget.TTS, LocalVoiceInstallTarget.TTS_V10 -> {
                 val engine = synthesizer(dir)
+                val voices = AppVoiceModels.voicesFor(target)
+                val defaultVoice = AppVoiceModels.defaultVoiceFor(target)
                 try {
-                    check(engine.sampleRate() == 24_000 && engine.numSpeakers() == AppVoiceModels.KOKORO_VOICES.size) {
+                    check(engine.sampleRate() == 24_000 && engine.numSpeakers() == voices.size) {
                         "Unexpected Kokoro audio format or voice table."
                     }
-                    val probe = engine.generate("你好。", AppVoiceModels.KOKORO_VOICES.indexOf(AppVoiceModels.DEFAULT_TTS_VOICE))
+                    val probe = engine.generate("你好。", voices.indexOf(defaultVoice).coerceAtLeast(0))
                     check(probe.samples.any { it.isFinite() && kotlin.math.abs(it) > 0.0001f }) {
                         "Kokoro returned no audible speech."
                     }
@@ -130,12 +238,56 @@ object AndroidVoiceInference {
         }
     }
 
+    private fun ensureSttLocked(context: Context, language: String): OfflineRecognizer {
+        val key = senseLanguage(language)
+        val existing = stt
+        if (existing != null && sttLanguageKey == key) return existing
+        releaseSttLocked()
+        return recognizer(AppVoiceModels.directory(context, LocalVoiceInstallTarget.STT), key).also {
+            stt = it
+            sttLanguageKey = key
+        }
+    }
+
+    private fun scheduleSttReleaseLocked() {
+        sttReleaseJob?.cancel()
+        sttReleaseJob = cleanup.launch {
+            delay(MODEL_IDLE_RELEASE_MS)
+            sttMutex.withLock { releaseSttLocked() }
+        }
+    }
+
+    private fun releaseSttLocked() {
+        stt?.release()
+        stt = null
+        sttLanguageKey = null
+    }
+
+    private fun ensureTtsLocked(context: Context, target: LocalVoiceInstallTarget): OfflineTts {
+        val existing = tts
+        if (existing != null && ttsTarget == target) return existing
+        releaseTtsLocked()
+        return synthesizer(AppVoiceModels.directory(context, target)).also {
+            tts = it
+            ttsTarget = target
+        }
+    }
+
+    private fun scheduleTtsReleaseLocked() {
+        releaseJob?.cancel()
+        releaseJob = cleanup.launch {
+            delay(MODEL_IDLE_RELEASE_MS)
+            ttsMutex.withLock { releaseTtsLocked() }
+        }
+    }
+
     suspend fun transcribe(context: Context, pcm16: ByteArray, language: String): String = withContext(Dispatchers.IO) {
         sttMutex.withLock {
             check(AppVoiceModels.isInstalled(context, LocalVoiceInstallTarget.STT)) {
                 "Download the APP SenseVoice model in Voice settings first."
             }
-            val asr = recognizer(AppVoiceModels.directory(context, LocalVoiceInstallTarget.STT), language)
+            sttReleaseJob?.cancel()
+            val asr = ensureSttLocked(context, language)
             try {
                 val stream = asr.createStream()
                 try {
@@ -147,7 +299,7 @@ object AndroidVoiceInference {
                     currentCoroutineContext().ensureActive()
                     asr.getResult(stream).text.trim()
                 } finally { stream.release() }
-            } finally { asr.release() }
+            } finally { scheduleSttReleaseLocked() }
         }
     }
 
@@ -451,15 +603,9 @@ object AndroidVoiceInference {
     /** The native callback streams to a bounded coroutine channel, retaining one model for adjacent sentences. */
     fun synthesize(context: Context, text: String, voice: String, speed: Float): Flow<ByteArray> = channelFlow {
         ttsMutex.withLock {
-            check(AppVoiceModels.isInstalled(context, LocalVoiceInstallTarget.TTS)) {
-                "Download the APP Kokoro model in Voice settings first."
-            }
-            val sid = AppVoiceModels.KOKORO_VOICES.indexOf(voice.ifBlank { AppVoiceModels.DEFAULT_TTS_VOICE })
-            check(sid >= 0) { "The selected Kokoro voice is not available." }
+            val (target, sid) = AppVoiceModels.resolveTtsSelection(context, voice)
             releaseJob?.cancel()
-            val engine = tts ?: synthesizer(AppVoiceModels.directory(context, LocalVoiceInstallTarget.TTS)).also {
-                tts = it
-            }
+            val engine = ensureTtsLocked(context, target)
             val session = currentCoroutineContext()
             var audioReceived = false
             try {
@@ -480,10 +626,7 @@ object AndroidVoiceInference {
                 session.ensureActive()
                 check(audioReceived) { "Kokoro returned no PCM audio." }
             } finally {
-                releaseJob = cleanup.launch {
-                    delay(12_000)
-                    ttsMutex.withLock { releaseTtsLocked() }
-                }
+                scheduleTtsReleaseLocked()
             }
         }
     }.flowOn(Dispatchers.IO)
@@ -494,22 +637,29 @@ object AndroidVoiceInference {
                 releaseJob?.cancel()
                 releaseTtsLocked()
             }
+            sttMutex.withLock {
+                sttReleaseJob?.cancel()
+                releaseSttLocked()
+            }
         }
     }
 
     private fun releaseTtsLocked() {
         tts?.release()
         tts = null
+        ttsTarget = null
     }
 
     internal suspend fun withModelReleased(target: LocalVoiceInstallTarget, block: () -> Unit) {
         when (target) {
             LocalVoiceInstallTarget.STT -> sttMutex.withLock {
+                sttReleaseJob?.cancel()
+                releaseSttLocked()
                 batchSttMutex.withLock { block() }
             }
-            LocalVoiceInstallTarget.TTS -> ttsMutex.withLock {
+            LocalVoiceInstallTarget.TTS, LocalVoiceInstallTarget.TTS_V10 -> ttsMutex.withLock {
                 releaseJob?.cancel()
-                releaseTtsLocked()
+                if (ttsTarget == target) releaseTtsLocked()
                 block()
             }
         }

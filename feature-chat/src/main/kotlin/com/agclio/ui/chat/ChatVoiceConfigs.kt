@@ -284,17 +284,34 @@ internal fun resolveAvailableVoices(
     VoiceModeEngine.OPENAI_REALTIME -> VoiceSettings.OPENAI_REALTIME_VOICES
     VoiceModeEngine.AGENT_CASCADED -> when {
         settings.ttsProvider == TtsProviderKind.APP_LOCAL ->
-            if (localVoiceState.hasTtsModel) VoiceSettings.LOCAL_TTS_VOICES else emptyList()
+            if (localVoiceState.hasTtsModel) AppVoiceModels.availableTtsVoices(localVoiceState) else emptyList()
         settings.ttsProvider == TtsProviderKind.SYSTEM_OFFLINE -> emptyList()
         settings.ttsProvider == TtsProviderKind.OPENAI_COMPATIBLE ||
             hasExternalTtsConfigured(context, settings) ->
             (VoiceSettings.OPENAI_REALTIME_VOICES + settings.ttsVoice.trim())
                 .filter { it.isNotBlank() }
                 .distinct()
-        localVoiceState.hasTtsModel -> VoiceSettings.LOCAL_TTS_VOICES
+        localVoiceState.hasTtsModel -> AppVoiceModels.availableTtsVoices(localVoiceState)
         else -> emptyList()
     }
     else -> emptyList()
+}
+
+internal fun formatVoiceWorkerToolLabel(toolName: String?): String? {
+    val clean = toolName?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
+    val zh = java.util.Locale.getDefault().language == "zh"
+    return when (clean) {
+        "android_launch_app", "android_open_intent" -> if (zh) "打开应用" else "Opening app"
+        "android_get_ui_tree", "android_get_status", "android_list_apps" -> if (zh) "读取屏幕" else "Reading screen"
+        "android_screenshot" -> if (zh) "截屏查看" else "Capturing screen"
+        "android_batch", "android_tap", "android_long_press", "android_swipe", "android_scroll",
+        "android_input_text", "android_global_action", "android_press_key" -> if (zh) "操作屏幕" else "Controlling screen"
+        "android_app_note" -> if (zh) "读写应用记忆" else "Updating app memory"
+        else -> when {
+            clean.startsWith("web_preview_") -> if (zh) "操作内置浏览器" else "Controlling browser"
+            else -> toolName.trim()
+        }
+    }
 }
 
 internal fun joinDictationText(base: String, segment: String): String {

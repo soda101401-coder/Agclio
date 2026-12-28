@@ -27,8 +27,8 @@ object SpeakableTextFilter {
         "mr.", "mrs.", "ms.", "dr.", "prof.", "sr.", "jr.", "vs.", "etc.", "e.g.", "i.e.", "st."
     )
 
-    private const val FIRST_CLAUSE_MIN_CJK_CHARS = 10
-    private const val FIRST_CLAUSE_MIN_NON_WS_CHARS = 24
+    private const val FIRST_CLAUSE_MIN_CJK_CHARS = 6
+    private const val FIRST_CLAUSE_MIN_NON_WS_CHARS = 16
 
     fun toSpeakableText(raw: String, skipCodeBlocks: Boolean = true): String {
         if (raw.isBlank()) return ""

@@ -103,7 +103,7 @@ internal class ChatVoiceWorker(private val context: Context, private val scope: 
 
     fun dispatch(request: Request, purpose: LocalVoiceWorkerHost.Purpose, input: String, directive: String?,
         current: () -> Boolean, onText: (String, Boolean) -> Unit, onFailed: (String?) -> Unit,
-        onTier: (VoiceCallThinkingTier?) -> Unit): Boolean {
+        onTier: (VoiceCallThinkingTier?) -> Unit, onActiveTool: (String?) -> Unit = {}): Boolean {
         if (input.isBlank() || !current()) return false
         if (dispatchIdentity != null || dispatch?.isActive == true || activeTurn != null) return false
         val identity = Any()
@@ -111,7 +111,7 @@ internal class ChatVoiceWorker(private val context: Context, private val scope: 
         dispatchIdentity = identity
         dispatch = scope.launch {
             try {
-                val result = send(ready, purpose, request, input, identity, current, onText, onTier, directive)
+                val result = send(ready, purpose, request, input, identity, current, onText, onTier, directive, onActiveTool)
                 if (dispatchIdentity === identity && current() && result.isBlank()) onFailed(null)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -127,13 +127,18 @@ internal class ChatVoiceWorker(private val context: Context, private val scope: 
         return true
     }
 
-    suspend fun execute(request: Request, input: String, current: () -> Boolean): String {
+    suspend fun execute(
+        request: Request,
+        input: String,
+        current: () -> Boolean,
+        onActiveTool: (String?) -> Unit = {},
+    ): String {
         if (input.isBlank() || !current() || dispatchIdentity != null || dispatch?.isActive == true || activeTurn != null) return "The operation session is not ready."
         val identity = Any()
         val ready = prepare(request, LocalVoiceWorkerHost.Purpose.OPERATION)
         dispatchIdentity = identity
         return try {
-            val text = send(ready, LocalVoiceWorkerHost.Purpose.OPERATION, request, input, identity, current, { _, _ -> }, {})
+            val text = send(ready, LocalVoiceWorkerHost.Purpose.OPERATION, request, input, identity, current, { _, _ -> }, {}, null, onActiveTool)
             text.ifBlank { "No confirmed operation result." }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -146,7 +151,8 @@ internal class ChatVoiceWorker(private val context: Context, private val scope: 
 
     private suspend fun send(ready: Deferred<Result<Prepared>>, purpose: LocalVoiceWorkerHost.Purpose,
         request: Request, input: String, identity: Any, current: () -> Boolean,
-        onText: (String, Boolean) -> Unit, onTier: (VoiceCallThinkingTier?) -> Unit, directive: String? = null): String {
+        onText: (String, Boolean) -> Unit, onTier: (VoiceCallThinkingTier?) -> Unit, directive: String? = null,
+        onActiveTool: (String?) -> Unit = {}): String {
         val prepared = ready.await().getOrThrow()
         check(dispatchIdentity === identity && current() && prepared.host.isCurrent())
         cancelling?.takeIf { it.first == prepared.worker.focus }?.let { previous ->
@@ -172,6 +178,7 @@ internal class ChatVoiceWorker(private val context: Context, private val scope: 
             else -> null
         })
         var completed = false
+        var activeTool: String? = null
         try {
             prepared.host.send(prepared.worker, id, input, request.source, directive)
             var revision: Long? = null
@@ -183,9 +190,17 @@ internal class ChatVoiceWorker(private val context: Context, private val scope: 
                 revision = receipt.revision
                 if (receipt.terminal) {
                     completed = true
+                    if (activeTool != null) {
+                        activeTool = null
+                        onActiveTool(null)
+                    }
                     if (receipt.phase != "completed") error(receipt.error ?: "Voice worker ended: ${receipt.phase}")
                     if (receipt.text.isNotBlank()) onText(receipt.text, false)
                     return receipt.text
+                }
+                if (receipt.activeTool != activeTool) {
+                    activeTool = receipt.activeTool
+                    onActiveTool(activeTool)
                 }
                 if (receipt.text.isNotBlank() && text != receipt.text) {
                     text = receipt.text
@@ -194,6 +209,7 @@ internal class ChatVoiceWorker(private val context: Context, private val scope: 
             }
             return ""
         } finally {
+            if (activeTool != null) onActiveTool(null)
             if (activeTurn === turn) {
                 activeTurn = null
                 revokeFocus()
