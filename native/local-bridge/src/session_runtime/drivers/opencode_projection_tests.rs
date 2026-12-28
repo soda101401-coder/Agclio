@@ -225,3 +225,23 @@ fn projects_opencode_todo_updated_and_todowrite_into_typed_plans() {
     assert_eq!(hydrated.plans[0].entries.len(), 2);
     assert_eq!(hydrated.plans[0].entries[1].status, "in_progress");
 }
+
+#[test]
+fn native_failure_survives_legacy_idle_until_new_execution() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Opencode, "ses-fail").unwrap();
+    for frame in [
+        json!({"type":"session.execution.started","data":{"sessionID":"ses-fail"}}),
+        json!({"type":"session.execution.failed","data":{"sessionID":"ses-fail","error":{"message":"Native model rejected request"}}}),
+        json!({"type":"session.idle","properties":{"sessionID":"ses-fail"}}),
+        json!({"type":"session.status","properties":{"sessionID":"ses-fail","status":{"type":"idle"}}}),
+    ] {
+        project_opencode_sse_event(&store,"default",&frame);
+    }
+    let failed=store.snapshot(&key).unwrap();
+    assert_eq!(failed.run_state.phase,RunPhase::Error);
+    assert_eq!(failed.run_state.error.as_deref(),Some("Native model rejected request"));
+    project_opencode_sse_event(&store,"default",&json!({"type":"session.execution.started","data":{"sessionID":"ses-fail"}}));
+    assert_eq!(store.snapshot(&key).unwrap().run_state.phase,RunPhase::Running);
+    assert!(store.snapshot(&key).unwrap().run_state.error.is_none());
+}

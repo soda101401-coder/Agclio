@@ -285,6 +285,11 @@ pub fn project_opencode_sse_event(store: &SessionStore, profile: &str, ev: &Valu
             );
         }
         "session.execution.succeeded" | "session.idle" => {
+            // Legacy idle is only liveness. It must not erase a confirmed failed execution.
+            if ev_type == "session.idle"
+                && store.inspect_snapshot(&key, |s| s.run_state.phase == RunPhase::Error) == Some(true) {
+                return;
+            }
             store.apply_delta(
                 &key,
                 SessionDelta::RunStateChanged {
@@ -330,6 +335,10 @@ pub fn project_opencode_sse_event(store: &SessionStore, profile: &str, ev: &Valu
                 props
             };
             let status_type = status["type"].as_str().unwrap_or("idle");
+            if status_type == "idle"
+                && store.inspect_snapshot(&key, |s| s.run_state.phase == RunPhase::Error) == Some(true) {
+                return;
+            }
             let (phase, status_text, error) = match status_type {
                 "busy" | "running" => (RunPhase::Running, None, None),
                 "retry" => (

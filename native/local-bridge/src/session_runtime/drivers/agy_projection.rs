@@ -56,6 +56,27 @@ pub(crate) fn parse_run_phase(status: Option<&str>, has_waiting: bool) -> RunPha
     }
 }
 
+
+fn native_error_text(error: &Value) -> Option<&str> {
+    error.as_str().filter(|s| !s.trim().is_empty()).or_else(|| {
+        ["userErrorMessage", "shortError", "modelErrorMessage", "message", "fullError"]
+            .into_iter()
+            .find_map(|field| error[field].as_str().filter(|s| !s.trim().is_empty()))
+    })
+}
+
+fn native_step_error(step: &Value) -> Option<&str> {
+    native_error_text(&step["errorMessage"]["error"])
+        .or_else(|| native_error_text(&step["errorMessage"]))
+        .or_else(|| native_error_text(&step["plannerResponse"]["error"]))
+        .or_else(|| native_error_text(&step["error"]))
+        .or_else(|| native_error_text(&step["executionError"]))
+}
+
+fn is_user_step(step: &Value) -> bool {
+    step["type"] == "CORTEX_STEP_TYPE_USER_INPUT" || step.get("userInput").is_some()
+}
+
 pub(crate) use super::summary::project_summaries;
 
 /// Projects `GetCascadeTrajectoryStepsResponse` (`steps: [...]`) into a `SessionSnapshot`.
@@ -241,13 +262,7 @@ fn apply_step_to_snapshot(
             .get("errorMessage")
             .and_then(|e| e.get("error"))
             .or_else(|| step.get("error"));
-        if let Some(msg) = err_obj.and_then(|e| {
-            e["userErrorMessage"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .or_else(|| e["shortError"].as_str().filter(|s| !s.is_empty()))
-                .or_else(|| e["fullError"].as_str().filter(|s| !s.is_empty()))
-        }) {
+        if let Some(msg) = err_obj.and_then(native_error_text).or_else(|| native_step_error(step)) {
             snapshot.run_state.error = Some(msg.to_owned());
         }
         return;
@@ -629,6 +644,12 @@ fn project_agent_state_update(
         );
     }
 
+    let previous_user = store.inspect_snapshot(key, |s| {
+        s.messages.iter().filter(|m| m.role == "user")
+            .filter_map(|m| m.meta["stepIndex"].as_u64()).max()
+    }).flatten().map(|v| v as usize);
+    let mut latest_user = previous_user;
+    let mut last_step_error: Option<(usize, String)> = None;
     let mut max_step_idx: Option<usize> = None;
     let mut has_waiting = false;
 
@@ -644,7 +665,13 @@ fn project_agent_state_update(
                     .and_then(Value::as_u64)
                     .map(|v| v as usize)
                     .unwrap_or(pos);
+                if max_step_idx.is_none_or(|max| step_idx >= max) {
+                    last_step_error = native_step_error(step).map(|error| (step_idx, error.to_owned()));
+                }
                 max_step_idx = Some(max_step_idx.map_or(step_idx, |m| m.max(step_idx)));
+                if is_user_step(step) {
+                    latest_user = Some(latest_user.map_or(step_idx, |prior| prior.max(step_idx)));
+                }
                 execution::step(step_idx, step, Source::Live, |delta| {
                     store.apply_delta(key, delta);
                 });
@@ -672,12 +699,24 @@ fn project_agent_state_update(
         }
     }
 
+    // Native errors may live on the planner step instead of lastStepError.
+    // Limit sparse/replayed step errors to the current trajectory tail and user turn.
+    let total = update["mainTrajectoryUpdate"]["stepsUpdate"]["totalLength"].as_u64()
+        .or_else(|| store.inspect_snapshot(key, |s| s.native_ext["stepCount"].as_u64()).flatten());
+    let tail_error = last_step_error.filter(|(index, _)| {
+        latest_user.is_none_or(|user| *index > user)
+            && total.is_none_or(|count| *index as u64 + 1 == count)
+    }).map(|(_, error)| error);
+    let observed_error = native_error_text(&update["mainTrajectoryUpdate"]["lastStepError"])
+        .map(str::to_owned).or(tail_error);
     if let Some(status_str) = cascade_status_name(&update["status"]) {
-        let err_msg = update["mainTrajectoryUpdate"]["lastStepError"]["userErrorMessage"]
-            .as_str()
-            .or_else(|| update["mainTrajectoryUpdate"]["lastStepError"]["shortError"].as_str())
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned);
+        let err_msg = observed_error.or_else(|| {
+                // A status-only native idle is liveness, not a new successful reply.
+                if status_str == "CASCADE_RUN_STATUS_IDLE" && latest_user == previous_user
+                    && max_step_idx.is_none() {
+                    store.inspect_snapshot(key, |s| s.run_state.error.clone()).flatten()
+                } else { None }
+            });
         let phase = if err_msg.is_some() && status_str == "CASCADE_RUN_STATUS_IDLE" {
             RunPhase::Error
         } else {
@@ -694,6 +733,13 @@ fn project_agent_state_update(
                 },
             },
         );
+    } else if let Some(error) = observed_error {
+        // Native step-only frames can precede the status-only terminal frame.
+        if let Some(mut run_state) = store.inspect_snapshot(key, |s| s.run_state.clone()) {
+            if run_state.phase == RunPhase::Idle { run_state.phase = RunPhase::Error; }
+            run_state.error = Some(error);
+            store.apply_delta(key, SessionDelta::RunStateChanged { run_state });
+        }
     }
 
     max_step_idx.map(|idx| idx.to_string())
@@ -850,4 +896,29 @@ fn native_numeric_waiting_input_remains_an_approval(){
     assert!(is_step_waiting_interaction(&step));
     assert_eq!(resolve_interaction_type(&step),"ask_question");
     assert!(!is_step_waiting_interaction(&json!({"type":138,"status":"3","askQuestion":{}})));
+}
+
+#[test]
+fn native_planner_error_is_not_a_successful_idle() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Agy, "cascade").unwrap();
+    store.replace_snapshot(SessionSnapshot::empty(key.clone()));
+    let mut frame = json!({"update":{"conversationId":"cascade","trajectoryId":"trajectory",
+        "status":"CASCADE_RUN_STATUS_IDLE","mainTrajectoryUpdate":{"stepsUpdate":{"totalLength":2,
+        "indices":[0,1],"steps":[{"userInput":{"items":[{"text":"question"}]}},
+        {"plannerResponse":{"error":{"modelErrorMessage":"Native quota exhausted"}},"status":"CORTEX_STEP_STATUS_ERROR"}]}}}});
+    project_agy_event_inner(&store, &key, &frame);
+    let snapshot = store.snapshot(&key).unwrap();
+    assert_eq!(snapshot.run_state.phase, RunPhase::Error);
+    assert_eq!(snapshot.run_state.error.as_deref(), Some("Native quota exhausted"));
+    project_agy_event_inner(&store,&key,&json!({"update":{"conversationId":"cascade","trajectoryId":"trajectory","status":"CASCADE_RUN_STATUS_IDLE"}}));
+    assert_eq!(store.snapshot(&key).unwrap().run_state.error.as_deref(), Some("Native quota exhausted"));
+    frame["update"]["mainTrajectoryUpdate"]["stepsUpdate"] = json!({"totalLength":4,"indices":[2,3],"steps":[
+        {"userInput":{"items":[{"text":"new question"}]}},
+        {"plannerResponse":{"response":"real reply"},"status":"CORTEX_STEP_STATUS_DONE"}]});
+    project_agy_event_inner(&store,&key,&frame);
+    let next=store.snapshot(&key).unwrap();
+    assert_eq!(next.run_state.phase,RunPhase::Idle);
+    assert!(next.run_state.error.is_none());
+    assert!(next.messages.iter().any(|m|m.text=="real reply"));
 }
