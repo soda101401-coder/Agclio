@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.view.Display
 import androidx.core.content.ContextCompat
 import com.agclio.data.adb.ShizukuAutomation
@@ -188,13 +189,11 @@ object ExperimentalPhoneSession {
         }
     }
 
-    /** Same display and run owner; native target launch is a genuinely new task and is not replayed. */
+    /** One dispatch per request. Both restored and new tasks require a live target window. */
     suspend fun launch(scope: Scope, target: ComponentName): Result<Scope> = withContext(Dispatchers.Main.immediate) {
         if (!isCurrent(scope)) return@withContext interrupted()
         val run = active ?: return@withContext interrupted()
         try {
-            // The shell service uses the platform's fresh-task contract; don't sample or
-            // gate on the user's physical main screen.
             ensureActive(run)
             synchronized(publication) {
                 run.captureScope = null
@@ -203,10 +202,15 @@ object ExperimentalPhoneSession {
             }
             run.presentation?.dismiss()
             run.presentation = null
+            val start = SystemClock.elapsedRealtime()
             run.bridge.launch(scope.displayId, target)
-            check(ExperimentalPhoneWindows.awaitTarget(scope.displayId, target.packageName)) {
-                "Android did not confirm the target app on the independent display."
+            val dispatched = SystemClock.elapsedRealtime()
+            val confirmedWindow = withContext(Dispatchers.IO) {
+                ExperimentalPhoneWindows.awaitTarget(scope.displayId, target.packageName)
             }
+            Log.d("AndroidPhoneHost", "display=${scope.displayId} dispatchMs=${dispatched - start} " +
+                "windowMs=${SystemClock.elapsedRealtime() - dispatched} confirmed=$confirmedWindow")
+            check(confirmedWindow) { "Android did not confirm the target app on the independent display." }
             ensureActive(run)
             val confirmed = scope.copy(targetPackage = target.packageName)
             synchronized(publication) {

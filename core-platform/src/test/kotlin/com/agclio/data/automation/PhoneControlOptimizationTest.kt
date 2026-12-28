@@ -11,6 +11,28 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PhoneControlOptimizationTest {
+    @Test
+    fun batchChecksEachBoundaryOnceAndVerifiesReadback() = runBlocking {
+        val events = mutableListOf<String>()
+        val result = runGuiBatch(2, { events.add("check") }, { events.add("step$it") }) {
+            events.add("read")
+            "snapshot"
+        }
+        assertEquals(listOf("check", "step0", "check", "step1", "check", "read", "check"), events)
+        assertEquals("snapshot", result.readback)
+    }
+
+    @Test
+    fun changedWindowStopsBeforeNextStepOrReadback() = runBlocking {
+        var sent = 0
+        val result = runGuiBatch(2, { if (sent > 0) throw GuiBatchStop("changed") }, { sent++ }) {
+            error("readback on a different window")
+        }
+        assertEquals(1, sent)
+        assertEquals(1, result.completed)
+        assertEquals("changed", result.stopped)
+    }
+
 
     @Test
     fun changeDuringLookupRechecksTextWithoutTreatingEventAsSuccess() = runBlocking {

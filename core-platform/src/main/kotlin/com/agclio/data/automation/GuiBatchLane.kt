@@ -64,17 +64,18 @@ internal suspend fun runGuiBatch(
     var completed = 0
     return try {
         val success = withTimeoutOrNull(20_000L) {
+            currentCoroutineContext().ensureActive()
+            checkTarget()
             repeat(size) { index ->
                 currentCoroutineContext().ensureActive()
-                checkTarget()
                 perform(index)
                 completed++
+                // This boundary also precedes the next step or readback, with no suspension in between.
                 checkTarget()
             }
             currentCoroutineContext().ensureActive()
-            checkTarget()
             val snapshot = readback?.invoke()
-            checkTarget()
+            if (readback != null) checkTarget()
             currentCoroutineContext().ensureActive()
             GuiBatchResult(completed, readback = snapshot)
         }

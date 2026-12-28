@@ -1,5 +1,6 @@
 package com.agclio.data.adb
 
+import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.app.KeyguardManager
 import android.content.ComponentName
@@ -18,6 +19,8 @@ import android.os.Looper
 import android.os.Parcel
 import android.os.PowerManager
 import android.os.Process
+import android.os.SystemClock
+import android.util.Log
 import android.view.Display
 import android.view.Surface
 import kotlin.system.exitProcess
@@ -39,7 +42,10 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
         val display: VirtualDisplay,
         val surface: Surface,
         val host: Context,
-    )
+    ) {
+        // A lookup hint only. Task ids and display membership can change between launches.
+        val launched = mutableSetOf<ComponentName>()
+    }
 
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
         if (code == DESTROY) {
@@ -140,9 +146,16 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
         val context = current.host
         check(current.owner.isBinderAlive && isUnlocked(context)) { "Independent display authorization ended." }
         check(current.display.display.isValid) { "Android removed the independent display." }
+        val id = current.display.display.displayId
+        val start = SystemClock.elapsedRealtime()
+        if (target in current.launched && resumeOnDisplay(context, id, target)) {
+            Log.d("AndroidPhoneHost", "display=$id resumeDispatchMs=${SystemClock.elapsedRealtime() - start}")
+            return
+        }
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             .setComponent(target)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
+                Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
         val canRequireNewTask = Build.VERSION.SDK_INT >= 37 &&
             context.checkSelfPermission("android.permission.REPOSITION_SELF_WINDOWS") == PackageManager.PERMISSION_GRANTED
         if (!canRequireNewTask) {
@@ -151,10 +164,31 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
                 "Android may reuse an existing task for this activity. Independent launch unavailable."
             }
         }
-        val id = current.display.display.displayId
         val options = ActivityOptions.makeBasic().setLaunchDisplayId(id)
         if (canRequireNewTask) options.setMovableTaskRequired(true)
         context.startActivity(intent, options.toBundle())
+        current.launched.add(target)
+        Log.d("AndroidPhoneHost", "display=$id launchDispatchMs=${SystemClock.elapsedRealtime() - start}")
+    }
+
+    /** Read only on a return visit. A missing task observation leaves the normal launch path intact. */
+    @Suppress("DEPRECATION")
+    private fun resumeOnDisplay(context: Context, displayId: Int, target: ComponentName): Boolean {
+        val manager = context.getSystemService(ActivityManager::class.java) ?: return false
+        val field = taskDisplayId ?: return false
+        val task = try {
+            manager.getRunningTasks(64).firstOrNull {
+                field.getInt(it) == displayId && it.taskId >= 0 &&
+                    it.baseIntent.component == target && it.topActivity?.packageName == target.packageName
+            }
+        } catch (_: ReflectiveOperationException) {
+            null
+        } catch (_: RuntimeException) {
+            null
+        } ?: return false
+        // Reorder in the existing root only. Never move a task between displays or replay dispatch.
+        manager.moveTaskToFront(task.taskId, 0)
+        return true
     }
 
     private fun shellContext(): Context {
@@ -179,6 +213,9 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
     }
 
     companion object {
+        private val taskDisplayId by lazy {
+            runCatching { ActivityManager.RunningTaskInfo::class.java.getField("displayId") }.getOrNull()
+        }
         const val DESCRIPTOR = "com.agclio.data.adb.ShizukuBackgroundDisplayService"
         const val CREATE = IBinder.FIRST_CALL_TRANSACTION
         const val LAUNCH = CREATE + 1

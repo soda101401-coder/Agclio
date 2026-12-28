@@ -40,6 +40,7 @@ internal class AndroidUiBatch(
         return root ?: throw GuiBatchStop("No active window.")
     }
 
+    private val changes = if (display == null) service.uiChanges else service.secondaryUiChanges
     private val origin = activeRoot()
     private val pkg = origin.packageName?.toString().orEmpty()
     private val window = origin.windowId
@@ -157,7 +158,7 @@ internal class AndroidUiBatch(
     private suspend fun perform(step: Step) {
         val query = if (step.tool == "android_wait_for") step.text else step.expected
         if (query.isNotEmpty()) {
-            val found = awaitGuiCondition(service.uiChanges, step.timeout, ::checkAccess) {
+            val found = awaitGuiCondition(changes, step.timeout, ::checkAccess) {
                 checkedRoot().findAccessibilityNodeInfosByText(query).any { node ->
                     node.isVisibleToUser && !node.isPassword && node.windowId == window &&
                         display?.ownsSafeNode(node) != false && node.packageName?.toString() == pkg && (node.text?.toString() == query || node.contentDescription?.toString() == query)
@@ -213,7 +214,7 @@ internal class AndroidUiBatch(
     }
 
     suspend fun execute(afterReview: Boolean): JSONObject {
-        if (afterReview && !awaitGuiCondition(service.uiChanges, 6000, ::checkAccess) { sameScreen(activeRoot()) }) {
+        if (afterReview && !awaitGuiCondition(changes, 6000, ::checkAccess) { sameScreen(activeRoot()) }) {
             throw GuiBatchStop("Return to the reviewed screen. No actions sent.")
         }
         val result = try {

@@ -13,10 +13,9 @@ import com.agclio.data.automation.AndroidUiTreeRead
 import com.agclio.data.automation.AutomationAccessibilityService
 import com.agclio.data.automation.AutomationControl
 import com.agclio.data.automation.AutomationEditor
+import com.agclio.data.automation.awaitGuiCondition
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.coroutines.resume
@@ -274,15 +273,12 @@ internal object ExperimentalPhoneAutomation {
         if (wanted.isBlank()) return error("Give the expected text; independent display idle is not inferred from main-screen events.")
         val gone = args.optBoolean("gone")
         val timeout = args.optLong("timeout_ms", 5_000).coerceIn(100, 30_000)
-        val observed = withTimeoutOrNull(timeout) {
-            service.uiChanges.first {
-                checkActive()
-                val root = ExperimentalPhoneWindows.root(service, scope.displayId, prefetch = 0) ?: return@first false
-                val found = root.findAccessibilityNodeInfosByText(wanted).any { it.isVisibleToUser && !sensitive(it) }
-                ExperimentalPhoneWindows.owns(root, scope.displayId) && found != gone
-            }
-            true
-        } == true
+        val observed = awaitGuiCondition(service.secondaryUiChanges, timeout, checkActive) {
+            val root = ExperimentalPhoneWindows.root(service, scope.displayId, prefetch = 0)
+                ?: return@awaitGuiCondition false
+            val found = root.findAccessibilityNodeInfosByText(wanted).any { it.isVisibleToUser && !sensitive(it) }
+            ExperimentalPhoneWindows.owns(root, scope.displayId) && found != gone
+        }
         return if (observed) text("Expected target text condition observed.") else error("Target text condition timed out.")
     }
 

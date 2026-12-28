@@ -5,8 +5,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import com.agclio.data.automation.AndroidUiTreeRead
 import com.agclio.data.automation.AutomationAccessibilityService
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
+import com.agclio.data.automation.awaitGuiCondition
 
 /** Never read default-display or unrelated app content when the independent display is selected. */
 internal object ExperimentalPhoneWindows {
@@ -19,13 +18,9 @@ internal object ExperimentalPhoneWindows {
 
     suspend fun awaitTarget(displayId: Int, targetPackage: String): Boolean {
         val service = AutomationAccessibilityService.instance ?: return false
-        return withTimeoutOrNull(4_000L) {
-            service.uiChanges.first {
-                if (AutomationAccessibilityService.instance !== service) return@first true
-                hasTarget(service, displayId, targetPackage)
-            }
-            AutomationAccessibilityService.instance === service
-        } ?: false
+        return awaitGuiCondition(service.secondaryUiChanges, 4_000L, {
+            check(AutomationAccessibilityService.instance === service) { "Accessibility service disconnected." }
+        }) { hasTarget(service, displayId, targetPackage) }
     }
 
     fun owns(node: AccessibilityNodeInfo, displayId: Int): Boolean {
