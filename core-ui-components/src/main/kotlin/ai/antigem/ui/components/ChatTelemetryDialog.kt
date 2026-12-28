@@ -163,9 +163,9 @@ fun ChatTelemetryContent(
     }
 
     val turnTabLabel = when {
-        isReplyFocus -> "该轮"
-        resolvedTurnStats?.isLive == true -> "当前轮"
-        else -> "本轮"
+        isReplyFocus -> stringResource(R.string.chat_telemetry_turn_that)
+        resolvedTurnStats?.isLive == true -> stringResource(R.string.chat_telemetry_turn_current)
+        else -> stringResource(R.string.chat_telemetry_turn_this)
     }
 
     DsSpacedColumn(
@@ -182,7 +182,7 @@ fun ChatTelemetryContent(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (isReplyFocus) stringResource(R.string.reply_usage_title) else "上下文与用量",
+                    text = if (isReplyFocus) stringResource(R.string.reply_usage_title) else stringResource(R.string.chat_telemetry_context_and_usage),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -214,10 +214,11 @@ fun ChatTelemetryContent(
 
         // Same-level capsule switcher (only shown when both scopes exist per docs/ui/chat.md)
         if (hasTurnData && hasSessionData) {
-            val options = remember(turnTabLabel) {
+            val cumulativeTabLabel = stringResource(R.string.chat_telemetry_cumulative)
+            val options = remember(turnTabLabel, cumulativeTabLabel) {
                 listOf(
                     DsSegmentOption(TelemetryScopeTab.TURN, turnTabLabel),
-                    DsSegmentOption(TelemetryScopeTab.SESSION, "累计")
+                    DsSegmentOption(TelemetryScopeTab.SESSION, cumulativeTabLabel)
                 )
             }
             DsAdaptiveSlidingSelector(
@@ -252,7 +253,7 @@ fun ChatTelemetryContent(
                 )
             } else {
                 Text(
-                    text = "暂无会话累计用量",
+                    text = stringResource(R.string.chat_telemetry_no_session_usage),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -317,8 +318,9 @@ private fun ContextWindowSummaryCard(
     val fraction = contextState.usageFraction
     val usedVal = contextState.currentTokens.value
     val maxVal = contextState.maxContextTokens.value?.takeIf { it > 0 }
-    val usedText = usedVal?.let { "${numberFormat.format(it)} tokens" } ?: "未知"
-    val maxText = maxVal?.let { "${numberFormat.format(it)} tokens" } ?: "未知"
+    val unknownLabel = stringResource(R.string.chat_telemetry_unknown)
+    val usedText = usedVal?.let { "${numberFormat.format(it)} tokens" } ?: unknownLabel
+    val maxText = maxVal?.let { "${numberFormat.format(it)} tokens" } ?: unknownLabel
 
     DsGroupedCard {
         Column(
@@ -347,23 +349,23 @@ private fun ContextWindowSummaryCard(
                         }
                         val compactBarValue = "${formatTelemetryTokens(usedVal)} / ${formatTelemetryTokens(maxVal)} (${(fraction * 100f).toInt()}%)"
                         DsMetricBar(
-                            label = "当前上下文",
+                            label = stringResource(R.string.chat_telemetry_current_context),
                             value = compactBarValue,
                             fraction = fraction,
                             tone = barTone,
                             modifier = Modifier.padding(top = AgclioDesign.spacing.xs, bottom = AgclioDesign.spacing.xs)
                         )
                     }
-                    1 -> DsLoadingRow(label = "正在压缩上下文…")
+                    1 -> DsLoadingRow(label = stringResource(R.string.chat_telemetry_compacting_context))
                     else -> Unit
                 }
             }
 
             if (fraction == null) {
-                CleanStatRow("当前上下文", "$usedText / $maxText")
+                CleanStatRow(stringResource(R.string.chat_telemetry_current_context), "$usedText / $maxText")
             } else {
                 CleanStatRow(
-                    "剩余容量",
+                    stringResource(R.string.chat_telemetry_remaining_capacity),
                     contextState.remainingTokens?.let { "${numberFormat.format(it)} tokens" } ?: "—"
                 )
             }
@@ -380,12 +382,14 @@ private fun ContextWindowDetails(contextState: ContextWindowState, numberFormat:
                 .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
         ) {
-            CleanStatRow("当前占用", contextState.currentTokens.value?.let { "${numberFormat.format(it)} tokens" } ?: "未知")
-            CleanStatRow("模型容量", contextState.maxContextTokens.value?.takeIf { it > 0 }?.let { "${numberFormat.format(it)} tokens" } ?: "未知")
+            val unknownLabel = stringResource(R.string.chat_telemetry_unknown)
+            val estimatedSuffix = stringResource(R.string.chat_telemetry_estimated_suffix)
+            CleanStatRow(stringResource(R.string.chat_telemetry_current_usage), contextState.currentTokens.value?.let { "${numberFormat.format(it)} tokens" } ?: unknownLabel)
+            CleanStatRow(stringResource(R.string.chat_telemetry_model_capacity), contextState.maxContextTokens.value?.takeIf { it > 0 }?.let { "${numberFormat.format(it)} tokens" } ?: unknownLabel)
             CleanStatRow(
-                "自动压缩阈值",
+                stringResource(R.string.chat_telemetry_auto_compaction_threshold),
                 contextState.autoCompactionThresholdTokens.value?.takeIf { it > 0 }?.let { th ->
-                    val suffix = if (contextState.autoCompactionThresholdTokens.source == MetricSource.ESTIMATED) " (估算)" else ""
+                    val suffix = if (contextState.autoCompactionThresholdTokens.source == MetricSource.ESTIMATED) estimatedSuffix else ""
                     "${numberFormat.format(th)} tokens$suffix"
                 } ?: "—",
             )
@@ -396,7 +400,10 @@ private fun ContextWindowDetails(contextState: ContextWindowState, numberFormat:
                 val delta = if (before != null && after != null) {
                     " (${formatTelemetryTokens(before)} → ${formatTelemetryTokens(after)})"
                 } else ""
-                CleanStatRow("压缩次数", "${contextState.compactionCount} 次$delta")
+                CleanStatRow(
+                    stringResource(R.string.chat_telemetry_compaction_count),
+                    stringResource(R.string.chat_telemetry_count_times, contextState.compactionCount) + delta
+                )
             }
             if (contextState.tokenGroups.isNotEmpty()) {
                 DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.xs))
@@ -443,8 +450,8 @@ private fun SessionCumulativeBody(
             DsGroupedCard {
                 Column(Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)) {
                     CleanStatRow(
-                        "缓存读取",
-                        reportedUsage.cacheReadTokens?.let { "${numberFormat.format(it)} tokens" } ?: "未知"
+                        stringResource(R.string.chat_telemetry_cache_read),
+                        reportedUsage.cacheReadTokens?.let { "${numberFormat.format(it)} tokens" } ?: stringResource(R.string.chat_telemetry_unknown)
                     )
                 }
             }
@@ -456,47 +463,47 @@ private fun SessionCumulativeBody(
                         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
                     ) {
                         DsMetricBar(
-                            label = "累计缓存命中率",
+                            label = stringResource(R.string.chat_telemetry_total_cache_hit_rate),
                             value = "$cacheEfficiencyPct%",
                             fraction = cacheEfficiencyFraction,
                             tone = DsStatusTone.SUCCESS
                         )
-                        CleanStatRow("累计缓存读取", "${numberFormat.format(totalCachedTokens)} tokens")
+                        CleanStatRow(stringResource(R.string.chat_telemetry_total_cache_read), "${numberFormat.format(totalCachedTokens)} tokens")
                     }
                 }
             }
 
             DsGroupedCard {
                 Column(Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)) {
-                    CleanStatRow("总计", "${numberFormat.format(totalCombinedTokens)} tokens")
+                    CleanStatRow(stringResource(R.string.chat_telemetry_total), "${numberFormat.format(totalCombinedTokens)} tokens")
                     if (totalReasoningTokens > 0L) {
-                        CleanStatRow("累计推理", "${numberFormat.format(totalReasoningTokens)} tokens")
+                        CleanStatRow(stringResource(R.string.chat_telemetry_total_reasoning), "${numberFormat.format(totalReasoningTokens)} tokens")
                     }
                     if (totalCreationTokens > 0L) {
-                        CleanStatRow("累计缓存写入", "${numberFormat.format(totalCreationTokens)} tokens")
+                        CleanStatRow(stringResource(R.string.chat_telemetry_total_cache_write), "${numberFormat.format(totalCreationTokens)} tokens")
                     }
                     if (totalDurationMs > 0L) {
-                        CleanStatRow("累计耗时", formatTelemetryDuration(totalDurationMs, unknownNonPositive = true))
+                        CleanStatRow(stringResource(R.string.chat_telemetry_total_duration), formatTelemetryDuration(totalDurationMs, unknownNonPositive = true))
                     }
                     if (totalRequests > 0) {
-                        CleanStatRow("模型请求总数", "$totalRequests 次")
+                        CleanStatRow(stringResource(R.string.chat_telemetry_total_requests), stringResource(R.string.chat_telemetry_count_times, totalRequests))
                     }
                     totalCostUsd?.takeIf { it > 0.0 }?.let { c ->
-                        CleanStatRow("累计费用", formatTelemetryCost(c, totalCostCurrency))
+                        CleanStatRow(stringResource(R.string.chat_telemetry_total_cost), formatTelemetryCost(c, totalCostCurrency))
                     }
                     sessionQuotaDelta?.let { delta ->
-                        CleanStatRow("累计额度消耗", delta)
+                        CleanStatRow(stringResource(R.string.chat_telemetry_total_quota_delta), delta)
                     }
                     DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.xs))
-                    CleanStatRow("当前模型", conversation?.modelId?.takeIf { it.isNotBlank() }?.let(::shortModelName) ?: "默认")
-                    CleanStatRow("用户 / 助手", "$userMessagesCount / $assistantMessagesCount")
-                    CleanStatRow("工具调用", "$toolsExecutedCount 次")
+                    CleanStatRow(stringResource(R.string.chat_telemetry_current_model), conversation?.modelId?.takeIf { it.isNotBlank() }?.let(::shortModelName) ?: stringResource(R.string.chat_telemetry_default_model))
+                    CleanStatRow(stringResource(R.string.chat_telemetry_user_assistant), "$userMessagesCount / $assistantMessagesCount")
+                    CleanStatRow(stringResource(R.string.chat_telemetry_tool_calls), stringResource(R.string.chat_telemetry_count_times, toolsExecutedCount))
                 }
             }
 
             val totalRecords = modelRecords.size + compactionRecords.size
             if (totalRecords > 0) {
-                DsSectionHeader(title = "模型与压缩记录 · $totalRecords 条")
+                DsSectionHeader(title = stringResource(R.string.chat_telemetry_records_header, totalRecords))
                 DsGroupedCard {
                     Column(
                         modifier = Modifier
@@ -521,10 +528,10 @@ private fun SessionCumulativeBody(
                                         val delta = if (before != null && after != null) {
                                             "${formatTelemetryTokens(before)} → ${formatTelemetryTokens(after)}"
                                         } else {
-                                            rec.summary.ifBlank { "已压缩" }
+                                            rec.summary.ifBlank { stringResource(R.string.chat_telemetry_compacted) }
                                         }
                                         CleanStatRow(
-                                            label = formatTelemetryTime(rec.timestampMs).ifBlank { "压缩" },
+                                            label = formatTelemetryTime(rec.timestampMs).ifBlank { stringResource(R.string.chat_telemetry_compaction) },
                                             value = delta
                                         )
                                     }

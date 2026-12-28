@@ -156,7 +156,8 @@ internal class HudPull {
         layer: GraphicsLayerScope,
         endRadius: Float,
         reduced: Boolean,
-    ) = with(layer) {
+    ) {
+        with(layer) {
         val t = progress
         val over = (rawProgress - 1f).coerceAtLeast(0f)
         val settledOpen = !dragging && over < 0.001f && t >= 0.998f
@@ -168,7 +169,7 @@ internal class HudPull {
             translationY = 0f
             shape = HudFluidOutline(0f, size.height, endRadius)
             clip = true
-            return
+            return@with
         }
 
         val hasAnchor = anchor.width > 0 && panel.width > 0
@@ -195,6 +196,7 @@ internal class HudPull {
         } else {
             scaleX = 1f
             scaleY = 1f
+        }
         }
     }
 

@@ -175,7 +175,7 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
         storageScope.startsWith("remote:") && !enabled -> stringResource(R.string.memory_receipt_not_read)
         error != null && s == null -> stringResource(R.string.memory_receipt_read_failed)
         s?.found == true && s.undone -> stringResource(R.string.memory_receipt_undone)
-        s?.found == true && s.action == "error" -> "未保存记忆"
+        s?.found == true && s.action == "error" -> stringResource(R.string.memory_receipt_not_saved)
         s?.found == true && s.action == "deleted" -> stringResource(R.string.memory_receipt_deleted)
         s?.found == true && s.action == "updated" -> stringResource(R.string.memory_receipt_updated)
         s?.found == true -> stringResource(R.string.memory_receipt_saved)
@@ -201,18 +201,25 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
         s?.id?.startsWith("global/") == true -> "global"
         else -> info.scope
     }
+    val projectScopeLabel = stringResource(R.string.memory_scope_project)
+    val globalScopeLabel = stringResource(R.string.memory_scope_global)
+    val alwaysModeSuffix = stringResource(R.string.memory_mode_always_suffix)
+    val defaultMemoryName = stringResource(R.string.memory_default_name)
+    val previewUndoFailedMsg = stringResource(R.string.memory_undo_preview_failed)
+    val scopeChangedErrorMsg = stringResource(R.string.memory_undo_scope_changed_error)
+    val undoFailedMsg = stringResource(R.string.memory_undo_failed)
     val scopeLabel = buildString {
         append(
             when (savedScope) {
-                "project" -> "此项目"
-                else -> "全局"
+                "project" -> projectScopeLabel
+                else -> globalScopeLabel
             }
         )
-        if (!info.delete && info.mode == "always") append(" · 始终生效")
+        if (!info.delete && info.mode == "always") append(alwaysModeSuffix)
     }
     val errorDetail = error ?: s?.error?.takeIf { s.found && s.action == "error" && it.isNotBlank() }
     val bodyPreview = when {
-        info.delete -> "请求移除记忆“${info.file.ifBlank { "此记忆" }}”。"
+        info.delete -> stringResource(R.string.memory_delete_request_preview, info.file.ifBlank { defaultMemoryName })
         info.text.isNotBlank() -> info.text
         description.isNotBlank() -> description
         else -> ""
@@ -282,7 +289,7 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
                                                         confirmUndo = true
                                                     }
                                                 }
-                                                .onFailure { error = it.message ?: "无法预览记忆撤销" }
+                                                .onFailure { error = it.message ?: previewUndoFailedMsg }
                                         } finally { busy = false }
                                     }
                                 } else {
@@ -302,11 +309,11 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
     )
 
     if (confirmUndo && canUndo) {
-        val name = info.file.ifBlank { "此记忆" }
+        val name = info.file.ifBlank { defaultMemoryName }
         val what = when (s?.action) {
-            "deleted" -> "记忆“$name”将恢复到原来的样子。"
-            "updated" -> "记忆“$name”将恢复为之前的文本。"
-            else -> "记忆“$name”将被移除。"
+            "deleted" -> stringResource(R.string.memory_undo_desc_deleted, name)
+            "updated" -> stringResource(R.string.memory_undo_desc_updated, name)
+            else -> stringResource(R.string.memory_undo_desc_saved, name)
         }
         val confirmEnabled = !busy && scopeMatches && (!localRecord || undoPreview != null)
         DsBottomSheet(
@@ -333,7 +340,7 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
                                 if (busy || !MemoryBridgeClient.canUndoLegacyBlock(storageScope) || (localRecord && undoPreview == null)) {
                                     confirmUndo = false
                                     undoPreview = null
-                                    error = "记忆存储环境或预览已变化，请重新读取。"
+                                    error = scopeChangedErrorMsg
                                     return@DsButton
                                 }
                                 val token = undoPreview?.token
@@ -347,7 +354,7 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
                                             error = null
                                             AgentMemory.changed()
                                         }
-                                        .onFailure { error = it.message ?: "撤销失败" }
+                                        .onFailure { error = it.message ?: undoFailedMsg }
                                     busy = false
                                 }
                             },
@@ -368,9 +375,9 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
             ) {
                 Text(
                     text = if (localRecord) {
-                        "请核对当前文件与恢复后内容；确认后会按以下预览恢复，可能覆盖后续编辑。"
+                        stringResource(R.string.memory_undo_local_notice)
                     } else {
-                        "$what 此操作无法撤销：若要重新保存，请让智能体添加，或在“设置 → 智能体 → 智能体记忆与历史”中添加。"
+                        stringResource(R.string.memory_undo_remote_notice, what)
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -380,8 +387,16 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
                         SelectionContainer {
                             Text(file.id, style = MaterialTheme.typography.titleSmall)
                         }
-                        MemoryUndoContent("当前内容", file.current, "（文件不存在）")
-                        MemoryUndoContent("恢复后内容", file.previous, "（删除文件）")
+                        MemoryUndoContent(
+                            stringResource(R.string.memory_undo_current_content),
+                            file.current,
+                            stringResource(R.string.memory_undo_file_missing),
+                        )
+                        MemoryUndoContent(
+                            stringResource(R.string.memory_undo_restored_content),
+                            file.previous,
+                            stringResource(R.string.memory_undo_file_deleted),
+                        )
                         DsHairlineDivider(Modifier.padding(vertical = 4.dp))
                     }
                 }
@@ -401,7 +416,7 @@ private fun MemoryUndoContent(label: String, content: String?, absent: String) {
     )
     SelectionContainer {
         Text(
-            text = content?.ifEmpty { "（空文件）" } ?: absent,
+            text = content?.ifEmpty { stringResource(R.string.memory_undo_file_empty) } ?: absent,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         )

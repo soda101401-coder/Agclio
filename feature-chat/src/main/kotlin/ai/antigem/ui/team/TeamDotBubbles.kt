@@ -383,8 +383,10 @@ internal fun TeamDotGroupReadingStrip(
 ) {
     if (readingMembers.isEmpty()) return
     val isDark = isAppInDarkTheme()
-    val names = readingMembers.take(2).joinToString("、") { it.displayName } +
-        if (readingMembers.size > 2) " 等 ${readingMembers.size} 人" else ""
+    val baseNames = readingMembers.take(2).joinToString("、") { it.displayName }
+    val names = if (readingMembers.size > 2) {
+        stringResource(R.string.team_dot_reading_and_more, baseNames, readingMembers.size)
+    } else baseNames
     Row(
         modifier = modifier
             .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = 4.dp)
@@ -412,7 +414,7 @@ internal fun TeamDotGroupReadingStrip(
             cycleMillis = 1050,
         )
         Text(
-            text = "$names 正在看消息…",
+            text = stringResource(R.string.team_dot_reading_message, names),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -440,14 +442,17 @@ internal fun TeamDotUserReadReceiptPill(
 
     val label = when {
         reading.isNotEmpty() -> {
-            val names = reading.take(2).joinToString("、") { it.displayName } +
-                if (reading.size > 2) " 等 ${reading.size} 人" else ""
-            "$names 正在看消息…"
+            val baseNames = reading.take(2).joinToString("、") { it.displayName }
+            val names = if (reading.size > 2) {
+                stringResource(R.string.team_dot_reading_and_more, baseNames, reading.size)
+            } else baseNames
+            stringResource(R.string.team_dot_reading_message, names)
         }
-        readMembers.isNotEmpty() -> buildString {
-            append("已读 ${readMembers.size}")
-            if (unreadCount > 0) append(" · $unreadCount 未读")
-            if (passedCount > 0) append("（$passedCount 人暂不发言）")
+        readMembers.isNotEmpty() -> {
+            val readPart = stringResource(R.string.team_dot_receipt_read_count, readMembers.size)
+            val unreadPart = if (unreadCount > 0) stringResource(R.string.team_dot_receipt_unread_suffix, unreadCount) else ""
+            val passedPart = if (passedCount > 0) stringResource(R.string.team_dot_receipt_passed_suffix, passedCount) else ""
+            readPart + unreadPart + passedPart
         }
         else -> return
     }
@@ -521,8 +526,8 @@ internal fun TeamDotReadReceiptSheet(
         skipPartiallyExpanded = true,
     ) {
         DsSheetHeader(
-            title = "已读与发言",
-            subtitle = "点击未发言或潜水成员右侧按钮可戳一下唤醒补发",
+            title = stringResource(R.string.team_dot_receipt_sheet_title),
+            subtitle = stringResource(R.string.team_dot_receipt_sheet_subtitle),
             modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal),
         )
         Column(
@@ -541,11 +546,11 @@ internal fun TeamDotReadReceiptSheet(
                 val member = members[index]
                 val status = receipts[member.memberId]
                 val (statusLabel, canNudge) = when (status) {
-                    GroupReadStatus.READING -> "正在看消息…" to false
-                    GroupReadStatus.SPEAKING -> "正在输入…" to false
-                    GroupReadStatus.SPOKE -> "已读 · 已发言" to false
-                    GroupReadStatus.PASSED -> "已读 · 暂不发言" to true
-                    null -> (if (member.isLurker) "未读 · 潜水" else "未读") to true
+                    GroupReadStatus.READING -> stringResource(R.string.team_dot_receipt_status_reading) to false
+                    GroupReadStatus.SPEAKING -> stringResource(R.string.team_dot_receipt_status_speaking) to false
+                    GroupReadStatus.SPOKE -> stringResource(R.string.team_dot_receipt_status_spoke) to false
+                    GroupReadStatus.PASSED -> stringResource(R.string.team_dot_receipt_status_passed) to true
+                    null -> stringResource(if (member.isLurker) R.string.team_dot_receipt_status_lurker else R.string.team_dot_receipt_status_unread) to true
                 }
                 Row(
                     modifier = Modifier
@@ -584,7 +589,7 @@ internal fun TeamDotReadReceiptSheet(
                     }
                     if (canNudge) {
                         DsPresetChip(
-                            label = "戳一下",
+                            label = stringResource(R.string.team_dot_nudge_action),
                             selected = false,
                             onClick = {
                                 onDismiss()

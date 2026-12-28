@@ -60,6 +60,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import ai.antigem.core.resources.R
+import androidx.compose.ui.res.stringResource
 
 internal data class ColorDetailSelection(
     val rawLabel: String,
@@ -162,10 +164,10 @@ internal fun colorContrastRatio(fg: Color, bg: Color): Double {
     return (hi + 0.05) / (lo + 0.05)
 }
 
-internal fun contrastGradeLabel(ratio: Double): String = when {
+internal fun contrastGradeLabel(ratio: Double, lowContrastLabel: String = "Low contrast"): String = when {
     ratio >= 7.0 -> "AAA"
     ratio >= 4.5 -> "AA"
-    else -> "低对比"
+    else -> lowContrastLabel
 }
 
 internal fun estimateColorPillWidthSp(label: String, density: Density?): Float {
@@ -257,7 +259,7 @@ internal fun ColorDetailBottomSheet(
     val darkRatio = colorContrastRatio(selection.color, Color(0xFF141416))
 
     fun copyValue(label: String, value: String) {
-        copyPlainTextToClipboard(context, label, value, "已复制 $value", ChatToastType.INFO)
+        copyPlainTextToClipboard(context, label, value, context.getString(R.string.markdown_color_copied, value), ChatToastType.INFO)
     }
 
     DsBottomSheet(
@@ -282,14 +284,14 @@ internal fun ColorDetailBottomSheet(
                         swatchColor = selection.color,
                         backdropColor = Color.White,
                         captionColor = Color(0xFF5A5B63),
-                        caption = "浅底对比",
+                        caption = stringResource(R.string.markdown_color_light_bg_preview),
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                     ColorContrastPreviewHalf(
                         swatchColor = selection.color,
                         backdropColor = Color(0xFF141416),
                         captionColor = Color(0xFF9B9CA6),
-                        caption = "深底对比",
+                        caption = stringResource(R.string.markdown_color_dark_bg_preview),
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                 }
@@ -309,18 +311,19 @@ internal fun ColorDetailBottomSheet(
                 }
             }
 
+            val lowContrastLabel = stringResource(R.string.markdown_color_low_contrast)
             DsMetricTileRow(
                 items = listOf(
                     DsMetricTileData(
-                        label = "对浅底对比度",
+                        label = stringResource(R.string.markdown_color_contrast_on_light),
                         value = String.format(Locale.US, "%.2f:1", whiteRatio),
-                        caption = contrastGradeLabel(whiteRatio),
+                        caption = contrastGradeLabel(whiteRatio, lowContrastLabel),
                         tone = if (whiteRatio >= 4.5) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL,
                     ),
                     DsMetricTileData(
-                        label = "对深底对比度",
+                        label = stringResource(R.string.markdown_color_contrast_on_dark),
                         value = String.format(Locale.US, "%.2f:1", darkRatio),
-                        caption = contrastGradeLabel(darkRatio),
+                        caption = contrastGradeLabel(darkRatio, lowContrastLabel),
                         tone = if (darkRatio >= 4.5) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL,
                     ),
                 ),
@@ -388,7 +391,7 @@ private fun ColorValueCopyRow(
                 )
                 Icon(
                     imageVector = DsRoundedIcons.Copy,
-                    contentDescription = "复制",
+                    contentDescription = stringResource(R.string.copy_text),
                     tint = accent,
                     modifier = Modifier.size(16.dp),
                 )

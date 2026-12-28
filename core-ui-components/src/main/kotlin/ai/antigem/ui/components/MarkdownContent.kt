@@ -444,35 +444,35 @@ fun MarkdownAlertView(
             accentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             lightBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
             darkBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-            defaultTitle = "备注",
+            defaultTitle = stringResource(R.string.markdown_alert_note),
             icon = DsRoundedIcons.About
         )
         AlertType.TIP -> AlertStyle(
             accentColor = chatContentColors().interaction,
             lightBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
             darkBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-            defaultTitle = "提示",
+            defaultTitle = stringResource(R.string.markdown_alert_tip),
             icon = DsRoundedIcons.Lightbulb
         )
         AlertType.IMPORTANT -> AlertStyle(
             accentColor = chatContentColors().activity,
             lightBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
             darkBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-            defaultTitle = "重要",
+            defaultTitle = stringResource(R.string.markdown_alert_important),
             icon = DsRoundedIcons.Warning
         )
         AlertType.WARNING -> AlertStyle(
             accentColor = chatContentColors().warning,
             lightBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
             darkBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-            defaultTitle = "警告",
+            defaultTitle = stringResource(R.string.markdown_alert_warning),
             icon = DsRoundedIcons.Warning
         )
         AlertType.CAUTION -> AlertStyle(
             accentColor = chatContentColors().error,
             lightBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
             darkBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-            defaultTitle = "注意",
+            defaultTitle = stringResource(R.string.markdown_alert_caution),
             icon = DsRoundedIcons.Error
         )
     }

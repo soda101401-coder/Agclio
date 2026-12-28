@@ -80,9 +80,9 @@ internal fun TeamDotPullDownHudOverlay(
                     }
                 }
                 val statusLabel = when {
-                    inGroup && state.groupRunning -> "讨论中"
-                    inGroup -> "${members.size} 位成员"
-                    state.coordinatorRunning || state.coordinatorTyping -> "回复中"
+                    inGroup && state.groupRunning -> stringResource(R.string.team_dot_hud_status_discussing)
+                    inGroup -> stringResource(R.string.team_dot_hud_status_members_count, members.size)
+                    state.coordinatorRunning || state.coordinatorTyping -> stringResource(R.string.team_dot_hud_status_replying)
                     else -> state.coordinatorModelId.ifBlank { state.coordinatorDisplayName }
                 }
                 val statusDot = when {
@@ -107,7 +107,7 @@ internal fun TeamDotPullDownHudOverlay(
                                 horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                             ) {
                                 DsPresetChip(
-                                    label = "Dot · 单聊",
+                                    label = stringResource(R.string.team_dot_hud_mode_direct),
                                     selected = !inGroup,
                                     enabled = inputEnabled,
                                     onClick = {
@@ -117,7 +117,7 @@ internal fun TeamDotPullDownHudOverlay(
                                     modifier = Modifier.weight(1f),
                                 )
                                 DsPresetChip(
-                                    label = "群聊 · ${members.size + 1}",
+                                    label = stringResource(R.string.team_dot_hud_mode_group, members.size + 1),
                                     selected = inGroup,
                                     enabled = inputEnabled,
                                     onClick = {
@@ -130,14 +130,14 @@ internal fun TeamDotPullDownHudOverlay(
 
                             if (inGroup) {
                                 val routingText = when (state.groupRoutingPolicy) {
-                                    GroupRoutingPolicy.AUTONOMOUS -> "智能发言"
-                                    GroupRoutingPolicy.ROUND_ROBIN -> "轮流发言"
-                                    GroupRoutingPolicy.AUTO_RELAY -> "自动接力"
-                                    GroupRoutingPolicy.MENTION_ONLY -> "仅 @ 触发"
+                                    GroupRoutingPolicy.AUTONOMOUS -> stringResource(R.string.team_dot_routing_autonomous)
+                                    GroupRoutingPolicy.ROUND_ROBIN -> stringResource(R.string.team_dot_routing_round_robin)
+                                    GroupRoutingPolicy.AUTO_RELAY -> stringResource(R.string.team_dot_routing_auto_relay)
+                                    GroupRoutingPolicy.MENTION_ONLY -> stringResource(R.string.team_dot_routing_mention_only)
                                 }
                                 val readingCount = state.groupReadingMemberIds.size
                                 val subtitle = if (readingCount > 0) {
-                                    "$routingText · $readingCount 位正在看消息"
+                                    stringResource(R.string.team_dot_hud_reading_members, routingText, readingCount)
                                 } else {
                                     routingText
                                 }
@@ -157,9 +157,9 @@ internal fun TeamDotPullDownHudOverlay(
                                             val isReading = member.memberId in state.groupReadingMemberIds
                                             val status = latestReceipts[member.memberId]
                                             val chipText = when {
-                                                isReading || status == GroupReadStatus.READING -> "${member.displayName} · 正在看"
-                                                status == GroupReadStatus.SPEAKING -> "${member.displayName} · 发言中"
-                                                status == GroupReadStatus.PASSED -> "${member.displayName} · 已读"
+                                                isReading || status == GroupReadStatus.READING -> stringResource(R.string.team_dot_hud_chip_reading, member.displayName)
+                                                status == GroupReadStatus.SPEAKING -> stringResource(R.string.team_dot_hud_chip_speaking, member.displayName)
+                                                status == GroupReadStatus.PASSED -> stringResource(R.string.team_dot_hud_chip_passed, member.displayName)
                                                 else -> member.displayName
                                             }
                                             DsPresetChip(
@@ -176,14 +176,14 @@ internal fun TeamDotPullDownHudOverlay(
                                 }
                             } else {
                                 val profileLabel = when (state.dotWorkProfile) {
-                                    DotWorkProfile.PURE_CHAT -> "纯聊模式"
-                                    DotWorkProfile.WORK -> "工作协同模式"
+                                    DotWorkProfile.PURE_CHAT -> stringResource(R.string.team_dot_profile_pure_chat)
+                                    DotWorkProfile.WORK -> stringResource(R.string.team_dot_profile_work)
                                 }
                                 val activeCount = state.activeNodes.size
                                 val modelLabel = state.coordinatorModelId.ifBlank { state.coordinatorDisplayName }
                                 Text(
                                     text = if (activeCount > 0) {
-                                        "$profileLabel · $modelLabel · $activeCount 个进行中任务"
+                                        stringResource(R.string.team_dot_hud_active_tasks, profileLabel, modelLabel, activeCount)
                                     } else {
                                         "$profileLabel · $modelLabel"
                                     },
@@ -194,7 +194,7 @@ internal fun TeamDotPullDownHudOverlay(
 
                             DsHairlineDivider()
                             DsButton(
-                                text = if (inGroup) "群聊详情" else "Dot 控制台",
+                                text = stringResource(if (inGroup) R.string.team_dot_hud_group_details else R.string.team_dot_hud_dot_console),
                                 inputEnabled = inputEnabled,
                                 size = DsButtonSize.COMPACT,
                                 modifier = Modifier.fillMaxWidth(),
