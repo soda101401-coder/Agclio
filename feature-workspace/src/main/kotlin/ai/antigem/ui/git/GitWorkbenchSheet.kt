@@ -73,10 +73,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalClipboardManager
+import ai.antigem.ui.components.copyPlainTextToClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -634,7 +633,7 @@ fun GitWorkbenchSheet(
 
 @Composable
 private fun GitFullDiffDialog(path: String, diff: String, onDismiss: () -> Unit) {
-    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     DsFullScreenDialog(onDismissRequest = onDismiss) {
         DsPageFrame(
             overlayHeader = true,
@@ -649,7 +648,7 @@ private fun GitFullDiffDialog(path: String, diff: String, onDismiss: () -> Unit)
                     DsTopBarIconButton(
                         icon = DsRoundedIcons.Copy,
                         contentDescription = stringResource(R.string.file_link_handler_copy_content),
-                        onClick = { clipboard.setText(AnnotatedString(diff)) },
+                        onClick = { copyPlainTextToClipboard(context, path, diff) },
                     )
                 }
             },

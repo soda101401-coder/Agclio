@@ -4,8 +4,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.daemon.DiffReviewDrafts
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
-import ai.antigem.ui.components.AppToastHelper
-import ai.antigem.ui.components.ChatToastType
+import ai.antigem.ui.components.copyPlainTextToClipboard
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
@@ -20,10 +19,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
 
 internal data class DiffReviewTarget(val scope: String, val identity: String, val conversationId: String?)
 
@@ -43,7 +40,6 @@ internal fun rememberDiffReviewControls(
     lines: List<ParsedDiffLine>
 ): DiffReviewControls {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
     val store = remember(context) { context.getSharedPreferences("ide_diff_review", 0) }
     val identity = remember(target, path) { diffReviewHash(target.scope, target.identity, path) }
     val version = remember(rawDiff) { diffReviewHash(rawDiff) }
@@ -89,8 +85,7 @@ internal fun rememberDiffReviewControls(
             onDismiss = { draftDialog = false },
             onConfirm = {
                 if (origin == null) {
-                    clipboard.setText(AnnotatedString(draft))
-                    AppToastHelper.showToast(context.getString(R.string.code_block_copied), ChatToastType.SUCCESS)
+                    copyPlainTextToClipboard(context, path, draft, toastMessage = context.getString(R.string.code_block_copied))
                 } else DiffReviewDrafts.offer(context, origin, draft)
                 store.edit().remove(draftKey).apply()
                 draft = ""

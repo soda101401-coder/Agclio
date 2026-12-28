@@ -3,8 +3,7 @@ package ai.antigem.ui.ide
 import ai.antigem.core.resources.R
 import ai.antigem.data.daemon.GitStatusResponse
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.components.AppToastHelper
-import ai.antigem.ui.components.ChatToastType
+import ai.antigem.ui.components.copyPlainTextToClipboard
 import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -39,11 +38,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -194,7 +191,6 @@ internal fun GitExecutionOutputDialog(
     onDismissError: () -> Unit
 ) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
     val running = remoteJob != null
     val rawOutput = executionError?.second.orEmpty()
     val output = if (running) remoteLog else rawOutput
@@ -225,10 +221,11 @@ internal fun GitExecutionOutputDialog(
                             icon = DsRoundedIcons.Copy,
                             contentDescription = stringResource(R.string.workspace_guidance_git_output_copy),
                             onClick = {
-                                clipboard.setText(AnnotatedString(rawOutput))
-                                AppToastHelper.showToast(
-                                    context.getString(R.string.workspace_guidance_git_output_copied),
-                                    ChatToastType.SUCCESS,
+                                copyPlainTextToClipboard(
+                                    context,
+                                    title,
+                                    rawOutput,
+                                    toastMessage = context.getString(R.string.workspace_guidance_git_output_copied),
                                 )
                             },
                         )

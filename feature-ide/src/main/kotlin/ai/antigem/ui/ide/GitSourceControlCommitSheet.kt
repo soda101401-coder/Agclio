@@ -9,6 +9,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
+import ai.antigem.ui.components.copyPlainTextToClipboard
 import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsHintBanner
@@ -37,11 +38,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.launch
@@ -92,7 +91,6 @@ internal fun CommitReferenceDialog(
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     var resolvedProjectPath by remember(reference) { mutableStateOf(reference.projectPath) }
@@ -105,8 +103,7 @@ internal fun CommitReferenceDialog(
 
     fun sameConnection() = reference.connectionScope == ai.antigem.data.local.RustPublicServices.gitConnectionScope()
     fun copyHash(hash: String, label: String = context.getString(R.string.ide_git_copied_sha, hash)) {
-        clipboard.setText(AnnotatedString(hash))
-        AppToastHelper.showToast(label, ChatToastType.SUCCESS)
+        copyPlainTextToClipboard(context, "git_commit_sha", hash, toastMessage = label)
     }
 
     LaunchedEffect(reference, reloadNonce) {
