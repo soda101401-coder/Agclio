@@ -52,15 +52,6 @@ internal class ShizukuBackgroundDisplayClient(
         }) { Unit }
     }
 
-    suspend fun mute(displayId: Int, packageName: String) = withContext(Dispatchers.IO) {
-        if (ShizukuAutomation.status() != ShizukuAutomation.Status.READY) return@withContext
-        val binder = remote?.takeIf { it.isBinderAlive } ?: return@withContext
-        call(binder, ShizukuBackgroundDisplayService.MUTE, {
-            writeInt(displayId)
-            writeString(packageName)
-        }) { Unit }
-    }
-
     suspend fun close() = withContext(NonCancellable) {
         val binder = remote
         remote = null

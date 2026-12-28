@@ -251,13 +251,6 @@ object ExperimentalPhoneSession {
                 run.bridge.launch(scope.displayId, target)
             } else {
                 // Keep the caller's ordinary app permissions for links and settings actions.
-                try {
-                    run.bridge.mute(scope.displayId, target.packageName)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    Unit
-                }
                 val options = ActivityOptions.makeBasic().setLaunchDisplayId(scope.displayId)
                 run.context.startActivity(page.addFlags(ShizukuBackgroundDisplayService.INDEPENDENT_TASK_FLAGS), options.toBundle())
             }

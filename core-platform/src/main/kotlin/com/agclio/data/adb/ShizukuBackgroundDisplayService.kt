@@ -32,12 +32,10 @@ import kotlin.system.exitProcess
 
 /**
  * Shizuku shell UserService owning the independent display lifecycle: display creation,
- * activity launch/resume, display-scoped key injection, and best-effort audio muting
- * with automatic restore on release or owner process death.
+ * activity launch/resume, and display-scoped key injection.
  */
 class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder() {
     private val appUid = appContext.applicationInfo.uid
-    private val userId = appUid / 100_000
     private var active: OwnedDisplay? = null
     private val lock = Any()
 
@@ -48,9 +46,8 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
         val surface: Surface,
         val host: Context,
     ) {
-        // Lookup hints only. Task membership and audio state are reconciled against Android.
+        // A lookup hint only. Task ids and display membership can change between launches.
         val launched = mutableSetOf<ComponentName>()
-        val muted = mutableSetOf<String>()
     }
 
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
@@ -59,7 +56,7 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
             synchronized(lock) { releaseLocked() }
             exitProcess(0)
         }
-        if (code !in CREATE..MUTE) return super.onTransact(code, data, reply, flags)
+        if (code !in CREATE..KEY) return super.onTransact(code, data, reply, flags)
         data.enforceInterface(DESCRIPTOR)
         checkNotNull(reply)
         if (getCallingUid() != appUid || Process.myUid() != SHELL_UID) {
@@ -97,13 +94,6 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
                             val keyCode = data.readInt()
                             val current = requireOwned(owner, displayId)
                             injectKey(current, keyCode)
-                            reply.writeNoException()
-                        }
-                        MUTE -> {
-                            val displayId = data.readInt()
-                            val pkg = requireNotNull(data.readString())
-                            val current = requireOwned(owner, displayId)
-                            muteIfNotOnMain(current, pkg)
                             reply.writeNoException()
                         }
                     }
@@ -173,7 +163,6 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
         check(current.display.display.isValid) { "Android removed the independent display." }
         val id = current.display.display.displayId
         val start = SystemClock.elapsedRealtime()
-        muteIfNotOnMain(current, target.packageName)
         if (target in current.launched && resumeOnDisplay(context, id, target)) {
             Log.d("AndroidPhoneHost", "display=$id resumeDispatchMs=${SystemClock.elapsedRealtime() - start}")
             return
@@ -216,26 +205,6 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
         method.invoke(manager, event, mode) as? Boolean ?: false
     }.getOrDefault(false)
 
-    private fun muteIfNotOnMain(current: OwnedDisplay, pkg: String) {
-        val mainTop = topPackageOnDisplay(current.host, Display.DEFAULT_DISPLAY)
-        if (mainTop != null && mainTop in current.muted) {
-            setPlayAudio(current.host, mainTop, "allow")
-            current.muted.remove(mainTop)
-        }
-        if (pkg.isBlank() || pkg == appContext.packageName || pkg == mainTop || pkg in current.muted) return
-        if (setPlayAudio(current.host, pkg, "ignore")) current.muted.add(pkg)
-    }
-
-    private fun setPlayAudio(context: Context, pkg: String, mode: String): Boolean {
-        if (!PACKAGE_NAME.matches(pkg)) return false
-        val u = userId.toString()
-        val uid = runCatching { context.packageManager.getPackageUid(pkg, 0) }.getOrNull()?.takeIf { it >= 0 }
-        val pkgOk = runShell("/system/bin/cmd", "appops", "set", "--user", u, pkg, "PLAY_AUDIO", mode)
-        val uidOk = uid != null &&
-            runShell("/system/bin/cmd", "appops", "set", "--user", u, "--uid", uid.toString(), "PLAY_AUDIO", mode)
-        return pkgOk || uidOk
-    }
-
     private fun runShell(vararg cmd: String): Boolean = runCatching {
         val process = ProcessBuilder(*cmd)
             .redirectOutput(ProcessBuilder.Redirect.DISCARD)
@@ -247,15 +216,6 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
             process.destroyForcibly()
         }
     }.getOrDefault(false)
-
-    @Suppress("DEPRECATION")
-    private fun topPackageOnDisplay(context: Context, displayId: Int): String? {
-        val manager = context.getSystemService(ActivityManager::class.java) ?: return null
-        val field = taskDisplayId ?: return null
-        return runCatching {
-            manager.getRunningTasks(16).firstOrNull { field.getInt(it) == displayId }?.topActivity?.packageName
-        }.getOrNull()
-    }
 
     /** Read only on a return visit. A missing task observation leaves the normal launch path intact. */
     @Suppress("DEPRECATION")
@@ -293,16 +253,12 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
     private fun releaseLocked() {
         val current = active ?: return
         active = null
-        val toRestore = current.muted.toList()
-        current.muted.clear()
-        toRestore.forEach { pkg -> runCatching { setPlayAudio(current.host, pkg, "allow") } }
         runCatching { current.owner.unlinkToDeath(current.ownerDeath, 0) }
         runCatching { current.display.release() }
         runCatching { current.surface.release() }
     }
 
     companion object {
-        private val PACKAGE_NAME = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$")
         private val taskDisplayId by lazy {
             runCatching { ActivityManager.RunningTaskInfo::class.java.getField("displayId") }.getOrNull()
         }
@@ -327,7 +283,6 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
         const val LAUNCH = CREATE + 1
         const val CLOSE = CREATE + 2
         const val KEY = CREATE + 3
-        const val MUTE = CREATE + 4
         private const val DESTROY = 16777115
         private const val SHELL_UID = 2000
         private const val SHELL_PACKAGE = "com.android.shell"
