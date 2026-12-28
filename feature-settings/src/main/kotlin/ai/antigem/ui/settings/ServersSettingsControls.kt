@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.components.copyPlainTextToClipboard
+
 import ai.antigem.ui.designsystem.DsInlineHint
 import ai.antigem.data.preferences.AppBuildConfig
 import ai.antigem.core.resources.R
@@ -33,7 +35,6 @@ import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTopBarIconButton
 import ai.antigem.ui.designsystem.dsStatusContentColor
-import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -174,17 +175,11 @@ internal fun PortForwardsCard(
                         title = stringResource(R.string.forward_copy),
                         icon = DsRoundedIcons.Copy,
                         onClick = {
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                            val copied = try {
-                                if (cm == null) false else {
-                                    cm.setPrimaryClip(android.content.ClipData.newPlainText(
-                                        context.getString(R.string.forward_clipboard_label), "http://127.0.0.1:${current.localPort}"
-                                    ))
-                                    true
-                                }
-                            } catch (_: RuntimeException) {
-                                false
-                            }
+                            val copied = copyPlainTextToClipboard(
+                                context = context,
+                                label = context.getString(R.string.forward_clipboard_label),
+                                text = "http://127.0.0.1:${current.localPort}",
+                            )
                             AppToastHelper.showToast(
                                 context.getString(if (copied) R.string.forward_copied else R.string.forward_copy_failed),
                                 if (copied) ChatToastType.SUCCESS else ChatToastType.ERROR

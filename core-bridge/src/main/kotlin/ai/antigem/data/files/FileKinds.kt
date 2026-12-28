@@ -1,5 +1,7 @@
 package ai.antigem.data.files
 
+import ai.antigem.data.local.LocalEnvironmentManager
+
 import android.webkit.MimeTypeMap
 import androidx.compose.ui.graphics.Color
 import java.util.Locale
@@ -135,14 +137,5 @@ object FileKinds {
         FileKind.BINARY -> Color(0xFF94A3B8)
     }
 
-    fun formatSize(bytes: Long): String {
-        if (bytes < 1024) return "$bytes B"
-        val units = arrayOf("KB", "MB", "GB", "TB")
-        var v = bytes.toDouble() / 1024
-        var i = 0
-        while (v >= 1024 && i < units.lastIndex) {
-            v /= 1024; i++
-        }
-        return if (v >= 100) String.format(Locale.getDefault(), "%.0f %s", v, units[i]) else String.format(Locale.getDefault(), "%.1f %s", v, units[i])
-    }
+    fun formatSize(bytes: Long): String = LocalEnvironmentManager.formatFileSize(bytes)
 }

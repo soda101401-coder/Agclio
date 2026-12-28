@@ -1,16 +1,14 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.components.copyPlainTextToClipboard
+
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AppBuildConfig
 import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.ui.components.AppToastHelper
-import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsRow
-import android.content.ClipData
-import android.content.ClipboardManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
@@ -42,10 +40,7 @@ internal fun CopyBuildDiagnosticsRow() {
                         phase = distro?.let { LinuxEnvironmentManager.states.value[it]?.phase },
                     )
                 }
-                context.getSystemService(ClipboardManager::class.java)
-                    ?.setPrimaryClip(ClipData.newPlainText(label, report))
-                    ?: return@launch
-                AppToastHelper.showToast(context.getString(R.string.agclio_build_diagnostics_copied), ChatToastType.SUCCESS)
+                copyPlainTextToClipboard(context, label, report, context.getString(R.string.agclio_build_diagnostics_copied))
             }
         }
     )

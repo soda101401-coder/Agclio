@@ -19,9 +19,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.res.stringResource
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -198,9 +195,7 @@ fun FileDetailsDialog(
                     else -> stringResource(R.string.file_link_handler_open_with)
                 },
                 onSecondary = {
-                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.setPrimaryClip(ClipData.newPlainText("File Path", details.fullPath))
-                    AppToastHelper.showToast(context.getString(R.string.file_details_dialog_path_copied), ChatToastType.SUCCESS)
+                    copyPlainTextToClipboard(context, "File Path", details.fullPath, context.getString(R.string.file_details_dialog_path_copied))
                 },
                 onPrimary = {
                     onDismiss()
@@ -238,9 +233,7 @@ fun MarkdownDocViewerModal(
                     copyLabel = stringResource(R.string.file_link_handler_copy_content),
                     onBack = onDismiss,
                     onCopy = {
-                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.setPrimaryClip(ClipData.newPlainText("Markdown Content", content))
-                        AppToastHelper.showToast(context.getString(R.string.code_block_copied), ChatToastType.SUCCESS)
+                        copyPlainTextToClipboard(context, "Markdown Content", content, context.getString(R.string.code_block_copied))
                     },
                     // The existing host owns dismissal and editor navigation.
                     onEdit = { onOpenInIde(filePath) },

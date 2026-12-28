@@ -5,11 +5,12 @@
 
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.components.openExternalUrl
+
 import ai.antigem.theme.DsPopupTriggerState
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.components.openAgentSignInBrowser
-import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import androidx.compose.animation.*
@@ -160,12 +161,7 @@ internal fun PendingAgyLoginDialogsHost(
                 dismissLabel = if (verifyUrl != null) stringResource(R.string.accounts_ui_cancel) else stringResource(R.string.accounts_ui_close),
                 onConfirm = {
                     if (verifyUrl != null) {
-                        try {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(verifyUrl)).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            }
-                            context.startActivity(intent)
-                        } catch (e: Exception) {
+                        openExternalUrl(context, verifyUrl).onFailure { e ->
                             android.util.Log.e("ChatScreen", "Failed to open browser: ${e.message}")
                         }
                     }

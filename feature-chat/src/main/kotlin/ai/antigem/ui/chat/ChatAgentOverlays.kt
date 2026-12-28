@@ -1,5 +1,7 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.components.openExternalUrl
+
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentConnection
@@ -77,10 +79,7 @@ internal fun ChatCloudDialogsHost(
                 onDismissCloudPreview()
                 runCatching {
                     val url = ai.antigem.data.agent.agy.CloudPreviewServer.urlFor(previewConvId, port)
-                    context.startActivity(
-                        android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
-                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                    )
+                    openExternalUrl(context, url).getOrThrow()
                 }.onFailure {
                     AppToastHelper.showToast(
                         context.getString(R.string.main_ui_couldn_t_open_the_browser, it.message),

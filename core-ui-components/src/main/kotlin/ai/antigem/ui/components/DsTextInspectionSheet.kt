@@ -5,9 +5,6 @@ import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsInsetBlock
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -105,9 +102,7 @@ fun DsTextInspectionSheet(
             DsButton(
                 text = copyLabel,
                 onClick = {
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText(clipLabel, copyText))
-                    AppToastHelper.showToast(copiedMessage, ChatToastType.SUCCESS)
+                    copyPlainTextToClipboard(context, clipLabel, copyText, copiedMessage)
                 },
                 kind = DsButtonKind.PRIMARY,
                 modifier = Modifier.fillMaxWidth(),

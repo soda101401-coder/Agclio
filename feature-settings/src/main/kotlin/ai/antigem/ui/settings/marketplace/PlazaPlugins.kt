@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings.marketplace
 
+import ai.antigem.ui.components.copyPlainTextToClipboard
+
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.extensions.marketplace.OpenCodeNpmPluginItem
 import ai.antigem.data.agent.extensions.marketplace.PluginMarketplaceSourcePreset
@@ -21,9 +23,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.settings.SettingsSectionFooter
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -207,8 +206,7 @@ internal fun PlazaPlugins(
                 npmItems.forEachIndexed { i, pkg ->
                     if (i > 0) DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                     val copySpec: () -> Unit = {
-                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        cm?.setPrimaryClip(ClipData.newPlainText("opencode-plugin", pkg.packageName))
+                        copyPlainTextToClipboard(context, "opencode-plugin", pkg.packageName)
                         plazaToast(context.getString(R.string.ext_plaza_plugins_opencode_copy_toast, pkg.packageName), ok = true)
                     }
                     OpenCodeNpmRow(

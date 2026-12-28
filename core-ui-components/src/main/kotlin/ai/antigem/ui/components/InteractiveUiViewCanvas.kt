@@ -17,9 +17,6 @@ import ai.antigem.ui.designsystem.DsTopBarCapsuleAction
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.net.Uri
 import android.widget.FrameLayout
 import androidx.compose.animation.core.animateFloatAsState
@@ -94,9 +91,7 @@ internal fun InteractiveUiRuntimeErrorBanner(
         tone = DsStatusTone.DANGER,
         actionLabel = stringResource(R.string.interactive_ui_view_copy_error),
         onAction = {
-            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("Preview Error", error))
-            AppToastHelper.showToast(context.getString(R.string.interactive_ui_view_copied_error))
+            copyPlainTextToClipboard(context, "Preview Error", error, context.getString(R.string.interactive_ui_view_copied_error), ChatToastType.INFO)
         },
         modifier = Modifier.padding(top = AgclioDesign.spacing.xs)
     )

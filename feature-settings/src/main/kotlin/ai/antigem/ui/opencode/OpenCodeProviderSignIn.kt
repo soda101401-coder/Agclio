@@ -1,5 +1,9 @@
 package ai.antigem.ui.opencode
 
+import ai.antigem.ui.components.openExternalUrl
+
+import ai.antigem.ui.components.copyPlainTextToClipboard
+
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSegmentOption
@@ -33,11 +37,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.settings.SettingsSheet
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -153,9 +152,9 @@ internal fun ProviderSignInSheet(backend: OpenCodeSessionFacade, integ: OpenCode
                 autoOpen = false
                 val a = state.attempt ?: return@LaunchedEffect
                 now = System.currentTimeMillis()
-                a.userCode?.let { c -> (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Code", c)) }
+                a.userCode?.let { c -> copyPlainTextToClipboard(context, "Code", c) }
                 if (a.url.isNotBlank()) {
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(a.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    openExternalUrl(context, a.url)
                         .onFailure { failed = context.getString(R.string.agclio_opencode_auth_no_browser) }
                 }
             }
@@ -231,7 +230,7 @@ internal fun ProviderSignInSheet(backend: OpenCodeSessionFacade, integ: OpenCode
                                     label = stringResource(R.string.code_block_copy_code),
                                     tint = MaterialTheme.colorScheme.onSurface,
                                     onClick = {
-                                        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Code", code))
+                                        copyPlainTextToClipboard(context, "Code", code)
                                         showOpenCodeProviderToast(context.getString(R.string.agclio_opencode_auth_copied))
                                     }
                                 )
@@ -248,8 +247,8 @@ internal fun ProviderSignInSheet(backend: OpenCodeSessionFacade, integ: OpenCode
                         leadingIcon = DsRoundedIcons.External,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
-                            if (code != null) (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Code", code))
-                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(a.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            if (code != null) copyPlainTextToClipboard(context, "Code", code)
+                            openExternalUrl(context, a.url)
                                 .onFailure { showOpenCodeProviderToast(context.getString(R.string.agclio_opencode_auth_no_browser), ok = false) }
                         }
                     )

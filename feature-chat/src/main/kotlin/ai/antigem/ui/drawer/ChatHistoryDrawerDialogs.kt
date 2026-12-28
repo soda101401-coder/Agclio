@@ -1,5 +1,9 @@
 package ai.antigem.ui.drawer
 
+import ai.antigem.ui.designsystem.DsChoiceSurfaceKind
+
+import ai.antigem.ui.designsystem.DsChoiceSurface
+
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
@@ -353,24 +357,14 @@ fun SearchChatsDialog(
                 ) {
                         items(results, key = { it.id }) { conv ->
                             val isSelected = conv.id == currentConversationId
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.1f) else MaterialTheme.colorScheme.surfaceVariant.copy(
-                                    alpha = 0.35f
-                                ),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outlineVariant.copy(
-                                        alpha = 0.15f
-                                    )
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        onSelectConversation(conv.id)
-                                        onDismiss()
-                                    }
+                            DsChoiceSurface(
+                                selected = isSelected,
+                                onClick = {
+                                    onSelectConversation(conv.id)
+                                    onDismiss()
+                                },
+                                kind = DsChoiceSurfaceKind.PICKER,
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Column(modifier = Modifier.padding(12.dp)) {
                                     Row(

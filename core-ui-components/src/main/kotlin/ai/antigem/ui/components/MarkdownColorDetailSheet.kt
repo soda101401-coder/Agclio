@@ -11,9 +11,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsGroupedCardColor
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -260,9 +257,7 @@ internal fun ColorDetailBottomSheet(
     val darkRatio = colorContrastRatio(selection.color, Color(0xFF141416))
 
     fun copyValue(label: String, value: String) {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText(label, value))
-        AppToastHelper.showToast("已复制 $value")
+        copyPlainTextToClipboard(context, label, value, "已复制 $value", ChatToastType.INFO)
     }
 
     DsBottomSheet(

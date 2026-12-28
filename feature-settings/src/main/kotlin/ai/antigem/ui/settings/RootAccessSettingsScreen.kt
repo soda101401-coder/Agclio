@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.components.copyPlainTextToClipboard
+
 import ai.antigem.core.resources.R
 import ai.antigem.data.automation.AndroidAutomation
 import ai.antigem.data.local.LinuxEnvironmentManager
@@ -23,8 +25,6 @@ import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSettingsSubPage
 import ai.antigem.ui.designsystem.DsStatusTone
-import android.content.ClipData
-import android.content.ClipboardManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -211,13 +211,7 @@ internal fun RootAccessSettingsScreen(
                             DsButton(
                                 text = stringResource(R.string.linux_root_mode_copy_report),
                                 onClick = {
-                                    val cm = context.getSystemService(ClipboardManager::class.java)
-                                    cm?.setPrimaryClip(
-                                        ClipData.newPlainText(
-                                            "Agclio Root Diagnostics",
-                                            currentReport.toCopyableReport(),
-                                        )
-                                    )
+                                    copyPlainTextToClipboard(context, "Agclio Root Diagnostics", currentReport.toCopyableReport())
                                     feedback = context.getString(R.string.linux_root_mode_copied_report) to DsStatusTone.NEUTRAL
                                 },
                                 kind = DsButtonKind.TEXT,

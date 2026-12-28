@@ -1,5 +1,7 @@
 package ai.antigem.data.remote
 
+import ai.antigem.data.local.KeystoreSecretPrefs
+
 import android.content.Context
 
 /** Persistent configuration backing [ExternalMcpGateway]. */
@@ -24,7 +26,8 @@ class InMemoryExternalMcpStore(
 
 /** SharedPreferences-backed store for stable port, Bearer token, and opt-in switches across launches. */
 class AndroidExternalMcpStore(context: Context) : ExternalMcpStore {
-    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     override var enabled: Boolean
         get() = prefs.getBoolean(KEY_ENABLED, false)
@@ -39,8 +42,17 @@ class AndroidExternalMcpStore(context: Context) : ExternalMcpStore {
         }
 
     override var token: String
-        get() = prefs.getString(KEY_TOKEN, "").orEmpty()
-        set(value) { prefs.edit().putString(KEY_TOKEN, value).apply() }
+        get() = KeystoreSecretPrefs.getOrMigratePlaintext(
+            context = appContext,
+            namespace = PREFS_NAME,
+            key = KEY_TOKEN,
+            legacyPrefs = prefs,
+            legacyKey = KEY_TOKEN,
+        )
+        set(value) {
+            KeystoreSecretPrefs.set(appContext, PREFS_NAME, KEY_TOKEN, value)
+            if (prefs.contains(KEY_TOKEN)) prefs.edit().remove(KEY_TOKEN).apply()
+        }
 
     override var allowReadSessions: Boolean
         get() = prefs.getBoolean(KEY_ALLOW_READ_SESSIONS, true)

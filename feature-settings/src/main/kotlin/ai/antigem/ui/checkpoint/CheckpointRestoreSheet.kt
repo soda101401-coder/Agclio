@@ -1,5 +1,7 @@
 package ai.antigem.ui.checkpoint
 
+import ai.antigem.data.local.LocalEnvironmentManager
+
 import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDangerRow
@@ -567,9 +569,4 @@ fun formatCheckpointTime(ms: Long): String {
     }
 }
 
-fun formatBytes(b: Long): String = when {
-    b >= 1L shl 30 -> String.format(Locale.US, "%.1f GB", b / (1L shl 30).toDouble())
-    b >= 1L shl 20 -> String.format(Locale.US, "%.1f MB", b / (1L shl 20).toDouble())
-    b >= 1L shl 10 -> String.format(Locale.US, "%d KB", b / (1L shl 10))
-    else -> "$b B"
-}
+fun formatBytes(b: Long): String = LocalEnvironmentManager.formatFileSize(b)

@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.components.copyPlainTextToClipboard
+
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsOptionRow
@@ -11,8 +13,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -237,8 +237,7 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
 }
 
 private fun copyText(context: Context, text: String) {
-    (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
-        ?.setPrimaryClip(ClipData.newPlainText("Agclio setup prompt", text))
+    copyPlainTextToClipboard(context, "Agclio setup prompt", text)
 }
 
 /** A small "Set up with AI" link under an error, to open [SetupWithAiDialog] again. */

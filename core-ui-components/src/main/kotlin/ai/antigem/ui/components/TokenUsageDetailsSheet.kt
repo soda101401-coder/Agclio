@@ -1,9 +1,6 @@
 package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -235,9 +232,7 @@ internal fun TurnUsageDetailsBody(
                                 label = stringResource(R.string.token_usage_details_sheet_model),
                                 value = model.substringAfter('/').takeIf { model.contains('/') } ?: model,
                                 onClick = {
-                                    (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                                        .setPrimaryClip(ClipData.newPlainText("Model", model))
-                                    AppToastHelper.showToast(context.getString(R.string.reply_usage_model_copied), ChatToastType.SUCCESS)
+                                    copyPlainTextToClipboard(context, "Model", model, context.getString(R.string.reply_usage_model_copied))
                                 }
                             )
                             if (model.contains('/')) {

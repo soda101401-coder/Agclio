@@ -1,5 +1,7 @@
 package ai.antigem.ui.run
 
+import ai.antigem.ui.components.openExternalUrl
+
 import ai.antigem.core.resources.R
 import ai.antigem.data.preferences.WebPreviewPrefs
 import ai.antigem.data.run.RunEntry
@@ -28,7 +30,6 @@ import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
-import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.webkit.WebView
@@ -373,11 +374,7 @@ internal fun WebPreviewPanel(
                 label = stringResource(R.string.run_preview_open_external),
                 enabled = state.url.isNotBlank(),
                 onClick = {
-                    runCatching {
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse(state.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
-                    }.onFailure {
+                    openExternalUrl(context, state.url).onFailure {
                         AppToastHelper.showToast(it.message ?: "Failed to open browser", ChatToastType.ERROR)
                     }
                 },

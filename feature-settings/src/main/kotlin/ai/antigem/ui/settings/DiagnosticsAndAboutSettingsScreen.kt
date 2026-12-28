@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.components.openExternalUrl
+
 import ai.antigem.ui.components.ChatToastType
 
 import ai.antigem.ui.components.AppToastHelper
@@ -18,8 +20,6 @@ import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.updater.AGCLIO_PROJECT_URL
 import ai.antigem.ui.updater.AppUpdateDialog
-import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -58,8 +58,9 @@ internal fun AboutSubScreen(
     val buildTitle = stringResource(R.string.agclio_about_build)
     val licenseTitle = stringResource(R.string.agclio_about_license)
     fun openUrl(url: String) {
-        try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-        catch (e: Exception) { AppToastHelper.showToast(context.getString(R.string.settings_system_settings_failed, e.message), ChatToastType.ERROR) }
+        openExternalUrl(context, url).onFailure { e ->
+            AppToastHelper.showToast(context.getString(R.string.settings_system_settings_failed, e.message), ChatToastType.ERROR)
+        }
     }
     updateInfo?.let { AppUpdateDialog(updateInfo = it, onDismiss = { updateInfo = null }) }
     DsSettingsSubPage {

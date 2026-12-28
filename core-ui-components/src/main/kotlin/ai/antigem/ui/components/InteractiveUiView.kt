@@ -5,9 +5,6 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsLoadingRow
 import android.annotation.SuppressLint
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -283,9 +280,7 @@ fun InteractiveUiView(
             isDark = isDark,
             onDownloadHtml = onDownloadHtml,
             onCopyCode = {
-                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText(resolvedTitle, displayedRawHtml))
-                AppToastHelper.showToast(context.getString(R.string.interactive_ui_view_copied_code))
+                copyPlainTextToClipboard(context, resolvedTitle, displayedRawHtml, context.getString(R.string.interactive_ui_view_copied_code), ChatToastType.INFO)
             },
             onRestartApp = {
                 runtimeError = null

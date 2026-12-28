@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.components.copyPlainTextToClipboard
+
 import ai.antigem.core.resources.R
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.RemoteServerManager
@@ -334,9 +336,7 @@ internal fun ServersProxyPage(
                 val nginxVar = "http_" + edgeName.trim().lowercase().replace('-', '_')
                 val snippet = "map \$$nginxVar \$antigem_key_ok { default 0; \"${edgeValue.trim()}\" 1; }\n\n" +
                     "# put this in every server { } block of the bridge and of the hub:\nif (\$antigem_key_ok = 0) { return 444; }"
-                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                cm?.setPrimaryClip(android.content.ClipData.newPlainText("nginx rule", snippet))
-                AppToastHelper.showToast(context.getString(R.string.settings_nginx_rule_copied), ChatToastType.SUCCESS)
+                copyPlainTextToClipboard(context, "nginx rule", snippet, context.getString(R.string.settings_nginx_rule_copied))
             },
         )
     }

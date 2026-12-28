@@ -1,4 +1,6 @@
 package ai.antigem.ui.settings
+
+import ai.antigem.ui.components.openExternalUrl
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsInsetDivider
@@ -19,8 +21,6 @@ import ai.antigem.core.resources.R
 import ai.antigem.navigation.LocalAppNavigator
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.res.stringResource
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -779,5 +779,5 @@ private fun OnAppResume(onResume: () -> Unit) {
 }
 
 private fun openUrl(context: android.content.Context, url: String) {
-    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    openExternalUrl(context, url)
 }

@@ -1,5 +1,7 @@
 package ai.antigem.ui.files
 
+import ai.antigem.ui.components.copyPlainTextToClipboard
+
 import ai.antigem.core.resources.R
 import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.daemon.ProjectItem
@@ -9,8 +11,6 @@ import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.preferences.AuthPreferences
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
@@ -38,9 +38,7 @@ internal fun isForwardDirectoryMove(fromPath: String, toPath: String): Boolean {
 }
 
 internal fun copyText(context: Context, text: String) {
-    runCatching {
-        context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("path", text))
-    }
+    copyPlainTextToClipboard(context, "path", text)
 }
 
 internal enum class DestOp { COPY, MOVE, EXTRACT }

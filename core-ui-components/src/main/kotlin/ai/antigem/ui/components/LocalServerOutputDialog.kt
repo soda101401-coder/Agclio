@@ -125,9 +125,7 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
                     DsIconButton(icon = DsRoundedIcons.Copy,
                         label = stringResource(R.string.local_server_output_dialog_copy_log),
                         onClick = {
-                            val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                                as? android.content.ClipboardManager
-                            clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Service diagnostics", content))
+                            copyPlainTextToClipboard(context, "Service diagnostics", content)
                         }, modifier = Modifier.size(AgclioDesign.sizes.touchTarget))
                     if ((local || remote) && (status is LocalServerStatus.Error || status is LocalServerStatus.Stopped)) {
                         DsIconButton(icon = DsRoundedIcons.Play,
