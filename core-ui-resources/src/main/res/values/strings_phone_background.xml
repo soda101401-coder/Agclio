@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_background_title">Independent display (Preview)</string>
+    <string name="phone_background_idle">Off</string>
+    <string name="phone_background_starting">Creating display…</string>
+    <string name="phone_background_ready">Display %1$d · %2$d × %3$d</string>
+    <string name="phone_background_failed">Display unavailable</string>
+    <string name="phone_background_waiting_frame">Waiting for the first frame…</string>
+    <string name="phone_background_preview">Live preview of the independent display</string>
+    <string name="phone_background_note">Tests Agclio’s own display and live preview. Operating other apps is not included yet. Existing phone controls remain unchanged. Switch off here to release the display.</string>
+</resources>

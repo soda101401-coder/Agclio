@@ -43,6 +43,8 @@ internal fun PhoneAutomationSettings(
             })
     }
 
+    BackgroundPhoneSettings()
+
     if (running || status.state != State.READY) {
         val active = status.state == State.READY
         DsSectionHeader(stringResource(R.string.phone_controls))

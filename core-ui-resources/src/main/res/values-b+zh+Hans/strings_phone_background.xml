@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_background_title">独立副屏（预览）</string>
+    <string name="phone_background_idle">已关闭</string>
+    <string name="phone_background_starting">正在创建副屏…</string>
+    <string name="phone_background_ready">屏幕 %1$d · %2$d × %3$d</string>
+    <string name="phone_background_failed">副屏不可用</string>
+    <string name="phone_background_waiting_frame">等待副屏首帧…</string>
+    <string name="phone_background_preview">独立副屏实时预览</string>
+    <string name="phone_background_note">用于测试 Agclio 自有副屏及实时画面，暂不支持后台操作其他 App。原手机操控不变，在此关闭开关即可释放副屏。</string>
+</resources>
