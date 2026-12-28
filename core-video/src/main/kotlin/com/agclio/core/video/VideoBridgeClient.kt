@@ -163,6 +163,7 @@ class VideoBridgeClient(
         val shotCards: List<ShotCard> = emptyList(),
         val shotSheet: ShotSheet? = null,
         val contactSheetCount: Int = 0,
+        val error: String? = null,
     )
 
     @Serializable
@@ -405,7 +406,9 @@ class VideoBridgeClient(
         planId: String,
         scope: Scope? = null,
     ): StoryboardSnapshot = scoped(scope) { captured ->
-        getJson<StoryboardSnapshot>("${captured.baseUrl}/api/video/sessions/$planId/storyboard", captured.headers)
+        val snap = getJson<StoryboardSnapshot>("${captured.baseUrl}/api/video/sessions/$planId/storyboard", captured.headers)
+        if (!snap.error.isNullOrBlank()) throw IOException(snap.error)
+        snap
     }
 
     suspend fun upsertShots(
@@ -475,7 +478,14 @@ class VideoBridgeClient(
             if (!resp.isSuccessful && raw.isBlank()) {
                 throw IOException("HTTP ${resp.code} from $url")
             }
-            return json.decodeFromString(raw)
+            return try {
+                json.decodeFromString(raw)
+            } catch (err: Exception) {
+                if (!resp.isSuccessful) {
+                    throw IOException("HTTP ${resp.code}: ${raw.take(240)}", err)
+                }
+                throw err
+            }
         }
     }
 
@@ -494,7 +504,14 @@ class VideoBridgeClient(
             if (!resp.isSuccessful && raw.isBlank()) {
                 throw IOException("HTTP ${resp.code} from $url")
             }
-            return json.decodeFromString(raw)
+            return try {
+                json.decodeFromString(raw)
+            } catch (err: Exception) {
+                if (!resp.isSuccessful) {
+                    throw IOException("HTTP ${resp.code}: ${raw.take(240)}", err)
+                }
+                throw err
+            }
         }
     }
 

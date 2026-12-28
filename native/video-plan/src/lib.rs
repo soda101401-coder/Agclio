@@ -1068,4 +1068,92 @@ mod tests {
         assert!(plan.kept_segments[0].crop_rect.is_some());
         assert_eq!(plan.kept_segments[0].effects.len(), 1);
     }
+
+    #[test]
+    fn word_anchored_overlay_without_fallback_times_resolves_and_preserves_keyframes() {
+        let overlay: OverlayItem = serde_json::from_value(serde_json::json!({
+            "overlayId": "ov_anchor",
+            "kind": "callout",
+            "text": "重点来了",
+            "wordAnchor": { "phrase": "核心卖点" },
+            "keyframes": [
+                { "timeMs": 0, "scale": 0.9 },
+                { "timeMs": 800, "scale": 1.1 }
+            ]
+        }))
+        .expect("anchored overlay without outStartMs/outEndMs should deserialize");
+        let transcript = Transcript {
+            language: "zh".to_owned(),
+            tokens: vec![
+                Token { id: 0, text: "大家好".to_owned(), start_ms: 0, end_ms: 1_000, kind: TokenKind::Word, deleted: false, confidence: None, reason: None, timing_accuracy: None },
+                Token { id: 1, text: "核心卖点".to_owned(), start_ms: 2_000, end_ms: 3_500, kind: TokenKind::Word, deleted: false, confidence: None, reason: None, timing_accuracy: None },
+            ],
+        };
+        let mut req = EditRequest {
+            remove_pauses: false,
+            remove_fillers: false,
+            remove_retakes: false,
+            ..Default::default()
+        };
+        req.overlays.push(overlay);
+        let plan = build_plan("p_anchor_zero", 1, &sample_probe(), &transcript, &req);
+        assert_eq!(plan.overlays.len(), 1);
+        assert_eq!(plan.overlays[0].out_start_ms, 2_000);
+        assert_eq!(plan.overlays[0].out_end_ms, 3_500);
+        assert_eq!(plan.overlays[0].keyframes.last().unwrap().time_ms, 800);
+    }
+
+    #[test]
+    fn deleted_segment_does_not_emit_ghost_captions_and_invalid_bg_hex_clamps() {
+        let transcript = Transcript {
+            language: "zh".to_owned(),
+            tokens: vec![
+                Token { id: 0, text: "保留第一句。".to_owned(), start_ms: 0, end_ms: 1_500, kind: TokenKind::Word, deleted: false, confidence: None, reason: None, timing_accuracy: None },
+                Token { id: 1, text: "这句所在片段会被删掉。".to_owned(), start_ms: 4_000, end_ms: 6_000, kind: TokenKind::Word, deleted: false, confidence: None, reason: None, timing_accuracy: None },
+            ],
+        };
+        let mut req = EditRequest {
+            remove_pauses: false,
+            remove_fillers: false,
+            remove_retakes: false,
+            ..Default::default()
+        };
+        req.clip_ops.push(ClipEditOp::SplitSegment { segment_index: 0, offset_ms: 3_000 });
+        req.clip_ops.push(ClipEditOp::DeleteSegment { segment_index: 1 });
+        let plan = build_plan("p_no_ghost", 1, &sample_probe(), &transcript, &req);
+        assert!(plan.captions.iter().all(|c| !c.text.contains("会被删掉")));
+
+        let bg = CaptionBackground {
+            style: CaptionBackgroundStyle::PerLine,
+            color: "#ZZZZZZ".to_owned(),
+            alpha: 1.5,
+            round_radius: 0.2,
+            padding: 0.3,
+        }
+        .clamped();
+        assert_eq!(bg.color, "#000000");
+        assert_eq!(bg.alpha, 1.0);
+    }
+
+    #[test]
+    fn assemble_timeline_pads_short_clip_to_stay_synced_with_narration_beat() {
+        let mut req = EditRequest::default();
+        req.clip_ops.push(ClipEditOp::AssembleTimeline {
+            clips: vec![TimelineClipSpec {
+                asset_id: PRIMARY_ASSET_ID.to_owned(),
+                src_start_ms: 0,
+                src_end_ms: Some(1_000),
+                target_duration_ms: Some(5_000),
+                keep_audio: false,
+                crop_rect: None,
+                crop_fit_mode: CropFitMode::Fill,
+                effects: vec![],
+                transition_in: None,
+            }],
+            mute_video_audio: true,
+        });
+        let plan = build_plan("p_short_pad", 1, &sample_probe(), &Transcript::default(), &req);
+        assert!(plan.stats.output_duration_ms >= 4_920);
+        assert!(plan.kept_segments.len() >= 2);
+    }
 }

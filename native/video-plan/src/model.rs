@@ -439,7 +439,9 @@ pub struct PipTrackItem {
     pub src_start_ms: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub src_end_ms: Option<u64>,
+    #[serde(default)]
     pub out_start_ms: u64,
+    #[serde(default)]
     pub out_end_ms: u64,
     #[serde(default = "default_pip_x")]
     pub x: f32,
@@ -627,7 +629,9 @@ pub struct OverlayItem {
     pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subtitle: Option<String>,
+    #[serde(default)]
     pub out_start_ms: u64,
+    #[serde(default)]
     pub out_end_ms: u64,
     #[serde(default)]
     pub position: OverlayPosition,
@@ -964,14 +968,9 @@ impl Default for CaptionBackground {
 
 impl CaptionBackground {
     pub fn clamped(self) -> Self {
-        let color = if self.color.starts_with('#') && (self.color.len() == 7 || self.color.len() == 9) {
-            self.color
-        } else {
-            default_bg_color()
-        };
         Self {
             style: self.style,
-            color,
+            color: sanitize_hex_color(self.color, default_bg_color),
             alpha: self.alpha.clamp(0.0, 1.0),
             round_radius: self.round_radius.clamp(0.0, 1.0),
             padding: self.padding.clamp(0.0, 1.0),

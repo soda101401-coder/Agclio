@@ -145,12 +145,13 @@ fn resolve_against_words(
         None
     }?;
 
-    let start_i = (raw_span.0 as i64)
+    let max_i64 = output_duration_ms.min(i64::MAX as u64) as i64;
+    let start_i = (raw_span.0.min(i64::MAX as u64) as i64)
         .saturating_add(anchor.start_offset_ms)
-        .clamp(0, output_duration_ms as i64) as u64;
-    let end_i = (raw_span.1 as i64)
+        .clamp(0, max_i64) as u64;
+    let end_i = (raw_span.1.min(i64::MAX as u64) as i64)
         .saturating_add(anchor.end_offset_ms)
-        .clamp(0, output_duration_ms as i64) as u64;
+        .clamp(0, max_i64) as u64;
     let min_dur = MIN_ANCHORED_DURATION_MS.min(output_duration_ms);
     let end_clamped = end_i.max(start_i.saturating_add(min_dur)).min(output_duration_ms);
     let start_clamped = if end_clamped > start_i {

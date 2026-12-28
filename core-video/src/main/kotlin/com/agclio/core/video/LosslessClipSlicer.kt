@@ -196,7 +196,6 @@ object LosslessClipSlicer {
             val info = MediaCodec.BufferInfo()
             var originPtsUs = -1L
             var writtenVideo = 0
-            var lastVideoPtsUs = -1L
             var lastAudioPtsUs = -1L
 
             muxer.start()
@@ -231,19 +230,30 @@ object LosslessClipSlicer {
                 }
                 if (targetTrack >= 0) {
                     val normPts = (sampleTimeUs - originPtsUs).coerceAtLeast(0L)
-                    val monotonic = if (trackIdx == videoTrack) {
-                        if (normPts <= lastVideoPtsUs) lastVideoPtsUs + 1L else normPts
+                    // Preserve original B-frame video presentation timestamps (never force monotonic PTS
+                    // on reordered video frames, which breaks display order and causes jitter/artifacts).
+                    val finalPts = if (trackIdx == videoTrack) {
+                        normPts
                     } else {
                         if (normPts <= lastAudioPtsUs) lastAudioPtsUs + 1L else normPts
                     }
-                    info.presentationTimeUs = monotonic
-                    info.flags = extractor.sampleFlags
+                    info.presentationTimeUs = finalPts
+                    val extFlags = extractor.sampleFlags
+                    var codecFlags = 0
+                    if ((extFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+                        codecFlags = codecFlags or MediaCodec.BUFFER_FLAG_KEY_FRAME
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                        (extFlags and MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME) != 0
+                    ) {
+                        codecFlags = codecFlags or MediaCodec.BUFFER_FLAG_PARTIAL_FRAME
+                    }
+                    info.flags = codecFlags
                     muxer.writeSampleData(targetTrack, buffer, info)
                     if (trackIdx == videoTrack) {
-                        lastVideoPtsUs = monotonic
                         writtenVideo += 1
                     } else {
-                        lastAudioPtsUs = monotonic
+                        lastAudioPtsUs = finalPts
                     }
                 }
                 extractor.advance()
@@ -272,9 +282,14 @@ object LosslessClipSlicer {
         val resolver = context.contentResolver
         val itemUri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return false
         return try {
-            resolver.openOutputStream(itemUri)?.use { out ->
-                file.inputStream().use { input -> input.copyTo(out) }
-            } ?: return false
+            val out = resolver.openOutputStream(itemUri)
+            if (out == null) {
+                runCatching { resolver.delete(itemUri, null, null) }
+                return false
+            }
+            out.use { stream ->
+                file.inputStream().use { input -> input.copyTo(stream) }
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val done = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
                 resolver.update(itemUri, done, null, null)

@@ -127,15 +127,23 @@ internal class MaskGlEffect(
                 float alpha = 1.0;
 
                 if (uMaskKind == 1) {
-                    // Circle / ellipse mask
-                    vec2 d = (uv - uCenter) / max(uSize * 0.5, vec2(0.001));
+                    // Circle / ellipse mask with aspect-ratio correction so equal width/height stays a true circle
+                    vec2 delta = uv - uCenter;
+                    vec2 aspectScale = vec2(max(uAspect, 0.001), 1.0);
+                    vec2 halfRadius = max(uSize * 0.5, vec2(0.001));
+                    // When width == height (circle), normalize in aspect-corrected space using min(rx, ry)
+                    float ratioDiff = abs(uSize.x - uSize.y);
+                    vec2 d = (ratioDiff < 0.005)
+                        ? (delta * aspectScale) / vec2(halfRadius.x * min(uAspect, 1.0))
+                        : (delta / halfRadius);
                     float dist = length(d) - 1.0;
                     alpha = 1.0 - smoothstep(-uFeather, uFeather, dist);
                 } else if (uMaskKind == 2) {
-                    // Rounded rectangle SDF
-                    vec2 halfSize = max(uSize * 0.5, vec2(0.001));
-                    float r = min(uCornerRadius, min(halfSize.x, halfSize.y));
-                    vec2 q = abs(uv - uCenter) - (halfSize - vec2(r));
+                    // Rounded rectangle SDF with aspect-corrected uniform corner radius
+                    vec2 aspectScale = vec2(max(uAspect, 0.001), 1.0);
+                    vec2 halfSize = max(uSize * 0.5, vec2(0.001)) * aspectScale;
+                    float r = min(uCornerRadius * min(uAspect, 1.0), min(halfSize.x, halfSize.y));
+                    vec2 q = abs((uv - uCenter) * aspectScale) - (halfSize - vec2(r));
                     float dist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
                     alpha = 1.0 - smoothstep(-uFeather, uFeather, dist);
                 } else if (uMaskKind == 3 || uMaskKind == 4) {
@@ -238,17 +246,28 @@ internal class ShortFormEffectGlEffect(
             uniform vec4 uCropWindow;
             varying vec2 vTexSamplingCoord;
 
-            vec4 blur9(vec2 uv, float radius) {
-                vec2 stepUv = uTexelSize * radius;
-                vec4 sum = texture2D(uTexSampler, uv) * 0.24;
-                sum += texture2D(uTexSampler, uv + vec2(-stepUv.x, 0.0)) * 0.12;
-                sum += texture2D(uTexSampler, uv + vec2(stepUv.x, 0.0)) * 0.12;
-                sum += texture2D(uTexSampler, uv + vec2(0.0, -stepUv.y)) * 0.12;
-                sum += texture2D(uTexSampler, uv + vec2(0.0, stepUv.y)) * 0.12;
-                sum += texture2D(uTexSampler, uv + vec2(-stepUv.x, -stepUv.y)) * 0.07;
-                sum += texture2D(uTexSampler, uv + vec2(stepUv.x, -stepUv.y)) * 0.07;
-                sum += texture2D(uTexSampler, uv + vec2(-stepUv.x, stepUv.y)) * 0.07;
-                sum += texture2D(uTexSampler, uv + vec2(stepUv.x, stepUv.y)) * 0.07;
+            vec4 sampleClamped(vec2 uv, vec2 lo, vec2 hi) {
+                return texture2D(uTexSampler, clamp(uv, lo, hi));
+            }
+
+            vec4 blurSmooth(vec2 uv, float radius, vec2 lo, vec2 hi) {
+                vec2 r1 = uTexelSize * (radius * 0.45);
+                vec2 r2 = uTexelSize * radius;
+                vec4 sum = sampleClamped(uv, lo, hi) * 0.16;
+                // Inner 4 cardinal taps
+                sum += sampleClamped(uv + vec2(-r1.x, 0.0), lo, hi) * 0.10;
+                sum += sampleClamped(uv + vec2(r1.x, 0.0), lo, hi) * 0.10;
+                sum += sampleClamped(uv + vec2(0.0, -r1.y), lo, hi) * 0.10;
+                sum += sampleClamped(uv + vec2(0.0, r1.y), lo, hi) * 0.10;
+                // Outer 8 ring taps
+                sum += sampleClamped(uv + vec2(-r2.x, 0.0), lo, hi) * 0.06;
+                sum += sampleClamped(uv + vec2(r2.x, 0.0), lo, hi) * 0.06;
+                sum += sampleClamped(uv + vec2(0.0, -r2.y), lo, hi) * 0.06;
+                sum += sampleClamped(uv + vec2(0.0, r2.y), lo, hi) * 0.06;
+                sum += sampleClamped(uv + vec2(-r2.x, -r2.y) * 0.7071, lo, hi) * 0.05;
+                sum += sampleClamped(uv + vec2(r2.x, -r2.y) * 0.7071, lo, hi) * 0.05;
+                sum += sampleClamped(uv + vec2(-r2.x, r2.y) * 0.7071, lo, hi) * 0.05;
+                sum += sampleClamped(uv + vec2(r2.x, r2.y) * 0.7071, lo, hi) * 0.05;
                 return sum;
             }
 
@@ -261,8 +280,23 @@ internal class ShortFormEffectGlEffect(
                         uvTopLeft.x >= uCropWindow.x && uvTopLeft.x <= uCropWindow.z &&
                         uvTopLeft.y >= uCropWindow.y && uvTopLeft.y <= uCropWindow.w;
                     if (!insideSharpWindow) {
-                        vec4 blurred = blur9(vTexSamplingCoord, 4.0 + uBlur * 10.0);
-                        color = vec4(blurred.rgb * 0.78, blurred.a);
+                        vec2 sampleUv = vTexSamplingCoord;
+                        vec2 lo = vec2(0.001, 0.001);
+                        vec2 hi = vec2(0.999, 0.999);
+                        if (uHasCropWindow == 1) {
+                            // Map full-frame UV onto the sharp foreground window (aspect-fill cover)
+                            // so letterbox bars render a true blurred backdrop of the video content.
+                            vec2 winMinGl = vec2(uCropWindow.x, 1.0 - uCropWindow.w);
+                            vec2 winMaxGl = vec2(uCropWindow.z, 1.0 - uCropWindow.y);
+                            vec2 winSize = max(winMaxGl - winMinGl, vec2(0.01));
+                            vec2 winCenter = (winMinGl + winMaxGl) * 0.5;
+                            float coverScale = min(winSize.x, winSize.y);
+                            sampleUv = winCenter + (vTexSamplingCoord - vec2(0.5)) * coverScale;
+                            lo = winMinGl + uTexelSize;
+                            hi = winMaxGl - uTexelSize;
+                        }
+                        vec4 blurred = blurSmooth(sampleUv, 3.0 + uBlur * 6.0, lo, hi);
+                        color = vec4(blurred.rgb * 0.74, blurred.a);
                     }
                 }
 
@@ -313,6 +347,40 @@ internal class FlashWhiteRgbMatrix(
 }
 
 /**
+ * Pre-crop source-space pan transformation for smooth 16:9 -> 9:16 auto-reframe tracking.
+ *
+ * Translates the uncropped source frame BEFORE [androidx.media3.effect.Crop] so the crop
+ * window pans across real source pixels without ever exposing black borders.
+ */
+@OptIn(UnstableApi::class)
+internal class PreCropPanMatrixTransformation(
+    private val cropRect: CropRect,
+    private val keyframes: List<TransformKeyframe>,
+) : MatrixTransformation {
+
+    private val matrix = Matrix()
+    private val winW = (cropRect.right - cropRect.left).coerceIn(0.05f, 1f)
+    private val winH = (cropRect.bottom - cropRect.top).coerceIn(0.05f, 1f)
+
+    override fun getMatrix(presentationTimeUs: Long): Matrix {
+        val timeMs = (presentationTimeUs / 1000L).coerceAtLeast(0L)
+        val kf = KeyframeInterpolator.evaluate(keyframes, timeMs)
+        // Convert crop-window normalized shift back to source normalized space and clamp to source [0, 1] bounds.
+        val dxNorm = (kf.translateX * winW).coerceIn(cropRect.right - 1f, cropRect.left)
+        val dyNorm = (kf.translateY * winH).coerceIn(cropRect.bottom - 1f, cropRect.top)
+        // Media3 NDC spans [-1, 1] (width 2.0, +Y up vs top-left +Y down).
+        val ndcShiftX = dxNorm * 2f
+        val ndcShiftY = -dyNorm * 2f
+
+        matrix.reset()
+        if (abs(ndcShiftX) > 1e-4f || abs(ndcShiftY) > 1e-4f) {
+            matrix.postTranslate(ndcShiftX, ndcShiftY)
+        }
+        return matrix
+    }
+}
+
+/**
  * Per-frame GPU [MatrixTransformation] combining unified [TransformKeyframe]s
  * and short-form motion effects (`zoom_punch`, `shake`).
  */
@@ -320,9 +388,12 @@ internal class FlashWhiteRgbMatrix(
 internal class ClipMotionMatrixTransformation(
     private val keyframes: List<TransformKeyframe>,
     private val effects: List<VisualEffectSpec>,
+    private val outputAspect: Float = 1f,
+    private val applyKeyframeTranslation: Boolean = true,
 ) : MatrixTransformation {
 
     private val matrix = Matrix()
+    private val safeAspect = outputAspect.coerceIn(0.1f, 10f)
 
     override fun getMatrix(presentationTimeUs: Long): Matrix {
         val timeMs = (presentationTimeUs / 1000L).coerceAtLeast(0L)
@@ -330,8 +401,11 @@ internal class ClipMotionMatrixTransformation(
         val fx = KeyframeInterpolator.evaluateClipEffects(effects, timeMs)
 
         val totalScale = (kf.scale * fx.scale).coerceIn(0.1f, 4.0f)
-        val totalTx = (kf.translateX + fx.translateX).coerceIn(-1.5f, 1.5f)
-        val totalTy = (kf.translateY + fx.translateY).coerceIn(-1.5f, 1.5f)
+        val kfTx = if (applyKeyframeTranslation) kf.translateX else 0f
+        val kfTy = if (applyKeyframeTranslation) kf.translateY else 0f
+        val totalTx = (kfTx + fx.translateX).coerceIn(-1.5f, 1.5f)
+        // Keyframe translateY follows top-left screen convention (+Y down); Media3 NDC is +Y up.
+        val totalTy = (-kfTy + fx.translateY).coerceIn(-1.5f, 1.5f)
         val totalRot = kf.rotationDegrees + fx.rotationDegrees
 
         matrix.reset()
@@ -339,7 +413,10 @@ internal class ClipMotionMatrixTransformation(
             matrix.postScale(totalScale, totalScale)
         }
         if (abs(totalRot) > 1e-3f) {
+            // Aspect-correct rotation in NDC space to prevent shearing on 9:16 / 16:9 frames.
+            matrix.postScale(safeAspect, 1f)
             matrix.postRotate(totalRot)
+            matrix.postScale(1f / safeAspect, 1f)
         }
         if (abs(totalTx) > 1e-4f || abs(totalTy) > 1e-4f) {
             matrix.postTranslate(totalTx, totalTy)

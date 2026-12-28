@@ -17,9 +17,12 @@ import com.agclio.core.video.AssetKind
 import com.agclio.core.video.ClipEditOp
 import com.agclio.core.video.CropFitMode
 import com.agclio.core.video.CropRect
+import com.agclio.core.video.EasingKind
+import com.agclio.core.video.KeyframeInterpolator
 import com.agclio.core.video.OverlayItem
 import com.agclio.core.video.PRIMARY_ASSET_ID
 import com.agclio.core.video.PipTrackItem
+import com.agclio.core.video.TransformKeyframe
 import com.agclio.core.video.ShortFormPreset
 import com.agclio.core.video.ShotCard
 import com.agclio.core.video.ShotSamplingMode
@@ -257,6 +260,10 @@ class VideoStudioController(
     private var activeJob: Job? = null
     private var exportJob: Job? = null
     private var refreshJob: Job? = null
+    private var storyboardJob: Job? = null
+    private var indexJob: Job? = null
+    private var sliceJob: Job? = null
+    private var saveGalleryJob: Job? = null
     private var sessionScope: VideoBridgeClient.Scope? = null
     private var recentScope: VideoBridgeClient.Scope? = null
     private var recentRevision = 0L
@@ -301,6 +308,12 @@ class VideoStudioController(
         if (replaceSource || changedVersion) {
             exportRevision++
             exportJob?.cancel()
+            saveGalleryJob?.cancel()
+        }
+        if (replaceSource) {
+            storyboardJob?.cancel()
+            indexJob?.cancel()
+            sliceJob?.cancel()
         }
         val validIds = snapshot.plan.tokens.mapTo(HashSet()) { it.id }
         sessionScope = owner
@@ -319,16 +332,20 @@ class VideoStudioController(
             syncBannerMessage = syncNotice,
             shotCards = if (replaceSource) emptyList() else previous.shotCards,
             shotSheet = if (replaceSource) null else previous.shotSheet,
+            contactSheetCount = if (replaceSource) 0 else previous.contactSheetCount,
             replacingEntryId = if (replaceSource) null else previous.replacingEntryId,
             workspaceTab = if (replaceSource) VideoStudioWorkspaceTab.TRANSCRIPT else previous.workspaceTab,
             isAutoReframing = false,
             isAddingAsset = false,
+            isIndexingShots = if (replaceSource) false else previous.isIndexingShots,
+            isSlicingExport = if (replaceSource) false else previous.isSlicingExport,
         )
         loadStoryboardAsync(snapshot.plan.planId, owner)
     }
 
     private fun loadStoryboardAsync(planId: String, owner: VideoBridgeClient.Scope) {
-        scope.launch {
+        storyboardJob?.cancel()
+        storyboardJob = scope.launch {
             try {
                 val sb = pipeline.getStoryboard(planId, scope = owner)
                 if (state.plan?.planId == planId && pipeline.isCurrentScope(owner)) {
@@ -500,13 +517,18 @@ class VideoStudioController(
                 beginOperation()
                 exportRevision++
                 exportJob?.cancel()
+                storyboardJob?.cancel()
+                indexJob?.cancel()
+                sliceJob?.cancel()
+                saveGalleryJob?.cancel()
                 sessionScope = null
                 state = state.copy(sourceUri = null, plan = null, activeVersion = 0, versionCount = 0, parentVersion = null,
                     request = EditRequest(), currentSourceMs = 0L, isPlaying = false, isComparingOriginal = false,
                     ingestStage = null, isApplyingPatch = false, quotedTokenIds = emptySet(), activeSheet = VideoStudioSheet.NONE,
                     exportState = null, savedToGalleryMessage = null, audioSkippedReason = null, errorMessage = null, syncBannerMessage = null,
                     workspaceTab = VideoStudioWorkspaceTab.TRANSCRIPT, shotCards = emptyList(), shotSheet = null,
-                    replacingEntryId = null, isAutoReframing = false, isAddingAsset = false)
+                    contactSheetCount = 0, replacingEntryId = null, isAutoReframing = false, isAddingAsset = false,
+                    isIndexingShots = false, isSlicingExport = false)
             }
             recentScope = null
             state = state.copy(recentSessions = emptyList())
@@ -595,6 +617,7 @@ class VideoStudioController(
         val defaultReq = EditRequest()
         applyPatch(
             patch = EditPatch(
+                shortFormPreset = ShortFormPreset.NONE,
                 style = defaultReq.style,
                 aspectRatio = defaultReq.aspectRatio,
                 captionPreset = defaultReq.captionPreset,
@@ -609,6 +632,11 @@ class VideoStudioController(
                 clearOverrideMinCutMs = true,
                 clearOverrideMaxCaptionChars = true,
                 clearRangeEdits = true,
+                clearClipOps = true,
+                clearAudioTracks = true,
+                clearOverlays = true,
+                clearPipTracks = true,
+                ducking = defaultReq.ducking,
                 clearCaptionFontId = true,
                 clearCaptionStyle = true,
                 applyFontToTitles = defaultReq.applyFontToTitles,
@@ -687,7 +715,13 @@ class VideoStudioController(
     }
 
     fun setCaptionStyle(style: CaptionStyleConfig) {
-        applyPatch(EditPatch(captionStyle = style))
+        val autoEnable = state.request.captionPreset == CaptionPreset.OFF && style.background != null
+        applyPatch(
+            EditPatch(
+                captionPreset = if (autoEnable) CaptionPreset.CLEAN else null,
+                captionStyle = style,
+            ),
+        )
     }
 
     fun setStyle(style: EditStyle) {
@@ -776,20 +810,65 @@ class VideoStudioController(
                 val reframe = pipeline.analyzeAutoReframe(uri, plan, targetAspect)
                 if (!operations.isCurrent(revision)) return@launch
                 val ops = buildList<ClipEditOp> {
-                    add(
-                        ClipEditOp.SetClipCrop(
-                            segmentIndex = null,
-                            cropRect = reframe.cropRect,
-                            cropFitMode = CropFitMode.FILL,
-                        ),
-                    )
-                    if (reframe.keyframes.isNotEmpty()) {
+                    val primaryIndices = plan.keptSegments.mapIndexedNotNull { idx, seg ->
+                        if (seg.isPrimaryAsset) idx to seg else null
+                    }
+                    if (primaryIndices.isEmpty()) {
                         add(
-                            ClipEditOp.SetClipKeyframes(
+                            ClipEditOp.SetClipCrop(
                                 segmentIndex = null,
-                                keyframes = reframe.keyframes,
+                                cropRect = reframe.cropRect,
+                                cropFitMode = CropFitMode.FILL,
                             ),
                         )
+                        if (reframe.keyframes.isNotEmpty()) {
+                            add(
+                                ClipEditOp.SetClipKeyframes(
+                                    segmentIndex = null,
+                                    keyframes = reframe.keyframes,
+                                ),
+                            )
+                        }
+                    } else {
+                        val baseStartMs = primaryIndices.minOf { it.second.srcStartMs }
+                        for ((idx, seg) in primaryIndices) {
+                            add(
+                                ClipEditOp.SetClipCrop(
+                                    segmentIndex = idx,
+                                    cropRect = reframe.cropRect,
+                                    cropFitMode = CropFitMode.FILL,
+                                ),
+                            )
+                            if (reframe.keyframes.isNotEmpty()) {
+                                val segRelStart = (seg.srcStartMs - baseStartMs).coerceAtLeast(0L)
+                                val segRelEnd = (seg.srcEndMs - baseStartMs).coerceAtLeast(segRelStart + 1L)
+                                val segKfs = buildList {
+                                    val startState = KeyframeInterpolator.evaluate(reframe.keyframes, segRelStart)
+                                    add(
+                                        TransformKeyframe(
+                                            timeMs = 0L,
+                                            scale = startState.scale,
+                                            translateX = startState.translateX,
+                                            translateY = startState.translateY,
+                                            rotationDegrees = startState.rotationDegrees,
+                                            opacity = startState.opacity,
+                                            easing = EasingKind.EASE_IN_OUT,
+                                        ),
+                                    )
+                                    for (kf in reframe.keyframes) {
+                                        if (kf.timeMs in (segRelStart + 1L)..segRelEnd) {
+                                            add(kf.copy(timeMs = kf.timeMs - segRelStart))
+                                        }
+                                    }
+                                }
+                                add(
+                                    ClipEditOp.SetClipKeyframes(
+                                        segmentIndex = idx,
+                                        keyframes = segKfs,
+                                    ),
+                                )
+                            }
+                        }
                     }
                 }
                 val snapshot = pipeline.applyPatchSnapshot(
@@ -904,7 +983,8 @@ class VideoStudioController(
         if (state.isIndexingShots) return
         val mode = state.shotSamplingMode
         state = state.copy(isIndexingShots = true, errorMessage = null)
-        scope.launch {
+        indexJob?.cancel()
+        indexJob = scope.launch {
             try {
                 val owner = selectedScope(previous)
                 val summary = pipeline.indexAssetShots(
@@ -941,7 +1021,8 @@ class VideoStudioController(
         val cards = state.shotCards
         if (cards.isEmpty()) return
         state = state.copy(isSlicingExport = true, errorMessage = null)
-        scope.launch {
+        sliceJob?.cancel()
+        sliceJob = scope.launch {
             try {
                 val res = pipeline.exportLosslessSlices(plan, cards)
                 if (state.plan?.planId == plan.planId) {
@@ -1016,21 +1097,27 @@ class VideoStudioController(
         previous: VideoBridgeClient.Scope,
         updatedSheet: ShotSheet,
     ) {
+        val previousSheet = state.shotSheet
+        val revision = beginOperation()
         state = state.copy(shotSheet = updatedSheet, isApplyingPatch = true, errorMessage = null)
-        scope.launch {
+        activeJob = scope.launch {
             try {
                 val owner = selectedScope(previous)
+                if (!operations.isCurrent(revision)) return@launch
                 val saved = pipeline.setShotSheet(planId, updatedSheet, scope = owner)
-                if (state.plan?.planId == planId && pipeline.isCurrentScope(owner)) {
+                if (operations.isCurrent(revision) && state.plan?.planId == planId && pipeline.isCurrentScope(owner)) {
                     state = state.copy(shotSheet = saved, isApplyingPatch = false)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                state = state.copy(
-                    isApplyingPatch = false,
-                    errorMessage = failure.message ?: "更新分镜表失败",
-                )
+                if (operations.isCurrent(revision) && state.plan?.planId == planId) {
+                    state = state.copy(
+                        shotSheet = previousSheet,
+                        isApplyingPatch = false,
+                        errorMessage = failure.message ?: "更新分镜表失败",
+                    )
+                }
             }
         }
     }
@@ -1105,8 +1192,9 @@ class VideoStudioController(
     }
 
     fun saveExportedToGallery(file: File) {
+        if (saveGalleryJob?.isActive == true) return
         val revision = exportRevision
-        scope.launch {
+        saveGalleryJob = scope.launch {
             val saved = withContext(Dispatchers.IO) {
                 runCatching {
                     val values = ContentValues().apply {
@@ -1123,12 +1211,18 @@ class VideoStudioController(
                         MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
                         values,
                     ) ?: error("无法创建相册视频条目")
-                    resolver.openOutputStream(targetUri)?.use { out ->
-                        file.inputStream().use { input -> input.copyTo(out) }
-                    } ?: error("无法写入相册")
-                    values.clear()
-                    values.put(MediaStore.Video.Media.IS_PENDING, 0)
-                    resolver.update(targetUri, values, null, null)
+                    try {
+                        val out = resolver.openOutputStream(targetUri) ?: error("无法写入相册")
+                        out.use { stream ->
+                            file.inputStream().use { input -> input.copyTo(stream) }
+                        }
+                        values.clear()
+                        values.put(MediaStore.Video.Media.IS_PENDING, 0)
+                        resolver.update(targetUri, values, null, null)
+                    } catch (err: Exception) {
+                        runCatching { resolver.delete(targetUri, null, null) }
+                        throw err
+                    }
                 }
             }
             if (revision != exportRevision) return@launch

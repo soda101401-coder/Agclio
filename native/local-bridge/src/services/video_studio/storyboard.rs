@@ -256,6 +256,8 @@ pub(super) async fn compile_sheet_core(
 
     // Resolve any word-anchored shot-sheet entries against the current output speech timing
     // so B-roll assignments stay locked to narration sentences even after speech edits.
+    let active_req = record.active_request();
+    let narration_transcript = effective_transcript(&record, &active_req);
     let vo_offset = active
         .audio_tracks
         .iter()
@@ -274,8 +276,7 @@ pub(super) async fn compile_sheet_core(
                 entry.out_end_ms = end;
             } else if let Some(offset) = vo_offset {
                 // Fallback for audio-driven voiceover timelines longer than the initial video track.
-                let matched_tokens: Vec<_> = record
-                    .transcript
+                let matched_tokens: Vec<_> = narration_transcript
                     .tokens
                     .iter()
                     .filter(|t| {
@@ -556,7 +557,9 @@ pub(super) async fn get_edit_brief_core(
         .audio_tracks
         .iter()
         .any(|t| t.role == AudioTrackRole::Voiceover);
-    let beats = extract_narration_beats(&record.transcript, &active.audio_tracks, pause_split_ms);
+    let active_req = record.active_request();
+    let narration_transcript = effective_transcript(&record, &active_req);
+    let beats = extract_narration_beats(narration_transcript, &active.audio_tracks, pause_split_ms);
     let narration_source = if has_voiceover {
         "voiceover"
     } else if !beats.is_empty() {

@@ -194,7 +194,7 @@ object VideoExportHost {
                             }
                             "voiceover" -> {
                                 val spec = VideoBridgeClient.json.decodeFromString<ClaimedVoiceoverJob>(claimed.toString()).validate()
-                                Outcome(voiceover = synthesizeVoiceoverReceipt(context, spec))
+                                Outcome(voiceover = synthesizeVoiceoverReceipt(context, spec, ownedOutput))
                             }
                             else -> {
                                 val spec = VideoBridgeClient.json.decodeFromString<ClaimedFrameJob>(claimed.toString()).validate()
@@ -225,6 +225,7 @@ object VideoExportHost {
                 }
                 if (lane.cancelling.compareAndSet(id, null) && result.optString("status") == "completed") {
                     artifact?.remove()
+                    if (artifact == null) ownedOutput.get()?.remove()
                     artifact = null
                     result.remove("artifact")
                     result.remove("visual")
@@ -331,9 +332,11 @@ object VideoExportHost {
     private suspend fun synthesizeVoiceoverReceipt(
         context: Context,
         spec: ClaimedVoiceoverJob,
+        owned: AtomicReference<Output?>,
     ): JSONObject = withContext(Dispatchers.IO) {
         val dir = File(context.filesDir, "video_voiceovers").apply { mkdirs() }
         val wavFile = File(dir, "vo_${spec.planId}_${System.currentTimeMillis()}.wav")
+        owned.set(Output(wavFile, null))
         val synthesized = VideoVoiceoverSynthesizer.synthesizeScript(
             context = context,
             script = spec.voiceoverScript,

@@ -31,7 +31,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -88,8 +91,11 @@ import com.agclio.ui.designsystem.DsSquircleShape
 import com.agclio.ui.designsystem.DsSurfaceRimTier
 import com.agclio.ui.designsystem.dsMaterialBackdrop
 import com.agclio.ui.designsystem.dsSurfaceInnerRim
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToLong
 
 /**
  * Hardware-decoded Media3 ExoPlayer preview stage with:
@@ -144,6 +150,8 @@ internal fun VideoPreviewStage(
     }
 
     var actualPlaying by remember(player) { mutableStateOf(false) }
+    var activeSegmentIndex by remember(player) { mutableIntStateOf(0) }
+    var liveOutputMs by remember(player) { mutableLongStateOf(0L) }
     var loadedPlaylist by remember(player) {
         mutableStateOf<Triple<Uri, Boolean, List<Triple<String, Long, Long>>>?>(null)
     }
@@ -152,12 +160,25 @@ internal fun VideoPreviewStage(
 
     fun publishPosition() {
         if (loadedPlaylist != latestKey) return
-        val ranges = latestKey.third
-        val position = if (latestKey.second && ranges.isNotEmpty()) {
-            val index = player.currentMediaItemIndex.coerceIn(0, ranges.lastIndex)
-            val (_, start, end) = ranges[index]
-            (start + player.currentPosition.coerceAtLeast(0L)).coerceIn(start, end)
-        } else player.currentPosition.coerceIn(0L, latestPlan.probe.durationMs)
+        val segs = latestPlan.keptSegments
+        val position = if (latestKey.second && segs.isNotEmpty()) {
+            val index = player.currentMediaItemIndex.coerceIn(0, segs.lastIndex)
+            val seg = segs[index]
+            activeSegmentIndex = index
+            val localSrcOffset = player.currentPosition.coerceAtLeast(0L)
+            val speed = seg.speed.coerceIn(0.25f, 4f)
+            val localOutOffset = if (kotlin.math.abs(speed - 1f) < 1e-4f) {
+                localSrcOffset
+            } else {
+                (localSrcOffset.toDouble() / speed.toDouble()).roundToLong()
+            }
+            liveOutputMs = (seg.outStartMs + localOutOffset).coerceIn(seg.outStartMs, seg.outEndMs)
+            (seg.srcStartMs + localSrcOffset).coerceIn(seg.srcStartMs, seg.srcEndMs)
+        } else {
+            val pos = player.currentPosition.coerceIn(0L, latestPlan.probe.durationMs)
+            liveOutputMs = VideoStudioUiLogic.mapSourceToOutputMs(latestPlan, pos)
+            pos
+        }
         latestOnTick(position, latestVisible && player.isPlaying)
     }
 
@@ -229,11 +250,20 @@ internal fun VideoPreviewStage(
         }
     }
 
-    val activeSegment = remember(plan, currentSourceMs, isComparingOriginal) {
-        if (isComparingOriginal) null else VideoStudioUiLogic.findActiveSegment(plan, currentSourceMs)
+    val activeSegment = remember(plan, activeSegmentIndex, currentSourceMs, isComparingOriginal, useClippedPlaylist) {
+        when {
+            isComparingOriginal -> null
+            useClippedPlaylist -> plan.keptSegments.getOrNull(activeSegmentIndex)
+                ?: VideoStudioUiLogic.findActiveSegment(plan, currentSourceMs)
+            else -> VideoStudioUiLogic.findActiveSegment(plan, currentSourceMs)
+        }
     }
-    val currentOutMs = remember(plan, currentSourceMs) {
-        VideoStudioUiLogic.mapSourceToOutputMs(plan, currentSourceMs)
+    val currentOutMs = remember(plan, currentSourceMs, liveOutputMs, useClippedPlaylist, loadedPlaylist, playlistKey) {
+        if (useClippedPlaylist && loadedPlaylist == playlistKey) {
+            liveOutputMs
+        } else {
+            VideoStudioUiLogic.mapSourceToOutputMs(plan, currentSourceMs)
+        }
     }
     val activeCaption = remember(plan, currentOutMs, isComparingOriginal) {
         if (isComparingOriginal || plan.captionPreset == CaptionPreset.OFF) {
@@ -248,40 +278,47 @@ internal fun VideoPreviewStage(
     val activePipTracks = remember(plan, currentOutMs, isComparingOriginal) {
         if (isComparingOriginal) emptyList() else VideoStudioUiLogic.findActivePipTracks(plan, currentOutMs)
     }
-    val customFontFamily = remember(plan.captionFontId) {
-        VideoFontLibrary.resolveTypeface(context, plan.captionFontId)?.let { FontFamily(it) }
+    val customFontFamily by produceState<FontFamily?>(initialValue = null, plan.captionFontId) {
+        value = withContext(Dispatchers.IO) {
+            VideoFontLibrary.resolveTypeface(context, plan.captionFontId)?.let { FontFamily(it) }
+        }
     }
-    val activeVoiceoverTrack = remember(plan.audioTracks, currentOutMs, isComparingOriginal) {
+    val activeCompanionAudioTrack = remember(plan.audioTracks, currentOutMs, isComparingOriginal) {
         if (isComparingOriginal) {
             null
         } else {
             plan.audioTracks.firstOrNull { clip ->
-                clip.role == AudioTrackRole.VOICEOVER &&
+                (clip.role == AudioTrackRole.VOICEOVER || clip.role == AudioTrackRole.DETACHED_VOICE) &&
                     clip.volume > 0.01f &&
                     currentOutMs >= clip.outStartMs &&
                     (clip.outEndMs == null || currentOutMs <= clip.outEndMs)
             }
         }
     }
-    val activeVoiceoverUri = remember(plan, sourceUri, activeVoiceoverTrack?.assetId) {
-        activeVoiceoverTrack?.let { VideoStudioUiLogic.resolveAssetUri(plan, sourceUri, it.assetId) }
+    val activeCompanionAudioUri = remember(plan, sourceUri, activeCompanionAudioTrack?.assetId) {
+        activeCompanionAudioTrack?.let { VideoStudioUiLogic.resolveAssetUri(plan, sourceUri, it.assetId) }
     }
     var loadedVoiceoverUri by remember(voiceoverPlayer) { mutableStateOf<Uri?>(null) }
+    val latestOutMs by rememberUpdatedState(currentOutMs)
+    val latestCompanionTrack by rememberUpdatedState(activeCompanionAudioTrack)
 
-    // Mirror primary segment mute/volume in preview so voiceover replaces muted original audio cleanly.
-    LaunchedEffect(player, activeSegment?.muted, activeSegment?.volume, isComparingOriginal) {
+    // Mirror per-segment mute, audioDetached, volume, and speed in preview.
+    LaunchedEffect(player, activeSegment?.muted, activeSegment?.audioDetached, activeSegment?.volume, activeSegment?.speed, isComparingOriginal) {
         player.volume = when {
             isComparingOriginal -> 1f
-            activeSegment?.muted == true -> 0f
+            activeSegment?.muted == true || activeSegment?.audioDetached == true -> 0f
             else -> (activeSegment?.volume ?: 1f).coerceIn(0f, 1.5f)
+        }
+        val targetSpeed = if (isComparingOriginal) 1f else (activeSegment?.speed ?: 1f).coerceIn(0.25f, 4f)
+        if (kotlin.math.abs(player.playbackParameters.speed - targetSpeed) > 1e-3f) {
+            player.setPlaybackSpeed(targetSpeed)
         }
     }
 
-    // Keep external voiceover track synchronized with main preview playback & scrubbing.
-    LaunchedEffect(voiceoverPlayer, activeVoiceoverUri, activeVoiceoverTrack, actualPlaying, isVisible, isComparingOriginal, currentOutMs) {
-        val clip = activeVoiceoverTrack
-        val voUri = activeVoiceoverUri
-        if (clip == null || voUri == null || !isVisible || isComparingOriginal) {
+    // Keep voiceover / detached primary voice synchronized without cancelling coroutine 30 times/sec.
+    LaunchedEffect(voiceoverPlayer, activeCompanionAudioUri, actualPlaying, isVisible, isComparingOriginal) {
+        val voUri = activeCompanionAudioUri
+        if (voUri == null || !isVisible || isComparingOriginal) {
             if (voiceoverPlayer.isPlaying) voiceoverPlayer.pause()
             return@LaunchedEffect
         }
@@ -290,16 +327,36 @@ internal fun VideoPreviewStage(
             voiceoverPlayer.prepare()
             loadedVoiceoverUri = voUri
         }
-        voiceoverPlayer.volume = clip.volume.coerceIn(0f, 1.5f)
+        fun syncOnce() {
+            val clip = latestCompanionTrack ?: return
+            voiceoverPlayer.volume = clip.volume.coerceIn(0f, 1.5f)
+            val targetVoMs = (clip.srcStartMs + (latestOutMs - clip.outStartMs).coerceAtLeast(0L))
+                .let { pos -> clip.srcEndMs?.let { end -> pos.coerceAtMost(end) } ?: pos }
+            if (kotlin.math.abs(voiceoverPlayer.currentPosition - targetVoMs) > 220L) {
+                voiceoverPlayer.seekTo(targetVoMs)
+            }
+        }
+        syncOnce()
+        if (actualPlaying) {
+            if (!voiceoverPlayer.isPlaying) voiceoverPlayer.play()
+            while (isActive && actualPlaying) {
+                syncOnce()
+                delay(120L)
+            }
+        } else if (voiceoverPlayer.isPlaying) {
+            voiceoverPlayer.pause()
+        }
+    }
+
+    // When paused and scrubbing, snap companion audio playhead to scrubbed output position.
+    LaunchedEffect(voiceoverPlayer, currentOutMs, actualPlaying, activeCompanionAudioUri, isVisible, isComparingOriginal) {
+        if (actualPlaying || !isVisible || isComparingOriginal) return@LaunchedEffect
+        val clip = activeCompanionAudioTrack ?: return@LaunchedEffect
+        if (loadedVoiceoverUri != activeCompanionAudioUri) return@LaunchedEffect
         val targetVoMs = (clip.srcStartMs + (currentOutMs - clip.outStartMs).coerceAtLeast(0L))
             .let { pos -> clip.srcEndMs?.let { end -> pos.coerceAtMost(end) } ?: pos }
-        if (kotlin.math.abs(voiceoverPlayer.currentPosition - targetVoMs) > 220L) {
+        if (kotlin.math.abs(voiceoverPlayer.currentPosition - targetVoMs) > 120L) {
             voiceoverPlayer.seekTo(targetVoMs)
-        }
-        if (actualPlaying && !voiceoverPlayer.isPlaying) {
-            voiceoverPlayer.play()
-        } else if (!actualPlaying && voiceoverPlayer.isPlaying) {
-            voiceoverPlayer.pause()
         }
     }
 
@@ -373,11 +430,33 @@ internal fun VideoPreviewStage(
             }
             val scale = (baseScale * kfState.scale).coerceIn(0.5f, 4f)
             val stageHeight = maxHeight
+            val effectiveCropRect = remember(cropRect, kfState.translateX, kfState.translateY) {
+                if (cropRect != null &&
+                    (kotlin.math.abs(kfState.translateX) > 1e-4f || kotlin.math.abs(kfState.translateY) > 1e-4f)
+                ) {
+                    val winW = (cropRect.right - cropRect.left).coerceIn(0.05f, 1f)
+                    val winH = (cropRect.bottom - cropRect.top).coerceIn(0.05f, 1f)
+                    val dx = (-kfState.translateX * winW).coerceIn(-cropRect.left, 1f - cropRect.right)
+                    val dy = (-kfState.translateY * winH).coerceIn(-cropRect.top, 1f - cropRect.bottom)
+                    CropRect(
+                        left = (cropRect.left + dx).coerceIn(0f, 1f - winW),
+                        top = (cropRect.top + dy).coerceIn(0f, 1f - winH),
+                        right = (cropRect.right + dx).coerceIn(winW, 1f),
+                        bottom = (cropRect.bottom + dy).coerceIn(winH, 1f),
+                    )
+                } else {
+                    cropRect
+                }
+            }
+            val latestSourceRatio by rememberUpdatedState(sourceRatio)
+            val latestTargetRatio by rememberUpdatedState(targetRatio)
+            val latestFocusX by rememberUpdatedState(focusX)
+            val latestCropRect by rememberUpdatedState(effectiveCropRect)
 
             // Keep TextureView aspect-ratio + CropRect transform synchronized with Media3 export.
-            LaunchedEffect(textureViewRef, sourceRatio, targetRatio, focusX, cropRect) {
+            LaunchedEffect(textureViewRef, sourceRatio, targetRatio, focusX, effectiveCropRect) {
                 textureViewRef?.let { tv ->
-                    applyCenterCropTransform(tv, sourceRatio, targetRatio, focusX, cropRect)
+                    applyCenterCropTransform(tv, sourceRatio, targetRatio, focusX, effectiveCropRect)
                 }
             }
 
@@ -387,7 +466,7 @@ internal fun VideoPreviewStage(
                         textureViewRef = tv
                         player.setVideoTextureView(tv)
                         tv.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-                            applyCenterCropTransform(tv, sourceRatio, targetRatio, focusX, cropRect)
+                            applyCenterCropTransform(tv, latestSourceRatio, latestTargetRatio, latestFocusX, latestCropRect)
                         }
                     }
                 },
@@ -396,10 +475,12 @@ internal fun VideoPreviewStage(
                     .graphicsLayer {
                         scaleX = scale
                         scaleY = scale
-                        rotationZ = kfState.rotationDegrees
+                        rotationZ = (activeSegment?.rotationDegrees?.toFloat() ?: 0f) + kfState.rotationDegrees
                         alpha = kfState.opacity.coerceIn(0.05f, 1f)
-                        var tx = kfState.translateX * size.width
-                        var ty = kfState.translateY * size.height
+                        // When cropRect is active, pan is already applied in pre-crop source coordinates.
+                        // Otherwise match Media3 NDC [-1, 1] scale (0.5 * viewport dimension).
+                        var tx = if (cropRect == null) kfState.translateX * size.width * 0.5f else 0f
+                        var ty = if (cropRect == null) kfState.translateY * size.height * 0.5f else 0f
                         if (baseScale > 1.001f) {
                             val maxTx = (size.width * (baseScale - 1f)) / 2f
                             val maxTy = (size.height * (baseScale - 1f)) / 2f

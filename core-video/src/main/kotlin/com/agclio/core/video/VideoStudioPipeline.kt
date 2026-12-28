@@ -289,8 +289,9 @@ class VideoStudioPipeline(
         plan: EditPlan,
         targetAspect: AspectRatio = AspectRatio.PORTRAIT_9X16,
     ): ReframeResult {
-        val startMs = plan.keptSegments.minOfOrNull { it.srcStartMs } ?: 0L
-        val endMs = plan.keptSegments.maxOfOrNull { it.srcEndMs } ?: plan.probe.durationMs.coerceAtLeast(1L)
+        val primarySegs = plan.keptSegments.filter { it.isPrimaryAsset }
+        val startMs = primarySegs.minOfOrNull { it.srcStartMs } ?: 0L
+        val endMs = primarySegs.maxOfOrNull { it.srcEndMs } ?: plan.probe.durationMs.coerceAtLeast(1L)
         return VideoAutoReframer.analyzeClip(
             context = appContext,
             sourceUri = sourceUri,

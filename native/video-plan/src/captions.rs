@@ -1,7 +1,7 @@
 use crate::breaks::{apart, contains_cjk, split_phrases, visual_units};
 use crate::model::{
     AudioTrackClip, AudioTrackRole, CaptionEvent, CaptionPreset, CaptionWordTiming, KeptSegment,
-    Token, PRIMARY_ASSET_ID,
+    Token, TokenKind, PRIMARY_ASSET_ID,
 };
 use crate::rules::is_clause_end;
 
@@ -27,6 +27,39 @@ fn collect_primary_spans(
     segments: &[KeptSegment],
     audio_tracks: &[AudioTrackClip],
 ) -> Vec<PrimaryTimeSpan> {
+    let total_out_ms = segments.iter().map(|s| s.out_end_ms).max().unwrap_or(0);
+    let vo_spans: Vec<PrimaryTimeSpan> = audio_tracks
+        .iter()
+        .filter(|clip| clip.role == AudioTrackRole::Voiceover && clip.volume > 0.01)
+        .filter_map(|clip| {
+            let src_end = clip
+                .src_end_ms
+                .or_else(|| clip.out_end_ms.map(|oe| clip.src_start_ms.saturating_add(oe.saturating_sub(clip.out_start_ms))))
+                .unwrap_or_else(|| clip.src_start_ms.saturating_add(total_out_ms));
+            let src_dur = src_end.saturating_sub(clip.src_start_ms);
+            if src_dur == 0 {
+                return None;
+            }
+            let out_end = clip
+                .out_end_ms
+                .unwrap_or_else(|| clip.out_start_ms.saturating_add(src_dur));
+            let out_dur = out_end.saturating_sub(clip.out_start_ms);
+            if out_dur == 0 {
+                return None;
+            }
+            Some(PrimaryTimeSpan {
+                src_start_ms: clip.src_start_ms,
+                src_end_ms: src_end,
+                out_start_ms: clip.out_start_ms,
+                out_end_ms: out_end,
+                speed: (src_dur as f32 / out_dur as f32).clamp(0.25, 4.0),
+            })
+        })
+        .collect();
+    if !vo_spans.is_empty() {
+        return vo_spans;
+    }
+
     let mut spans = Vec::with_capacity(segments.len() + audio_tracks.len());
     for seg in segments {
         if seg.is_primary_asset() && seg.src_end_ms > seg.src_start_ms {
@@ -63,23 +96,27 @@ fn collect_primary_spans(
     spans
 }
 
+const EDGE_SNAP_TOLERANCE_MS: u64 = 150;
+
 fn map_src_in_spans(src_ms: u64, spans: &[PrimaryTimeSpan]) -> Option<u64> {
     for span in spans {
         if src_ms >= span.src_start_ms && src_ms <= span.src_end_ms {
             return Some(span.map(src_ms));
         }
     }
-    // Nearest-span fallback for tokens clipped at a segment edge.
+    // Only snap small ASR boundary rounding (<= 150ms); never resurrect tokens inside deleted segments.
     spans
         .iter()
-        .min_by_key(|span| {
-            if src_ms < span.src_start_ms {
+        .filter_map(|span| {
+            let dist = if src_ms < span.src_start_ms {
                 span.src_start_ms - src_ms
             } else {
                 src_ms.saturating_sub(span.src_end_ms)
-            }
+            };
+            (dist <= EDGE_SNAP_TOLERANCE_MS).then_some((dist, span))
         })
-        .map(|span| span.map(src_ms))
+        .min_by_key(|(dist, _)| *dist)
+        .map(|(_, span)| span.map(src_ms))
 }
 
 /// Maps a primary source-timeline timestamp (ms) onto the continuous output timeline (ms).
@@ -226,57 +263,55 @@ pub fn build_captions_with_audio(
     }
 
     let max_cue_units = (max_units_per_line.max(6) * 2) as f32;
-    let kept: Vec<&Token> = tokens
+    let mut kept: Vec<(&Token, u64, u64)> = tokens
         .iter()
-        .filter(|t| !t.deleted && t.reason.as_deref() != Some("partial_range_cut"))
+        .filter(|t| {
+            !t.deleted
+                && t.kind != TokenKind::Silence
+                && t.reason.as_deref() != Some("partial_range_cut")
+        })
+        .filter_map(|t| {
+            let os = map_src_in_spans(t.start_ms, &spans)?;
+            let oe = map_src_in_spans(t.end_ms, &spans).unwrap_or(os).max(os);
+            Some((t, os, oe))
+        })
         .collect();
     if kept.is_empty() {
         return Vec::new();
     }
+    kept.sort_by_key(|(t, os, _)| (*os, t.id));
 
     let mut events = Vec::new();
-    let mut bucket: Vec<&Token> = Vec::new();
+    let mut bucket: Vec<(&Token, u64, u64)> = Vec::new();
     let mut bucket_units = 0.0f32;
     let mut last_out_end: Option<u64> = None;
 
-    let flush = |bucket: &mut Vec<&Token>,
+    let flush = |bucket: &mut Vec<(&Token, u64, u64)>,
                  events: &mut Vec<CaptionEvent>,
-                 spans: &[PrimaryTimeSpan],
                  max_units_per_line: usize| {
         if bucket.is_empty() {
             return;
         }
-        let first = bucket[0];
-        let last = bucket[bucket.len() - 1];
-        let Some(out_start) = map_src_in_spans(first.start_ms, spans) else {
-            bucket.clear();
-            return;
-        };
-        let Some(mut out_end) = map_src_in_spans(last.end_ms, spans) else {
-            bucket.clear();
-            return;
-        };
+        let out_start = bucket[0].1;
+        let mut out_end = bucket[bucket.len() - 1].2;
         if out_end <= out_start {
             out_end = out_start + 120;
         }
-        let text = join_tokens_text(bucket);
+        let tok_refs: Vec<&Token> = bucket.iter().map(|(t, _, _)| *t).collect();
+        let text = join_tokens_text(&tok_refs);
         if text.is_empty() {
             bucket.clear();
             return;
         }
         let lines = wrap_caption_lines(&text, max_units_per_line);
-        let token_ids = bucket.iter().map(|t| t.id).collect();
+        let token_ids = bucket.iter().map(|(t, _, _)| t.id).collect();
         let words = bucket
             .iter()
-            .filter_map(|t| {
-                let ws = map_src_in_spans(t.start_ms, spans)?;
-                let we = map_src_in_spans(t.end_ms, spans).unwrap_or(ws).max(ws);
-                Some(CaptionWordTiming {
-                    token_id: t.id,
-                    text: t.text.trim().to_owned(),
-                    out_start_ms: ws,
-                    out_end_ms: we,
-                })
+            .map(|(t, ws, we)| CaptionWordTiming {
+                token_id: t.id,
+                text: t.text.trim().to_owned(),
+                out_start_ms: *ws,
+                out_end_ms: (*we).max(*ws),
             })
             .collect();
         events.push(CaptionEvent {
@@ -291,31 +326,30 @@ pub fn build_captions_with_audio(
         bucket.clear();
     };
 
-    for tok in kept {
-        let tok_out_start = map_src_in_spans(tok.start_ms, &spans);
+    for (tok, tok_out_start, tok_out_end) in kept {
         let tok_units = visual_units(tok.text.trim());
 
-        let gap_break = match (last_out_end, tok_out_start) {
-            (Some(prev_end), Some(curr_start)) => curr_start.saturating_sub(prev_end) > 650,
-            _ => false,
+        let gap_break = match last_out_end {
+            Some(prev_end) => tok_out_start.saturating_sub(prev_end) > 650,
+            None => false,
         };
 
         if !bucket.is_empty() && (gap_break || bucket_units + tok_units > max_cue_units) {
-            flush(&mut bucket, &mut events, &spans, max_units_per_line);
+            flush(&mut bucket, &mut events, max_units_per_line);
             bucket_units = 0.0;
         }
 
-        bucket.push(tok);
+        bucket.push((tok, tok_out_start, tok_out_end));
         bucket_units += tok_units;
-        last_out_end = map_src_in_spans(tok.end_ms, &spans);
+        last_out_end = Some(tok_out_end);
 
         if is_clause_end(&tok.text) && bucket_units >= (max_units_per_line as f32 * 0.65) {
-            flush(&mut bucket, &mut events, &spans, max_units_per_line);
+            flush(&mut bucket, &mut events, max_units_per_line);
             bucket_units = 0.0;
         }
     }
 
-    flush(&mut bucket, &mut events, &spans, max_units_per_line);
+    flush(&mut bucket, &mut events, max_units_per_line);
     events
 }
 

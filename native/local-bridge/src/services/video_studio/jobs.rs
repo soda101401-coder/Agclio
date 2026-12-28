@@ -180,9 +180,30 @@ fn validate_visual(entry:&Entry,v:&VisualReceipt)->Result<(),EditError>{
         if prior.is_some_and(|i|f.index<=i){return Err(bad());}
         prior=Some(f.index);
         let s=frames.samples.get(f.index).ok_or_else(bad)?;
-        let actual=if s.source_start_ms<=f.actual_source_ms&&f.actual_source_ms<s.source_end_ms {
-            Some(s.output_start_ms+(f.actual_source_ms-s.source_start_ms))
-        }else{None};
+        let seg_speed = if frames.asset_id.is_none() {
+            plan.kept_segments
+                .iter()
+                .find(|seg| {
+                    seg.src_start_ms == s.source_start_ms
+                        && seg.src_end_ms == s.source_end_ms
+                        && seg.out_start_ms == s.output_start_ms
+                })
+                .map(|seg| seg.speed)
+                .unwrap_or(1.0)
+        } else {
+            1.0
+        };
+        let actual = if s.source_start_ms <= f.actual_source_ms && f.actual_source_ms < s.source_end_ms {
+            let delta = f.actual_source_ms - s.source_start_ms;
+            let mapped = if (seg_speed - 1.0).abs() < 1e-4 {
+                s.output_start_ms + delta
+            } else {
+                s.output_start_ms + ((delta as f64) / (seg_speed.clamp(0.25, 4.0) as f64)).round() as u64
+            };
+            Some(mapped)
+        } else {
+            None
+        };
         if f.index!=s.index||f.requested_output_ms!=s.requested_output_ms||f.requested_source_ms!=s.requested_source_ms||
             f.actual_source_ms>max_source_ms||f.actual_output_ms!=actual||f.width==0||f.height==0||
             f.x.checked_add(f.width).is_none_or(|end|end>v.width)||

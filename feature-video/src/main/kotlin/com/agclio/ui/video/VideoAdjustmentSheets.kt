@@ -660,6 +660,7 @@ internal fun VideoExportSheet(
         ) {
             DsSlidingSelector(
                 options = listOf(
+                    DsSegmentOption(Media3VideoEngine.ExportResolution.SOURCE, "原画质"),
                     DsSegmentOption(Media3VideoEngine.ExportResolution.P1080, "1080p 高清"),
                     DsSegmentOption(Media3VideoEngine.ExportResolution.P720, "720p 轻量"),
                 ),
@@ -684,9 +685,9 @@ internal fun VideoExportSheet(
             when (exportState) {
                 is Media3VideoEngine.ExportState.Preparing -> {
                     DsProgress(
-                        progress = 0.05f,
+                        progress = 0f,
                         label = "正在准备硬件管线…",
-                        showPercent = true,
+                        showPercent = false,
                     )
                 }
                 is Media3VideoEngine.ExportState.Progress -> {

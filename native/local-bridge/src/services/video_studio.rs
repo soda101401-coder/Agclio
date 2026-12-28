@@ -199,7 +199,7 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf, ws_hub
         .route("/api/video/sessions/{plan_id}", get(get_session))
         .route(
             "/api/video/sessions/{plan_id}/assets",
-            post(add_session_asset).layer(DefaultBodyLimit::max(MAX_MCP_BODY_BYTES)),
+            post(add_session_asset).layer(DefaultBodyLimit::max(MAX_SESSION_BODY_BYTES)),
         )
         .route(
             "/api/video/sessions/{plan_id}/plan",
@@ -496,6 +496,24 @@ async fn apply_patch_core(
     apply_patches_core(state,plan_id,vec![patch]).await
 }
 
+pub(super) fn effective_transcript<'a>(
+    record: &'a SessionRecord,
+    req: &EditRequest,
+) -> &'a Transcript {
+    if let Some(vo) = req
+        .audio_tracks
+        .iter()
+        .find(|t| t.role == AudioTrackRole::Voiceover && t.volume > 0.01)
+    {
+        if let Some(t) = record.asset_transcripts.get(&vo.asset_id) {
+            if !t.tokens.is_empty() {
+                return t;
+            }
+        }
+    }
+    &record.transcript
+}
+
 async fn apply_patches_core(
     state:&VideoStudioState, plan_id:&str, patches:Vec<EditPatch>,
 )->Result<(PlanSnapshot,Option<EditPlan>),EditError>{
@@ -506,7 +524,8 @@ async fn apply_patches_core(
         let active=previous.as_ref().ok_or_else(||edit_error(StatusCode::INTERNAL_SERVER_ERROR,"Active video version missing"))?;
         for patch in range_edits::resolve_patches(patches,active)? { next_req.apply_patch(patch); }
         let next_version = record.versions.len() as u32 + 1;
-        let plan = build_plan_with_assets(record.plan_id.clone(), next_version, &record.probe, &record.assets, &record.transcript, &next_req);
+        let transcript = effective_transcript(&record, &next_req);
+        let plan = build_plan_with_assets(record.plan_id.clone(), next_version, &record.probe, &record.assets, transcript, &next_req);
         let parent = Some(record.active_version);
         record.requests.push(next_req);
         record.versions.push(plan);
@@ -552,11 +571,6 @@ async fn add_asset_core(
             record.asset_transcripts.insert(raw_id.clone(), asset_transcript.clone());
         }
         if body.use_as_voiceover {
-            if let Some(asset_transcript) = body.transcript {
-                if !asset_transcript.tokens.is_empty() {
-                    record.transcript = asset_transcript;
-                }
-            }
             let parent = record.active_version;
             let mut next_req = record.active_request();
             let vo_patch = EditPatch {
@@ -585,16 +599,18 @@ async fn add_asset_core(
             };
             next_req.apply_patch(vo_patch);
             let next_version = record.versions.len() as u32 + 1;
+            let transcript = effective_transcript(&record, &next_req);
             let next_plan = build_plan_with_assets(
                 record.plan_id.clone(),
                 next_version,
                 &record.probe,
                 &record.assets,
-                &record.transcript,
+                transcript,
                 &next_req,
             );
             record.requests.push(next_req);
             record.versions.push(next_plan);
+            record.parent_versions.resize(next_version.saturating_sub(1) as usize, None);
             record.parent_versions.push(Some(parent));
             record.active_version = next_version;
         } else if let Some(active_plan) = record.versions.iter_mut().find(|p| p.version == record.active_version) {
@@ -819,6 +835,10 @@ async fn add_session_asset(
             "success": true,
             "planId": snap.plan_id,
             "activeVersion": snap.active_version,
+            "versionCount": snap.version_count,
+            "parentVersion": snap.parent_version,
+            "plan": snap.plan,
+            "request": snap.request,
             "asset": asset,
             "assets": snap.plan.assets,
         }))

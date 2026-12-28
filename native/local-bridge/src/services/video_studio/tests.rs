@@ -925,3 +925,62 @@ async fn voiceover_synthesis_job_registers_primary_voiceover_and_compiles_audio_
     assert_eq!(snap.plan.kept_segments[1].src_end_ms, 7_000);
     assert!(snap.plan.kept_segments[0].muted && snap.plan.kept_segments[1].muted);
 }
+
+#[tokio::test]
+async fn add_session_asset_http_returns_plan_and_voiceover_preserves_primary_transcript() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = test_state(dir.path());
+    seed(&state, "vp_asset_contract").await;
+    let orig_transcript = required_record(&state, "vp_asset_contract").await.unwrap().transcript;
+
+    let vo_transcript = Transcript {
+        language: "zh".to_owned(),
+        tokens: vec![
+            agclio_video_plan::Token { id: 0, text: "外挂配音第一句。".to_owned(), start_ms: 0, end_ms: 1_500, kind: agclio_video_plan::TokenKind::Word, deleted: false, confidence: None, reason: None, timing_accuracy: None },
+            agclio_video_plan::Token { id: 1, text: "外挂配音第二句。".to_owned(), start_ms: 3_000, end_ms: 4_500, kind: agclio_video_plan::TokenKind::Word, deleted: false, confidence: None, reason: None, timing_accuracy: None },
+        ],
+    };
+    let resp = add_session_asset(
+        State(state.clone()),
+        AxumPath("vp_asset_contract".to_owned()),
+        Json(AddAssetBody {
+            asset_id: Some("vo_1".to_owned()),
+            kind: AssetKind::Audio,
+            probe: MediaProbe {
+                duration_ms: 5_000,
+                width: 0,
+                height: 0,
+                fps: 0.0,
+                has_audio: true,
+                is_hdr: false,
+                rotation_degrees: 0,
+                file_name: "vo.wav".to_owned(),
+                content_uri: Some("file:///tmp/vo.wav".to_owned()),
+            },
+            label: Some("配音".to_owned()),
+            transcript: Some(vo_transcript),
+            use_as_voiceover: true,
+            audio_profile: None,
+        }),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body_bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+    let payload: Value = serde_json::from_slice(&body_bytes).unwrap();
+    assert_eq!(payload["success"], true);
+    assert!(payload.get("plan").is_some(), "POST /assets must return plan for Android client");
+    assert!(payload.get("request").is_some(), "POST /assets must return request for Android client");
+    assert_eq!(payload["activeVersion"], 2);
+    assert_eq!(payload["versionCount"], 2);
+
+    // Primary transcript must remain intact so Undo to v1 works cleanly without corruption.
+    let rec = required_record(&state, "vp_asset_contract").await.unwrap();
+    assert_eq!(rec.transcript, orig_transcript);
+    assert!(rec.asset_transcripts.contains_key("vo_1"));
+    // Voiceover plan captions align to voiceover timeline without cutting primary video pauses.
+    let v2 = rec.active_plan().unwrap();
+    assert!(v2.captions.iter().any(|c| c.text.contains("外挂配音")));
+    assert_eq!(v2.kept_segments.len(), 1);
+    assert_eq!(v2.kept_segments[0].src_start_ms, 0);
+    assert_eq!(v2.kept_segments[0].src_end_ms, v2.probe.duration_ms);
+}

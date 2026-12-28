@@ -262,7 +262,13 @@ object Media3VideoEngine {
             }
             // Free-region crop (normalized [left, top, right, bottom] -> Media3 NDC [left, right, bottom, top])
             val cropRect = seg.cropRect
-            if (cropRect != null && seg.cropFitMode != CropFitMode.BLUR_BG) {
+            val panConsumedPreCrop = cropRect != null &&
+                seg.cropFitMode == CropFitMode.FILL &&
+                seg.keyframes.any { abs(it.translateX) > 1e-4f || abs(it.translateY) > 1e-4f }
+            if (panConsumedPreCrop && cropRect != null) {
+                videoEffects += PreCropPanMatrixTransformation(cropRect, seg.keyframes)
+            }
+            if (cropRect != null) {
                 val ndcLeft = (cropRect.left.coerceIn(0f, 0.95f) * 2f) - 1f
                 val ndcRight = (cropRect.right.coerceIn(cropRect.left + 0.05f, 1f) * 2f) - 1f
                 val ndcTop = 1f - (cropRect.top.coerceIn(0f, 0.95f) * 2f)
@@ -276,12 +282,14 @@ object Media3VideoEngine {
                 val reframeMatrix = Matrix().apply { postTranslate(shiftX, 0f) }
                 videoEffects += MatrixTransformation { _ -> reframeMatrix }
             }
-            val presentationLayout = if (cropRect != null && seg.cropFitMode == CropFitMode.PAD_BLACK) {
+            val useFitLetterbox = seg.cropFitMode == CropFitMode.PAD_BLACK ||
+                seg.cropFitMode == CropFitMode.BLUR_BG
+            val presentationLayout = if (useFitLetterbox) {
                 Presentation.LAYOUT_SCALE_TO_FIT
             } else {
                 Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
             }
-            if (outW != assetProbe.width || outH != assetProbe.height || cropRect != null) {
+            if (outW != assetProbe.width || outH != assetProbe.height || cropRect != null || useFitLetterbox) {
                 videoEffects += Presentation.createForWidthAndHeight(outW, outH, presentationLayout)
             }
             if (seg.scale > 1.005f) {
@@ -294,22 +302,44 @@ object Media3VideoEngine {
                 it.kind == VisualEffectKind.ZOOM_PUNCH || it.kind == VisualEffectKind.SHAKE
             }
             if (seg.keyframes.isNotEmpty() || hasMotionEffects) {
-                videoEffects += ClipMotionMatrixTransformation(seg.keyframes, seg.effects)
+                videoEffects += ClipMotionMatrixTransformation(
+                    keyframes = seg.keyframes,
+                    effects = seg.effects,
+                    outputAspect = dstRatio,
+                    applyKeyframeTranslation = !panConsumedPreCrop,
+                )
             }
 
             // Short-form fragment effects: vignette & blur_bg
             val vignetteIntensity = seg.effects.firstOrNull { it.kind == VisualEffectKind.VIGNETTE }?.intensity ?: 0f
             val explicitBlur = seg.effects.firstOrNull { it.kind == VisualEffectKind.BLUR_BG }?.intensity ?: 0f
-            val blurIntensity = if (cropRect != null && seg.cropFitMode == CropFitMode.BLUR_BG) {
-                maxOf(explicitBlur, 0.72f)
+            val isBlurBgFit = seg.cropFitMode == CropFitMode.BLUR_BG
+            val blurIntensity = if (isBlurBgFit) maxOf(explicitBlur, 0.72f) else explicitBlur
+            val sharpWindowForBlurBg = if (isBlurBgFit) {
+                val croppedW = (cropRect?.let { (it.right - it.left).coerceIn(0.05f, 1f) } ?: 1f) *
+                    assetProbe.width.coerceAtLeast(1).toFloat()
+                val croppedH = (cropRect?.let { (it.bottom - it.top).coerceIn(0.05f, 1f) } ?: 1f) *
+                    assetProbe.height.coerceAtLeast(1).toFloat()
+                val contentRatio = (croppedW / croppedH).coerceIn(0.1f, 10f)
+                if (contentRatio > dstRatio + 1e-3f) {
+                    val hFrac = (dstRatio / contentRatio).coerceIn(0.1f, 1f)
+                    val top = (1f - hFrac) * 0.5f
+                    CropRect(0f, top, 1f, 1f - top)
+                } else if (dstRatio > contentRatio + 1e-3f) {
+                    val wFrac = (contentRatio / dstRatio).coerceIn(0.1f, 1f)
+                    val left = (1f - wFrac) * 0.5f
+                    CropRect(left, 0f, 1f - left, 1f)
+                } else {
+                    CropRect(0f, 0f, 1f, 1f)
+                }
             } else {
-                explicitBlur
+                null
             }
             if (vignetteIntensity > 1e-3f || blurIntensity > 1e-3f) {
                 videoEffects += ShortFormEffectGlEffect(
                     vignetteIntensity = vignetteIntensity,
                     blurIntensity = blurIntensity,
-                    cropRectForBlurBg = cropRect.takeIf { seg.cropFitMode == CropFitMode.BLUR_BG },
+                    cropRectForBlurBg = sharpWindowForBlurBg,
                 )
             }
 
@@ -493,9 +523,20 @@ object Media3VideoEngine {
             if (clip.outStartMs > 0L) {
                 seqBuilder.addGap(clip.outStartMs * 1000L)
             }
-            seqBuilder.addItem(editedAudio)
             if (clip.looping && clip.outStartMs == 0L) {
+                seqBuilder.addItem(editedAudio)
                 seqBuilder.setIsLooping(true)
+            } else if (clip.looping && clipDurationMs > 0L) {
+                val srcDur = ((effectiveSrcEnd ?: assetProbe?.durationMs ?: 0L) - clip.srcStartMs)
+                    .coerceAtLeast(0L)
+                val repeats = if (srcDur > 0L) {
+                    ((clipDurationMs + srcDur - 1L) / srcDur).coerceIn(1L, 32L).toInt()
+                } else {
+                    1
+                }
+                repeat(repeats) { seqBuilder.addItem(editedAudio) }
+            } else {
+                seqBuilder.addItem(editedAudio)
             }
             sequences += seqBuilder.build()
         }
@@ -574,7 +615,9 @@ object Media3VideoEngine {
                 videoOnlyBuilder.addItems(built.editedMediaItems)
                 sequences += videoOnlyBuilder.build()
             }
-            val pipInputIndex = sequences.lastIndex
+            // Media3 VideoCompositor numbers ONLY video-bearing sequences (main = 0, PiP = 1),
+            // independent of how many audio-only sequences sit in `sequences`.
+            val pipInputIndex = 1
             compositorSettings = object : VideoCompositorSettings {
                 override fun getOutputSize(inputSizes: List<Size>): Size = Size(outW, outH)
                 override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {

@@ -20,7 +20,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -124,9 +127,6 @@ internal fun VideoCaptionSheet(
                 ),
                 selected = bgStyle,
                 onSelect = { nextBgStyle ->
-                    if (selectedPreset == CaptionPreset.OFF) {
-                        onSelectPreset(CaptionPreset.CLEAN)
-                    }
                     val nextBg = if (nextBgStyle == CaptionBackgroundStyle.NONE) {
                         null
                     } else {
@@ -202,6 +202,7 @@ internal fun VideoCaptionSheet(
                 }
 
                 if (bgStyle != CaptionBackgroundStyle.NONE) {
+                    var draftAlpha by remember(bg.alpha) { mutableFloatStateOf(bg.alpha.coerceIn(0.2f, 1f)) }
                     SheetRowDivider()
                     Column(
                         modifier = Modifier
@@ -218,16 +219,17 @@ internal fun VideoCaptionSheet(
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "${(bg.alpha * 100f).toInt()}%",
+                                text = "${(draftAlpha * 100f).toInt()}%",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         Slider(
-                            value = bg.alpha.coerceIn(0.2f, 1f),
-                            onValueChange = { nextAlpha ->
+                            value = draftAlpha,
+                            onValueChange = { draftAlpha = it },
+                            onValueChangeFinished = {
                                 onUpdateCaptionStyle(
-                                    effectiveStyle.copy(background = bg.copy(style = bgStyle, alpha = nextAlpha)),
+                                    effectiveStyle.copy(background = bg.copy(style = bgStyle, alpha = draftAlpha)),
                                 )
                             },
                             valueRange = 0.2f..1f,
