@@ -1,53 +1,49 @@
 ---
 name: video-edit
-description: Edit talking-head and multi-track mobile videos through Agclio's local video studio MCP (discover sessions, register multi-asset media, inspect probe and timeline, read packed transcript, apply incremental multi-clip/B-roll/speed/color/BGM/overlay edit plans with before/after diff, undo versions, and trigger verified hardware export).
+description: Edit short-form vertical videos (talking-head, feed ads, script-to-montage) through Agclio's local video studio MCP (discover sessions, register multi-asset media, visually inspect any asset in the footage pool, read packed transcript, apply short-form presets, free-region crop, unified keyframes, GPU masks, effects, animated stickers, 2-stream PiP, B-roll/audio decoupling, and trigger verified hardware export).
 ---
 <!-- agclio-builtin-skill: video-edit -->
 
-# Agclio 手机视频剪辑工作流
+# Agclio 短视频智能剪辑工作流
 
-当用户要剪辑手机视频、多素材拼接、插入 B-roll 空镜、调速/调色/转场、配 BGM 自动闪避或花字标题、去除口癖/卡壳/重录/停顿、修改字幕断句与错字、调整画幅、撤回上一轮改动或导出成片时，严格遵守以下工作流。
+聚焦竖屏短视频主战场（**口播**、**信息流广告**、**文案配音混剪**）。当用户要剪辑手机视频、导入全网/抖音素材并看画面配文案、自由裁切局部画面、加画中画/蒙版/特效/贴纸/关键帧、音画分离混音、配 BGM 自动闪避或花字字幕、撤回版本或导出成片时，严格遵守以下工作流。
 
 ## 核心原则
 
-1. **绝不直接拼长串 FFmpeg 命令**：所有剪辑决策都通过内置 `agclio-video` MCP（5 个工具）生成不可变版本化的 `EditPlan v1..vN`，由 Android 端 Media3 单通道硬件编解码导出并执行机械化 QA 核验。
-2. **自动发现会话，不逼用户背 `planId`**：如果用户没有提供 `planId`，直接调用 `video_session(action="latest")` 或 `video_session(action="list")` 找到最近激活的视频工程；`video_inspect` / `video_transcript` / `video_plan` / `video_export` 省略 `planId` 时也会自动落到最近活跃会话。
-3. **按需读取高密度信息**：口播编辑调用 `video_transcript` 获取带词 ID、源时间的压缩稿；`~` 表示估计或未核实的词时码，VAD 仅为音频能量区间而非文字。视觉编辑优先 `video_inspect` 获取固定版本时间轴与素材池，确需看画面时才传 `frameTimesMs`（输出时间，1–12 个点），一次返回真实源帧联系表和实际 PTS；不把源帧当作渲染滤镜结果。不臆造时码或词编号。
-4. **每次修改都是增量 Patch，改完给清晰前后对比**：`video_plan` 会自动在当前激活版本基础上增量合并，并返回结构化 `diff`（版本变化、成片时长变化与改动清单）。回复用户时用 2–3 句讲清「改了什么、省了多少时长、当前版本号」，并提醒用户可随时切回视频剪辑页试播或直接说「撤回这一轮」。
-5. **大改前先确认策略**：当用户需求宽泛（例如「帮我剪好看一点」）或会删掉超过 45% 原片时长时，先用自然语言简明列出剪辑策略并等用户确认后再动手；当用户已明确下达具体指令（例如「去口癖、加个 BGM、改成 9:16」）时直接执行。
+1. **绝不直接拼长串 FFmpeg 命令**：所有剪辑决策都通过内置 `agclio-video` MCP（5 个工具）生成不可变版本化的 `EditPlan v1..vN`，由 Android 端 Media3 `1.11.2` 单通道硬件编解码导出并执行机械化 QA 核验。
+2. **自动发现会话，不逼用户背 `planId`**：省略 `planId` 时自动落到最近活跃会话；可用 `video_session(action="latest")` 或 `action="list"` 查看工程。
+3. **先看素材池，再按文案配镜头**：
+   - 口播/配音稿调用 `video_transcript` 读取压缩词时码（`~` 表示估计时码，VAD 仅为音频能量区间）。
+   - 对任意已注册的视频素材（含抖音/相册导入的 B-roll、产品镜头），传 `video_inspect(assetId="<id>", frameTimesMs=[...])` 或 `video_inspect(assetId="<id>", sceneOverview=true)` 直接拉取该素材的真实源帧联系表，看懂画面后再决定裁切、蒙版、特效与落点，绝不盲剪或臆造时码。
+4. **预设护栏 + 智能体自主包装**：优先按场景选择 `shortFormPreset`（`feed_ad` / `talking_head` / `commentary_montage`）确立节奏、9:16 构图、字幕风格与 BGM 闪避基线，再按镜头语义自主决定是否启用局部裁切、关键帧、蒙版、特效、贴纸或画中画，克制使用、服务转化与观感。
+5. **每次修改都是增量 Patch，改完给清晰前后对比**：`video_plan` 增量合并并返回 `diff`（版本、成片时长、改动清单）。用 2–3 句讲清改动与当前版本号，并提醒可随时试播或撤回。
 
 ## 五工具标准流程
 
 1. **`video_session`**：
-   - `action="latest"`：获取最近活跃会话摘要（`planId`、文件名、版本、时长）。
-   - `action="list"`：列出全部已保存会话供多项目切换或重启恢复。
-   - `action="add_asset"`：向工程素材池注册新的视频、图片或音频素材（`asset: { assetId, kind: "video"|"image"|"audio", probe, label }`），供拼接、B-roll 或 BGM/配音引用。
-   - `action="undo"`：一键撤回当前轮次改动（回退到上一版本）。
-   - `action="select_version"`：切换到指定 `version`（支持任意版本回滚或重做）。
-2. **`video_inspect`**：读取固定 `version`、源视频信息、素材池（`assets`）、独立音轨（`audioTracks`）、花字贴片（`overlays`）及真实时间轴。可传输出 `startMs/endMs`、`maxSegments`；结果列头一次，行对应稳定片段 ID、素材 ID、倍速和源/输出时间，按 `nextStartMs` 续读。可选 `frameTimesMs` + `sampling`（`sync` 快速关键帧概览或 `nearest` 近帧），或 `sceneOverview: true` 做粗采样镜头概览。
-3. **`video_transcript`**：按固定 `version` 和可选源 `startMs/endMs` 读取压缩口播稿。每行带有 `[#start..#end | 00.00-02.15]` 标记；已被自动标删的词会用 `~~删除线~~` 标出。
-4. **`video_plan`**：根据用户意图提交增量参数；可一次传有序 `patches` 数组，所有修改同一原生事务生成一个版本：
-   - 节奏预设：`style` 支持 `"tight"`（紧凑口播，停顿 >300ms 压缩、1.15x 推镜）、`"natural"`（自然节奏，停顿 >500ms 压缩、1.10x 推镜）、`"podcast"`（播客长谈，停顿 >800ms 压缩、不推镜）。
-   - 画幅与字幕：`aspectRatio`（`"9:16"` / `"16:9"` / `"1:1"` / `"original"`），`captionPreset`（`"clean"` / `"bold_card"` / `"minimal"` / `"off"`）。
-   - 开关项：`removeFillers`、`removeRetakes`、`removePauses`、`punchIn`。
-   - 精准增删词：`addCutTokenIds`（追加删除的词 ID）、`addRestoreTokenIds`（恢复误删的词 ID）。
-   - 任意时间区间精剪（含无言画面）：`rangeEdits: [{"action":"cut","startMs":12300,"endMs":14100,"timeline":"source"}]`，`restore` 恢复精确源区间。用 `"timeline":"output"` 时传 `expectedVersion`。
-   - 多素材多轨剪辑操作（`addClipOps`）：
-     - `{"op":"append_clip","assetId":"clip_2","srcStartMs":0,"srcEndMs":4000,"speed":1.0,"volume":1.0}`：拼接新视频/图片片段。
-     - `{"op":"insert_broll","assetId":"broll_1","outStartMs":2000,"outEndMs":5000,"keepPrimaryAudio":true}`：在主轨画面插入全屏 B-roll 空镜，同时自动将原人声分离到独立音轨保持连贯不断句、字幕不错位（单路视频硬解零 OOM）。
-     - `{"op":"set_clip_speed","segmentIndex":0,"speed":1.5}`：片段或全局变速（`0.25x–4.0x`），自动重算成片时长与字幕时码。
-     - `{"op":"set_clip_audio","segmentIndex":0,"volume":0.8,"muted":false}`：调节片段音量或静音。
-     - `{"op":"set_clip_color","segmentIndex":0,"colorGrade":{"preset":"cinematic","brightness":0.05,"contrast":0.1,"saturation":0.1}}`：应用调色预设（`warm`/`cool`/`cinematic`/`vivid`/`bw`）或手动亮度/对比度/饱和度。
-     - `{"op":"set_clip_transform","segmentIndex":0,"scale":1.15,"focusX":0.5,"focusY":0.38,"rotationDegrees":0}`：自定义缩放、构图锚点或旋转。
-     - `{"op":"set_clip_transition","segmentIndex":1,"transitionIn":{"kind":"fade_black","durationMs":300}}`：黑场淡入/淡出转场。
-     - `{"op":"split_segment","segmentIndex":0,"offsetMs":2500}` / `{"op":"delete_segment","segmentIndex":1}` / `{"op":"reorder_segments","order":[1,0]}`：拆分、删除、重排片段。
-   - 独立音轨与自动闪避（`addAudioTracks` / `removeAudioTrackIds` / `ducking`）：添加循环 BGM、旁白或音效（默认人声说话时 BGM 自动闪避 `-12dB`，20ms 起音、250ms 释放）。
-   - 花字/标题/角标（`addOverlays` / `removeOverlayIds`）：添加定时标题卡（`title`）、重点提示卡（`callout`）、底部人名条（`lower_third`）或水印（`watermark`），单通道 GPU 渲染不遮挡安全区。
-   - 字幕纠错：`mergeReplaceTerms`（键值映射，如 `{"阿克里奥": "Agclio"}`）。
-5. **`video_export`**：用户要求导出时，提交固定 `planId` / `version`，可选 `resolution`: `"1080p"` / `"720p"` / `"source"` 与 `includeSrt`: `true/false`。返回 `jobId` 和实际队列状态，不能称为成片已完成。之后用同一工具的 `jobId` 查询状态；仅 `completed` 且附真实 `artifact`（含机械化 QA 核验结果 `qa`）才能报告导出成功。
+   - `action="latest"` / `action="list"`：发现或切换已保存会话。
+   - `action="add_asset"`：向素材池注册新的视频、图片/贴纸或音频素材（含离线 AI 配音 WAV、`asset: { assetId, kind: "video"|"image"|"audio", probe, label }`）。
+   - `action="undo"` / `action="select_version"`：一键撤回或切换任意历史版本。
+2. **`video_inspect`**：读取固定 `version`、源视频信息、素材池（`assets`）、独立音轨（`audioTracks`）、画中画（`pipTracks`）、贴片贴纸（`overlays`）、当前短视频预设（`shortFormPreset`）及时间轴。传 `assetId` 可直接抽取素材池中任意视频的源帧（`frameTimesMs` 1–12 点或 `sceneOverview: true`）。
+3. **`video_transcript`**：按固定 `version` 读取压缩口播/配音稿（`[#start..#end | 00.00-02.15]`，`~~删除线~~` 表示已标删词）。
+4. **`video_plan`**：提交增量 `EditPatch` 或有序 `patches` 数组，单次原生事务生成一个新版本：
+   - **短视频风格预设**：`shortFormPreset` 支持 `"feed_ad"`（信息流广告：紧凑节奏、9:16、醒目卡片字幕、`-14dB` 快速闪避）、`"talking_head"`（口播：自然节奏、9:16、干净字幕、自动推镜）、`"commentary_montage"`（文案混剪：紧凑节奏、9:16、卡片字幕、关闭口播跳剪推镜）。
+   - **节奏/画幅/字幕/口播精剪**：`style`（`tight`/`natural`/`podcast`）、`aspectRatio`（`9:16`/`16:9`/`1:1`/`original`）、`captionPreset`（`clean`/`bold_card`/`minimal`/`off`）、`removeFillers`、`removeRetakes`、`removePauses`、`punchIn`、`addCutTokenIds`、`addRestoreTokenIds`、`rangeEdits`、`mergeReplaceTerms`。
+   - **多素材与镜头级操作（`addClipOps`）**：
+     - `append_clip` / `insert_broll`（自动将原人声分离到 `DetachedVoice` 音轨，音画自由拆配）/ `split_segment` / `delete_segment` / `reorder_segments`
+     - `set_clip_crop`：自由区域裁切（`cropRect: {left, top, right, bottom}` 归一化 `0..1`，如只要画面中间 `top: 0.25, bottom: 0.75`；`cropFitMode: "fill" | "blur_bg" | "pad_black"`）。
+     - `set_clip_keyframes`：统一变换关键帧（`keyframes: [{timeMs, scale, translateX, translateY, rotationDegrees, opacity, easing: "linear"|"ease_in"|"ease_out"|"ease_in_out"}]`）。
+     - `set_clip_mask`：GPU 蒙版（`mask: {kind: "circle"|"rounded_rect"|"linear_gradient"|"split_screen", centerX, centerY, width, height, cornerRadius, feather, angleDegrees, splitRatio, invert}`）。
+     - `set_clip_effects`：短视频动效与滤镜（`effects: [{kind: "zoom_punch"|"shake"|"vignette"|"blur_bg", intensity, durationMs}]`）。
+     - `set_clip_transition`：转场（`fade_black` 黑场淡入淡出 / `flash_white` 白闪强转场）。
+     - `set_clip_speed`（`0.25x–4.0x`）/ `set_clip_audio`（任意片段静音或调音量，配合 `addAudioTracks` 实现 A 的音频配 B 的画面）/ `set_clip_color`（`warm`/`cool`/`cinematic`/`vivid`/`bw`）/ `set_clip_transform`。
+   - **2 路画中画（`addPipTracks` / `removePipTrackIds`）**：`{pipId, assetId, srcStartMs, srcEndMs, outStartMs, outEndMs, x, y, scale, rotationDegrees, opacity, muted, cropRect, mask, keyframes}`。静态图片画中画自动走零硬解叠加层；视频画中画在移动端限制最多 1 路并发以防解码器 OOM。
+   - **独立音轨与自动闪避（`addAudioTracks` / `ducking`）**：任意素材音频、离线 AI 配音（`voiceover`）、循环 BGM（`bgm`）、音效（`sfx`），人声说话时 BGM 自动闪避。
+   - **花字与动态贴纸/贴图（`addOverlays` / `removeOverlayIds`）**：支持 `title` / `callout` / `lower_third` / `watermark` 以及本地 PNG 贴纸/图片（`kind: "sticker" | "image"`, `assetId`, `x`, `y`, `scale`, `rotationDegrees`, `opacity`, `entranceAnim: "none"|"pop"|"slide_up"|"fade"`, `mask`, `keyframes`）。
+5. **`video_export`**：提交固定 `planId` / `version`、`resolution`（`1080p`/`720p`/`source`）与 `includeSrt`，返回 `jobId`；通过 `jobId` 查询至 `completed` 且附真实 `artifact` 与机械 QA（`qa`）结果后才能报告导出成功。
 
 ## 剪辑审美与生产护栏
 
-- **禁止词中硬切、保留自然气口**：系统自动对齐词边界并在句中保留 220–400ms、句末保留 250–600ms 气口，不要强行把 `overridePauseMs` 压到 150ms 以下导致机械卡顿。用户明确指定的实际时间切点使用 `rangeEdits`，不会被自动气口、桥接规则偷偷改动。
-- **重录只留最后一遍**：口播中出现「重来 / 不对 / 说错了 / 卡壳了」时，引擎会自动连带删除前面未说完的废句；若用户明确要保留某句，使用 `addRestoreTokenIds` 精确恢复。
-- **B-roll 音画分离与防爆音保护**：插入 B-roll 默认保留主讲人声并把 B-roll 画面放入主视频序列，避免手机多路视频硬解 OOM；短于 400ms 的孤立碎片段会被自动桥接合并，所有切点自动加微淡入淡出避免音频爆音。
+- **禁止词中硬切、保留自然气口**：句中保留 220–400ms、句末保留 250–600ms 气口，不要强行把 `overridePauseMs` 压到 150ms 以下。
+- **移动端硬件安全上限**：全屏切镜优先用 `insert_broll`（主轨单路切换 + `DetachedVoice` 音轨），仅在确需同屏双画面时用 `addPipTracks`（同时间最多 1 路视频 PiP，避免中低端手机硬件解码器耗尽）。
+- **特效克制**：信息流广告仅在黄金 3 秒钩子、核心卖点切换或价格利益点处使用 `flash_white` / `zoom_punch` / `pop` 贴纸，避免全片堆砌导致廉价感。

@@ -1,5 +1,5 @@
 use super::*;
-use agclio_video_plan::KeptSegment;
+use agclio_video_plan::{AssetKind, KeptSegment, MediaAsset};
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all="snake_case")]
@@ -59,6 +59,46 @@ pub(super) fn scene_samples(plan:&EditPlan,start:u64,end:u64)->Result<Vec<Sample
         times.insert(seg.out_start_ms.max(start));
     }
     map_samples(plan,&times.into_iter().collect::<Vec<_>>())
+}
+
+pub(super) fn resolve_visual_asset<'a>(plan:&'a EditPlan, asset_id:&str)->Result<&'a MediaAsset,EditError>{
+    let asset = plan.assets.iter().find(|a| a.asset_id == asset_id)
+        .ok_or_else(|| edit_error(StatusCode::NOT_FOUND, format!("Unknown assetId '{asset_id}'")))?;
+    if asset.kind == AssetKind::Audio {
+        return Err(edit_error(StatusCode::BAD_REQUEST, format!("Asset '{asset_id}' is audio-only and has no video frames")));
+    }
+    if asset.probe.duration_ms == 0 {
+        return Err(edit_error(StatusCode::BAD_REQUEST, format!("Asset '{asset_id}' has zero video duration")));
+    }
+    Ok(asset)
+}
+
+pub(super) fn asset_samples(plan:&EditPlan,asset_id:&str,times:&[u64])->Result<Vec<Sample>,EditError>{
+    if times.is_empty() || times.len()>12 {
+        return Err(edit_error(StatusCode::BAD_REQUEST,"Give 1–12 source-timeline frame times per contact sheet"));
+    }
+    let asset=resolve_visual_asset(plan,asset_id)?;
+    let dur=asset.probe.duration_ms;
+    times.iter().enumerate().map(|(index,&t)|{
+        if t>=dur {
+            return Err(edit_error(StatusCode::BAD_REQUEST,format!("Asset '{asset_id}' time {t}ms exceeds duration {dur}ms")));
+        }
+        Ok(Sample{index,requested_output_ms:t,requested_source_ms:t,source_start_ms:0,source_end_ms:dur,output_start_ms:0})
+    }).collect()
+}
+
+pub(super) fn asset_scene_samples(plan:&EditPlan,asset_id:&str,start:u64,end:u64)->Result<Vec<Sample>,EditError>{
+    let asset=resolve_visual_asset(plan,asset_id)?;
+    let dur=asset.probe.duration_ms;
+    if start>=end || end>dur {
+        return Err(edit_error(StatusCode::BAD_REQUEST,format!("Asset '{asset_id}' scene overview range must be within 0–{dur}ms")));
+    }
+    let span=end-start;
+    let count=span.div_ceil(500).clamp(1,48);
+    let times:Vec<u64>=(0..count).map(|i|start+((span as u128*i as u128/count as u128) as u64)).collect();
+    times.into_iter().enumerate().map(|(index,t)|{
+        Ok(Sample{index,requested_output_ms:t,requested_source_ms:t,source_start_ms:0,source_end_ms:dur,output_start_ms:0})
+    }).collect()
 }
 
 /// Compact ranged rows on the immutable output timeline. Column names are sent once.

@@ -95,6 +95,7 @@ struct FrameWork {
     sampling:Sampling,
     result:Option<oneshot::Sender<Result<VisualReceipt,EditError>>>,
     range:Option<(u64,u64)>,
+    asset_id:Option<String>,
 }
 
 #[derive(Clone,Debug,Serialize,Deserialize)]
@@ -111,6 +112,8 @@ pub(super) struct VisualReceipt {
     frames:Vec<FrameInfo>,sampling:Sampling,
     #[serde(default,skip_serializing_if="Vec::is_empty")]
     scenes:Vec<SceneInfo>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    asset_id:Option<String>,
 }
 
 #[derive(Debug,Serialize,Deserialize)]
@@ -123,8 +126,14 @@ impl VisualReceipt {
     pub(super) fn into_mcp_parts(mut self)->(Value,Value){
         let data=std::mem::take(&mut self.image_data);
         let image=json!({"type":"image","mimeType":self.mime_type,"data":data});
+        let visual_note = if self.asset_id.is_some() {
+            "raw source frames of the requested asset in the footage pool; not rendered effects"
+        } else {
+            "source frames mapped to the fixed output timeline; not rendered effects"
+        };
         let mut metadata=json!({"planId":self.plan_id,"version":self.version,"width":self.width,"height":self.height,
-            "frames":self.frames,"sampling":self.sampling,"visual":"source frames mapped to the fixed output timeline; not rendered effects"});
+            "frames":self.frames,"sampling":self.sampling,"visual":visual_note});
+        if let Some(asset_id)=&self.asset_id {metadata["assetId"]=json!(asset_id);}
         if self.sampling==Sampling::Scene {metadata["scenes"]=json!(self.scenes);}
 
         (image,metadata)
@@ -141,6 +150,10 @@ fn validate_visual(entry:&Entry,v:&VisualReceipt)->Result<(),EditError>{
     let scene=frames.sampling==Sampling::Scene;
     if (!scene && (v.frames.len()!=frames.samples.len()||!v.scenes.is_empty())) ||
         (scene && (v.frames.len()>12||v.scenes.len()!=v.frames.len())){return Err(bad());}
+    let max_source_ms = frames.asset_id.as_deref()
+        .and_then(|id| plan.assets.iter().find(|a| a.asset_id == id))
+        .map(|a| a.probe.duration_ms)
+        .unwrap_or(plan.probe.duration_ms);
     let mut prior=None;
     for f in &v.frames {
         if prior.is_some_and(|i|f.index<=i){return Err(bad());}
@@ -150,7 +163,7 @@ fn validate_visual(entry:&Entry,v:&VisualReceipt)->Result<(),EditError>{
             Some(s.output_start_ms+(f.actual_source_ms-s.source_start_ms))
         }else{None};
         if f.index!=s.index||f.requested_output_ms!=s.requested_output_ms||f.requested_source_ms!=s.requested_source_ms||
-            f.actual_source_ms>plan.probe.duration_ms||f.actual_output_ms!=actual||f.width==0||f.height==0||
+            f.actual_source_ms>max_source_ms||f.actual_output_ms!=actual||f.width==0||f.height==0||
             f.x.checked_add(f.width).is_none_or(|end|end>v.width)||
             f.y.checked_add(f.height).is_none_or(|end|end>v.height){return Err(bad());}
     }
@@ -185,15 +198,25 @@ impl Drop for FrameWait {
 }
 
 /// One model request waits on a real private host receipt rather than polling a decoder.
-pub(super) async fn read_frames(state:&VideoStudioState,plan:EditPlan,times:Vec<u64>,sampling:Sampling)->Result<VisualReceipt,EditError>{
-    let samples=timeline::samples(&plan,&times)?;
-    queue_frames(state,plan,samples,sampling,None).await
+pub(super) async fn read_frames(state:&VideoStudioState,plan:EditPlan,times:Vec<u64>,sampling:Sampling,asset_id:Option<String>)->Result<VisualReceipt,EditError>{
+    let target_asset = asset_id.as_deref().map(str::trim).filter(|id| !id.is_empty() && *id != agclio_video_plan::PRIMARY_ASSET_ID).map(str::to_owned);
+    let samples = if let Some(ref id) = target_asset {
+        timeline::asset_samples(&plan, id, &times)?
+    } else {
+        timeline::samples(&plan, &times)?
+    };
+    queue_frames(state,plan,samples,sampling,None,target_asset).await
 }
-pub(super) async fn read_scenes(state:&VideoStudioState,plan:EditPlan,start:u64,end:u64)->Result<VisualReceipt,EditError>{
-    let samples=timeline::scene_samples(&plan,start,end)?;
-    queue_frames(state,plan,samples,Sampling::Scene,Some((start,end))).await
+pub(super) async fn read_scenes(state:&VideoStudioState,plan:EditPlan,start:u64,end:u64,asset_id:Option<String>)->Result<VisualReceipt,EditError>{
+    let target_asset = asset_id.as_deref().map(str::trim).filter(|id| !id.is_empty() && *id != agclio_video_plan::PRIMARY_ASSET_ID).map(str::to_owned);
+    let samples = if let Some(ref id) = target_asset {
+        timeline::asset_scene_samples(&plan, id, start, end)?
+    } else {
+        timeline::scene_samples(&plan, start, end)?
+    };
+    queue_frames(state,plan,samples,Sampling::Scene,Some((start,end)),target_asset).await
 }
-async fn queue_frames(state:&VideoStudioState,plan:EditPlan,samples:Vec<Sample>,sampling:Sampling,range:Option<(u64,u64)>)->Result<VisualReceipt,EditError>{
+async fn queue_frames(state:&VideoStudioState,plan:EditPlan,samples:Vec<Sample>,sampling:Sampling,range:Option<(u64,u64)>,asset_id:Option<String>)->Result<VisualReceipt,EditError>{
     if state.host_requests.is_none(){return Err(edit_error(StatusCode::SERVICE_UNAVAILABLE,"Android visual host is unavailable"));}
     let (tx,rx)=oneshot::channel();
     let view=JobView{job_id:generate_plan_id(),kind:JobKind::Frames,plan_id:plan.plan_id.clone(),version:plan.version,
@@ -203,7 +226,7 @@ async fn queue_frames(state:&VideoStudioState,plan:EditPlan,samples:Vec<Sample>,
         let mut q=state.jobs.inner.lock().await;
         q.pending.push_back(view.job_id.clone());
         q.entries.insert(view.job_id.clone(),Entry{view:view.clone(),plan:Some(plan),worker:None,work:None,
-            frames:Some(FrameWork{samples,sampling,result:Some(tx),range})});
+            frames:Some(FrameWork{samples,sampling,result:Some(tx),range,asset_id})});
     }
     let mut guard=FrameWait{state:state.clone(),id:view.job_id.clone(),armed:true};
     state.ws_hub.broadcast_v1("default","video.frames.requested",&view);
@@ -282,6 +305,8 @@ struct ClaimedJob {
     range_start_ms:Option<u64>,
     #[serde(skip_serializing_if="Option::is_none")]
     range_end_ms:Option<u64>,
+    #[serde(skip_serializing_if="Option::is_none")]
+    asset_id:Option<String>,
 }
 fn claimed(entry:&Entry)->Result<ClaimedJob,EditError>{
     let plan=entry.plan.clone().ok_or_else(||edit_error(StatusCode::INTERNAL_SERVER_ERROR,"Claimed job lacks its version"))?;
@@ -291,7 +316,8 @@ fn claimed(entry:&Entry)->Result<ClaimedJob,EditError>{
         samples:entry.frames.as_ref().map(|f|f.samples.clone()),
         sampling:entry.frames.as_ref().map(|f|f.sampling),
         range_start_ms:entry.frames.as_ref().and_then(|f|f.range.map(|r|r.0)),
-        range_end_ms:entry.frames.as_ref().and_then(|f|f.range.map(|r|r.1))})
+        range_end_ms:entry.frames.as_ref().and_then(|f|f.range.map(|r|r.1)),
+        asset_id:entry.frames.as_ref().and_then(|f|f.asset_id.clone())})
 }
 
 async fn claim_core(state:&VideoStudioState, body:ClaimBody) -> Result<Option<ClaimedJob>,EditError> {
@@ -508,7 +534,7 @@ mod tests {
         let visual=VisualReceipt{plan_id:"p".into(),version:1,mime_type:"image/jpeg".into(),
             image_data:FIXTURE_JPEG.into(),width:8,height:8,sampling:Sampling::Sync,
             frames:vec![FrameInfo{index:0,requested_output_ms:0,requested_source_ms:sample.requested_source_ms,
-                actual_source_ms:sample.requested_source_ms,actual_output_ms:Some(0),x:0,y:0,width:8,height:8}],scenes:vec![]};
+                actual_source_ms:sample.requested_source_ms,actual_output_ms:Some(0),x:0,y:0,width:8,height:8}],scenes:vec![],asset_id:None};
         let done=finish_core(&state,&claimed.view.job_id,FinishBody{worker_id:"frames".into(),
             status:JobStatus::Completed,artifact:None,visual:Some(visual),error:None}).await.unwrap();
         assert_eq!(done.status,JobStatus::Completed);
@@ -553,7 +579,7 @@ mod tests {
             frames:vec![FrameInfo{index:sample.index,requested_output_ms:sample.requested_output_ms,
                 requested_source_ms:sample.requested_source_ms,actual_source_ms:sample.requested_source_ms,
                 actual_output_ms:Some(sample.requested_output_ms),x:0,y:0,width:8,height:8}],
-            scenes:vec![SceneInfo{start_ms:0,end_ms:2000,representative_index:sample.index,approximate}]};
+            scenes:vec![SceneInfo{start_ms:0,end_ms:2000,representative_index:sample.index,approximate}],asset_id:None};
         let receipt=|approx|FinishBody{worker_id:"scene".into(),status:JobStatus::Completed,artifact:None,visual:Some(visual(approx)),error:None};
         assert!(finish_core(&state,&claim.view.job_id,receipt(false)).await.is_err());
         let done=finish_core(&state,&claim.view.job_id,receipt(true)).await.unwrap();
@@ -579,5 +605,61 @@ mod tests {
         assert!(done.artifact.is_none());
         let retry=finish_core(&state,&job.job_id,FinishBody{worker_id:"w".into(),status:JobStatus::Cancelled,artifact:None,error:None,visual:None}).await.unwrap();
         assert_eq!(retry.status,JobStatus::Cancelled);
+    }
+
+    #[tokio::test]
+    async fn multi_asset_frame_read_targets_registered_secondary_asset() {
+        let dir=tempfile::tempdir().unwrap();let state=test_state(dir.path());seed(&state,"p").await;
+        let broll_probe = MediaProbe {
+            duration_ms: 8_000, width: 1080, height: 1920, fps: 30.0,
+            has_audio: false, is_hdr: false, rotation_degrees: 0,
+            file_name: "broll_ad.mp4".into(),
+            content_uri: Some("content://agclio/broll/1".into()),
+        };
+        add_asset_core(&state, "p", AddAssetBody {
+            asset_id: Some("broll_1".into()),
+            kind: agclio_video_plan::AssetKind::Video,
+            probe: broll_probe,
+            label: Some("product_shot".into()),
+        }).await.unwrap();
+
+        let copy=state.clone();
+        let waiting=tokio::spawn(async move{
+            mcp::video_mcp(State(copy),HeaderMap::new(),Json(json!({"jsonrpc":"2.0","id":19,
+                "method":"tools/call","params":{"name":"video_inspect","arguments":{
+                    "planId":"p","assetId":"broll_1","frameTimesMs":[500, 6000]
+                }}}))).await
+        });
+        let claimed=tokio::time::timeout(std::time::Duration::from_secs(1),async{
+            loop{
+                if let Some(claimed)=claim_core(&state,ClaimBody{worker_id:"frames".into(),job_id:None,kind:JobKind::Frames}).await.unwrap(){
+                    break claimed;
+                }
+                tokio::task::yield_now().await;
+            }
+        }).await.unwrap();
+        assert_eq!(claimed.asset_id.as_deref(), Some("broll_1"));
+        let samples=claimed.samples.as_ref().unwrap();
+        assert_eq!(samples.len(), 2);
+        assert_eq!(samples[1].requested_source_ms, 6000);
+        let visual=VisualReceipt{
+            plan_id:"p".into(),version:claimed.view.version,mime_type:"image/jpeg".into(),
+            image_data:FIXTURE_JPEG.into(),width:16,height:8,sampling:Sampling::Sync,
+            frames:vec![
+                FrameInfo{index:0,requested_output_ms:500,requested_source_ms:500,actual_source_ms:500,actual_output_ms:Some(500),x:0,y:0,width:8,height:8},
+                FrameInfo{index:1,requested_output_ms:6000,requested_source_ms:6000,actual_source_ms:6000,actual_output_ms:Some(6000),x:8,y:0,width:8,height:8},
+            ],
+            scenes:vec![],
+            asset_id:Some("broll_1".into()),
+        };
+        let done=finish_core(&state,&claimed.view.job_id,FinishBody{worker_id:"frames".into(),
+            status:JobStatus::Completed,artifact:None,visual:Some(visual),error:None}).await.unwrap();
+        assert_eq!(done.status,JobStatus::Completed);
+        let response=waiting.await.unwrap();
+        let bytes=axum::body::to_bytes(response.into_body(),2*1024*1024).await.unwrap();
+        let result:Value=serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(result["result"]["isError"],false);
+        let summary:Value=serde_json::from_str(result["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(summary["visual"]["assetId"],"broll_1");
     }
 }

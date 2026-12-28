@@ -53,7 +53,8 @@ fn tool_definitions() -> Value {
                     "maxSegments": { "type": "integer", "description": "Page size (default 32, max 256). Follow nextStartMs." },
                     "frameTimesMs": { "type": "array", "items":{"type":"integer"}, "description":"Optional 1–12 output times for one actual source-frame contact sheet; omitted means no decoding." },
                     "sceneOverview":{"type":"boolean","description":"Return one bounded coarse visual survey with approximate scene intervals and up to 12 representative source frames. Uses startMs/endMs; no frameTimesMs needed."},
-                    "sampling": { "type": "string", "enum":["sync","nearest"], "description":"Explicit source frame seek strategy, defaults to sync for quick overview." }
+                    "sampling": { "type": "string", "enum":["sync","nearest"], "description":"Explicit source frame seek strategy, defaults to sync for quick overview." },
+                    "assetId": { "type": "string", "description": "Optional registered video assetId from the footage pool to inspect raw source frames/scenes before placing it on the timeline." }
                 }
             }
         }),
@@ -71,49 +72,63 @@ fn tool_definitions() -> Value {
                 }
             }
         }),
-        json!({
-            "name": "video_plan",
-            "description": "Apply an incremental EditPatch or ordered patches as ONE native edit transaction and return the new immutable version and diff.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "planId": { "type": "string", "description": "Optional video editing session plan ID (defaults to latest)." },
-                    "style": { "type": "string", "enum": ["tight", "natural", "podcast"] },
-                    "aspectRatio": { "type": "string", "enum": ["9:16", "16:9", "1:1", "original"] },
-                    "captionPreset": { "type": "string", "enum": ["clean", "bold_card", "minimal", "off"] },
-                    "removeFillers": { "type": "boolean" },
-                    "removeRetakes": { "type": "boolean" },
-                    "removePauses": { "type": "boolean" },
-                    "punchIn": { "type": "boolean" },
-                    "addCutTokenIds": { "type": "array", "items": { "type": "integer" } },
-                    "addRestoreTokenIds": { "type": "array", "items": { "type": "integer" } },
-                    "expectedVersion": { "type":"integer","description":"Required for output time coordinates; active immutable version from video_inspect. Every operation in a batch uses that pre-edit version." },
-                    "rangeEdits": {"type":"array","items":{"type":"object","required":["action","startMs","endMs"],"properties":{
-                        "action":{"type":"string","enum":["cut","restore"]},
-                        "startMs":{"type":"integer"},"endMs":{"type":"integer"},
-                        "timeline":{"type":"string","enum":["source","output"],"description":"Source milliseconds (default) or output milliseconds of expectedVersion; restores across a join include the hidden source gap."}
-                    }},"description":"Ordered nonempty half-open time ranges, independent of transcript. Last explicit range operation wins. Source range restore can restore previously deleted video."},
-                    "clearRangeEdits":{"type":"boolean","description":"Clear prior explicit time-range overrides; preserve word-level editing."},
-                    "mergeReplaceTerms": { "type": "object", "additionalProperties": { "type": "string" } },
-                    "overridePauseMs": { "type": "integer" },
-                    "clearOverridePauseMs": { "type": "boolean" },
-                    "overrideMinCutMs": { "type": "integer" },
-                    "clearOverrideMinCutMs": { "type": "boolean" },
-                    "overrideMaxCaptionChars": { "type": "integer" },
-                    "clearOverrideMaxCaptionChars": { "type": "boolean" },
-                    "addClipOps": { "type": "array", "items": { "type": "object" }, "description": "Ordered multi-clip/B-roll/speed/audio/color/transform/transition/split/delete/reorder operations." },
-                    "clearClipOps": { "type": "boolean" },
-                    "addAudioTracks": { "type": "array", "items": { "type": "object" }, "description": "Upsert independent audio tracks (BGM/voiceover/SFX) with looping, volume, fades, and duckUnderSpeech." },
-                    "removeAudioTrackIds": { "type": "array", "items": { "type": "string" } },
-                    "clearAudioTracks": { "type": "boolean" },
-                    "ducking": { "type": "object", "description": "Sidechain auto-ducking config ({enabled, attackMs, releaseMs, duckDb, speechThresholdDb})." },
-                    "addOverlays": { "type": "array", "items": { "type": "object" }, "description": "Upsert timed title/callout/lower_third/watermark overlays." },
-                    "removeOverlayIds": { "type": "array", "items": { "type": "string" } },
-                    "clearOverlays": { "type": "boolean" },
-                    "patches": { "type":"array","items":{"type":"object"},"description":"Optional ordered EditPatch objects applied together after any top-level patch, creating only one new version." }
-                }
+        {
+            let mut props = match json!({
+                "planId": { "type": "string", "description": "Optional video editing session plan ID (defaults to latest)." },
+                "shortFormPreset": { "type": "string", "enum": ["none", "feed_ad", "talking_head", "commentary_montage"], "description": "Curated short-form style preset setting pacing, 9:16 framing, caption style, and ducking guardrails." },
+                "style": { "type": "string", "enum": ["tight", "natural", "podcast"] },
+                "aspectRatio": { "type": "string", "enum": ["9:16", "16:9", "1:1", "original"] },
+                "captionPreset": { "type": "string", "enum": ["clean", "bold_card", "minimal", "off"] },
+                "removeFillers": { "type": "boolean" },
+                "removeRetakes": { "type": "boolean" },
+                "removePauses": { "type": "boolean" },
+                "punchIn": { "type": "boolean" },
+                "addCutTokenIds": { "type": "array", "items": { "type": "integer" } },
+                "addRestoreTokenIds": { "type": "array", "items": { "type": "integer" } },
+                "expectedVersion": { "type":"integer","description":"Required for output time coordinates; active immutable version from video_inspect." },
+                "rangeEdits": {"type":"array","items":{"type":"object","required":["action","startMs","endMs"],"properties":{
+                    "action":{"type":"string","enum":["cut","restore"]},
+                    "startMs":{"type":"integer"},"endMs":{"type":"integer"},
+                    "timeline":{"type":"string","enum":["source","output"]}
+                }}},
+                "clearRangeEdits":{"type":"boolean"},
+                "mergeReplaceTerms": { "type": "object", "additionalProperties": { "type": "string" } },
+                "overridePauseMs": { "type": "integer" },
+                "clearOverridePauseMs": { "type": "boolean" },
+                "overrideMinCutMs": { "type": "integer" },
+                "clearOverrideMinCutMs": { "type": "boolean" },
+                "overrideMaxCaptionChars": { "type": "integer" },
+                "clearOverrideMaxCaptionChars": { "type": "boolean" }
+            }) {
+                Value::Object(m) => m,
+                _ => unreachable!(),
+            };
+            if let Value::Object(extra) = json!({
+                "addClipOps": { "type": "array", "items": { "type": "object" }, "description": "Ordered multi-clip/B-roll/speed/audio/color/transform/crop/mask/effects/keyframes/transition/split/delete/reorder operations." },
+                "clearClipOps": { "type": "boolean" },
+                "addAudioTracks": { "type": "array", "items": { "type": "object" }, "description": "Upsert independent audio tracks (BGM/voiceover/SFX) with looping, volume, fades, and duckUnderSpeech." },
+                "removeAudioTrackIds": { "type": "array", "items": { "type": "string" } },
+                "clearAudioTracks": { "type": "boolean" },
+                "ducking": { "type": "object", "description": "Sidechain auto-ducking config ({enabled, attackMs, releaseMs, duckDb, speechThresholdDb})." },
+                "addOverlays": { "type": "array", "items": { "type": "object" }, "description": "Upsert timed title/callout/lower_third/watermark/sticker/image overlays with entranceAnim, mask, and keyframes." },
+                "removeOverlayIds": { "type": "array", "items": { "type": "string" } },
+                "clearOverlays": { "type": "boolean" },
+                "addPipTracks": { "type": "array", "items": { "type": "object" }, "description": "Upsert Picture-in-Picture video/image tracks ({pipId, assetId, outStartMs, outEndMs, x, y, scale, mask, keyframes})." },
+                "removePipTrackIds": { "type": "array", "items": { "type": "string" } },
+                "clearPipTracks": { "type": "boolean" },
+                "patches": { "type":"array","items":{"type":"object"},"description":"Optional ordered EditPatch objects applied together after any top-level patch, creating only one new version." }
+            }) {
+                props.extend(extra);
             }
-        }),
+            json!({
+                "name": "video_plan",
+                "description": "Apply an incremental EditPatch or ordered patches as ONE native edit transaction and return the new immutable version and diff.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": Value::Object(props)
+                }
+            })
+        },
         json!({
             "name": "video_export",
             "description": "Queue an actual Android Media3 export of a fixed version. Returns jobId and status, not a completed file. Query that jobId for completion/artifact or cancel it.",
@@ -269,6 +284,7 @@ pub(super) async fn handle_mcp_tool(
             struct Inspect {
                 version:Option<u32>,start_ms:Option<u64>,end_ms:Option<u64>,max_segments:Option<usize>,
                 frame_times_ms:Option<Vec<u64>>,#[serde(default)] sampling:timeline::Sampling,#[serde(default)] scene_overview:bool,
+                asset_id:Option<String>,
             }
             let req=match serde_json::from_value::<Inspect>(args.clone()){
                 Ok(value)=>value,Err(err)=>return mcp_tool_text(id,format!("Invalid inspection arguments: {err}"),true),
@@ -285,15 +301,21 @@ pub(super) async fn handle_mcp_tool(
             let mut summary=json!({"planId":snap.plan_id,"activeVersion":record.active_version,"version":snap.plan.version,
                 "versionCount":snap.version_count,"probe":snap.plan.probe,"assets":snap.plan.assets,
                 "audioTracks":snap.plan.audio_tracks,"ducking":snap.plan.ducking,"overlays":snap.plan.overlays,
+                "shortFormPreset":snap.plan.short_form_preset,"pipTracks":snap.plan.pip_tracks,
                 "request":snap.request,"stats":snap.plan.stats,"captionCount":snap.plan.captions.len(),
                 "segmentCount":snap.plan.kept_segments.len(),"timeline":page});
             let visual=if req.scene_overview {
                 if req.frame_times_ms.is_some(){return mcp_tool_text(id,"Choose sceneOverview or explicit frameTimesMs, not both".into(),true);}
-                let start=req.start_ms.unwrap_or(0);let end=req.end_ms.unwrap_or(snap.plan.stats.output_duration_ms);
-                Some(jobs::read_scenes(state,snap.plan,start,end).await)
+                let default_end = req.asset_id.as_deref()
+                    .filter(|id| !id.is_empty() && *id != agclio_video_plan::PRIMARY_ASSET_ID)
+                    .and_then(|id| snap.plan.assets.iter().find(|a| a.asset_id == id))
+                    .map(|a| a.probe.duration_ms)
+                    .unwrap_or(snap.plan.stats.output_duration_ms);
+                let start=req.start_ms.unwrap_or(0);let end=req.end_ms.unwrap_or(default_end);
+                Some(jobs::read_scenes(state,snap.plan,start,end,req.asset_id).await)
             }else if let Some(times)=req.frame_times_ms{
                 if req.sampling==timeline::Sampling::Scene {return mcp_tool_text(id,"Use sceneOverview for an automatic scene survey".into(),true);}
-                Some(jobs::read_frames(state,snap.plan,times,req.sampling).await)
+                Some(jobs::read_frames(state,snap.plan,times,req.sampling,req.asset_id).await)
             }else{None};
             if let Some(visual)=visual{
                 match visual{
@@ -352,9 +374,11 @@ pub(super) async fn handle_mcp_tool(
                         "captionPreset": plan.caption_preset,
                         "stats": plan.stats,
                         "captionCount": plan.captions.len(),
+                        "shortFormPreset": plan.short_form_preset,
                         "assetCount": plan.assets.len(),
                         "audioTrackCount": plan.audio_tracks.len(),
                         "overlayCount": plan.overlays.len(),
+                        "pipTrackCount": plan.pip_tracks.len(),
                         "diff": diff,
                     });
                     mcp_tool_text(

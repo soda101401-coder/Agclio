@@ -10,17 +10,22 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
+import androidx.media3.common.OverlaySettings
+import androidx.media3.common.VideoCompositorSettings
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.SpeedProvider
+import androidx.media3.common.util.Size
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Brightness
 import androidx.media3.effect.Contrast
+import androidx.media3.effect.Crop
 import androidx.media3.effect.HslAdjustment
 import androidx.media3.effect.MatrixTransformation
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.RgbMatrix
 import androidx.media3.effect.ScaleAndRotateTransformation
+import androidx.media3.effect.StaticOverlaySettings
 import androidx.media3.effect.TextureOverlay
 import androidx.media3.transformer.Codec
 import androidx.media3.transformer.Composition
@@ -201,6 +206,7 @@ object Media3VideoEngine {
         resolution: ExportResolution = ExportResolution.P1080,
         hdrModeOverride: Int? = null,
         assetUris: Map<String, Uri> = emptyMap(),
+        context: Context? = null,
     ): Composition {
         require(plan.keptSegments.isNotEmpty()) { "EditPlan has no kept segments to export." }
 
@@ -254,21 +260,62 @@ object Media3VideoEngine {
                     .setRotationDegrees(seg.rotationDegrees.toFloat())
                     .build()
             }
+            // Free-region crop (normalized [left, top, right, bottom] -> Media3 NDC [left, right, bottom, top])
+            val cropRect = seg.cropRect
+            if (cropRect != null && seg.cropFitMode != CropFitMode.BLUR_BG) {
+                val ndcLeft = (cropRect.left.coerceIn(0f, 0.95f) * 2f) - 1f
+                val ndcRight = (cropRect.right.coerceIn(cropRect.left + 0.05f, 1f) * 2f) - 1f
+                val ndcTop = 1f - (cropRect.top.coerceIn(0f, 0.95f) * 2f)
+                val ndcBottom = 1f - (cropRect.bottom.coerceIn(cropRect.top + 0.05f, 1f) * 2f)
+                videoEffects += Crop(ndcLeft, ndcRight, ndcBottom, ndcTop)
+            }
             // Apply horizontal reframing prior to crop when converting e.g. 16:9 -> 9:16 with off-center focusX.
-            if (horizontalCropSlack > 0.01f && abs(seg.focusX - 0.5f) > 0.01f) {
+            if (cropRect == null && horizontalCropSlack > 0.01f && abs(seg.focusX - 0.5f) > 0.01f) {
                 val ndcFocusX = (seg.focusX.coerceIn(0f, 1f) * 2f) - 1f
                 val shiftX = (-ndcFocusX * horizontalCropSlack).coerceIn(-horizontalCropSlack, horizontalCropSlack)
                 val reframeMatrix = Matrix().apply { postTranslate(shiftX, 0f) }
                 videoEffects += MatrixTransformation { _ -> reframeMatrix }
             }
-            if (outW != assetProbe.width || outH != assetProbe.height) {
-                videoEffects += Presentation.createForWidthAndHeight(
-                    outW, outH, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
-                )
+            val presentationLayout = if (cropRect != null && seg.cropFitMode == CropFitMode.PAD_BLACK) {
+                Presentation.LAYOUT_SCALE_TO_FIT
+            } else {
+                Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
+            }
+            if (outW != assetProbe.width || outH != assetProbe.height || cropRect != null) {
+                videoEffects += Presentation.createForWidthAndHeight(outW, outH, presentationLayout)
             }
             if (seg.scale > 1.005f) {
                 val matrix = buildPunchInMatrix(seg.scale, seg.focusX, seg.focusY)
                 videoEffects += MatrixTransformation { _ -> matrix }
+            }
+
+            // Unified transform keyframes + short-form motion effects (zoom_punch / shake)
+            val hasMotionEffects = seg.effects.any {
+                it.kind == VisualEffectKind.ZOOM_PUNCH || it.kind == VisualEffectKind.SHAKE
+            }
+            if (seg.keyframes.isNotEmpty() || hasMotionEffects) {
+                videoEffects += ClipMotionMatrixTransformation(seg.keyframes, seg.effects)
+            }
+
+            // Short-form fragment effects: vignette & blur_bg
+            val vignetteIntensity = seg.effects.firstOrNull { it.kind == VisualEffectKind.VIGNETTE }?.intensity ?: 0f
+            val explicitBlur = seg.effects.firstOrNull { it.kind == VisualEffectKind.BLUR_BG }?.intensity ?: 0f
+            val blurIntensity = if (cropRect != null && seg.cropFitMode == CropFitMode.BLUR_BG) {
+                maxOf(explicitBlur, 0.72f)
+            } else {
+                explicitBlur
+            }
+            if (vignetteIntensity > 1e-3f || blurIntensity > 1e-3f) {
+                videoEffects += ShortFormEffectGlEffect(
+                    vignetteIntensity = vignetteIntensity,
+                    blurIntensity = blurIntensity,
+                    cropRectForBlurBg = cropRect.takeIf { seg.cropFitMode == CropFitMode.BLUR_BG },
+                )
+            }
+
+            // Per-clip GPU shader mask
+            seg.mask?.takeIf { it.kind != MaskKind.NONE }?.let { activeMask ->
+                videoEffects += MaskGlEffect(activeMask)
             }
 
             // Per-clip GPU color grading
@@ -283,7 +330,8 @@ object Media3VideoEngine {
                 }
             }
 
-            // Per-clip dip-to-black transitions
+            // Per-clip dip-to-black & flash-white transitions
+            val clipDurUs = seg.outputDurationMs.coerceAtLeast(1L) * 1000L
             val fadeInUs = if (seg.transitionIn?.kind == TransitionKind.FADE_BLACK) {
                 seg.transitionIn.durationMs.coerceIn(50, 2000).toLong() * 1000L
             } else 0L
@@ -291,8 +339,16 @@ object Media3VideoEngine {
                 seg.transitionOut.durationMs.coerceIn(50, 2000).toLong() * 1000L
             } else 0L
             if (fadeInUs > 0L || fadeOutUs > 0L) {
-                val clipDurUs = seg.outputDurationMs.coerceAtLeast(1L) * 1000L
                 videoEffects += FadeBlackRgbMatrix(clipDurUs, fadeInUs, fadeOutUs)
+            }
+            val flashInUs = if (seg.transitionIn?.kind == TransitionKind.FLASH_WHITE) {
+                seg.transitionIn.durationMs.coerceIn(50, 2000).toLong() * 1000L
+            } else 0L
+            val flashOutUs = if (seg.transitionOut?.kind == TransitionKind.FLASH_WHITE) {
+                seg.transitionOut.durationMs.coerceIn(50, 2000).toLong() * 1000L
+            } else 0L
+            if (flashInUs > 0L || flashOutUs > 0L) {
+                videoEffects += FlashWhiteRgbMatrix(clipDurUs, flashInUs, flashOutUs)
             }
 
             val segHasAudio = assetKind == AssetKind.VIDEO &&
@@ -444,16 +500,165 @@ object Media3VideoEngine {
             sequences += seqBuilder.build()
         }
 
-        // 3) Global single-pass GPU overlays (Title cards / callouts / lower thirds + captions).
+        // 2.5) 2-Stream Picture-in-Picture (max 1 concurrent hardware video PiP sequence; static image PiPs route to BitmapOverlay).
+        val videoPips = mutableListOf<PipTrackItem>()
+        val imagePips = mutableListOf<PipTrackItem>()
+        for (pip in plan.pipTracks.sortedBy { it.outStartMs }) {
+            val asset = assetsById[pip.assetId] ?: continue
+            if (asset.kind == AssetKind.IMAGE) {
+                imagePips += pip
+            } else if (asset.kind == AssetKind.VIDEO) {
+                val prevEnd = videoPips.lastOrNull()?.outEndMs ?: 0L
+                if (pip.outStartMs >= prevEnd) {
+                    videoPips += pip
+                }
+            }
+        }
+        var compositorSettings: VideoCompositorSettings? = null
+        if (videoPips.isNotEmpty()) {
+            var pipSequenceHasAudio = false
+            val pipSeqBuilder = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO))
+            var pipCursorMs = 0L
+            for (pip in videoPips) {
+                val pipUri = resolvedUris[pip.assetId]
+                    ?: throw IllegalStateException("找不到画中画素材 ${pip.assetId} 的本地文件地址")
+                val pipAsset = assetsById[pip.assetId]
+                val pipProbe = pipAsset?.probe ?: plan.probe
+                if (pip.outStartMs > pipCursorMs) {
+                    pipSeqBuilder.addGap((pip.outStartMs - pipCursorMs) * 1000L)
+                }
+                val clipping = MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(pip.srcStartMs)
+                val endMs = pip.srcEndMs ?: (pip.srcStartMs + (pip.outEndMs - pip.outStartMs))
+                if (endMs < pipProbe.durationMs) {
+                    clipping.setEndPositionMs(endMs)
+                }
+                val pipMediaItem = MediaItem.Builder()
+                    .setUri(pipUri)
+                    .setClippingConfiguration(clipping.build())
+                    .build()
+                val pipEffects = mutableListOf<Effect>()
+                pip.cropRect?.let { c ->
+                    val ndcLeft = (c.left.coerceIn(0f, 0.95f) * 2f) - 1f
+                    val ndcRight = (c.right.coerceIn(c.left + 0.05f, 1f) * 2f) - 1f
+                    val ndcTop = 1f - (c.top.coerceIn(0f, 0.95f) * 2f)
+                    val ndcBottom = 1f - (c.bottom.coerceIn(c.top + 0.05f, 1f) * 2f)
+                    pipEffects += Crop(ndcLeft, ndcRight, ndcBottom, ndcTop)
+                }
+                pip.mask?.takeIf { it.kind != MaskKind.NONE }?.let { activeMask ->
+                    pipEffects += MaskGlEffect(activeMask)
+                }
+                val hasAudio = pipProbe.hasAudio && !pip.muted && pip.volume > 0.01f
+                if (hasAudio) pipSequenceHasAudio = true
+                val audioProcessors = if (hasAudio && abs(pip.volume - 1f) > 1e-3f) {
+                    listOf<AudioProcessor>(
+                        GainAndDuckingAudioProcessor(
+                            baseGain = pip.volume,
+                            clipDurationMs = (pip.outEndMs - pip.outStartMs).coerceAtLeast(1L),
+                        ),
+                    )
+                } else emptyList()
+                pipSeqBuilder.addItem(
+                    EditedMediaItem.Builder(pipMediaItem)
+                        .setRemoveAudio(!hasAudio)
+                        .setEffects(Effects(audioProcessors, pipEffects))
+                        .build(),
+                )
+                pipCursorMs = maxOf(pipCursorMs, pip.outEndMs)
+            }
+            if (pipSequenceHasAudio) {
+                sequences += pipSeqBuilder.build()
+            } else {
+                val videoOnlyBuilder = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_VIDEO))
+                val built = pipSeqBuilder.build()
+                videoOnlyBuilder.addItems(built.editedMediaItems)
+                sequences += videoOnlyBuilder.build()
+            }
+            val pipInputIndex = sequences.lastIndex
+            compositorSettings = object : VideoCompositorSettings {
+                override fun getOutputSize(inputSizes: List<Size>): Size = Size(outW, outH)
+                override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
+                    if (inputId != pipInputIndex) {
+                        return StaticOverlaySettings.Builder().build()
+                    }
+                    val timeMs = presentationTimeUs / 1000L
+                    val active = videoPips.firstOrNull { timeMs in it.outStartMs until it.outEndMs }
+                        ?: return StaticOverlaySettings.Builder().setAlphaScale(0f).build()
+                    val elapsedMs = (timeMs - active.outStartMs).coerceAtLeast(0L)
+                    val state = KeyframeInterpolator.evaluate(
+                        keyframes = active.keyframes,
+                        timeMs = elapsedMs,
+                        fallback = KeyframeInterpolator.TransformState(
+                            scale = active.scale,
+                            translateX = 0f,
+                            translateY = 0f,
+                            rotationDegrees = active.rotationDegrees,
+                            opacity = active.opacity,
+                        ),
+                    )
+                    val bgX = ((active.x.coerceIn(0f, 1f) * 2f) - 1f + state.translateX).coerceIn(-1.5f, 1.5f)
+                    val bgY = (1f - (active.y.coerceIn(0f, 1f) * 2f) + state.translateY).coerceIn(-1.5f, 1.5f)
+                    val s = state.scale.coerceIn(0.05f, 1.5f)
+                    return StaticOverlaySettings.Builder()
+                        .setOverlayFrameAnchor(0f, 0f)
+                        .setBackgroundFrameAnchor(bgX, bgY)
+                        .setScale(s, s)
+                        .setRotationDegrees(state.rotationDegrees)
+                        .setAlphaScale(state.opacity.coerceIn(0f, 1f))
+                        .build()
+                }
+            }
+        }
+
+        // 3) Global single-pass GPU overlays (Text titles/callouts + animated stickers/images + static image PiPs + captions).
         val globalVideoEffects = mutableListOf<Effect>()
         val overlays = mutableListOf<TextureOverlay>()
-        if (plan.overlays.isNotEmpty()) {
+        val textOverlays = plan.overlays.filter { it.kind != OverlayKind.STICKER && it.kind != OverlayKind.IMAGE }
+        val stickerOverlays = plan.overlays.filter { it.kind == OverlayKind.STICKER || it.kind == OverlayKind.IMAGE }
+        if (textOverlays.isNotEmpty()) {
             overlays += TitleOverlay(
                 frameWidth = outW,
                 frameHeight = outH,
                 safeZone = plan.safeZone,
-                items = plan.overlays,
+                items = textOverlays,
             )
+        }
+        if (context != null) {
+            for (pip in imagePips) {
+                val uri = resolvedUris[pip.assetId] ?: continue
+                overlays += StickerBitmapOverlay(
+                    context = context,
+                    uri = uri,
+                    outStartMs = pip.outStartMs,
+                    outEndMs = pip.outEndMs,
+                    anchorX = pip.x,
+                    anchorY = pip.y,
+                    baseScale = pip.scale,
+                    baseRotationDegrees = pip.rotationDegrees,
+                    baseOpacity = pip.opacity,
+                    mask = pip.mask,
+                    keyframes = pip.keyframes,
+                )
+            }
+            for (item in stickerOverlays) {
+                val assetId = item.assetId ?: continue
+                val uri = resolvedUris[assetId] ?: continue
+                val (ax, ay) = StickerBitmapOverlay.anchorForPosition(item.position, item.x, item.y)
+                overlays += StickerBitmapOverlay(
+                    context = context,
+                    uri = uri,
+                    outStartMs = item.outStartMs,
+                    outEndMs = item.outEndMs,
+                    anchorX = ax,
+                    anchorY = ay,
+                    baseScale = item.scale,
+                    baseRotationDegrees = item.rotationDegrees,
+                    baseOpacity = item.opacity,
+                    entranceAnim = item.entranceAnim,
+                    mask = item.mask,
+                    keyframes = item.keyframes,
+                )
+            }
         }
         if (plan.captionPreset != CaptionPreset.OFF && plan.captions.isNotEmpty()) {
             overlays += CaptionBitmapOverlay(
@@ -470,6 +675,7 @@ object Media3VideoEngine {
 
         val builder = Composition.Builder(sequences)
             .setEffects(Effects(emptyList(), globalVideoEffects))
+        compositorSettings?.let { builder.setVideoCompositorSettings(it) }
         val hdrMode = hdrModeOverride ?: VideoExportPolicy.forPlan(plan, resolution).hdrMode
         builder.setHdrMode(hdrMode)
         return builder.build()
@@ -503,7 +709,7 @@ object Media3VideoEngine {
             if (cancelled.get()) return
             runCatching {
                 if (outputFile.exists()) outputFile.delete()
-                val composition = buildComposition(sourceUri, plan, resolution, hdrModeOverride, assetUris)
+                val composition = buildComposition(sourceUri, plan, resolution, hdrModeOverride, assetUris, appContext)
                 val listener = object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                         pollRunnable?.let(mainHandler::removeCallbacks)

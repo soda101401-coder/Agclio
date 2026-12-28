@@ -27,6 +27,7 @@ internal data class VideoExportPolicy(
             val hasCaptions = plan.captionPreset != CaptionPreset.OFF && plan.captions.isNotEmpty()
             val hasMultiTrackOrEffects = plan.audioTracks.isNotEmpty() ||
                 plan.overlays.isNotEmpty() ||
+                plan.pipTracks.isNotEmpty() ||
                 (single != null && (
                     !single.isPrimaryAsset ||
                         abs(single.speed - 1f) > 1e-3f ||
@@ -34,6 +35,10 @@ internal data class VideoExportPolicy(
                         single.muted ||
                         single.audioDetached ||
                         single.rotationDegrees != 0 ||
+                        single.cropRect != null ||
+                        (single.mask != null && single.mask.kind != MaskKind.NONE) ||
+                        single.effects.isNotEmpty() ||
+                        single.keyframes.isNotEmpty() ||
                         (single.colorGrade != null && !single.colorGrade.isIdentity()) ||
                         (single.transitionIn != null && single.transitionIn.kind != TransitionKind.NONE) ||
                         (single.transitionOut != null && single.transitionOut.kind != TransitionKind.NONE)

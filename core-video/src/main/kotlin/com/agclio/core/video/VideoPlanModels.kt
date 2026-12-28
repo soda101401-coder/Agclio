@@ -80,7 +80,160 @@ enum class TransitionKind {
 
     @SerialName("fade_black")
     FADE_BLACK,
+
+    @SerialName("flash_white")
+    FLASH_WHITE,
 }
+
+@Serializable
+enum class CropFitMode {
+    @SerialName("fill")
+    FILL,
+
+    @SerialName("blur_bg")
+    BLUR_BG,
+
+    @SerialName("pad_black")
+    PAD_BLACK,
+}
+
+@Serializable
+data class CropRect(
+    val left: Float = 0f,
+    val top: Float = 0f,
+    val right: Float = 1f,
+    val bottom: Float = 1f,
+)
+
+@Serializable
+enum class EasingKind {
+    @SerialName("linear")
+    LINEAR,
+
+    @SerialName("ease_in")
+    EASE_IN,
+
+    @SerialName("ease_out")
+    EASE_OUT,
+
+    @SerialName("ease_in_out")
+    EASE_IN_OUT,
+}
+
+@Serializable
+data class TransformKeyframe(
+    val timeMs: Long,
+    val scale: Float = 1f,
+    val translateX: Float = 0f,
+    val translateY: Float = 0f,
+    val rotationDegrees: Float = 0f,
+    val opacity: Float = 1f,
+    val easing: EasingKind = EasingKind.LINEAR,
+)
+
+@Serializable
+enum class MaskKind {
+    @SerialName("none")
+    NONE,
+
+    @SerialName("circle")
+    CIRCLE,
+
+    @SerialName("rounded_rect")
+    ROUNDED_RECT,
+
+    @SerialName("linear_gradient")
+    LINEAR_GRADIENT,
+
+    @SerialName("split_screen")
+    SPLIT_SCREEN,
+}
+
+@Serializable
+data class MaskSpec(
+    val kind: MaskKind = MaskKind.NONE,
+    val centerX: Float = 0.5f,
+    val centerY: Float = 0.5f,
+    val width: Float = 0.8f,
+    val height: Float = 0.8f,
+    val cornerRadius: Float = 0.12f,
+    val feather: Float = 0.02f,
+    val angleDegrees: Float = 0f,
+    val splitRatio: Float = 0.5f,
+    val invert: Boolean = false,
+)
+
+@Serializable
+enum class VisualEffectKind {
+    @SerialName("zoom_punch")
+    ZOOM_PUNCH,
+
+    @SerialName("shake")
+    SHAKE,
+
+    @SerialName("vignette")
+    VIGNETTE,
+
+    @SerialName("blur_bg")
+    BLUR_BG,
+}
+
+@Serializable
+data class VisualEffectSpec(
+    val kind: VisualEffectKind,
+    val intensity: Float = 0.5f,
+    val durationMs: Int? = null,
+)
+
+@Serializable
+enum class OverlayEntranceAnim {
+    @SerialName("none")
+    NONE,
+
+    @SerialName("pop")
+    POP,
+
+    @SerialName("slide_up")
+    SLIDE_UP,
+
+    @SerialName("fade")
+    FADE,
+}
+
+@Serializable
+enum class ShortFormPreset {
+    @SerialName("none")
+    NONE,
+
+    @SerialName("feed_ad")
+    FEED_AD,
+
+    @SerialName("talking_head")
+    TALKING_HEAD,
+
+    @SerialName("commentary_montage")
+    COMMENTARY_MONTAGE,
+}
+
+@Serializable
+data class PipTrackItem(
+    val pipId: String,
+    val assetId: String,
+    val srcStartMs: Long = 0L,
+    val srcEndMs: Long? = null,
+    val outStartMs: Long,
+    val outEndMs: Long,
+    val x: Float = 0.72f,
+    val y: Float = 0.24f,
+    val scale: Float = 0.32f,
+    val rotationDegrees: Float = 0f,
+    val opacity: Float = 1f,
+    val volume: Float = 0f,
+    val muted: Boolean = true,
+    val cropRect: CropRect? = null,
+    val mask: MaskSpec? = null,
+    val keyframes: List<TransformKeyframe> = emptyList(),
+)
 
 @Serializable
 data class ClipTransition(
@@ -141,6 +294,12 @@ enum class OverlayKind {
 
     @SerialName("watermark")
     WATERMARK,
+
+    @SerialName("sticker")
+    STICKER,
+
+    @SerialName("image")
+    IMAGE,
 }
 
 @Serializable
@@ -171,12 +330,21 @@ enum class OverlayPosition {
 data class OverlayItem(
     val overlayId: String,
     val kind: OverlayKind = OverlayKind.TITLE,
-    val text: String,
+    val text: String = "",
     val subtitle: String? = null,
     val outStartMs: Long,
     val outEndMs: Long,
     val position: OverlayPosition = OverlayPosition.TOP,
     val stylePreset: String = "clean",
+    val assetId: String? = null,
+    val x: Float? = null,
+    val y: Float? = null,
+    val scale: Float = 1f,
+    val rotationDegrees: Float = 0f,
+    val opacity: Float = 1f,
+    val entranceAnim: OverlayEntranceAnim = OverlayEntranceAnim.NONE,
+    val mask: MaskSpec? = null,
+    val keyframes: List<TransformKeyframe> = emptyList(),
 )
 
 @OptIn(ExperimentalSerializationApi::class)
@@ -267,6 +435,35 @@ sealed interface ClipEditOp {
     @SerialName("reorder_segments")
     data class ReorderSegments(
         val order: List<Int>,
+    ) : ClipEditOp
+
+    @Serializable
+    @SerialName("set_clip_crop")
+    data class SetClipCrop(
+        val segmentIndex: Int? = null,
+        val cropRect: CropRect? = null,
+        val cropFitMode: CropFitMode? = null,
+    ) : ClipEditOp
+
+    @Serializable
+    @SerialName("set_clip_mask")
+    data class SetClipMask(
+        val segmentIndex: Int? = null,
+        val mask: MaskSpec? = null,
+    ) : ClipEditOp
+
+    @Serializable
+    @SerialName("set_clip_effects")
+    data class SetClipEffects(
+        val segmentIndex: Int? = null,
+        val effects: List<VisualEffectSpec> = emptyList(),
+    ) : ClipEditOp
+
+    @Serializable
+    @SerialName("set_clip_keyframes")
+    data class SetClipKeyframes(
+        val segmentIndex: Int? = null,
+        val keyframes: List<TransformKeyframe> = emptyList(),
     ) : ClipEditOp
 }
 
@@ -395,6 +592,8 @@ data class EditRequest(
     val audioTracks: List<AudioTrackClip> = emptyList(),
     val ducking: AudioDuckingConfig = AudioDuckingConfig(),
     val overlays: List<OverlayItem> = emptyList(),
+    val shortFormPreset: ShortFormPreset = ShortFormPreset.NONE,
+    val pipTracks: List<PipTrackItem> = emptyList(),
 )
 
 /**
@@ -437,6 +636,11 @@ data class EditPatch(
     val addOverlays: List<OverlayItem> = emptyList(),
     val removeOverlayIds: List<String> = emptyList(),
     val clearOverlays: Boolean = false,
+    val shortFormPreset: ShortFormPreset? = null,
+    val pipTracks: List<PipTrackItem>? = null,
+    val addPipTracks: List<PipTrackItem> = emptyList(),
+    val removePipTrackIds: List<String> = emptyList(),
+    val clearPipTracks: Boolean = false,
 )
 
 @Serializable
@@ -459,6 +663,11 @@ data class KeptSegment(
     val transitionIn: ClipTransition? = null,
     val transitionOut: ClipTransition? = null,
     val audioDetached: Boolean = false,
+    val cropRect: CropRect? = null,
+    val cropFitMode: CropFitMode = CropFitMode.FILL,
+    val mask: MaskSpec? = null,
+    val effects: List<VisualEffectSpec> = emptyList(),
+    val keyframes: List<TransformKeyframe> = emptyList(),
 ) {
     val durationMs: Long get() = (srcEndMs - srcStartMs).coerceAtLeast(0L)
     val outputDurationMs: Long get() = (outEndMs - outStartMs).coerceAtLeast(0L)
@@ -501,6 +710,7 @@ data class PlanStats(
     val assetCount: Int = 0,
     val audioTrackCount: Int = 0,
     val overlayCount: Int = 0,
+    val pipTrackCount: Int = 0,
 )
 
 @Serializable
@@ -521,6 +731,8 @@ data class EditPlan(
     val audioTracks: List<AudioTrackClip> = emptyList(),
     val ducking: AudioDuckingConfig = AudioDuckingConfig(),
     val overlays: List<OverlayItem> = emptyList(),
+    val shortFormPreset: ShortFormPreset = ShortFormPreset.NONE,
+    val pipTracks: List<PipTrackItem> = emptyList(),
 )
 
 @Serializable

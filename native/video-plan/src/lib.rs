@@ -29,9 +29,11 @@ pub use captions::{
 };
 pub use model::{
     AspectRatio, AssetKind, AudioDuckingConfig, AudioTrackClip, AudioTrackRole, CaptionEvent,
-    CaptionPreset, CaptionWordTiming, ClipEditOp, ClipTransition, ColorGrade, EditPatch, EditPlan,
-    EditRequest, EditStyle, KeptSegment, MediaAsset, MediaProbe, OverlayItem, OverlayKind,
-    OverlayPosition, PlanStats, SafeZone, Token, TokenKind, Transcript, TransitionKind,
+    CaptionPreset, CaptionWordTiming, ClipEditOp, ClipTransition, ColorGrade, CropFitMode,
+    CropRect, EasingKind, EditPatch, EditPlan, EditRequest, EditStyle, KeptSegment, MaskKind,
+    MaskSpec, MediaAsset, MediaProbe, OverlayEntranceAnim, OverlayItem, OverlayKind,
+    OverlayPosition, PipTrackItem, PlanStats, SafeZone, ShortFormPreset, Token, TokenKind,
+    Transcript, TransformKeyframe, TransitionKind, VisualEffectKind, VisualEffectSpec,
     PRIMARY_ASSET_ID,
 };
 pub use pack::{pack_transcript, PackedTranscript};
@@ -454,6 +456,15 @@ mod tests {
                 out_end_ms: 2_500,
                 position: OverlayPosition::Top,
                 style_preset: "bold".to_owned(),
+                asset_id: None,
+                x: None,
+                y: None,
+                scale: 1.0,
+                rotation_degrees: 0.0,
+                opacity: 1.0,
+                entrance_anim: OverlayEntranceAnim::None,
+                mask: None,
+                keyframes: Vec::new(),
             }],
             ..Default::default()
         });
@@ -498,5 +509,181 @@ mod tests {
         assert!((seg.volume - 1.0).abs() < 1e-4);
         assert!(!seg.muted);
         assert!(!seg.audio_detached);
+        assert!(seg.crop_rect.is_none());
+        assert_eq!(seg.crop_fit_mode, CropFitMode::Fill);
+        assert!(seg.mask.is_none());
+        assert!(seg.effects.is_empty());
+        assert!(seg.keyframes.is_empty());
+    }
+
+    #[test]
+    fn short_form_feed_ad_preset_crop_mask_effects_keyframes_sticker_and_pip() {
+        let mut pip_probe = sample_probe();
+        pip_probe.duration_ms = 5_000;
+        let pip_asset = MediaAsset {
+            asset_id: "pip_cam".to_owned(),
+            kind: AssetKind::Video,
+            probe: pip_probe,
+            label: Some("facecam.mp4".to_owned()),
+        };
+        let mut sticker_probe = sample_probe();
+        sticker_probe.duration_ms = 0;
+        sticker_probe.has_audio = false;
+        let sticker_asset = MediaAsset {
+            asset_id: "badge_png".to_owned(),
+            kind: AssetKind::Image,
+            probe: sticker_probe,
+            label: Some("promo.png".to_owned()),
+        };
+
+        let mut req = EditRequest::default();
+        req.apply_patch(EditPatch {
+            short_form_preset: Some(ShortFormPreset::FeedAd),
+            add_clip_ops: vec![
+                ClipEditOp::SetClipCrop {
+                    segment_index: Some(0),
+                    crop_rect: Some(CropRect {
+                        left: 0.0,
+                        top: 0.25,
+                        right: 1.0,
+                        bottom: 0.75,
+                    }),
+                    crop_fit_mode: Some(CropFitMode::BlurBg),
+                },
+                ClipEditOp::SetClipMask {
+                    segment_index: Some(0),
+                    mask: Some(MaskSpec {
+                        kind: MaskKind::RoundedRect,
+                        corner_radius: 0.16,
+                        feather: 0.03,
+                        ..Default::default()
+                    }),
+                },
+                ClipEditOp::SetClipEffects {
+                    segment_index: Some(0),
+                    effects: vec![
+                        VisualEffectSpec {
+                            kind: VisualEffectKind::ZoomPunch,
+                            intensity: 0.8,
+                            duration_ms: Some(250),
+                        },
+                        VisualEffectSpec {
+                            kind: VisualEffectKind::Vignette,
+                            intensity: 0.4,
+                            duration_ms: None,
+                        },
+                    ],
+                },
+                ClipEditOp::SetClipKeyframes {
+                    segment_index: Some(0),
+                    keyframes: vec![
+                        TransformKeyframe {
+                            time_ms: 1_000,
+                            scale: 1.18,
+                            translate_x: 0.05,
+                            translate_y: -0.04,
+                            rotation_degrees: 3.0,
+                            opacity: 1.0,
+                            easing: EasingKind::EaseOut,
+                        },
+                        TransformKeyframe {
+                            time_ms: 0,
+                            scale: 1.0,
+                            translate_x: 0.0,
+                            translate_y: 0.0,
+                            rotation_degrees: 0.0,
+                            opacity: 1.0,
+                            easing: EasingKind::Linear,
+                        },
+                    ],
+                },
+                ClipEditOp::SetClipTransition {
+                    segment_index: Some(0),
+                    transition_in: Some(ClipTransition {
+                        kind: TransitionKind::FlashWhite,
+                        duration_ms: 220,
+                    }),
+                    transition_out: None,
+                },
+            ],
+            add_overlays: vec![OverlayItem {
+                overlay_id: "sticker_promo".to_owned(),
+                kind: OverlayKind::Sticker,
+                text: String::new(),
+                subtitle: None,
+                out_start_ms: 500,
+                out_end_ms: 3_500,
+                position: OverlayPosition::TopRight,
+                style_preset: "clean".to_owned(),
+                asset_id: Some("badge_png".to_owned()),
+                x: Some(0.8),
+                y: Some(0.18),
+                scale: 0.45,
+                rotation_degrees: -6.0,
+                opacity: 0.95,
+                entrance_anim: OverlayEntranceAnim::Pop,
+                mask: Some(MaskSpec {
+                    kind: MaskKind::Circle,
+                    ..Default::default()
+                }),
+                keyframes: vec![],
+            }],
+            add_pip_tracks: vec![PipTrackItem {
+                pip_id: "pip_1".to_owned(),
+                asset_id: "pip_cam".to_owned(),
+                src_start_ms: 0,
+                src_end_ms: Some(4_000),
+                out_start_ms: 1_000,
+                out_end_ms: 5_000,
+                x: 0.76,
+                y: 0.22,
+                scale: 0.34,
+                rotation_degrees: 0.0,
+                opacity: 1.0,
+                volume: 0.0,
+                muted: true,
+                crop_rect: None,
+                mask: Some(MaskSpec {
+                    kind: MaskKind::Circle,
+                    ..Default::default()
+                }),
+                keyframes: vec![],
+            }],
+            ..Default::default()
+        });
+
+        let plan = build_plan_with_assets(
+            "p_short_form",
+            1,
+            &sample_probe(),
+            &[pip_asset, sticker_asset],
+            &Transcript::default(),
+            &req,
+        );
+
+        assert_eq!(plan.short_form_preset, ShortFormPreset::FeedAd);
+        assert_eq!(plan.style, EditStyle::Tight);
+        assert_eq!(plan.caption_preset, CaptionPreset::BoldCard);
+        assert_eq!(plan.aspect_ratio, AspectRatio::Portrait9x16);
+
+        let seg = &plan.kept_segments[0];
+        let crop = seg.crop_rect.expect("crop rect present");
+        assert!((crop.top - 0.25).abs() < 1e-4 && (crop.bottom - 0.75).abs() < 1e-4);
+        assert_eq!(seg.crop_fit_mode, CropFitMode::BlurBg);
+        assert_eq!(seg.mask.expect("mask").kind, MaskKind::RoundedRect);
+        assert_eq!(seg.effects.len(), 2);
+        assert_eq!(seg.keyframes.len(), 2);
+        assert_eq!(seg.keyframes[0].time_ms, 0);
+        assert_eq!(seg.keyframes[1].time_ms, 1_000);
+        assert_eq!(seg.transition_in.expect("flash").kind, TransitionKind::FlashWhite);
+
+        assert_eq!(plan.overlays.len(), 1);
+        assert_eq!(plan.overlays[0].kind, OverlayKind::Sticker);
+        assert_eq!(plan.overlays[0].asset_id.as_deref(), Some("badge_png"));
+        assert_eq!(plan.overlays[0].entrance_anim, OverlayEntranceAnim::Pop);
+
+        assert_eq!(plan.pip_tracks.len(), 1);
+        assert_eq!(plan.stats.pip_track_count, 1);
+        assert_eq!(plan.pip_tracks[0].mask.expect("pip mask").kind, MaskKind::Circle);
     }
 }

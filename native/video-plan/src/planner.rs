@@ -3,9 +3,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::breaks::{contains_cjk, visual_units};
 use crate::captions::build_captions_with_audio;
 use crate::model::{
-    AssetKind, AudioTrackClip, AudioTrackRole, ClipEditOp, ClipTransition, EditPlan, EditRequest,
-    KeptSegment, MediaAsset, MediaProbe, OverlayItem, PlanStats, SafeZone, Token, TokenKind,
-    Transcript, TransitionKind, PRIMARY_ASSET_ID,
+    AssetKind, AudioTrackClip, AudioTrackRole, ClipEditOp, ClipTransition, CropFitMode, EditPlan,
+    EditRequest, KeptSegment, MediaAsset, MediaProbe, OverlayItem, OverlayKind, PipTrackItem,
+    PlanStats, SafeZone, Token, TokenKind, Transcript, TransformKeyframe, TransitionKind,
+    PRIMARY_ASSET_ID,
 };
 use crate::rules::{
     is_filler_token, is_retake_cue, is_sentence_end, match_multi_token_filler,
@@ -427,6 +428,11 @@ pub fn build_plan_with_assets(
             transition_in: None,
             transition_out: None,
             audio_detached: false,
+            crop_rect: None,
+            crop_fit_mode: CropFitMode::Fill,
+            mask: None,
+            effects: Vec::new(),
+            keyframes: Vec::new(),
         });
         out_cursor += dur;
         prev_src_end_ms = Some(src_end);
@@ -508,7 +514,8 @@ pub fn build_plan_with_assets(
     let mut audio_tracks = normalize_audio_tracks(&req.audio_tracks, &asset_map, out_cursor, &mut stats.warnings);
     audio_tracks.extend(detached_audio);
     let ducking = req.ducking.clamped();
-    let overlays = normalize_overlays(&req.overlays, out_cursor);
+    let overlays = normalize_overlays(&req.overlays, &asset_map, out_cursor, &mut stats.warnings);
+    let pip_tracks = normalize_pip_tracks(&req.pip_tracks, &asset_map, out_cursor, &mut stats.warnings);
 
     stats.output_duration_ms = out_cursor;
     stats.saved_ms = stats.source_duration_ms.saturating_sub(out_cursor);
@@ -521,6 +528,7 @@ pub fn build_plan_with_assets(
     stats.asset_count = assets.len();
     stats.audio_track_count = audio_tracks.len();
     stats.overlay_count = overlays.len();
+    stats.pip_track_count = pip_tracks.len();
 
     if stats.saved_ratio > 0.45 && stats.source_duration_ms >= 5_000 {
         stats.warnings.push(format!(
@@ -583,6 +591,8 @@ pub fn build_plan_with_assets(
         audio_tracks,
         ducking,
         overlays,
+        short_form_preset: req.short_form_preset,
+        pip_tracks,
         captions,
         stats,
     }
@@ -710,6 +720,11 @@ fn apply_clip_ops(
                     transition_in: clamp_transition(*transition_in),
                     transition_out: clamp_transition(*transition_out),
                     audio_detached: false,
+                    crop_rect: None,
+                    crop_fit_mode: CropFitMode::Fill,
+                    mask: None,
+                    effects: Vec::new(),
+                    keyframes: Vec::new(),
                 });
             }
             ClipEditOp::InsertBroll {
@@ -828,6 +843,11 @@ fn apply_clip_ops(
                             transition_in: clamp_transition(*transition_in),
                             transition_out: clamp_transition(*transition_out),
                             audio_detached: *keep_primary_audio,
+                            crop_rect: None,
+                            crop_fit_mode: CropFitMode::Fill,
+                            mask: None,
+                            effects: Vec::new(),
+                            keyframes: Vec::new(),
                         });
                     }
                     if let Some(right) = trailing {
@@ -987,6 +1007,92 @@ fn apply_clip_ops(
                     warnings.push("Ignored reorder_segments because index permutation was invalid.".to_owned());
                 }
             }
+            ClipEditOp::SetClipCrop {
+                segment_index,
+                crop_rect,
+                crop_fit_mode,
+            } => {
+                let normalized_crop = crop_rect.and_then(|c| c.normalized());
+                let apply = |seg: &mut KeptSegment| {
+                    seg.crop_rect = normalized_crop;
+                    if let Some(mode) = crop_fit_mode {
+                        seg.crop_fit_mode = *mode;
+                    }
+                };
+                match segment_index {
+                    Some(idx) => {
+                        if let Some(seg) = segments.get_mut(*idx) {
+                            apply(seg);
+                        } else {
+                            warnings.push(format!("Ignored set_clip_crop for out-of-range segmentIndex {idx}."));
+                        }
+                    }
+                    None => segments.iter_mut().for_each(apply),
+                }
+            }
+            ClipEditOp::SetClipMask {
+                segment_index,
+                mask,
+            } => {
+                let normalized_mask = mask.and_then(|m| m.normalized());
+                match segment_index {
+                    Some(idx) => {
+                        if let Some(seg) = segments.get_mut(*idx) {
+                            seg.mask = normalized_mask;
+                        } else {
+                            warnings.push(format!("Ignored set_clip_mask for out-of-range segmentIndex {idx}."));
+                        }
+                    }
+                    None => {
+                        for seg in segments.iter_mut() {
+                            seg.mask = normalized_mask;
+                        }
+                    }
+                }
+            }
+            ClipEditOp::SetClipEffects {
+                segment_index,
+                effects,
+            } => {
+                let clamped: Vec<_> = effects.iter().copied().map(|e| e.clamped()).collect();
+                match segment_index {
+                    Some(idx) => {
+                        if let Some(seg) = segments.get_mut(*idx) {
+                            seg.effects = clamped;
+                        } else {
+                            warnings.push(format!("Ignored set_clip_effects for out-of-range segmentIndex {idx}."));
+                        }
+                    }
+                    None => {
+                        for seg in segments.iter_mut() {
+                            seg.effects = clamped.clone();
+                        }
+                    }
+                }
+            }
+            ClipEditOp::SetClipKeyframes {
+                segment_index,
+                keyframes,
+            } => {
+                let mut sorted: Vec<TransformKeyframe> =
+                    keyframes.iter().copied().map(|k| k.clamped()).collect();
+                sorted.sort_by_key(|k| k.time_ms);
+                sorted.dedup_by_key(|k| k.time_ms);
+                match segment_index {
+                    Some(idx) => {
+                        if let Some(seg) = segments.get_mut(*idx) {
+                            seg.keyframes = sorted;
+                        } else {
+                            warnings.push(format!("Ignored set_clip_keyframes for out-of-range segmentIndex {idx}."));
+                        }
+                    }
+                    None => {
+                        for seg in segments.iter_mut() {
+                            seg.keyframes = sorted.clone();
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -1024,12 +1130,42 @@ fn normalize_audio_tracks(
     out
 }
 
-fn normalize_overlays(overlays: &[OverlayItem], total_out_ms: u64) -> Vec<OverlayItem> {
+fn normalize_keyframes(keyframes: &[TransformKeyframe], max_dur_ms: u64) -> Vec<TransformKeyframe> {
+    let mut out: Vec<TransformKeyframe> = keyframes
+        .iter()
+        .copied()
+        .map(|k| {
+            let mut c = k.clamped();
+            c.time_ms = c.time_ms.min(max_dur_ms);
+            c
+        })
+        .collect();
+    out.sort_by_key(|k| k.time_ms);
+    out.dedup_by_key(|k| k.time_ms);
+    out
+}
+
+fn normalize_overlays(
+    overlays: &[OverlayItem],
+    assets: &BTreeMap<String, MediaAsset>,
+    total_out_ms: u64,
+    warnings: &mut Vec<String>,
+) -> Vec<OverlayItem> {
     let mut out: Vec<OverlayItem> = overlays
         .iter()
         .filter_map(|item| {
+            let is_image_overlay = matches!(item.kind, OverlayKind::Sticker | OverlayKind::Image);
             let text = item.text.trim();
-            if text.is_empty() {
+            if is_image_overlay {
+                let asset_id = item.asset_id.as_deref().map(str::trim).unwrap_or("");
+                if asset_id.is_empty() || !assets.contains_key(asset_id) {
+                    warnings.push(format!(
+                        "Ignored {:?} overlay '{}' referencing unknown asset '{}'.",
+                        item.kind, item.overlay_id, asset_id
+                    ));
+                    return None;
+                }
+            } else if text.is_empty() {
                 return None;
             }
             let start = item.out_start_ms.min(total_out_ms);
@@ -1047,10 +1183,79 @@ fn normalize_overlays(overlays: &[OverlayItem], total_out_ms: u64) -> Vec<Overla
                 .map(str::to_owned);
             copy.out_start_ms = start;
             copy.out_end_ms = end;
+            copy.x = copy.x.map(|v| v.clamp(0.0, 1.0));
+            copy.y = copy.y.map(|v| v.clamp(0.0, 1.0));
+            copy.scale = copy.scale.clamp(0.1, 3.0);
+            copy.rotation_degrees = copy.rotation_degrees.clamp(-360.0, 360.0);
+            copy.opacity = copy.opacity.clamp(0.0, 1.0);
+            copy.mask = copy.mask.and_then(|m| m.normalized());
+            copy.keyframes = normalize_keyframes(&copy.keyframes, end - start);
             Some(copy)
         })
         .collect();
     out.sort_by_key(|o| (o.out_start_ms, o.out_end_ms));
+    out
+}
+
+fn normalize_pip_tracks(
+    pips: &[PipTrackItem],
+    assets: &BTreeMap<String, MediaAsset>,
+    total_out_ms: u64,
+    warnings: &mut Vec<String>,
+) -> Vec<PipTrackItem> {
+    let mut out = Vec::with_capacity(pips.len());
+    for pip in pips {
+        let Some(asset) = assets.get(pip.asset_id.as_str()) else {
+            warnings.push(format!(
+                "Ignored pipTrack '{}' referencing unknown asset '{}'.",
+                pip.pip_id, pip.asset_id
+            ));
+            continue;
+        };
+        if asset.kind == AssetKind::Audio {
+            warnings.push(format!(
+                "Ignored pipTrack '{}' referencing audio-only asset '{}'.",
+                pip.pip_id, pip.asset_id
+            ));
+            continue;
+        }
+        let out_start = pip.out_start_ms.min(total_out_ms);
+        let out_end = pip.out_end_ms.min(total_out_ms);
+        if out_end <= out_start {
+            continue;
+        }
+        let out_dur = out_end - out_start;
+        let max_src = if asset.kind == AssetKind::Image && asset.probe.duration_ms == 0 {
+            out_dur
+        } else {
+            asset.probe.duration_ms
+        };
+        let src_start = pip.src_start_ms.min(max_src);
+        let src_end = pip
+            .src_end_ms
+            .unwrap_or_else(|| src_start.saturating_add(out_dur))
+            .clamp(src_start, max_src);
+        if src_end <= src_start {
+            continue;
+        }
+        let mut copy = pip.clone();
+        copy.src_start_ms = src_start;
+        copy.src_end_ms = Some(src_end);
+        copy.out_start_ms = out_start;
+        copy.out_end_ms = out_end;
+        copy.x = copy.x.clamp(0.0, 1.0);
+        copy.y = copy.y.clamp(0.0, 1.0);
+        copy.scale = copy.scale.clamp(0.1, 1.0);
+        copy.rotation_degrees = copy.rotation_degrees.clamp(-360.0, 360.0);
+        copy.opacity = copy.opacity.clamp(0.0, 1.0);
+        copy.volume = copy.volume.clamp(0.0, 2.0);
+        copy.muted = copy.muted || !asset.probe.has_audio;
+        copy.crop_rect = copy.crop_rect.and_then(|c| c.normalized());
+        copy.mask = copy.mask.and_then(|m| m.normalized());
+        copy.keyframes = normalize_keyframes(&copy.keyframes, out_dur);
+        out.push(copy);
+    }
+    out.sort_by_key(|p| (p.out_start_ms, p.out_end_ms));
     out
 }
 

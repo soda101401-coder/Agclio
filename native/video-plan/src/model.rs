@@ -55,6 +55,38 @@ fn is_zero_i32(v: &i32) -> bool {
     *v == 0
 }
 
+fn is_zero_f32(v: &f32) -> bool {
+    v.abs() < 1e-4
+}
+
+fn default_half_f32() -> f32 {
+    0.5
+}
+
+fn default_mask_size_f32() -> f32 {
+    0.8
+}
+
+fn default_corner_radius_f32() -> f32 {
+    0.12
+}
+
+fn default_feather_f32() -> f32 {
+    0.02
+}
+
+fn default_pip_x() -> f32 {
+    0.72
+}
+
+fn default_pip_y() -> f32 {
+    0.24
+}
+
+fn default_pip_scale() -> f32 {
+    0.32
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum AssetKind {
@@ -134,6 +166,280 @@ pub enum TransitionKind {
     #[default]
     None,
     FadeBlack,
+    FlashWhite,
+}
+
+/// How a cropped clip fills the target output frame.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum CropFitMode {
+    #[default]
+    Fill,
+    BlurBg,
+    PadBlack,
+}
+
+fn is_default_crop_fit(mode: &CropFitMode) -> bool {
+    *mode == CropFitMode::Fill
+}
+
+/// Normalized free-region crop rectangle in top-left image coordinates (`0.0..=1.0`).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CropRect {
+    #[serde(default)]
+    pub left: f32,
+    #[serde(default)]
+    pub top: f32,
+    #[serde(default = "default_one_f32")]
+    pub right: f32,
+    #[serde(default = "default_one_f32")]
+    pub bottom: f32,
+}
+
+impl Default for CropRect {
+    fn default() -> Self {
+        Self {
+            left: 0.0,
+            top: 0.0,
+            right: 1.0,
+            bottom: 1.0,
+        }
+    }
+}
+
+impl CropRect {
+    /// Clamps coordinates into `0.0..=1.0`, enforces a minimum 5% width/height,
+    /// and returns `None` when the rect covers effectively the full frame.
+    pub fn normalized(self) -> Option<Self> {
+        let left = self.left.clamp(0.0, 0.95);
+        let top = self.top.clamp(0.0, 0.95);
+        let right = self.right.clamp(left + 0.05, 1.0);
+        let bottom = self.bottom.clamp(top + 0.05, 1.0);
+        if left <= 1e-3 && top <= 1e-3 && right >= 1.0 - 1e-3 && bottom >= 1.0 - 1e-3 {
+            None
+        } else {
+            Some(Self {
+                left,
+                top,
+                right,
+                bottom,
+            })
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum EasingKind {
+    #[default]
+    Linear,
+    EaseIn,
+    EaseOut,
+    EaseInOut,
+}
+
+/// Unified transform keyframe driving video clips, PiP streams, and sticker/image overlays.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TransformKeyframe {
+    /// Milliseconds relative to the start of the clip, PiP item, or overlay.
+    pub time_ms: u64,
+    #[serde(default = "default_one_f32")]
+    pub scale: f32,
+    /// Normalized horizontal translation in `-1.0..=1.0`.
+    #[serde(default)]
+    pub translate_x: f32,
+    /// Normalized vertical translation in `-1.0..=1.0`.
+    #[serde(default)]
+    pub translate_y: f32,
+    #[serde(default)]
+    pub rotation_degrees: f32,
+    #[serde(default = "default_one_f32")]
+    pub opacity: f32,
+    #[serde(default)]
+    pub easing: EasingKind,
+}
+
+impl TransformKeyframe {
+    pub fn clamped(self) -> Self {
+        Self {
+            time_ms: self.time_ms,
+            scale: self.scale.clamp(0.1, 4.0),
+            translate_x: self.translate_x.clamp(-1.0, 1.0),
+            translate_y: self.translate_y.clamp(-1.0, 1.0),
+            rotation_degrees: self.rotation_degrees.clamp(-360.0, 360.0),
+            opacity: self.opacity.clamp(0.0, 1.0),
+            easing: self.easing,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum MaskKind {
+    #[default]
+    None,
+    Circle,
+    RoundedRect,
+    LinearGradient,
+    SplitScreen,
+}
+
+/// GPU shader mask specification for clips, PiP windows, and sticker/image overlays.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MaskSpec {
+    #[serde(default)]
+    pub kind: MaskKind,
+    #[serde(default = "default_half_f32")]
+    pub center_x: f32,
+    #[serde(default = "default_half_f32")]
+    pub center_y: f32,
+    #[serde(default = "default_mask_size_f32")]
+    pub width: f32,
+    #[serde(default = "default_mask_size_f32")]
+    pub height: f32,
+    #[serde(default = "default_corner_radius_f32")]
+    pub corner_radius: f32,
+    #[serde(default = "default_feather_f32")]
+    pub feather: f32,
+    #[serde(default)]
+    pub angle_degrees: f32,
+    #[serde(default = "default_half_f32")]
+    pub split_ratio: f32,
+    #[serde(default)]
+    pub invert: bool,
+}
+
+impl Default for MaskSpec {
+    fn default() -> Self {
+        Self {
+            kind: MaskKind::None,
+            center_x: 0.5,
+            center_y: 0.5,
+            width: 0.8,
+            height: 0.8,
+            corner_radius: 0.12,
+            feather: 0.02,
+            angle_degrees: 0.0,
+            split_ratio: 0.5,
+            invert: false,
+        }
+    }
+}
+
+impl MaskSpec {
+    pub fn normalized(self) -> Option<Self> {
+        if self.kind == MaskKind::None {
+            return None;
+        }
+        Some(Self {
+            kind: self.kind,
+            center_x: self.center_x.clamp(0.0, 1.0),
+            center_y: self.center_y.clamp(0.0, 1.0),
+            width: self.width.clamp(0.05, 1.0),
+            height: self.height.clamp(0.05, 1.0),
+            corner_radius: self.corner_radius.clamp(0.0, 0.5),
+            feather: self.feather.clamp(0.0, 0.5),
+            angle_degrees: self.angle_degrees.clamp(-360.0, 360.0),
+            split_ratio: self.split_ratio.clamp(0.05, 0.95),
+            invert: self.invert,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum VisualEffectKind {
+    ZoomPunch,
+    Shake,
+    Vignette,
+    BlurBg,
+}
+
+/// Short-form visual effect applied to a clip on GPU.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct VisualEffectSpec {
+    pub kind: VisualEffectKind,
+    #[serde(default = "default_half_f32")]
+    pub intensity: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u32>,
+}
+
+impl VisualEffectSpec {
+    pub fn clamped(self) -> Self {
+        Self {
+            kind: self.kind,
+            intensity: self.intensity.clamp(0.0, 1.0),
+            duration_ms: self.duration_ms.map(|d| d.clamp(80, 5_000)),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum OverlayEntranceAnim {
+    #[default]
+    None,
+    Pop,
+    SlideUp,
+    Fade,
+}
+
+fn is_default_entrance_anim(anim: &OverlayEntranceAnim) -> bool {
+    *anim == OverlayEntranceAnim::None
+}
+
+/// Curated short-form style preset providing aesthetic guardrails for autonomous editing.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ShortFormPreset {
+    #[default]
+    None,
+    FeedAd,
+    TalkingHead,
+    CommentaryMontage,
+}
+
+fn is_default_short_form_preset(preset: &ShortFormPreset) -> bool {
+    *preset == ShortFormPreset::None
+}
+
+/// Picture-in-Picture video or image stream composited over Track 0.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PipTrackItem {
+    pub pip_id: String,
+    pub asset_id: String,
+    #[serde(default)]
+    pub src_start_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub src_end_ms: Option<u64>,
+    pub out_start_ms: u64,
+    pub out_end_ms: u64,
+    #[serde(default = "default_pip_x")]
+    pub x: f32,
+    #[serde(default = "default_pip_y")]
+    pub y: f32,
+    #[serde(default = "default_pip_scale")]
+    pub scale: f32,
+    #[serde(default, skip_serializing_if = "is_zero_f32")]
+    pub rotation_degrees: f32,
+    #[serde(default = "default_one_f32", skip_serializing_if = "is_default_one_f32")]
+    pub opacity: f32,
+    #[serde(default)]
+    pub volume: f32,
+    #[serde(default = "default_true")]
+    pub muted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop_rect: Option<CropRect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<MaskSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keyframes: Vec<TransformKeyframe>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -266,6 +572,8 @@ pub enum OverlayKind {
     Callout,
     LowerThird,
     Watermark,
+    Sticker,
+    Image,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -281,13 +589,14 @@ pub enum OverlayPosition {
     BottomRight,
 }
 
-/// Timed visual text/card overlay rendered in the single-pass GPU `OverlayEffect`.
+/// Timed visual text/card/sticker/image overlay rendered in the single-pass GPU `OverlayEffect`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct OverlayItem {
     pub overlay_id: String,
     #[serde(default)]
     pub kind: OverlayKind,
+    #[serde(default)]
     pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subtitle: Option<String>,
@@ -297,6 +606,27 @@ pub struct OverlayItem {
     pub position: OverlayPosition,
     #[serde(default = "default_overlay_style")]
     pub style_preset: String,
+    /// Optional registered image/sticker asset ID for `sticker` or `image` overlays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_id: Option<String>,
+    /// Optional normalized horizontal center (`0.0..=1.0`) overriding `position`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<f32>,
+    /// Optional normalized vertical center (`0.0..=1.0`) overriding `position`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y: Option<f32>,
+    #[serde(default = "default_one_f32", skip_serializing_if = "is_default_one_f32")]
+    pub scale: f32,
+    #[serde(default, skip_serializing_if = "is_zero_f32")]
+    pub rotation_degrees: f32,
+    #[serde(default = "default_one_f32", skip_serializing_if = "is_default_one_f32")]
+    pub opacity: f32,
+    #[serde(default, skip_serializing_if = "is_default_entrance_anim")]
+    pub entrance_anim: OverlayEntranceAnim,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<MaskSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keyframes: Vec<TransformKeyframe>,
 }
 
 fn default_overlay_style() -> String {
@@ -406,6 +736,36 @@ pub enum ClipEditOp {
     },
     /// Reorder segments according to the given index permutation.
     ReorderSegments { order: Vec<usize> },
+    /// Apply normalized free-region crop (`[left, top, right, bottom]` in `0..1`) and fit mode.
+    SetClipCrop {
+        #[serde(default, rename = "segmentIndex")]
+        segment_index: Option<usize>,
+        #[serde(default, rename = "cropRect")]
+        crop_rect: Option<CropRect>,
+        #[serde(default, rename = "cropFitMode")]
+        crop_fit_mode: Option<CropFitMode>,
+    },
+    /// Apply or clear a GPU mask on one segment or all segments.
+    SetClipMask {
+        #[serde(default, rename = "segmentIndex")]
+        segment_index: Option<usize>,
+        #[serde(default)]
+        mask: Option<MaskSpec>,
+    },
+    /// Set short-form visual effects (`zoom_punch`, `shake`, `vignette`, `blur_bg`) on one or all segments.
+    SetClipEffects {
+        #[serde(default, rename = "segmentIndex")]
+        segment_index: Option<usize>,
+        #[serde(default)]
+        effects: Vec<VisualEffectSpec>,
+    },
+    /// Set transform keyframes on one segment or all segments.
+    SetClipKeyframes {
+        #[serde(default, rename = "segmentIndex")]
+        segment_index: Option<usize>,
+        #[serde(default)]
+        keyframes: Vec<TransformKeyframe>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -570,9 +930,15 @@ pub struct EditRequest {
     /// Auto-ducking parameters applied to BGM tracks under speech.
     #[serde(default)]
     pub ducking: AudioDuckingConfig,
-    /// Timed title cards, callouts, lower thirds, and watermarks.
+    /// Timed title cards, callouts, lower thirds, watermarks, stickers, and image overlays.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub overlays: Vec<OverlayItem>,
+    /// Curated short-form preset guiding aesthetic defaults.
+    #[serde(default, skip_serializing_if = "is_default_short_form_preset")]
+    pub short_form_preset: ShortFormPreset,
+    /// Picture-in-Picture overlay tracks composited over Track 0.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pip_tracks: Vec<PipTrackItem>,
 }
 
 impl Default for EditRequest {
@@ -596,6 +962,8 @@ impl Default for EditRequest {
             audio_tracks: Vec::new(),
             ducking: AudioDuckingConfig::default(),
             overlays: Vec::new(),
+            short_form_preset: ShortFormPreset::None,
+            pip_tracks: Vec::new(),
         }
     }
 }
@@ -690,11 +1058,81 @@ pub struct EditPatch {
     pub remove_overlay_ids: Vec<String>,
     #[serde(default)]
     pub clear_overlays: bool,
+    /// Optional curated short-form preset (`feed_ad`, `talking_head`, `commentary_montage`, `none`).
+    #[serde(default)]
+    pub short_form_preset: Option<ShortFormPreset>,
+    /// Full replacement of PiP tracks when `Some`.
+    #[serde(default)]
+    pub pip_tracks: Option<Vec<PipTrackItem>>,
+    /// Upsert (replace by `pipId` or append) PiP tracks.
+    #[serde(default)]
+    pub add_pip_tracks: Vec<PipTrackItem>,
+    #[serde(default)]
+    pub remove_pip_track_ids: Vec<String>,
+    #[serde(default)]
+    pub clear_pip_tracks: bool,
 }
 
 impl EditRequest {
     /// Applies an incremental `EditPatch` in place without losing unspecified fields.
     pub fn apply_patch(&mut self, patch: EditPatch) {
+        if let Some(preset) = patch.short_form_preset {
+            self.short_form_preset = preset;
+            match preset {
+                ShortFormPreset::FeedAd => {
+                    if patch.style.is_none() {
+                        self.style = EditStyle::Tight;
+                    }
+                    if patch.aspect_ratio.is_none() {
+                        self.aspect_ratio = AspectRatio::Portrait9x16;
+                    }
+                    if patch.caption_preset.is_none() {
+                        self.caption_preset = CaptionPreset::BoldCard;
+                    }
+                    if patch.punch_in.is_none() {
+                        self.punch_in = true;
+                    }
+                    if patch.ducking.is_none() {
+                        self.ducking = AudioDuckingConfig {
+                            enabled: true,
+                            attack_ms: 15,
+                            release_ms: 180,
+                            duck_db: -14.0,
+                            speech_threshold_db: -22.0,
+                        };
+                    }
+                }
+                ShortFormPreset::TalkingHead => {
+                    if patch.style.is_none() {
+                        self.style = EditStyle::Natural;
+                    }
+                    if patch.aspect_ratio.is_none() {
+                        self.aspect_ratio = AspectRatio::Portrait9x16;
+                    }
+                    if patch.caption_preset.is_none() {
+                        self.caption_preset = CaptionPreset::Clean;
+                    }
+                    if patch.punch_in.is_none() {
+                        self.punch_in = true;
+                    }
+                }
+                ShortFormPreset::CommentaryMontage => {
+                    if patch.style.is_none() {
+                        self.style = EditStyle::Tight;
+                    }
+                    if patch.aspect_ratio.is_none() {
+                        self.aspect_ratio = AspectRatio::Portrait9x16;
+                    }
+                    if patch.caption_preset.is_none() {
+                        self.caption_preset = CaptionPreset::BoldCard;
+                    }
+                    if patch.punch_in.is_none() {
+                        self.punch_in = false;
+                    }
+                }
+                ShortFormPreset::None => {}
+            }
+        }
         if let Some(v) = patch.style {
             self.style = v;
         }
@@ -848,6 +1286,33 @@ impl EditRequest {
                 self.overlays.push(item);
             }
         }
+
+        if patch.clear_pip_tracks {
+            self.pip_tracks.clear();
+        }
+        if let Some(pips) = patch.pip_tracks {
+            self.pip_tracks = pips;
+        }
+        if !patch.remove_pip_track_ids.is_empty() {
+            let remove: BTreeSet<&str> = patch
+                .remove_pip_track_ids
+                .iter()
+                .map(String::as_str)
+                .collect();
+            self.pip_tracks
+                .retain(|p| !remove.contains(p.pip_id.as_str()));
+        }
+        for pip in patch.add_pip_tracks {
+            if let Some(existing) = self
+                .pip_tracks
+                .iter_mut()
+                .find(|p| p.pip_id == pip.pip_id)
+            {
+                *existing = pip;
+            } else {
+                self.pip_tracks.push(pip);
+            }
+        }
     }
 }
 
@@ -899,6 +1364,21 @@ pub struct KeptSegment {
     /// was moved onto an independent `DetachedVoice` audio sequence.
     #[serde(default, skip_serializing_if = "is_false")]
     pub audio_detached: bool,
+    /// Optional normalized free-region crop rectangle (`0.0..=1.0`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop_rect: Option<CropRect>,
+    /// How the cropped clip fits into the output frame (`fill`, `blur_bg`, `pad_black`).
+    #[serde(default, skip_serializing_if = "is_default_crop_fit")]
+    pub crop_fit_mode: CropFitMode,
+    /// Optional GPU shader mask (`circle`, `rounded_rect`, `linear_gradient`, `split_screen`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<MaskSpec>,
+    /// Optional short-form GPU visual effects (`zoom_punch`, `shake`, `vignette`, `blur_bg`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<VisualEffectSpec>,
+    /// Optional transform keyframes relative to segment start.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keyframes: Vec<TransformKeyframe>,
 }
 
 impl KeptSegment {
@@ -952,6 +1432,8 @@ pub struct PlanStats {
     pub audio_track_count: usize,
     #[serde(default)]
     pub overlay_count: usize,
+    #[serde(default)]
+    pub pip_track_count: usize,
     /// Non-blocking quality advisories (e.g. >45% cut ratio or unusually dense pacing).
     #[serde(default)]
     pub warnings: Vec<String>,
@@ -980,9 +1462,15 @@ pub struct EditPlan {
     /// Sidechain ducking parameters applied to BGM under speech.
     #[serde(default)]
     pub ducking: AudioDuckingConfig,
-    /// Timed visual overlays (title cards, callouts, lower thirds, watermarks).
+    /// Timed visual overlays (title cards, callouts, lower thirds, watermarks, stickers, images).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub overlays: Vec<OverlayItem>,
+    /// Active curated short-form preset.
+    #[serde(default, skip_serializing_if = "is_default_short_form_preset")]
+    pub short_form_preset: ShortFormPreset,
+    /// Picture-in-Picture overlay tracks composited over Track 0.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pip_tracks: Vec<PipTrackItem>,
     pub captions: Vec<CaptionEvent>,
     pub stats: PlanStats,
 }

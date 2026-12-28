@@ -64,7 +64,12 @@ internal data class ClaimedFrameJob(
     val sampling: String = "nearest",
     val rangeStartMs: Long? = null,
     val rangeEndMs: Long? = null,
+    val assetId: String? = null,
 ) {
+    internal val targetSecondaryAsset: MediaAsset?
+        get() = assetId?.takeIf { it.isNotBlank() && it != PRIMARY_ASSET_ID }
+            ?.let { id -> plan.assets.firstOrNull { it.assetId == id } }
+
     fun validate(): ClaimedFrameJob {
         require(jobId.isNotBlank() && planId == plan.planId && version == plan.version) {
             "视频取帧任务与剪辑版本不一致"
@@ -75,6 +80,32 @@ internal data class ClaimedFrameJob(
             "Invalid video contact sheet sample count"
         }
         require(sampling == "nearest" || sampling == "sync" || sceneMode) { "Unknown video sampling mode" }
+
+        val customAssetId = assetId?.takeIf { it.isNotBlank() && it != PRIMARY_ASSET_ID }
+        if (customAssetId != null) {
+            val asset = plan.assets.firstOrNull { it.assetId == customAssetId }
+            require(asset != null && asset.kind != AssetKind.AUDIO && asset.probe.durationMs > 0L) {
+                "视频取帧目标素材不存在或不支持抽帧：$customAssetId"
+            }
+            val dur = asset.probe.durationMs
+            if (sceneMode) {
+                require(rangeStartMs != null && rangeEndMs != null && rangeStartMs >= 0L &&
+                    rangeEndMs > rangeStartMs && rangeEndMs <= dur &&
+                    frameTimesMs.all { it >= rangeStartMs && it < rangeEndMs }) {
+                    "Asset scene samples do not match the requested source range"
+                }
+            }
+            samples.forEachIndexed { i, sample ->
+                require(sample.index == i && frameTimesMs[i] == sample.requestedOutputMs &&
+                    sample.requestedOutputMs == sample.requestedSourceMs &&
+                    sample.sourceStartMs == 0L && sample.sourceEndMs == dur &&
+                    sample.requestedSourceMs in 0L until dur) {
+                    "素材取帧时间超出素材有效范围"
+                }
+            }
+            return this
+        }
+
         if (sceneMode) {
             require(rangeStartMs != null && rangeEndMs != null && rangeStartMs >= 0L &&
                 rangeEndMs > rangeStartMs && rangeEndMs <= plan.stats.outputDurationMs &&
@@ -116,7 +147,8 @@ internal object VideoFrameReader {
         samples.map { it.requestedSourceMs }.distinct().sorted()
 
     suspend fun read(context: Context, spec: ClaimedFrameJob): JSONObject = withContext(Dispatchers.Default) {
-        val source = withContext(Dispatchers.IO) { VideoSourceAccess.authorized(context, spec.plan.probe.contentUri) }
+        val targetUriRaw = spec.targetSecondaryAsset?.probe?.contentUri ?: spec.plan.probe.contentUri
+        val source = withContext(Dispatchers.IO) { VideoSourceAccess.authorized(context, targetUriRaw) }
         val frameBitmaps = Collections.newSetFromMap(IdentityHashMap<Bitmap, Boolean>())
         var extractor: FrameExtractor? = null
         var sheet: Bitmap? = null
@@ -205,6 +237,7 @@ internal object VideoFrameReader {
                 .put("mimeType", "image/jpeg").put("imageData", Base64.encodeToString(bytes, Base64.NO_WRAP))
                 .put("width", image.width).put("height", image.height).put("sampling", spec.sampling)
                 .put("frames", jsonFrames).apply {
+                    spec.assetId?.takeIf { it.isNotBlank() && it != PRIMARY_ASSET_ID }?.let { put("assetId", it) }
                     scenes?.let { detected ->
                         put("scenes", JSONArray().apply {
                             for (scene in detected) put(JSONObject().put("startMs", scene.startMs)

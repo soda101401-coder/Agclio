@@ -239,6 +239,10 @@ object VideoExportHost {
         val referencedAssetIds = buildSet {
             spec.plan.keptSegments.forEach { if (!it.isPrimaryAsset) add(it.assetId) }
             spec.plan.audioTracks.forEach { if (it.assetId != PRIMARY_ASSET_ID) add(it.assetId) }
+            spec.plan.pipTracks.forEach { if (it.assetId != PRIMARY_ASSET_ID) add(it.assetId) }
+            spec.plan.overlays.forEach { ov ->
+                ov.assetId?.takeIf { it.isNotBlank() && it != PRIMARY_ASSET_ID }?.let(::add)
+            }
         }
         val assetUris = buildMap<String, Uri> {
             put(PRIMARY_ASSET_ID, sourceUri)

@@ -1,0 +1,235 @@
+package com.agclio.core.video
+
+import kotlinx.serialization.encodeToString
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+class VideoShortFormTest {
+
+    @Test
+    fun shortFormRustJsonContractRoundTripsCleanly() {
+        val rustJson = """
+            {
+              "planId": "sf_001",
+              "version": 3,
+              "style": "tight",
+              "aspectRatio": "9:16",
+              "captionPreset": "bold_card",
+              "shortFormPreset": "feed_ad",
+              "safeZone": { "top": 0.15, "bottom": 0.34, "left": 0.11, "right": 0.18 },
+              "targetLufs": -14.0,
+              "probe": { "durationMs": 12000, "width": 1080, "height": 1920, "fps": 30.0, "hasAudio": true },
+              "assets": [
+                { "assetId": "primary", "kind": "video", "probe": { "durationMs": 12000, "width": 1080, "height": 1920 } },
+                { "assetId": "facecam", "kind": "video", "probe": { "durationMs": 6000, "width": 1080, "height": 1920 } },
+                { "assetId": "badge", "kind": "image", "probe": { "durationMs": 0, "width": 512, "height": 512, "hasAudio": false } }
+              ],
+              "keptSegments": [
+                {
+                  "index": 0,
+                  "srcStartMs": 0,
+                  "srcEndMs": 6000,
+                  "outStartMs": 0,
+                  "outEndMs": 6000,
+                  "scale": 1.0,
+                  "focusX": 0.5,
+                  "focusY": 0.38,
+                  "audioFadeMs": 24,
+                  "cropRect": { "left": 0.0, "top": 0.25, "right": 1.0, "bottom": 0.75 },
+                  "cropFitMode": "blur_bg",
+                  "mask": { "kind": "rounded_rect", "cornerRadius": 0.15, "feather": 0.03 },
+                  "effects": [
+                    { "kind": "zoom_punch", "intensity": 0.75, "durationMs": 260 },
+                    { "kind": "vignette", "intensity": 0.35 }
+                  ],
+                  "keyframes": [
+                    { "timeMs": 0, "scale": 1.0, "easing": "linear" },
+                    { "timeMs": 1200, "scale": 1.15, "translateX": 0.04, "easing": "ease_out" }
+                  ],
+                  "transitionIn": { "kind": "flash_white", "durationMs": 200 }
+                }
+              ],
+              "overlays": [
+                {
+                  "overlayId": "st_1",
+                  "kind": "sticker",
+                  "assetId": "badge",
+                  "outStartMs": 500,
+                  "outEndMs": 3000,
+                  "position": "top_right",
+                  "scale": 0.4,
+                  "entranceAnim": "pop",
+                  "mask": { "kind": "circle" }
+                }
+              ],
+              "pipTracks": [
+                {
+                  "pipId": "pip_cam",
+                  "assetId": "facecam",
+                  "srcStartMs": 0,
+                  "srcEndMs": 4000,
+                  "outStartMs": 1000,
+                  "outEndMs": 5000,
+                  "x": 0.75,
+                  "y": 0.22,
+                  "scale": 0.32,
+                  "muted": true,
+                  "mask": { "kind": "circle" }
+                }
+              ],
+              "stats": {
+                "sourceDurationMs": 12000,
+                "outputDurationMs": 6000,
+                "segmentCount": 1,
+                "assetCount": 3,
+                "overlayCount": 1,
+                "pipTrackCount": 1
+              }
+            }
+        """.trimIndent()
+
+        val plan = VideoBridgeClient.json.decodeFromString<EditPlan>(rustJson)
+        assertEquals(ShortFormPreset.FEED_AD, plan.shortFormPreset)
+        assertEquals(1, plan.pipTracks.size)
+        assertEquals(1, plan.stats.pipTrackCount)
+        val seg = plan.keptSegments.single()
+        assertNotNull(seg.cropRect)
+        assertEquals(0.25f, seg.cropRect!!.top, 1e-4f)
+        assertEquals(CropFitMode.BLUR_BG, seg.cropFitMode)
+        assertEquals(MaskKind.ROUNDED_RECT, seg.mask?.kind)
+        assertEquals(2, seg.effects.size)
+        assertEquals(2, seg.keyframes.size)
+        assertEquals(TransitionKind.FLASH_WHITE, seg.transitionIn?.kind)
+        assertEquals(OverlayKind.STICKER, plan.overlays.single().kind)
+        assertEquals(OverlayEntranceAnim.POP, plan.overlays.single().entranceAnim)
+
+        val encoded = VideoBridgeClient.json.encodeToString(plan)
+        val reparsed = VideoBridgeClient.json.decodeFromString<EditPlan>(encoded)
+        assertEquals(plan, reparsed)
+    }
+
+    @Test
+    fun keyframeInterpolatorHandlesEasingAndEntranceAnimations() {
+        val kfs = listOf(
+            TransformKeyframe(timeMs = 0L, scale = 1.0f, translateX = 0f, opacity = 0f, easing = EasingKind.LINEAR),
+            TransformKeyframe(timeMs = 1000L, scale = 2.0f, translateX = 0.5f, opacity = 1f, easing = EasingKind.EASE_OUT),
+        )
+        val mid = KeyframeInterpolator.evaluate(kfs, 500L)
+        // ease_out at t=0.5 is 1 - 0.5^3 = 0.875
+        assertEquals(1.875f, mid.scale, 1e-3f)
+        assertEquals(0.4375f, mid.translateX, 1e-3f)
+        assertEquals(0.875f, mid.opacity, 1e-3f)
+
+        val popMid = KeyframeInterpolator.evaluateEntrance(OverlayEntranceAnim.POP, 182L, 260L)
+        assertTrue("POP overshoot should exceed 1.0 near 70%", popMid.scale > 1.05f)
+        val popDone = KeyframeInterpolator.evaluateEntrance(OverlayEntranceAnim.POP, 300L, 260L)
+        assertEquals(1.0f, popDone.scale, 1e-4f)
+
+        val zoomBurst = KeyframeInterpolator.evaluateClipEffects(
+            listOf(VisualEffectSpec(VisualEffectKind.ZOOM_PUNCH, intensity = 1.0f, durationMs = 200)),
+            timeMs = 0L,
+        )
+        assertTrue("Zoom punch should start zoomed in", zoomBurst.scale > 1.2f)
+    }
+
+    @Test
+    fun exportPolicyDisablesStartTrimOptimizationForShortFormEffectsAndPip() {
+        val baseProbe = MediaProbe(durationMs = 10_000L, width = 1080, height = 1920)
+        val trimmedSeg = KeptSegment(
+            index = 0,
+            srcStartMs = 1_000L,
+            srcEndMs = 10_000L,
+            outStartMs = 0L,
+            outEndMs = 9_000L,
+        )
+        val cleanPlan = EditPlan(
+            planId = "p",
+            version = 1,
+            style = EditStyle.NATURAL,
+            aspectRatio = AspectRatio.ORIGINAL,
+            captionPreset = CaptionPreset.OFF,
+            safeZone = SafeZone(0.05f, 0.05f, 0.05f, 0.05f),
+            probe = baseProbe,
+            keptSegments = listOf(trimmedSeg),
+        )
+        assertTrue(VideoExportPolicy.forPlan(cleanPlan, Media3VideoEngine.ExportResolution.SOURCE).optimizeStartTrim)
+
+        val croppedPlan = cleanPlan.copy(
+            keptSegments = listOf(trimmedSeg.copy(cropRect = CropRect(0f, 0.2f, 1f, 0.8f))),
+        )
+        assertFalse(VideoExportPolicy.forPlan(croppedPlan, Media3VideoEngine.ExportResolution.SOURCE).optimizeStartTrim)
+
+        val maskedPlan = cleanPlan.copy(
+            keptSegments = listOf(trimmedSeg.copy(mask = MaskSpec(kind = MaskKind.CIRCLE))),
+        )
+        assertFalse(VideoExportPolicy.forPlan(maskedPlan, Media3VideoEngine.ExportResolution.SOURCE).optimizeStartTrim)
+
+        val pipPlan = cleanPlan.copy(
+            pipTracks = listOf(PipTrackItem("pip1", "cam", outStartMs = 0L, outEndMs = 2000L)),
+        )
+        assertFalse(VideoExportPolicy.forPlan(pipPlan, Media3VideoEngine.ExportResolution.SOURCE).optimizeStartTrim)
+    }
+
+    @Test
+    fun voiceoverSynthesizerSplitsSentencesAndBuildsValidWavHeader() {
+        val sentences = VideoVoiceoverSynthesizer.splitScriptSentences(
+            "姐妹们看过来！这款防晒真的不搓泥。\n上脸三秒成膜，夏天必备？",
+        )
+        assertEquals(3, sentences.size)
+        assertEquals("姐妹们看过来！", sentences[0])
+        assertEquals("这款防晒真的不搓泥。", sentences[1])
+        assertEquals("上脸三秒成膜，夏天必备？", sentences[2])
+
+        // 1 second of 24kHz mono 16-bit PCM = 48,000 bytes
+        assertEquals(1_000L, VideoVoiceoverSynthesizer.pcmBytesToDurationMs(48_000L))
+        val header = VideoVoiceoverSynthesizer.buildWavHeader(48_000)
+        assertEquals(44, header.size)
+        assertEquals("RIFF", String(header, 0, 4, Charsets.US_ASCII))
+        assertEquals("WAVE", String(header, 8, 4, Charsets.US_ASCII))
+        val bb = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(48_036, bb.getInt(4))
+        assertEquals(24_000, bb.getInt(24))
+        assertEquals(48_000, bb.getInt(40))
+    }
+
+    @Test
+    fun claimedFrameJobValidatesSecondaryAssetSamples() {
+        val probe = MediaProbe(durationMs = 10_000L, width = 1080, height = 1920)
+        val broll = MediaAsset(
+            assetId = "broll_ad",
+            kind = AssetKind.VIDEO,
+            probe = MediaProbe(durationMs = 5_000L, width = 1080, height = 1920),
+        )
+        val plan = EditPlan(
+            planId = "p1",
+            version = 1,
+            style = EditStyle.TIGHT,
+            aspectRatio = AspectRatio.PORTRAIT_9X16,
+            captionPreset = CaptionPreset.CLEAN,
+            safeZone = SafeZone(0.15f, 0.34f, 0.11f, 0.18f),
+            probe = probe,
+            assets = listOf(MediaAsset(PRIMARY_ASSET_ID, AssetKind.VIDEO, probe), broll),
+            keptSegments = listOf(KeptSegment(0, 0L, 10_000L, 0L, 10_000L)),
+            stats = PlanStats(sourceDurationMs = 10_000L, outputDurationMs = 10_000L),
+        )
+        val validJob = ClaimedFrameJob(
+            jobId = "j1",
+            planId = "p1",
+            version = 1,
+            plan = plan,
+            frameTimesMs = listOf(500L, 2500L),
+            samples = listOf(
+                VisualSample(0, 500L, 500L, 0L, 5_000L, 0L),
+                VisualSample(1, 2500L, 2500L, 0L, 5_000L, 0L),
+            ),
+            sampling = "sync",
+            assetId = "broll_ad",
+        )
+        assertEquals("broll_ad", validJob.validate().targetSecondaryAsset?.assetId)
+    }
+}
