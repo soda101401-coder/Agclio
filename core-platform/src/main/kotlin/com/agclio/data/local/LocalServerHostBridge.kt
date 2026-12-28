@@ -50,6 +50,9 @@ internal suspend fun LocalServerManager.serveSessionHostRequests(
     session: RustLocalBridge.Session,
 ) = supervisorScope {
     val runtimeBinding = AndroidRuntimeBinding(context, session.generation)
+    if ("video-studio-v1" in session.capabilities) launch {
+        RuntimeBridgeHooks.serveVideoExportJobs(context, session)
+    }
     // Launch directly in the one Android runtime owner. Never wait for a
     // Rust reaper/prewarm loop, UI focus, or first chat submission.
     launch { startEnabledLocalClis(context, session, runtimeBinding) }

@@ -27,9 +27,9 @@ class VideoStudioPipeline(
 
     data class IngestResult(
         val probe: MediaProbe,
-        val plan: EditPlan,
+        val snapshot: VideoBridgeClient.SessionSnapshot,
         val audioSkippedReason: String? = null,
-    )
+    ) { val plan: EditPlan get() = snapshot.plan }
 
     /**
      * Ingests a SAF [videoUri] into a versioned `EditPlan v1` stored in Rust `local-bridge`.
@@ -40,8 +40,10 @@ class VideoStudioPipeline(
         asrTranscriber: AsrTranscriber? = null,
         language: String = "zh",
         initialRequest: EditRequest = EditRequest(),
+        scope: VideoBridgeClient.Scope? = null,
         onStage: (IngestStage) -> Unit = {},
     ): IngestResult {
+        val captured = scope ?: bridgeClient.captureScope()
         onStage(IngestStage.Probing)
         val probe = SafMediaProber.probe(appContext, videoUri)
 
@@ -51,12 +53,9 @@ class VideoStudioPipeline(
             Transcript(language = language, tokens = emptyList())
         } else {
             onStage(IngestStage.ExtractingAudio)
-            val tempWav = File(
-                appContext.cacheDir,
-                "agclio_video_asr_${System.currentTimeMillis()}.wav",
-            )
+            val tempWav = File.createTempFile("agclio_video_asr_", ".wav", appContext.cacheDir)
             try {
-                when (val extracted = AudioTrackExtractor.extractTo16kMonoWav(appContext, videoUri, tempWav)) {
+                when (val extracted = AudioTrackExtractor.extractTo16kMonoWav(appContext, videoUri, tempWav, sourceDurationMs = probe.durationMs)) {
                     AudioTrackExtractor.Result.NoAudioTrack -> {
                         skippedReason = "未检测到有效音轨，已跳过语音转写。"
                         Transcript(language = language, tokens = emptyList())
@@ -91,29 +90,40 @@ class VideoStudioPipeline(
         }
 
         onStage(IngestStage.Planning)
-        val plan = bridgeClient.createSession(
+        val snapshot = bridgeClient.createSessionSnapshot(
             probe = probe,
             transcript = transcript,
             initialRequest = initialRequest,
+            scope = captured,
         )
         return IngestResult(
             probe = probe,
-            plan = plan,
+            snapshot = snapshot,
             audioSkippedReason = skippedReason,
         )
     }
 
-    suspend fun applyPatch(planId: String, patch: EditPatch): EditPlan =
-        bridgeClient.applyPatch(planId, patch)
+    suspend fun captureScope(): VideoBridgeClient.Scope = bridgeClient.captureScope()
+    fun isCurrentScope(scope: VideoBridgeClient.Scope): Boolean = bridgeClient.isCurrentScope(scope)
+    fun sameScopeOwner(old: VideoBridgeClient.Scope, new: VideoBridgeClient.Scope): Boolean =
+        bridgeClient.sameScopeOwner(old, new)
 
-    suspend fun getSession(planId: String): VideoBridgeClient.SessionSnapshot =
-        bridgeClient.getSession(planId)
+    suspend fun applyPatch(planId: String, patch: EditPatch): EditPlan = bridgeClient.applyPatch(planId, patch)
 
-    suspend fun selectVersion(planId: String, version: Int): EditPlan =
-        bridgeClient.selectVersion(planId, version)
+    suspend fun applyPatchSnapshot(planId: String, patch: EditPatch, scope: VideoBridgeClient.Scope? = null) =
+        bridgeClient.applyPatchSnapshot(planId, patch, scope)
 
-    suspend fun listSessions(): List<VideoBridgeClient.SessionSummary> =
-        bridgeClient.listSessions()
+    suspend fun getSession(planId: String, scope: VideoBridgeClient.Scope? = null) = bridgeClient.getSession(planId, scope)
+
+    suspend fun selectVersion(planId: String, version: Int): EditPlan = bridgeClient.selectVersion(planId, version)
+
+    suspend fun selectVersionSnapshot(planId: String, version: Int, scope: VideoBridgeClient.Scope? = null) =
+        bridgeClient.selectVersionSnapshot(planId, version, scope)
+
+    suspend fun undoSession(planId: String, scope: VideoBridgeClient.Scope? = null) =
+        bridgeClient.undoSession(planId, scope)
+
+    suspend fun listSessions(scope: VideoBridgeClient.Scope? = null) = bridgeClient.listSessions(scope)
 
     suspend fun export(
         sourceUri: Uri,
@@ -121,9 +131,13 @@ class VideoStudioPipeline(
         outputFile: File,
         resolution: Media3VideoEngine.ExportResolution = Media3VideoEngine.ExportResolution.P1080,
         includeSrt: Boolean = true,
+        scope: VideoBridgeClient.Scope? = null,
     ): Flow<Media3VideoEngine.ExportState> {
+        val captured = scope ?: bridgeClient.captureScope()
+        check(bridgeClient.isCurrentScope(captured)) { "视频工程所属连接已变更" }
+        check(plan.probe.contentUri == sourceUri.toString()) { "源视频与剪辑方案不一致" }
         val srt = if (includeSrt && plan.captionPreset != CaptionPreset.OFF) {
-            runCatching { bridgeClient.getSrt(plan.planId) }.getOrNull()
+            bridgeClient.getSrt(plan.planId, plan.version, captured)
         } else {
             null
         }

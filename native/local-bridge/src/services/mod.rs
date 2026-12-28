@@ -222,7 +222,7 @@ impl PublicServices {
         let conversation_catalog_router =
             conversation_catalog::routes(self.home_dir.clone(), self.ws_hub.clone());
 
-        let video_router = video_studio::routes(self.home_dir.clone(), self.ws_hub.clone());
+        let video_router = video_studio::routes(self.home_dir.clone(), self.ws_hub.clone(), self.host_requests.clone(), self.git_work.clone());
 
         let ws_router = Router::new()
             .route("/ws", get(ws_hub::serve_ws))

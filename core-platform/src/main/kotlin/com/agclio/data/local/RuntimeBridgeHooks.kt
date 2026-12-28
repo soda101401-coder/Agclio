@@ -29,6 +29,7 @@ object RuntimeBridgeHooks {
     @Volatile var executeSessionHostCapability: suspend (Context, org.json.JSONObject) -> SessionHostReceipt = { _, _ ->
         throw java.io.IOException("Platform host capability is not registered")
     }
+    @Volatile var serveVideoExportJobs: suspend (Context, RustLocalBridge.Session) -> Unit = { _, _ -> }
     // Read-only native RPC probe. No OAuth tokens or credential files.
     data class AgyAuthObservation(val loggedIn: Boolean?, val accountIdentity: String?)
 

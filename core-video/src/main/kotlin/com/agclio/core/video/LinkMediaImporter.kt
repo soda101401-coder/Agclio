@@ -77,7 +77,7 @@ object LinkMediaImporter {
     }
 
     /**
-     * Streams [mediaUrl] to a local cache media file, reporting determinate progress when
+     * Streams [mediaUrl] to a durable app-owned media file, reporting determinate progress when
      * `Content-Length` is known (or `null` when chunked).
      */
     suspend fun downloadVideo(
@@ -94,7 +94,7 @@ object LinkMediaImporter {
         }
 
         val appContext = context.applicationContext
-        val importDir = File(appContext.cacheDir, "video_imports").apply { mkdirs() }
+        val importDir = File(appContext.filesDir, "video_imports").apply { mkdirs() }
         val requestBuilder = Request.Builder()
             .url(mediaUrl)
             .get()
@@ -141,14 +141,15 @@ object LinkMediaImporter {
                 }
                 val body = response.body ?: throw IOException("响应内容为空")
                 val ext = resolveExtension(mediaUrl, contentType)
-                val targetFile = File(importDir, "agclio_import_${System.currentTimeMillis()}$ext")
-                outputFile = targetFile
+                val partial = File.createTempFile("agclio_import_", ".part", importDir)
+                outputFile = partial
+                val targetFile = File(importDir, partial.name.removeSuffix(".part") + ext)
 
                 val totalBytes = body.contentLength()
                 var downloaded = 0L
                 val buffer = ByteArray(32 * 1024)
 
-                FileOutputStream(targetFile).use { out ->
+                FileOutputStream(partial).use { out ->
                     body.byteStream().use { input ->
                         while (true) {
                             coroutineContext.ensureActive()
@@ -167,6 +168,8 @@ object LinkMediaImporter {
                 if (downloaded < 4 * 1024L) {
                     throw IOException("下载的文件过小，可能不是有效视频流")
                 }
+                if (totalBytes > 0 && downloaded != totalBytes) throw IOException("Video download incomplete")
+                if (!partial.renameTo(targetFile)) throw IOException("Unable to publish imported video")
                 succeeded = true
                 targetFile
             }
@@ -177,3 +180,4 @@ object LinkMediaImporter {
         }
     }
 }
+

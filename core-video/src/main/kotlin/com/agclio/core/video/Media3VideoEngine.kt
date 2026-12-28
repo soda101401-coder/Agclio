@@ -3,6 +3,7 @@ package com.agclio.core.video
 import android.content.Context
 import android.graphics.Matrix
 import android.net.Uri
+import android.media.MediaMetadataRetriever
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
@@ -21,9 +22,13 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.map
 import java.io.File
 import kotlin.math.abs
 
@@ -243,7 +248,7 @@ object Media3VideoEngine {
         outputFile: File,
         resolution: ExportResolution = ExportResolution.P1080,
         srtContent: String? = null,
-    ): Flow<ExportState> = callbackFlow {
+    ): Flow<ExportState> = callbackFlow<ExportState> {
         val appContext = context.applicationContext
         val mainHandler = Handler(Looper.getMainLooper())
         outputFile.parentFile?.mkdirs()
@@ -253,6 +258,7 @@ object Media3VideoEngine {
         val progressHolder = ProgressHolder()
         var pollRunnable: Runnable? = null
         var retriedHdrFallback = false
+        var terminal = false
         val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
 
         fun launchTransformer(hdrModeOverride: Int?) {
@@ -263,22 +269,20 @@ object Media3VideoEngine {
                 val listener = object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                         pollRunnable?.let(mainHandler::removeCallbacks)
-                        val srtFile = if (!srtContent.isNullOrBlank()) {
-                            File(outputFile.parentFile, outputFile.nameWithoutExtension + ".srt").also {
-                                it.writeText(srtContent, Charsets.UTF_8)
-                            }
-                        } else {
-                            null
+                        if (cancelled.get()) return
+                        terminal = true
+                        try {
+                            check(outputFile.isFile && outputFile.length() > 0L) { "导出未生成有效文件" }
+                            val srtFile = if (!srtContent.isNullOrBlank()) {
+                                File(outputFile.parentFile, outputFile.nameWithoutExtension + ".srt").also {
+                                    it.writeText(srtContent, Charsets.UTF_8)
+                                }
+                            } else null
+                            trySend(ExportState.Progress(100))
+                            trySend(ExportState.Completed(outputFile, srtFile, exportResult.durationMs))
+                        } catch (failure: Exception) {
+                            trySend(ExportState.Failed(failure.message ?: "保存导出失败", failure))
                         }
-                        trySend(ExportState.Progress(100))
-                        trySend(
-                            ExportState.Completed(
-                                outputFile = outputFile,
-                                srtFile = srtFile,
-                                durationMs = exportResult.durationMs.takeIf { it > 0 }
-                                    ?: plan.stats.outputDurationMs,
-                            )
-                        )
                         close()
                     }
 
@@ -296,6 +300,7 @@ object Media3VideoEngine {
                             }
                             return
                         }
+                        terminal = true
                         trySend(
                             ExportState.Failed(
                                 message = exportException.message ?: "视频硬件导出失败",
@@ -332,13 +337,32 @@ object Media3VideoEngine {
 
         mainHandler.post { launchTransformer(hdrModeOverride = null) }
 
-        awaitClose {
+        try {
+            awaitClose { cancelled.set(true) }
+        } finally {
+            // Media3 must be cancelled on its application looper before the owner can clean up output.
             cancelled.set(true)
-            mainHandler.post {
+            withContext(NonCancellable + Dispatchers.Main.immediate) {
                 pollRunnable?.let(mainHandler::removeCallbacks)
-                runCatching { transformer?.cancel() }
+                if (!terminal) runCatching { transformer?.cancel() }
                 transformer = null
             }
         }
+    }.map { state ->
+        if (state is ExportState.Completed && state.durationMs <= 0) {
+            val duration = withContext(Dispatchers.IO) { readOutputDurationMs(state.outputFile) }
+            if (duration > 0) state.copy(durationMs = duration)
+            else ExportState.Failed("导出文件没有可核验的时长")
+        } else state
+    }
+
+    private fun readOutputDurationMs(file: File): Long {
+        val metadata = MediaMetadataRetriever()
+        return try {
+            metadata.setDataSource(file.absolutePath)
+            metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        } catch (_: Exception) {
+            0L
+        } finally { metadata.release() }
     }
 }

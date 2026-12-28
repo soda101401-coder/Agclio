@@ -44,6 +44,7 @@ data class Token(
     val deleted: Boolean = false,
     val confidence: Float? = null,
     val reason: String? = null,
+    val timingAccuracy: String? = null,
 )
 
 @Serializable
@@ -218,3 +219,4 @@ data class PackedTranscript(
     val lineCount: Int,
     val silenceThresholdMs: Long,
 )
+

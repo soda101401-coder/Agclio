@@ -31,7 +31,7 @@ description: Edit talking-head and mobile videos through Agclio's local video st
    - 开关项：`removeFillers`、`removeRetakes`、`removePauses`、`punchIn`。
    - 精准增删词：`addCutTokenIds`（追加删除的词 ID）、`addRestoreTokenIds`（恢复误删的词 ID）。
    - 字幕纠错：`mergeReplaceTerms`（键值映射，如 `{"阿克里奥": "Agclio"}`）。
-5. **`video_export`**：用户确认预览效果后，调用 `video_export` 触发 Android 端硬件导出（支持 `resolution`: `"1080p"` / `"720p"` / `"source"` 与 `includeSrt`: `true/false`）。
+5. **`video_export`**：用户要求导出时，提交固定 `planId` / `version`（省略版本时固定提交时的活跃版本），可选 `resolution`: `"1080p"` / `"720p"` / `"source"` 与 `includeSrt`: `true/false`。返回 `jobId` 和实际队列状态，不能称为成片已完成。之后用同一工具的 `jobId` 查询状态；仅 `completed` 且附真实 `artifact` 才能报告导出成功。用户要求取消时以 `jobId`、`action="cancel"` 请求取消。
 
 ## 剪辑审美与生产护栏
 

@@ -8,7 +8,6 @@ import java.io.File
 import java.io.FileInputStream
 import kotlin.coroutines.coroutineContext
 import kotlin.math.log10
-import kotlin.math.max
 import kotlin.math.sqrt
 
 /**
@@ -41,6 +40,7 @@ object LocalSilenceVadFallback {
 
         val samplesPerFrame = ((sampleRate * FRAME_MS) / 1000L).toInt().coerceAtLeast(1)
         val bytesPerFrame = samplesPerFrame * 2
+        var totalSamples = 0L
         val frameDbfs = ArrayList<Double>(2048)
 
         BufferedInputStream(FileInputStream(wavFile), 16 * 1024).use { input ->
@@ -62,6 +62,7 @@ object LocalSilenceVadFallback {
                 }
                 if (offset < 2) break
                 val sampleCount = offset / 2
+                totalSamples += sampleCount
                 var sumSquares = 0.0
                 var i = 0
                 while (i + 1 < offset) {
@@ -111,8 +112,8 @@ object LocalSilenceVadFallback {
                 rawRuns.add(
                     Run(
                         speech = isSpeech[runStart],
-                        startMs = runStart * FRAME_MS,
-                        endMs = idx * FRAME_MS,
+                        startMs = minOf(runStart.toLong() * samplesPerFrame, totalSamples) * 1000 / sampleRate,
+                        endMs = minOf(idx.toLong() * samplesPerFrame, totalSamples) * 1000 / sampleRate,
                     )
                 )
                 runStart = idx
@@ -142,14 +143,14 @@ object LocalSilenceVadFallback {
             return@withContext Transcript(language = language, tokens = emptyList())
         }
 
-        val tokens = mergedRuns.mapIndexed { idx, run ->
-            val safeEnd = max(run.endMs, run.startMs + FRAME_MS)
+        val tokens = mergedRuns.filter { it.endMs > it.startMs }.mapIndexed { idx, run ->
             if (run.speech) {
                 Token(
                     id = idx,
                     text = "",
                     startMs = run.startMs,
-                    endMs = safeEnd,
+                    endMs = run.endMs,
+                    timingAccuracy = "vad",
                     kind = TokenKind.WORD,
                     reason = "vad_speech",
                 )
@@ -158,7 +159,8 @@ object LocalSilenceVadFallback {
                     id = idx,
                     text = "",
                     startMs = run.startMs,
-                    endMs = safeEnd,
+                    endMs = run.endMs,
+                    timingAccuracy = "vad",
                     kind = TokenKind.SILENCE,
                     reason = "vad_silence",
                 )
@@ -168,3 +170,4 @@ object LocalSilenceVadFallback {
         Transcript(language = language, tokens = tokens)
     }
 }
+

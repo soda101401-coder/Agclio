@@ -52,6 +52,8 @@ pub struct Token {
     pub confidence: Option<f32>,
     #[serde(default)]
     pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timing_accuracy: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -414,3 +416,4 @@ pub struct EditPlan {
     pub captions: Vec<CaptionEvent>,
     pub stats: PlanStats,
 }
+

@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -43,6 +44,7 @@ import com.agclio.core.video.AspectRatio
 import com.agclio.core.video.TokenKind
 import com.agclio.core.video.VideoBridgeClient
 import com.agclio.core.video.VideoStudioPipeline
+import com.agclio.data.local.AgentPersistentStorage
 import com.agclio.data.local.AppVoiceModels
 import com.agclio.data.local.LocalVoiceInstallTarget
 import com.agclio.theme.AgclioDesign
@@ -83,15 +85,17 @@ fun VideoStudioScreen(
     val controller = remember(context, scope) { VideoStudioController(context, scope) }
     val state = controller.state
     val localVoiceState by AppVoiceModels.state.collectAsStateWithLifecycle()
-    var seekRequestMs by remember { mutableStateOf<Long?>(null) }
+    val profile by remember(context) { AgentPersistentStorage.observeActiveProfile(context) }.collectAsStateWithLifecycle(initialValue = null)
+    var seekRequestMs by remember(state.sourceUri, state.plan?.planId, state.activeVersion) { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(Unit) {
         AppVoiceModels.check(context)
     }
 
-    LaunchedEffect(isVisible, state.plan?.planId) {
+    LaunchedEffect(isVisible, profile, state.plan?.planId) {
+        controller.onProfileChanged(profile)
         if (isVisible) {
-            if (state.plan != null) {
+            if (controller.state.plan != null) {
                 controller.refreshActiveSession()
             } else {
                 controller.loadRecentSessions()
@@ -212,6 +216,7 @@ fun VideoStudioScreen(
                         .padding(horizontal = AgclioDesign.spacing.screenHorizontal),
                     verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
                 ) {
+                    key(activeUri, activePlan.planId) {
                     VideoPreviewStage(
                         sourceUri = activeUri,
                         plan = activePlan,
@@ -223,9 +228,10 @@ fun VideoStudioScreen(
                         seekRequestMs = seekRequestMs,
                         onSeekConsumed = { seekRequestMs = null },
                         onComparingChanged = controller::setComparingOriginal,
-                        onPlaybackTick = controller::updatePlaybackState,
+                        onPlaybackTick = { ms, playing -> controller.updatePlaybackState(activePlan.planId, activePlan.version, activeUri, ms, playing) },
                         modifier = Modifier.weight(0.46f),
                     )
+                    }
 
                     VideoCompactTimeline(
                         plan = activePlan,
@@ -648,3 +654,4 @@ private fun DockActionItem(
         )
     }
 }
+

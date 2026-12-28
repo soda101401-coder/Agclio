@@ -53,6 +53,13 @@ pub fn build_plan(
     // Step 1: Sort tokens and classify fillers / retake cues (single & multi-token) BEFORE
     // subtitle term replacements so user typo fixes never trigger accidental deletions.
     let mut tokens: Vec<Token> = transcript.tokens.clone();
+    // All edit coordinates are on the actual media timeline. ASR/VAD may round
+    // the final audio sample up; never extend the video beyond the probed source.
+    let max_dur = probe.duration_ms;
+    for tok in &mut tokens {
+        tok.start_ms = tok.start_ms.min(max_dur);
+        tok.end_ms = tok.end_ms.clamp(tok.start_ms, max_dur);
+    }
     tokens.sort_by_key(|t| (t.start_ms, t.id));
     let normalized: Vec<String> = tokens.iter().map(|t| normalize_token(&t.text)).collect();
 
@@ -178,14 +185,28 @@ pub fn build_plan(
     }
 
     // Step 4: Build kept spans with neighbor-clamped breath padding & 60/40 beat-aware pause compression.
-    let max_dur = probe
-        .duration_ms
-        .max(tokens.last().map(|t| t.end_ms).unwrap_or(0));
+    // Explicit VAD silence runs must become *gaps* in the kept spans. Treating
+    // them as words makes successive timestamps contiguous, disabling pause cuts.
+    // Retain short pauses, explicit restores and all-silence recordings.
+    let has_speech = tokens.iter().any(|t| t.kind != TokenKind::Silence &&
+        !t.deleted && t.end_ms > t.start_ms);
+    let auto_silence: BTreeSet<usize> = if req.remove_pauses && has_speech {
+        tokens.iter().enumerate().filter_map(|(i, t)| {
+            let duration = t.end_ms.saturating_sub(t.start_ms);
+            (t.kind == TokenKind::Silence && !t.deleted && !manual_restores.contains(&t.id) &&
+                duration > rules.pause_cut_ms &&
+                duration.saturating_sub(rules.mid_sentence_beat_ms) >= rules.min_cut_worth_ms)
+                .then_some(i)
+        }).collect()
+    } else {
+        BTreeSet::new()
+    };
 
     let kept_indices: Vec<usize> = tokens
         .iter()
         .enumerate()
-        .filter_map(|(idx, t)| (!t.deleted).then_some(idx))
+        .filter_map(|(idx, t)| (!t.deleted && t.end_ms > t.start_ms &&
+            !auto_silence.contains(&idx)).then_some(idx))
         .collect();
 
     let mut spans: Vec<RawSpan> = Vec::new();
@@ -199,7 +220,7 @@ pub fn build_plan(
             padded_start = padded_start.max(boundary);
         }
 
-        let mut padded_end = (tok.end_ms + rules.pad_after_ms).min(max_dur);
+        let mut padded_end = tok.end_ms.saturating_add(rules.pad_after_ms).min(max_dur);
         if tok_idx + 1 < tokens.len() && tokens[tok_idx + 1].deleted {
             let boundary = tokens[tok_idx + 1].start_ms.max(tok.end_ms);
             padded_end = padded_end.min(boundary);
@@ -245,7 +266,7 @@ pub fn build_plan(
                     let tail_beat = (target_beat * 3) / 5;
                     let head_beat = target_beat - tail_beat;
                     let last = spans.last_mut().expect("spans non-empty");
-                    let new_prev_end = (prev_tok.end_ms + tail_beat).min(tok.start_ms).min(max_dur);
+                    let new_prev_end = prev_tok.end_ms.saturating_add(tail_beat).min(tok.start_ms).min(max_dur);
                     last.src_end_ms = new_prev_end.max(last.src_start_ms);
 
                     let new_curr_start = tok
@@ -351,7 +372,7 @@ pub fn build_plan(
 
     // Fallback for silent/no-transcript clips (e.g. screen recordings or B-roll):
     // preserve the full source range so crop/aspect/HDR export still works cleanly.
-    if kept_segments.is_empty() && tokens.is_empty() && probe.duration_ms > 0 {
+    if kept_segments.is_empty() && !tokens.iter().any(|t| t.end_ms > t.start_ms) && probe.duration_ms > 0 {
         let dur = probe.duration_ms;
         kept_segments.push(KeptSegment {
             index: 0,
@@ -365,6 +386,25 @@ pub fn build_plan(
             audio_fade_ms: 0,
         });
         out_cursor = dur;
+    }
+
+    // Mark only actual cuts after anti-flicker merging. A silence excluded at
+    // an edge is not counted by the middle-gap loop; include those trims here.
+    for idx in auto_silence {
+        let token = &mut tokens[idx];
+        let first = kept_segments.partition_point(|s| s.src_end_ms <= token.start_ms);
+        let kept_ms: u64 = kept_segments[first..].iter()
+            .take_while(|s| s.src_start_ms < token.end_ms)
+            .map(|s| s.src_end_ms.min(token.end_ms).saturating_sub(s.src_start_ms.max(token.start_ms)))
+            .sum();
+        if token.end_ms.saturating_sub(token.start_ms).saturating_sub(kept_ms) >= rules.min_cut_worth_ms {
+            token.deleted = true;
+            token.reason = Some("pause".to_owned());
+            if kept_indices.first().is_some_and(|first| idx < *first) ||
+                kept_indices.last().is_some_and(|last| idx > *last) {
+                stats.pause_cuts += 1;
+            }
+        }
     }
 
     stats.output_duration_ms = out_cursor;
@@ -436,3 +476,7 @@ pub fn build_plan(
         stats,
     }
 }
+
+#[cfg(test)]
+#[path = "planner_vad_tests.rs"]
+mod vad_tests;

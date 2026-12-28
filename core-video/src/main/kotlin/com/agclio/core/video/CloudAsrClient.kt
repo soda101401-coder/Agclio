@@ -245,6 +245,7 @@ class CloudAsrClient(
                 ?: defaultLanguage
 
             val tokens = mutableListOf<Token>()
+            var incompleteWordTiming = false
             val words = root["words"] as? JsonArray
             if (words != null && words.isNotEmpty()) {
                 for (item in words) {
@@ -253,12 +254,19 @@ class CloudAsrClient(
                         ?.trim()
                         .orEmpty()
                     if (text.isEmpty()) continue
-                    val startMs = ((obj["start"]?.jsonPrimitive?.doubleOrNull ?: 0.0) * 1000.0)
-                        .toLong()
-                        .coerceAtLeast(0L)
-                    val endMs = ((obj["end"]?.jsonPrimitive?.doubleOrNull ?: (startMs / 1000.0)) * 1000.0)
-                        .toLong()
-                        .coerceAtLeast(startMs)
+                    val start = obj["start"]?.jsonPrimitive?.doubleOrNull
+                    val end = obj["end"]?.jsonPrimitive?.doubleOrNull
+                    if (start == null || end == null || !start.isFinite() || !end.isFinite() ||
+                        start < 0 || end <= start) {
+                        incompleteWordTiming = true
+                        continue
+                    }
+                    val startMs = (start * 1000).toLong()
+                    val endMs = (end * 1000).toLong()
+                    if (endMs <= startMs) {
+                        incompleteWordTiming = true
+                        continue
+                    }
                     val conf = obj["confidence"]?.jsonPrimitive?.floatOrNull
                     tokens += Token(
                         id = tokens.size,
@@ -268,35 +276,54 @@ class CloudAsrClient(
                         kind = TokenKind.WORD,
                         deleted = false,
                         confidence = conf,
+                        timingAccuracy = "observed_word",
                     )
                 }
-            } else {
+            }
+            if (tokens.isEmpty() || incompleteWordTiming) {
+                // Use one complete timed representation, not partial words plus duplicate segments.
+                tokens.clear()
                 // Segment-level fallback: distribute duration evenly across phrases/words/CJK chars.
-                val segments = root["segments"]?.jsonArray.orEmpty()
+                val segments = (root["segments"] as? JsonArray).orEmpty()
+                var incompleteSegmentTiming = false
                 for (segEl in segments) {
                     val seg = segEl as? JsonObject ?: continue
                     val segText = seg["text"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
                     if (segText.isEmpty()) continue
-                    val segStartMs = ((seg["start"]?.jsonPrimitive?.doubleOrNull ?: 0.0) * 1000.0)
-                        .toLong()
-                        .coerceAtLeast(0L)
-                    val segEndMs = ((seg["end"]?.jsonPrimitive?.doubleOrNull ?: (segStartMs / 1000.0)) * 1000.0)
-                        .toLong()
-                        .coerceAtLeast(segStartMs + 100L)
+                    val segStart = seg["start"]?.jsonPrimitive?.doubleOrNull
+                    val segEnd = seg["end"]?.jsonPrimitive?.doubleOrNull
+                    if (segStart == null || segEnd == null || !segStart.isFinite() ||
+                        !segEnd.isFinite() || segStart < 0 || segEnd <= segStart) {
+                        incompleteSegmentTiming = true
+                        continue
+                    }
+                    val segStartMs = (segStart * 1000).toLong()
+                    val segEndMs = (segEnd * 1000).toLong()
                     val parts = splitRoughTokens(segText)
                     if (parts.isEmpty()) continue
-                    val step = ((segEndMs - segStartMs).coerceAtLeast(1L)) / parts.size
-                    parts.forEachIndexed { idx, part ->
-                        val s = segStartMs + idx * step
-                        val e = if (idx == parts.lastIndex) segEndMs else (s + step).coerceAtLeast(s)
+                    val duration = segEndMs - segStartMs
+                    if (duration <= 0) {
+                        incompleteSegmentTiming = true
+                        continue
+                    }
+                    val timedParts = if (duration < parts.size) listOf(segText) else parts
+                    timedParts.forEachIndexed { idx, part ->
+                        val s = segStartMs + duration * idx / timedParts.size
+                        val e = segStartMs + duration * (idx + 1) / timedParts.size
+                        if (e <= s) return@forEachIndexed
                         tokens += Token(
                             id = tokens.size,
                             text = part,
                             startMs = s,
                             endMs = e,
                             kind = TokenKind.WORD,
+                            timingAccuracy = "estimated",
                         )
                     }
+                }
+                val returnedText = root["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                if (incompleteSegmentTiming || (tokens.isEmpty() && (incompleteWordTiming || returnedText.isNotBlank()))) {
+                    throw IOException("ASR returned text without complete source timestamps")
                 }
             }
 
@@ -346,3 +373,4 @@ class CloudAsrClient(
             .build()
     }
 }
+

@@ -269,6 +269,23 @@ object RustLocalBridge {
             if (serviceOwned) serviceOperation("phoneTicket", profile, JSONObject(), 8)
             else call("/api/local/phone/ticket", JSONObject().put("profile", profile), 5, hostControlHeaders())
 
+        /** Only the private platform owner can claim or finish a native video export. */
+        suspend fun claimVideoJob(workerId: String): JSONObject? =
+            kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) {
+                call("/api/video/jobs/claim", JSONObject().put("workerId", workerId), 15, hostControlHeaders())
+                    .optJSONObject("job")
+            }
+
+        suspend fun videoJobStatus(jobId: String): JSONObject =
+            kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) {
+                call("/api/video/jobs/$jobId", timeoutSeconds = 10).getJSONObject("job")
+            }
+
+        suspend fun finishVideoJob(jobId: String, receipt: JSONObject): JSONObject =
+            kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) {
+                call("/api/video/jobs/$jobId/finish", receipt, 15, hostControlHeaders())
+            }
+
         internal fun publishHostActivity(body:JSONObject):Boolean = call("/api/local/session-host/activity",body,8,hostControlHeaders()).optBoolean("success")
 
         internal fun nextSessionHostRequest(): JSONObject? = call("/api/local/session-host/next", JSONObject(), 25, hostControlHeaders()).optJSONObject("item")

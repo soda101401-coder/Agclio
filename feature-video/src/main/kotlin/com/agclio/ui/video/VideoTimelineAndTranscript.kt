@@ -14,8 +14,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.foundation.border
@@ -188,6 +188,7 @@ internal fun VideoTranscriptPanel(
     val activeTokenId = remember(plan, currentSourceMs) {
         VideoStudioUiLogic.findActiveTokenId(plan, currentSourceMs)
     }
+    val hasEstimatedTiming = remember(plan.tokens) { plan.tokens.any { it.text.isNotBlank() && it.timingAccuracy != "observed_word" } }
     val hasReadableTokens = remember(plan.tokens) {
         plan.tokens.any { it.kind != TokenKind.SILENCE && it.text.isNotBlank() }
     }
@@ -328,19 +329,20 @@ internal fun VideoTranscriptPanel(
                     }
                 }
             }
-            Column(
+            val groups = remember(visibleTokens) { visibleTokens.chunked(48) }
+            LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
+                    .weight(1f, fill = false),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
             ) {
+                items(groups, key = { group -> group.first().id }) { group ->
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    visibleTokens.forEach { token ->
+                    group.forEach { token ->
                         TranscriptTokenChip(
                             token = token,
                             isActive = token.id == activeTokenId,
@@ -352,6 +354,8 @@ internal fun VideoTranscriptPanel(
                         )
                     }
                 }
+                }
+                item {
                 Text(
                     text = if (quoteMode) {
                         "引用模式：点按词块加入或取消引用，选好后交给智能体精准修改。"
@@ -361,6 +365,8 @@ internal fun VideoTranscriptPanel(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                 )
+                if (hasEstimatedTiming) Text("部分词块时间为估算或未验证，剪切前可预览确认。", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }
@@ -423,3 +429,4 @@ private fun TranscriptTokenChip(
         )
     }
 }
+

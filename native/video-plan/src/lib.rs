@@ -57,6 +57,7 @@ mod tests {
             deleted: false,
             confidence: Some(0.96),
             reason: None,
+            timing_accuracy: None,
         }
     }
 
@@ -298,3 +299,4 @@ mod tests {
         assert_eq!(plan.kept_segments[0].audio_fade_ms, 0);
     }
 }
+

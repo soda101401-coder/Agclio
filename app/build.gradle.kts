@@ -246,6 +246,7 @@ dependencies {
   implementation(project(":feature-chat"))
   implementation(project(":feature-ide"))
   implementation(project(":feature-video"))
+  implementation(project(":core-video"))
 
   val composeBom = platform(libs.androidx.compose.bom)
   implementation(composeBom)

@@ -27,6 +27,7 @@ import com.agclio.core.video.Media3VideoEngine
 import com.agclio.core.video.TokenKind
 import com.agclio.core.video.VideoBridgeClient
 import com.agclio.core.video.VideoStudioPipeline
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -58,6 +59,7 @@ data class VideoStudioUiState(
     val request: EditRequest = EditRequest(),
     val activeVersion: Int = 0,
     val versionCount: Int = 0,
+    val parentVersion: Int? = null,
     val ingestStage: VideoStudioPipeline.IngestStage? = null,
     val isApplyingPatch: Boolean = false,
     val exportState: Media3VideoEngine.ExportState? = null,
@@ -84,7 +86,7 @@ data class VideoStudioUiState(
     val isExporting: Boolean
         get() = exportState is Media3VideoEngine.ExportState.Preparing ||
             exportState is Media3VideoEngine.ExportState.Progress
-    val canUndo: Boolean get() = activeVersion > 1
+    val canUndo: Boolean get() = parentVersion != null
     val hasCloudAsrConfig: Boolean get() = asrEndpoint.isNotBlank() && asrApiKey.isNotBlank()
 }
 
@@ -152,6 +154,13 @@ class VideoStudioController(
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private var activeJob: Job? = null
     private var exportJob: Job? = null
+    private var refreshJob: Job? = null
+    private var sessionScope: VideoBridgeClient.Scope? = null
+    private var recentScope: VideoBridgeClient.Scope? = null
+    private var recentRevision = 0L
+    private val operations = VideoOperationEpoch()
+    private var exportRevision = 0L
+    private var lastProfile: String? = null
 
     var state by mutableStateOf(
         VideoStudioUiState(
@@ -163,195 +172,243 @@ class VideoStudioController(
     )
         private set
 
-    fun ingestVideo(uri: Uri) {
+
+    private fun beginOperation(): Long {
+        val revision = operations.advance()
         activeJob?.cancel()
+        refreshJob?.cancel()
+        return revision
+    }
+
+    private fun current(revision: Long, owner: VideoBridgeClient.Scope): Boolean =
+        operations.isCurrent(revision) && pipeline.isCurrentScope(owner)
+
+    /** A successful source, URI, native plan, actual request and version are one projection. */
+    private fun publish(snapshot: VideoBridgeClient.SessionSnapshot, owner: VideoBridgeClient.Scope, uri: Uri,
+        replaceSource: Boolean, audioNote: String? = state.audioSkippedReason, syncNotice: String? = null) {
+        require(snapshot.plan.probe.contentUri == uri.toString() &&
+            snapshot.activeVersion == snapshot.plan.version && snapshot.versionCount >= snapshot.activeVersion) {
+            "剪辑方案与源视频或版本不一致。"
+        }
+        val previous = state
+        val changedVersion = previous.plan?.planId != snapshot.plan.planId || previous.activeVersion != snapshot.activeVersion
+        if (replaceSource || changedVersion) {
+            exportRevision++
+            exportJob?.cancel()
+        }
+        val validIds = snapshot.plan.tokens.mapTo(HashSet()) { it.id }
+        sessionScope = owner
+        val startMs = snapshot.plan.keptSegments.firstOrNull()?.srcStartMs ?: 0L
+        state = state.copy(
+            sourceUri = uri, plan = snapshot.plan, request = snapshot.request,
+            activeVersion = snapshot.activeVersion, versionCount = snapshot.versionCount, parentVersion = snapshot.parentVersion,
+            ingestStage = null, isApplyingPatch = false, errorMessage = null, audioSkippedReason = audioNote,
+            currentSourceMs = if (replaceSource) startMs else previous.currentSourceMs.coerceIn(0L, snapshot.plan.probe.durationMs.coerceAtLeast(0L)),
+            isPlaying = if (replaceSource) false else previous.isPlaying,
+            isComparingOriginal = if (replaceSource) false else previous.isComparingOriginal,
+            quotedTokenIds = if (replaceSource) emptySet() else previous.quotedTokenIds.filterTo(LinkedHashSet()) { it in validIds },
+            transcriptFilter = if (replaceSource) TranscriptFilter.ALL else previous.transcriptFilter,
+            exportState = if (replaceSource || changedVersion) null else previous.exportState,
+            savedToGalleryMessage = if (replaceSource || changedVersion) null else previous.savedToGalleryMessage,
+            syncBannerMessage = syncNotice,
+        )
+    }
+
+    private suspend fun selectedScope(previous: VideoBridgeClient.Scope): VideoBridgeClient.Scope {
+        val owner = if (pipeline.isCurrentScope(previous)) previous else pipeline.captureScope()
+        require(owner.owner == previous.owner) { "剪辑工程所属存储已切换，请重新选择工程。" }
+        return owner
+    }
+
+    fun ingestVideo(uri: Uri) {
+        val revision = beginOperation()
+        exportRevision++
         exportJob?.cancel()
         runCatching {
-            appContext.contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION,
-            )
+            appContext.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        state = state.copy(
-            sourceUri = uri,
-            ingestStage = VideoStudioPipeline.IngestStage.Probing,
-            errorMessage = null,
-            audioSkippedReason = null,
-            exportState = null,
-            savedToGalleryMessage = null,
-            quotedTokenIds = emptySet(),
-            activeSheet = VideoStudioSheet.NONE,
-        )
+        // Retain the whole previously successful project until the new source is authoritative.
+        // User style settings carry forward; token IDs and replacements belong only to the old source.
+        val initialRequest = state.request.copy(cutTokenIds = emptyList(), restoreTokenIds = emptyList(), replaceTerms = emptyMap())
+        val asrSettings = state
+        state = state.copy(ingestStage = VideoStudioPipeline.IngestStage.Probing, isApplyingPatch = false,
+            errorMessage = null, isPlaying = false, activeSheet = VideoStudioSheet.NONE,
+            exportState = if (state.isExporting) null else state.exportState)
         activeJob = scope.launch {
-            runCatching {
-                val asr = withContext(Dispatchers.IO) { buildAsrTranscriberOrNull() }
-                pipeline.ingestVideo(
-                    videoUri = uri,
-                    asrTranscriber = asr,
-                    initialRequest = state.request,
-                    onStage = { stage ->
-                        state = state.copy(ingestStage = stage)
-                    },
-                )
-            }.onSuccess { result ->
-                val initialStartMs = result.plan.keptSegments.firstOrNull()?.srcStartMs ?: 0L
-                state = state.copy(
-                    plan = result.plan,
-                    activeVersion = result.plan.version,
-                    versionCount = result.plan.version,
-                    ingestStage = null,
-                    audioSkippedReason = result.audioSkippedReason,
-                    currentSourceMs = initialStartMs,
-                    isPlaying = false,
-                )
-            }.onFailure { err ->
-                state = state.copy(
-                    ingestStage = null,
-                    errorMessage = err.message ?: "视频解析失败，请重试",
-                )
+            try {
+                val owner = pipeline.captureScope()
+                if (!operations.isCurrent(revision)) return@launch
+                check(pipeline.isCurrentScope(owner)) { "视频服务所属环境已切换，请重试。" }
+                val asr = withContext(Dispatchers.IO) { buildAsrTranscriberOrNull(asrSettings) }
+                val result = pipeline.ingestVideo(videoUri = uri, asrTranscriber = asr, initialRequest = initialRequest,
+                    scope = owner, onStage = { stage ->
+                        scope.launch { if (current(revision, owner) && state.ingestStage != null) state = state.copy(ingestStage = stage) }
+                    })
+                if (!operations.isCurrent(revision)) return@launch
+                check(pipeline.isCurrentScope(owner)) { "视频服务所属环境已切换，请重试。" }
+                publish(result.snapshot, owner, uri, replaceSource = true, audioNote = result.audioSkippedReason)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (operations.isCurrent(revision)) state = state.copy(ingestStage = null,
+                    errorMessage = failure.message ?: "视频解析失败，请重试")
             }
         }
     }
 
-    fun applyPatch(patch: EditPatch, updatedRequest: EditRequest? = null) {
+    fun applyPatch(patch: EditPatch) {
         val plan = state.plan ?: return
-        activeJob?.cancel()
-        state = state.copy(
-            isApplyingPatch = true,
-            errorMessage = null,
-            request = updatedRequest ?: state.request,
-        )
+        val uri = state.sourceUri ?: return
+        val previous = sessionScope ?: return
+        val revision = beginOperation()
+        // A pending UI intent does not become the confirmed EditRequest until Rust returns it.
+        state = state.copy(isApplyingPatch = true, ingestStage = null, errorMessage = null)
         activeJob = scope.launch {
-            runCatching {
-                pipeline.applyPatch(plan.planId, patch)
-            }.onSuccess { nextPlan ->
-                state = state.copy(
-                    plan = nextPlan,
-                    activeVersion = nextPlan.version,
-                    versionCount = maxOf(state.versionCount, nextPlan.version),
-                    isApplyingPatch = false,
-                )
-            }.onFailure { err ->
-                state = state.copy(
-                    isApplyingPatch = false,
-                    errorMessage = err.message ?: "更新剪辑方案失败",
-                )
+            try {
+                val owner = selectedScope(previous)
+                if (!operations.isCurrent(revision)) return@launch
+                check(pipeline.isCurrentScope(owner)) { "视频服务所属环境已切换，请重试。" }
+                val snapshot = pipeline.applyPatchSnapshot(plan.planId, patch, scope = owner)
+                if (!operations.isCurrent(revision)) return@launch
+                check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == plan.planId) { "剪辑工程已切换，请刷新。" }
+                publish(snapshot, owner, uri, replaceSource = false)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (operations.isCurrent(revision)) state = state.copy(isApplyingPatch = false,
+                    errorMessage = failure.message ?: "更新剪辑方案失败")
             }
         }
     }
 
     fun undoVersion() {
         val plan = state.plan ?: return
-        val targetVersion = state.activeVersion - 1
-        if (targetVersion < 1) return
-        activeJob?.cancel()
-        state = state.copy(isApplyingPatch = true, errorMessage = null)
+        val uri = state.sourceUri ?: return
+        val previous = sessionScope ?: return
+        if (state.parentVersion == null) return
+        val revision = beginOperation()
+        state = state.copy(isApplyingPatch = true, ingestStage = null, errorMessage = null)
         activeJob = scope.launch {
-            runCatching {
-                pipeline.selectVersion(plan.planId, targetVersion)
-                pipeline.getSession(plan.planId)
-            }.onSuccess { snapshot ->
-                state = state.copy(
-                    plan = snapshot.plan,
-                    request = snapshot.request,
-                    activeVersion = snapshot.activeVersion,
-                    versionCount = snapshot.versionCount,
-                    isApplyingPatch = false,
-                )
-            }.onFailure { err ->
-                state = state.copy(
-                    isApplyingPatch = false,
-                    errorMessage = err.message ?: "回滚版本失败",
-                )
+            try {
+                val owner = selectedScope(previous)
+                if (!operations.isCurrent(revision)) return@launch
+                check(pipeline.isCurrentScope(owner)) { "视频服务所属环境已切换，请重试。" }
+                val snapshot = pipeline.undoSession(plan.planId, scope = owner)
+                if (!operations.isCurrent(revision)) return@launch
+                check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == plan.planId) { "剪辑工程已切换，请刷新。" }
+                publish(snapshot, owner, uri, replaceSource = false)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (operations.isCurrent(revision)) state = state.copy(isApplyingPatch = false,
+                    errorMessage = failure.message ?: "回滚版本失败")
             }
         }
     }
 
-    /**
-     * Pulls the latest authoritative session snapshot from Rust `local-bridge`
-     * (e.g. after an agent edits the plan via `/api/mcp/video` while user was in Chat).
-     */
+    /** A refresh is conditional on the same successful source and operation revision. */
     fun refreshActiveSession() {
         val planId = state.plan?.planId ?: return
+        val uri = state.sourceUri ?: return
+        val previous = sessionScope ?: return
+        val initialVersion = state.activeVersion
+        val revision = operations.current
         if (state.isBusyIngesting || state.isApplyingPatch) return
-        scope.launch {
-            runCatching {
-                pipeline.getSession(planId)
-            }.onSuccess { snapshot ->
-                val versionChanged = snapshot.activeVersion != state.activeVersion
-                if (versionChanged ||
-                    snapshot.versionCount != state.versionCount ||
-                    snapshot.plan != state.plan
-                ) {
-                    val validTokenIds = snapshot.plan.tokens.mapTo(HashSet()) { it.id }
-                    state = state.copy(
-                        plan = snapshot.plan,
-                        request = snapshot.request,
-                        activeVersion = snapshot.activeVersion,
-                        versionCount = snapshot.versionCount,
-                        quotedTokenIds = state.quotedTokenIds.filterTo(LinkedHashSet()) { it in validTokenIds },
-                        syncBannerMessage = if (versionChanged) {
-                            "已同步智能体修改 · v${snapshot.activeVersion}"
-                        } else {
-                            state.syncBannerMessage
-                        },
-                    )
+        refreshJob?.cancel()
+        refreshJob = scope.launch {
+            try {
+                val owner = selectedScope(previous)
+                if (!operations.isCurrent(revision)) return@launch
+                check(pipeline.isCurrentScope(owner)) { "视频服务所属环境已切换，请重试。" }
+                val snapshot = pipeline.getSession(planId, scope = owner)
+                if (!current(revision, owner) || state.plan?.planId != planId ||
+                    state.sourceUri != uri || state.activeVersion != initialVersion ||
+                    snapshot.plan.planId != planId) return@launch
+                val versionChanged = snapshot.activeVersion != initialVersion
+                if (versionChanged || snapshot.versionCount != state.versionCount || snapshot.plan != state.plan ||
+                    snapshot.request != state.request || snapshot.parentVersion != state.parentVersion) {
+                    publish(snapshot, owner, uri, replaceSource = false,
+                        syncNotice = if (versionChanged) "已同步智能体修改 · v${snapshot.activeVersion}" else state.syncBannerMessage)
+                } else {
+                    sessionScope = owner
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // A failed background refresh never clears the last confirmed projection.
             }
         }
     }
 
     fun loadRecentSessions() {
+        val revision = ++recentRevision
         scope.launch {
-            runCatching {
-                pipeline.listSessions()
-            }.onSuccess { sessions ->
-                state = state.copy(recentSessions = sessions)
+            try {
+                val owner = pipeline.captureScope()
+                val sessions = pipeline.listSessions(scope = owner)
+                if (recentRevision == revision && pipeline.isCurrentScope(owner)) {
+                    recentScope = owner
+                    state = state.copy(recentSessions = sessions)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) { /* Retain the last successful recent-session list. */ }
+        }
+    }
+
+    fun onProfileChanged(profile: String?) {
+        if (profile == null) return
+        val profileChanged = lastProfile?.let { it != profile } == true
+        lastProfile = profile
+        val projectChanged = profileChanged || sessionScope?.profile?.let { it != profile } == true
+        val recentsChanged = recentScope?.profile?.let { it != profile } == true
+        if (projectChanged || recentsChanged) {
+            recentRevision++
+            if (projectChanged) {
+                beginOperation()
+                exportRevision++
+                exportJob?.cancel()
+                sessionScope = null
+                state = state.copy(sourceUri = null, plan = null, activeVersion = 0, versionCount = 0, parentVersion = null,
+                    request = EditRequest(), currentSourceMs = 0L, isPlaying = false, isComparingOriginal = false,
+                    ingestStage = null, isApplyingPatch = false, quotedTokenIds = emptySet(), activeSheet = VideoStudioSheet.NONE,
+                    exportState = null, savedToGalleryMessage = null, audioSkippedReason = null, errorMessage = null, syncBannerMessage = null)
             }
+            recentScope = null
+            state = state.copy(recentSessions = emptyList())
         }
     }
 
     fun openSession(summary: VideoBridgeClient.SessionSummary) {
-        activeJob?.cancel()
+        val previous = recentScope
+        val revision = beginOperation()
+        exportRevision++
         exportJob?.cancel()
-        state = state.copy(
-            isApplyingPatch = true,
-            errorMessage = null,
-            exportState = null,
-            savedToGalleryMessage = null,
-            quotedTokenIds = emptySet(),
-        )
+        state = state.copy(isApplyingPatch = true, ingestStage = null, errorMessage = null, isPlaying = false,
+            exportState = if (state.isExporting) null else state.exportState)
         activeJob = scope.launch {
-            runCatching {
-                pipeline.getSession(summary.planId)
-            }.onSuccess { snapshot ->
-                val rawUri = summary.contentUri?.takeIf { it.isNotBlank() }
-                    ?: snapshot.plan.probe.contentUri?.takeIf { it.isNotBlank() }
-                val parsedUri = rawUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
-                if (parsedUri == null) {
-                    state = state.copy(
-                        isApplyingPatch = false,
-                        errorMessage = "该历史工程缺少源视频访问权限，请重新选择视频文件。",
-                    )
-                    return@onSuccess
+            try {
+                val owner = if (previous != null) selectedScope(previous) else pipeline.captureScope()
+                if (!operations.isCurrent(revision)) return@launch
+                check(pipeline.isCurrentScope(owner)) { "视频服务所属环境已切换，请重试。" }
+                val snapshot = pipeline.getSession(summary.planId, scope = owner)
+                if (!operations.isCurrent(revision)) return@launch
+                check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == summary.planId) { "剪辑工程已切换，请刷新。" }
+                // Summary URI may be stale. Only Rust's actual plan can attest the source.
+                val uri = snapshot.plan.probe.contentUri?.takeIf { it.isNotBlank() }?.let(Uri::parse)
+                    ?: error("该历史工程缺少源视频，请重新选择视频文件。")
+                withContext(Dispatchers.IO) {
+                    appContext.contentResolver.openFileDescriptor(uri, "r")?.use { }
+                        ?: error("该历史工程源视频已不可读，请重新选择视频文件。")
                 }
-                val initialStartMs = snapshot.plan.keptSegments.firstOrNull()?.srcStartMs ?: 0L
-                state = state.copy(
-                    sourceUri = parsedUri,
-                    plan = snapshot.plan,
-                    request = snapshot.request,
-                    activeVersion = snapshot.activeVersion,
-                    versionCount = snapshot.versionCount,
-                    isApplyingPatch = false,
-                    currentSourceMs = initialStartMs,
-                    isPlaying = false,
-                    audioSkippedReason = null,
-                )
-            }.onFailure { err ->
-                state = state.copy(
-                    isApplyingPatch = false,
-                    errorMessage = err.message ?: "恢复剪辑工程失败",
-                )
+                if (!operations.isCurrent(revision)) return@launch
+                check(pipeline.isCurrentScope(owner)) { "剪辑工程所属存储已切换。" }
+                publish(snapshot, owner, uri, replaceSource = true, audioNote = null)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (operations.isCurrent(revision)) state = state.copy(isApplyingPatch = false,
+                    errorMessage = failure.message ?: "恢复剪辑工程失败")
             }
         }
     }
@@ -396,7 +453,6 @@ class VideoStudioController(
                 removeFillers = false,
                 addRestoreTokenIds = fillerIds,
             ),
-            updatedRequest = state.request.copy(removeFillers = false),
         )
     }
 
@@ -419,93 +475,88 @@ class VideoStudioController(
                 clearOverrideMinCutMs = true,
                 clearOverrideMaxCaptionChars = true,
             ),
-            updatedRequest = defaultReq,
         )
     }
 
     fun setAspectRatio(ratio: AspectRatio) {
         applyPatch(
             patch = EditPatch(aspectRatio = ratio),
-            updatedRequest = state.request.copy(aspectRatio = ratio),
         )
     }
 
     fun setCaptionPreset(preset: CaptionPreset) {
         applyPatch(
             patch = EditPatch(captionPreset = preset),
-            updatedRequest = state.request.copy(captionPreset = preset),
         )
     }
 
     fun setStyle(style: EditStyle) {
         applyPatch(
             patch = EditPatch(style = style),
-            updatedRequest = state.request.copy(style = style),
         )
     }
 
     fun setRemovePauses(enabled: Boolean) {
         applyPatch(
             patch = EditPatch(removePauses = enabled),
-            updatedRequest = state.request.copy(removePauses = enabled),
         )
     }
 
     fun setRemoveFillers(enabled: Boolean) {
         applyPatch(
             patch = EditPatch(removeFillers = enabled),
-            updatedRequest = state.request.copy(removeFillers = enabled),
         )
     }
 
     fun setRemoveRetakes(enabled: Boolean) {
         applyPatch(
             patch = EditPatch(removeRetakes = enabled),
-            updatedRequest = state.request.copy(removeRetakes = enabled),
         )
     }
 
     fun setPunchIn(enabled: Boolean) {
         applyPatch(
             patch = EditPatch(punchIn = enabled),
-            updatedRequest = state.request.copy(punchIn = enabled),
         )
     }
 
     fun startExport() {
         val uri = state.sourceUri ?: return
         val plan = state.plan ?: return
+        val previous = sessionScope ?: return
         if (state.isExporting) return
         exportJob?.cancel()
+        val revision = ++exportRevision
+        val resolution = state.exportResolution
+        val includeSrt = state.exportIncludeSrt
         val exportDir = File(appContext.cacheDir, "video_exports").apply { mkdirs() }
         val outputFile = File(exportDir, "agclio_${plan.planId}_v${plan.version}.mp4")
-        state = state.copy(
-            exportState = Media3VideoEngine.ExportState.Preparing,
-            savedToGalleryMessage = null,
-            errorMessage = null,
-        )
+        fun stillSelected() = revision == exportRevision && state.sourceUri == uri &&
+            state.plan?.planId == plan.planId && state.activeVersion == plan.version
+        state = state.copy(exportState = Media3VideoEngine.ExportState.Preparing,
+            savedToGalleryMessage = null, errorMessage = null)
         exportJob = scope.launch {
-            runCatching {
-                pipeline.export(
-                    sourceUri = uri,
-                    plan = plan,
-                    outputFile = outputFile,
-                    resolution = state.exportResolution,
-                    includeSrt = state.exportIncludeSrt,
-                ).collect { next ->
-                    state = state.copy(exportState = next)
+            try {
+                val owner = selectedScope(previous)
+                if (!stillSelected()) return@launch
+                pipeline.export(sourceUri = uri, plan = plan, outputFile = outputFile,
+                    resolution = resolution, includeSrt = includeSrt, scope = owner).collect { next ->
+                    if (stillSelected()) {
+                        check(pipeline.isCurrentScope(owner)) { "视频服务所属环境已切换。" }
+                        state = state.copy(exportState = next)
+                    }
                 }
-            }.onFailure { err ->
-                state = state.copy(
-                    exportState = Media3VideoEngine.ExportState.Failed(
-                        err.message ?: "硬件导出失败",
-                    ),
-                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (stillSelected()) state = state.copy(exportState =
+                    Media3VideoEngine.ExportState.Failed(failure.message ?: "硬件导出失败"))
             }
         }
     }
 
     fun saveExportedToGallery(file: File) {
+        val revision = exportRevision
         scope.launch {
             val saved = withContext(Dispatchers.IO) {
                 runCatching {
@@ -531,6 +582,7 @@ class VideoStudioController(
                     resolver.update(targetUri, values, null, null)
                 }
             }
+            if (revision != exportRevision) return@launch
             state = state.copy(
                 savedToGalleryMessage = if (saved.isSuccess) {
                     "已保存到相册 Movies/Agclio"
@@ -597,8 +649,10 @@ class VideoStudioController(
         state = state.copy(isComparingOriginal = comparing)
     }
 
-    fun updatePlaybackState(sourceMs: Long, playing: Boolean) {
-        state = state.copy(currentSourceMs = sourceMs, isPlaying = playing)
+    fun updatePlaybackState(planId: String, version: Int, uri: Uri, sourceMs: Long, playing: Boolean) {
+        val plan = state.plan ?: return
+        if (plan.planId != planId || plan.version != version || state.sourceUri != uri) return
+        state = state.copy(currentSourceMs = sourceMs.coerceIn(0L, plan.probe.durationMs), isPlaying = playing)
     }
 
     fun setExportResolution(resolution: Media3VideoEngine.ExportResolution) {
@@ -613,7 +667,7 @@ class VideoStudioController(
         state = state.copy(errorMessage = null)
     }
 
-    private fun buildAsrTranscriberOrNull(): AsrTranscriber? {
+    private fun buildAsrTranscriberOrNull(state: VideoStudioUiState): AsrTranscriber? {
         val local = LocalSenseVoiceAsrTranscriber(appContext)
         val cloud = if (state.hasCloudAsrConfig) {
             CloudAsrClient(
@@ -640,3 +694,4 @@ class VideoStudioController(
         private const val KEY_PREFER_CLOUD_ASR = "prefer_cloud_asr"
     }
 }
+

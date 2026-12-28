@@ -57,6 +57,8 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
         if (com.agclio.data.local.RuntimeHostService.isRuntimeProcess(this)) {
             com.agclio.data.local.RuntimeBridgeHooks.executeSessionHostCapability =
                 { ctx, req -> AndroidCliHost.execute(ctx.applicationContext as Application, req) }
+            com.agclio.data.local.RuntimeBridgeHooks.serveVideoExportJobs =
+                com.agclio.core.video.VideoExportHost::serve
             com.agclio.data.preferences.AuthPreferences.configureBuildPorts(
                 bridgePort = BuildConfig.BRIDGE_PORT, hubPort = BuildConfig.HUB_PORT
             )
@@ -104,6 +106,7 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
             nativeMemoryChanges = listOf(memory.enabled, memory.agents, memory.writeAgents,
                 memory.extractMode, memory.opencodeModel, memory.opencodeFallback).map { flow -> flow.map { Unit } }.merge()
             executeSessionHostCapability = { ctx, req -> AndroidCliHost.execute(ctx.applicationContext as Application, req) }
+            serveVideoExportJobs = com.agclio.core.video.VideoExportHost::serve
             notifyLocalStopped = { com.agclio.data.remote.AgyBridgeService.instance.notifyLocalStopped() }
             remoteAutoStart = { ctx -> com.agclio.data.remote.RemoteServerManager.autoStart(ctx) }
             remoteStart = { ctx, force -> com.agclio.data.remote.RemoteServerManager.start(ctx, force) }

@@ -33,9 +33,10 @@ class LocalSenseVoiceAsrTranscriber(
                     endMs = token.endMs,
                     kind = TokenKind.WORD,
                     deleted = false,
-                    confidence = 0.9f,
+                    timingAccuracy = "estimated",
                 )
             },
         )
     }
 }
+

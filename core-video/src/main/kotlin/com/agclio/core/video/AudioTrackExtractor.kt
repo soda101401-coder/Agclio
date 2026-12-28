@@ -80,6 +80,7 @@ object AudioTrackExtractor {
         context: Context,
         uri: Uri,
         outputWav: File,
+        sourceDurationMs: Long? = null,
     ): Result = withContext(Dispatchers.IO) {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
@@ -139,8 +140,10 @@ object AudioTrackExtractor {
             val bufferInfo = MediaCodec.BufferInfo()
             var inputDone = false
             var outputDone = false
-            var resamplePhase = 0.0
-            var prevMonoSample = 0f
+            val timeline = AudioPtsTimeline(sourceDurationMs)
+            var decodedFrames = 0L
+            var emittedFrames = 0L
+            var previousEndUs: Double? = null
             var monoScratch = FloatArray(4096)
             var lpf: LowPassBiquad? = if (srcSampleRate > TARGET_SAMPLE_RATE) {
                 LowPassBiquad(srcSampleRate, ANTI_ALIAS_CUTOFF_HZ)
@@ -153,6 +156,19 @@ object AudioTrackExtractor {
                     raf?.write(ioBuf, 0, ioPos)
                     totalDataBytes += ioPos
                     ioPos = 0
+                }
+            }
+
+            val zeros = ByteArray(IO_CHUNK_BYTES)
+            fun writeSilence(frames: Long) {
+                flushIoBuf()
+                var bytes = frames * 2
+                while (bytes > 0) {
+                    coroutineContext.ensureActive()
+                    val count = minOf(bytes, zeros.size.toLong()).toInt()
+                    raf?.write(zeros, 0, count)
+                    bytes -= count
+                    totalDataBytes += count
                 }
             }
 
@@ -201,11 +217,16 @@ object AudioTrackExtractor {
                     }
                     outIdx >= 0 -> {
                         val outBuf = codec.getOutputBuffer(outIdx)
-                        if (outBuf != null && bufferInfo.size > 0) {
+                        if (outBuf != null && bufferInfo.size > 0 &&
+                            bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
                             outBuf.position(bufferInfo.offset)
                             outBuf.limit(bufferInfo.offset + bufferInfo.size)
                             val slice = outBuf.slice().order(ByteOrder.LITTLE_ENDIAN)
 
+                            val pts = bufferInfo.presentationTimeUs
+                            if (previousEndUs?.let { abs(pts - it) > 2_000.0 } == true) {
+                                lpf = if (srcSampleRate > TARGET_SAMPLE_RATE) LowPassBiquad(srcSampleRate, ANTI_ALIAS_CUTOFF_HZ) else null
+                            }
                             val frameCount = when (pcmEncoding) {
                                 AudioFormat.ENCODING_PCM_16BIT -> {
                                     val sb = slice.asShortBuffer()
@@ -238,26 +259,25 @@ object AudioTrackExtractor {
                                 else -> throw IOException("不支持的解码 PCM 格式: $pcmEncoding")
                             }
 
-                            val step = srcSampleRate.toDouble() / TARGET_SAMPLE_RATE.toDouble()
-                            var pos = resamplePhase
-                            while (pos < frameCount) {
-                                val idx = pos.toInt()
-                                val frac = (pos - idx).toFloat()
-                                val s0 = if (idx == 0) prevMonoSample else monoScratch[idx - 1]
-                                val s1 = monoScratch[idx]
-                                val sample = (s0 + (s1 - s0) * frac)
-                                    .toInt()
-                                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-                                val absVal = abs(sample)
-                                if (absVal > maxAbsSample) maxAbsSample = absVal
-                                if (ioPos + 2 > ioBuf.size) flushIoBuf()
-                                ioBuf[ioPos++] = (sample and 0xFF).toByte()
-                                ioBuf[ioPos++] = ((sample ushr 8) and 0xFF).toByte()
-                                pos += step
-                            }
-                            resamplePhase = pos - frameCount
                             if (frameCount > 0) {
-                                prevMonoSample = monoScratch[frameCount - 1]
+                                decodedFrames += frameCount
+                                val span = timeline.append(pts, frameCount, srcSampleRate)
+                                if (span.gap > 0) writeSilence(span.gap)
+                                for (outputIndex in span.start until span.end) {
+                                    val pos = span.sourceIndex(outputIndex, srcSampleRate).coerceIn(0.0, (frameCount - 1).toDouble())
+                                    val idx = pos.toInt()
+                                    val frac = (pos - idx).toFloat()
+                                    val s0 = monoScratch[idx]
+                                    val s1 = monoScratch[minOf(idx + 1, frameCount - 1)]
+                                    val sample = (s0 + (s1 - s0) * frac).toInt()
+                                        .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                                    maxAbsSample = maxOf(maxAbsSample, abs(sample))
+                                    if (ioPos + 2 > ioBuf.size) flushIoBuf()
+                                    ioBuf[ioPos++] = (sample and 0xFF).toByte()
+                                    ioBuf[ioPos++] = ((sample ushr 8) and 0xFF).toByte()
+                                    emittedFrames++
+                                }
+                                previousEndUs = pts + frameCount * 1_000_000.0 / srcSampleRate
                             }
                         }
                         codec.releaseOutputBuffer(outIdx, false)
@@ -268,6 +288,8 @@ object AudioTrackExtractor {
                 }
             }
 
+            if (decodedFrames > 0 && emittedFrames == 0L) throw IOException("Audio PTS outside source timeline")
+            if (sourceDurationMs != null && emittedFrames > 0) writeSilence(timeline.trailingFrames())
             flushIoBuf()
             val sampleCount = totalDataBytes / 2L
             val durationMs = (sampleCount * 1000L) / TARGET_SAMPLE_RATE
@@ -280,7 +302,7 @@ object AudioTrackExtractor {
             raf.seek(0L)
             raf.write(
                 buildMono16BitWavHeader(
-                    totalDataBytes.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                    totalDataBytes.toInt(),
                     TARGET_SAMPLE_RATE,
                 )
             )
@@ -343,3 +365,4 @@ object AudioTrackExtractor {
         return header
     }
 }
+

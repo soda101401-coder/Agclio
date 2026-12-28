@@ -98,95 +98,100 @@ internal fun VideoPreviewStage(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val latestPlan by rememberUpdatedState(plan)
-    val latestComparing by rememberUpdatedState(isComparingOriginal)
     val latestOnTick by rememberUpdatedState(onPlaybackTick)
 
-    val player = remember(context) {
+    val player = remember(context, sourceUri, plan.planId) {
         ExoPlayer.Builder(context).build().apply {
             repeatMode = Player.REPEAT_MODE_OFF
         }
     }
 
-    var textureViewRef by remember { mutableStateOf<TextureView?>(null) }
-
-    DisposableEffect(player) {
-        onDispose {
-            player.release()
-        }
-    }
+    var textureViewRef by remember(player) { mutableStateOf<TextureView?>(null) }
 
     val useClippedPlaylist = !isComparingOriginal && plan.keptSegments.isNotEmpty()
     val playlistKey = remember(sourceUri, useClippedPlaylist, plan.planId, plan.version, plan.keptSegments) {
         Triple(sourceUri, useClippedPlaylist, plan.keptSegments.map { it.srcStartMs to it.srcEndMs })
     }
 
-    // Load either a seamless clipped playlist (edited preview) or the raw uncut clip (compare mode).
-    LaunchedEffect(playlistKey) {
-        val wasPlaying = player.isPlaying
-        val anchorSrcMs = currentSourceMs.coerceAtLeast(0L)
+    var actualPlaying by remember(player) { mutableStateOf(false) }
+    var loadedPlaylist by remember(player) { mutableStateOf<Triple<Uri, Boolean, List<Pair<Long, Long>>>?>(null) }
+    val latestKey by rememberUpdatedState(playlistKey)
+    val latestVisible by rememberUpdatedState(isVisible)
+
+    fun publishPosition() {
+        if (loadedPlaylist != latestKey) return
+        val ranges = latestKey.third
+        val position = if (latestKey.second && ranges.isNotEmpty()) {
+            val index = player.currentMediaItemIndex.coerceIn(0, ranges.lastIndex)
+            val (start, end) = ranges[index]
+            (start + player.currentPosition.coerceAtLeast(0L)).coerceIn(start, end)
+        } else player.currentPosition.coerceIn(0L, latestPlan.probe.durationMs)
+        latestOnTick(position, latestVisible && player.isPlaying)
+    }
+
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onEvents(playerEventsSource: Player, events: Player.Events) {
+                actualPlaying = player.isPlaying
+                if (loadedPlaylist == latestKey && player.playbackState == Player.STATE_ENDED && latestKey.second) {
+                    player.pause()
+                    player.seekTo(0, 0L)
+                }
+                publishPosition()
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+
+    // The exact loaded source/segments are authoritative, not the just-composed desired list.
+    LaunchedEffect(player, playlistKey) {
+        val wasPlaying = player.playWhenReady && isVisible
+        val anchorSrcMs = currentSourceMs.coerceIn(0L, plan.probe.durationMs)
+        loadedPlaylist = null
         if (useClippedPlaylist) {
             val items = plan.keptSegments.map { seg ->
-                MediaItem.Builder()
-                    .setUri(sourceUri)
-                    .setClippingConfiguration(
-                        MediaItem.ClippingConfiguration.Builder()
-                            .setStartPositionMs(seg.srcStartMs)
-                            .setEndPositionMs(seg.srcEndMs)
-                            .build()
-                    )
-                    .build()
+                MediaItem.Builder().setUri(sourceUri).setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(seg.srcStartMs).setEndPositionMs(seg.srcEndMs).build()
+                ).build()
             }
             val (segIdx, offsetMs) = resolvePlaylistPosition(plan.keptSegments, anchorSrcMs)
             player.setMediaItems(items, segIdx, offsetMs)
         } else {
             player.setMediaItem(MediaItem.fromUri(sourceUri), anchorSrcMs)
         }
+        loadedPlaylist = playlistKey
         player.prepare()
-        if (wasPlaying) player.play()
+        if (wasPlaying) player.play() else player.pause()
+        publishPosition()
     }
 
-    LaunchedEffect(isVisible) {
-        if (!isVisible && player.isPlaying) {
-            player.pause()
-        }
+    LaunchedEffect(player, isVisible) {
+        if (!isVisible && player.playWhenReady) player.pause()
+        publishPosition()
     }
 
-    LaunchedEffect(seekRequestMs) {
-        if (seekRequestMs != null) {
-            val targetSrcMs = seekRequestMs.coerceAtLeast(0L)
+    LaunchedEffect(player, seekRequestMs, loadedPlaylist, isVisible) {
+        if (seekRequestMs != null && loadedPlaylist == playlistKey && isVisible) {
+            val targetSrcMs = seekRequestMs.coerceIn(0L, latestPlan.probe.durationMs)
             if (useClippedPlaylist) {
                 val (segIdx, offsetMs) = resolvePlaylistPosition(latestPlan.keptSegments, targetSrcMs)
                 player.seekTo(segIdx, offsetMs)
-            } else {
-                player.seekTo(targetSrcMs)
-            }
-            latestOnTick(targetSrcMs, player.isPlaying)
+            } else player.seekTo(targetSrcMs)
+            publishPosition()
             onSeekConsumed()
         }
     }
 
-    // 30 Hz playhead sync: maps playlist item + offset cleanly back to source timeline ms.
-    LaunchedEffect(player) {
-        while (isActive) {
-            val playing = player.isPlaying
-            val segs = latestPlan.keptSegments
-            val inPlaylist = !latestComparing && segs.isNotEmpty()
-            val posMs = if (inPlaylist) {
-                val idx = player.currentMediaItemIndex.coerceIn(0, segs.lastIndex)
-                val seg = segs[idx]
-                (seg.srcStartMs + player.currentPosition.coerceAtLeast(0L)).coerceIn(seg.srcStartMs, seg.srcEndMs)
-            } else {
-                player.currentPosition.coerceAtLeast(0L)
-            }
-
-            if (player.playbackState == Player.STATE_ENDED && inPlaylist) {
-                val restartMs = segs.first().srcStartMs
-                player.pause()
-                player.seekTo(0, 0L)
-                latestOnTick(restartMs, false)
-            } else {
-                latestOnTick(posMs, playing)
-            }
+    // Only actual playback needs periodic ticks; pause, buffering, seek and end use native events.
+    LaunchedEffect(player, isVisible, actualPlaying) {
+        if (!isVisible || !actualPlaying) return@LaunchedEffect
+        while (isActive && player.isPlaying) {
+            publishPosition()
             delay(33L)
         }
     }
@@ -510,3 +515,4 @@ private fun LiveCaptionOverlay(
         }
     }
 }
+

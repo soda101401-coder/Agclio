@@ -1,0 +1,126 @@
+use super::*;
+use agclio_video_plan::{Token, TokenKind};
+
+pub(super) fn test_state(dir: &Path) -> VideoStudioState {
+    VideoStudioState {
+        home_dir: dir.to_path_buf(),
+        store_dir: dir.join(".agclio").join("video-studio"),
+        ws_hub: WsHub::new(),
+        sessions: Arc::new(Mutex::new(HashMap::new())),
+        mutations: Arc::new(Mutex::new(HashMap::new())),
+        host_requests: Some(HostRequests::new("a".repeat(64)).unwrap()),
+        jobs: jobs::ExportJobs::default(),
+        host_work: Arc::new(AtomicUsize::new(0)),
+    }
+}
+
+pub(super) async fn seed(state: &VideoStudioState, plan_id: &str) {
+    let probe = MediaProbe {
+        duration_ms: 8000,
+        width: 1080,
+        height: 1920,
+        fps: 30.0,
+        has_audio: true,
+        is_hdr: false,
+        rotation_degrees: 0,
+        file_name: "demo_clip.mp4".to_owned(),
+        content_uri: Some("content://demo/1".to_owned()),
+    };
+    let transcript = Transcript {
+        language: "zh".to_owned(),
+        tokens: vec![
+            Token { id: 1, text: "大家好".to_owned(), start_ms: 100, end_ms: 800, kind: TokenKind::Word, deleted: false, confidence: None, reason: None, timing_accuracy: None },
+            Token { id: 2, text: "嗯".to_owned(), start_ms: 900, end_ms: 1200, kind: TokenKind::Filler, deleted: false, confidence: None, reason: None, timing_accuracy: None },
+            Token { id: 3, text: "今天聊聊剪辑".to_owned(), start_ms: 2500, end_ms: 4200, kind: TokenKind::Word, deleted: false, confidence: None, reason: None, timing_accuracy: None },
+        ],
+    };
+    let plan = build_plan(plan_id.to_owned(), 1, &probe, &transcript, &EditRequest::default());
+    let record = SessionRecord {
+        plan_id: plan_id.to_owned(),
+        probe,
+        transcript,
+        active_version: 1,
+        requests: vec![EditRequest::default()],
+        versions: vec![plan],
+        parent_versions: vec![None],
+        updated_at_ms: 1_700_000_000_000,
+    };
+    save_session(state,record).await.unwrap();
+}
+
+#[tokio::test]
+async fn mcp_auto_resolves_latest_returns_diff_and_supports_single_call_undo() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = test_state(dir.path());
+    seed(&state,"vp_test_latest").await;
+
+    let latest_resp = mcp::handle_mcp_tool(&state, json!(1), "video_session", json!({ "action": "latest" })).await;
+    let latest_bytes = axum::body::to_bytes(latest_resp.into_body(), 1024 * 1024).await.unwrap();
+    let latest_v: Value = serde_json::from_slice(&latest_bytes).unwrap();
+    let latest_text = latest_v["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(latest_text.contains("vp_test_latest"));
+    assert!(latest_text.contains("demo_clip.mp4"));
+
+    let plan_resp = mcp::handle_mcp_tool(
+        &state,
+        json!(2),
+        "video_plan",
+        json!({ "style": "tight", "captionPreset": "bold_card", "addCutTokenIds": [1] }),
+    )
+    .await;
+    let plan_bytes = axum::body::to_bytes(plan_resp.into_body(), 1024 * 1024).await.unwrap();
+    let plan_v: Value = serde_json::from_slice(&plan_bytes).unwrap();
+    let plan_payload: Value = serde_json::from_str(plan_v["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(plan_payload["version"].as_u64(), Some(2));
+    assert_eq!(plan_payload["diff"]["fromVersion"].as_u64(), Some(1));
+    assert_eq!(plan_payload["diff"]["toVersion"].as_u64(), Some(2));
+    assert!(!plan_payload["diff"]["changes"].as_array().unwrap().is_empty());
+
+    let undo_resp = mcp::handle_mcp_tool(&state, json!(3), "video_session", json!({ "action": "undo" })).await;
+    let undo_bytes = axum::body::to_bytes(undo_resp.into_body(), 1024 * 1024).await.unwrap();
+    let undo_v: Value = serde_json::from_slice(&undo_bytes).unwrap();
+    let undo_payload: Value = serde_json::from_str(undo_v["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(undo_payload["revertedFrom"].as_u64(), Some(2));
+    assert_eq!(undo_payload["activeVersion"].as_u64(), Some(1));
+}
+
+#[tokio::test]
+async fn concurrent_incremental_edits_commit_both_and_undo_follows_actual_parent() {
+    let dir=tempfile::tempdir().unwrap();
+    let state=test_state(dir.path());
+    seed(&state,"p").await;
+    let p1=EditPatch{add_cut_token_ids:vec![1],..Default::default()};
+    let p2=EditPatch{caption_preset:Some(agclio_video_plan::CaptionPreset::BoldCard),..Default::default()};
+    let (r1,r2)=tokio::join!(apply_patch_core(&state,"p",p1),apply_patch_core(&state,"p",p2));
+    let mut versions=vec![r1.unwrap().0.active_version,r2.unwrap().0.active_version];versions.sort();
+    assert_eq!(versions,vec![2,3]);
+    let durable=load_record_blocking(&state.store_dir,"p").unwrap().unwrap();
+    assert_eq!(durable.active_version,3);
+    assert!(durable.active_request().cut_token_ids.contains(&1));
+    assert_eq!(durable.active_request().caption_preset,agclio_video_plan::CaptionPreset::BoldCard);
+    let old=snapshot(&durable,1).unwrap();
+    assert_eq!(old.active_version,1);
+    activate_core(&state,"p",Some(1)).await.unwrap();
+    let (branched,_)=apply_patch_core(&state,"p",EditPatch::default()).await.unwrap();
+    assert_eq!(branched.active_version,4);
+    assert_eq!(branched.parent_version,Some(1));
+    assert_eq!(activate_core(&state,"p",None).await.unwrap().0.active_version,1);
+}
+
+#[tokio::test]
+async fn failed_persistence_does_not_publish_uncommitted_version() {
+    let dir=tempfile::tempdir().unwrap();
+    let state=test_state(dir.path());
+    seed(&state,"p").await;
+    // Make the target a directory, which rejects atomic rename without damaging cached v1.
+    let file=state.store_dir.join("p.json");
+    let bytes=fs::read(&file).unwrap();
+    fs::remove_file(&file).unwrap();
+    fs::create_dir(&file).unwrap();
+    assert!(apply_patch_core(&state,"p",EditPatch::default()).await.is_err());
+    let loaded=required_record(&state,"p").await.unwrap();
+    assert_eq!(loaded.active_version,1);
+    fs::remove_dir(&file).unwrap();
+    fs::write(&file,bytes).unwrap();
+    assert_eq!(apply_patch_core(&state,"p",EditPatch::default()).await.unwrap().0.active_version,2);
+}

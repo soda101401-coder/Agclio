@@ -1,5 +1,8 @@
 package com.agclio.core.video
 
+import com.agclio.data.local.AgentPersistentStorage
+import com.agclio.data.local.LocalServerManager
+import com.agclio.data.preferences.AuthPreferences
 import com.agclio.data.local.SharedHttpClient
 import com.agclio.data.local.RustPublicServices
 import android.content.Context
@@ -39,6 +42,7 @@ class VideoBridgeClient(
         val plan: EditPlan? = null,
         val activeVersion: Int? = null,
         val versionCount: Int? = null,
+        val parentVersion: Int? = null,
         val request: EditRequest? = null,
         val error: String? = null,
     )
@@ -54,12 +58,14 @@ class VideoBridgeClient(
     private data class ExportPayload(
         val resolution: String = "1080p",
         val includeSrt: Boolean = true,
+        val version: Int? = null,
     )
 
     @Serializable
     data class ExportReceipt(
         val success: Boolean = false,
         val status: String = "",
+        val jobId: String = "",
         val planId: String = "",
         val version: Int = 0,
         val resolution: String = "1080p",
@@ -97,81 +103,114 @@ class VideoBridgeClient(
         val versionCount: Int,
         val request: EditRequest,
         val plan: EditPlan,
+        val parentVersion: Int? = null,
     )
 
-    private suspend fun resolveBase(): Pair<String, Map<String, String>> {
+    class Scope internal constructor(
+        internal val baseUrl: String,
+        internal val headers: Map<String, String>,
+        internal val generation: String?,
+        val profile: String,
+        val owner: String,
+    )
+
+    suspend fun captureScope(): Scope {
+        val profile = AgentPersistentStorage.activeProfile(appContext)
         val endpoint = RustPublicServices.localVideoMcpEndpoint(appContext)
             ?: throw IOException("本地视频剪辑服务当前不可用，请确认 Rust 本地桥已启动。")
-        val baseUrl = endpoint.url.removeSuffix("/api/mcp/video").trimEnd('/')
-        return baseUrl to endpoint.headers
+        val base = endpoint.url.removeSuffix("/api/mcp/video").trimEnd('/')
+        val host = LocalServerManager.rustHostConnection()
+        val generation = host.generation?.takeIf { host.baseUrl?.trimEnd('/') == base }
+        val owner = if (generation != null) "local-video:$profile" else "$base:$profile"
+        return Scope(base, endpoint.headers.toMap(), generation, profile, owner).also(::requireCurrent)
     }
 
-    suspend fun createSession(
+    fun sameScopeOwner(old: Scope, new: Scope): Boolean = old.owner == new.owner
+
+    fun isCurrentScope(scope: Scope): Boolean {
+        if (AuthPreferences.isRemoteEndpoint() || AgentPersistentStorage.activeProfile(appContext) != scope.profile) return false
+        val host = LocalServerManager.rustHostConnection()
+        return if (scope.generation != null) {
+            host.generation == scope.generation && host.baseUrl?.trimEnd('/') == scope.baseUrl
+        } else host.generation == null && AuthPreferences.currentBridgeHttpUrl.trimEnd('/') == scope.baseUrl
+    }
+
+    private fun requireCurrent(scope: Scope) {
+        check(isCurrentScope(scope)) { "视频工程所属连接已切换，请重新打开工程。" }
+    }
+
+    private suspend inline fun <T> scoped(scope: Scope?, crossinline action: (Scope) -> T): T {
+        val captured = scope ?: captureScope()
+        return withContext(Dispatchers.IO) {
+            requireCurrent(captured)
+            action(captured).also { requireCurrent(captured) }
+        }
+    }
+
+    private fun PlanEnvelope.snapshot(): SessionSnapshot {
+        val value = plan ?: throw IOException(error ?: "未找到剪辑方案")
+        if (!success) throw IOException(error ?: "读取剪辑会话失败")
+        return SessionSnapshot(
+            activeVersion = activeVersion ?: value.version,
+            versionCount = versionCount ?: value.version,
+            request = request ?: throw IOException("剪辑方案缺少原生请求"),
+            plan = value,
+            parentVersion = parentVersion,
+        )
+    }
+
+    suspend fun createSessionSnapshot(
         probe: MediaProbe,
         transcript: Transcript,
         initialRequest: EditRequest = EditRequest(),
         planId: String? = null,
-    ): EditPlan = withContext(Dispatchers.IO) {
-        val (baseUrl, headers) = resolveBase()
-        val payload = json.encodeToString(
-            CreateSessionPayload(
-                planId = planId,
-                probe = probe,
-                transcript = transcript,
-                request = initialRequest,
-            )
-        )
-        val env = postJson<PlanEnvelope>("$baseUrl/api/video/sessions", headers, payload)
-        env.plan ?: throw IOException(env.error ?: "创建剪辑会话失败")
+        scope: Scope? = null,
+    ): SessionSnapshot = scoped(scope) { captured ->
+        val payload = json.encodeToString(CreateSessionPayload(planId, probe, transcript, initialRequest))
+        postJson<PlanEnvelope>("${captured.baseUrl}/api/video/sessions", captured.headers, payload).snapshot()
     }
 
-    suspend fun listSessions(): List<SessionSummary> = withContext(Dispatchers.IO) {
-        val (baseUrl, headers) = resolveBase()
-        val env = getJson<SessionsEnvelope>("$baseUrl/api/video/sessions", headers)
-        if (!env.success && !env.error.isNullOrBlank()) {
-            throw IOException(env.error)
-        }
+    suspend fun createSession(
+        probe: MediaProbe, transcript: Transcript, initialRequest: EditRequest = EditRequest(), planId: String? = null,
+    ): EditPlan = createSessionSnapshot(probe, transcript, initialRequest, planId).plan
+
+    suspend fun listSessions(scope: Scope? = null): List<SessionSummary> = scoped(scope) { captured ->
+        val env = getJson<SessionsEnvelope>("${captured.baseUrl}/api/video/sessions", captured.headers)
+        if (!env.success) throw IOException(env.error ?: "读取剪辑会话失败")
         env.sessions
     }
 
-    suspend fun getSession(planId: String): SessionSnapshot = withContext(Dispatchers.IO) {
-        val (baseUrl, headers) = resolveBase()
-        val env = getJson<PlanEnvelope>("$baseUrl/api/video/sessions/$planId", headers)
-        val plan = env.plan ?: throw IOException(env.error ?: "未找到剪辑会话：$planId")
-        SessionSnapshot(
-            activeVersion = env.activeVersion ?: plan.version,
-            versionCount = env.versionCount ?: plan.version,
-            request = env.request ?: EditRequest(),
-            plan = plan,
-        )
+    suspend fun getSession(planId: String, scope: Scope? = null): SessionSnapshot = scoped(scope) { captured ->
+        getJson<PlanEnvelope>("${captured.baseUrl}/api/video/sessions/$planId", captured.headers).snapshot()
     }
 
-    suspend fun applyPatch(planId: String, patch: EditPatch): EditPlan = withContext(Dispatchers.IO) {
-        val (baseUrl, headers) = resolveBase()
-        val payload = json.encodeToString(patch)
-        val env = postJson<PlanEnvelope>("$baseUrl/api/video/sessions/$planId/plan", headers, payload)
-        env.plan ?: throw IOException(env.error ?: "应用剪辑修改失败")
+    suspend fun applyPatchSnapshot(planId: String, patch: EditPatch, scope: Scope? = null): SessionSnapshot =
+        scoped(scope) { captured ->
+            postJson<PlanEnvelope>("${captured.baseUrl}/api/video/sessions/$planId/plan", captured.headers,
+                json.encodeToString(patch)).snapshot()
+        }
+
+    suspend fun applyPatch(planId: String, patch: EditPatch): EditPlan = applyPatchSnapshot(planId, patch).plan
+
+    suspend fun selectVersionSnapshot(planId: String, version: Int, scope: Scope? = null): SessionSnapshot =
+        scoped(scope) { captured ->
+            postJson<PlanEnvelope>("${captured.baseUrl}/api/video/sessions/$planId/version/$version", captured.headers, "{}").snapshot()
+        }
+
+    suspend fun selectVersion(planId: String, version: Int): EditPlan = selectVersionSnapshot(planId, version).plan
+
+    suspend fun undoSession(planId: String, scope: Scope? = null): SessionSnapshot = scoped(scope) { captured ->
+        postJson<PlanEnvelope>("${captured.baseUrl}/api/video/sessions/$planId/undo", captured.headers, "{}").snapshot()
     }
 
-    suspend fun selectVersion(planId: String, version: Int): EditPlan = withContext(Dispatchers.IO) {
-        val (baseUrl, headers) = resolveBase()
-        val env = postJson<PlanEnvelope>("$baseUrl/api/video/sessions/$planId/version/$version", headers, "{}")
-        env.plan ?: throw IOException(env.error ?: "切换剪辑版本失败")
-    }
-
-    suspend fun getPackedTranscript(planId: String): PackedTranscript = withContext(Dispatchers.IO) {
-        val (baseUrl, headers) = resolveBase()
-        val env = getJson<PackedEnvelope>("$baseUrl/api/video/sessions/$planId/transcript", headers)
+    suspend fun getPackedTranscript(planId: String, scope: Scope? = null): PackedTranscript = scoped(scope) { captured ->
+        val env = getJson<PackedEnvelope>("${captured.baseUrl}/api/video/sessions/$planId/transcript", captured.headers)
         env.packed ?: throw IOException(env.error ?: "读取压缩转写稿失败")
     }
 
-    suspend fun getSrt(planId: String): String = withContext(Dispatchers.IO) {
-        val (baseUrl, headers) = resolveBase()
-        val req = Request.Builder()
-            .url("$baseUrl/api/video/sessions/$planId/srt")
-            .apply { headers.forEach { (k, v) -> header(k, v) } }
-            .get()
-            .build()
+    suspend fun getSrt(planId: String, version: Int, scope: Scope? = null): String = scoped(scope) { captured ->
+        val req = Request.Builder().url("${captured.baseUrl}/api/video/sessions/$planId/srt?version=$version")
+            .apply { captured.headers.forEach { (k, v) -> header(k, v) } }.get().build()
         httpClient.newCall(req).execute().use { resp ->
             val body = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) throw IOException("获取 SRT 失败 (${resp.code}): $body")
@@ -180,13 +219,11 @@ class VideoBridgeClient(
     }
 
     suspend fun requestExport(
-        planId: String,
-        resolution: String = "1080p",
-        includeSrt: Boolean = true,
-    ): ExportReceipt = withContext(Dispatchers.IO) {
-        val (baseUrl, headers) = resolveBase()
-        val payload = json.encodeToString(ExportPayload(resolution = resolution, includeSrt = includeSrt))
-        val receipt = postJson<ExportReceipt>("$baseUrl/api/video/sessions/$planId/export", headers, payload)
+        planId: String, resolution: String = "1080p", includeSrt: Boolean = true,
+        version: Int? = null, scope: Scope? = null,
+    ): ExportReceipt = scoped(scope) { captured ->
+        val receipt = postJson<ExportReceipt>("${captured.baseUrl}/api/video/sessions/$planId/export", captured.headers,
+            json.encodeToString(ExportPayload(resolution, includeSrt, version)))
         if (!receipt.success) throw IOException(receipt.error ?: "触发导出失败")
         receipt
     }
