@@ -1003,6 +1003,7 @@ impl ProviderDriver for CodexDriver {
                     if key.profile!=ctx.profile || key.conversation_id!="provider-defaults" {return Err(DriverError::bad_request("Use provider scope for Codex chat defaults"));}
                     return self.chat_defaults_action(ctx,action,&params);
                 },
+                history::READ_ACTION => return self.read_history(ctx, key, &params).await,
                 history::EXPORT_ACTION => return self.export_history(&self.session_context(ctx, key, false)?, key).await,
                 history::EDIT_ACTION => return self.edit_history_message(&self.session_context(ctx, key, false)?, key, &params).await,
                 _ => {}

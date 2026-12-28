@@ -300,17 +300,24 @@ class CodexSessionFacade(
         return readNativeHistory(id)
     }
 
-    /** Direct native cold history, never the current UI buffer. */
+    /** Cold history uses Rust's read-only native path. An unavailable owner
+     * must not start the CLI or look like a successful empty history. */
     suspend fun readNativeHistory(id: String): List<ChatMessage> {
-        val binding = RustCodexRuntime.existingBinding(application, nativeRuntimeId(id))
-        val response = client.rpc("thread/turns/list", buildJsonObject {
-            put("threadId", id)
-            put("limit", 50)
-            put("itemsView", "full")
-            put("sortDirection", "desc")
-        }, timeoutMs = 10_000, binding = binding).getOrNull()?.obj() ?: return emptyList()
-        val turns = response.a("data").orEmpty().mapNotNull { it.obj() }.asReversed()
-        return projectSimpleCodexTurns(id, turns)
+        val runtimeId = nativeRuntimeId(id)
+        val binding = if (client.usesRustRuntime())
+            RustCodexRuntime.existingBinding(application, runtimeId) else null
+        return try {
+            check(!client.usesRustRuntime() || binding != null) { "Codex 原运行环境未连接" }
+            val result = client.readNativeHistory(binding, id) {
+                check(runtimeId == nativeRuntimeId(id)) { "Codex 会话归属已变化" }
+            }
+            decodeColdCodexHistory(id, result)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            _toasts.tryEmit(failure.message ?: "Codex 历史读取失败")
+            emptyList()
+        }
     }
 
     fun selectModel(modelId: String) {
@@ -622,31 +629,16 @@ class CodexSessionFacade(
     }
 }
 
-internal fun projectSimpleCodexTurns(conversationId: String, turns: List<JsonObject>): List<ChatMessage> {
-    val out = mutableListOf<ChatMessage>()
-    var seq = 0
-    for (turn in turns) {
-        val turnId = turn.str("id") ?: "t$seq"
-        val items = turn.a("items").orEmpty().mapNotNull { it.obj() }
-        for (item in items) {
-            val type = item.str("type").orEmpty()
-            val itemId = item.str("id") ?: "${turnId}_$seq"
-            when (type) {
-                "userMessage" -> {
-                    val text = item.a("content").orEmpty().mapNotNull { it.obj()?.str("text") }
-                        .joinToString("\n").trim()
-                    if (text.isNotEmpty()) {
-                        out += ChatMessage(id = itemId, conversationId = conversationId, role = MessageRole.USER, content = text, sequence = seq++)
-                    }
-                }
-                "agentMessage" -> {
-                    val text = item.str("text").orEmpty().trim()
-                    if (text.isNotEmpty()) {
-                        out += ChatMessage(id = itemId, conversationId = conversationId, role = MessageRole.ASSISTANT, content = text, sequence = seq++)
-                    }
-                }
-            }
+internal fun decodeColdCodexHistory(conversationId: String, result: JsonObject): List<ChatMessage> {
+    check(result.str("threadId") == conversationId) { "Codex 历史所属会话已变化" }
+    return checkNotNull(result.a("messages")) { "Codex 历史返回格式无效" }.mapIndexed { sequence, entry ->
+        val row = checkNotNull(entry.obj()) { "Codex 历史消息无效" }
+        val role = when (row.str("role")) {
+            "user" -> MessageRole.USER
+            "assistant" -> MessageRole.ASSISTANT
+            else -> error("Codex 历史消息角色无效")
         }
+        ChatMessage(id = checkNotNull(row.str("id")), conversationId = conversationId, role = role,
+            content = checkNotNull(row.str("text")), sequence = sequence)
     }
-    return out
 }

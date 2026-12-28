@@ -611,3 +611,68 @@ async fn list_sessions_merges_active_store_snapshot_missing_from_thread_list() {
     assert_eq!(rows[1].key.conversation_id, "thr-indexed");
     assert_eq!(rows[1].phase, RunPhase::Running);
 }
+
+#[tokio::test]
+async fn codex_cold_history_reuses_native_paging_without_loading_threads() {
+    let store = SessionStore::new();
+    let parent = SessionKey::validated("profile-a", ProviderId::Codex, "parent").unwrap();
+    let calls = Arc::new(Mutex::new(Vec::<String>::new()));
+    let trace = calls.clone();
+    let driver = CodexDriver::new(CodexSource::Mock(Arc::new(move |method, params| {
+        trace.lock().unwrap().push(method.to_owned());
+        match method {
+            "thread/read" => {
+                assert_eq!(params["threadId"], "child");
+                json!({"success":true,"result":{"thread":{"id":"child","source":{"subAgent":{"thread_spawn":{"parent_thread_id":"parent"}}},"status":{"type":"idle"}}}})
+            }
+            "thread/turns/list" if params["threadId"] == "parent" => {
+                assert_eq!(params["limit"], 50);
+                json!({"success":true,"result":{"data":[]}})
+            }
+            "thread/turns/list" => {
+                assert_eq!(params["threadId"], "child");
+                assert_eq!(params["limit"], 30);
+                assert_eq!(params["itemsView"], "full");
+                if params["cursor"].is_null() {
+                    json!({"success":true,"result":{"data":[{"id":"new","status":"completed","items":[{"id":"a","type":"agentMessage","text":"answer"}]}],"nextCursor":"old-page"}})
+                } else {
+                    assert_eq!(params["cursor"], "old-page");
+                    json!({"success":true,"result":{"data":[{"id":"old","items":[{"id":"q","type":"userMessage","content":[{"text":"question"}]}]}],"nextCursor":null}})
+                }
+            }
+            _ => panic!("Unexpected native history operation: {method}")
+        }
+    }), None), store.clone());
+    let ctx = DriverContext { profile:parent.profile.clone(), ..Default::default() };
+    let empty = driver.native_action(&ctx, &parent, history::READ_ACTION, json!({})).await.unwrap();
+    assert_eq!(empty["messages"], json!([]));
+    assert_eq!(empty["truncated"], false);
+    let child = driver.native_action(&ctx, &parent, history::READ_ACTION, json!({"childId":"child"})).await.unwrap();
+    assert_eq!(child["threadId"], "child");
+    assert_eq!(child["messages"], json!([
+        {"id":"q","sequence":0,"text":"question","role":"user"},
+        {"id":"a","sequence":1,"text":"answer","role":"assistant"},
+    ]));
+    assert_eq!(child["turnCount"], 2);
+    assert_eq!(child["latestTurn"]["status"], "completed");
+    assert_eq!(*calls.lock().unwrap(), ["thread/turns/list","thread/read","thread/turns/list","thread/turns/list"]);
+    assert!(store.snapshot(&parent).is_none());
+}
+
+#[tokio::test]
+async fn codex_cold_history_rejects_wrong_child_and_repeated_cursor() {
+    let parent = SessionKey::validated("profile-a", ProviderId::Codex, "parent").unwrap();
+    let driver = CodexDriver::new(CodexSource::Mock(Arc::new(|method, params| {
+        match method {
+            "thread/read" => json!({"success":true,"result":{"thread":{"id":params["threadId"], "parentThreadId":if params["threadId"] == "other-child" {"other-parent"} else {"parent"}}}}),
+            "thread/turns/list" => {
+                assert_eq!(params["threadId"], "child");
+                json!({"success":true,"result":{"data":[],"nextCursor":"repeated"}})
+            }
+            _ => panic!("Unexpected native operation: {method}"),
+        }
+    }), None), SessionStore::new());
+    let ctx = DriverContext { profile:parent.profile.clone(), ..Default::default() };
+    assert!(driver.native_action(&ctx, &parent, history::READ_ACTION, json!({"childId":"other-child"})).await.is_err());
+    assert!(driver.native_action(&ctx, &parent, history::READ_ACTION, json!({"childId":"child"})).await.is_err());
+}

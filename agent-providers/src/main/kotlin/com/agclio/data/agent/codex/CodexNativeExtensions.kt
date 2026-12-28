@@ -165,40 +165,19 @@ internal suspend fun CodexSessionFacade.nativeChildrenImpl(parentId: String) : R
 internal suspend fun CodexSessionFacade.nativeChildHistoryImpl(parentId: String, childId: String) : Result<NativeChildHistory> = runCatching {
     requireCurrentCodexThread(parentId)
     check(childId.isNotBlank() && childId != parentId)
-    val binding = client.captureLocalBinding(parentId)
-    val thread = client.rpc("thread/read", buildJsonObject {
-        put("threadId", childId)
-    }, timeoutMs = 10_000, binding = binding).getOrThrow().obj().o("thread")
-    check(thread.str("id") == childId && nativeParentId(thread) == parentId) {
-        "无法确认子 Agent 属于当前会话。"
+    val runtimeId = nativeRuntimeId(parentId)
+    val binding = if (client.usesRustRuntime())
+        checkNotNull(RustCodexRuntime.existingBinding(application, runtimeId)) { "Codex 原运行环境未连接" } else null
+    val result = client.readNativeHistory(binding, parentId, buildJsonObject { put("childId", childId) }) {
+        requireCurrentCodexThread(parentId)
+        check(nativeRuntimeId(parentId) == runtimeId) { "Codex 会话归属已变化" }
     }
+    val messages = decodeColdCodexHistory(childId, result)
+    requireCurrentCodexThread(parentId)
     client.rememberThreadBinding(childId, binding)
     rememberNativeChild(childId, parentId)
-    val turns = mutableListOf<JsonObject>()
-    var cursor: String? = null
-    val seen = mutableSetOf<String>()
-    var truncated = false
-    for (pageIndex in 0 until 4) {
-        requireCurrentCodexThread(parentId)
-        val response = client.rpc("thread/turns/list", buildJsonObject {
-            put("threadId", childId)
-            put("limit", 30)
-            put("itemsView", "full")
-            put("sortDirection", "desc")
-            cursor?.let { put("cursor", it) }
-        }, timeoutMs = 10_000, binding = binding).getOrThrow().obj()
-        val page = response.a("data") ?: error("Invalid child history")
-        check(page.size <= 30)
-        turns.addAll(page.mapNotNull { it.obj() })
-        val next = response.str("nextCursor")
-        if (next.isNullOrBlank() || next == "null") break
-        check(seen.add(next)) { "Repeated child history cursor" }
-        cursor = next
-        if (pageIndex == 3) truncated = true
-    }
-    requireCurrentCodexThread(parentId)
-    NativeChildHistory(projectSimpleCodexTurns(childId, turns.asReversed()), truncated,
-        nativeChildStatus(thread.o("status"), turns.firstOrNull()))
+    val truncated = (result["truncated"] as? JsonPrimitive)?.content == "true"
+    NativeChildHistory(messages, truncated, nativeChildStatus(result.o("status"), result.o("latestTurn")))
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
 /**

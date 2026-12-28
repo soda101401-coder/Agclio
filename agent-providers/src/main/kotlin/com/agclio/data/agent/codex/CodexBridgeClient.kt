@@ -330,13 +330,42 @@ class CodexBridgeClient(
         action: String,
         params: JsonObject,
         verify: () -> Unit = {},
+    ): JsonElement = scopedNativeAction(binding, "mcp-settings", action, params, verify)
+
+    internal suspend fun readNativeHistory(
+        binding: RustCodexRuntime.Binding?, threadId: String,
+        params: JsonObject = JsonObject(emptyMap()), verify: () -> Unit = {},
+    ): JsonObject {
+        val result = checkNotNull(scopedNativeAction(binding, threadId, "thread/history/read", params, verify).obj()) {
+            "Codex 未返回历史记录"
+        }
+        val key = result.o("key")
+        check(key.str("profile") == (binding?.profile ?: "default") &&
+            key.str("provider") == ProviderId.CODEX.wire && key.str("conversationId") == threadId) {
+            "Codex 历史所属会话已变化"
+        }
+        return result
+    }
+
+    private suspend fun scopedNativeAction(
+        binding: RustCodexRuntime.Binding?, conversationId: String, action: String,
+        params: JsonObject, verify: () -> Unit,
     ): JsonElement {
+        var checkRoute: () -> Unit = { binding?.let(::requirePinnedBinding); Unit }
         val session = if (binding != null) sessionClient(binding, localMcpHttp) else {
             check(AuthPreferences.isRemoteEndpoint()) { "Codex 所属连接已切换，请刷新。" }
             val endpoint = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
             val header = AuthPreferences.currentFramedHeader
             val edge = AuthPreferences.edgeHeader()
             val owner = RustPublicServices.sharedBridgeScope()
+            checkRoute = {
+                check(AuthPreferences.isRemoteEndpoint() &&
+                    AuthPreferences.currentBridgeHttpUrl.trimEnd('/') == endpoint &&
+                    AuthPreferences.currentFramedHeader == header &&
+                    AuthPreferences.edgeHeader() == edge &&
+                    RustPublicServices.sharedBridgeScope() == owner
+                ) { "Codex 所属连接已切换，请刷新。" }
+            }
             AgclioSessionClient(
                 baseUrlProvider = { endpoint },
                 headersProvider = {
@@ -346,25 +375,20 @@ class CodexBridgeClient(
                     }
                 },
                 requestAuthorizer = { request ->
-                    check(AuthPreferences.isRemoteEndpoint() &&
-                        AuthPreferences.currentBridgeHttpUrl.trimEnd('/') == endpoint &&
-                        AuthPreferences.currentFramedHeader == header &&
-                        AuthPreferences.edgeHeader() == edge &&
-                        RustPublicServices.sharedBridgeScope() == owner
-                    ) { "Codex 所属连接已切换，请刷新。" }
+                    checkRoute()
                     request
                 },
                 httpClient = remoteMcpHttp,
             )
         }
         return session.nativeAction(
-            com.agclio.data.session.SessionKey(binding?.profile ?: "default", ProviderId.CODEX, "mcp-settings"),
+            com.agclio.data.session.SessionKey(binding?.profile ?: "default", ProviderId.CODEX, conversationId),
             action,
             params,
             runtimeId = binding?.runtime?.id,
-            mayDispatch = { binding?.let(::requirePinnedBinding); verify(); true },
+            mayDispatch = { checkRoute(); verify(); true },
             prepareHostTransport = false,
-        ).getOrThrow()
+        ).getOrThrow().also { checkRoute(); verify() }
     }
 
     /** Read native account state without waking, rediscovering, or switching hosts. */

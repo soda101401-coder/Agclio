@@ -52,6 +52,7 @@ pub(super) fn declared() -> crate::session_runtime::types::ProviderCapabilities 
             "mcpServerStatus/list".to_owned(),
             "mcpServer/oauth/login".to_owned(),
             "thread/read".to_owned(),
+            history::READ_ACTION.to_owned(),
             history::EXPORT_ACTION.to_owned(),
             history::EDIT_ACTION.to_owned(),
             "thread/memory/read".to_owned(),
