@@ -59,8 +59,12 @@ internal fun ClaudeOfficialPlaza(
         return
     }
     if (catalog.isEmpty()) {
-        DsHintBanner(stringResource(R.string.ext_plaza_catalog_failed), tone = DsStatusTone.DANGER)
-        DsButton(stringResource(R.string.ext_plaza_retry), { attempt++ }, kind = DsButtonKind.SECONDARY, size = DsButtonSize.COMPACT)
+        DsHintBanner(
+            text = stringResource(R.string.ext_plaza_catalog_failed),
+            tone = DsStatusTone.DANGER,
+            actionLabel = stringResource(R.string.ext_plaza_retry),
+            onAction = { attempt++ }
+        )
         return
     }
 

@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings.marketplace
 
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.data.agent.extensions.SharedMcpDefinition
 import ai.antigem.ui.settings.SharedMcpActivationSheet
 import ai.antigem.ui.settings.receiptSummary
@@ -99,6 +101,7 @@ internal fun UnifiedExtensionsPlaza(
     onNavigateToInstalled: () -> Unit,
     onNavigateToInstalledSkills: () -> Unit,
     initialType: PlazaExtensionType = PlazaExtensionType.MCP,
+    searchOpen: Boolean = false,
     onBusyChanged: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -482,27 +485,104 @@ internal fun UnifiedExtensionsPlaza(
         }
     }
 
+    LaunchedEffect(searchOpen) {
+        if (!searchOpen && query.isNotBlank()) query = ""
+    }
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
     ) {
-        DsSearchField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = searchPlaceholder,
-            clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
-            modifier = Modifier.fillMaxWidth(),
-            onSearch = {
-                scope.launch {
-                    when {
-                        activeType == PlazaExtensionType.MCP && mcpSource == McpPlazaSource.REGISTRY -> loadRegistry(reset = true)
-                        activeType == PlazaExtensionType.MCP && mcpSource == McpPlazaSource.MODELSCOPE -> loadModelScope()
-                        activeType == PlazaExtensionType.SKILLS && skillsSource == SkillsPlazaSource.TRENDING -> loadTrendingSkills()
-                        activeType == PlazaExtensionType.PLUGINS && pluginAgent == AgentKind.OPENCODE && openCode != null -> loadNpm()
+        if (searchOpen) {
+            DsSearchField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = searchPlaceholder,
+                clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
+                modifier = Modifier.fillMaxWidth(),
+                onSearch = {
+                    scope.launch {
+                        when {
+                            activeType == PlazaExtensionType.MCP && mcpSource == McpPlazaSource.REGISTRY -> loadRegistry(reset = true)
+                            activeType == PlazaExtensionType.MCP && mcpSource == McpPlazaSource.MODELSCOPE -> loadModelScope()
+                            activeType == PlazaExtensionType.SKILLS && skillsSource == SkillsPlazaSource.TRENDING -> loadTrendingSkills()
+                            activeType == PlazaExtensionType.PLUGINS && pluginAgent == AgentKind.OPENCODE && openCode != null -> loadNpm()
+                        }
                     }
                 }
-            }
+            )
+        }
+        DsAdaptiveSlidingSelector(
+            options = listOf(
+                DsSegmentOption(PlazaExtensionType.MCP, stringResource(R.string.ext_plaza_type_mcp)),
+                DsSegmentOption(PlazaExtensionType.SKILLS, stringResource(R.string.ext_plaza_type_skill)),
+                DsSegmentOption(PlazaExtensionType.PLUGINS, stringResource(R.string.ext_plaza_type_plugin)),
+            ),
+            selected = activeType,
+            onSelect = { activeType = it },
+            modifier = Modifier.fillMaxWidth()
         )
+        PlazaFilterBar(
+            activeType = activeType,
+            triggerLabel = triggerLabel,
+            hasActiveFilter = activeFilterParts.isNotEmpty(),
+            sourceMenuOpen = sourceMenuOpen,
+            onSourceMenuOpenChange = { sourceMenuOpen = it },
+            mcpSource = mcpSource,
+            onSelectMcpSource = { mcpSource = it },
+            mcpAttr = mcpAttr,
+            onSelectMcpAttr = { mcpAttr = it },
+            mcpCategory = mcpCategory,
+            availableMcpCategories = availableMcpCategories,
+            onSelectMcpCategory = { mcpCategory = it },
+            skillsSource = skillsSource,
+            onSelectSkillsSource = { skillsSource = it },
+            skillsRegion = skillsRegion,
+            onSelectSkillsRegion = { skillsRegion = it },
+            officialDirectory = officialDirectory,
+            pluginAgent = pluginAgent,
+            activePluginAgents = activePluginAgents,
+            onSelectOfficialDirectory = {
+                officialDirectory = true
+                pluginAgentName = null
+            },
+            onSelectPluginAgent = { agent ->
+                officialDirectory = false
+                pluginAgentName = agent?.name
+            },
+        )
+        if (activeFilterParts.isNotEmpty()) {
+            DsGroupedCard(
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = stringResource(R.string.ext_plaza_active_filter, activeFilterParts.joinToString(" · ")),
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    DsButton(
+                        text = stringResource(R.string.ext_plaza_reset_filter),
+                        onClick = {
+                            mcpAttr = McpAttrFilter.ALL
+                            mcpCategory = null
+                            skillsRegion = SkillsRegionFilter.ALL
+                        },
+                        kind = DsButtonKind.TEXT,
+                        size = DsButtonSize.COMPACT
+                    )
+                }
+            }
+        }
 
         val q = query.trim().lowercase()
 
@@ -521,8 +601,12 @@ internal fun UnifiedExtensionsPlaza(
                         DsHintBanner(stringResource(R.string.ext_plaza_registry_min_chars), tone = DsStatusTone.NEUTRAL)
                     }
                     registryError?.let {
-                        DsHintBanner(it, tone = DsStatusTone.DANGER)
-                        DsButton(stringResource(R.string.ext_plaza_retry), { scope.launch { loadRegistry(true) } }, kind = DsButtonKind.SECONDARY, size = DsButtonSize.COMPACT)
+                        DsHintBanner(
+                            text = it,
+                            tone = DsStatusTone.DANGER,
+                            actionLabel = stringResource(R.string.ext_plaza_retry),
+                            onAction = { scope.launch { loadRegistry(true) } }
+                        )
                     }
                     if (registryLoading && registryEntries.isEmpty()) {
                         DsLoadingState(label = stringResource(R.string.ext_plaza_filter_registry))
@@ -603,8 +687,12 @@ internal fun UnifiedExtensionsPlaza(
                 McpPlazaSource.MODELSCOPE -> {
                     DsHintBanner(stringResource(R.string.ext_plaza_modelscope_hint), tone = DsStatusTone.NEUTRAL)
                     modelScopeError?.let {
-                        DsHintBanner(it, tone = DsStatusTone.DANGER)
-                        DsButton(stringResource(R.string.ext_plaza_retry), { scope.launch { loadModelScope() } }, kind = DsButtonKind.SECONDARY, size = DsButtonSize.COMPACT)
+                        DsHintBanner(
+                            text = it,
+                            tone = DsStatusTone.DANGER,
+                            actionLabel = stringResource(R.string.ext_plaza_retry),
+                            onAction = { scope.launch { loadModelScope() } }
+                        )
                     }
                     if (modelScopeLoading && modelScopeEntries.isEmpty()) {
                         DsLoadingState(label = stringResource(R.string.ext_plaza_filter_modelscope))
@@ -692,68 +780,5 @@ internal fun UnifiedExtensionsPlaza(
                 onOpenPlugins = onOpenPlugins
             )
         }
-        PlazaFilterBar(
-            activeType = activeType,
-            onSelectType = { activeType = it },
-            triggerLabel = triggerLabel,
-            hasActiveFilter = activeFilterParts.isNotEmpty(),
-            sourceMenuOpen = sourceMenuOpen,
-            onSourceMenuOpenChange = { sourceMenuOpen = it },
-            mcpSource = mcpSource,
-            onSelectMcpSource = { mcpSource = it },
-            mcpAttr = mcpAttr,
-            onSelectMcpAttr = { mcpAttr = it },
-            mcpCategory = mcpCategory,
-            availableMcpCategories = availableMcpCategories,
-            onSelectMcpCategory = { mcpCategory = it },
-            skillsSource = skillsSource,
-            onSelectSkillsSource = { skillsSource = it },
-            skillsRegion = skillsRegion,
-            onSelectSkillsRegion = { skillsRegion = it },
-            officialDirectory = officialDirectory,
-            pluginAgent = pluginAgent,
-            activePluginAgents = activePluginAgents,
-            onSelectOfficialDirectory = {
-                officialDirectory = true
-                pluginAgentName = null
-            },
-            onSelectPluginAgent = { agent ->
-                officialDirectory = false
-                pluginAgentName = agent?.name
-            },
-        )
-        if (activeFilterParts.isNotEmpty()) {
-            DsGroupedCard(
-                modifier = Modifier.fillMaxWidth(),
-                containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = stringResource(R.string.ext_plaza_active_filter, activeFilterParts.joinToString(" · ")),
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    DsButton(
-                        text = stringResource(R.string.ext_plaza_reset_filter),
-                        onClick = {
-                            mcpAttr = McpAttrFilter.ALL
-                            mcpCategory = null
-                            skillsRegion = SkillsRegionFilter.ALL
-                        },
-                        kind = DsButtonKind.TEXT,
-                        size = DsButtonSize.COMPACT
-                    )
-                }
-            }
-        }
-
     }
 }

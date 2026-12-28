@@ -113,8 +113,12 @@ internal fun PlazaSkills(
 
         SkillsPlazaSource.TRENDING -> {
             trendingError?.let {
-                DsHintBanner(it, tone = DsStatusTone.DANGER)
-                DsButton(stringResource(R.string.ext_plaza_retry), { onRetry() }, kind = DsButtonKind.SECONDARY, size = DsButtonSize.COMPACT)
+                DsHintBanner(
+                    text = it,
+                    tone = DsStatusTone.DANGER,
+                    actionLabel = stringResource(R.string.ext_plaza_retry),
+                    onAction = { onRetry() }
+                )
             }
             if (trendingLoading && trendingSkills.isEmpty()) {
                 DsLoadingRow(stringResource(R.string.ext_plaza_skills_filter_trending))

@@ -13,10 +13,8 @@ import ai.antigem.data.local.SharedTool
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.components.AgentBrandLogo
-import ai.antigem.ui.components.BrandLogo
 import ai.antigem.ui.components.BrandLogoSizes
 import ai.antigem.ui.components.BrandLogoTone
-import ai.antigem.ui.components.BrandMarks
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
@@ -27,7 +25,6 @@ import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsGroupedCardColor
@@ -64,7 +61,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.selection.selectableGroup
 
 @Composable

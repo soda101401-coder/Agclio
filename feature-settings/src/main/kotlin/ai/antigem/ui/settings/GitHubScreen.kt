@@ -4,7 +4,6 @@ import ai.antigem.ui.components.openExternalUrl
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsInsetDivider
-import ai.antigem.ui.designsystem.DsInlineHint
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -19,7 +18,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
 import ai.antigem.navigation.LocalAppNavigator
-import androidx.activity.compose.BackHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -40,7 +38,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,7 +47,6 @@ import ai.antigem.data.github.GitHubManager
 import ai.antigem.data.github.GitHubManager.Login
 import ai.antigem.data.github.GitHubManager.PrerequisiteIssue
 import ai.antigem.theme.QuotaGreen
-import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsObjectRow
@@ -71,7 +67,6 @@ import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsPageFrame
-import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.DsSegmentedContent
 import ai.antigem.ui.designsystem.DsInsetBlock

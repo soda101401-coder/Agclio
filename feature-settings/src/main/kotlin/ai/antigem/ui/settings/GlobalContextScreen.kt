@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsSectionFooter
+import ai.antigem.ui.designsystem.DsTopBarIconButton
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
@@ -78,11 +80,21 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexSessionFacade? = null) {
     val builtInOn by GlobalContext.builtInEnabled.collectAsStateWithLifecycle()
     val entries by GlobalContext.entries.collectAsStateWithLifecycle()
-    var showBuiltIn by remember { mutableStateOf(false) }
-    var showDeliveryPreview by remember { mutableStateOf(false) }
+    var showInjectionHub by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<GlobalContext.Entry?>(null) }
+    val createEntry = { editing = GlobalContext.Entry(title = "", text = "") }
+    val hasTopBarHost = LocalSettingsTopBarActions.current != null
+    if (hasTopBarHost) {
+        SettingsTopBarActions {
+            DsTopBarIconButton(
+                icon = DsRoundedIcons.Add,
+                contentDescription = stringResource(R.string.browser_screen_add),
+                onClick = createEntry,
+            )
+        }
+    }
     DsSettingsSubPage {
-        DsSettingsGroup(3, dividerStartIndent = 54.dp) { index ->
+        DsSettingsGroup(2, dividerStartIndent = 54.dp) { index ->
             when (index) {
                 0 -> DsSettingsRow(
                     title = stringResource(R.string.global_context_screen_built_in_context),
@@ -90,32 +102,29 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexSessionFacade? =
                     icon = DsRoundedIcons.Context,
                     trailing = { DsSwitch(builtInOn, { GlobalContext.setBuiltInEnabled(it) }) }
                 )
-                2 -> DsSettingsRow(title = stringResource(R.string.agclio_context_ui_injection_title),
+                else -> DsSettingsRow(
+                    title = stringResource(R.string.agclio_context_ui_injection_title),
                     subtitle = stringResource(R.string.agclio_context_ui_injection_subtitle),
-                    icon = DsRoundedIcons.Context, showChevron = true,
-                    onClick = { showDeliveryPreview = true })
-                1 -> Column {
-                    DsSettingsRow(
-                        title = stringResource(R.string.agclio_chat_view_prompt),
-                        icon = DsRoundedIcons.File,
-                        showChevron = true,
-                        onClick = { showBuiltIn = true }
-                    )
-                }
+                    icon = DsRoundedIcons.Eye,
+                    showChevron = true,
+                    onClick = { showInjectionHub = true }
+                )
             }
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             DsSectionHeader(
                 title = stringResource(R.string.agclio_chat_custom_context),
-                subtitle = stringResource(R.string.agclio_context_ui_global_scope),
-                trailingAction = {
-                    DsIconButton(
-                        icon = DsRoundedIcons.Add,
-                        label = stringResource(R.string.browser_screen_add),
-                        onClick = { editing = GlobalContext.Entry(title = "", text = "") },
-                    )
-                }
+                trailingAction = if (!hasTopBarHost) {
+                    {
+                        DsButton(
+                            text = stringResource(R.string.browser_screen_add),
+                            onClick = createEntry,
+                            kind = DsButtonKind.TEXT,
+                            leadingIcon = DsRoundedIcons.Add,
+                        )
+                    }
+                } else null
             )
             if (entries.isEmpty()) {
                 DsEmptyState(icon = DsRoundedIcons.Context, title = stringResource(R.string.agclio_chat_no_context))
@@ -137,11 +146,11 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexSessionFacade? =
                     )
                 }
             }
+            DsSectionFooter(stringResource(R.string.agclio_context_ui_global_scope))
         }
     }
 
-    if (showBuiltIn) BuiltInContextEditor(onDismiss = { showBuiltIn = false })
-    if (showDeliveryPreview) DeliveryContextPreview(onDismiss = { showDeliveryPreview = false })
+    if (showInjectionHub) ContextInjectionAndTemplateHub(onDismiss = { showInjectionHub = false })
 
     editing?.let { e ->
         EntryEditor(
@@ -156,71 +165,110 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexSessionFacade? =
 
 
 @Composable
-private fun DeliveryContextPreview(onDismiss: () -> Unit) {
+private fun ContextInjectionAndTemplateHub(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context))
-    // Subscribe to the actual composition inputs; this preview does not mark a chat as having received context.
     val enabled by GlobalContext.builtInEnabled.collectAsStateWithLifecycle()
-    val template by GlobalContext.builtInTemplate.collectAsStateWithLifecycle()
+    val custom by GlobalContext.builtInTemplate.collectAsStateWithLifecycle()
     val entries by GlobalContext.entries.collectAsStateWithLifecycle()
     val active by ai.antigem.data.render.RenderBundle.active.collectAsStateWithLifecycle()
     val tellAgents by ai.antigem.data.render.RenderBundle.tellAgents.collectAsStateWithLifecycle()
-    val preview = remember(runtime, enabled, template, entries, active, tellAgents) { GlobalContext.previewNewChat() }
-    SettingsSubPage(title = stringResource(R.string.agclio_context_ui_injection_title), onBack = onDismiss) {
-        if (preview.isBlank()) DsEmptyState(icon = DsRoundedIcons.File, title = stringResource(R.string.agclio_context_ui_injection_empty))
-        else SettingsContentCard { SelectionContainer { Text(preview, style = AgclioDesign.typography.rowSubtitle) } }
-    }
-}
+    val deliveryPreview = remember(runtime, enabled, custom, entries, active, tellAgents) { GlobalContext.previewNewChat() }
 
-@Composable
-private fun BuiltInContextEditor(onDismiss: () -> Unit) {
-    val custom by GlobalContext.builtInTemplate.collectAsStateWithLifecycle()
     val original = custom ?: GlobalContext.defaultBuiltInTemplate()
-    var draft by remember { mutableStateOf(original) }
-    var previewMode by remember { mutableStateOf(true) }
+    var draft by remember(original) { mutableStateOf(original) }
+    var tab by remember { mutableStateOf(0) } // 0 = actual injection, 1 = built-in template
+    var editTemplate by remember { mutableStateOf(false) }
     var discard by remember { mutableStateOf(false) }
     var reset by remember { mutableStateOf(false) }
     val dirty = draft != original
+
     SettingsEditor(
-        title = stringResource(R.string.global_context_screen_built_in_context),
+        title = stringResource(R.string.agclio_context_ui_injection_title),
         onBack = { if (dirty) discard = true else onDismiss() },
         canSave = dirty,
         onSave = { GlobalContext.setBuiltInTemplate(draft); onDismiss() }
     ) {
-        DsAdaptiveSlidingSelector(options = listOf(DsSegmentOption(true, stringResource(R.string.agclio_context_ui_preview)), DsSegmentOption(false, stringResource(R.string.agclio_context_ui_edit))), selected = previewMode, onSelect = { previewMode = it })
+        DsAdaptiveSlidingSelector(
+            options = listOf(
+                DsSegmentOption(0, stringResource(R.string.agclio_context_ui_preview)),
+                DsSegmentOption(1, stringResource(R.string.agclio_chat_view_prompt)),
+            ),
+            selected = tab,
+            onSelect = { tab = it },
+            modifier = Modifier.fillMaxWidth()
+        )
         DsSegmentedContent(
-            selected = previewMode,
-            indexOf = { if (it) 0 else 1 },
+            selected = tab,
+            indexOf = { it },
             modifier = Modifier.fillMaxWidth(),
-            label = "global_context_builtin_preview"
-        ) { isPreview ->
+            label = "global_context_hub"
+        ) { currentTab ->
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
             ) {
-                if (isPreview) {
-                    ContextMarkdownPreview(GlobalContext.renderBuiltInTemplate(draft))
+                if (currentTab == 0) {
+                    if (deliveryPreview.isBlank()) {
+                        DsEmptyState(icon = DsRoundedIcons.File, title = stringResource(R.string.agclio_context_ui_injection_empty))
+                    } else {
+                        SettingsContentCard {
+                            SelectionContainer {
+                                Text(deliveryPreview, style = AgclioDesign.typography.rowSubtitle)
+                            }
+                        }
+                    }
                 } else {
-                    Text(stringResource(R.string.agclio_context_ui_runtime_notes), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    DsTextField(value = draft, onValueChange = { draft = it },
-                        placeholder = stringResource(R.string.agclio_context_ui_global_instructions_placeholder), singleLine = false,
-                        minLines = 10, maxLines = 24, modifier = Modifier.fillMaxWidth())
+                    if (!editTemplate) {
+                        ContextMarkdownPreview(GlobalContext.renderBuiltInTemplate(draft))
+                    } else {
+                        DsTextField(
+                            value = draft,
+                            onValueChange = { draft = it },
+                            placeholder = stringResource(R.string.agclio_context_ui_global_instructions_placeholder),
+                            singleLine = false,
+                            minLines = 10,
+                            maxLines = 24,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        DsSectionFooter(stringResource(R.string.agclio_context_ui_runtime_notes))
+                    }
+                    DsSettingsGroup(2, dividerStartIndent = 54.dp) { idx ->
+                        when (idx) {
+                            0 -> DsSettingsRow(
+                                title = stringResource(if (editTemplate) R.string.agclio_context_ui_preview else R.string.agclio_context_ui_edit),
+                                icon = if (editTemplate) DsRoundedIcons.Eye else DsRoundedIcons.Edit,
+                                onClick = { editTemplate = !editTemplate }
+                            )
+                            else -> DsSettingsRow(
+                                title = stringResource(R.string.agclio_context_ui_reset),
+                                icon = DsRoundedIcons.Refresh,
+                                enabled = draft != GlobalContext.defaultBuiltInTemplate(),
+                                onClick = { reset = true }
+                            )
+                        }
+                    }
                 }
             }
         }
-        DsSettingsGroup(1) {
-            DsSettingsRow(title = stringResource(R.string.agclio_context_ui_reset), icon = DsRoundedIcons.Refresh,
-                enabled = draft != GlobalContext.defaultBuiltInTemplate(),
-                onClick = { reset = true })
-        }
     }
-    if (discard) DsConfirmDialog(title = stringResource(R.string.agclio_context_ui_discard_title), message = stringResource(R.string.agclio_context_ui_unsaved),
-        confirmLabel = stringResource(R.string.agclio_context_ui_discard), dismissLabel = stringResource(R.string.agclio_context_ui_continue), onDismiss = { discard = false },
-        onConfirm = { discard = false; onDismiss() })
-    if (reset) DsConfirmDialog(title = stringResource(R.string.agclio_context_ui_reset_title), message = stringResource(R.string.agclio_context_ui_reset_detail),
-        confirmLabel = stringResource(R.string.agclio_context_ui_restore), dismissLabel = stringResource(R.string.accounts_ui_cancel), onDismiss = { reset = false },
-        onConfirm = { draft = GlobalContext.defaultBuiltInTemplate(); reset = false })
+    if (discard) DsConfirmDialog(
+        title = stringResource(R.string.agclio_context_ui_discard_title),
+        message = stringResource(R.string.agclio_context_ui_unsaved),
+        confirmLabel = stringResource(R.string.agclio_context_ui_discard),
+        dismissLabel = stringResource(R.string.agclio_context_ui_continue),
+        onDismiss = { discard = false },
+        onConfirm = { discard = false; onDismiss() }
+    )
+    if (reset) DsConfirmDialog(
+        title = stringResource(R.string.agclio_context_ui_reset_title),
+        message = stringResource(R.string.agclio_context_ui_reset_detail),
+        confirmLabel = stringResource(R.string.agclio_context_ui_restore),
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
+        onDismiss = { reset = false },
+        onConfirm = { draft = GlobalContext.defaultBuiltInTemplate(); reset = false }
+    )
 }
 
 @Composable

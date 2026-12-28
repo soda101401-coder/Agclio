@@ -134,12 +134,19 @@ internal fun SharedMcpContent(
     val addCardDraft = draft?.takeIf { editing == null }
     addCardDraft?.let { initial ->
         key(initial) {
-            DsBottomSheet(onDismiss = { draft = null }, dismissible = !importBusy) {
+            DsBottomSheet(
+                title = stringResource(R.string.codex_mcp_page_add_an_mcp_server),
+                onDismiss = { draft = null },
+                dismissible = !importBusy
+            ) {
                 DsSheetScrollColumn(
-                    contentPadding = PaddingValues(AgclioDesign.spacing.lg),
+                    contentPadding = PaddingValues(
+                        start = AgclioDesign.spacing.lg,
+                        end = AgclioDesign.spacing.lg,
+                        bottom = AgclioDesign.spacing.lg
+                    ),
                     verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
                 ) {
-                    DsSheetHeader(title = stringResource(R.string.codex_mcp_page_add_an_mcp_server))
                     SharedMcpAddContent(
                         manager = manager,
                         initial = initial,

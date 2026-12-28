@@ -5,8 +5,6 @@ import ai.antigem.data.remote.AndroidAutomationMcpPreset
 import ai.antigem.domain.model.AgentKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import java.net.URI
 
 internal fun hasPhoneMcpBinding(config: JsonObject, name: String? = config.string("name")): Boolean {

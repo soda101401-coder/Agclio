@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsTopBarIconButton
 import ai.antigem.theme.rememberDsPopupTriggerState
 import ai.antigem.ui.designsystem.dsPopupMenuTrigger
 import ai.antigem.ui.designsystem.DsSwitch
@@ -25,6 +26,7 @@ import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsEmptyStateKind
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -237,7 +239,17 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
     DisposableEffect(Unit) { onDispose { onBusyChanged(false) } }
     var expandedSkills by remember(agent) { mutableStateOf(setOf<String>()) }
     var dirExpanded by remember(agent) { mutableStateOf(false) }
-    if (showAdd && showInstalled) {
+    val hasTopBarHost = LocalSettingsTopBarActions.current != null
+    if (showAdd && showInstalled && hasTopBarHost) {
+        SettingsTopBarActions {
+            DsTopBarIconButton(
+                icon = DsRoundedIcons.Add,
+                contentDescription = stringResource(R.string.extension_add_skill),
+                onClick = { addSheetOpen = true },
+            )
+        }
+    }
+    if (showAdd && showInstalled && !hasTopBarHost) {
         DsGroupedCard {
             DsSettingsRow(
                 title = stringResource(R.string.extension_add_skill),
@@ -245,35 +257,34 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                 showChevron = true,
                 onClick = { addSheetOpen = true }
             )
-            if (dir.isNotBlank()) {
-                DsInsetDivider()
-                DsSettingsRow(
-                    title = stringResource(R.string.agent_skills_panel_directory),
-                    icon = DsRoundedIcons.Terminal,
-                    expanded = dirExpanded,
-                    onClick = { dirExpanded = !dirExpanded }
-                )
-                DsExpandableContent(expanded = dirExpanded) {
-                    SelectionContainer(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(
-                                start = 54.dp,
-                                end = AgclioDesign.spacing.screenHorizontal,
-                                bottom = AgclioDesign.spacing.md
-                            )
-                    ) {
-                        Text(
-                            text = dir,
-                            style = AgclioDesign.typography.codeInline,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+        }
+    }
+    if (showInstalled && dir.isNotBlank()) {
+        DsGroupedCard {
+            DsSettingsRow(
+                title = stringResource(R.string.agent_skills_panel_directory),
+                icon = DsRoundedIcons.Terminal,
+                expanded = dirExpanded,
+                onClick = { dirExpanded = !dirExpanded }
+            )
+            DsExpandableContent(expanded = dirExpanded) {
+                SelectionContainer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = 54.dp,
+                            end = AgclioDesign.spacing.screenHorizontal,
+                            bottom = AgclioDesign.spacing.md
                         )
-                    }
+                ) {
+                    Text(
+                        text = dir,
+                        style = AgclioDesign.typography.codeInline,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
-    } else if (showInstalled && dir.isNotBlank()) {
-        AgentCliPath(dir, title = stringResource(R.string.agent_skills_panel_directory))
     }
     val addSkillBody: @Composable (inSheet: Boolean) -> Unit = { inSheet ->
     val insetMod = if (inSheet) Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal) else Modifier
@@ -462,7 +473,6 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
             ?: stringResource(R.string.agent_skills_panel_your_skills),
         footer = if (!skills.isNullOrEmpty()) stringResource(R.string.agent_skills_panel_new_chats_hint) else null,
     ) {
-        SettingsContentCard {
         if (!loading) loadError?.let {
             DsHintBanner(
                 text = it,
@@ -470,25 +480,28 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
             )
         }
         val list = skills
+        val query = skillQuery.trim()
+        val visibleSkills = list.orEmpty().filter { it.name.contains(query, ignoreCase = true) }
         when {
             list == null && (loading || loadError == null) ->
                 DsLoadingRow(label = stringResource(R.string.agclio_skills_loading))
-            list != null && list.isEmpty() -> DsEmptyState(icon = DsRoundedIcons.Skills, title = stringResource(R.string.agent_skills_panel_empty))
-        }
-        val query = skillQuery.trim()
-        val visibleSkills = list.orEmpty().filter { it.name.contains(query, ignoreCase = true) }
-        if (!list.isNullOrEmpty()) {
-            DsSearchField(
-                value = skillQuery,
-                onValueChange = { skillQuery = it },
-                placeholder = stringResource(R.string.settings_search_installed_skills),
-                clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
-                modifier = Modifier.fillMaxWidth().padding(top = AgclioDesign.spacing.sm)
-            )
-            if (visibleSkills.isEmpty()) {
-                Hint(stringResource(R.string.settings_search_no_skills), Modifier.padding(top = AgclioDesign.spacing.sm))
-            }
-        }
+            list != null && list.isEmpty() ->
+                DsEmptyState(icon = DsRoundedIcons.Skills, title = stringResource(R.string.agent_skills_panel_empty))
+            else -> {
+                DsSearchField(
+                    value = skillQuery,
+                    onValueChange = { skillQuery = it },
+                    placeholder = stringResource(R.string.settings_search_installed_skills),
+                    clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (visibleSkills.isEmpty()) {
+                    DsEmptyState(
+                        icon = DsRoundedIcons.Skills,
+                        title = stringResource(R.string.settings_search_no_skills),
+                        kind = DsEmptyStateKind.SEARCH
+                    )
+                } else SettingsContentCard {
         for ((index, s) in visibleSkills.withIndex()) key(s.id) {
             if (index > 0) DsHairlineDivider()
             val op = busy[s.id]
@@ -672,6 +685,8 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                 }
             }
         }
+                }
+            }
         }
     }
 

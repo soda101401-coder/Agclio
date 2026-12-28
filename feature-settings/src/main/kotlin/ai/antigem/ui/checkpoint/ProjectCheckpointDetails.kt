@@ -1,6 +1,5 @@
 package ai.antigem.ui.checkpoint
 
-import ai.antigem.ui.designsystem.DsSheetFooterNote
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsEmptyState
@@ -30,7 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import ai.antigem.data.checkpoint.CheckpointProjectInfo
 import ai.antigem.data.checkpoint.CheckpointProjectState
 import ai.antigem.data.checkpoint.CheckpointSettings
@@ -42,8 +40,6 @@ import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.label
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsBottomSheet
@@ -392,7 +388,11 @@ fun TrackProjectDialog(state: CheckpointProjectState, onAnswer: (String?) -> Uni
                     "此文件夹不是 git 仓库。检查点仅适用于 git 项目：在此运行 git init 后才会开始工作。"
                 )
             }
-            DsSheetFooterNote(stringResource(R.string.project_checkpoints_screen_you_can_change_this_any_time_in))
+            Text(
+                text = stringResource(R.string.project_checkpoints_screen_you_can_change_this_any_time_in),
+                style = AgclioDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             DsActionPair(
                 secondaryLabel = stringResource(R.string.project_checkpoints_screen_not_for_this_project),
                 primaryLabel = stringResource(R.string.project_checkpoints_screen_keep_checkpoints),

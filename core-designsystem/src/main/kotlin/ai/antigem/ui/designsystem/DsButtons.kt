@@ -107,14 +107,13 @@ fun DsButton(
         DsButtonKind.PRIMARY -> dsHighContrastFill()
         DsButtonKind.SECONDARY, DsButtonKind.OUTLINE ->
             dsTonalActionFill(hostSurface, scheme.onSurface, lightweight = false)
-        DsButtonKind.TEXT ->
-            dsTonalActionFill(hostSurface, scheme.onSurface, lightweight = true)
+        DsButtonKind.TEXT -> Color.Transparent
         DsButtonKind.DANGER -> scheme.error
     }
     val preferredForeground = contentColor ?: when (kind) {
         DsButtonKind.PRIMARY -> dsOnHighContrastFill()
         DsButtonKind.DANGER -> scheme.onError
-        DsButtonKind.TEXT -> scheme.onSurfaceVariant
+        DsButtonKind.TEXT -> scheme.primary
         else -> scheme.onSurface
     }
     val paintedFill = if (enabled) base else dsDisabledActionFill(base, hostSurface, AgclioDesign.alpha.disabled)

@@ -766,5 +766,3 @@ private fun ToolTimingRow(row: DshToolTimingRow) {
         )
     }
 }
-
-

@@ -314,6 +314,15 @@ internal fun SharedMcpAddContent(manager:SharedMcpManager,initial:McpDraft=McpDr
         if(done.notAttempted.isNotEmpty())SettingsSectionFooter(stringResource(R.string.extension_import_skipped,done.notAttempted.joinToString(", ")))
         DsButton(text=stringResource(R.string.browser_screen_dismiss),onClick=onDismiss,kind=DsButtonKind.PRIMARY);return
     }
+    DsAdaptiveSlidingSelector(
+        options = listOf(
+            DsSegmentOption(false, stringResource(R.string.extension_import_paste)),
+            DsSegmentOption(true, stringResource(R.string.extension_import_manual)),
+        ),
+        selected = manual,
+        onSelect = { if (!busy) { manual = it; failed = false } },
+        modifier = Modifier.fillMaxWidth()
+    )
     if(manual){
         val modes = mcpInputOptions()
         AgentMcpServerFormFields(d,{if(!busy)d=it},if(d.remote)McpInput.REMOTE else McpInput.LOCAL,{if(!busy)d=d.copy(remote=it==McpInput.REMOTE)},modes,nameOk,true,busy,stringResource(R.string.shared_mcp_scope))
@@ -331,7 +340,6 @@ internal fun SharedMcpAddContent(manager:SharedMcpManager,initial:McpDraft=McpDr
         }
         if(parsed?.any{!it.remote}==true){DsDisclosureHeader(title=stringResource(R.string.extension_import_review_command),expanded=showArgs,onToggle={showArgs=!showArgs},compact=true);SettingsSectionFooter(stringResource(R.string.extension_import_security))}
     }
-    DsButton(text=stringResource(if(manual)R.string.extension_import_paste else R.string.extension_import_manual),kind=DsButtonKind.TEXT,enabled=!busy,onClick={manual=!manual;failed=false})
     SharedMcpScopePicker(activation,!busy)
     if(failed)DsHintBanner(stringResource(R.string.shared_mcp_failure),tone=DsStatusTone.DANGER)
     DsActionPair(secondaryLabel=stringResource(R.string.accounts_ui_cancel),primaryLabel=stringResource(R.string.shared_mcp_add_enable),

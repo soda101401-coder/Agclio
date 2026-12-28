@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Column
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.extensions.SharedMcpBatchResult
 import ai.antigem.data.agent.extensions.SharedMcpDefinition
@@ -72,27 +74,29 @@ internal fun SharedMcpScopePicker(activation: SharedMcpActivation, enabled: Bool
         DsHintBanner(stringResource(R.string.shared_mcp_failure), tone = DsStatusTone.WARNING)
         return
     }
-    DsSettingsRow(
-        title = stringResource(R.string.shared_mcp_apply_scope),
-        subtitle = stringResource(R.string.shared_mcp_apply_context, scope.runtimeLabel, scope.profile),
-        trailingText = stringResource(R.string.shared_mcp_target_count, activation.selected.size)
-    )
-    scope.targets.forEachIndexed { index, target ->
-        if (index > 0) DsInsetDivider()
-        val checked = target in activation.selected
+    Column(modifier = Modifier.fillMaxWidth()) {
         DsSettingsRow(
-            title = sharedMcpProviderLabel(target.provider),
-            subtitle = if (target.workspace != null) stringResource(R.string.shared_mcp_workspace_scope) else null,
-            modifier = Modifier.semantics {
-                role = Role.Checkbox
-                toggleableState = ToggleableState(checked)
-            },
-            enabled = enabled,
-            trailing = { DsCheckbox(checked = checked, onCheckedChange = null, enabled = enabled) },
-            onClick = {
-                activation.selected = if (checked) activation.selected - target else activation.selected + target
-            }
+            title = stringResource(R.string.shared_mcp_apply_scope),
+            subtitle = stringResource(R.string.shared_mcp_apply_context, scope.runtimeLabel, scope.profile),
+            trailingText = stringResource(R.string.shared_mcp_target_count, activation.selected.size)
         )
+        scope.targets.forEach { target ->
+            DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
+            val checked = target in activation.selected
+            DsSettingsRow(
+                title = sharedMcpProviderLabel(target.provider),
+                subtitle = if (target.workspace != null) stringResource(R.string.shared_mcp_workspace_scope) else null,
+                modifier = Modifier.semantics {
+                    role = Role.Checkbox
+                    toggleableState = ToggleableState(checked)
+                },
+                enabled = enabled,
+                trailing = { DsCheckbox(checked = checked, onCheckedChange = null, enabled = enabled) },
+                onClick = {
+                    activation.selected = if (checked) activation.selected - target else activation.selected + target
+                }
+            )
+        }
     }
     SettingsSectionFooter(
         stringResource(if (activation.ready) R.string.shared_mcp_activation_note else R.string.shared_mcp_select_targets)

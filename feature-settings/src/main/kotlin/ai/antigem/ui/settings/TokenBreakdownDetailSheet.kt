@@ -120,20 +120,22 @@ internal fun TokenBreakdownDetailSheet(
     )
 
     DsSnapBottomSheet(onDismiss = onDismiss) { _ ->
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
-                .padding(bottom = AgclioDesign.spacing.md),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             DsSheetHeader(
                 title = stringResource(
                     if (groupBy == TokenGroupBy.MODEL) R.string.token_stats_sheet_model_title
                     else R.string.token_stats_sheet_engine_title
-                )
+                ),
+                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal)
             )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
+                    .padding(top = AgclioDesign.spacing.sm, bottom = AgclioDesign.spacing.md),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+            ) {
             if (panel.loading) {
                 DsLoadingRow(stringResource(R.string.token_stats_loading))
                 return@Column
@@ -414,6 +416,7 @@ internal fun TokenBreakdownDetailSheet(
                         )
                     }
                 }
+            }
             }
         }
     }

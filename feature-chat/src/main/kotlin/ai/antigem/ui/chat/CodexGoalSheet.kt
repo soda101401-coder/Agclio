@@ -53,8 +53,6 @@ private fun formatElapsedCompact(seconds: Long): String {
     }
 }
 
-
-
 /**
  * Native goal management. Checklist progress is reported independently by the agent.
  */

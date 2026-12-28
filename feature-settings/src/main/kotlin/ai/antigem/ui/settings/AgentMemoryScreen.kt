@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsTopBarIconButton
 import ai.antigem.core.resources.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.platform.LocalResources
@@ -165,6 +166,18 @@ private fun AgentMemoryScopedScreen(
     var previewError by remember { mutableStateOf<String?>(null) }
     val uiScope = rememberCoroutineScope()
 
+    val createMemory = { editing = MemoryBridgeClient.Memory() }
+    val hasTopBarHost = LocalSettingsTopBarActions.current != null
+    if (hasTopBarHost) {
+        SettingsTopBarActions {
+            DsTopBarIconButton(
+                icon = DsRoundedIcons.Add,
+                contentDescription = stringResource(R.string.browser_screen_add),
+                onClick = createMemory,
+            )
+        }
+    }
+
     DsSettingsSubPage {
         DsSpacedColumn(verticalSpacing = AgclioDesign.spacing.sm) {
         val headerRowCount = when {
@@ -216,30 +229,32 @@ private fun AgentMemoryScopedScreen(
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-        val createMemory = { editing = MemoryBridgeClient.Memory() }
         DsSectionHeader(
             title = stringResource(R.string.agent_memory_screen_memories),
-            trailingAction = {
-                DsButton(
-                    text = stringResource(R.string.browser_screen_add),
-                    onClick = createMemory,
-                    kind = DsButtonKind.TEXT,
-                    leadingIcon = DsRoundedIcons.Add
-                )
-            }
+            trailingAction = if (!hasTopBarHost) {
+                {
+                    DsButton(
+                        text = stringResource(R.string.browser_screen_add),
+                        onClick = createMemory,
+                        kind = DsButtonKind.TEXT,
+                        leadingIcon = DsRoundedIcons.Add
+                    )
+                }
+            } else null
         )
         if (if (query.isEmpty()) initialLoading else search.pending) {
             DsLoadingRow(stringResource(R.string.bridge_ui_checking))
         }
-        Spacer(Modifier.height(AgclioDesign.spacing.sm))
-        DsSearchField(
-            value = search.input,
-            onValueChange = { search = search.withInput(it) },
-            placeholder = stringResource(R.string.agent_memory_screen_search_memories_and_past_chats),
-            clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(Modifier.height(4.dp))
+        if (memories.isNotEmpty() || search.input.isNotEmpty()) {
+            DsSearchField(
+                value = search.input,
+                onValueChange = { search = search.withInput(it) },
+                placeholder = stringResource(R.string.agent_memory_screen_search_memories_and_past_chats),
+                clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(AgclioDesign.spacing.xs))
+        }
 
         if (query.isNotEmpty()) {
             val response = search.response
@@ -271,14 +286,11 @@ private fun AgentMemoryScopedScreen(
                 )
             }
             if (memories.isEmpty() && !loading && loadError == null) {
-                DsSettingsGroup(1) {
-                    DsEmptyState(
-                        icon = DsRoundedIcons.Memory,
-                        title = stringResource(R.string.agclio_chat_no_memories),
-                        subtitle = stringResource(R.string.memory_manage_empty_hint),
-                        kind = DsEmptyStateKind.INLINE
-                    )
-                }
+                DsEmptyState(
+                    icon = DsRoundedIcons.Memory,
+                    title = stringResource(R.string.agclio_chat_no_memories),
+                    subtitle = stringResource(R.string.memory_manage_empty_hint),
+                )
             }
 
             val (always, global, projects) = remember(memories) {

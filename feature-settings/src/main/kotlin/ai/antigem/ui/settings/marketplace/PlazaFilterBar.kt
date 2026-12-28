@@ -43,7 +43,6 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun PlazaFilterBar(
     activeType: PlazaExtensionType,
-    onSelectType: (PlazaExtensionType) -> Unit,
     triggerLabel: String,
     hasActiveFilter: Boolean,
     sourceMenuOpen: Boolean,
@@ -68,7 +67,7 @@ internal fun PlazaFilterBar(
     Box(modifier=Modifier.fillMaxWidth()){
         val popupTrigger = rememberDsPopupTriggerState()
         ai.antigem.ui.designsystem.DsSettingsGroup(1){
-            ai.antigem.ui.designsystem.DsSettingsRow(title=stringResource(R.string.shared_mcp_browse_more),
+            ai.antigem.ui.designsystem.DsSettingsRow(title=stringResource(R.string.ext_plaza_filter_section),
                 modifier=Modifier.dsPopupMenuTrigger(expanded = sourceMenuOpen, trigger = popupTrigger, onOpen = { onSourceMenuOpenChange(true) }, kind = DsPopupSourceKind.BARE),
                 subtitle=triggerLabel,showChevron=true,onClick={onSourceMenuOpenChange(!sourceMenuOpen)})
         }
@@ -79,11 +78,6 @@ internal fun PlazaFilterBar(
                 maxMenuWidth = 256.dp,
                 belowAnchor = true,
             ) {
-                PlazaPopupSectionLabel(stringResource(R.string.shared_mcp_browse_more))
-                PlazaPopupCheckItem(stringResource(R.string.ext_plaza_type_mcp), activeType==PlazaExtensionType.MCP){onSelectType(PlazaExtensionType.MCP);onSourceMenuOpenChange(false)}
-                PlazaPopupCheckItem(stringResource(R.string.ext_plaza_type_skill), activeType==PlazaExtensionType.SKILLS){onSelectType(PlazaExtensionType.SKILLS);onSourceMenuOpenChange(false)}
-                PlazaPopupCheckItem(stringResource(R.string.ext_plaza_type_plugin), activeType==PlazaExtensionType.PLUGINS){onSelectType(PlazaExtensionType.PLUGINS);onSourceMenuOpenChange(false)}
-                DsHairlineDivider()
                 when (activeType) {
                     PlazaExtensionType.MCP -> {
                         PlazaPopupSectionLabel(stringResource(R.string.ext_plaza_source_section))

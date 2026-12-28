@@ -355,9 +355,13 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                         }
                     }
                 }
-                DsSectionFooter(stringResource(R.string.linux_system_storage_boundary))
-                Text(stringResource(R.string.linux_system_available, Formatter.formatFileSize(context, report.availableBytes)), style = AgclioDesign.typography.rowSubtitle)
-                Text(DateFormat.getDateTimeInstance().format(Date(report.scannedAt)), style = AgclioDesign.typography.rowSubtitle)
+                DsSectionFooter(
+                    listOf(
+                        stringResource(R.string.linux_system_storage_boundary),
+                        stringResource(R.string.linux_system_available, Formatter.formatFileSize(context, report.availableBytes)),
+                        DateFormat.getDateTimeInstance().format(Date(report.scannedAt))
+                    ).joinToString("\n")
+                )
             }
         }
         SystemSection.PATHS -> {

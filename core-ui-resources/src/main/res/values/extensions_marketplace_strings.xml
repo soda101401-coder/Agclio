@@ -75,14 +75,14 @@
     <string name="ext_plaza_detail_agent">Agent</string>
     <string name="ext_plaza_frontend">Plan distinctive web layouts, typography and colors.</string>
     <string name="ext_plaza_verify">Check tests and changes before reporting work complete.</string>
-    <string name="ext_plaza_astro">Search Astro docs. Queries go to the remote service.</string>
-    <string name="ext_plaza_nuxt">Browse Nuxt UI components and examples. Queries go to the remote service.</string>
+    <string name="ext_plaza_astro">Search Astro docs and examples</string>
+    <string name="ext_plaza_nuxt">Browse Nuxt UI components and examples</string>
     <string name="ext_plaza_humanizer">Polish Chinese text without changing its meaning. MIT.</string>
     <string name="ext_plaza_html_ppt">Make browser slides (HTML, not PPTX). Checks use Node; images may need another service. AGPL-3.0.</string>
     <string name="ext_plaza_marp_slide">Create multi-theme Markdown slide decks with 7 built-in styles and no scripts. MIT.</string>
     <string name="ext_plaza_poster_generator">74 Chinese/English and holiday poster visual grammars for image gen or layered HTML. MIT.</string>
     <string name="ext_plaza_ui_ux_pro_max">UI/UX palettes, fonts, and Compose/HTML rules. Optional local search script uses Python. MIT.</string>
-    <string name="ext_plaza_aihot">Search Chinese AI news and briefings. Queries go to AIHOT.</string>
+    <string name="ext_plaza_aihot">Search Chinese AI news and daily briefings</string>
     <string name="ext_plaza_setup">Reviews your project and suggests tools. Uses your Claude account and quota.</string>
     <string name="ext_plaza_simplify">Simplifies code with Opus. Can edit files and uses your Claude quota.</string>
     <string name="ext_plaza_official_plugins">Add this source to browse Claude Code Setup and Code Simplifier.</string>

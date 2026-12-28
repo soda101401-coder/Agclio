@@ -332,5 +332,3 @@ fun FloatingVideoPlayerOverlay(
         }
     }
 }
-
-

@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsTopBarIconButton
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.claude.ClaudeConfigManager
 import ai.antigem.data.agent.codex.CodexSessionFacade
@@ -69,21 +70,27 @@ internal fun ExtensionDiscoveryScreen(
         var pluginSourceOpen by rememberSaveable { mutableStateOf(false) }
         var pluginSourceBusy by remember { mutableStateOf(false) }
         var discoveryBusy by remember { mutableStateOf(false) }
+        var searchOpen by rememberSaveable { mutableStateOf(false) }
         var skillInstallSheet by remember { mutableStateOf<SkillsInstallSheetRequest?>(null) }
         val pluginSourceAvailable = canAddNativePluginSource(claude != null, codex != null, enabledAgents)
 
-        SettingsPageBody {
+        SettingsTopBarActions {
+            DsTopBarIconButton(
+                icon = if (searchOpen) DsRoundedIcons.Close else DsRoundedIcons.Search,
+                contentDescription = stringResource(R.string.shared_mcp_search_extensions),
+                onClick = { searchOpen = !searchOpen },
+            )
             if (pluginSourceAvailable) {
-                DsSettingsGroup(1) {
-                    DsSettingsRow(
-                        title = stringResource(R.string.ext_plaza_plugins_add_source),
-                        icon = DsRoundedIcons.Add,
-                        showChevron = true,
-                        enabled = !discoveryBusy && !pluginSourceBusy,
-                        onClick = { pluginSourceOpen = true },
-                    )
-                }
+                DsTopBarIconButton(
+                    icon = DsRoundedIcons.Add,
+                    contentDescription = stringResource(R.string.ext_plaza_plugins_add_source),
+                    enabled = !discoveryBusy && !pluginSourceBusy,
+                    onClick = { pluginSourceOpen = true },
+                )
             }
+        }
+
+        SettingsPageBody {
             UnifiedExtensionsPlaza(
                 mcpManager = mcpManager,
                 claude = claude,
@@ -97,6 +104,7 @@ internal fun ExtensionDiscoveryScreen(
                 onOpenCodexSource = openCodexSource,
                 onNavigateToInstalled = onOpenMcp,
                 onNavigateToInstalledSkills = onOpenSkills,
+                searchOpen = searchOpen,
                 onBusyChanged = { discoveryBusy = it },
             )
         }
