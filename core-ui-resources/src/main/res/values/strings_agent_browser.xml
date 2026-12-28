@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agent_browser_title">Browser</string>
+    <string name="agent_browser_live_badge">Live</string>
+    <string name="agent_browser_handoff_badge">Takeover needed</string>
+    <string name="agent_browser_takeover_action">Take over</string>
+    <string name="agent_browser_resume_agent_action">Hand back</string>
+    <string name="agent_browser_handoff_complete_button">Done, hand back to agent</string>
+    <string name="agent_browser_handoff_cancel_button">Cancel</string>
+    <string name="agent_browser_back">Back</string>
+    <string name="agent_browser_forward">Forward</string>
+    <string name="agent_browser_refresh">Reload</string>
+    <string name="agent_browser_tabs">Tabs</string>
+    <string name="agent_browser_new_tab">New tab</string>
+    <string name="agent_browser_close_tab">Close tab</string>
+    <string name="agent_browser_more_actions">More actions</string>
+    <string name="agent_browser_copy_url">Copy link</string>
+    <string name="agent_browser_url_copied">Link copied</string>
+    <string name="agent_browser_viewport_desktop">Desktop site</string>
+    <string name="agent_browser_viewport_mobile">Mobile site</string>
+    <string name="agent_browser_pause_agent">Pause agent</string>
+    <string name="agent_browser_resume_agent">Resume agent</string>
+    <string name="agent_browser_dismiss_preview">Hide live preview</string>
+    <string name="agent_browser_close_sheet">Close</string>
+    <string name="agent_browser_blank_tab">New tab</string>
+</resources>

@@ -671,6 +671,9 @@ class MainActivity : ComponentActivity() {
                                     // the built-in video player, full screen (from chat videos, tapped paths and Files)
                                     com.agclio.ui.components.FullscreenVideoHost()
 
+                                    // Unified background controllable browser host & top-level takeover sheet
+                                    com.agclio.ui.components.AgentBrowserHostBridge()
+
                                     // Files shared or opened from other apps: ask what to do (open in the editor, save to a folder)
                                     IncomingShareHost(
                                         context = context,

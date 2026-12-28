@@ -1,12 +1,15 @@
 package com.agclio.data.webpreview
 
 import java.net.URI
+import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import com.agclio.data.session.AgclioV2ServicesClient
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -88,6 +91,23 @@ data class ViteErrorOverlayInfo(
     }.trimEnd()
 }
 
+data class WebPreviewTabSummary(
+    val id: String,
+    val url: String = "",
+    val title: String = "",
+    val loading: Boolean = false,
+    val active: Boolean = false,
+)
+
+enum class WebPreviewHandoffOutcome { COMPLETED, CANCELLED, TIMED_OUT }
+
+data class WebPreviewHandoffState(
+    val id: String,
+    val reason: String,
+    val url: String = "",
+    val requestedAtMs: Long = System.currentTimeMillis(),
+)
+
 data class WebPreviewState(
     val source: WebPreviewSource? = null,
     val url: String = "",
@@ -109,15 +129,35 @@ data class WebPreviewState(
     val colorScheme: String = "system",
     val motionPaused: Boolean = false,
     val networkSim: String = "normal",
+    val tabs: List<WebPreviewTabSummary> = emptyList(),
+    val activeTabId: String = "",
+    val canGoBack: Boolean = false,
+    val canGoForward: Boolean = false,
+    val handoff: WebPreviewHandoffState? = null,
+    val agentDriving: Boolean = false,
+    val lastAgentActivityTs: Long = 0L,
+    val takeoverSheetOpen: Boolean = false,
 )
 
-/** Live WebView host attached while the Run screen's Preview tab is active. */
+/** Live WebView host attached by either RunScreen Preview or the background offscreen host. */
 interface WebPreviewHost {
     suspend fun navigate(url: String): JSONObject
     suspend fun reload(): JSONObject
     suspend fun evaluateJson(script: String): JSONObject
     suspend fun captureScreenshot(savePath: String?): JSONObject
     suspend fun setViewport(viewport: WebPreviewViewport): JSONObject
+
+    suspend fun listTabs(): JSONObject = JSONObject().put("ok", true).put("tabs", JSONArray())
+    suspend fun newTab(url: String? = null): JSONObject =
+        JSONObject().put("ok", false).put("error", "Multi-tab is not supported by the active preview host.")
+    suspend fun selectTab(tabId: String): JSONObject =
+        JSONObject().put("ok", false).put("error", "Multi-tab is not supported by the active preview host.")
+    suspend fun closeTab(tabId: String): JSONObject =
+        JSONObject().put("ok", false).put("error", "Multi-tab is not supported by the active preview host.")
+    suspend fun goBack(): JSONObject =
+        JSONObject().put("ok", false).put("error", "Navigation history is not supported by the active preview host.")
+    suspend fun goForward(): JSONObject =
+        JSONObject().put("ok", false).put("error", "Navigation history is not supported by the active preview host.")
 }
 
 /**
@@ -132,6 +172,7 @@ object WebPreviewBridge {
     )
     private const val MAX_PINS = 12
     private const val MAX_ROUTES = 12
+    const val MAX_TABS = 6
 
     private val _state = MutableStateFlow(WebPreviewState())
     val state: StateFlow<WebPreviewState> = _state.asStateFlow()
@@ -201,6 +242,15 @@ object WebPreviewBridge {
     private var activeHost: WebPreviewHost? = null
 
     @Volatile
+    private var backgroundHostProvider: (suspend () -> WebPreviewHost?)? = null
+
+    private val hostEnsureMutex = Mutex()
+    private val handoffMutex = Mutex()
+
+    @Volatile
+    private var activeHandoffDeferred: Pair<String, CompletableDeferred<WebPreviewHandoffOutcome>>? = null
+
+    @Volatile
     private var snapshotRevision: Int = 0
 
     @Volatile
@@ -208,6 +258,10 @@ object WebPreviewBridge {
 
     @Volatile
     private var docEpoch: Int = 0
+
+    fun registerBackgroundHostProvider(provider: (suspend () -> WebPreviewHost?)?) {
+        backgroundHostProvider = provider
+    }
 
     fun attachHost(host: WebPreviewHost) {
         activeHost = host
@@ -218,8 +272,62 @@ object WebPreviewBridge {
         if (activeHost === host) {
             activeHost = null
             _state.update {
-                it.copy(attached = false, loading = false, pickerActive = false, agentAction = null)
+                it.copy(
+                    attached = false,
+                    loading = false,
+                    pickerActive = false,
+                    agentAction = null,
+                )
             }
+        }
+    }
+
+    private suspend fun ensureHost(): WebPreviewHost? {
+        activeHost?.let { return it }
+        return hostEnsureMutex.withLock {
+            activeHost?.let { return@withLock it }
+            val created = backgroundHostProvider?.invoke() ?: return@withLock null
+            activeHost = created
+            _state.update { it.copy(attached = true) }
+            created
+        }
+    }
+
+    private fun markAgentActivity() {
+        val now = System.currentTimeMillis()
+        _state.update { it.copy(agentDriving = true, lastAgentActivityTs = now) }
+    }
+
+    fun openTakeoverSheet() {
+        _state.update { it.copy(takeoverSheetOpen = true) }
+    }
+
+    fun closeTakeoverSheet() {
+        _state.update { it.copy(takeoverSheetOpen = false) }
+    }
+
+    fun dismissLivePreview() {
+        completeHandoff(resume = false)
+        _state.update {
+            it.copy(
+                agentDriving = false,
+                agentPaused = false,
+                agentAction = null,
+                takeoverSheetOpen = false,
+            )
+        }
+    }
+
+    fun updateTabs(tabs: List<WebPreviewTabSummary>, activeTabId: String) {
+        val active = tabs.firstOrNull { it.id == activeTabId } ?: tabs.firstOrNull { it.active }
+        _state.update { cur ->
+            cur.copy(
+                tabs = tabs,
+                activeTabId = active?.id ?: activeTabId,
+                url = active?.url?.ifBlank { cur.url } ?: cur.url,
+                title = active?.title?.ifBlank { cur.title } ?: cur.title,
+                loading = active?.loading ?: cur.loading,
+            )
         }
     }
 
@@ -394,6 +502,17 @@ object WebPreviewBridge {
 
     fun statusJson(): JSONObject {
         val s = _state.value
+        val tabsArray = JSONArray().apply {
+            s.tabs.forEach { tab ->
+                put(JSONObject().apply {
+                    put("id", tab.id)
+                    put("url", tab.url)
+                    put("title", tab.title)
+                    put("loading", tab.loading)
+                    put("active", tab.active)
+                })
+            }
+        }
         return JSONObject().apply {
             put("attached", s.attached)
             put("url", s.url)
@@ -406,22 +525,149 @@ object WebPreviewBridge {
             put("pinnedCount", s.pinnedElements.size)
             put("hasViteErrorOverlay", s.viteOverlay != null)
             put("agentPaused", s.agentPaused)
+            put("agentDriving", s.agentDriving)
             put("hmrStatus", s.hmrStatus)
             put("docEpoch", docEpoch)
+            put("activeTabId", s.activeTabId)
+            put("tabCount", s.tabs.size)
+            put("tabs", tabsArray)
+            put("canGoBack", s.canGoBack)
+            put("canGoForward", s.canGoForward)
+            put("handoffPending", s.handoff != null)
+            if (s.handoff != null) put("handoffReason", s.handoff.reason)
         }
     }
 
     suspend fun navigate(url: String): JSONObject {
         val normalized = normalizeUrl(url)
         if (normalized.isBlank()) return errorJson("Invalid or empty URL")
-        val host = activeHost
+        markAgentActivity()
+        val host = ensureHost()
         if (host != null) return host.navigate(normalized)
         requestOpen(normalized)
         return JSONObject().apply {
             put("ok", true)
             put("url", normalized)
-            put("note", "Preview tab is not mounted yet; queued URL for when the user opens Run -> Preview.")
+            put("note", "Preview host is not mounted yet; queued URL for when the browser host starts.")
         }
+    }
+
+    suspend fun manageTabs(
+        action: String,
+        url: String? = null,
+        tabId: String? = null,
+    ): JSONObject {
+        val op = action.trim().lowercase()
+        val host = ensureHost() ?: return notAttachedJson()
+        return when (op) {
+            "list" -> host.listTabs()
+            "new" -> {
+                markAgentActivity()
+                val normalized = if (url.isNullOrBlank()) null else {
+                    normalizeUrl(url).also { if (it.isBlank()) return errorJson("Invalid URL: '$url'") }
+                }
+                host.newTab(normalized)
+            }
+            "select" -> {
+                val target = tabId?.trim().orEmpty()
+                if (target.isBlank()) return errorJson("tab_id is required for action 'select'.")
+                markAgentActivity()
+                host.selectTab(target)
+            }
+            "close" -> {
+                val target = tabId?.trim().orEmpty()
+                if (target.isBlank()) return errorJson("tab_id is required for action 'close'.")
+                host.closeTab(target)
+            }
+            else -> errorJson("Unsupported tabs action '$action'. Use list, new, select, or close.")
+        }
+    }
+
+    suspend fun goBack(): JSONObject {
+        val host = ensureHost() ?: return notAttachedJson()
+        return host.goBack()
+    }
+
+    suspend fun goForward(): JSONObject {
+        val host = ensureHost() ?: return notAttachedJson()
+        return host.goForward()
+    }
+
+    suspend fun requestHandoff(
+        reason: String,
+        timeoutMs: Long = 300_000L,
+    ): JSONObject {
+        val cleanReason = reason.trim().ifBlank { "Manual interaction required in browser." }
+        val boundedTimeout = timeoutMs.coerceIn(200L, 600_000L)
+        ensureHost()
+        val handoffId = UUID.randomUUID().toString()
+        val deferred = CompletableDeferred<WebPreviewHandoffOutcome>()
+        handoffMutex.withLock {
+            activeHandoffDeferred?.second?.complete(WebPreviewHandoffOutcome.CANCELLED)
+            activeHandoffDeferred = handoffId to deferred
+            val currentUrl = _state.value.url
+            _state.update {
+                it.copy(
+                    agentDriving = true,
+                    agentPaused = true,
+                    takeoverSheetOpen = true,
+                    lastAgentActivityTs = System.currentTimeMillis(),
+                    handoff = WebPreviewHandoffState(
+                        id = handoffId,
+                        reason = cleanReason,
+                        url = currentUrl,
+                    ),
+                )
+            }
+        }
+        val outcome = try {
+            withTimeoutOrNull(boundedTimeout) { deferred.await() } ?: WebPreviewHandoffOutcome.TIMED_OUT
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } finally {
+            withContext(NonCancellable) {
+                handoffMutex.withLock {
+                    if (activeHandoffDeferred?.first == handoffId) {
+                        activeHandoffDeferred = null
+                    }
+                    _state.update { cur ->
+                        if (cur.handoff?.id == handoffId) {
+                            cur.copy(handoff = null, agentPaused = false)
+                        } else cur
+                    }
+                }
+            }
+        }
+        val current = _state.value
+        val statusStr = when (outcome) {
+            WebPreviewHandoffOutcome.COMPLETED -> "completed"
+            WebPreviewHandoffOutcome.CANCELLED -> "cancelled"
+            WebPreviewHandoffOutcome.TIMED_OUT -> "timed_out"
+        }
+        return JSONObject().apply {
+            put("ok", outcome == WebPreviewHandoffOutcome.COMPLETED)
+            put("status", statusStr)
+            put("reason", cleanReason)
+            put("url", current.url)
+            put("title", current.title)
+            put("activeTabId", current.activeTabId)
+            if (outcome != WebPreviewHandoffOutcome.COMPLETED) {
+                put("error", "Human handoff did not complete (status=$statusStr).")
+            }
+        }
+    }
+
+    fun completeHandoff(resume: Boolean = true): Boolean {
+        val current = activeHandoffDeferred ?: return false
+        activeHandoffDeferred = null
+        val outcome = if (resume) WebPreviewHandoffOutcome.COMPLETED else WebPreviewHandoffOutcome.CANCELLED
+        current.second.complete(outcome)
+        _state.update { cur ->
+            if (cur.handoff?.id == current.first) {
+                cur.copy(handoff = null, agentPaused = false)
+            } else cur
+        }
+        return true
     }
 
     suspend fun setViewport(mode: String): JSONObject {
@@ -432,12 +678,12 @@ object WebPreviewBridge {
             else -> return errorJson("Unsupported viewport '$mode'. Use mobile, tablet, or desktop.")
         }
         _state.update { it.copy(viewport = target) }
-        val host = activeHost ?: return JSONObject().put("ok", true).put("viewport", target.name.lowercase())
+        val host = ensureHost() ?: return JSONObject().put("ok", true).put("viewport", target.name.lowercase())
         return host.setViewport(target)
     }
 
     suspend fun getConsole(level: String?, limit: Int): JSONObject {
-        val host = activeHost ?: return notAttachedJson()
+        val host = ensureHost() ?: return notAttachedJson()
         val levelArg = if (level.isNullOrBlank()) "null" else JSONObject.quote(level)
         return host.evaluateJson(
             "JSON.stringify({ok:true,logs:(window.__agclioPreview?window.__agclioPreview.getConsole($levelArg,$limit):[])})"
@@ -445,14 +691,15 @@ object WebPreviewBridge {
     }
 
     suspend fun getNetwork(failedOnly: Boolean, limit: Int): JSONObject {
-        val host = activeHost ?: return notAttachedJson()
+        val host = ensureHost() ?: return notAttachedJson()
         return host.evaluateJson(
             "JSON.stringify({ok:true,requests:(window.__agclioPreview?window.__agclioPreview.getNetwork($failedOnly,$limit):[])})"
         )
     }
 
     suspend fun snapshot(inViewportOnly: Boolean, maxElements: Int, diff: Boolean = false): JSONObject {
-        val host = activeHost ?: return notAttachedJson()
+        markAgentActivity()
+        val host = ensureHost() ?: return notAttachedJson()
         val res = host.evaluateJson(
             "JSON.stringify(window.__agclioPreview?window.__agclioPreview.snapshot({inViewportOnly:$inViewportOnly,maxElements:$maxElements}):{ok:false,error:'Probe not injected'})"
         )
@@ -490,7 +737,8 @@ object WebPreviewBridge {
         settle: Boolean = true,
         timeoutMs: Int = 3000,
     ): JSONObject {
-        val host = activeHost ?: return notAttachedJson()
+        markAgentActivity()
+        val host = ensureHost() ?: return notAttachedJson()
         if (_state.value.agentPaused && op in setOf("click", "type", "scroll", "reload")) {
             return errorJson("Web Preview automation is paused by the user. Ask the user to tap Resume before retrying.")
         }
@@ -547,28 +795,28 @@ object WebPreviewBridge {
     }
 
     suspend fun audit(): JSONObject {
-        val host = activeHost ?: return notAttachedJson()
+        val host = ensureHost() ?: return notAttachedJson()
         return host.evaluateJson(
             "JSON.stringify(window.__agclioPreview?window.__agclioPreview.audit():{ok:false,error:'Probe not injected'})"
         )
     }
 
     suspend fun getStorage(): JSONObject {
-        val host = activeHost ?: return notAttachedJson()
+        val host = ensureHost() ?: return notAttachedJson()
         return host.evaluateJson(
             "JSON.stringify(window.__agclioPreview?window.__agclioPreview.getStorage():{ok:false,error:'Probe not injected'})"
         )
     }
 
     suspend fun evalExpr(expression: String): JSONObject {
-        val host = activeHost ?: return notAttachedJson()
+        val host = ensureHost() ?: return notAttachedJson()
         return host.evaluateJson(
             "JSON.stringify(window.__agclioPreview?window.__agclioPreview.evalExpr(${JSONObject.quote(expression)}):{ok:false,error:'Probe not injected'})"
         )
     }
 
     suspend fun screenshot(savePath: String?): JSONObject {
-        val host = activeHost ?: return notAttachedJson()
+        val host = ensureHost() ?: return notAttachedJson()
         return host.captureScreenshot(savePath)
     }
 

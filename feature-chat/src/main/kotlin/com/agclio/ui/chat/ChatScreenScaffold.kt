@@ -486,6 +486,9 @@ internal fun ChatScreenScaffold(
                                         isVisible && dialogs.settingsRequest == null && !drawerFullyOpen)
                                     ChatBackgroundAction(viewModel, currentConv, composerUiState.activeRunState,
                                         isVisible && dialogs.settingsRequest == null && !drawerFullyOpen)
+                                    com.agclio.ui.components.AgentBrowserInlinePreviewHost(
+                                        visible = isVisible && dialogs.settingsRequest == null && !drawerFullyOpen
+                                    )
                                 }
                                 ChatComposerArea(
                                     viewModel = viewModel,

@@ -107,7 +107,10 @@ internal fun InteractiveUiPreviewFooterOverlay(
     title: String,
     showLiveBadge: Boolean,
     onOpenFullscreen: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    badgeText: String? = null,
+    badgeColor: Color = AppColors.success,
+    actionLabel: String? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val fadeBase = if (com.agclio.theme.isAppInDarkTheme()) scheme.background else scheme.surfaceContainerLow
@@ -145,7 +148,7 @@ internal fun InteractiveUiPreviewFooterOverlay(
                 Row(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(AppColors.success.copy(alpha = 0.12f))
+                        .background(badgeColor.copy(alpha = 0.12f))
                         .padding(horizontal = 8.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -154,13 +157,13 @@ internal fun InteractiveUiPreviewFooterOverlay(
                         modifier = Modifier
                             .size(6.dp)
                             .clip(CircleShape)
-                            .background(AppColors.success)
+                            .background(badgeColor)
                     )
                     Text(
-                        text = stringResource(R.string.interactive_ui_view_live_badge),
+                        text = badgeText ?: stringResource(R.string.interactive_ui_view_live_badge),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
-                        color = AppColors.success,
+                        color = badgeColor,
                         maxLines = 1,
                     )
                 }
@@ -173,7 +176,7 @@ internal fun InteractiveUiPreviewFooterOverlay(
                 .background(scheme.primary)
                 .clickable(
                     role = Role.Button,
-                    onClickLabel = stringResource(R.string.interactive_ui_view_open_fullscreen),
+                    onClickLabel = actionLabel ?: stringResource(R.string.interactive_ui_view_open_fullscreen),
                     onClick = onOpenFullscreen
                 )
                 .padding(horizontal = 13.dp, vertical = 7.dp),
@@ -181,7 +184,7 @@ internal fun InteractiveUiPreviewFooterOverlay(
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Text(
-                text = stringResource(R.string.interactive_ui_view_open_fullscreen),
+                text = actionLabel ?: stringResource(R.string.interactive_ui_view_open_fullscreen),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = scheme.onPrimary,

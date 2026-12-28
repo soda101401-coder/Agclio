@@ -17,11 +17,13 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
     override val endpoint = AndroidLocalBridgeServer.McpEndpoint.WEB_PREVIEW
 
     override fun instructions(context: Context?): String =
-        "Controls Agclio's in-app Web Dev Preview (Android WebView). " +
-            "Use web_preview_snapshot (with diff=true after actions to save tokens) for compact @eN refs, " +
+        "Controls Agclio's unified built-in controllable browser (Android WebView, auto-hosted in the background even when Run -> Preview is closed). " +
+            "Use web_preview_navigate and web_preview_tabs (list/new/select/close, up to 6 tabs) to manage pages, " +
+            "web_preview_snapshot (with diff=true after actions to save tokens) for compact @eN refs, " +
+            "web_preview_act for click/type/scroll/reload/wait_idle/wait_text/wait_selector (auto-settles DOM & network), " +
+            "web_preview_handoff when login, 2FA, CAPTCHA, or human confirmation is required (suspends until the user finishes and hands control back), " +
             "web_preview_audit for zero-vision layout/overflow/broken-image/a11y checks, " +
             "web_preview_console / web_preview_network / web_preview_storage for runtime state, " +
-            "web_preview_act for click/type/scroll/reload/wait_idle/wait_text/wait_selector (auto-settles DOM & network), " +
             "web_preview_viewport for mobile/tablet/desktop presets, and web_preview_screenshot " +
             "(saves PNG to disk and returns the file path) only when visual inspection is needed."
 
@@ -122,6 +124,29 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
                 put("save_path", prop("string", "Optional absolute file path for the PNG. Defaults to app cache directory."))
             },
         ))
+        put(tool(
+            name = "web_preview_tabs",
+            description = "Manage multi-tab browser sessions (up to 6 tabs): list open tabs, open a new tab, switch active tab, or close a tab.",
+            properties = JSONObject().apply {
+                put("action", JSONObject().apply {
+                    put("type", "string")
+                    put("enum", JSONArray(listOf("list", "new", "select", "close")))
+                    put("description", "Tab management action")
+                })
+                put("url", prop("string", "Optional URL to load when action is 'new'"))
+                put("tab_id", prop("string", "Target tab ID (e.g. tab-1), required when action is 'select' or 'close'"))
+            },
+            required = listOf("action"),
+        ))
+        put(tool(
+            name = "web_preview_handoff",
+            description = "Pause browser automation and hand the live browser sheet to the user for manual login, 2FA, CAPTCHA, or confirmation. Suspends until the user taps resume or timeout expires.",
+            properties = JSONObject().apply {
+                put("reason", prop("string", "Short user-facing explanation of what manual step is needed (e.g. 'Complete sign-in and 2FA verification')"))
+                put("timeout_ms", prop("integer", "Max wait time in milliseconds before timing out (default 300000, max 600000)"))
+            },
+            required = listOf("reason"),
+        ))
     }
 
     override fun canHandleTool(toolName: String): Boolean = toolName.startsWith("web_preview_")
@@ -156,6 +181,15 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
             "web_preview_storage" -> WebPreviewBridge.getStorage()
             "web_preview_eval" -> WebPreviewBridge.evalExpr(args.optString("expression"))
             "web_preview_screenshot" -> WebPreviewBridge.screenshot(args.optString("save_path").ifBlank { null })
+            "web_preview_tabs" -> WebPreviewBridge.manageTabs(
+                action = args.optString("action"),
+                url = args.optString("url").ifBlank { null },
+                tabId = args.optString("tab_id").ifBlank { null },
+            )
+            "web_preview_handoff" -> WebPreviewBridge.requestHandoff(
+                reason = args.optString("reason"),
+                timeoutMs = args.optLong("timeout_ms", 300_000L).coerceIn(10_000L, 600_000L),
+            )
             else -> JSONObject().put("ok", false).put("error", "Unknown tool: $toolName")
         }
         val isError = result.has("ok") && !result.optBoolean("ok", true)

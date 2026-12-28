@@ -4,6 +4,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -171,5 +176,85 @@ class WebPreviewBridgeTest {
         assertEquals("@e3", act?.ref)
         WebPreviewBridge.clearAgentAction()
         assertNull(WebPreviewBridge.state.value.agentAction)
+    }
+
+    @Test
+    fun backgroundHostProvider_autoAttachesAndRoutesMultiTabCommands() = runBlocking {
+        val openedTabs = mutableListOf<String>()
+        var selectedTab = ""
+        var closedTab = ""
+        val fakeHost = object : WebPreviewHost {
+            override suspend fun navigate(url: String) = JSONObject().put("ok", true).put("url", url)
+            override suspend fun reload() = JSONObject().put("ok", true)
+            override suspend fun evaluateJson(script: String) = JSONObject().put("ok", true)
+            override suspend fun captureScreenshot(savePath: String?) = JSONObject().put("ok", true)
+            override suspend fun setViewport(viewport: WebPreviewViewport) = JSONObject().put("ok", true)
+            override suspend fun listTabs() = JSONObject().put("ok", true).put("tabs", JSONArray())
+            override suspend fun newTab(url: String?): JSONObject {
+                openedTabs.add(url.orEmpty())
+                return JSONObject().put("ok", true).put("tabId", "tab-${openedTabs.size}")
+            }
+            override suspend fun selectTab(tabId: String): JSONObject {
+                selectedTab = tabId
+                return JSONObject().put("ok", true).put("activeTabId", tabId)
+            }
+            override suspend fun closeTab(tabId: String): JSONObject {
+                closedTab = tabId
+                return JSONObject().put("ok", true).put("closedTabId", tabId)
+            }
+        }
+        try {
+            WebPreviewBridge.registerBackgroundHostProvider { fakeHost }
+            val nav = WebPreviewBridge.navigate("https://example.com")
+            assertTrue(nav.optBoolean("ok"))
+            assertTrue(WebPreviewBridge.state.value.attached)
+            assertTrue(WebPreviewBridge.state.value.agentDriving)
+
+            val created = WebPreviewBridge.manageTabs("new", url = "5173")
+            assertTrue(created.optBoolean("ok"))
+            assertEquals(listOf("http://localhost:5173"), openedTabs)
+
+            val switched = WebPreviewBridge.manageTabs("select", tabId = "tab-1")
+            assertTrue(switched.optBoolean("ok"))
+            assertEquals("tab-1", selectedTab)
+
+            val closed = WebPreviewBridge.manageTabs("close", tabId = "tab-1")
+            assertTrue(closed.optBoolean("ok"))
+            assertEquals("tab-1", closedTab)
+        } finally {
+            WebPreviewBridge.registerBackgroundHostProvider(null)
+            WebPreviewBridge.detachHost(fakeHost)
+            WebPreviewBridge.dismissLivePreview()
+        }
+    }
+
+    @Test
+    fun requestHandoff_suspendsUntilCompleteHandoffAndHandlesTimeout() = runBlocking {
+        try {
+            val job = async {
+                WebPreviewBridge.requestHandoff(reason = "Complete 2FA login", timeoutMs = 5_000L)
+            }
+            delay(60)
+            val pending = WebPreviewBridge.state.value.handoff
+            assertNotNull(pending)
+            assertEquals("Complete 2FA login", pending?.reason)
+            assertTrue(WebPreviewBridge.state.value.agentPaused)
+            assertTrue(WebPreviewBridge.state.value.takeoverSheetOpen)
+            assertTrue(WebPreviewBridge.statusJson().optBoolean("handoffPending"))
+
+            assertTrue(WebPreviewBridge.completeHandoff(resume = true))
+            val result = job.await()
+            assertTrue(result.optBoolean("ok"))
+            assertEquals("completed", result.optString("status"))
+            assertNull(WebPreviewBridge.state.value.handoff)
+            assertFalse(WebPreviewBridge.state.value.agentPaused)
+
+            val timedOut = WebPreviewBridge.requestHandoff(reason = "Timeout check", timeoutMs = 220L)
+            assertFalse(timedOut.optBoolean("ok"))
+            assertEquals("timed_out", timedOut.optString("status"))
+            assertNull(WebPreviewBridge.state.value.handoff)
+        } finally {
+            WebPreviewBridge.dismissLivePreview()
+        }
     }
 }

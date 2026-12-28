@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agent_browser_title">浏览器</string>
+    <string name="agent_browser_live_badge">实时</string>
+    <string name="agent_browser_handoff_badge">等待接管</string>
+    <string name="agent_browser_takeover_action">接管</string>
+    <string name="agent_browser_resume_agent_action">交回</string>
+    <string name="agent_browser_handoff_complete_button">完成操作，交回智能体继续</string>
+    <string name="agent_browser_handoff_cancel_button">取消</string>
+    <string name="agent_browser_back">后退</string>
+    <string name="agent_browser_forward">前进</string>
+    <string name="agent_browser_refresh">刷新</string>
+    <string name="agent_browser_tabs">标签页</string>
+    <string name="agent_browser_new_tab">新建标签页</string>
+    <string name="agent_browser_close_tab">关闭标签页</string>
+    <string name="agent_browser_more_actions">更多操作</string>
+    <string name="agent_browser_copy_url">复制链接</string>
+    <string name="agent_browser_url_copied">已复制链接</string>
+    <string name="agent_browser_viewport_desktop">切换桌面版</string>
+    <string name="agent_browser_viewport_mobile">切换移动版</string>
+    <string name="agent_browser_pause_agent">暂停智能体</string>
+    <string name="agent_browser_resume_agent">恢复智能体</string>
+    <string name="agent_browser_dismiss_preview">收起实时预览</string>
+    <string name="agent_browser_close_sheet">关闭</string>
+    <string name="agent_browser_blank_tab">新标签页</string>
+</resources>

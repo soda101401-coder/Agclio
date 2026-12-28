@@ -1,0 +1,478 @@
+package com.agclio.ui.components
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.WebSettings
+import android.widget.FrameLayout
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import com.agclio.data.webpreview.WebPreviewBridge
+import com.agclio.data.webpreview.WebPreviewHost
+import com.agclio.data.webpreview.WebPreviewScripts
+import com.agclio.data.webpreview.WebPreviewTabSummary
+import com.agclio.data.webpreview.WebPreviewViewport
+import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.resume
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONObject
+
+private const val BACKGROUND_DESKTOP_USER_AGENT =
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+
+/**
+ * Process-scoped background multi-tab [PreviewWebView] host backing [WebPreviewBridge].
+ *
+ * Keeps up to [WebPreviewBridge.MAX_TABS] live Android System WebView tabs hosted inside
+ * an invisible offscreen container attached to the Activity window so models can navigate,
+ * snapshot, act, and capture screenshots even when no preview UI is open. When the user
+ * views the inline chat preview card or opens the fullscreen takeover sheet, the active
+ * tab's [PreviewWebView] is reparented seamlessly with zero page reload.
+ */
+class BackgroundWebPreviewHost(
+    private val context: Context,
+    private val offscreenContainer: FrameLayout,
+) : WebPreviewHost {
+
+    private class BrowserTab(
+        val id: String,
+        val webView: PreviewWebView,
+        var url: String = "",
+        var title: String = "",
+        var loading: Boolean = false,
+        var canGoBack: Boolean = false,
+        var canGoForward: Boolean = false,
+        var bridgeRules: Set<String> = emptySet(),
+    )
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val tabCounter = AtomicInteger(0)
+    private val tabs = mutableListOf<BrowserTab>()
+    private var activeTabId: String = ""
+    private var viewport: WebPreviewViewport = WebPreviewViewport.MOBILE
+    private var inlineSurface: FrameLayout? = null
+    private var sheetSurface: FrameLayout? = null
+    private var destroyed = false
+
+    fun bindInlineSurface(surface: FrameLayout) {
+        if (destroyed) return
+        inlineSurface = surface
+        reconcileActiveSurface()
+    }
+
+    fun unbindInlineSurface(surface: FrameLayout) {
+        if (inlineSurface === surface) {
+            inlineSurface = null
+            reconcileActiveSurface()
+        }
+    }
+
+    fun bindSheetSurface(surface: FrameLayout) {
+        if (destroyed) return
+        sheetSurface = surface
+        reconcileActiveSurface()
+    }
+
+    fun unbindSheetSurface(surface: FrameLayout) {
+        if (sheetSurface === surface) {
+            sheetSurface = null
+            reconcileActiveSurface()
+        }
+    }
+
+    fun destroy() {
+        if (destroyed) return
+        destroyed = true
+        inlineSurface = null
+        sheetSurface = null
+        tabs.forEach { tab ->
+            runCatching {
+                tab.webView.releaseCallbacks()
+                (tab.webView.parent as? ViewGroup)?.removeView(tab.webView)
+                tab.webView.stopLoading()
+                tab.webView.destroy()
+            }
+        }
+        tabs.clear()
+        activeTabId = ""
+        scope.cancel()
+        WebPreviewBridge.detachHost(this)
+    }
+
+    private fun ensureActiveTab(): BrowserTab {
+        val existing = tabs.firstOrNull { it.id == activeTabId && !it.webView.rendererGone }
+        if (existing != null) return existing
+        val fallback = tabs.firstOrNull { !it.webView.rendererGone }
+        if (fallback != null) {
+            activeTabId = fallback.id
+            reconcileActiveSurface()
+            publishState()
+            return fallback
+        }
+        return createTabLocked(initialUrl = null, makeActive = true)
+    }
+
+    private fun createTabLocked(initialUrl: String?, makeActive: Boolean): BrowserTab {
+        val id = "tab-${tabCounter.incrementAndGet()}"
+        lateinit var tab: BrowserTab
+        val webView = PreviewWebView(context).apply {
+            settings.loadWithOverviewMode = true
+            settings.cacheMode = WebSettings.LOAD_DEFAULT
+            settings.builtInZoomControls = true
+            if (viewport == WebPreviewViewport.DESKTOP) {
+                settings.userAgentString = BACKGROUND_DESKTOP_USER_AGENT
+            }
+            CookieManager.getInstance().setAcceptCookie(true)
+            onNavigationStarted = { url ->
+                tab.url = url
+                tab.loading = true
+                tab.canGoBack = canGoBack()
+                tab.canGoForward = canGoForward()
+                registerBridgeListenerIfNeeded(tab, url)
+                if (tab.id == activeTabId) {
+                    WebPreviewBridge.onPageStarted()
+                }
+                publishState()
+            }
+            onNavigationFinished = { url ->
+                tab.url = url
+                tab.title = title.orEmpty()
+                tab.loading = false
+                tab.canGoBack = canGoBack()
+                tab.canGoForward = canGoForward()
+                registerBridgeListenerIfNeeded(tab, url)
+                injectProbe(this)
+                publishState()
+            }
+            onPageVisible = {
+                tab.title = title.orEmpty()
+                injectProbe(this)
+                publishState()
+            }
+            onLoadFailure = {
+                tab.loading = false
+                publishState()
+            }
+            onRendererExit = {
+                tab.loading = false
+                publishState()
+            }
+        }
+        tab = BrowserTab(
+            id = id,
+            webView = webView,
+            url = initialUrl.orEmpty(),
+        )
+        tabs.add(tab)
+        if (makeActive || activeTabId.isBlank()) {
+            activeTabId = id
+        }
+        reconcileActiveSurface()
+        if (!initialUrl.isNullOrBlank()) {
+            registerBridgeListenerIfNeeded(tab, initialUrl)
+            webView.openPreviewUrl(initialUrl)
+        }
+        publishState()
+        return tab
+    }
+
+    private fun registerBridgeListenerIfNeeded(tab: BrowserTab, targetUrl: String) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
+        val rules = WebPreviewBridge.allowedOriginRulesFor(targetUrl)
+        if (rules.isEmpty() || rules == tab.bridgeRules) return
+        runCatching {
+            WebViewCompat.removeWebMessageListener(tab.webView, WebPreviewScripts.BRIDGE_OBJECT_NAME)
+        }
+        runCatching {
+            WebViewCompat.addWebMessageListener(
+                tab.webView,
+                WebPreviewScripts.BRIDGE_OBJECT_NAME,
+                rules,
+            ) { view, message, sourceOrigin, isMainFrame, _ ->
+                if (tab.id != activeTabId || view !== tab.webView || !isMainFrame) return@addWebMessageListener
+                val originStr = sourceOrigin.toString().trimEnd('/')
+                if (originStr !in rules) return@addWebMessageListener
+                val raw = message.data ?: return@addWebMessageListener
+                val epoch = WebPreviewBridge.currentDocumentEpoch()
+                scope.launch(Dispatchers.Default) {
+                    WebPreviewBridge.handleBridgeMessage(raw, epoch)
+                }
+            }
+            tab.bridgeRules = rules
+        }
+    }
+
+    private fun injectProbe(view: PreviewWebView) {
+        if (destroyed || view.rendererGone) return
+        view.evaluateJavascript(WebPreviewScripts.PROBE_JS, null)
+        val mode = viewport.name.lowercase()
+        view.evaluateJavascript("window.__agclioPreview?.setViewportMode('$mode');", null)
+    }
+
+    private fun reconcileActiveSurface() {
+        if (destroyed) return
+        val visibleTarget = sheetSurface ?: inlineSurface ?: offscreenContainer
+        tabs.forEach { tab ->
+            val target = if (tab.id == activeTabId) visibleTarget else offscreenContainer
+            val view = tab.webView
+            val currentParent = view.parent as? ViewGroup
+            if (currentParent !== target) {
+                currentParent?.removeView(view)
+                target.addView(
+                    view,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    ),
+                )
+            }
+            view.visibility = if (tab.id == activeTabId || target === offscreenContainer) View.VISIBLE else View.GONE
+        }
+    }
+
+    private fun publishState() {
+        val active = tabs.firstOrNull { it.id == activeTabId }
+        val summaries = tabs.map { tab ->
+            WebPreviewTabSummary(
+                id = tab.id,
+                url = tab.url,
+                title = tab.title,
+                loading = tab.loading,
+                active = tab.id == activeTabId,
+            )
+        }
+        WebPreviewBridge.updateTabs(summaries, activeTabId)
+        WebPreviewBridge.updateState { cur ->
+            cur.copy(
+                attached = !destroyed,
+                url = active?.url ?: cur.url,
+                title = active?.title ?: cur.title,
+                loading = active?.loading ?: false,
+                canGoBack = active?.canGoBack ?: false,
+                canGoForward = active?.canGoForward ?: false,
+            )
+        }
+    }
+
+    private fun tabsJson(): JSONArray = JSONArray().apply {
+        tabs.forEach { tab ->
+            put(JSONObject().apply {
+                put("id", tab.id)
+                put("url", tab.url)
+                put("title", tab.title)
+                put("loading", tab.loading)
+                put("active", tab.id == activeTabId)
+            })
+        }
+    }
+
+    override suspend fun navigate(url: String): JSONObject = withContext(Dispatchers.Main) {
+        if (destroyed) return@withContext hostError("Browser host is no longer active")
+        val tab = ensureActiveTab()
+        registerBridgeListenerIfNeeded(tab, url)
+        tab.url = url
+        tab.loading = true
+        tab.webView.openPreviewUrl(url)
+        publishState()
+        JSONObject()
+            .put("ok", true)
+            .put("url", url)
+            .put("tabId", tab.id)
+    }
+
+    override suspend fun reload(): JSONObject = withContext(Dispatchers.Main) {
+        if (destroyed) return@withContext hostError("Browser host is no longer active")
+        val tab = ensureActiveTab()
+        if (tab.webView.reloadPreview()) {
+            JSONObject().put("ok", true).put("op", "reload").put("tabId", tab.id)
+        } else {
+            hostError("No page loaded to reload")
+        }
+    }
+
+    override suspend fun setViewport(viewport: WebPreviewViewport): JSONObject = withContext(Dispatchers.Main) {
+        if (destroyed) return@withContext hostError("Browser host is no longer active")
+        this@BackgroundWebPreviewHost.viewport = viewport
+        val desktop = viewport == WebPreviewViewport.DESKTOP
+        val mode = viewport.name.lowercase()
+        tabs.forEach { tab ->
+            tab.webView.settings.userAgentString = if (desktop) BACKGROUND_DESKTOP_USER_AGENT else null
+            tab.webView.evaluateJavascript("window.__agclioPreview?.setViewportMode('$mode');", null)
+        }
+        val active = tabs.firstOrNull { it.id == activeTabId }
+        if (active != null && !active.webView.url.isNullOrBlank()) {
+            active.webView.reloadPreview()
+        }
+        JSONObject().put("ok", true).put("viewport", mode)
+    }
+
+    override suspend fun evaluateJson(script: String): JSONObject = withContext(Dispatchers.Main) {
+        if (destroyed) return@withContext hostError("Browser host is no longer active")
+        val tab = ensureActiveTab()
+        if (tab.webView.rendererGone) return@withContext hostError("Browser renderer exited")
+        val raw = withTimeoutOrNull(8_000L) {
+            suspendCancellableCoroutine<String?> { cont ->
+                tab.webView.evaluateJavascript(script) { value ->
+                    if (cont.isActive) cont.resume(value)
+                }
+            }
+        }
+        if (raw == null) hostError("JavaScript evaluation timed out") else parseEvalJson(raw)
+    }
+
+    override suspend fun captureScreenshot(savePath: String?): JSONObject = withContext(Dispatchers.Main) {
+        if (destroyed) return@withContext hostError("Browser host is no longer active")
+        val tab = ensureActiveTab()
+        val view = tab.webView
+        if (!view.isAttachedToWindow || view.width <= 0 || view.height <= 0) {
+            return@withContext hostError("Browser viewport is not ready for screenshot")
+        }
+        val bitmap = capturePreviewBitmap(view) ?: return@withContext hostError("Screenshot capture failed")
+        try {
+            val outFile = withContext(Dispatchers.IO) {
+                val file = if (!savePath.isNullOrBlank()) {
+                    File(savePath).also { it.parentFile?.mkdirs() }
+                } else {
+                    val dir = File(context.cacheDir, "web-preview").apply { mkdirs() }
+                    File(dir, "browser-${System.currentTimeMillis()}.png")
+                }
+                check(file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 92, it) })
+                file
+            }
+            JSONObject()
+                .put("ok", true)
+                .put("path", outFile.absolutePath)
+                .put("width", bitmap.width)
+                .put("height", bitmap.height)
+                .put("tabId", tab.id)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    override suspend fun listTabs(): JSONObject = withContext(Dispatchers.Main) {
+        if (destroyed) return@withContext hostError("Browser host is no longer active")
+        JSONObject()
+            .put("ok", true)
+            .put("activeTabId", activeTabId)
+            .put("maxTabs", WebPreviewBridge.MAX_TABS)
+            .put("tabs", tabsJson())
+    }
+
+    override suspend fun newTab(url: String?): JSONObject = withContext(Dispatchers.Main) {
+        if (destroyed) return@withContext hostError("Browser host is no longer active")
+        if (tabs.size >= WebPreviewBridge.MAX_TABS) {
+            return@withContext hostError("Maximum of ${WebPreviewBridge.MAX_TABS} open tabs reached. Close an existing tab first.")
+        }
+        val created = createTabLocked(initialUrl = url, makeActive = true)
+        JSONObject()
+            .put("ok", true)
+            .put("tabId", created.id)
+            .put("activeTabId", activeTabId)
+            .put("url", created.url)
+            .put("tabs", tabsJson())
+    }
+
+    override suspend fun selectTab(tabId: String): JSONObject = withContext(Dispatchers.Main) {
+        if (destroyed) return@withContext hostError("Browser host is no longer active")
+        val target = tabs.firstOrNull { it.id == tabId }
+            ?: return@withContext hostError("Tab '$tabId' not found")
+        activeTabId = target.id
+        reconcileActiveSurface()
+        publishState()
+        JSONObject()
+            .put("ok", true)
+            .put("activeTabId", activeTabId)
+            .put("url", target.url)
+            .put("title", target.title)
+            .put("tabs", tabsJson())
+    }
+
+    override suspend fun closeTab(tabId: String): JSONObject = withContext(Dispatchers.Main) {
+        if (destroyed) return@withContext hostError("Browser host is no longer active")
+        val idx = tabs.indexOfFirst { it.id == tabId }
+        if (idx < 0) return@withContext hostError("Tab '$tabId' not found")
+        val removed = tabs.removeAt(idx)
+        runCatching {
+            removed.webView.releaseCallbacks()
+            (removed.webView.parent as? ViewGroup)?.removeView(removed.webView)
+            removed.webView.stopLoading()
+            removed.webView.destroy()
+        }
+        if (activeTabId == tabId) {
+            activeTabId = tabs.getOrNull((idx - 1).coerceAtLeast(0))?.id.orEmpty()
+        }
+        reconcileActiveSurface()
+        publishState()
+        JSONObject()
+            .put("ok", true)
+            .put("closedTabId", tabId)
+            .put("activeTabId", activeTabId)
+            .put("tabs", tabsJson())
+    }
+
+    override suspend fun goBack(): JSONObject = withContext(Dispatchers.Main) {
+        if (destroyed) return@withContext hostError("Browser host is no longer active")
+        val tab = ensureActiveTab()
+        if (tab.webView.canGoBack()) {
+            tab.webView.goBack()
+            JSONObject().put("ok", true).put("op", "back")
+        } else {
+            hostError("Cannot go back")
+        }
+    }
+
+    override suspend fun goForward(): JSONObject = withContext(Dispatchers.Main) {
+        if (destroyed) return@withContext hostError("Browser host is no longer active")
+        val tab = ensureActiveTab()
+        if (tab.webView.canGoForward()) {
+            tab.webView.goForward()
+            JSONObject().put("ok", true).put("op", "forward")
+        } else {
+            hostError("Cannot go forward")
+        }
+    }
+
+    private fun parseEvalJson(raw: String): JSONObject {
+        if (raw == "null" || raw.isBlank()) return hostError("Empty JS result")
+        val unwrapped = runCatching {
+            if (raw.startsWith("\"") && raw.endsWith("\"")) JSONObject("{\"v\":$raw}").getString("v") else raw
+        }.getOrDefault(raw)
+        return runCatching { JSONObject(unwrapped) }.getOrElse {
+            JSONObject().put("ok", true).put("value", unwrapped)
+        }
+    }
+
+    private fun hostError(message: String): JSONObject =
+        JSONObject().put("ok", false).put("error", message)
+}
+
+/** Process-wide holder for the active [BackgroundWebPreviewHost] bound to the current Activity. */
+object BackgroundWebPreviewHostRegistry {
+    @Volatile
+    var current: BackgroundWebPreviewHost? = null
+        private set
+
+    fun attach(host: BackgroundWebPreviewHost) {
+        current = host
+        WebPreviewBridge.registerBackgroundHostProvider { current }
+    }
+
+    fun detach(host: BackgroundWebPreviewHost) {
+        if (current === host) {
+            current = null
+            WebPreviewBridge.registerBackgroundHostProvider(null)
+        }
+    }
+}
