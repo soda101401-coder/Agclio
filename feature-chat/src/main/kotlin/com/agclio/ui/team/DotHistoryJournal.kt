@@ -144,13 +144,15 @@ private fun project(value: Any, change: JSONObject): Any {
             }
             rows.sortBy { it.optLong("ts") }
         }
-        "upsert" -> {
+        "upsert", "enqueue_group" -> {
+            if (kind == "enqueue_group" && !change.optBoolean("visible")) return value
             val item = change.getJSONObject("item")
             val at = rows.indexOfFirst { it.optString("id") == item.optString("id") }
             if (at < 0) rows += item else rows[at] = item
         }
         "remove" -> rows.removeAll { it.optString("id") == change.getString("id") }
         "clear" -> rows.clear()
+        "cancel_group" -> Unit
         else -> error("Unknown Dot history operation")
     }
     return JSONArray(rows.takeLast(500))
@@ -171,6 +173,12 @@ internal sealed interface DotHistoryIntent {
     data class Upsert(val item: TeamDotThreadItem) : DotHistoryIntent {
         override fun json() = JSONObject().put("kind", "upsert").put("item", encodeDotHistoryItem(item))
     }
+    data class EnqueueGroup(val item: TeamDotThreadItem.UserBubble, val payload: GroupWavePayload, val visible: Boolean) : DotHistoryIntent {
+        override fun json() = JSONObject().put("kind", "enqueue_group").put("item", encodeDotHistoryItem(item)).put("visible", visible)
+    }
+    data object CancelGroup : DotHistoryIntent {
+        override fun json() = JSONObject().put("kind", "cancel_group")
+    }
     data class Remove(val id: String) : DotHistoryIntent {
         override fun json() = JSONObject().put("kind", "remove").put("id", id)
     }
@@ -179,7 +187,7 @@ internal sealed interface DotHistoryIntent {
     }
 }
 
-private fun encodeDotHistoryItem(item: TeamDotThreadItem): JSONObject {
+internal fun encodeDotHistoryItem(item: TeamDotThreadItem): JSONObject {
     val obj = JSONObject()
     when (item) {
         is TeamDotThreadItem.UserBubble -> {

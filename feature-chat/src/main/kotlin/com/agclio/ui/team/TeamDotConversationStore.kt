@@ -54,6 +54,27 @@ internal class TeamDotConversationStore private constructor(private val appConte
     private val dirtyThreadSnapshots = LinkedHashMap<String, List<TeamDotThreadItem>>(2)
     private val dirtyMessageIntents = LinkedHashMap<String, MutableList<DotHistoryIntent>>(2)
     private val journal = DotHistoryJournal()
+    private val groupProjection = GroupQueueProjection()
+    val groupQueueUpdates = groupProjection.groupQueueUpdates
+    fun groupSyncedWith(roomId: String, host: Any) = groupProjection.syncedWith(roomId, host)
+    fun groupCommittedMessage(roomId: String) = groupProjection.committedMessage(roomId)
+    fun groupHasPending(roomId: String) = groupProjection.hasPending(roomId)
+    fun updateGroupPending(roomId: String, host: Any, revision: Long, pending: Boolean) =
+        groupProjection.updatePending(roomId, host, revision, pending)
+
+    fun readGroupWave(id: String): JSONObject? = readGroupWavePayload(appContext, id)
+    fun removeGroupWavePayload(id: String) = deleteGroupWavePayload(appContext, id)
+
+    fun enqueueGroupWave(roomId: String, user: TeamDotThreadItem.UserBubble, payload: GroupWavePayload, visible: Boolean) = synchronized(lock) {
+        if (_threads.value.none { it.id == roomId }) return@synchronized
+        val intent = DotHistoryIntent.EnqueueGroup(user, payload, visible)
+        if (visible) appendMessageToThreadLocked(roomId, user, intent)
+        else saveMessagesLocked(roomId, messagesOfThreadLocked(roomId), intent)
+    }
+
+    fun cancelGroupWaves(roomId: String) = synchronized(lock) {
+        saveMessagesLocked(roomId, messagesOfThreadLocked(roomId), DotHistoryIntent.CancelGroup)
+    }
     private val syncRequests = Channel<Unit>(Channel.CONFLATED)
     private val syncKeys = linkedSetOf<String?>()
     private val resourceMutex = Mutex()
@@ -163,7 +184,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
         }
     }
 
-    private fun appendMessageToThreadLocked(threadId: String, item: TeamDotThreadItem) {
+    private fun appendMessageToThreadLocked(threadId: String, item: TeamDotThreadItem, intent: DotHistoryIntent = DotHistoryIntent.Upsert(item)) {
         val isActive = threadId == _activeThreadId.value
         val updated = if (isActive) {
             (readActiveMessagesLocked() + item).takeLast(MAX_PERSISTED_MESSAGES)
@@ -173,7 +194,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
         messagesCache[threadId] = updated
         if (isActive) _activeMessages.value = updated
         updateThreadSummaryLocked(threadId, item)
-        saveMessagesLocked(threadId, updated, DotHistoryIntent.Upsert(item))
+        saveMessagesLocked(threadId, updated, intent)
         saveIndexLocked()
     }
 
@@ -362,6 +383,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
         val host = RustPublicServices.localTeamHosts.value ?: return
         val keys = synchronized(lock) { syncKeys.toList().also { syncKeys.clear() } }
         suspend fun sync(file: File, threadId: String?): Any? {
+            var latestEnqueue: String? = null
             while (RustPublicServices.localTeamHosts.value === host) {
                 val pending = journal.capture(file, threadId == null)
                 val body = JSONObject().put("action", "sync_history")
@@ -376,6 +398,21 @@ internal class TeamDotConversationStore private constructor(private val appConte
                 if (accepted < lastSent) return null
                 val ack = journal.acknowledge(file, pending.writer, accepted, result.get("value"))
                     ?: return null
+                if (threadId != null) {
+                    val hasPending = result.optBoolean("groupPending")
+                    updateGroupPending(threadId, host, result.optLong("queueRevision", -1L), hasPending)
+                    val settledPayloads = result.optJSONArray("terminalPayloads")
+                    for (i in 0 until (settledPayloads?.length() ?: 0)) {
+                        settledPayloads?.optString(i)?.takeIf(String::isNotBlank)?.let(::removeGroupWavePayload)
+                    }
+                    (0 until pending.changes.length()).mapNotNull { pending.changes.optJSONObject(it) }
+                        .lastOrNull { it.optString("kind") == "enqueue_group" }?.optJSONObject("item")?.optString("id")
+                        ?.let { latestEnqueue = it }
+                    // Restore only after the whole APP journal (including a prior cancel) is acknowledged.
+                    if (!ack.more) {
+                        groupProjection.acknowledged(threadId, host, hasPending, latestEnqueue)
+                    }
+                }
                 if (!ack.more) return ack.value
             }
             return null
@@ -482,7 +519,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
         return parseMessagesJson((journal.cached(threadFile(threadId)) as? JSONArray)?.toString())
     }
 
-    private fun parseMessagesJson(raw: String?): List<TeamDotThreadItem> {
+    internal fun parseMessagesJson(raw: String?): List<TeamDotThreadItem> {
         if (raw.isNullOrBlank()) return emptyList()
         return runCatching {
             val arr = JSONArray(raw)
@@ -661,6 +698,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
             try {
                 while (unwritten.isNotEmpty()) {
                     val (threadId, _, intents) = unwritten.first()
+                    intents.filterIsInstance<DotHistoryIntent.EnqueueGroup>().forEach { persistGroupWavePayload(appContext, it) }
                     journal.stage(threadFile(threadId), false, intents.map(DotHistoryIntent::json))
                     unwritten.removeAt(0)
                     requestHistorySync(threadId)

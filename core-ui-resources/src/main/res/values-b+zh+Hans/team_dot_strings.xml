@@ -270,4 +270,6 @@
     <string name="drawer_dot_entry_subtitle">单聊与群聊 · 独立于开发工作区</string>
     <string name="drawer_workbench_roles">岗位库</string>
     <string name="team_dot_receipt_status_read">已读</string>
+    <string name="team_dot_group_dispatch_unknown">此前的群聊派工结果未确认，不会自动重复发送。</string>
+    <string name="team_dot_group_dispatch_scope_changed">派工前运行环境或配置身份已改变，原消息未派发。</string>
 </resources>

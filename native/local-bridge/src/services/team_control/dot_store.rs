@@ -6,6 +6,7 @@
 //! retention, and crash-recovery reconciliation (`STREAMING`/`QUEUED` -> `ABORTED`).
 
 use super::{TeamControlPlane, err_json, ok_json};
+use super::dot_group_queue::{Command, GroupQueue};
 use axum::{Json, extract::State, http::StatusCode, response::Response};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -41,6 +42,11 @@ pub(super) enum DotStoreAction {
     ClearMessages {
         thread_id: String,
     },
+    GroupDispatch {
+        thread_id: String,
+        #[serde(flatten)]
+        command: Command,
+    },
     SyncHistory {
         thread_id: Option<String>,
         writer: String,
@@ -64,6 +70,8 @@ enum HistoryOperation {
     Upsert { item: Value },
     Remove { id: String },
     Clear,
+    EnqueueGroup { item: Value, visible: bool },
+    CancelGroup,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -71,19 +79,21 @@ struct HistoryDocument {
     value: Value,
     #[serde(default)]
     accepted: BTreeMap<String, u64>,
+    #[serde(default)]
+    group_queue: GroupQueue,
 }
 
 fn read_document(path: &Path, default: Value) -> io::Result<HistoryDocument> {
     let raw = match fs::read(path) {
         Ok(raw) => raw,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(HistoryDocument { value: default, accepted: BTreeMap::new() }),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(HistoryDocument { value: default, accepted: BTreeMap::new(), group_queue: GroupQueue::default() }),
         Err(err) => return Err(err),
     };
     let parsed: Value = serde_json::from_slice(&raw).map_err(io::Error::other)?;
     if parsed.get("value").is_some() && parsed.get("accepted").is_some() {
         serde_json::from_value(parsed).map_err(io::Error::other)
     } else {
-        Ok(HistoryDocument { value: parsed, accepted: BTreeMap::new() })
+        Ok(HistoryDocument { value: parsed, accepted: BTreeMap::new(), group_queue: GroupQueue::default() })
     }
 }
 
@@ -160,6 +170,7 @@ fn apply_history_change(value: &mut Value, operation: HistoryOperation, index: b
                 }
                 HistoryOperation::Remove { id } => rows.retain(|row| row["id"].as_str() != Some(id.as_str())),
                 HistoryOperation::Clear => rows.clear(),
+                HistoryOperation::EnqueueGroup { .. } | HistoryOperation::CancelGroup => return Err(io::Error::other("Group dispatch requires document transaction")),
                 HistoryOperation::Index { .. } => return Err(io::Error::other("Index operation on Dot thread")),
             }
             if rows.len() > MAX_PERSISTED_MESSAGES { rows.drain(..rows.len()-MAX_PERSISTED_MESSAGES); }
@@ -176,14 +187,26 @@ fn sync_document(path: &Path, index: bool, writer: String, mut changes: Vec<Jour
     changes.sort_by_key(|change| change.seq);
     for change in changes {
         if change.seq <= accepted { continue; }
-        apply_history_change(&mut document.value, change.operation, index)?;
+        match change.operation {
+            HistoryOperation::EnqueueGroup { item, visible } if !index => {
+                let id = item["id"].as_str().ok_or_else(|| io::Error::other("Group wave missing message id"))?.to_owned();
+                if visible { apply_history_change(&mut document.value, HistoryOperation::Upsert { item }, false)?; }
+                document.group_queue.enqueue(id);
+            }
+            HistoryOperation::CancelGroup if !index => document.group_queue.cancel(),
+            HistoryOperation::Clear if !index => {
+                apply_history_change(&mut document.value, HistoryOperation::Clear, false)?;
+                document.group_queue.cancel();
+            }
+            operation => apply_history_change(&mut document.value, operation, index)?,
+        }
         accepted = change.seq;
     }
     if accepted != prior {
         document.accepted.insert(writer, accepted);
         save_document(path, &document)?;
     }
-    Ok(json!({ "value": document.value, "accepted": accepted }))
+    Ok(json!({ "value": document.value, "accepted": accepted, "groupPending": document.group_queue.pending(), "queueRevision": document.group_queue.revision(), "terminalPayloads": document.group_queue.terminal_ids() }))
 }
 
 fn validate_thread_id(raw: &str) -> Result<&str, (StatusCode, String)> {
@@ -381,6 +404,16 @@ fn execute_action(
                 "savedCount": saved_count
             }))
         }
+        DotStoreAction::GroupDispatch { thread_id, command } => {
+            let tid = validate_thread_id(&thread_id)?;
+            plane.store.with_home_lock(|home| {
+                let path = thread_path(home, tid);
+                let mut document = read_document(&path, json!([]))?;
+                let result = document.group_queue.apply(command)?;
+                if result["changed"] == true { save_document(&path, &document)?; }
+                Ok(result)
+            }).map_err(|err| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to settle group dispatch: {err}")))
+        }
         DotStoreAction::SyncHistory { thread_id, writer, changes } => {
             let id = thread_id.as_deref().map(validate_thread_id).transpose()?;
             plane.store.with_home_lock(|home| {
@@ -431,6 +464,28 @@ mod tests {
         let plane = TeamControlPlane::new(dir.path().to_path_buf(), WsHub::new());
         plane.load_and_recover().unwrap();
         (dir, plane)
+    }
+
+    #[test]
+    fn group_enqueue_and_history_receipt_are_atomic_and_cancel_keeps_user_message() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("group.json");
+        let enqueue = || vec![JournalChange { seq: 1, operation: HistoryOperation::EnqueueGroup {
+            item: json!({"id":"user-1","type":"user","text":"send"}), visible: true,
+        }}];
+        let first = sync_document(&path, false, "app".into(), enqueue()).unwrap();
+        assert_eq!(first["groupPending"], true);
+        assert_eq!(first["value"].as_array().unwrap().len(), 1);
+        let second = sync_document(&path, false, "app".into(), enqueue()).unwrap();
+        assert_eq!(second["value"].as_array().unwrap().len(), 1);
+        let cancelled = sync_document(&path, false, "app".into(), vec![JournalChange { seq: 2, operation: HistoryOperation::CancelGroup }]).unwrap();
+        assert_eq!(cancelled["groupPending"], false);
+        assert_eq!(cancelled["value"], first["value"]);
+        assert_eq!(cancelled["terminalPayloads"], json!(["user-1"]));
+        let mut doc = read_document(&path, json!([])).unwrap();
+        let action: DotStoreAction = serde_json::from_value(json!({"action":"group_dispatch","thread_id":"group","operation":"claim","worker":"restart","claim_id":"claim"})).unwrap();
+        let DotStoreAction::GroupDispatch { command: claim, .. } = action else { panic!("wrong group route") };
+        assert!(doc.group_queue.apply(claim).unwrap().get("messageId").is_none());
     }
 
     #[test]

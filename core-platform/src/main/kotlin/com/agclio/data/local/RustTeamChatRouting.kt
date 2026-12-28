@@ -14,3 +14,10 @@ suspend fun RustPublicServices.projectTeamDotContext(context: Context, request: 
     teamControlPostImpl(context, "/api/local/team/control/rooms/chat-context", request)
         ?.takeIf { it.optBoolean("ok", false) }
         ?.optJSONObject("context")
+
+/** Explicit group send starts the same host used by native routing; the queue claim waits for the journal receipt. */
+suspend fun RustPublicServices.startTeamDispatchHost(context: Context) {
+    if (!com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint() && LocalServerManager.rustHostAvailable(context)) {
+        LocalServerManager.ensureRustHost(context.applicationContext)
+    }
+}

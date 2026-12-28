@@ -1,0 +1,185 @@
+package com.agclio.ui.team
+
+import android.content.Context
+import com.agclio.data.local.RustPublicServices
+import com.agclio.data.local.RustLocalBridge
+import com.agclio.data.local.RuntimeEnvironments
+import com.agclio.data.local.AgentPersistentStorage
+import com.agclio.data.local.localTeamHosts
+import com.agclio.domain.model.ChatAttachment
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+import java.io.File
+import android.util.AtomicFile
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+
+private fun wavePayloadFile(context: Context, id: String): File =
+    File(File(context.filesDir, "team_dot/group_wave_payloads"), "${UUID.nameUUIDFromBytes(id.toByteArray(Charsets.UTF_8))}.json")
+
+internal fun readGroupWavePayload(context: Context, id: String): JSONObject? = runCatching {
+    JSONObject(AtomicFile(wavePayloadFile(context, id)).readFully().toString(Charsets.UTF_8))
+}.getOrNull()
+
+internal fun deleteGroupWavePayload(context: Context, id: String) { AtomicFile(wavePayloadFile(context, id)).delete() }
+
+internal fun persistGroupWavePayload(context: Context, intent: DotHistoryIntent.EnqueueGroup) {
+    val file = wavePayloadFile(context, intent.item.id)
+    file.parentFile?.mkdirs()
+    val atomic = AtomicFile(file)
+    val stream = atomic.startWrite()
+    try {
+        stream.write(intent.payload.encode(context).toString().toByteArray(Charsets.UTF_8))
+        stream.fd.sync()
+        atomic.finishWrite(stream)
+    } catch (failure: Exception) { atomic.failWrite(stream); throw failure }
+}
+
+/** APP-owned immutable dispatch inputs; Rust owns queue ordering and native attempt state. */
+internal data class GroupWavePayload(
+    val user: TeamDotThreadItem.UserBubble,
+    val config: TeamDotConfig,
+    val attachments: List<ChatAttachment>,
+    val nudgeMemberId: String? = null,
+    val runtimeId: String,
+    val profileId: String,
+) {
+    fun matchesHost(context: Context): Boolean = runtimeId == RuntimeEnvironments.current(context).id &&
+        profileId == AgentPersistentStorage.activeProfile(context)
+
+    fun encode(context: Context): JSONObject = JSONObject()
+        .put("user", encodeDotHistoryItem(user))
+        .put("config", TeamDotPreferences.get(context).encodeConfig(config))
+        .put("attachments", Json.encodeToString(attachments))
+        .put("resourceIds", JSONArray(attachments.map { it.rustResourceId ?: JSONObject.NULL }))
+        .put("nudgeMemberId", nudgeMemberId ?: JSONObject.NULL)
+        .put("runtimeId", runtimeId).put("profileId", profileId)
+
+    companion object {
+        fun decode(context: Context, store: TeamDotConversationStore, raw: JSONObject): GroupWavePayload? = runCatching {
+            val user = store.parseMessagesJson(JSONArray().put(raw.getJSONObject("user")).toString())
+                .single() as TeamDotThreadItem.UserBubble
+            val config = TeamDotPreferences.get(context).loadFromDisk(raw.getJSONObject("config"))
+            val ids = raw.optJSONArray("resourceIds")
+            val attachments = Json.decodeFromString<List<ChatAttachment>>(raw.getString("attachments"))
+                .mapIndexed { index, attachment -> attachment.copy(rustResourceId =
+                    ids?.takeUnless { it.isNull(index) }?.optString(index)?.takeIf(String::isNotBlank)) }
+            GroupWavePayload(user, config, attachments, raw.optString("nudgeMemberId").takeUnless { it.isBlank() || it == "null" },
+                raw.getString("runtimeId"), raw.getString("profileId"))
+        }.getOrNull()
+    }
+}
+
+internal class GroupWaveDispatcher(private val context: Context, private val store: TeamDotConversationStore) {
+    private companion object {
+        val worker = UUID.randomUUID().toString()
+    }
+
+    suspend fun claim(roomId: String): GroupDispatchClaim? {
+        val id = UUID.randomUUID().toString()
+        val host = RustPublicServices.localTeamHosts.value ?: return null
+        val result = RustPublicServices.teamControlDotStore(context, JSONObject()
+            .put("action", "group_dispatch").put("thread_id", roomId).put("operation", "claim")
+            .put("worker", worker).put("claim_id", id), host)
+            ?.takeIf { it.optBoolean("ok", false) } ?: return null
+        val bound = RustPublicServices.localTeamHosts.value ?: return null
+        if (bound !== host) return null
+        store.updateGroupPending(roomId, bound, result.optLong("queueRevision", -1L), result.optBoolean("pending"))
+        val unknown = result.optJSONArray("unknown")
+        for (i in 0 until (unknown?.length() ?: 0)) {
+            val id = unknown?.optString(i).orEmpty()
+            val noticeId = "group-dispatch-unknown-$id"
+            val items = store.messagesOfThread(roomId)
+            if (items.any { it.id == id } && items.none { it.id == noticeId }) {
+                store.upsertMessage(roomId, TeamDotThreadItem.SystemNotice(noticeId, System.currentTimeMillis(),
+                    context.getString(com.agclio.core.resources.R.string.team_dot_group_dispatch_unknown)))
+            }
+        }
+        val message = result.optString("messageId").takeIf(String::isNotBlank) ?: return null
+        return GroupDispatchClaim(context, store, roomId, message, worker, id, bound)
+    }
+}
+
+/** Scoped only to the single app worker's claimed message. Each member invocation has its own durable attempt. */
+internal class GroupDispatchClaim(
+    private val context: Context,
+    private val store: TeamDotConversationStore,
+    val roomId: String,
+    val messageId: String,
+    private val worker: String,
+    private val claimId: String,
+    private val host: RustLocalBridge.Session,
+) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<GroupDispatchClaim>
+    @Volatile var failedBeforeDispatch: Boolean = false
+
+    private suspend fun op(name: String, body: JSONObject = JSONObject()): JSONObject? {
+        // A disconnected/replaced host cannot authorize another native send.
+        if (RustPublicServices.localTeamHosts.value !== host) return null
+        return RustPublicServices.teamControlDotStore(context, body.put("action", "group_dispatch")
+            .put("thread_id", roomId).put("operation", name).put("worker", worker).put("claim_id", claimId), host)
+            ?.takeIf { it.optBoolean("ok", false) && RustPublicServices.localTeamHosts.value === host }
+            ?.also { store.updateGroupPending(roomId, host, it.optLong("queueRevision", -1L), it.optBoolean("pending")) }
+    }
+
+    suspend fun reserve(memberId: String): String? {
+        val id = UUID.randomUUID().toString()
+        return id.takeIf { op("reserve", JSONObject().put("attempt_id", id).put("member_id", memberId))
+            ?.optBoolean("reserved") == true }
+    }
+
+    suspend fun observed(attemptId: String, sessionId: String) {
+        op("observe", JSONObject().put("attempt_id", attemptId).put("session_id", sessionId))
+    }
+
+    suspend fun settle(attemptId: String, state: String, sessionId: String?) {
+        op("settle", JSONObject().put("attempt_id", attemptId).put("state", state).put("session_id", sessionId.orEmpty()))
+    }
+
+    suspend fun finish(success: Boolean, abandoned: Boolean) {
+        val result = op("finish", JSONObject().put("successful", success).put("abandoned", abandoned))
+        if (result?.optBoolean("finished") == true) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            store.removeGroupWavePayload(messageId)
+        }
+    }
+}
+
+/** The APP only retains the newest host-scoped Rust queue projection and acknowledged local intent. */
+internal class GroupQueueProjection {
+    private val _groupQueueUpdates = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val groupQueueUpdates = _groupQueueUpdates.asStateFlow()
+    private data class QueueProjection(val host: Any, val revision: Long, val pending: Boolean)
+    private val groupPending = java.util.concurrent.ConcurrentHashMap<String, QueueProjection>()
+    private val groupSyncedHosts = java.util.concurrent.ConcurrentHashMap<String, Any>()
+    private val groupCommittedMessage = java.util.concurrent.ConcurrentHashMap<String, String>()
+    fun syncedWith(roomId: String, host: Any) = groupSyncedHosts[roomId] === host
+    fun committedMessage(roomId: String): String? = groupCommittedMessage[roomId]
+
+    fun hasPending(roomId: String): Boolean = groupPending[roomId]?.let {
+        it.host === RustPublicServices.localTeamHosts.value && it.pending
+    } == true
+    fun updatePending(roomId: String, host: Any, revision: Long, pending: Boolean): Boolean {
+        if (RustPublicServices.localTeamHosts.value !== host || revision < 0) return false
+        var changed = false
+        groupPending.compute(roomId) { _, prior ->
+            if (prior != null && prior.host === host && prior.revision >= revision) prior
+            else QueueProjection(host, revision, pending).also { changed = true }
+        }
+        return changed
+    }
+
+    fun acknowledged(threadId: String, host: Any, pending: Boolean, latestEnqueue: String?) {
+        val first = groupSyncedHosts.put(threadId, host) !== host
+        latestEnqueue?.let { groupCommittedMessage[threadId] = it }
+        if (first || pending || latestEnqueue != null) {
+            _groupQueueUpdates.update { it + (threadId to ((it[threadId] ?: 0L) + 1L)) }
+        }
+    }
+}

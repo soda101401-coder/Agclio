@@ -11,6 +11,16 @@ import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collect
+import com.agclio.data.local.RustPublicServices
+import com.agclio.data.local.RuntimeEnvironments
+import com.agclio.data.local.AgentPersistentStorage
+import com.agclio.data.local.localTeamHosts
+import com.agclio.data.local.startTeamDispatchHost
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -66,18 +76,50 @@ internal class GroupChatRouter(
         }
     }
 
-    private val dispatch = Mutex()
     private val stateLock = Any()
     private var turn: Job? = null
     private var runningRoom: String? = null
-    private data class UserWave(
-        val user: TeamDotThreadItem.UserBubble,
-        val config: TeamDotConfig,
-        val members: List<GroupMemberConfig>,
-        val attachments: List<ChatAttachment> = emptyList(),
-    )
+    private var wakeAgain = false
+    private val waves = GroupWaveDispatcher(context, store)
+    private val recoveredRooms = mutableSetOf<String>()
+    private var recoveredHost: Any? = null
+    // Explicit pause is a local user intent until Rust confirms the next enqueue after it.
+    private val pausedUntil = mutableMapOf<String, String?>()
 
-    private val pendingWaves = ArrayDeque<UserWave>()
+    // A host reconnection/history acknowledgement is an event, not a polling loop or a CLI wake.
+    private val queueObserver = scope.launch {
+        combine(store.groupQueueUpdates, store.activeThreadId, RustPublicServices.localTeamHosts) { updates, room, host ->
+            Triple(updates[room] ?: 0L, room, host)
+        }.collect { (_, room, host) ->
+            if (host != null && store.groupSyncedWith(room, host) && mayResume(room) && store.threads.value.any { it.id == room && it.mode == TeamDotMode.GROUP_CHAT }) {
+                val recovered = wasRecovered(room, host)
+                if (store.groupHasPending(room) || !recovered) startDrain(room)
+            }
+        }
+    }
+
+    private fun wasRecovered(roomId: String, host: Any): Boolean = synchronized(stateLock) {
+        if (recoveredHost !== host) { recoveredHost = host; recoveredRooms.clear() }
+        !recoveredRooms.add(roomId)
+    }
+
+    private fun mayResume(roomId: String): Boolean = synchronized(stateLock) {
+        if (!pausedUntil.containsKey(roomId)) true else {
+            val target = pausedUntil[roomId]
+            if (target != null && store.groupCommittedMessage(roomId) == target) {
+                pausedUntil.remove(roomId); true
+            } else false
+        }
+    }
+
+    private fun wakeForEnqueue(roomId: String, messageId: String) {
+        synchronized(stateLock) { if (pausedUntil.containsKey(roomId)) pausedUntil[roomId] = messageId }
+        if (RustPublicServices.localTeamHosts.value == null) scope.launch {
+            try { RustPublicServices.startTeamDispatchHost(context) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) { android.util.Log.w("DotGroupChat", "Group send remains in offline outbox", failure) }
+        }
+    }
 
     fun submit(
         roomId: String,
@@ -86,36 +128,72 @@ internal class GroupChatRouter(
         members: List<GroupMemberConfig>,
         attachments: List<ChatAttachment> = emptyList(),
     ) {
-        store.appendMessage(roomId, user)
-        val wave = UserWave(user, config, members, attachments)
+        val payload = GroupWavePayload(user, config.copy(groupMembers = members), attachments,
+            runtimeId = RuntimeEnvironments.current(context).id, profileId = AgentPersistentStorage.activeProfile(context))
+        wakeForEnqueue(roomId, user.id)
+        store.enqueueGroupWave(roomId, user, payload, visible = true)
+    }
+
+    private fun startDrain(roomId: String) {
         val job = synchronized(stateLock) {
+            if (!mayResume(roomId)) return
             if (runningRoom == roomId && turn != null) {
-                pendingWaves.addLast(wave)
+                wakeAgain = true
                 return
             }
             turn?.cancel()
-            pendingWaves.clear()
             runningRoom = roomId
+            wakeAgain = false
             _running.value = true
             scope.launch(start = CoroutineStart.LAZY) {
                 val self = currentCoroutineContext()[Job]
                 try {
-                    dispatch.withLock {
-                        var current: UserWave? = wave
-                        while (current != null) {
-                            runSingleUserWave(roomId, current.user, current.config, current.members, current.attachments)
-                            current = synchronized(stateLock) {
-                                if (turn !== self) null
-                                else pendingWaves.removeFirstOrNull().also {
-                                    if (it == null) finishRunLocked()
+                    processDispatch.withLock {
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val claim = waves.claim(roomId) ?: break
+                            var success = false
+                            var abandoned = false
+                            try {
+                                val payload = withContext(Dispatchers.IO) {
+                                    store.readGroupWave(claim.messageId)?.let { GroupWavePayload.decode(context, store, it) }
                                 }
+                                if (payload == null || payload.user.id != claim.messageId) {
+                                    store.appendMessage(roomId, TeamDotThreadItem.SystemNotice(
+                                        id = "group-wave-${claim.messageId}", timestampMs = System.currentTimeMillis(),
+                                        text = context.getString(R.string.team_dot_group_member_unavailable)))
+                                } else if (!payload.matchesHost(context)) {
+                                    store.appendMessage(roomId, TeamDotThreadItem.SystemNotice(
+                                        id = "group-wave-scope-${claim.messageId}", timestampMs = System.currentTimeMillis(),
+                                        text = context.getString(R.string.team_dot_group_dispatch_scope_changed)))
+                                } else withContext(claim) {
+                                    val config = payload.config
+                                    val member = payload.nudgeMemberId?.let { id -> config.groupMembers.firstOrNull { it.memberId == id } }
+                                    if (payload.nudgeMemberId == null) {
+                                        runSingleUserWave(roomId, payload.user, config, config.groupMembers, payload.attachments)
+                                    } else if (member != null) {
+                                        runMember(roomId, payload.user, member, config.groupMembers, loadGroupData(roomId, config),
+                                            GroupRoutingPolicy.MENTION_ONLY, personalUserTurn = false)
+                                    }
+                                    success = !claim.failedBeforeDispatch
+                                }
+                            } catch (cancelled: CancellationException) {
+                                abandoned = true
+                                throw cancelled
+                            } finally {
+                                withContext(NonCancellable) { claim.finish(success, abandoned) }
                             }
                         }
                     }
                 } finally {
-                    synchronized(stateLock) {
-                        if (turn === self) finishRunLocked()
+                    val restart = synchronized(stateLock) {
+                        if (turn !== self) false else {
+                            val again = wakeAgain
+                            finishRunLocked()
+                            again
+                        }
                     }
+                    if (restart && store.groupHasPending(roomId) && currentCoroutineContext()[Job]?.isCancelled != true) startDrain(roomId)
                 }
             }.also { turn = it }
         }
@@ -125,14 +203,12 @@ internal class GroupChatRouter(
     private fun finishRunLocked() {
         turn = null
         runningRoom = null
-        pendingWaves.clear()
+        wakeAgain = false
         _running.value = false
         _readingMemberIds.value = emptySet()
     }
 
-    private fun hasInterjection(roomId: String): Boolean = synchronized(stateLock) {
-        runningRoom == roomId && pendingWaves.isNotEmpty()
-    }
+    private fun hasInterjection(roomId: String): Boolean = store.groupHasPending(roomId)
 
     private suspend fun runSingleUserWave(
         roomId: String,
@@ -150,6 +226,7 @@ internal class GroupChatRouter(
         val policy = config.groupRoutingPolicy
         val plan = routing.wave(user, config, lastSpeaker, attachments.isNotEmpty()) ?: run {
             currentCoroutineContext().ensureActive()
+            currentCoroutineContext()[GroupDispatchClaim]?.failedBeforeDispatch = true
             store.appendMessage(roomId, TeamDotThreadItem.SystemNotice(
                 id = "group-routing-${UUID.randomUUID()}",
                 timestampMs = System.currentTimeMillis(),
@@ -214,7 +291,7 @@ internal class GroupChatRouter(
         isTaskOwner: Boolean = false,
         publicDiscussion: Boolean = false,
     ): List<Pair<GroupMemberConfig, Reply?>> {
-        if (targets.isEmpty() || hasInterjection(roomId)) return emptyList()
+        if (targets.isEmpty()) return emptyList()
         if (targets.size == 1) {
             val single = targets.first()
             return listOf(
@@ -265,42 +342,26 @@ internal class GroupChatRouter(
             text = nudgeText,
             timestampMs = System.currentTimeMillis(),
         )
-        val job = synchronized(stateLock) {
+        synchronized(stateLock) {
             if (runningRoom == roomId && turn != null) return
-            turn?.cancel()
-            pendingWaves.clear()
-            runningRoom = roomId
-            _running.value = true
-            scope.launch(start = CoroutineStart.LAZY) {
-                val self = currentCoroutineContext()[Job]
-                try {
-                    dispatch.withLock {
-                        runMember(
-                            roomId = roomId,
-                            user = syntheticUser,
-                            member = member,
-                            members = members,
-                            config = loadGroupData(roomId, config),
-                            policy = GroupRoutingPolicy.MENTION_ONLY,
-                            personalUserTurn = false,
-                        )
-                    }
-                } finally {
-                    synchronized(stateLock) {
-                        if (turn === self) finishRunLocked()
-                    }
-                }
-            }.also { turn = it }
         }
-        job.start()
+        val payload = GroupWavePayload(syntheticUser, config.copy(groupMembers = members), emptyList(), member.memberId,
+            RuntimeEnvironments.current(context).id, AgentPersistentStorage.activeProfile(context))
+        wakeForEnqueue(roomId, syntheticUser.id)
+        store.enqueueGroupWave(roomId, syntheticUser, payload, visible = false)
     }
 
     fun pause(roomId: String? = null) {
-        synchronized(stateLock) {
-            if (roomId != null && runningRoom != roomId) return
-            turn?.cancel()
-            finishRunLocked()
+        val target = synchronized(stateLock) {
+            val chosen = roomId ?: runningRoom ?: store.activeThreadId.value
+            pausedUntil[chosen] = null
+            if (runningRoom == chosen) {
+                turn?.cancel()
+                finishRunLocked()
+            }
+            chosen
         }
+        if (store.threads.value.any { it.id == target && it.mode == TeamDotMode.GROUP_CHAT }) store.cancelGroupWaves(target)
     }
 
     fun onMemberRemoved(roomId: String, memberId: String) {
@@ -313,7 +374,10 @@ internal class GroupChatRouter(
         runtime.dotGroup.closeRoom(roomId)
     }
 
-    fun dispose() = pause()
+    fun dispose() {
+        queueObserver.cancel()
+        synchronized(stateLock) { turn?.cancel(); finishRunLocked() }
+    }
 
     private data class Reply(
         val text: String,
@@ -397,6 +461,7 @@ internal class GroupChatRouter(
         personalUserTurn: Boolean = true,
     ): Reply? {
         currentCoroutineContext().ensureActive()
+        val claim = currentCoroutineContext()[GroupDispatchClaim] ?: return null
         val groupContext = buildGroupContext(
             roomId = roomId,
             user = user,
@@ -408,12 +473,24 @@ internal class GroupChatRouter(
             isTaskOwner = isTaskOwner,
             publicDiscussion = publicDiscussion,
         ) ?: run {
+            claim.failedBeforeDispatch = true
             if (!allowSilentPass) store.appendMessage(roomId, TeamDotThreadItem.SystemNotice(
                 id = "group-context-${UUID.randomUUID()}",
                 timestampMs = System.currentTimeMillis(),
                 text = context.getString(R.string.team_dot_status_offline),
             ))
             return null
+        }
+        val attempt = claim.reserve(member.memberId) ?: run {
+            claim.failedBeforeDispatch = true
+            return null
+        }
+        var attemptState = "unknown"
+        var nativeSessionId: String? = null
+        val acceptedLogged = java.util.concurrent.atomic.AtomicBoolean(false)
+        suspend fun recordObserved() {
+            val native = nativeSessionId ?: return
+            if (acceptedLogged.compareAndSet(false, true)) claim.observed(attempt, native)
         }
         val streamingBubble = TeamDotThreadItem.DotBubble(
             id = "group-${UUID.randomUUID()}",
@@ -485,10 +562,13 @@ internal class GroupChatRouter(
                         personalMemory = if (!publicDiscussion && personalUserTurn)
                             DotPersonalMemoryInput(user.id, user.text) else null,
                         attachments = attachments,
-                        onSession = { store.bindBackendConversation(roomId, it) },
+                        onSession = { nativeSessionId = it; store.bindBackendConversation(roomId, it) },
                         onTeamRoot = { store.bindTeamRoot(roomId, it) },
                         onReplyObserved = { text ->
-                            if (text.isNotBlank()) synchronized(publicationLock) { observeNativeReply() }
+                            if (text.isNotBlank()) {
+                                synchronized(publicationLock) { observeNativeReply() }
+                                recordObserved()
+                            }
                         },
                         onExecution = if (config.dotWorkProfile == DotWorkProfile.WORK) { state ->
                             synchronized(publicationLock) {
@@ -502,6 +582,7 @@ internal class GroupChatRouter(
                                 }
                                 _executions.update { it + (streamingBubble.id to GroupExecutionPublication(roomId, member, state)) }
                             }
+                            if (state.tools.isNotEmpty()) recordObserved()
                         } else null,
                     )
                 }
@@ -515,6 +596,14 @@ internal class GroupChatRouter(
                 DotGroupTurnResult.Failed(null, e.message ?: "Unexpected error while calling ${member.displayName}")
             }
             currentCoroutineContext().ensureActive()
+            nativeSessionId = result.sessionId ?: nativeSessionId
+            attemptState = when (result) {
+                is DotGroupTurnResult.Completed -> "completed"
+                // These adapters can report an unconfirmed transport loss as Failed or Aborted.
+                // Do not replay any turn that had a native session before the missing receipt.
+                is DotGroupTurnResult.Aborted -> if (nativeSessionId == null) "cancelled" else "unknown"
+                is DotGroupTurnResult.Failed -> if (nativeSessionId == null) "failed" else "unknown"
+            }
             when (result) {
                 is DotGroupTurnResult.Completed -> {
                     // Native terminal receipt also proves delivery, even if no visible text.
@@ -579,6 +668,7 @@ internal class GroupChatRouter(
             }
             throw e
         } finally {
+            withContext(NonCancellable) { claim.settle(attempt, attemptState, nativeSessionId) }
             synchronized(publicationLock) {
                 if (!receiptSettled) markMemberReceipt(user.id, member.memberId,
                     if (observedReply) GroupReadStatus.READ else priorReceipt)
@@ -589,6 +679,9 @@ internal class GroupChatRouter(
     }
 
     companion object {
+        // One Android UI process can host multiple controllers; only a single claim runner may
+        // recover that process's previous claim after it has stopped.
+        private val processDispatch = Mutex()
         private const val MEMBER_TURN_TIMEOUT_MS = 120_000L
 
         private val stopMarker = Regex("\\s*\\[(PASS|DONE)\\][.。!！]*\\s*$", RegexOption.IGNORE_CASE)

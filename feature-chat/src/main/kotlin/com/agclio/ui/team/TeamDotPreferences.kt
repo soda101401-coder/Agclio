@@ -270,7 +270,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
         }
     }
 
-    private fun loadFromDisk(obj: JSONObject?): TeamDotConfig {
+    internal fun loadFromDisk(obj: JSONObject?): TeamDotConfig {
         if (obj == null) return TeamDotConfig()
         return runCatching {
             TeamDotConfig(
@@ -364,10 +364,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
         }.getOrDefault(TeamDotConfig())
     }
 
-    private fun saveToDisk(cfg: TeamDotConfig) {
-        runCatching {
-            dir.mkdirs()
-            val obj = JSONObject().apply {
+    internal fun encodeConfig(cfg: TeamDotConfig): JSONObject = JSONObject().apply {
                 put("dotAgent", cfg.dotAgent?.name ?: "")
                 put("dotModelId", cfg.dotModelId)
                 put("dotReasoningOptionId", cfg.dotReasoningOptionId)
@@ -405,7 +402,12 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                     )
                 }
                 put("groupMembers", membersArr)
-            }
+    }
+
+    private fun saveToDisk(cfg: TeamDotConfig) {
+        runCatching {
+            dir.mkdirs()
+            val obj = encodeConfig(cfg)
             val tmp = File(dir, "${file.name}.tmp")
             tmp.writeText(obj.toString(), Charsets.UTF_8)
             if (!tmp.renameTo(file)) {
