@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -55,7 +54,6 @@ import com.agclio.ui.designsystem.DsTextField
 import com.agclio.ui.designsystem.DsTopBar
 import com.agclio.ui.designsystem.DsTopBarIconButton
 import com.agclio.ui.designsystem.dsSheetHeightCap
-import androidx.compose.material.icons.outlined.FolderOpen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive

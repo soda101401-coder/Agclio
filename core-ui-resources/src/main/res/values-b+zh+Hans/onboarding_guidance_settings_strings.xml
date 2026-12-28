@@ -20,7 +20,6 @@
     <string name="shared_tools_inventory_load_failed">无法加载组件列表，请重试或检查运行环境设置。</string>
     <string name="shared_tools_open_runtime_settings_cta">运行环境设置</string>
     <string name="shared_tools_sdk_status_failed">无法验证 Android SDK 状态</string>
-    <string name="shared_tools_error_details_title">查看错误详情</string>
 
     <!-- AdbConnectScreen broken adb diagnostic disclosure -->
     <string name="adb_connect_diagnostic_output_title">查看诊断输出</string>

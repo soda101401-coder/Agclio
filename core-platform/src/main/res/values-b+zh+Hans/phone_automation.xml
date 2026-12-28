@@ -1,9 +1,6 @@
 <resources>
     <string name="phone_notice_control">手机操控</string>
-    <string name="phone_notice_review">等待确认手机操作</string>
     <string name="phone_notice_paused">手机操控已暂停</string>
-    <string name="phone_notice_once">允许一次</string>
-    <string name="phone_notice_reject">拒绝</string>
     <string name="phone_notice_pause">暂停</string>
     <string name="phone_notice_resume">继续</string>
     <string name="phone_notice_stop">停止</string>
@@ -18,7 +15,6 @@
     <string name="phone_notice_command">执行系统命令</string>
     <string name="phone_notice_key">系统操作</string>
     <string name="phone_notice_check">检查设备状态</string>
-    <string name="phone_notice_details">请在设置 → Android 自动化中查看详情并确认</string>
     <string name="phone_notice_batch">批量手机操作</string>
     <string name="phone_batch_wait">等待</string>
 </resources>

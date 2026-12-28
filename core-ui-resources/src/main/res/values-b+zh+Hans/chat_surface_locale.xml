@@ -11,8 +11,6 @@
     <string name="workspace_tab_git_create">新建并行分支</string>
     <string name="workspace_tab_git_review">审核改动 (%1$d)</string>
     <string name="workspace_tab_git_open">打开 Git 工作台</string>
-    <string name="composer_finish_draft">请先清空或发送当前草稿，再切换运行方式。</string>
-    <string name="composer_run_native">原生</string>
     <string name="composer_effort_ultra">极致</string>
     <string name="composer_permission_custom">权限 · 自定义</string>
     <string name="composer_permission_syncing">权限 · 待同步</string>
@@ -49,10 +47,8 @@
     <string name="chat_reference_commit">无法打开云端提交链接</string>
     <string name="chat_reference_git">Git 连接或运行环境已变化，请重新打开引用。</string>
     <string name="chat_reference_open">无法打开链接，请检查文件或网址。</string>
-    <string name="chat_send_terminal">请先结束原生终端交接，再发送消息。</string>
     <string name="chat_send_changed">会话、运行环境、附件或终端状态已变化，已取消自动发送，请确认后重新发送。</string>
     <string name="chat_send_permission">权限正在确认，请确认完成后重新发送。</string>
-    <string name="chat_send_acp_wait_draft">消息仍在草稿中，请确认连接后重新发送。</string>
     <string name="chat_send_draft">消息未发送，原内容已恢复到草稿。</string>
     <string name="chat_send_acp_owner">ACP 会话归属已变化或记录不可用，请重新打开该会话。</string>
     <string name="chat_send_runtime">无法确认会话所属运行环境，请重新打开会话。</string>

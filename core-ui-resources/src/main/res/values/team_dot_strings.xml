@@ -48,8 +48,6 @@
     <string name="team_dot_routing_round_robin">Round Robin</string>
     <string name="team_dot_group_max_rounds_section">Max Auto Rounds</string>
     <string name="team_dot_group_round_value">%1$d rounds</string>
-    <string name="team_dot_group_pause_cd">Stop group replies</string>
-    <string name="team_dot_stop_reply_cd">Stop reply</string>
     <string name="team_dot_group_composer_placeholder">Message or @member</string>
     <string name="team_dot_group_member_unavailable">This member is currently unable to reply.</string>
     <string name="team_dot_group_member_aborted">Reply stopped.</string>
@@ -104,7 +102,6 @@
     <string name="team_dot_clear_history_confirm_action">Clear</string>
     <string name="team_dot_clear_history_cancel">Cancel</string>
     <string name="team_dot_remote_unsupported">Dot runs in an isolated local session and is unavailable on remote endpoints. Switch to a local engine to chat with Dot.</string>
-    <string name="team_dot_profile_close_cd">Close profile</string>
     <string name="team_dot_profile_settings_cd">Open Dot settings</string>
     <string name="team_dot_profile_edit_persona_cd">Edit persona and memory</string>
     <string name="team_dot_profile_persona_title">Persona &amp; Memory</string>
@@ -179,7 +176,6 @@
     <string name="team_dot_avatar_symbol_placeholder">1-2 chars (optional)</string>
     <string name="team_dot_group_announcement_label">Group Announcement</string>
     <string name="team_dot_group_announcement_empty">Set global context or rules for all members</string>
-    <string name="team_dot_group_announcement_editor_subtitle">Always injected as global context for every group member</string>
     <string name="team_dot_announcement_save_failed">Could not save the group announcement. Try again.</string>
     <string name="team_dot_group_announcement_field_label">Announcement / Global Context</string>
     <string name="team_dot_group_announcement_placeholder">Write shared background, goals, or rules for this group...</string>
@@ -189,11 +185,9 @@
     <string name="team_dot_group_pins_empty">Long-press any message to pin key decisions</string>
     <string name="team_dot_group_pins_count">%1$d pinned (always in context)</string>
     <string name="team_dot_group_files_title">Group Files</string>
-    <string name="team_dot_group_files_subtitle">Shared notes, specs, or snippets visible to every member</string>
     <string name="team_dot_group_files_none">No shared files yet</string>
     <string name="team_dot_group_files_count">%1$d shared files</string>
     <string name="team_dot_group_files_add_action">Add</string>
-    <string name="team_dot_group_file_remove_label">Delete %1$s</string>
     <string name="team_dot_group_file_remove_title">Delete shared file?</string>
     <string name="team_dot_group_file_remove_message">“%1$s” will be deleted from the group’s shared files.</string>
     <string name="team_dot_group_file_title_label">Title</string>
@@ -201,7 +195,6 @@
     <string name="team_dot_group_file_content_label">Content</string>
     <string name="team_dot_group_file_content_placeholder">Paste shared context or reference content...</string>
     <string name="team_dot_group_files_empty">Add shared docs or snippets so newly invited members see them immediately.</string>
-    <string name="team_dot_group_files_list_header">Shared Files (%1$d)</string>
     <string name="team_dot_group_files_footer">Shared files are automatically injected into every member\'s group context.</string>
     <string name="team_dot_group_digest_row_title">Summarize Discussion</string>
     <string name="team_dot_group_digest_subtitle">Condense recent chat into a pinned note or announcement</string>

@@ -42,7 +42,6 @@
     <string name="agclio_shared_tool_ui_more_actions">%1$s 更多操作</string>
     <string name="agclio_shared_tool_ui_switch_version">切换为 %1$s</string>
     <string name="agclio_shared_tool_ui_clear_cache">清理缓存（%1$s）</string>
-    <string name="agclio_shared_tool_ui_update_check_failed">检查更新失败：%1$s</string>
     <string name="agclio_shared_tool_ui_download_fraction">正在下载 · %1$d%%（%2$s / %3$s）</string>
     <string name="agclio_shared_tool_ui_downloaded">正在下载：%1$s</string>
     <string name="agclio_shared_tool_ui_version_incompatible">%1$s · 不兼容</string>

@@ -58,7 +58,6 @@
     <string name="agclio_chat_tool_action_terminated">Stopped: %1$s</string>
     <string name="agclio_chat_tool_action_rejected">Rejected: %1$s</string>
     <string name="agclio_chat_tool_action_failed">Failed: %1$s</string>
-    <string name="agclio_chat_tool_generic_prefix">Tool:</string>
     <string name="agclio_chat_tool_live_output">Live output</string>
     <string name="agclio_chat_tool_input_notice">Notice: %1$s</string>
     <string name="agclio_chat_tool_input_query">Search query: %1$s</string>

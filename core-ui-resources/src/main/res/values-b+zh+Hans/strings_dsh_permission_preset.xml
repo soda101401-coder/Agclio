@@ -18,5 +18,4 @@
     <string name="dsh_preset_other_settings_offline">连接本地或远程 DeepSeek Harness 引擎后，才能查看或更改其他引擎参数。</string>
     <string name="dsh_preset_current">会话权限</string>
     <string name="dsh_preset_current_unconfirmed">会话权限未确认</string>
-    <string name="dsh_preset_session_failed">DeepSeek Harness 未能切换当前会话的权限。</string>
 </resources>

@@ -35,7 +35,6 @@
     <string name="chat_history_drawer_no_chats_in_this_category">"此类别中没有聊天。"</string>
     <string name="chat_history_drawer_turns">"%1$s 转"</string>
     <string name="profile_detail_dialog_email">"邮箱"</string>
-    <string name="chat_history_drawer_team">团队</string>
     <string name="chat_history_drawer_files">文件</string>
     <string name="chat_history_drawer_no_workspace">无工作区</string>
     <string name="chat_history_drawer_workspaces">工作区</string>

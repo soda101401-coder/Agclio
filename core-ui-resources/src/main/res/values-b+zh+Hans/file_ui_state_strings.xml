@@ -1,38 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="agclio_file_ui_yes">是</string>
-    <string name="agclio_file_ui_no">否</string>
-    <string name="agclio_file_ui_permissions_value">%1$s（读：%2$s，写：%3$s，执行：%4$s）</string>
-    <string name="agclio_file_ui_permissions_bridge">读写权限（由桥接管理）</string>
-    <string name="agclio_file_ui_type_folder">文件夹</string>
-    <string name="agclio_file_ui_type_file">文件</string>
-    <string name="agclio_file_ui_type_kotlin">Kotlin 源文件</string>
-    <string name="agclio_file_ui_type_java">Java 源文件</string>
-    <string name="agclio_file_ui_type_python">Python 脚本</string>
-    <string name="agclio_file_ui_type_js">JavaScript 文件</string>
-    <string name="agclio_file_ui_type_ts">TypeScript 文件</string>
-    <string name="agclio_file_ui_type_react">React 组件</string>
-    <string name="agclio_file_ui_type_html">HTML 文档</string>
-    <string name="agclio_file_ui_type_style">样式表</string>
-    <string name="agclio_file_ui_type_json">JSON 数据</string>
-    <string name="agclio_file_ui_type_xml">XML 文档</string>
-    <string name="agclio_file_ui_type_yaml">YAML 配置</string>
-    <string name="agclio_file_ui_type_toml">TOML 配置</string>
-    <string name="agclio_file_ui_type_markdown">Markdown 文档</string>
-    <string name="agclio_file_ui_type_text">文本文件</string>
-    <string name="agclio_file_ui_type_shell">Shell 脚本</string>
-    <string name="agclio_file_ui_type_c">C/C++ 源码</string>
-    <string name="agclio_file_ui_type_go">Go 源文件</string>
-    <string name="agclio_file_ui_type_rust">Rust 源文件</string>
-    <string name="agclio_file_ui_type_image">图片资源</string>
-    <string name="agclio_file_ui_type_archive">压缩包</string>
-    <string name="agclio_file_ui_type_ext">%1$s 文件</string>
-    <string name="agclio_file_ui_type_with_extension">%1$s（.%2$s）</string>
-    <string name="agclio_file_ui_child_count">%1$d 项</string>
-    <string name="agclio_file_ui_size_directory">目录</string>
-    <string name="agclio_file_ui_size_zero">0 B</string>
-    <string name="agclio_file_ui_size_bytes">%1$s 字节</string>
-    <string name="agclio_file_ui_size_scaled">%1$s %2$s（%3$s 字节）</string>
     <string name="agclio_file_ui_open">打开</string>
     <string name="agclio_file_ui_copy">复制</string>
     <string name="agclio_file_ui_cut">剪切</string>
@@ -42,7 +9,6 @@
     <string name="agclio_file_ui_choose_app">打开方式…</string>
     <string name="agclio_file_ui_not_text">不是文本文件：可能无法正确显示</string>
     <string name="agclio_file_ui_extract_here">解压到同名文件夹</string>
-    <string name="agclio_file_ui_empty_file">空文件，任意扩展名</string>
     <string name="agclio_file_ui_blank_project">空白</string>
     <string name="agclio_file_ui_readable">可读</string>
     <string name="agclio_file_ui_writable">可写</string>

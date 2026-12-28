@@ -108,9 +108,6 @@
     <string name="settings_checkpoint_manage">Manage saved checkpoints</string>
     <string name="settings_github_account_info">Account information</string>
     <string name="settings_github_development">Development environment</string>
-    <string name="settings_github_git_auth">Git authentication</string>
-    <string name="settings_github_enabled">Enabled</string>
-    <string name="settings_github_disabled">Disabled</string>
     <string name="settings_terminal_shell_auto">Automatic</string>
     <string name="agclio_skills_loading">Loading installed skills…</string>
     <string name="agclio_skills_inspecting">Searching the repository for skills…</string>
@@ -127,8 +124,6 @@
     <string name="settings_group_extensions">"Extensions &amp; memory"</string>
     <string name="settings_group_cloud">"Cloud &amp; connections"</string>
     <string name="settings_group_advanced">"Advanced"</string>
-    <string name="settings_group_configuration">"Configuration"</string>
-    <string name="settings_group_service">"Service"</string>
     <string name="settings_section_local_automations_title">Scheduled tasks</string>
     <string name="settings_section_local_automations_subtitle">On-device scheduled agent tasks without cloud servers</string>
     <string name="local_automations_perms_title">Background wake-up permissions</string>
@@ -200,11 +195,9 @@
     <string name="local_automations_blocked">Check account or folder</string>
     <string name="local_automations_error">Could not update. Check the local Linux folder and sign-in, then edit and save again.</string>
     <string name="local_automations_stop">Stop</string>
-    <string name="settings_group_web_dev">"Web development"</string>
     <string name="local_automation_native_unavailable">No signed-in or registered execution target available</string>
     <string name="local_automation_choose_native">Choose execution target</string>
     <string name="settings_advanced_diagnostics">"Advanced &amp; Diagnostics"</string>
-    <string name="settings_runtime_mode_update_failed">"Failed to update runtime mode"</string>
     <string name="settings_checkpoint_how_it_works">"How checkpoints work"</string>
     <string name="settings_checkpoint_notes_body">• Only files inside the project folder are restored; installed packages, external files, and running services are untouched.\n• Files ignored by .gitignore (such as node_modules, .gradle, and caches) are never backed up or overwritten.\n• Current file states are snapshotted before restoring so you can undo a restore.\n• Editing a chat message only rewinds the conversation; files are restored via checkpoints.\n• Checkpoints are stored on the same machine as the runtime service (~/.antigem_bridge/checkpoints).</string>
     <string name="android_automation_grant_shizuku">"Grant Shizuku permission"</string>

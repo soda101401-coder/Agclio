@@ -11,13 +11,7 @@
     <string name="agent_tool_call_card_full_view">"全屏查看"</string>
     <string name="agent_tool_call_card_download_image">"下载图片"</string>
     <string name="agent_tool_call_card_copy_output">"复制输出"</string>
-    <string name="app_permissions_dialog_welcome_to_agclio">"欢迎来到 Agclio"</string>
-    <string name="app_permissions_dialog_allow_a_few_things_so_agclio_can">"按需要授予 Agclio 以下可选权限。"</string>
     <string name="app_permissions_dialog_permissions">"权限"</string>
-    <string name="app_permissions_dialog_of_3_allowed">"已允许 %1$s / 2"</string>
-    <string name="app_permissions_dialog_you_can_change_these_anytime_in_android">"你可以随时在 Android 设置中更改这些设置。"</string>
-    <string name="app_permissions_dialog_continue">"继续"</string>
-    <string name="app_permissions_dialog_required">"必填"</string>
     <string name="app_permissions_dialog_allowed">"允许"</string>
     <string name="app_permissions_dialog_allow">"允许"</string>
     <string name="chat_audio_player_pause">"暂停"</string>
@@ -79,7 +73,6 @@
     <string name="code_block_studio_pdf_job_title">Agclio HTML 预览</string>
     <string name="code_block_studio_pdf_failed">无法启动系统打印</string>
     <string name="code_block_studio_html_copied">HTML 已复制到剪贴板</string>
-    <string name="office_studio_open_action">文档与表格</string>
     <string name="office_studio_default_title">文档预览</string>
     <string name="office_studio_tab_excel">表格 Excel</string>
     <string name="office_studio_tab_word">文档 Word</string>
@@ -120,7 +113,6 @@
     <string name="file_details_dialog_location">"路径"</string>
     <string name="file_details_dialog_parent_directory">"上级目录"</string>
     <string name="file_details_dialog_size">"大小"</string>
-    <string name="file_details_dialog_last_modified">"最后修改时间"</string>
     <string name="chat_file_choose_again">找不到文件或没有读取权限。请在系统文件选择器中重新选择要打开的文件。</string>
     <string name="chat_file_select_document">选择文件</string>
     <string name="file_link_handler_loading_details">正在读取文件详情…</string>
@@ -262,7 +254,6 @@
     <string name="memory_receipt_not_read">记忆记录未读取</string>
     <string name="memory_receipt_read_failed">记忆记录读取失败</string>
     <string name="memory_receipt_undone">已撤销</string>
-    <string name="memory_receipt_save_failed">未保存：%1$s</string>
     <string name="memory_receipt_deleted">已从记忆中删除</string>
     <string name="memory_receipt_updated">记忆已更新</string>
     <string name="memory_receipt_saved">已保存到记忆</string>
@@ -350,10 +341,6 @@
     <string name="conversation_share_chooser_title">"分享 Agclio 对话"</string>
     <string name="conversation_share_no_chooser">"无法打开分享菜单"</string>
     <string name="chat_telemetry_current_chat">"当前聊天"</string>
-    <string name="app_permissions_notifications_title">"通知"</string>
-    <string name="app_permissions_notifications_subtitle">"显示任务进度和服务控制"</string>
-    <string name="app_permissions_files_title">"文件"</string>
-    <string name="app_permissions_files_subtitle">"打开设备存储中的项目和文件"</string>
     <string name="message_bubble_copied_prompt">"已复制提示词"</string>
     <string name="message_bubble_copied_response">"已复制回复"</string>
     <string name="message_bubble_image_preview">"图片预览"</string>

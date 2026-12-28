@@ -65,8 +65,6 @@
     <string name="voice_settings_model_downloading">正在下载… %1$d%%</string>
     <string name="voice_settings_model_download">下载</string>
     <string name="voice_settings_model_delete">删除</string>
-    <string name="voice_settings_model_delete_title">删除旧版语音文件？</string>
-    <string name="voice_settings_model_delete_message">将从本机删除「%1$s」，不影响系统语言包。</string>
     <string name="voice_settings_model_cancel">取消</string>
     <string name="voice_settings_model_download_failed">下载失败：%1$s</string>
     <string name="voice_mode_submit">发送本次语音</string>

@@ -232,7 +232,6 @@ dependencies {
   implementation(project(":core-prefs"))
   implementation(project(":core-platform"))
   implementation(project(":core-voice"))
-  implementation("com.github.mwiede:jsch:0.2.20")
   implementation(project(":core-designsystem"))
   implementation(project(":core-navigation"))
   implementation(project(":core-bridge"))
@@ -258,7 +257,7 @@ dependencies {
 
   // Compose
   implementation(libs.androidx.compose.ui)
-  implementation(libs.androidx.compose.ui.tooling.preview)
+  debugImplementation(libs.androidx.compose.ui.tooling.preview)
   implementation(libs.androidx.compose.material3)
   // Tooling
   debugImplementation(libs.androidx.compose.ui.tooling)
@@ -271,7 +270,6 @@ dependencies {
   implementation(libs.kotlinx.serialization.json)
 
   // Image Loading (Coil for Markdown Images and IDE Asset Viewer)
-  implementation("io.coil-kt:coil-compose:2.7.0")
   implementation("io.coil-kt:coil-svg:2.7.0")
 
   implementation("com.google.guava:listenablefuture:1.0")
@@ -331,13 +329,6 @@ androidComponents {
         tasks.configureEach {
             if (name == "merge${target}Assets") dependsOn(deleteLegacyPackagedAssets)
         }
-        val driver = tasks.register<CompileRootUbuntuDriver>("compile${target}RootUbuntuDriver") {
-            driverSource.set(layout.projectDirectory.file("src/main/c/root_ubuntu.c"))
-            compiler.set(arm64Clang)
-            outputName.set("libagclio_root_ubuntu.so")
-            driverJni.set(layout.buildDirectory.dir("generated/rootUbuntuJni/${variant.name}"))
-        }
-        variant.sources.jniLibs?.addGeneratedSourceDirectory(driver, CompileRootUbuntuDriver::driverJni)
         val chrootDriver = tasks.register<CompileRootUbuntuDriver>("compile${target}RootChrootDriver") {
             driverSource.set(layout.projectDirectory.file("src/main/c/root_chroot.c"))
             compiler.set(arm64Clang)

@@ -18,8 +18,6 @@ import kotlinx.coroutines.launch
 import com.agclio.theme.AgclioDesign
 import com.agclio.theme.pressScaleFeedback
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.agclio.ui.designsystem.DsIconKind
@@ -37,13 +35,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import com.agclio.ui.components.ModelBrandLogo
 import com.agclio.ui.components.BrandLogoTone
 import androidx.compose.material3.*

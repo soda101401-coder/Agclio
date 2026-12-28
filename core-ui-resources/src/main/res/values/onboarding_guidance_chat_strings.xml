@@ -6,7 +6,5 @@
     <string name="onboarding_chat_runtime_missing_detail">Install the local Linux runtime in Settings › Server &amp; Runtime before using this agent.</string>
     <string name="onboarding_chat_open_runtime_settings">Open setup</string>
     <string name="onboarding_chat_connection_error_summary">Unable to connect. Check settings or try again.</string>
-    <string name="onboarding_chat_quota_refresh_failed">Quota info is temporarily unavailable.</string>
-    <string name="onboarding_chat_view_reason">View reason</string>
 
 </resources>

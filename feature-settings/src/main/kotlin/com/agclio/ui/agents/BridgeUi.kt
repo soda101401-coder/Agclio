@@ -11,7 +11,6 @@ import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.settings.AgentSettingAction
 import com.agclio.ui.settings.AgentCliPath
 import com.agclio.ui.settings.SettingsDesign
-import androidx.compose.material.icons.outlined.Logout
 
 import com.agclio.ui.designsystem.DsGroupedCard
 import com.agclio.ui.designsystem.DsInsetDivider

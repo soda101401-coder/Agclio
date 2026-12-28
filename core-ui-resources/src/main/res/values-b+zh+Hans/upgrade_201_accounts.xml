@@ -1,6 +1,5 @@
 <resources>
     <string name="upgrade_201_agy_not_installed">未安装</string>
-    <string name="upgrade_201_agy_x64_install_note">Google 尚未提供适用于 x86_64 的 agy Android 版本，因此会将 Linux x64 版本安装到 ~/.local/bin，并通过应用自带的 glibc 运行。该版本已关闭自身更新程序；点击“检查更新”会安装 Google 最新的 Linux x64 版本，并在有更新时重启服务器以启用新版本。（语音通话需要 agy 1.5 或更高版本。）</string>
     <string name="upgrade_201_install_agy_then_sign_in">请先在上方安装 agy，然后在此使用 Google 登录。</string>
     <string name="upgrade_201_sign_in_google_button">使用 Google 登录</string>
     <string name="upgrade_201_signin_when_antigravity_running">Antigravity 运行后即可登录。</string>

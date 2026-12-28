@@ -11,7 +11,6 @@ import com.agclio.ui.designsystem.DsSelectionCheck
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.heightIn
 
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.Alignment
 import com.agclio.ui.designsystem.DsEmptyState
@@ -20,9 +19,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Terminal
 import com.agclio.ui.designsystem.DsIconButton
 import com.agclio.ui.designsystem.DsConfirmDialog
 import com.agclio.ui.designsystem.DsExpandableContent

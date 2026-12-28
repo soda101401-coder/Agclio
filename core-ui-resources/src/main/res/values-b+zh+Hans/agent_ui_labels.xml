@@ -10,7 +10,6 @@
     <string name="agent_settings_native_instructions">"指令"</string>
     <string name="agent_settings_native_instructions_subtitle">"该引擎自己的指令文件，由引擎直接读取"</string>
     <string name="agent_settings_what_claude_may_do_without_asking">"Claude 无需询问即可执行的操作"</string>
-    <string name="agent_settings_mcp_servers">"MCP 服务器"</string>
     <string name="agent_settings_installed_plugins_catalog_and_marketplaces">"已安装的插件、目录和市场"</string>
     <string name="agent_settings_skills">"技能"</string>
     <string name="agent_settings_add_skills_from_github_update_or_remove_them">"从 GitHub 添加技能，以及更新或移除技能"</string>
@@ -21,7 +20,6 @@
     <string name="agent_settings_sign_in_with_chatgpt_or_sign_out">"使用 ChatGPT 登录或退出登录"</string>
     <string name="agent_settings_how_much_of_your_plan_s_limits_is_used_and_when_they_reset">"查看套餐已使用的配额及重置时间"</string>
     <string name="agent_settings_what_codex_asks_before_acting_in_new_chats">"Codex 在新聊天中执行哪些操作前会征求确认"</string>
-    <string name="agent_settings_tools_codex_can_call_presets_and_your_own_servers">"Codex 可以调用的工具，包括预设和自建服务器"</string>
     <string name="agent_settings_install_plugins_from_codex_catalog_or_any_github_marketplace">"从 Codex 目录或 GitHub 市场安装插件"</string>
     <string name="agent_settings_install_update_and_restart_codex">"安装与更新 Codex"</string>
     <string name="agent_permission_read_only">"只读"</string>
@@ -34,5 +32,4 @@
     <string name="agent_settings_install_update_and_restart_opencode">"安装与更新 OpenCode"</string>
     <string name="agent_settings_what_opencode_asks_before_acting_and_the_agent_of_new_chats">"设置 OpenCode 的操作确认规则和新聊天使用的智能体"</string>
     <string name="agent_settings_sign_in_or_add_an_api_key_or_add_any_openai_or_anthropic_com">"登录、添加 API 密钥，或手动添加兼容 OpenAI 或 Anthropic 的 API"</string>
-    <string name="agent_settings_tools_opencode_can_call_presets_and_your_own_servers">"OpenCode 可以调用的工具，包括预设和自建服务器"</string>
 </resources>

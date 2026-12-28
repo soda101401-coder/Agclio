@@ -1,5 +1,4 @@
 <resources>
-    <string name="phone_waiting">Phone · Waiting for approval</string>
     <string name="phone_running">Phone · %1$s</string>
     <string name="phone_enable">Enable</string>
     <string name="phone_cancel">Cancel</string>
@@ -15,9 +14,6 @@
     <string name="phone_restart">Enable phone control</string>
     <string name="phone_stop">Stop phone control</string>
     <string name="phone_controls_note">Pause blocks new actions. Stop keeps control disabled until you enable it here. Actions already sent to Android may finish.</string>
-    <string name="phone_review">Review phone action</string>
-    <string name="phone_once">Allow once</string>
-    <string name="phone_reject">Deny</string>
     <string name="phone_accessibility_consent_title">Allow Android Automation?</string>
     <string name="phone_accessibility_consent_message">Turning on the Accessibility service automatically gives every enabled local model access to the Android Automation MCP phone tools. These tools can read the screen, including messages, verification codes, and passwords; tap and type; and install or uninstall apps.\n\nYou can turn the service off at any time in system Accessibility settings.</string>
     <string name="phone_accessibility_consent_continue">Continue</string>

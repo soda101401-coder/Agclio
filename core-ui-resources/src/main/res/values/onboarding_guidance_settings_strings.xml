@@ -20,7 +20,6 @@
     <string name="shared_tools_inventory_load_failed">Could not load installed components. Retry or check your runtime environment settings.</string>
     <string name="shared_tools_open_runtime_settings_cta">Runtime settings</string>
     <string name="shared_tools_sdk_status_failed">Could not verify Android SDK status</string>
-    <string name="shared_tools_error_details_title">View error details</string>
 
     <!-- AdbConnectScreen broken adb diagnostic disclosure -->
     <string name="adb_connect_diagnostic_output_title">View diagnostic output</string>

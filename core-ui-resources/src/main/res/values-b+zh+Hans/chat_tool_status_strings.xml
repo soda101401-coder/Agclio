@@ -58,7 +58,6 @@
     <string name="agclio_chat_tool_action_terminated">已停止：%1$s</string>
     <string name="agclio_chat_tool_action_rejected">已拒绝：%1$s</string>
     <string name="agclio_chat_tool_action_failed">失败：%1$s</string>
-    <string name="agclio_chat_tool_generic_prefix">工具：</string>
     <string name="agclio_chat_tool_live_output">实时输出</string>
     <string name="agclio_chat_tool_input_notice">通知：%1$s</string>
     <string name="agclio_chat_tool_input_query">搜索词：%1$s</string>

@@ -31,7 +31,6 @@
     <string name="workspace_guidance_run_remote_shell_disabled">这台电脑不允许手机执行命令</string>
     <string name="workspace_guidance_run_save_failed">无法保存命令</string>
 
-    <string name="workspace_guidance_git_output_view_full">查看完整 Git 输出</string>
     <string name="workspace_guidance_git_output_copy">复制输出</string>
     <string name="workspace_guidance_git_output_copied">已复制输出</string>
     <string name="workspace_guidance_git_error_auth">认证失败，请检查「设置 → GitHub」中的登录状态或凭据。</string>

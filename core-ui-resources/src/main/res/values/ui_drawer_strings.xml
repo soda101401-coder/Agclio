@@ -35,7 +35,6 @@
     <string name="chat_history_drawer_no_chats_in_this_category">"No chats in this category."</string>
     <string name="chat_history_drawer_turns">"%1$s turns"</string>
     <string name="profile_detail_dialog_email">"Email"</string>
-    <string name="chat_history_drawer_team">Team</string>
     <string name="chat_history_drawer_files">Files</string>
     <string name="chat_history_drawer_no_workspace">No workspace</string>
     <string name="chat_history_drawer_workspaces">Workspaces</string>

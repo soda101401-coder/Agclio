@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -86,7 +84,7 @@ fun <T> DsSelectionSheet(
             }
             if (filtered.isEmpty()) {
                 DsEmptyState(
-                    icon = Icons.Rounded.Search,
+                    icon = DsRoundedIcons.Search,
                     title = emptyTitle,
                     kind = DsEmptyStateKind.SEARCH,
                     modifier = Modifier.fillMaxWidth().padding(vertical = AgclioDesign.spacing.xl),

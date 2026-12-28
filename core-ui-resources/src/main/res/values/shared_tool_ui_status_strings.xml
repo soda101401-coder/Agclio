@@ -42,7 +42,6 @@
     <string name="agclio_shared_tool_ui_more_actions">More actions for %1$s</string>
     <string name="agclio_shared_tool_ui_switch_version">Switch to %1$s</string>
     <string name="agclio_shared_tool_ui_clear_cache">Clear cache (%1$s)</string>
-    <string name="agclio_shared_tool_ui_update_check_failed">Update check failed: %1$s</string>
     <string name="agclio_shared_tool_ui_download_fraction">Downloading · %1$d%% (%2$s / %3$s)</string>
     <string name="agclio_shared_tool_ui_downloaded">Downloading: %1$s</string>
     <string name="agclio_shared_tool_ui_version_incompatible">%1$s · Incompatible</string>

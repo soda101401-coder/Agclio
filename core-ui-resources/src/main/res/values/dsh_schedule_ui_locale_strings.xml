@@ -19,7 +19,6 @@
     <string name="agclio_dsh_schedule_run_now">Run now</string>
     <string name="agclio_dsh_schedule_triggered">Started %1$s.</string>
     <string name="agclio_dsh_schedule_trigger_failed">Could not start the schedule.</string>
-    <string name="agclio_dsh_schedule_hide_history">Hide history</string>
     <string name="agclio_dsh_schedule_history">Delivery history</string>
     <string name="agclio_dsh_schedule_history_failed">Could not load delivery history.</string>
     <string name="agclio_dsh_schedule_delete">Delete schedule</string>

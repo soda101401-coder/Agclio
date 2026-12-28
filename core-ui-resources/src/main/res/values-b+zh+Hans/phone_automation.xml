@@ -1,5 +1,4 @@
 <resources>
-    <string name="phone_waiting">手机操控 · 等待确认</string>
     <string name="phone_running">手机操控 · %1$s</string>
     <string name="phone_enable">开启</string>
     <string name="phone_cancel">取消</string>
@@ -15,9 +14,6 @@
     <string name="phone_restart">重新开启手机操控</string>
     <string name="phone_stop">停止手机操控</string>
     <string name="phone_controls_note">暂停会阻止后续操作。停止后需在本页重新开启。已交给 Android 的动作可能仍会完成。</string>
-    <string name="phone_review">确认手机操作</string>
-    <string name="phone_once">允许一次</string>
-    <string name="phone_reject">拒绝</string>
     <string name="phone_accessibility_consent_title">授予 Android 自动化权限？</string>
     <string name="phone_accessibility_consent_message">开启无障碍服务后，所有已启用的本机模型都会自动获得 Android 自动化 MCP 的手机控制工具，可读取本机屏幕（包含聊天消息、验证码和密码）并执行点击、输入、安装/卸载应用等操作。\n\n你可以随时在系统无障碍设置中关闭该服务。</string>
     <string name="phone_accessibility_consent_continue">继续开启</string>

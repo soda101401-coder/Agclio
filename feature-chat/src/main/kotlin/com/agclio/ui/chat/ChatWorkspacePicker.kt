@@ -9,8 +9,6 @@ import com.agclio.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import com.agclio.data.preferences.AuthPreferences

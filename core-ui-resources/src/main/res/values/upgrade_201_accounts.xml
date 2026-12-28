@@ -1,6 +1,5 @@
 <resources>
     <string name="upgrade_201_agy_not_installed">Not installed</string>
-    <string name="upgrade_201_agy_x64_install_note">Google has no Android build of agy for x86_64, so its Linux x64 build is installed into ~/.local/bin and runs through the app\'s glibc. Its own updater is off; Check for updates installs Google\'s newest Linux x64 release and, when it is newer, restarts the server so it is used (voice calls need agy 1.5 or newer).</string>
     <string name="upgrade_201_install_agy_then_sign_in">Install agy above, then sign in here with Google.</string>
     <string name="upgrade_201_sign_in_google_button">Sign in with Google</string>
     <string name="upgrade_201_signin_when_antigravity_running">Sign-in is available once Antigravity is running.</string>

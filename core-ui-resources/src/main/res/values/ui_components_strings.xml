@@ -11,13 +11,7 @@
     <string name="agent_tool_call_card_full_view">"Full view"</string>
     <string name="agent_tool_call_card_download_image">"Download Image"</string>
     <string name="agent_tool_call_card_copy_output">"Copy Output"</string>
-    <string name="app_permissions_dialog_welcome_to_agclio">"Welcome to Agclio"</string>
-    <string name="app_permissions_dialog_allow_a_few_things_so_agclio_can">"Choose which optional permissions Agclio can use."</string>
     <string name="app_permissions_dialog_permissions">"Permissions"</string>
-    <string name="app_permissions_dialog_of_3_allowed">"%1$s of 2 allowed"</string>
-    <string name="app_permissions_dialog_you_can_change_these_anytime_in_android">"You can change these anytime in Android settings."</string>
-    <string name="app_permissions_dialog_continue">"Continue"</string>
-    <string name="app_permissions_dialog_required">"Required"</string>
     <string name="app_permissions_dialog_allowed">"Allowed"</string>
     <string name="app_permissions_dialog_allow">"Allow"</string>
     <string name="chat_audio_player_pause">"Pause"</string>
@@ -79,7 +73,6 @@
     <string name="code_block_studio_pdf_job_title">Agclio HTML Preview</string>
     <string name="code_block_studio_pdf_failed">Unable to open system print</string>
     <string name="code_block_studio_html_copied">HTML copied to clipboard</string>
-    <string name="office_studio_open_action">Document &amp; sheet</string>
     <string name="office_studio_default_title">Document Preview</string>
     <string name="office_studio_tab_excel">Excel</string>
     <string name="office_studio_tab_word">Word</string>
@@ -120,7 +113,6 @@
     <string name="file_details_dialog_location">"Location"</string>
     <string name="file_details_dialog_parent_directory">"Parent Directory"</string>
     <string name="file_details_dialog_size">"Size"</string>
-    <string name="file_details_dialog_last_modified">"Last Modified"</string>
     <string name="chat_file_choose_again">This file is missing or access has expired. Select the file on your device to open it.</string>
     <string name="chat_file_select_document">Select file</string>
     <string name="file_link_handler_loading_details">Reading file details…</string>
@@ -262,7 +254,6 @@
     <string name="memory_receipt_not_read">Memory record not read</string>
     <string name="memory_receipt_read_failed">Could not read the memory record</string>
     <string name="memory_receipt_undone">Undone</string>
-    <string name="memory_receipt_save_failed">Not saved: %1$s</string>
     <string name="memory_receipt_deleted">Removed from memory</string>
     <string name="memory_receipt_updated">Memory updated</string>
     <string name="memory_receipt_saved">Saved to memory</string>
@@ -350,10 +341,6 @@
     <string name="conversation_share_chooser_title">"Share Agclio Chat"</string>
     <string name="conversation_share_no_chooser">"Could not open share chooser"</string>
     <string name="chat_telemetry_current_chat">"Current Chat"</string>
-    <string name="app_permissions_notifications_title">"Notifications"</string>
-    <string name="app_permissions_notifications_subtitle">"Shows task progress and service controls"</string>
-    <string name="app_permissions_files_title">"Files"</string>
-    <string name="app_permissions_files_subtitle">"Open projects and files on your storage"</string>
     <string name="message_bubble_copied_prompt">"Copied prompt"</string>
     <string name="message_bubble_copied_response">"Copied response"</string>
     <string name="message_bubble_image_preview">"Image Preview"</string>

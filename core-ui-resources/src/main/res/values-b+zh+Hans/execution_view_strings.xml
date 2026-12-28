@@ -12,7 +12,6 @@
     <string name="agclio_execution_change_modified">修改</string>
     <string name="agclio_execution_prev_file">上一个文件</string>
     <string name="agclio_execution_next_file">下一个文件</string>
-    <string name="agclio_execution_close">关闭</string>
     <string name="agclio_execution_tool_input">工具输入</string>
     <string name="agclio_execution_tool_output">工具输出</string>
     <string name="agclio_execution_steps">步骤</string>

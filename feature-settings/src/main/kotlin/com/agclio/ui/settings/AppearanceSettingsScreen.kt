@@ -465,31 +465,3 @@ internal fun ChatMessageDisplaySettings(cardBg: Color) {
         }
     }
 }
-
-/** Direct manipulation stays visible; only configuration detail opens on demand. */
-@Composable
-internal fun AppearanceInlineControl(
-    title: String,
-    value: String? = null,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    DsSpacedColumn(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
-        verticalSpacing = AgclioDesign.spacing.sm
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-            if (value != null) {
-                Text(
-                    value,
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        content()
-    }
-}
-

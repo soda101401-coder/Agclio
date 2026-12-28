@@ -48,7 +48,4 @@
     <string name="agclio_codex_settings_excerpt">已审核的原文片段</string>
     <string name="agclio_codex_settings_excerpt_invalid">请粘贴摘要中的连续原文，不超过 32 KiB。</string>
     <string name="agclio_codex_settings_open_settings">前往配置</string>
-    <plurals name="agclio_codex_settings_mcp_count">
-        <item quantity="other">%1$d 个服务</item>
-    </plurals>
 </resources>

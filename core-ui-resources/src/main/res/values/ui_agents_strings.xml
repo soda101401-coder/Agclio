@@ -24,8 +24,6 @@
     <string name="agents_setup_ui_restarting">"Restarting…"</string>
     <string name="agents_setup_ui_restart_to_apply">"Restart to apply?"</string>
     <string name="agents_setup_ui_restart_app">"Restart app"</string>
-    <string name="agents_setup_ui_applying_agents">"Applying agents"</string>
-    <string name="agents_setup_ui_stopping_the_local_server_then_restarting_the">"Stopping the local server, then restarting the app…"</string>
     <string name="bridge_ui_update_the_ide_bridge">"Update the IDE bridge"</string>
     <string name="bridge_ui_later">"Later"</string>
     <string name="bridge_ui_checking">"Checking…"</string>

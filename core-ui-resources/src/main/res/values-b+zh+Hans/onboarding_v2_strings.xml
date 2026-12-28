@@ -23,7 +23,6 @@
     <string name="onboarding_mirror_row_title">镜像下载源</string>
     <string name="onboarding_mirror_row_subtitle">仅用于 Linux 根文件系统下载，卡顿时可手动切换</string>
     <string name="onboarding_mirror_sheet_title">选择 Linux 镜像源</string>
-    <string name="onboarding_mirror_sheet_close">关闭</string>
     <string name="onboarding_import_archive_title">导入本地镜像压缩包</string>
     <string name="onboarding_import_archive_subtitle">支持本地 .tar.gz / .tar.xz 离线导入</string>
     <string name="onboarding_import_archive_selected">已选择：%1$s</string>
@@ -54,7 +53,6 @@
     <string name="onboarding_perm_battery_desc">防止息屏或切后台时中断下载与 CLI 任务</string>
     <string name="onboarding_perm_autostart_title">允许应用自启动</string>
     <string name="onboarding_perm_autostart_desc">适配小米/OPPO/vivo/华为等系统后台保活策略</string>
-    <string name="onboarding_perm_optional_badge">可选</string>
     <string name="onboarding_perm_grant">授权</string>
     <string name="onboarding_perm_granted">已开启</string>
     <string name="onboarding_perm_open_settings">前往设置</string>
@@ -64,8 +62,6 @@
     <string name="onboarding_cli_download">下载</string>
     <string name="onboarding_cli_queued">等待环境</string>
     <string name="onboarding_cli_installing">安装中…</string>
-    <string name="onboarding_cli_ready_badge">已就绪</string>
-    <string name="onboarding_cli_sign_in">登录</string>
     <string name="onboarding_cli_agy_desc">Gemini 多模态与全能本地智能体</string>
     <string name="onboarding_cli_claude_desc">Anthropic 代码推理与工程智能体</string>
     <string name="onboarding_cli_codex_desc">OpenAI 终端编码智能体</string>
@@ -81,5 +77,4 @@
     <string name="notification_background_download">正在后台下载运行环境与基础工具</string>
     <string name="agent_management_download_cli">下载</string>
     <string name="agent_management_not_installed_hint">未安装 · 点击下载</string>
-    <string name="agent_management_setup_runtime_cta">前往配置运行环境</string>
 </resources>

@@ -1,15 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="codex_mcp_page_servers">"Servers (%1$s)"</string>
-    <string name="codex_mcp_page_name_example">For example, filesystem or github</string>
-    <string name="codex_mcp_page_config_enabled">Enabled in configuration</string>
-    <string name="codex_mcp_page_config_enabled_desc">Independent of connection status. The setting persists after restart.</string>
     <string name="codex_mcp_page_add_an_mcp_server">"Add an MCP server"</string>
     <string name="codex_mcp_page_remote_http">"Remote (HTTP)"</string>
     <string name="codex_mcp_page_local_command">"Local (command)"</string>
     <string name="codex_mcp_page_headers_one_per_line_name_value">"Headers (one per line, Name: value)"</string>
     <string name="codex_mcp_page_environment_one_per_line_key_value">"Environment (one per line, KEY=value)"</string>
-    <string name="codex_mcp_page_it_runs_on_the_server_in_codex">"It runs on the server, in Codex's environment."</string>
     <string name="codex_plugins_page_loading_plugins">"Loading plugins…"</string>
     <string name="codex_plugins_page_no_plugins_installed_find_some_in_discover">No plugins installed. Open Marketplace to browse, or Sources to add a repository.</string>
     <string name="codex_plugins_page_a_marketplace_is_a_git_repository_with">"A marketplace is a git repository with a plugin catalog. Codex reads its own catalogs and Claude Code's (.claude-plugin/marketplace.json). Tap one to see its plugins and install them here; Discover lists the plugins of every marketplace."</string>
@@ -124,38 +119,4 @@
     <string name="codex_remote_control_update_failed">Unable to update remote control. Refresh to check its status.</string>
     <string name="codex_remote_control_revoke_title">Revoke device access</string>
     <string name="codex_remote_control_revoke_failed">Unable to revoke device access. Refresh to check its status.</string>
-    <string name="codex_mcp_page_terminal_desc">Run commands in the terminal</string>
-    <string name="codex_mcp_page_themes_desc">Create and switch app themes</string>
-    <string name="codex_mcp_page_stitch_desc">Google Stitch UI design · API key</string>
-    <string name="codex_mcp_page_session_env">Session environment</string>
-    <string name="codex_mcp_page_session_cli">Session CLI · %1$s</string>
-    <string name="codex_mcp_page_settings_env">Current settings environment · %1$s</string>
-    <string name="codex_mcp_page_loading">Loading MCP servers…</string>
-    <string name="codex_mcp_page_empty">No MCP servers</string>
-    <string name="codex_mcp_page_login_required">Sign-in required</string>
-    <string name="codex_mcp_page_connecting">Connecting…</string>
-    <string name="codex_mcp_page_not_started">Not started</string>
-    <string name="codex_mcp_page_cancelled">Canceled</string>
-    <string name="codex_mcp_page_connection_unknown">Connection status unknown</string>
-    <string name="codex_mcp_page_not_authorized">Not authorized</string>
-    <string name="codex_mcp_page_token_auth">Token authentication</string>
-    <string name="codex_mcp_page_auth_unsupported">Authentication unsupported</string>
-    <string name="codex_mcp_page_auth_unknown">Authentication status unknown</string>
-    <string name="codex_mcp_page_plugin">Plugin: %1$s</string>
-    <string name="codex_mcp_page_native">Native server</string>
-    <string name="codex_mcp_page_actions">More actions</string>
-    <string name="codex_mcp_page_authorize">Authorize</string>
-    <string name="codex_mcp_page_open_browser">Open browser</string>
-    <string name="codex_mcp_page_oauth_page_failed">Unable to open the authorization page</string>
-    <string name="codex_mcp_page_oauth_start_failed">Unable to start MCP authorization</string>
-    <string name="codex_mcp_page_remove_title">Remove MCP server “%1$s”?</string>
-    <string name="codex_mcp_page_remove_body">Codex will no longer connect to this MCP server.</string>
-    <string name="codex_mcp_page_removed">Removed %1$s</string>
-    <string name="codex_mcp_page_remove_failed">Unable to remove: %1$s</string>
-    <string name="codex_mcp_page_saved">Saved %1$s</string>
-    <string name="codex_mcp_page_save_failed">Unable to save: %1$s</string>
-    <plurals name="codex_mcp_page_connected_tools">
-        <item quantity="one">Connected · %1$d tool</item>
-        <item quantity="other">Connected · %1$d tools</item>
-    </plurals>
 </resources>

@@ -65,8 +65,6 @@
     <string name="voice_settings_model_downloading">Downloading… %1$d%%</string>
     <string name="voice_settings_model_download">Download</string>
     <string name="voice_settings_model_delete">Delete</string>
-    <string name="voice_settings_model_delete_title">Delete legacy speech file?</string>
-    <string name="voice_settings_model_delete_message">Remove %1$s from this device? System language packs are unaffected.</string>
     <string name="voice_settings_model_cancel">Cancel</string>
     <string name="voice_settings_model_download_failed">Download failed: %1$s</string>
     <string name="voice_mode_submit">Send this turn</string>

@@ -4,8 +4,4 @@
     <string name="agclio_popup_motion_jelly">Jelly</string>
     <string name="agclio_popup_motion_bouncy_detail">A balanced bounce with the standard popup renderer.</string>
     <string name="agclio_popup_motion_jelly_detail">A soft, continuous transformation from the anchor into the popup.</string>
-    <string name="agclio_popup_motion_preview_button">Preview motion</string>
-    <string name="agclio_popup_motion_preview_item_1">First option</string>
-    <string name="agclio_popup_motion_preview_item_2">Second option</string>
-    <string name="agclio_popup_motion_preview_item_3">Third option</string>
 </resources>

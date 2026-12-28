@@ -63,9 +63,6 @@
     <string name="run_notification_tool_calls">Tool calls</string>
     <string name="run_notification_tool_count">%1$d</string>
     <string name="reply_usage_title">Run statistics</string>
-    <string name="reply_usage_short">Stats</string>
-    <string name="reply_usage_turn_empty">No per-reply usage data recorded for this message</string>
-    <string name="reply_usage_view_session">View session statistics</string>
     <string name="reply_usage_elapsed">Elapsed time</string>
     <string name="reply_usage_steps">Execution steps</string>
     <string name="reply_usage_input">Input</string>
@@ -84,17 +81,6 @@
     <string name="reply_usage_requests">Model requests</string>
     <string name="reply_usage_updated_at">Updated at</string>
     <string name="reply_usage_model_copied">Model name copied</string>
-    <string name="dsh_plan_pending">Pending until the next accepted step</string>
-    <string name="agclio_team_sync_failed">Unable to sync teams</string>
-    <string name="agclio_team_member_count">%1$d members</string>
-    <string name="agclio_team_running">Running</string>
-    <string name="agclio_team_idle">Not running</string>
-    <string name="agclio_team_root">Lead agent</string>
-    <string name="agclio_team_member">Member</string>
-    <string name="agclio_team_empty">No teams yet</string>
-    <string name="agclio_team_no_match">No matching teams</string>
-    <string name="agclio_team_empty_hint">Start a new Codex, Claude Code or OpenCode chat, select Team in the model card and delegate a task to another agent.</string>
-    <string name="agclio_team_new_chat">Start a chat</string>
     <string name="agclio_connection_disconnected">Disconnected</string>
     <string name="agclio_connection_retry">Retry</string>
     <string name="agclio_connection_missing_service">Service not found: %1$s</string>
@@ -162,12 +148,9 @@
         <item>Hello, World.</item>
         <item>You found the little secret.</item>
     </string-array>
-    <string name="agclio_composer_send_while_running">Send while running</string>
     <string name="composer_panel_balance">Available balance</string>
     <string name="composer_panel_balance_top_up">Top up</string>
     <string name="composer_panel_balance_details">Details</string>
-    <string name="composer_panel_quota_refreshing">Refreshing quota…</string>
-    <string name="composer_panel_run_mode">Run mode</string>
     <string name="composer_panel_switch">Switch</string>
     <string name="composer_panel_mode">Mode</string>
     <string name="composer_panel_reasoning">Reasoning</string>
@@ -182,10 +165,7 @@
     <string name="composer_live_phase_reconnecting">Reconnecting to agent…</string>
     <string name="composer_live_phase_retrying">Retrying request…</string>
     <string name="composer_live_phase_rate_limited">Rate limited, waiting to continue…</string>
-    <string name="composer_mcp_progress_prefix">MCP: %1$s</string>
     <string name="composer_live_quota_exhausted">Quota exhausted (-32003). Check your provider plan or switch models.</string>
-    <string name="composer_claude_hook_running_prefix">Hook: %1$s</string>
-    <string name="composer_opencode_shell_running">Shell command running…</string>
     <string name="composer_opencode_revert_staged">Revert staged — review changes before continuing</string>
     <string name="composer_archived_chat_label">Archived chat</string>
     <string name="chat_cli_wakes_on_send">Sending a message starts the CLI.</string>

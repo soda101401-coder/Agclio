@@ -3,7 +3,6 @@ package com.agclio.ui.components
 import com.agclio.ui.designsystem.DsRoundedIcons
 
 
-import androidx.compose.material.icons.filled.PlayArrow
 import com.agclio.theme.AppColors
 import com.agclio.core.resources.R
 import com.agclio.ui.designsystem.DsSkeletonLine
@@ -15,10 +14,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Login
-import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment

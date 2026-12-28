@@ -6,7 +6,4 @@
     <string name="dsh_model_picker_default">Default</string>
     <string name="dsh_model_picker_disconnected">The DSH engine is not connected. Start the local engine or check your connection.</string>
     <string name="dsh_model_picker_signed_out">Sign in to your DeepSeek account to load available models.</string>
-    <string name="dsh_model_picker_sign_in">Sign in to DeepSeek</string>
-    <string name="dsh_model_picker_manage">Manage account and engine</string>
-    <string name="dsh_model_picker_manage_detail">DeepSeek account · API key · Runtime settings</string>
 </resources>

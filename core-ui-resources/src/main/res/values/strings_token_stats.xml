@@ -29,7 +29,6 @@
     <string name="token_stats_clear_confirm_title">Clear token statistics?</string>
     <string name="token_stats_clear_confirm_message">This removes all locally recorded daily, weekly and monthly token statistics. Your chat history is not affected.</string>
     <string name="token_stats_clear_confirm_button">Clear</string>
-    <string name="token_stats_summary_empty">No records</string>
     <string name="token_stats_record_title">Record token usage on this device</string>
     <string name="token_stats_record_summary">Off by default. Nothing is uploaded. Local engine usage is recorded after you enable this setting; disabling doesn’t delete previous records.</string>
     <string name="token_stats_cost_section_title">Estimated cost</string>

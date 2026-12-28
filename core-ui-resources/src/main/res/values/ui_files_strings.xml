@@ -26,8 +26,6 @@
     <string name="explorer_dialogs_empty_folders_will_be_removed">"Empty folders will be removed."</string>
     <string name="explorer_dialogs_this_is_permanent_deleted_files_cannot_be">"This is permanent. Deleted files cannot be recovered."</string>
     <string name="explorer_dialogs_i_understand_delete_permanently">"I understand, delete permanently"</string>
-    <string name="explorer_dialogs_folder">"Folder"</string>
-    <string name="explorer_dialogs_file">"File"</string>
     <string name="explorer_dialogs_project_from_template">"Project from template"</string>
     <string name="explorer_dialogs_new_project">"New project"</string>
     <string name="explorer_dialogs_creating">"Creating…"</string>
@@ -45,7 +43,6 @@
     <string name="explorer_dialogs_items_already_exist_here">"%1$s items already exist here"</string>
     <string name="explorer_dialogs_reading">"Reading…"</string>
     <string name="explorer_dialogs_files_unpacked">"%1$s%2$s files  ·  %3$s unpacked"</string>
-    <string name="explorer_dialogs_sort_view">"Sort &amp; view"</string>
     <string name="explorer_dialogs_sort_by">"Sort by"</string>
     <string name="explorer_dialogs_ascending">"Ascending"</string>
     <string name="explorer_dialogs_descending">"Descending"</string>
@@ -58,7 +55,6 @@
     <string name="explorer_dialogs_open_anyway">"Open anyway"</string>
     <string name="explorer_dialogs_other_app">"Other app"</string>
     <string name="file_explorer_copy_paths">"Copy paths"</string>
-    <string name="file_explorer_turn_off_tabs">"Turn off tabs"</string>
     <string name="file_explorer_open_folders_in_tabs">"Open folders in tabs"</string>
     <string name="file_explorer_new_folder">"New folder"</string>
     <string name="file_explorer_new_file">"New file"</string>
@@ -90,7 +86,6 @@
     <string name="incoming_share_dialog_is_not_a_text_file_and_is">"\"%1$s\" is not a text file and is %2$s. Save it to a folder instead, then open it with the right app from Files."</string>
     <string name="incoming_share_dialog_is_not_text_the_code_editor_may">"\"%1$s\" is %2$s, not text. The code editor may show garbled characters, and saving it from there can damage the file."</string>
     <string name="incoming_share_dialog_save_to_folder">"Save to folder"</string>
-    <string name="incoming_share_dialog_save_instead">"Save instead"</string>
     <string name="incoming_share_dialog_saving_of">"Saving %1$s of %2$s"</string>
     <string name="incoming_share_dialog_saving">"Saving"</string>
     <string name="incoming_share_dialog_nothing_was_saved">"Nothing was saved"</string>
@@ -101,8 +96,6 @@
     <string name="incoming_share_dialog_show_in_files">"Show in Files"</string>
     <string name="incoming_share_dialog_file_received">"File received"</string>
     <string name="incoming_share_dialog_files_received">"%1$s files received"</string>
-    <string name="incoming_share_dialog_what_would_you_like_to_do_with">"What would you like to do with it?"</string>
-    <string name="incoming_share_dialog_in_total_what_would_you_like_to">"%1$s in total. What would you like to do?"</string>
     <string name="agclio_explorer_size_count">Size / item count</string>
     <string name="agclio_explorer_sort_direction">Sort direction</string>
 </resources>

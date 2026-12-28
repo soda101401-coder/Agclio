@@ -104,7 +104,6 @@
     <string name="run_preview_env_net_slow">"Slow 3G"</string>
     <string name="run_preview_env_net_offline">"Offline"</string>
     <string name="run_preview_env_pause_motion">"Pause motion"</string>
-    <string name="run_preview_env_resume_motion">"Resume motion"</string>
     <string name="run_preview_env_clean_slate">"Clean slate"</string>
     <string name="run_preview_env_recent_routes">"Recent routes"</string>
 </resources>

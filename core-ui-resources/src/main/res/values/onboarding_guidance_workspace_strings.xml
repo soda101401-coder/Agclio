@@ -31,7 +31,6 @@
     <string name="workspace_guidance_run_remote_shell_disabled">This computer does not allow running commands from your phone.</string>
     <string name="workspace_guidance_run_save_failed">Could not save command</string>
 
-    <string name="workspace_guidance_git_output_view_full">View full Git output</string>
     <string name="workspace_guidance_git_output_copy">Copy output</string>
     <string name="workspace_guidance_git_output_copied">Output copied</string>
     <string name="workspace_guidance_git_error_auth">Authentication failed. Check your GitHub login or credentials in Settings → GitHub.</string>

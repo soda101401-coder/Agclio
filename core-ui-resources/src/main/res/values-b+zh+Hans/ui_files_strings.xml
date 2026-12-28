@@ -26,8 +26,6 @@
     <string name="explorer_dialogs_empty_folders_will_be_removed">"空文件夹将被删除。"</string>
     <string name="explorer_dialogs_this_is_permanent_deleted_files_cannot_be">"这是永久的。已删除的文件无法恢复。"</string>
     <string name="explorer_dialogs_i_understand_delete_permanently">"永久删除"</string>
-    <string name="explorer_dialogs_folder">"文件夹"</string>
-    <string name="explorer_dialogs_file">"文件"</string>
     <string name="explorer_dialogs_project_from_template">"来自模板的项目"</string>
     <string name="explorer_dialogs_new_project">"新项目"</string>
     <string name="explorer_dialogs_creating">"正在创建…"</string>
@@ -45,7 +43,6 @@
     <string name="explorer_dialogs_items_already_exist_here">"此处已有 %1$s 个同名条目"</string>
     <string name="explorer_dialogs_reading">"正在读取…"</string>
     <string name="explorer_dialogs_files_unpacked">%1$s 个文件 · %3$s 已解压</string>
-    <string name="explorer_dialogs_sort_view">"排序和查看"</string>
     <string name="explorer_dialogs_sort_by">"排序依据"</string>
     <string name="explorer_dialogs_ascending">"升序"</string>
     <string name="explorer_dialogs_descending">"降序"</string>
@@ -58,7 +55,6 @@
     <string name="explorer_dialogs_open_anyway">"仍然打开"</string>
     <string name="explorer_dialogs_other_app">"其他应用程序"</string>
     <string name="file_explorer_copy_paths">"复制路径"</string>
-    <string name="file_explorer_turn_off_tabs">"关闭标签页"</string>
     <string name="file_explorer_open_folders_in_tabs">"在标签页中打开文件夹"</string>
     <string name="file_explorer_new_folder">"新建文件夹"</string>
     <string name="file_explorer_new_file">"新文件"</string>
@@ -90,7 +86,6 @@
     <string name="incoming_share_dialog_is_not_a_text_file_and_is">"“%1$s”不是文本文件，而是 %2$s。将其保存到文件夹中，然后使用“文件”中的正确应用程序将其打开。"</string>
     <string name="incoming_share_dialog_is_not_text_the_code_editor_may">"“%1$s”是 %2$s，而不是文本。代码编辑器可能会显示乱码，从那里保存它可能会损坏文件。"</string>
     <string name="incoming_share_dialog_save_to_folder">"保存到文件夹"</string>
-    <string name="incoming_share_dialog_save_instead">"改为保存"</string>
     <string name="incoming_share_dialog_saving_of">正在保存第 %1$s 个，共 %2$s 个</string>
     <string name="incoming_share_dialog_saving">"正在保存…"</string>
     <string name="incoming_share_dialog_nothing_was_saved">"什么都没有保存"</string>
@@ -101,8 +96,6 @@
     <string name="incoming_share_dialog_show_in_files">"在文件中显示"</string>
     <string name="incoming_share_dialog_file_received">"文件已收到"</string>
     <string name="incoming_share_dialog_files_received">"收到 %1$s 文件"</string>
-    <string name="incoming_share_dialog_what_would_you_like_to_do_with">"你想用它做什么？"</string>
-    <string name="incoming_share_dialog_in_total_what_would_you_like_to">"总共 %1$s。你想做什么？"</string>
     <string name="agclio_explorer_size_count">大小 / 项数</string>
     <string name="agclio_explorer_sort_direction">排序方向</string>
 </resources>

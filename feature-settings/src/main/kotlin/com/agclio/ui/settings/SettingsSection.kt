@@ -6,7 +6,6 @@ package com.agclio.ui.settings
 import com.agclio.core.resources.R
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 

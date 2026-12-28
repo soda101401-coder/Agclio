@@ -1,15 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="codex_mcp_page_servers">"服务器（%1$s）"</string>
-    <string name="codex_mcp_page_name_example">例如 filesystem 或 github</string>
-    <string name="codex_mcp_page_config_enabled">配置中启用</string>
-    <string name="codex_mcp_page_config_enabled_desc">与当前连接状态独立，重启后仍生效</string>
     <string name="codex_mcp_page_add_an_mcp_server">"添加 MCP 服务器"</string>
     <string name="codex_mcp_page_remote_http">"远程（HTTP）"</string>
     <string name="codex_mcp_page_local_command">"本地（命令）"</string>
     <string name="codex_mcp_page_headers_one_per_line_name_value">"请求头（每行一个，Name: value）"</string>
     <string name="codex_mcp_page_environment_one_per_line_key_value">"环境（每行一个，KEY=值）"</string>
-    <string name="codex_mcp_page_it_runs_on_the_server_in_codex">"在服务器的 Codex 环境中运行。"</string>
     <string name="codex_plugins_page_loading_plugins">"正在加载插件…"</string>
     <string name="codex_plugins_page_no_plugins_installed_find_some_in_discover">尚未安装插件。可到「市场」浏览，或到「来源」添加仓库。</string>
     <string name="codex_plugins_page_a_marketplace_is_a_git_repository_with">市场是带有插件目录的 git 仓库。Codex 会读取自己的目录以及 Claude Code 的目录（.claude-plugin/marketplace.json）。点按某个市场即可查看其插件并在此处安装；“发现”页会列出所有市场的插件。</string>
@@ -124,37 +119,4 @@
     <string name="codex_remote_control_update_failed">操作失败，请刷新确认状态</string>
     <string name="codex_remote_control_revoke_title">撤销设备授权</string>
     <string name="codex_remote_control_revoke_failed">撤销失败，请刷新确认状态</string>
-    <string name="codex_mcp_page_terminal_desc">在终端里执行命令</string>
-    <string name="codex_mcp_page_themes_desc">创建并切换应用主题</string>
-    <string name="codex_mcp_page_stitch_desc">Google Stitch UI 设计 · API 密钥</string>
-    <string name="codex_mcp_page_session_env">会话所属环境</string>
-    <string name="codex_mcp_page_session_cli">会话所属 CLI · %1$s</string>
-    <string name="codex_mcp_page_settings_env">当前设置环境 · %1$s</string>
-    <string name="codex_mcp_page_loading">正在加载 MCP 服务器…</string>
-    <string name="codex_mcp_page_empty">暂无 MCP 服务器</string>
-    <string name="codex_mcp_page_login_required">需要登录</string>
-    <string name="codex_mcp_page_connecting">连接中…</string>
-    <string name="codex_mcp_page_not_started">未启动</string>
-    <string name="codex_mcp_page_cancelled">已取消</string>
-    <string name="codex_mcp_page_connection_unknown">连接状态未知</string>
-    <string name="codex_mcp_page_not_authorized">未授权</string>
-    <string name="codex_mcp_page_token_auth">Token 认证</string>
-    <string name="codex_mcp_page_auth_unsupported">不支持认证</string>
-    <string name="codex_mcp_page_auth_unknown">认证状态未知</string>
-    <string name="codex_mcp_page_plugin">插件：%1$s</string>
-    <string name="codex_mcp_page_native">原生服务</string>
-    <string name="codex_mcp_page_actions">更多操作</string>
-    <string name="codex_mcp_page_authorize">授权</string>
-    <string name="codex_mcp_page_open_browser">打开浏览器</string>
-    <string name="codex_mcp_page_oauth_page_failed">无法打开授权页面</string>
-    <string name="codex_mcp_page_oauth_start_failed">无法启动 MCP 授权</string>
-    <string name="codex_mcp_page_remove_title">移除 MCP 服务「%1$s」？</string>
-    <string name="codex_mcp_page_remove_body">移除后 Codex 将不再连接该 MCP 服务。</string>
-    <string name="codex_mcp_page_removed">%1$s 已移除</string>
-    <string name="codex_mcp_page_remove_failed">无法移除：%1$s</string>
-    <string name="codex_mcp_page_saved">%1$s 已保存</string>
-    <string name="codex_mcp_page_save_failed">无法保存：%1$s</string>
-    <plurals name="codex_mcp_page_connected_tools">
-        <item quantity="other">已连接 · %1$d 个工具</item>
-    </plurals>
 </resources>

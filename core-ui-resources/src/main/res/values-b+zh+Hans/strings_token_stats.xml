@@ -29,7 +29,6 @@
     <string name="token_stats_clear_confirm_title">清空 Token 统计？</string>
     <string name="token_stats_clear_confirm_message">将清除本地记录的全部日/周/月 Token 统计数据，不会影响聊天记录。</string>
     <string name="token_stats_clear_confirm_button">清空</string>
-    <string name="token_stats_summary_empty">暂无记录</string>
     <string name="token_stats_record_title">在本机记录 Token 用量</string>
     <string name="token_stats_record_summary">默认关闭，不上传。开启后记录本机引擎实际返回的用量，关闭不会删除已有记录。</string>
     <string name="token_stats_cost_section_title">估算费用</string>

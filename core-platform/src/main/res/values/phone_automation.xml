@@ -1,9 +1,6 @@
 <resources>
     <string name="phone_notice_control">Android automation</string>
-    <string name="phone_notice_review">Review phone action</string>
     <string name="phone_notice_paused">Phone control paused</string>
-    <string name="phone_notice_once">Allow once</string>
-    <string name="phone_notice_reject">Deny</string>
     <string name="phone_notice_pause">Pause</string>
     <string name="phone_notice_resume">Resume</string>
     <string name="phone_notice_stop">Stop</string>
@@ -18,7 +15,6 @@
     <string name="phone_notice_command">Execute shell command</string>
     <string name="phone_notice_key">System action</string>
     <string name="phone_notice_check">Check device</string>
-    <string name="phone_notice_details">Review the full request in Settings → Android Automation</string>
     <string name="phone_notice_batch">Phone actions</string>
     <string name="phone_batch_wait">Wait</string>
 </resources>

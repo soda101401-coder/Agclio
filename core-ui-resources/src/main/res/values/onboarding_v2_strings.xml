@@ -23,7 +23,6 @@
     <string name="onboarding_mirror_row_title">Image download mirror</string>
     <string name="onboarding_mirror_row_subtitle">Used only for Linux rootfs downloads; switch if stalled</string>
     <string name="onboarding_mirror_sheet_title">Select Linux Image Source</string>
-    <string name="onboarding_mirror_sheet_close">Close</string>
     <string name="onboarding_import_archive_title">Import local image archive</string>
     <string name="onboarding_import_archive_subtitle">Supports local .tar.gz / .tar.xz offline import</string>
     <string name="onboarding_import_archive_selected">Selected: %1$s</string>
@@ -54,7 +53,6 @@
     <string name="onboarding_perm_battery_desc">Prevent Android from stopping downloads or CLI tasks in background</string>
     <string name="onboarding_perm_autostart_title">Allow Auto-Start</string>
     <string name="onboarding_perm_autostart_desc">OEM background keepalive for MIUI, ColorOS, OriginOS, and EMUI</string>
-    <string name="onboarding_perm_optional_badge">Optional</string>
     <string name="onboarding_perm_grant">Grant</string>
     <string name="onboarding_perm_granted">Granted</string>
     <string name="onboarding_perm_open_settings">Open</string>
@@ -64,8 +62,6 @@
     <string name="onboarding_cli_download">Download</string>
     <string name="onboarding_cli_queued">Waiting</string>
     <string name="onboarding_cli_installing">Installing…</string>
-    <string name="onboarding_cli_ready_badge">Ready</string>
-    <string name="onboarding_cli_sign_in">Sign in</string>
     <string name="onboarding_cli_agy_desc">Gemini multimodal and general local agent</string>
     <string name="onboarding_cli_claude_desc">Anthropic coding and reasoning agent</string>
     <string name="onboarding_cli_codex_desc">OpenAI terminal coding agent</string>
@@ -81,5 +77,4 @@
     <string name="notification_background_download">Downloading runtime &amp; tools in background</string>
     <string name="agent_management_download_cli">Download</string>
     <string name="agent_management_not_installed_hint">Not installed · Tap Download</string>
-    <string name="agent_management_setup_runtime_cta">Set up local runtime</string>
 </resources>

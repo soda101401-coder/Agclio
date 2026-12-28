@@ -24,8 +24,6 @@
     <string name="agents_setup_ui_restarting">"正在重新启动…"</string>
     <string name="agents_setup_ui_restart_to_apply">"重启以应用更改？"</string>
     <string name="agents_setup_ui_restart_app">"重新启动应用程序"</string>
-    <string name="agents_setup_ui_applying_agents">"正在应用"</string>
-    <string name="agents_setup_ui_stopping_the_local_server_then_restarting_the">"停止本地服务器，然后重新启动应用程序…"</string>
     <string name="bridge_ui_update_the_ide_bridge">"更新 IDE 桥接"</string>
     <string name="bridge_ui_later">"稍后"</string>
     <string name="bridge_ui_checking">"正在检查…"</string>

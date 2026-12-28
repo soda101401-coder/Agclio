@@ -13,7 +13,6 @@
     <string name="agclio_settings_dsh_page_server">引擎与连接</string>
     <string name="agclio_settings_dsh_page_models">模型与提供方</string>
     <string name="agclio_settings_dsh_page_engine">引擎与运行参数</string>
-    <string name="agclio_settings_dsh_page_mcp">MCP 服务器</string>
     <string name="agclio_settings_dsh_page_plugins">插件与市场</string>
     <string name="agclio_settings_dsh_page_skills">技能</string>
     <string name="agclio_settings_dsh_page_schedules">定时任务</string>
@@ -33,7 +32,6 @@
     <string name="agclio_settings_dsh_default_full_access">默认：完全访问</string>
     <string name="agclio_settings_dsh_default_workspace">默认：工作区可写</string>
     <string name="agclio_settings_dsh_default_readonly">默认：只读</string>
-    <string name="agclio_settings_dsh_mcp_connected_count">%1$d/%2$d 已连接</string>
     <string name="agclio_settings_dsh_schedules_active">%1$d 个启用</string>
     <plurals name="agclio_settings_acp_provider_count">
         <item quantity="other">%1$d 个服务商</item>

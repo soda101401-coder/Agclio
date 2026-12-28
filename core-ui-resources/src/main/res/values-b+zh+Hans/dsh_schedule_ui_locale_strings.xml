@@ -19,7 +19,6 @@
     <string name="agclio_dsh_schedule_run_now">立即执行</string>
     <string name="agclio_dsh_schedule_triggered">已触发「%1$s」立即执行。</string>
     <string name="agclio_dsh_schedule_trigger_failed">启动执行失败。</string>
-    <string name="agclio_dsh_schedule_hide_history">收起记录</string>
     <string name="agclio_dsh_schedule_history">投递记录</string>
     <string name="agclio_dsh_schedule_history_failed">无法读取投递记录。</string>
     <string name="agclio_dsh_schedule_delete">删除定时任务</string>

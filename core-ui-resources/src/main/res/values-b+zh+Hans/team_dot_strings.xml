@@ -48,8 +48,6 @@
     <string name="team_dot_routing_round_robin">圆桌轮流</string>
     <string name="team_dot_group_max_rounds_section">自动接力上限</string>
     <string name="team_dot_group_round_value">%1$d 轮</string>
-    <string name="team_dot_group_pause_cd">停止群聊回复</string>
-    <string name="team_dot_stop_reply_cd">停止回复</string>
     <string name="team_dot_group_composer_placeholder">发消息或 @成员</string>
     <string name="team_dot_group_member_unavailable">该成员暂时无法回复。</string>
     <string name="team_dot_group_member_aborted">已停止回复。</string>
@@ -104,7 +102,6 @@
     <string name="team_dot_clear_history_confirm_action">清空</string>
     <string name="team_dot_clear_history_cancel">取消</string>
     <string name="team_dot_remote_unsupported">Dot 仅在独立本地会话中运行，当前远程端点模式下不会借用工作区对话，请切换本地引擎后使用。</string>
-    <string name="team_dot_profile_close_cd">关闭档案页</string>
     <string name="team_dot_profile_settings_cd">打开 Dot 设置</string>
     <string name="team_dot_profile_edit_persona_cd">编辑个性与记忆</string>
     <string name="team_dot_profile_persona_title">个性与记忆</string>
@@ -179,7 +176,6 @@
     <string name="team_dot_avatar_symbol_placeholder">1-2个字或符号（可选）</string>
     <string name="team_dot_group_announcement_label">群公告</string>
     <string name="team_dot_group_announcement_empty">设置全局上下文或群规，所有成员可见</string>
-    <string name="team_dot_group_announcement_editor_subtitle">将作为全局上下文持续注入到每位群成员的对话中</string>
     <string name="team_dot_announcement_save_failed">群公告保存失败，请重试。</string>
     <string name="team_dot_group_announcement_field_label">群公告 / 全局上下文</string>
     <string name="team_dot_group_announcement_placeholder">输入本群的背景资料、目标或发言规则...</string>
@@ -189,11 +185,9 @@
     <string name="team_dot_group_pins_empty">长按任意消息可置顶关键结论</string>
     <string name="team_dot_group_pins_count">已置顶 %1$d 条（永久注入上下文）</string>
     <string name="team_dot_group_files_title">群文件</string>
-    <string name="team_dot_group_files_subtitle">共享文档、需求或代码片段，所有成员共享可见</string>
     <string name="team_dot_group_files_none">暂无群文件</string>
     <string name="team_dot_group_files_count">共 %1$d 份共享资料</string>
     <string name="team_dot_group_files_add_action">添加</string>
-    <string name="team_dot_group_file_remove_label">删除 %1$s</string>
     <string name="team_dot_group_file_remove_title">删除群文件？</string>
     <string name="team_dot_group_file_remove_message">将从群文件中删除「%1$s」。</string>
     <string name="team_dot_group_file_title_label">资料标题</string>
@@ -201,7 +195,6 @@
     <string name="team_dot_group_file_content_label">资料内容</string>
     <string name="team_dot_group_file_content_placeholder">粘贴共享文档、代码或参考信息...</string>
     <string name="team_dot_group_files_empty">添加群文件后，新拉进群的成员也能立刻看到，无需重复发送。</string>
-    <string name="team_dot_group_files_list_header">共享资料（%1$d）</string>
     <string name="team_dot_group_files_footer">群文件会自动摘要注入到每位成员的对话上下文中。</string>
     <string name="team_dot_group_digest_row_title">一键群聊总结</string>
     <string name="team_dot_group_digest_subtitle">将近期讨论浓缩为置顶纪要或写入群公告</string>

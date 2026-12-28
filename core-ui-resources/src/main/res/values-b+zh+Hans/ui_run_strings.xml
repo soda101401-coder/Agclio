@@ -104,7 +104,6 @@
     <string name="run_preview_env_net_slow">"慢速 3G"</string>
     <string name="run_preview_env_net_offline">"离线"</string>
     <string name="run_preview_env_pause_motion">"暂停动画"</string>
-    <string name="run_preview_env_resume_motion">"恢复动画"</string>
     <string name="run_preview_env_clean_slate">"一键重置状态"</string>
     <string name="run_preview_env_recent_routes">"最近路由"</string>
 </resources>
