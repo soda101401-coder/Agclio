@@ -1,10 +1,6 @@
 package ai.antigem.ui.settings
 
 import android.content.Context
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.ClipDescription
-import android.os.PersistableBundle
 import ai.antigem.data.automation.LOCAL_REVIEW
 import ai.antigem.data.automation.matchesInspection
 import ai.antigem.data.automation.LocalAutomationScheduler
@@ -54,6 +50,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
+import ai.antigem.ui.components.copyPlainTextToClipboard
 
 private data class DraftTarget(val project: ProjectItem, val scope: InspectionDraftScope)
 
@@ -315,13 +312,12 @@ private fun ProjectReviewEditor(cardBg: Color, codex: CodexSessionFacade, target
                             projectDraftTarget(context, codex, target.scope.agentId, target.project) == target
                         }
                         if (valid && report in LocalAutomationScheduler.runs.value) {
-                            val clip = ClipData.newPlainText("Agclio", draft.prompt + "\n\n" + report.summary)
-                            clip.description.extras = PersistableBundle().apply {
-                                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
-                            }
-                            copied = runCatching {
-                                checkNotNull(context.getSystemService(ClipboardManager::class.java)).setPrimaryClip(clip)
-                            }.isSuccess
+                            copied = copyPlainTextToClipboard(
+                                context = context,
+                                label = "Agclio",
+                                text = draft.prompt + "\n\n" + report.summary,
+                                sensitive = true,
+                            )
                             saved = if (copied) null else false
                         } else saved = false
                     }

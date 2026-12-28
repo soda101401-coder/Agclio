@@ -19,7 +19,6 @@ import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.settings.SettingsSheet
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -33,6 +32,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import ai.antigem.ui.components.openExternalUrl as launchExternalUrl
 
 /** The only manual marketplace-source form. MCP and skills have their own library entrypoints. */
 @Composable
@@ -152,12 +152,7 @@ internal fun openExternalUrl(context: Context, url: String) {
         plazaToast(context.getString(R.string.ext_plaza_action_failed), ok = false)
         return
     }
-    runCatching {
-        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(intent)
-    }.onFailure {
+    launchExternalUrl(context, trimmed).onFailure {
         plazaToast(context.getString(R.string.ext_plaza_action_failed), ok = false)
     }
 }

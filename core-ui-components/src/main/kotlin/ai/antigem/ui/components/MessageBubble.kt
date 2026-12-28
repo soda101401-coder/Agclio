@@ -9,8 +9,6 @@ import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -150,10 +148,12 @@ fun MessageBubble(
                             icon = DsRoundedIcons.Copy,
                             label = stringResource(R.string.copy_text),
                             onClick = {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                val clip = ClipData.newPlainText("Copied Prompt", message.content)
-                                clipboard.setPrimaryClip(clip)
-                                AppToastHelper.showToast(context.getString(R.string.message_bubble_copied_prompt), ChatToastType.SUCCESS)
+                                copyPlainTextToClipboard(
+                                    context,
+                                    "Copied Prompt",
+                                    message.content,
+                                    context.getString(R.string.message_bubble_copied_prompt),
+                                )
                                 showUserActions = false
                             },
                             modifier = Modifier.size(32.dp),

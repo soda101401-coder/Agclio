@@ -8,10 +8,6 @@ import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSwitch
-import android.content.ClipData
-import android.content.ClipDescription
-import android.content.ClipboardManager
-import android.os.PersistableBundle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -19,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import ai.antigem.ui.components.copyPlainTextToClipboard
 
 @Composable
 internal fun ExternalMcpSettings(cardBg: Color) {
@@ -30,13 +27,7 @@ internal fun ExternalMcpSettings(cardBg: Color) {
     val state by gateway.state.collectAsStateWithLifecycle()
     val url = state.url
     fun copy(value: String, sensitive: Boolean = false) {
-        val clip = ClipData.newPlainText("Agclio MCP", value)
-        if (sensitive) {
-            clip.description.extras = PersistableBundle().apply {
-                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
-            }
-        }
-        app.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
+        copyPlainTextToClipboard(app, "Agclio MCP", value, sensitive = sensitive)
     }
     fun enable(on: Boolean) {
         if (on) gateway.start(checkPermission = { check ->

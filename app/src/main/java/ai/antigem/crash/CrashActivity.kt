@@ -19,9 +19,6 @@ import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsStatusTone
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -80,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.cos
 import kotlin.math.sin
+import ai.antigem.ui.components.copyPlainTextToClipboard
 
 /**
  * Shown (in the `:crash` process) after the app crashed: a dizzy little character, the error, and buttons to report
@@ -162,10 +160,7 @@ class CrashActivity : ComponentActivity() {
     }
 
     private fun copy(text: String) {
-        runCatching {
-            (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                .setPrimaryClip(ClipData.newPlainText(getString(R.string.crash_report_subject), text))
-        }
+        copyPlainTextToClipboard(this, getString(R.string.crash_report_subject), text)
     }
 
     private fun share(text: String) {

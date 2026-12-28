@@ -22,9 +22,6 @@ import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsHighContrastFill
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.os.PersistableBundle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
@@ -275,13 +272,13 @@ fun A2UiBlockView(
                                     DsButton(
                                         text = stringResource(R.string.a2ui_action_copy),
                                         onClick = {
-                                            val clipboard = context.getSystemService(ClipboardManager::class.java)
-                                            if (clipboard != null) {
-                                                val clip = ClipData.newPlainText(context.getString(R.string.a2ui_action_copy), payload)
-                                                clip.description.extras = PersistableBundle().apply {
-                                                    putBoolean("android.content.extra.IS_SENSITIVE", true)
-                                                }
-                                                clipboard.setPrimaryClip(clip)
+                                            if (copyPlainTextToClipboard(
+                                                    context = context,
+                                                    label = context.getString(R.string.a2ui_action_copy),
+                                                    text = payload,
+                                                    sensitive = true,
+                                                )
+                                            ) {
                                                 copied = true
                                             }
                                         },

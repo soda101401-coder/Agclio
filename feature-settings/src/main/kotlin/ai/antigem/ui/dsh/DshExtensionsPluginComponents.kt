@@ -26,7 +26,6 @@ import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsSheet
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -48,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import ai.antigem.ui.components.openExternalUrl
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -285,15 +285,12 @@ internal fun openConnectorAuthorizationUrl(context: Context, rawUrl: String): St
     val host = uri.host?.lowercase()
     val allowed = scheme == "https" || (scheme == "http" && host != null && host in CONNECTOR_LOOPBACK_HOSTS)
     if (!allowed) return context.getString(R.string.agclio_dsh_plugin_component_connector_bad_scheme)
-    return runCatching {
-        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    return openExternalUrl(context, rawUrl).fold(
+        onSuccess = { null },
+        onFailure = { err ->
+            err.message ?: context.getString(R.string.agclio_dsh_plugin_component_connector_browser_failed)
         }
-        context.startActivity(intent)
-        null
-    }.getOrElse { err ->
-        err.message ?: context.getString(R.string.agclio_dsh_plugin_component_connector_browser_failed)
-    }
+    )
 }
 
 @Composable

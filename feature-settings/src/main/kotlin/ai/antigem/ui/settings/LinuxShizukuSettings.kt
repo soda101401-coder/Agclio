@@ -10,8 +10,6 @@ import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +21,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.dp
+import ai.antigem.ui.components.openExternalUrl
 
 @Composable
 internal fun LinuxShizukuSettings(cardBg: Color) {
@@ -72,9 +71,12 @@ internal fun LinuxShizukuSettings(cardBg: Color) {
                 onClick = {
                     actionFailed = if (authorize) ShizukuAutomation.requestPermission().isFailure
                     else runCatching {
-                        val intent = context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
-                            ?: Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download/"))
-                        context.startActivity(intent)
+                        val launchIntent = context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+                        if (launchIntent != null) {
+                            context.startActivity(launchIntent)
+                        } else {
+                            openExternalUrl(context, "https://shizuku.rikka.app/download/").getOrThrow()
+                        }
                     }.isFailure
                 }
             )

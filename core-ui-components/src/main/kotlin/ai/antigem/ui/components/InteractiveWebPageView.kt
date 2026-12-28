@@ -1,7 +1,5 @@
 package ai.antigem.ui.components
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Outline
 import android.os.Handler
@@ -39,10 +37,9 @@ internal class InteractiveUiJsBridge(
     @JavascriptInterface
     fun copyToClipboard(text: String) {
         postForLease(documentLease) {
-            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            val clip = ClipData.newPlainText("Interactive UI", text)
-            clipboard.setPrimaryClip(clip)
-            onToast("已复制到剪贴板")
+            if (copyPlainTextToClipboard(context, "Interactive UI", text)) {
+                onToast("已复制到剪贴板")
+            }
         }
     }
 

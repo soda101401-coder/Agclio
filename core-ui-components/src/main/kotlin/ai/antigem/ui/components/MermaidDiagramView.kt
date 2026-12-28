@@ -20,9 +20,6 @@ import ai.antigem.ui.designsystem.DsTopBarIconButton
 import ai.antigem.ui.designsystem.DsTopBarSelector
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import android.annotation.SuppressLint
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -317,14 +314,15 @@ fun MermaidFullscreenDialog(
                                 if (isCopied) R.string.code_block_copied else R.string.copy_text
                             ),
                             onClick = {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                val clip = ClipData.newPlainText("Mermaid Diagram", code)
-                                clipboard.setPrimaryClip(clip)
-                                isCopied = true
-                                AppToastHelper.showToast(
-                                    context.getString(R.string.markdown_content_diagram_copied),
-                                    ChatToastType.SUCCESS
-                                )
+                                if (copyPlainTextToClipboard(
+                                        context,
+                                        "Mermaid Diagram",
+                                        code,
+                                        context.getString(R.string.markdown_content_diagram_copied),
+                                    )
+                                ) {
+                                    isCopied = true
+                                }
                             },
                             contentColor = if (isCopied) QuotaGreen else MaterialTheme.colorScheme.onSurface
                         )

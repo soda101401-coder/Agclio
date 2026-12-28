@@ -8,10 +8,6 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.dsSheetHeightCap
-import android.content.ClipData
-import android.content.ClipDescription
-import android.content.ClipboardManager
-import android.os.PersistableBundle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -67,17 +63,15 @@ internal fun LocalTerminalOutputPreview(output: String, onDismiss: () -> Unit) {
                 DsButton(
                     text = stringResource(R.string.terminal_excerpt_copy),
                     onClick = {
-                        val clipboard = context.getSystemService(ClipboardManager::class.java)
-                        if (clipboard != null) {
-                            val clip = ClipData.newPlainText(title, output)
-                            clip.description.extras = PersistableBundle().apply {
-                                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
-                            }
-                            clipboard.setPrimaryClip(clip)
-                            onDismiss()
-                            AppToastHelper.showToast(
-                                context.getString(R.string.terminal_excerpt_copied), ChatToastType.SUCCESS,
+                        if (copyPlainTextToClipboard(
+                                context = context,
+                                label = title,
+                                text = output,
+                                toastMessage = context.getString(R.string.terminal_excerpt_copied),
+                                sensitive = true,
                             )
+                        ) {
+                            onDismiss()
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),

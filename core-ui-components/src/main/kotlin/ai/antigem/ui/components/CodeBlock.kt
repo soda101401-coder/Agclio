@@ -16,9 +16,6 @@ import ai.antigem.ui.designsystem.DsIconKind
 import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.res.stringResource
 import android.annotation.SuppressLint
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.webkit.WebView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -310,11 +307,9 @@ fun CodeBlock(
                 icon = if (isCopied) DsRoundedIcons.Check else DsIconKind.Copy.vector,
                 label = if (isCopied) stringResource(R.string.code_block_copied) else stringResource(R.string.code_block_copy_code),
                 onClick = {
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    val clip = ClipData.newPlainText("Copied Code", code)
-                    clipboard.setPrimaryClip(clip)
-                    isCopied = true
-                    AppToastHelper.showToast("代码已复制到剪贴板", ChatToastType.SUCCESS)
+                    if (copyPlainTextToClipboard(context, "Copied Code", code, "代码已复制到剪贴板")) {
+                        isCopied = true
+                    }
                 },
                 tint = if (isCopied) QuotaGreen else AppColors.codeText.copy(alpha = 0.7f),
                 iconSize = DsRoundedIcons.messageSize,
@@ -494,11 +489,9 @@ fun CodeBlock(
                                 }
                             }
                             val copyCode: () -> Unit = {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                val clip = ClipData.newPlainText("Copied Code", code)
-                                clipboard.setPrimaryClip(clip)
-                                modalCopied = true
-                                AppToastHelper.showToast("代码已复制到剪贴板", ChatToastType.SUCCESS)
+                                if (copyPlainTextToClipboard(context, "Copied Code", code, "代码已复制到剪贴板")) {
+                                    modalCopied = true
+                                }
                             }
                             val copyDesc = stringResource(R.string.code_block_copy_code)
                             val copyTint = if (modalCopied) QuotaGreen else MaterialTheme.colorScheme.onSurface
@@ -612,11 +605,11 @@ fun CodeBlock(
                                 showExportSheet = false
                                 studioScope.launch {
                                     val exported = layerController.exportCurrentHtml(code)
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    clipboard.setPrimaryClip(ClipData.newPlainText("HTML Preview", exported))
-                                    AppToastHelper.showToast(
+                                    copyPlainTextToClipboard(
+                                        context,
+                                        "HTML Preview",
+                                        exported,
                                         context.getString(R.string.code_block_studio_html_copied),
-                                        ChatToastType.SUCCESS
                                     )
                                 }
                             }

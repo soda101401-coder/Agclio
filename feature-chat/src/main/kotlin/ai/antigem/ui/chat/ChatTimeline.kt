@@ -54,19 +54,16 @@ import ai.antigem.ui.components.MarkdownBlock
 import ai.antigem.ui.components.MarkdownBlockView
 import ai.antigem.ui.components.UserMessageBubble
 import ai.antigem.ui.components.AssistantMessageFooter
-import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.InteractiveUiMenuAction
 import ai.antigem.ui.components.responseTextForActions
 import ai.antigem.ui.designsystem.DsConfirmDialog
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import ai.antigem.ui.components.ThinkingAccordion
 import ai.antigem.ui.components.LocalFileLinkHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.ScrollState
+import ai.antigem.ui.components.copyPlainTextToClipboard
 
 /**
  * Chat message timeline, empty/welcome state, connection/agent banners, and scroll-to-bottom control.
@@ -578,9 +575,12 @@ internal fun ChatTimeline(
                                                                 label = copyLabel,
                                                                 icon = DsRoundedIcons.Copy,
                                                                 onClick = {
-                                                                    val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                                                    clipboard.setPrimaryClip(ClipData.newPlainText("Response", responseText))
-                                                                    AppToastHelper.showToast(copiedToast)
+                                                                    copyPlainTextToClipboard(
+                                                                        ctx,
+                                                                        "Response",
+                                                                        responseText,
+                                                                        copiedToast,
+                                                                    )
                                                                 }
                                                             )
                                                         )
