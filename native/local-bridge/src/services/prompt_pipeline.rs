@@ -153,7 +153,7 @@ const LEGACY_AUTOMATION: &str = concat!(
     "4. Respect permission mode; stop on refusal, timeout, pause or stop, and report final phone state."
 );
 
-const AUTOMATION: &str = concat!(
+const PREVIOUS_AUTOMATION: &str = concat!(
     "Use Android Automation to do this on the user's phone: $ARGUMENTS\n",
     "If the request is empty or unclear, ask first. Respect permissions. If locked or off, ask the user to unlock.\n",
     "For UI context prefer android_get_ui_tree(compact=true). Use android_get_status for device state or android_screenshot for visual gaps.\n",
@@ -162,10 +162,20 @@ const AUTOMATION: &str = concat!(
     "Never replay dispatched actions. Report the verified state or what remains uncertain."
 );
 
+const AUTOMATION: &str = concat!(
+    "Use Android Automation on the user's phone: $ARGUMENTS\n",
+    "Clarify an unclear goal. Follow the user's permissions. Ask the user to unlock a locked or sleeping phone.\n",
+    "Start with android_get_ui_tree(compact=true) for UI context. Use android_screenshot for visual details.\n",
+    "Group predictable same-screen steps with android_batch. Navigate one action at a time. Dispatch each action once.\n",
+    "Verify results using the returned snapshot and continue with its latest ids. Report the outcome. ",
+    "On refusal, pause, stop or timeout, report progress and wait for the user."
+);
+
 fn upgrade_automation(entry: &mut SlashCommandEntry) {
     // A user-edited command can still carry the builtin flag.
     if entry.builtin && entry.name == "automation" && entry.provider_scope.is_none()
-        && entry.plugin_id.is_empty() && entry.skill.is_empty() && entry.template == LEGACY_AUTOMATION
+        && entry.plugin_id.is_empty() && entry.skill.is_empty()
+        && matches!(entry.template.as_str(), LEGACY_AUTOMATION | PREVIOUS_AUTOMATION)
     {
         entry.template = AUTOMATION.to_owned();
     }
@@ -622,6 +632,10 @@ mod tests {
         custom.template.push_str(" Custom instructions.");
         let mut scoped = stock.clone();
         scoped.provider_scope = Some("codex".to_owned());
+        let mut previous = stock.clone();
+        previous.template = PREVIOUS_AUTOMATION.to_owned();
+        upgrade_automation(&mut previous);
+        assert_eq!(previous.template, AUTOMATION);
         upgrade_automation(&mut stock);
         upgrade_automation(&mut custom);
         upgrade_automation(&mut scoped);

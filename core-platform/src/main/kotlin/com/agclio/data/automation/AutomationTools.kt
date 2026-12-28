@@ -21,7 +21,7 @@ internal object AutomationTools {
                 props.forEach { (k, v) -> put(k, v) }
                 if (name in verifiable) {
                     put("expected_text", prop("string",
-                        "Visible text to check after acting. Waits up to five seconds without repeating the action."))
+                        "Wait up to five seconds for this text after the action."))
                     put("include_final_snapshot", prop("boolean",
                         "Default true. Reuse the returned compact snapshot for verification and the next action."))
                 }
@@ -38,15 +38,15 @@ internal object AutomationTools {
             .put("element_id", prop("string", "Current target for tap, type or scroll.").put("pattern", "^e[0-9]+$"))
             .put("text", prop("string", "Replacement or exact wait text. Single line, up to 256 characters."))
             .put("direction", prop("string", "Scroll direction", listOf("up", "down", "left", "right")))
-            .put("key", prop("string", "Focused editor key or chord, e.g. ENTER. No window switching."))
-            .put("timeout_ms", timeout("Wait step only. Default 5000."))
+            .put("key", prop("string", "Key or chord for the current editor, e.g. ENTER."))
+            .put("timeout_ms", timeout("Timeout for android_wait_for. Default 5000."))
         val guard = JSONObject()
             .put("expect_package", prop("string", "Current app package"))
-            .put("expect_text", prop("string", "Require exact visible text before acting. Omit on wait steps."))
+            .put("expect_text", prop("string", "Wait for this exact text before tap, type, scroll or key steps."))
             .put("timeout_ms", timeout("Guard text timeout. Default 1500."))
         val fields = JSONObject()
             .put("tool", prop("string", "Step", listOf("android_tap", "android_type_text", "android_scroll", "android_wait_for", "android_press_key")))
-            .put("args", prop("object", "Only the named arguments for this step").put("properties", args))
+            .put("args", prop("object", "Named arguments for the selected step").put("properties", args))
             .put("guard", prop("object", "Optional precondition").put("properties", guard))
         return JSONObject().put("type", "object").put("required", JSONArray(listOf("tool", "args")))
             .put("properties", fields)
@@ -62,21 +62,21 @@ internal object AutomationTools {
         ))
         put(tool("android_get_ui_tree",
             "Prefer compact=true for a first look. Returns elements, flags, centers and fresh ids. " +
-                "Reuse action snapshots instead of reading twice. Request the full tree for hierarchy or other windows.",
+                "Use the full tree for hierarchy and all_windows=true for other windows.",
             emptyList(),
-            "filter" to prop("string", "Only list elements whose text, description, hint or resource id contains this (case-insensitive)"),
-            "all_windows" to prop("boolean", "Include every window (status bar, keyboard, dialogs, other split-screen app), not just the active one. Default false"),
+            "filter" to prop("string", "Match elements whose text, description, hint or resource id contains this (case-insensitive)"),
+            "all_windows" to prop("boolean", "Include every window (status bar, keyboard, dialogs, other split-screen app). Default false"),
             "compact" to prop("boolean", "Use a short active-window snapshot with fresh e-ids. Default false. Requires unlocked screen."),
             "include_bounds" to prop("boolean", "Include full bounds as well as centers in compact output. Default false."),
-            "since_snapshot" to prop("string", "Previous compact snapshot token. Requests a foreground diff (or a full refresh). Use only the new ids."),
+            "since_snapshot" to prop("string", "Pass the previous token for a diff or full refresh. Follow old>new mappings and use the new ids."),
             "max_elements" to prop("integer", "Maximum elements to list (default 300, compact 120)")
         ))
         put(tool("android_batch",
-            "Group predictable steps on one unlocked foreground screen. Use a complete compact=true snapshot " +
-                "with default options, including one returned by an action. All targets must already exist and remain unchanged. " +
+            "Group steps for stable targets on one unlocked screen. Use the latest complete compact=true snapshot " +
+                "with default options, including action readbacks. " +
                 "Args: android_tap(element_id), android_type_text(element_id,text), android_scroll(element_id,direction), " +
-                "android_press_key(key), android_wait_for(text,timeout_ms optional). Stop before navigation or unknown targets. " +
-                "Completed means dispatched. Verify with a wait step or the final snapshot. Never replay a halted batch.",
+                "android_press_key(key), android_wait_for(text,timeout_ms optional). Use single actions for navigation. " +
+                "Verify with a wait step or the final snapshot. On halt, report completed_steps and the reason.",
             listOf("snapshot", "steps"),
             "snapshot" to prop("string", "The latest compact snapshot token"),
             "steps" to prop("array", "Steps in order").apply {
@@ -93,15 +93,15 @@ internal object AutomationTools {
         ))
         put(tool("android_tap", "Tap (or long-press) an element by id, or a point in screen pixels.", emptyList(),
             elementId,
-            "x" to prop("number", "Screen x in pixels, when no element_id"),
-            "y" to prop("number", "Screen y in pixels, when no element_id"),
-            "long_press" to prop("boolean", "Long-press instead of tap")
+            "x" to prop("number", "Screen x in pixels for coordinate taps"),
+            "y" to prop("number", "Screen y in pixels for coordinate taps"),
+            "long_press" to prop("boolean", "Hold for a long press")
         ))
         put(tool("android_type_text", "Type into a text field: the given element, or the focused field. Replaces its text unless append is true.",
             listOf("text"),
             "text" to prop("string", "Text to type"),
             elementId,
-            "append" to prop("boolean", "Add to the existing text instead of replacing it"),
+            "append" to prop("boolean", "Append to existing text"),
             "submit" to prop("boolean", "Press the keyboard's enter/search/send action afterwards")
         ))
         put(tool("android_scroll", "Scroll a list or page. direction is where to move the view: down shows content further down.",
@@ -121,7 +121,7 @@ internal object AutomationTools {
             "action" to prop("string", "Action", listOf("back", "home", "recents", "notifications", "quick_settings", "power_dialog", "lock_screen", "split_screen"))
         ))
         put(tool("android_list_apps", "List installed apps that can be opened, as label and package name.", emptyList(),
-            "filter" to prop("string", "Only apps whose label or package contains this")
+            "filter" to prop("string", "Match apps whose label or package contains this")
         ))
         put(tool("android_launch_app", "Open an app by package name or by its label.", emptyList(),
             "package" to prop("string", "Package name, e.g. com.android.settings"),
@@ -131,7 +131,7 @@ internal object AutomationTools {
             emptyList(),
             "action" to prop("string", "Intent action (default android.intent.action.VIEW)"),
             "uri" to prop("string", "Data URI"),
-            "package" to prop("string", "Only open in this app")
+            "package" to prop("string", "Open in this app")
         ))
         put(tool("android_wait_for", "Wait until text appears (or disappears) on screen, or, without text, until the screen stops changing.", emptyList(),
             "text" to prop("string", "Text or description to wait for"),
