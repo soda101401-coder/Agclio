@@ -28,6 +28,7 @@ import android.view.InputEvent
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.Surface
+import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
@@ -227,9 +228,10 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
     }.getOrDefault(false)
 
     private fun runShell(vararg cmd: String): Boolean = runCatching {
+        val discard = File("/dev/null")
         val process = ProcessBuilder(*cmd)
-            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .redirectOutput(discard)
+            .redirectError(discard)
             .start()
         try {
             process.waitFor(4, TimeUnit.SECONDS) && process.exitValue() == 0
