@@ -64,6 +64,7 @@ internal class CascadedTtsSession {
     private val trackLock = Any()
     private var track: AudioTrack? = null
     private val progress = PcmPlaybackProgress()
+    private val segmentFader = PcmSegmentFader()
     @Volatile
     private var closed = false
 
@@ -102,6 +103,7 @@ internal class CascadedTtsSession {
         val existing = track ?: return
         track = null
         progress.reset(0)
+        segmentFader.reset()
         runCatching {
             if (existing.state == AudioTrack.STATE_INITIALIZED) {
                 existing.pause()
@@ -113,6 +115,30 @@ internal class CascadedTtsSession {
     }
 
     suspend fun writePcm(
+        pcm: ByteArray,
+        turnGen: Long,
+        currentTurnGen: () -> Long,
+        onAmplitude: (Float) -> Unit
+    ) {
+        if (pcm.isEmpty() || closed || currentTurnGen() != turnGen) return
+        val faded = segmentFader.write(pcm)
+        writeRawPcm(faded, turnGen, currentTurnGen, onAmplitude)
+    }
+
+    suspend fun finishSegment(
+        turnGen: Long,
+        currentTurnGen: () -> Long,
+        onAmplitude: (Float) -> Unit
+    ) {
+        if (closed || currentTurnGen() != turnGen) {
+            segmentFader.reset()
+            return
+        }
+        val tail = segmentFader.finish()
+        writeRawPcm(tail, turnGen, currentTurnGen, onAmplitude)
+    }
+
+    private suspend fun writeRawPcm(
         pcm: ByteArray,
         turnGen: Long,
         currentTurnGen: () -> Long,
@@ -167,6 +193,7 @@ internal class CascadedTtsSession {
     }
 
     fun flushImmediate(): Unit = synchronized(trackLock) {
+        segmentFader.reset()
         val current = track ?: return
         if (current.state == AudioTrack.STATE_INITIALIZED) {
             runCatching {
@@ -205,6 +232,7 @@ class VoiceReadAloudController(
 
     private var speakJob: Job? = null
     private var activeTrack: CascadedTtsSession? = null
+    private var activeAudioLease: VoiceReadAloudAudioLease? = null
     private var ttsEngine: TextToSpeech? = null
     private var ttsReady: CompletableDeferred<Boolean>? = null
     private val pendingUtterances = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
@@ -232,6 +260,12 @@ class VoiceReadAloudController(
             return
         }
 
+        val lease = VoiceReadAloudAudioLease(appContext) { stop() }
+        if (!lease.acquire()) {
+            _state.value = ReadAloudState(speakingMessageId = null, isSpeaking = false, error = "Audio busy.")
+            return
+        }
+        activeAudioLease = lease
         _state.value = ReadAloudState(speakingMessageId = messageId, isSpeaking = true, error = null)
 
         speakJob = scope.launch(Dispatchers.IO) {
@@ -248,6 +282,8 @@ class VoiceReadAloudController(
                         error = t.message ?: "Read-aloud failed."
                     )
                 }
+            } finally {
+                releaseActiveAudioLease(lease)
             }
         }
     }
@@ -257,6 +293,7 @@ class VoiceReadAloudController(
         speakJob = null
         stopSystemTts()
         releaseActiveTrack()
+        releaseActiveAudioLease()
         AndroidVoiceInference.releaseAfterUse()
         _state.value = ReadAloudState(speakingMessageId = null, isSpeaking = false, error = null)
     }
@@ -448,6 +485,7 @@ class VoiceReadAloudController(
                 synthesizePcm(sentence, config) { chunk ->
                     track.writePcm(chunk, 0L, { 0L }, onAmplitude)
                 }
+                track.finishSegment(0L, { 0L }, onAmplitude)
             }
             track.awaitDrained(0L) { 0L }
         } finally {
@@ -462,6 +500,14 @@ class VoiceReadAloudController(
         if (expected != null && track !== expected) return
         activeTrack = null
         track.close()
+    }
+
+    @Synchronized
+    private fun releaseActiveAudioLease(expected: VoiceReadAloudAudioLease? = null) {
+        val lease = activeAudioLease ?: return
+        if (expected != null && lease !== expected) return
+        activeAudioLease = null
+        lease.close()
     }
 
     private fun completeAllUtterances() {

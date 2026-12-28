@@ -732,11 +732,10 @@ class VoiceModeSessionController(
                         try {
                             for (pcm in item.chunks) {
                                 if (!isActive || !sessionActive || item.turnGen != ttsTurnGeneration.get()) break
-                                ttsSession.writePcm(pcm, item.turnGen, ttsTurnGeneration::get) { amp ->
-                                    _outputAmplitude.value = amp
-                                }
+                                ttsSession.writePcm(pcm, item.turnGen, ttsTurnGeneration::get) { _outputAmplitude.value = it }
                                 submittedAudio = submittedAudio || pcm.isNotEmpty()
                             }
+                            if (submittedAudio) ttsSession.finishSegment(item.turnGen, ttsTurnGeneration::get) { _outputAmplitude.value = it }
                             val synthErr = item.synthesisError.await()
                             if (synthErr != null && synthErr !is CancellationException &&
                                 sessionActive && item.turnGen == ttsTurnGeneration.get()
