@@ -25,7 +25,7 @@ data class GitStashInfo(
 )
 
 /**
- * Extended Git refs (branch CRUD, tags, stash list/apply/pop/drop) backed by Rust `/api/git/*`.
+ * Extended Git refs (branch CRUD, tags, stash list/apply/pop/drop) backed by Rust endpoints under `/api/git/`.
  */
 object GitRefsApiClient {
     private const val TAG = "GitRefsApiClient"
