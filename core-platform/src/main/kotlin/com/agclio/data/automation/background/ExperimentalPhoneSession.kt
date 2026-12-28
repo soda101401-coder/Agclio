@@ -117,8 +117,16 @@ object ExperimentalPhoneSession {
 
     fun isCurrent(scope: Scope): Boolean = current() == scope
 
+    /** The process owns both transitions, even if the settings page leaves composition mid-call. */
+    fun toggle(context: Context) {
+        val app = context.applicationContext
+        lifecycle.launch {
+            if (enabled) exit() else start(app)
+        }
+    }
+
     /** Creates a real isolated native display. The initial target is deliberately unassigned. */
-    suspend fun start(context: Context): Result<Scope> = withContext(Dispatchers.Main.immediate) {
+    private suspend fun start(context: Context): Result<Scope> = withContext(Dispatchers.Main.immediate) {
         current()?.let { return@withContext Result.success(it) }
         if (active != null && state.value == State.Starting) {
             return@withContext Result.failure(IllegalStateException("Independent display is already starting."))
@@ -209,11 +217,11 @@ object ExperimentalPhoneSession {
         try {
             dispatchLaunch(run, scope, target, page)
         } catch (cancelled: CancellationException) {
-            if (active === run) {
-                epoch.incrementAndGet()
-                detach(State.Idle)
+            // The caller owns the action, not the display. Only reconcile the already dispatched
+            // launch; cancellation must never send another intent or return a success to the caller.
+            if (active === run && state.value == State.Starting) {
+                withContext(NonCancellable) { recoverLaunch(run, scope, cancelled, target.packageName) }
             }
-            release(run)
             throw cancelled
         }
     }
@@ -262,20 +270,29 @@ object ExperimentalPhoneSession {
         requestPreview(run)
     }
 
-    private suspend fun recoverLaunch(run: Run, previous: Scope, failure: Exception): Result<Scope> {
-        if (active !== run || !authorized(run) || !AutomationControl.accessibilityRunning.value) return fail(run, failure)
-        val stillHere = previous.targetPackage.isNotBlank() && withContext(Dispatchers.IO) {
-            val service = AutomationAccessibilityService.instance
-            service != null && runCatching {
-                ExperimentalPhoneWindows.hasTarget(service, previous.displayId, previous.targetPackage)
-            }.getOrDefault(false)
+    private suspend fun recoverLaunch(
+        run: Run, previous: Scope, failure: Exception, dispatchedPackage: String? = null,
+    ): Result<Scope> {
+        fun canRecover() = active === run && authorized(run) && AutomationControl.accessibilityRunning.value
+        if (!canRecover()) return fail(run, failure)
+        val confirmed = withContext(Dispatchers.IO) {
+            val service = AutomationAccessibilityService.instance ?: return@withContext null
+            val root = runCatching {
+                ExperimentalPhoneWindows.root(service, previous.displayId, prefetch = 0)
+            }.getOrNull() ?: return@withContext null
+            try {
+                root.packageName?.toString()?.takeIf { it == previous.targetPackage || it == dispatchedPackage }
+            } finally {
+                @Suppress("DEPRECATION")
+                root.recycle()
+            }
         }
-        if (active !== run || !authorized(run) || !AutomationControl.accessibilityRunning.value) return fail(run, failure)
+        if (!canRecover()) return fail(run, failure)
         // Keep the display and its tasks. A missing target requires a new explicit launch.
-        val restored = previous.copy(targetPackage = if (stillHere) previous.targetPackage else "")
+        val restored = previous.copy(targetPackage = confirmed.orEmpty())
         try {
             run.captureScope = restored
-            if (!stillHere) {
+            if (restored.targetPackage.isBlank()) {
                 val presentation = BackgroundPhonePresentation(run.context, requireNotNull(run.display), previous.displayId)
                 run.presentation = presentation
                 presentation.show()
@@ -293,7 +310,7 @@ object ExperimentalPhoneSession {
         releaseFence.withLock { }
     }
 
-    suspend fun exit() = withContext(Dispatchers.Main.immediate) {
+    private suspend fun exit() = withContext(Dispatchers.Main.immediate) {
         val next = epoch.incrementAndGet()
         detach(State.Idle)?.let { release(it) }
         releaseFence.withLock { }

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,13 +28,11 @@ import com.agclio.ui.designsystem.DsSettingsRow
 import com.agclio.ui.designsystem.DsSquircleShape
 import com.agclio.ui.designsystem.DsStatusTone
 import com.agclio.ui.designsystem.DsSwitch
-import kotlinx.coroutines.launch
 
 /** A user-enabled experimental secondary display, separate from the existing private-screen test. */
 @Composable
 internal fun ExperimentalPhoneSettings() {
     val context = LocalContext.current.applicationContext
-    val jobs = rememberCoroutineScope()
     val session = ExperimentalPhoneSession
     val enabled by session.enabledState.collectAsStateWithLifecycle()
     val state by session.state.collectAsStateWithLifecycle()
@@ -63,14 +60,7 @@ internal fun ExperimentalPhoneSettings() {
                 subtitle = status,
                 icon = DsRoundedIcons.Monitor,
                 trailing = { DsSwitch(checked = enabled, onCheckedChange = null) },
-                onClick = {
-                    // One explicit user action selects the execution mode, not a target app.
-                    // Existing phone tools initiate the actual requested Android operation.
-                    jobs.launch {
-                        if (session.enabled) session.exit()
-                        else session.start(context)
-                    }
-                },
+                onClick = { session.toggle(context) },
             )
         } else if (ready != null) {
             ExperimentalPhonePreview(ready.scope)
