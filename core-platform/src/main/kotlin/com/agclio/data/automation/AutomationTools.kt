@@ -63,8 +63,7 @@ internal object AutomationTools {
             "sections" to prop("string", "Comma-separated subset: battery, device, memory, storage, display, network, audio, system (default: all)")
         ))
         put(tool("android_get_ui_tree",
-            "For requests to operate this Android phone, use compact=true to find controls, centers and current ids. " +
-                "Use the full tree for hierarchy and all_windows=true for other windows.",
+            "Read controls, centers and fresh element ids with compact=true. Use the full tree for hierarchy and all_windows=true for overlays.",
             emptyList(),
             "filter" to prop("string", "Match elements whose text, description, hint or resource id contains this (case-insensitive)"),
             "all_windows" to prop("boolean", "Include every window (status bar, keyboard, dialogs, other split-screen app). Default false"),
@@ -74,11 +73,8 @@ internal object AutomationTools {
             "max_elements" to prop("integer", "Maximum elements to list (default 300, compact 120)")
         ))
         put(tool("android_batch",
-            "Group steps for stable targets on one unlocked screen. Use the latest complete compact=true snapshot " +
-                "with default options, including action readbacks. " +
-                "Args: android_tap(element_id), android_type_text(element_id,text,append?,submit?), android_scroll(element_id,direction), " +
-                "android_press_key(key), android_wait_for(text,timeout_ms optional). Use single actions for navigation. " +
-                "Verify with a wait step or the final snapshot. On halt, report completed_steps and the reason.",
+            "Run sequential steps on one unlocked screen using the latest compact=true snapshot token (including snapshots returned by prior actions). " +
+                "Use single actions for page navigation, and verify with a wait step or final snapshot.",
             listOf("snapshot", "steps"),
             "snapshot" to prop("string", "The latest compact snapshot token"),
             "steps" to prop("array", "Steps in order").apply {
@@ -88,74 +84,74 @@ internal object AutomationTools {
             "include_final_snapshot" to prop("boolean", "Default true. Use false when the final wait step verifies the goal. Keep true for fresh IDs.")
         ))
         put(tool("android_screenshot",
-            "Screenshot of the whole screen as an image. Returns {is_sensitive: true, requires_human_takeover: true} if the app blocks screenshots (FLAG_SECURE). Tap coordinates are screen pixels; the result says how to convert if the image was scaled.",
+            "Screenshot of the selected display as an image. Returns {is_sensitive: true, requires_human_takeover: true} if the app blocks screenshots (FLAG_SECURE). Tap coordinates are display pixels; the result notes any scaling.",
             emptyList(),
             "max_width" to prop("integer", "Scale down to at most this width in pixels (default 720)"),
             "quality" to prop("integer", "JPEG quality 10-100 (default 60)")
         ))
-        put(tool("android_tap", "Tap (or long-press) an element by id, or a point in screen pixels.", emptyList(),
+        put(tool("android_tap", "Tap or long-press an element by id or screen pixels. Returns the updated compact snapshot by default.", emptyList(),
             elementId,
             "x" to prop("number", "Screen x in pixels for coordinate taps"),
             "y" to prop("number", "Screen y in pixels for coordinate taps"),
             "long_press" to prop("boolean", "Hold for a long press")
         ))
-        put(tool("android_type_text", "Type into a text field: the given element, or the focused field. Replaces its text unless append is true.",
+        put(tool("android_type_text", "Type into an element or focused text field (replaces text unless append is true). Returns the updated compact snapshot by default.",
             listOf("text"),
             "text" to prop("string", "Text to type"),
             elementId,
             "append" to prop("boolean", "Append to existing text"),
             "submit" to prop("boolean", "Press the keyboard's enter/search/send action afterwards")
         ))
-        put(tool("android_scroll", "Scroll a list or page. direction is where to move the view: down shows content further down.",
+        put(tool("android_scroll", "Scroll a list or page (down reveals lower content). Returns the updated compact snapshot by default.",
             listOf("direction"),
             "direction" to prop("string", "Which way to scroll", listOf("up", "down", "left", "right")),
             elementId.first to prop("string", "Scrollable element (or a child of one) from the latest tree; omit to swipe across the middle of the screen"),
             "distance" to prop("number", "When swiping: fraction of the screen to move, 0.1-0.9 (default 0.5)")
         ))
-        put(tool("android_swipe", "Swipe from one point to another in screen pixels (drag, pull to refresh, sliders).",
+        put(tool("android_swipe", "Swipe between two points in screen pixels (drag, pull to refresh, sliders). Returns the updated compact snapshot by default.",
             listOf("x1", "y1", "x2", "y2"),
             "x1" to prop("number", "Start x"), "y1" to prop("number", "Start y"),
             "x2" to prop("number", "End x"), "y2" to prop("number", "End y"),
             "duration_ms" to prop("integer", "How long the swipe takes (default 300; longer = slower drag)")
         ))
-        put(tool("android_global_action", "System navigation: back works on the selected display; home, recent apps, notification shade, quick settings, power menu, lock screen, and split screen apply to the main screen.",
+        put(tool("android_global_action", "Send back on the selected display, or run main-screen navigation (home, recents, notifications, quick_settings, power_dialog, lock_screen, split_screen). Returns the updated compact snapshot by default.",
             listOf("action"),
             "action" to prop("string", "Action", listOf("back", "home", "recents", "notifications", "quick_settings", "power_dialog", "lock_screen", "split_screen"))
         ))
-        put(tool("android_list_apps", "List installed apps that can be opened, as label and package name.", emptyList(),
+        put(tool("android_list_apps", "List installed launchable apps as label and package name.", emptyList(),
             "filter" to prop("string", "Match apps whose label or package contains this")
         ))
-        put(tool("android_launch_app", "Open an app by package name or by its label.", emptyList(),
+        put(tool("android_launch_app", "Open an app by package name or label on the selected display and return its compact snapshot by default.", emptyList(),
             "package" to prop("string", "Package name, e.g. com.android.settings"),
             "name" to prop("string", "App label as shown in the launcher, e.g. Settings")
         ))
-        put(tool("android_open_intent", "Open a known link or settings action directly on the selected display. Specify package to choose a handler and expected_text to verify the destination.",
+        put(tool("android_open_intent", "Open a known link or settings action directly on the selected display and return its compact snapshot by default. Pass package to pin a handler.",
             emptyList(),
             "action" to prop("string", "Intent action (default android.intent.action.VIEW)"),
             "uri" to prop("string", "Data URI"),
             "package" to prop("string", "Open in this app")
         ))
-        put(tool("android_wait_for", "Wait for text to appear or disappear on the selected display. On the main screen omit text to wait for idle.", emptyList(),
+        put(tool("android_wait_for", "Wait for text to appear or disappear on the selected display. Pass text for reliable waiting across displays (omit text only for main-screen idle).", emptyList(),
             "text" to prop("string", "Text or description to wait for"),
             "gone" to prop("boolean", "Wait for the text to disappear instead"),
             "timeout_ms" to prop("integer", "Give up after this long (default 5000, max 30000)")
         ))
-        put(tool("android_press_key", "Press a key on the selected display, e.g. BACK, ENTER, DEL, TAB, VOLUME_UP, or a key code number. On an independent display keys target that display directly; on the main display BACK, HOME and APP_SWITCH work without ADB while other keys use Shizuku or ADB.",
+        put(tool("android_press_key", "Press a key on the selected display, e.g. BACK, ENTER, DEL, TAB, or a key code. Returns the updated compact snapshot by default.",
             listOf("key"),
             "key" to prop("string", "Key name (KEYCODE_ prefix optional) or key code")
         ))
-        put(tool("android_install_apk", "Install an APK via ADB or a Shizuku-readable file in /data/local/tmp.", listOf("path"),
+        put(tool("android_install_apk", "Install an APK via Shizuku or ADB (main display mode).", listOf("path"),
             "path" to prop("string", "APK path, absolute or relative to the terminal home")
         ))
-        put(tool("android_uninstall_app", "Uninstall an app. Uses Shizuku or ADB, otherwise opens the system dialog.",
+        put(tool("android_uninstall_app", "Uninstall an app via Shizuku, ADB, or system dialog (main display mode).",
             listOf("package"),
             "package" to prop("string", "Package name"),
-            "keep_data" to prop("boolean", "Keep the app's data and cache (Shizuku or ADB)")
+            "keep_data" to prop("boolean", "Keep the app's data and cache")
         ))
-        put(tool("android_force_stop_app", "Force-stop an app. Uses Shizuku or ADB.", listOf("package"),
+        put(tool("android_force_stop_app", "Force-stop an app via Shizuku or ADB (main display mode).", listOf("package"),
             "package" to prop("string", "Package name")
         ))
-        put(tool("android_adb_shell", "Run an Android shell command on this phone (shell user: pm, am, settings, dumpsys, input, cmd, svc, wm…). Uses Shizuku or ADB.",
+        put(tool("android_adb_shell", "Run an Android shell command on this phone (main display mode).",
             listOf("command"),
             "command" to prop("string", "Shell command"),
             "timeout_seconds" to prop("integer", "Default 30, max 60 via Shizuku or 300 via ADB")

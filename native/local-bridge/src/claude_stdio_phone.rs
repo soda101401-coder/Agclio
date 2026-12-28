@@ -2,7 +2,7 @@
 //! No HTTP hop, credential, global MCP configuration or additional subprocess.
 use super::{control, Host, Instance, Stream, MAX_PENDING, Value, json, watch, Arc, Duration};
 use crate::session_runtime::{
-    host_requests::{HostRequests, phone_mcp_result},
+    host_requests::{HostRequests, PHONE_MCP_INSTRUCTIONS, phone_mcp_result},
     store::SessionStore,
     types::{ProviderId, SessionKey},
 };
@@ -230,7 +230,7 @@ impl Instance {
         let owner = self.phone.owner();
         match request["method"].as_str() {
             Some("initialize") => rpc_response(id,json!({"protocolVersion":request["params"]["protocolVersion"].as_str().unwrap_or("2025-03-26"),
-                "capabilities":{"tools":{}},"serverInfo":{"name":"agclio-phone-native","version":"1"}})),
+                "capabilities":{"tools":{}},"serverInfo":{"name":"agclio-phone-native","version":"1"},"instructions":PHONE_MCP_INSTRUCTIONS})),
             Some("notifications/initialized"|"notifications/cancelled"|"ping") => rpc_response(id,json!({})),
             Some("tools/list") => rpc_response(id,json!({"tools":catalog_tools(owner.filter(Owner::is_current).and_then(|o|o.broker.phone_catalog_now(&o.key.profile)))})),
             Some("tools/call") => {

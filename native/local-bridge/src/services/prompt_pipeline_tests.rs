@@ -61,6 +61,10 @@ fn upgrade_only_stock_automation_template() {
     previous.template = PREVIOUS_AUTOMATION.to_owned();
     upgrade_automation(&mut previous);
     assert_eq!(previous.template, AUTOMATION);
+    let mut previous_v2 = stock.clone();
+    previous_v2.template = PREVIOUS_AUTOMATION_V2.to_owned();
+    upgrade_automation(&mut previous_v2);
+    assert_eq!(previous_v2.template, AUTOMATION);
     upgrade_automation(&mut stock);
     upgrade_automation(&mut custom);
     upgrade_automation(&mut scoped);

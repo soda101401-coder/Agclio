@@ -120,7 +120,7 @@ internal class ExperimentalPhoneElements(
         check(roots.all { ExperimentalPhoneWindows.owns(it, scope.displayId) }) { "Target window moved. Read again." }
         elements = next
         previous = snapshot
-        return "Experimental display #${scope.displayId}: ${root.packageName}\n" +
+        return "Secondary display #${scope.displayId}: ${root.packageName}\n" +
             snapshot.render(rows, old, args.optString("since_snapshot")).also { timing.report(rows.size, truncated, scope.displayId) }
     }
 

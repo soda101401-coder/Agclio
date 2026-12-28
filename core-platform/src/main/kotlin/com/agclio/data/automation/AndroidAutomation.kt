@@ -30,12 +30,12 @@ import java.util.concurrent.TimeUnit
  */
 object AndroidAutomation {
 
-    const val INSTRUCTIONS = "Handle phone requests directly in this chat. Use android_get_ui_tree(compact=true) for controls, android_get_status for device state " +
-        "and android_screenshot for visual details. Act on current element ids or screen coordinates. " +
-        "Group predictable same-screen steps with android_batch. Use single actions for navigation. " +
-        "Verify each result from the returned snapshot and continue with its latest ids. Refresh stale views with since_snapshot. " +
-        "For final text confirmation use expected_text or a last batch wait step with include_final_snapshot=false. Dispatch each action once. " +
-        "On refusal, pause, stop or timeout, report progress and wait for the user."
+    const val INSTRUCTIONS = "Phone control workflow:\n" +
+        "- Start: open a known app/link directly via android_launch_app or android_open_intent (required first when the secondary display is empty); otherwise call android_get_ui_tree(compact=true).\n" +
+        "- Read: use android_screenshot for visual details, android_get_status for display mode and screen state, android_list_apps to find package names.\n" +
+        "- Act: chain same-screen steps with android_batch; use single actions for navigation and back via android_global_action(action=\"back\") or android_press_key(key=\"BACK\").\n" +
+        "- Continue: every action returns the updated compact snapshot and fresh element ids; use those ids and snapshot token directly for the next step or batch.\n" +
+        "- Finish: for a final text check, pass expected_text with include_final_snapshot=false. On pause, stop, refusal or timeout, report progress to the user."
 
     private const val ADB_NEEDED = "Enable Shizuku in Android Automation or connect ADB."
 

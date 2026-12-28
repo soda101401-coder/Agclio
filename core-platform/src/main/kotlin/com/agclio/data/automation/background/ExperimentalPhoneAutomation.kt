@@ -40,7 +40,7 @@ internal object ExperimentalPhoneAutomation {
 
     fun unavailable(): JSONObject {
         val reason = (ExperimentalPhoneSession.state.value as? ExperimentalPhoneSession.State.Failed)?.message
-        return error(reason ?: "The independent display is not ready. Check the experimental display setting. No main-screen fallback.")
+        return error(reason ?: "Secondary display is not ready. Enable Background phone control in Settings.")
     }
 
     suspend fun call(
@@ -64,7 +64,7 @@ internal object ExperimentalPhoneAutomation {
                 }
                 checkActive()
                 if (name == "android_get_status") return@execute text(JSONObject()
-                    .put("mode", "experimental_independent_display").put("display_id", scope.displayId)
+                    .put("mode", "secondary_display").put("display_id", scope.displayId)
                     .put("width", scope.width).put("height", scope.height)
                     .put("foreground_package", if (scope.targetPackage.isBlank()) JSONObject.NULL else
                         ExperimentalPhoneWindows.root(service, scope.displayId, prefetch = 0)?.packageName?.toString()
@@ -107,7 +107,7 @@ internal object ExperimentalPhoneAutomation {
                     } else active
                     return@execute finish(text(message))
                 }
-                if (scope.targetPackage.isBlank()) return@execute error("The independent display is empty. Open an app first.")
+                if (scope.targetPackage.isBlank()) return@execute error("Secondary display is empty. Call android_launch_app or android_open_intent first.")
                 val elements = currentElements()
                 if (name == "android_batch") {
                     return@execute elements.batch(service, args) { selected() && validDisplay() }.execute()
@@ -123,7 +123,7 @@ internal object ExperimentalPhoneAutomation {
                     return@execute waitFor(service, scope, args, ::checkActive).also { checkActive() }
                 }
                 val root = ExperimentalPhoneWindows.root(service, scope.displayId, prefetch = 0)
-                    ?: return@execute error("No readable interactive window on the independent display.")
+                    ?: return@execute error("No active window on the secondary display. Call android_launch_app or android_open_intent.")
                 val result = when (name) {
                     "android_screenshot" -> {
                         val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
@@ -168,7 +168,7 @@ internal object ExperimentalPhoneAutomation {
                             }
                         }
                     }
-                    else -> error("This Android operation has no independent-display implementation. It was not sent to the user's screen.")
+                    else -> error("This tool runs in main-display mode only. Use UI actions, launch/intent, press_key, or global_action(back) on the secondary display.")
                 }
                 if (!result.optBoolean("isError") && name in ACTIONS) finish(result)
                 else result.also { checkActive() }
@@ -283,7 +283,7 @@ internal object ExperimentalPhoneAutomation {
         checkActive: () -> Unit,
     ): JSONObject {
         val wanted = args.optString("text")
-        if (wanted.isBlank()) return error("Give the expected text; independent display idle is not inferred from main-screen events.")
+        if (wanted.isBlank()) return error("Pass text to wait for on the secondary display.")
         val gone = args.optBoolean("gone")
         val timeout = args.optLong("timeout_ms", 5_000).coerceIn(100, 30_000)
         val observed = awaitGuiCondition(service.secondaryUiChanges, timeout, checkActive) {

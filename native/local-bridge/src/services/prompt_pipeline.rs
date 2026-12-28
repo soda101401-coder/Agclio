@@ -154,38 +154,26 @@ impl Default for ProfilePromptStore {
     }
 }
 
-const LEGACY_AUTOMATION: &str = concat!(
-    "Use Android Automation to do this on the user's phone: $ARGUMENTS\n",
-    "If that is empty or unclear, first ask the user what they want done, then continue.\n\n",
-    "1. Verify Android Automation tools (android_get_ui_tree, android_screenshot, android_tap).\n",
-    "2. Start with android_get_status; if off/locked, ask the user to unlock.\n",
-    "3. Inspect UI tree/screenshot before acting, use latest element ids, and verify after each step.\n",
-    "4. Respect permission mode; stop on refusal, timeout, pause or stop, and report final phone state."
-);
+const LEGACY_AUTOMATION: &str = "Use Android Automation to do this on the user's phone: $ARGUMENTS\nIf that is empty or unclear, first ask the user what they want done, then continue.\n\n1. Verify Android Automation tools (android_get_ui_tree, android_screenshot, android_tap).\n2. Start with android_get_status; if off/locked, ask the user to unlock.\n3. Inspect UI tree/screenshot before acting, use latest element ids, and verify after each step.\n4. Respect permission mode; stop on refusal, timeout, pause or stop, and report final phone state.";
 
-const PREVIOUS_AUTOMATION: &str = concat!(
-    "Use Android Automation to do this on the user's phone: $ARGUMENTS\n",
-    "If the request is empty or unclear, ask first. Respect permissions. If locked or off, ask the user to unlock.\n",
-    "For UI context prefer android_get_ui_tree(compact=true). Use android_get_status for device state or android_screenshot for visual gaps.\n",
-    "Use android_batch for predictable same-screen steps with known targets. Use single actions for navigation or uncertain outcomes.\n",
-    "Verify and continue from the returned snapshot and latest ids. Read again only if needed. Stop on refusal, pause, stop or timeout. ",
-    "Never replay dispatched actions. Report the verified state or what remains uncertain."
-);
+const PREVIOUS_AUTOMATION: &str = "Use Android Automation to do this on the user's phone: $ARGUMENTS\nIf the request is empty or unclear, ask first. Respect permissions. If locked or off, ask the user to unlock.\nFor UI context prefer android_get_ui_tree(compact=true). Use android_get_status for device state or android_screenshot for visual gaps.\nUse android_batch for predictable same-screen steps with known targets. Use single actions for navigation or uncertain outcomes.\nVerify and continue from the returned snapshot and latest ids. Read again only if needed. Stop on refusal, pause, stop or timeout. Never replay dispatched actions. Report the verified state or what remains uncertain.";
+
+const PREVIOUS_AUTOMATION_V2: &str = "Use Android Automation on the user's phone: $ARGUMENTS\nClarify an unclear goal. Follow the user's permissions. Ask the user to unlock a locked or sleeping phone.\nStart with android_get_ui_tree(compact=true) for UI context. Use android_screenshot for visual details.\nGroup predictable same-screen steps with android_batch. Navigate one action at a time. Dispatch each action once.\nVerify results using the returned snapshot and continue with its latest ids. Report the outcome. On refusal, pause, stop or timeout, report progress and wait for the user.";
 
 const AUTOMATION: &str = concat!(
-    "Use Android Automation on the user's phone: $ARGUMENTS\n",
-    "Clarify an unclear goal. Follow the user's permissions. Ask the user to unlock a locked or sleeping phone.\n",
-    "Start with android_get_ui_tree(compact=true) for UI context. Use android_screenshot for visual details.\n",
-    "Group predictable same-screen steps with android_batch. Navigate one action at a time. Dispatch each action once.\n",
-    "Verify results using the returned snapshot and continue with its latest ids. Report the outcome. ",
-    "On refusal, pause, stop or timeout, report progress and wait for the user."
+    "Complete on the user's phone: $ARGUMENTS\n",
+    "- Start: open a known app/link directly via android_launch_app or android_open_intent (first step on an empty secondary display); otherwise call android_get_ui_tree(compact=true).\n",
+    "- Read: use android_screenshot for visual details, android_get_status for display mode and screen state, android_list_apps for package names.\n",
+    "- Act: chain same-screen steps with android_batch; use single actions for navigation and back via android_global_action(action=\"back\") or android_press_key(key=\"BACK\").\n",
+    "- Continue: every action returns the updated compact snapshot and fresh element ids; reuse those ids and snapshot token directly.\n",
+    "- Finish: pass expected_text with include_final_snapshot=false for a final text check, then report the verified result. On pause, stop, refusal or timeout, report progress to the user."
 );
 
 fn upgrade_automation(entry: &mut SlashCommandEntry) {
     // A user-edited command can still carry the builtin flag.
     if entry.builtin && entry.name == "automation" && entry.provider_scope.is_none()
         && entry.plugin_id.is_empty() && entry.skill.is_empty()
-        && matches!(entry.template.as_str(), LEGACY_AUTOMATION | PREVIOUS_AUTOMATION)
+        && matches!(entry.template.as_str(), LEGACY_AUTOMATION | PREVIOUS_AUTOMATION | PREVIOUS_AUTOMATION_V2)
     {
         entry.template = AUTOMATION.to_owned();
     }

@@ -40,7 +40,7 @@ internal object ExperimentalPhoneCapture {
         val failure = captured.exceptionOrNull()
         if (failure is AutomationAccessibilityService.ScreenshotError &&
             failure.code == AccessibilityService.ERROR_TAKE_SCREENSHOT_SECURE_WINDOW) {
-            return sensitiveScreenshotResult("Experimental display #${scope.displayId}")
+            return sensitiveScreenshotResult("Secondary display #${scope.displayId}")
         }
         val result = captured.getOrThrow()
         val buffer = result.hardwareBuffer
@@ -73,7 +73,7 @@ internal object ExperimentalPhoneCapture {
                             "prepareMs=${(prepared - received) / 1_000_000} jpegMs=${(encoded - prepared) / 1_000_000} " +
                             "packMs=${(System.nanoTime() - encoded) / 1_000_000} bytes=${jpeg.size}")
                         content.put(JSONObject().put("type", "text").put("text",
-                            "Experimental display #${scope.displayId}, screenshot ${scaled.width}x${scaled.height}; " +
+                            "Secondary display #${scope.displayId}, screenshot ${scaled.width}x${scaled.height}; " +
                                 "display ${scope.width}x${scope.height}. Scale coordinates to the display dimensions."))
                         JSONObject().put("content", content)
                     } finally { if (scaled !== bitmap) scaled.recycle() }

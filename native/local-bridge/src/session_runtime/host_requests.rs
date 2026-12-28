@@ -5,7 +5,7 @@ mod runtime_binding;
 mod phone_socket;
 #[path = "phone_mcp.rs"]
 mod phone_mcp;
-pub(crate) use phone_mcp::{PhoneGrant, PhoneTurnLease, phone_mcp_result};
+pub(crate) use phone_mcp::{PHONE_MCP_INSTRUCTIONS, PhoneGrant, PhoneTurnLease, phone_mcp_result};
 #[cfg(test)]
 #[path = "phone_mcp_tests.rs"]
 mod phone_mcp_tests;
