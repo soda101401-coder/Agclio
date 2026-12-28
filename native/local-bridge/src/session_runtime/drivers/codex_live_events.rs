@@ -100,6 +100,24 @@ fn project_codex_bridge_frame_fenced(store: &SessionStore, profile: &str, frame:
                 },
             );
         }
+        "thread/status/changed" => {
+            let status = &params["status"];
+            let flags = status["activeFlags"].as_array();
+            let waiting_input = flags.is_some_and(|rows| rows.iter().any(|row| row == "waitingOnUserInput"));
+            let waiting_approval = flags.is_some_and(|rows| rows.iter().any(|row| row == "waitingOnApproval"));
+            // Native flags expose waiting/running only, not a terminal turn receipt.
+            if waiting_input || waiting_approval || status["type"] == "active" {
+                if let Some(mut state) = store.inspect_snapshot(&key, |snapshot| snapshot.run_state.clone()) {
+                    if state.active_turn_id.is_some() && state.phase != RunPhase::Cancelling {
+                        state.phase = if waiting_input || waiting_approval { RunPhase::WaitingApproval } else { RunPhase::Running };
+                        state.status_text = if waiting_approval { Some("waitingOnApproval".to_owned()) }
+                            else if waiting_input { Some("waitingOnUserInput".to_owned()) } else { None };
+                        apply(&key, SessionDelta::RunStateChanged { run_state: state });
+                    }
+                }
+            }
+        }
+
         "turn/completed" => {
             let status = params["turn"]["status"]
                 .as_str()

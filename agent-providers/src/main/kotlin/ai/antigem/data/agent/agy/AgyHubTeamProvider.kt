@@ -14,6 +14,7 @@ import ai.antigem.data.agent.team.TeamMemberProfile
 import ai.antigem.data.agent.team.TeamProviderCapabilities
 import ai.antigem.data.agent.team.TeamRuntimeBinding
 import ai.antigem.data.agent.team.TeamSessionStatus
+import ai.antigem.data.agent.team.TeamTurnObservation
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RustPublicServices
@@ -34,27 +35,20 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyBridgeService
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.services.AgyHubPinnedOperation
-import ai.antigem.domain.chat.ProtoStepTranscriptMapper
 import ai.antigem.data.agent.team.formatTeamPromptWithAttachments
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatAttachment
-import ai.antigem.domain.model.AgentRunPhase
-import ai.antigem.domain.model.MessageRole
 import android.app.Application
-import org.json.JSONObject
-import java.util.TreeMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
-/** Native AGY Hub (`agy --hub`) team child provider using dedicated cascade streams. */
+/** Native AGY Hub team child uses the same Rust v2 session stream as ordinary chat. */
 internal class AgyHubTeamProvider(private val app: Application,private val currentHost: () -> RustLocalBridge.Session?) : NativeTeamProvider {
     private val catalog = AgclioV2ServicesClient.forSharedBridge()
     override val kinds: Set<AgentKind> = setOf(AgentKind.AGY)
@@ -227,7 +221,11 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
                 put("modelEnum",modelEnum);put("autoExecutionPolicy",autoExecutionPolicy);put("deliveryStrategy",strategy);put("clientMessageId",UUID.randomUUID().toString());put("generation",hubOwner.generation);put("isSupplement",supplement)
             },extraHeaders=route)
         }
-        private val stepsByIndex = TreeMap<Int, JSONObject>()
+        private val turnObservation by lazy {
+            TeamTurnObservation(session,
+                TeamNativeOwner(key.profile, key.provider.wire, id, binding.runtime.id, hubOwner.generation.toString()),
+                live = { binding.isLive() && host.isAlive && currentHost() === host && LocalServerManager.isCurrentAgyHubRpcBinding(hubOwner) })
+        }
         private val hubUrl = AuthPreferences.currentHubUrl
         private val modelEnum = AgyHubClient.resolveModelEnum(modelId)
 
@@ -287,25 +285,13 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
                 check(binding.isLive()) { "The original runtime is unavailable." }
                 pinned.verify()
                 if(!started || nativeOwner==null) return@withContext NativeTeamOutcome(TeamSessionStatus.FAILED,"AGY native owner changed")
-                stepsByIndex.clear()
-                if (canceled) {
-                    runCatching { dispatch.dispatchCancel(key,binding.runtime.id,route) }
-                    return@withContext NativeTeamOutcome(TeamSessionStatus.CANCELLED)
-                }
-
-                val formattedPrompt = formatTeamPromptWithAttachments(prompt, attachments)
-                val sendRes=sendNative("Task delegated by the local team:\n\n$formattedPrompt",attachments,DELIVERY_NEXT_INVOCATION)
-                sendRes.exceptionOrNull()?.let { if(it is CancellationException) throw it }
-                if (sendRes.isFailure) {
-                    return@withContext NativeTeamOutcome(
-                        TeamSessionStatus.FAILED,
-                        sendRes.exceptionOrNull()?.message.orEmpty(),
-                    )
-                }
-
-                update(TeamSessionStatus.RUNNING)
-                observeTurn(waitForNewActivity = false, update = update, onText = onText)
-                    ?: NativeTeamOutcome(if (canceled) TeamSessionStatus.CANCELLED else TeamSessionStatus.FAILED)
+                turnObservation.observe(update, onText, begin = {
+                    val formattedPrompt = formatTeamPromptWithAttachments(prompt, attachments)
+                    sendNative("Task delegated by the local team:\n\n$formattedPrompt", attachments, DELIVERY_NEXT_INVOCATION).getOrThrow()
+                    // AGY may coalesce steering into the same native turn; the first new
+                    // echoed, fully-idle Rust receipt on this exact owner settles it.
+                    null
+                })
             }
 
         override suspend fun message(text: String, mode: TeamDeliveryMode): Boolean =
@@ -335,7 +321,7 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
         ): NativeTeamOutcome? =
             withContext(Dispatchers.IO + pinned) {
                 if (!started || canceled || !binding.isLive()) return@withContext null
-                observeTurn(waitForNewActivity = true, update = update, onText = onText)
+                turnObservation.observe(update, onText)
             }
 
         override suspend fun cancel(): Boolean = withContext(Dispatchers.IO + pinned) {
@@ -356,153 +342,13 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
             }
         }
 
-        private suspend fun observeTurn(
-            waitForNewActivity: Boolean,
-            update: suspend (TeamSessionStatus) -> Unit,
-            onText: suspend (String) -> Unit,
-        ): NativeTeamOutcome? {
-            val initialUserCount = stepsByIndex.values.count(ProtoStepTranscriptMapper::isUserStep)
-            var sawActivity = false
-            var lastEmitted = ""
-            var backoffMs = 500L
-
-            while (currentCoroutineContext().isActive && binding.isLive()) {
-                var completedOutcome: NativeTeamOutcome? = null
-                try {
-                    pinned.verify()
-                    hubClient.streamAgentStateUpdates(id, hubUrl).collect { resp ->
-                        backoffMs = 500L
-                        val stateUpdate = resp.optJSONObject("update") ?: return@collect
-                        val mainUpdate = stateUpdate.optJSONObject("mainTrajectoryUpdate")
-                        val stepsUpdate = mainUpdate?.optJSONObject("stepsUpdate")
-                        val stepsArr = stepsUpdate?.optJSONArray("steps")
-                        if (stepsArr != null && stepsArr.length() > 0) {
-                            val indicesArr = stepsUpdate.optJSONArray("indices")
-                            val indices = buildList {
-                                if (indicesArr != null) {
-                                    for (i in 0 until indicesArr.length()) {
-                                        if (!indicesArr.isNull(i)) add(indicesArr.optInt(i))
-                                    }
-                                }
-                            }
-                            if (indices.isEmpty() || indices.firstOrNull() == 0) {
-                                stepsByIndex.clear()
-                            }
-                            for (pos in 0 until stepsArr.length()) {
-                                val step = stepsArr.optJSONObject(pos) ?: continue
-                                val idx = indices.getOrNull(pos) ?: pos
-                                stepsByIndex[idx] = step
-                            }
-                        }
-
-                        val orderedSteps = stepsByIndex.values.toList()
-                        val waitingStep = orderedSteps.lastOrNull(ProtoStepTranscriptMapper::isWaitingInteraction)
-                        val daemonActive = isActiveRunStatus(stateUpdate.opt("status"))
-                        val lastStepStatus = orderedSteps.lastOrNull()?.let(ProtoStepTranscriptMapper::stepStatus)
-                        val hasErrorStep = lastStepStatus == ProtoStepTranscriptMapper.STATUS_ERROR ||
-                            mainUpdate?.optJSONObject("lastStepError") != null
-                        val hasCanceledStep = lastStepStatus == ProtoStepTranscriptMapper.STATUS_CANCELED ||
-                            lastStepStatus == ProtoStepTranscriptMapper.STATUS_INTERRUPTED
-                        val phase = when {
-                            waitingStep != null && ProtoStepTranscriptMapper.isAskInputStep(waitingStep) -> AgentRunPhase.WAITING_INPUT
-                            waitingStep != null -> AgentRunPhase.WAITING_APPROVAL
-                            daemonActive -> AgentRunPhase.GENERATING
-                            canceled || hasCanceledStep -> AgentRunPhase.CANCELED
-                            hasErrorStep -> AgentRunPhase.FAILED
-                            else -> AgentRunPhase.IDLE
-                        }
-                        val fullyIdle = !stateUpdate.isNull("fullyIdle") && stateUpdate.optBoolean("fullyIdle", false)
-                        val active = daemonActive || waitingStep != null || !fullyIdle
-                        val messages = ProtoStepTranscriptMapper.projectSteps(orderedSteps, id)
-                        val userCount = messages.count { it.role == MessageRole.USER }
-
-                        if (active || (waitForNewActivity && userCount > initialUserCount)) {
-                            sawActivity = true
-                        }
-                        if (!sawActivity) {
-                            if (canceled || !binding.isLive()) {
-                                throw StreamStopSignal()
-                            }
-                            return@collect
-                        }
-
-                        when (phase) {
-                            AgentRunPhase.WAITING_APPROVAL -> update(TeamSessionStatus.WAITING_APPROVAL)
-                            AgentRunPhase.WAITING_INPUT -> update(TeamSessionStatus.WAITING_INPUT)
-                            else -> if (active) update(TeamSessionStatus.RUNNING)
-                        }
-                        val lastUserIdx = messages.indexOfLast { it.role == MessageRole.USER }
-                        val lastAssistantIdx = messages.indexOfLast { it.role == MessageRole.ASSISTANT }
-                        if (lastAssistantIdx > lastUserIdx) {
-                            val partial = messages[lastAssistantIdx].content
-                            if (partial.isNotBlank() && partial != lastEmitted) {
-                                lastEmitted = partial
-                                onText(partial)
-                            }
-                        }
-
-                        if (!active) {
-                            val status = when {
-                                canceled || phase == AgentRunPhase.CANCELED -> TeamSessionStatus.CANCELLED
-                                phase == AgentRunPhase.FAILED -> TeamSessionStatus.FAILED
-                                else -> TeamSessionStatus.COMPLETED
-                            }
-                            val summary = if (status == TeamSessionStatus.COMPLETED) {
-                                messages.lastOrNull { it.role == MessageRole.ASSISTANT && !it.isStreaming }
-                                    ?.content
-                                    ?.takeIf { it.isNotBlank() }
-                                    ?: messages.lastOrNull { it.role == MessageRole.ASSISTANT }?.content.orEmpty()
-                            } else {
-                                ""
-                            }
-                            completedOutcome = NativeTeamOutcome(status, summary)
-                            throw StreamStopSignal()
-                        }
-                    }
-                } catch (_: StreamStopSignal) {
-                    return completedOutcome
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    if (canceled || !binding.isLive()) {
-                        return if (sawActivity) {
-                            NativeTeamOutcome(if (canceled) TeamSessionStatus.CANCELLED else TeamSessionStatus.FAILED)
-                        } else {
-                            null
-                        }
-                    }
-                }
-
-                if (completedOutcome != null) return completedOutcome
-                if (canceled || !binding.isLive()) {
-                    return if (sawActivity) {
-                        NativeTeamOutcome(if (canceled) TeamSessionStatus.CANCELLED else TeamSessionStatus.FAILED)
-                    } else {
-                        null
-                    }
-                }
-                delay(backoffMs)
-                backoffMs = (backoffMs * 2).coerceAtMost(5_000L)
-            }
-            return null
-        }
     }
-
-    private class StreamStopSignal : CancellationException("AGY Hub stream turn settled")
 
     companion object {
         private const val DEFAULT_POLICY = "CASCADE_COMMANDS_AUTO_EXECUTION_OFF"
         private const val DELIVERY_NEXT_INVOCATION = "MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION"
         private const val DELIVERY_WHEN_IDLE = "MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE"
 
-        private fun isActiveRunStatus(raw: Any?): Boolean = when (raw) {
-            is Number -> raw.toInt() in setOf(2, 3, 4)
-            is String -> when (raw.trim()) {
-                "CASCADE_RUN_STATUS_RUNNING", "CASCADE_RUN_STATUS_BUSY", "CASCADE_RUN_STATUS_CANCELING",
-                "2", "3", "4" -> true
-                else -> false
-            }
-            else -> false
-        }
     }
 }
+

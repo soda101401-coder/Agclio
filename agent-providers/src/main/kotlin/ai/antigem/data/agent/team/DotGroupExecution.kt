@@ -68,7 +68,7 @@ internal fun TeamNativeOwner.dotSnapshotBelongs(snapshot: SessionSnapshot): Bool
     }
 }
 
-private fun TeamNativeOwner.dotHeaders(): Map<String, String> = buildMap {
+internal fun TeamNativeOwner.dotHeaders(): Map<String, String> = buildMap {
     (if (provider == "acp") executionId else runtimeId)?.let {
         put(AgclioSessionClient.INSTANCE_ID_HEADER, it)
     }
@@ -203,3 +203,4 @@ internal suspend fun <T> NativeTeamChild.observeDotExecution(
         observer.cancelAndJoin()
     }
 }
+

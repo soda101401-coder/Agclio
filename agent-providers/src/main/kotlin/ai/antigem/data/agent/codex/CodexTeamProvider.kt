@@ -18,6 +18,7 @@ import ai.antigem.data.agent.team.TeamMemberProfile
 import ai.antigem.data.agent.team.TeamProviderCapabilities
 import ai.antigem.data.agent.team.TeamRuntimeBinding
 import ai.antigem.data.agent.team.TeamSessionStatus
+import ai.antigem.data.agent.team.TeamTurnObservation
 import ai.antigem.data.agent.team.resolveValidatedTeamCwd
 import ai.antigem.data.local.RustCodexRuntime
 import ai.antigem.data.local.RustPublicServices
@@ -32,7 +33,6 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatAttachment
 import android.app.Application
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
@@ -44,7 +44,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.util.UUID
 
-/** Native Codex team member provider backed directly by CodexBridgeClient + RustCodexRuntime. */
+/** Native Codex team member observes the Rust v2 session stream and pinned Android owner. */
 internal class CodexTeamProvider(private val app: Application) : NativeTeamProvider {
     override val kinds: Set<AgentKind> = setOf(AgentKind.CODEX)
     override val capabilities = TeamProviderCapabilities(
@@ -232,8 +232,6 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
         put("text_elements", JsonArray(emptyList()))
     }
 
-    private class TurnCompletedSignal(val outcome: NativeTeamOutcome) : CancellationException()
-
     private inner class Child(
         override val id: String,
         private val codexBinding: RustCodexRuntime.Binding,
@@ -249,10 +247,16 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
         override val nativeOwner:TeamNativeOwner? get() = if(binding.isLive() && RustCodexRuntime.isActiveBinding(app,codexBinding)) TeamNativeOwner(key.profile,key.provider.wire,key.conversationId,binding.runtime.id,codexBinding.generation.toString()) else null
         private val dispatch = TeamDispatchClient({ codexBinding.session.baseUrl }, { mapOf(codexBinding.session.authHeaderName to "1") }, readTimeoutSeconds = 150)
         private val route = mapOf(AgclioSessionClient.CODEX_GENERATION_HEADER to codexBinding.generation.toString())
-        @Volatile private var activeTurnId: String? = null
+        private val session = AgclioSessionClient({ codexBinding.session.baseUrl }, { mapOf(codexBinding.session.authHeaderName to "1") })
+        private val turnObservation by lazy {
+            TeamTurnObservation(session,
+                TeamNativeOwner(key.profile, key.provider.wire, id, binding.runtime.id, codexBinding.generation.toString()),
+                live = { binding.isLive() && RustCodexRuntime.isActiveBinding(app, codexBinding) },
+                isolatedDot = isolatedDotBranch)
+        }
+        private var observedSettings: JsonObject? = null
         @Volatile private var running = false
         @Volatile private var canceled = false
-        @Volatile private var lastEventSeq = -1L
         private val sendMutex = Mutex()
         @Volatile private var rootCanDispatch = false
         private var rootPlan: Boolean? = null
@@ -355,27 +359,16 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
             if (!binding.isLive() || !RustCodexRuntime.isActiveBinding(app, codexBinding)) {
                 return NativeTeamOutcome(TeamSessionStatus.FAILED, "Codex runtime binding is unavailable.")
             }
-            return observeTurn(update, onText) {
+            return observeTurn(update, onText, begin = {
                 val startResult = dispatch.dispatchSend(key, binding.runtime.id, buildCodexInput(prompt, attachments),
                     params = buildJsonObject {
                         put("cwd", cwd)
                         model?.let { put("model", it) }
                         reasoningEffort?.let { put("effort", it) }
                         put("summary", "detailed")
-                    }, extraHeaders = route)
-                startResult.onFailure { err ->
-                    if (err is CancellationException) throw err
-                    throw TurnCompletedSignal(
-                        NativeTeamOutcome(
-                            TeamSessionStatus.FAILED,
-                            err.message ?: "Codex turn/start failed.",
-                        )
-                    )
-                }
-                startResult.getOrNull()?.obj()?.o("result").o("turn").str("id")?.let { activeTurnId = it }
-                running = true
-                update(TeamSessionStatus.RUNNING)
-            }
+                    }, extraHeaders = route).getOrThrow()
+                startResult.obj()?.o("result").o("turn").str("id")
+            })
         }
 
         override suspend fun awaitNextTurn(
@@ -385,165 +378,31 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
             if (canceled || !binding.isLive() || !RustCodexRuntime.isActiveBinding(app, codexBinding)) {
                 return null
             }
-            return observeTurn(update, onText, onOpened = null)
+            return observeTurn(update, onText)
         }
 
         private suspend fun observeTurn(
             update: suspend (TeamSessionStatus) -> Unit,
             onText: suspend (String) -> Unit,
-            onOpened: (suspend () -> Unit)?,
-        ): NativeTeamOutcome {
-            var lastSummary = ""
-            val streamBuf = StringBuilder()
-            var dotAnswer = ""
-            var hasExplicitFinal = false
-
-            fun recordDotAnswer(item: JsonObject?) {
-                if (item.str("type") != "agentMessage") return
-                val text = item.str("text")?.takeIf { it.isNotBlank() } ?: return
-                when (item.str("phase")) {
-                    "commentary" -> return
-                    "final_answer" -> hasExplicitFinal = true
-                    else -> if (hasExplicitFinal) return
-                }
-                dotAnswer = text
-            }
-            var triggered = onOpened == null
-            var backoffMs = 1_000L
-            var consecutiveCloseFailures = 0
-
-            while (!canceled && binding.isLive() && RustCodexRuntime.isActiveBinding(app, codexBinding)) {
-                val since = if (lastEventSeq >= 0) lastEventSeq + 1 else -1L
-                var fatalError: String? = null
-                try {
-                    client.eventsOnBinding(since = since, binding = codexBinding).collect { event ->
-                        when (event) {
-                            is CodexSocketEvent.Opened -> {
-                                backoffMs = 1_000L
-                                consecutiveCloseFailures = 0
-                                if (!triggered) {
-                                    triggered = true
-                                    onOpened?.invoke()
-                                }
-                            }
-                            is CodexSocketEvent.Frame -> {
-                                consecutiveCloseFailures = 0
-                                val frame = event.frame
-                                frame.long("seq")?.let { seq ->
-                                    if (seq > lastEventSeq) lastEventSeq = seq
-                                }
-                                if (frame.str("type") != "bridge_line") return@collect
-                                val data = frame.o("data") ?: return@collect
-                                val method = data.str("method") ?: return@collect
-                                val p = data.o("params") ?: JsonObject(emptyMap())
-                                val tid = p.str("threadId") ?: p.o("thread").str("id")
-                                if (tid != id) return@collect
-
-                                val eventTurnId = p.str("turnId") ?: p.o("turn").str("id")
-                                if (isolatedDotBranch && eventTurnId != null && activeTurnId != null &&
-                                    activeTurnId != eventTurnId
-                                ) return@collect
-
-                                when (method) {
-                                    "thread/settings/updated" -> recordRootSettings(p.o("threadSettings"), fromSettings = true)
-                                    "turn/started" -> {
-                                        p.o("turn").str("id")?.let { activeTurnId = it }
-                                        running = true
-                                        update(TeamSessionStatus.RUNNING)
-                                    }
-                                    "item/agentMessage/delta" -> {
-                                        if (isolatedDotBranch) return@collect
-                                        val delta = p.str("delta").orEmpty()
-                                        if (delta.isNotEmpty()) {
-                                            streamBuf.append(delta)
-                                            val partial = streamBuf.toString()
-                                            if (partial.isNotBlank()) {
-                                                lastSummary = partial
-                                                onText(partial)
-                                            }
-                                        }
-                                    }
-                                    "item/completed" -> {
-                                        val item = p.o("item")
-                                        if (isolatedDotBranch) {
-                                            recordDotAnswer(item)
-                                        } else if (item.str("type") == "agentMessage") {
-                                            item.str("text")?.takeIf { it.isNotBlank() }?.let {
-                                                lastSummary = it
-                                                onText(it)
-                                            }
-                                        }
-                                    }
-                                    "thread/status/changed" -> {
-                                        val statusObj = p.o("status")
-                                        val flags = statusObj.a("activeFlags").orEmpty()
-                                            .mapNotNull { (it as? JsonPrimitive)?.content }
-                                        when {
-                                            "waitingOnApproval" in flags -> update(TeamSessionStatus.WAITING_APPROVAL)
-                                            "waitingOnUserInput" in flags -> update(TeamSessionStatus.WAITING_INPUT)
-                                            statusObj.str("type") == "active" -> {
-                                                running = true
-                                                update(TeamSessionStatus.RUNNING)
-                                            }
-                                        }
-                                    }
-                                    "turn/completed" -> {
-                                        val turn = p.o("turn")
-                                        if (isolatedDotBranch) {
-                                            turn.a("items").orEmpty().forEach { recordDotAnswer(it as? JsonObject) }
-                                        }
-                                        val turnStatus = turn.str("status") ?: if (isolatedDotBranch) "" else "completed"
-                                        activeTurnId = null
-                                        running = false
-                                        val outcome = when (turnStatus) {
-                                            "interrupted", "cancelled" -> NativeTeamOutcome(TeamSessionStatus.CANCELLED, lastSummary)
-                                            "failed" -> NativeTeamOutcome(
-                                                TeamSessionStatus.FAILED,
-                                                turn.o("error").str("message")?.takeIf { it.isNotBlank() } ?: lastSummary,
-                                            )
-                                            else -> NativeTeamOutcome(
-                                                when {
-                                                    canceled -> TeamSessionStatus.CANCELLED
-                                                    isolatedDotBranch && turnStatus != "completed" -> TeamSessionStatus.UNCONFIRMED
-                                                    else -> TeamSessionStatus.COMPLETED
-                                                },
-                                                when {
-                                                    !isolatedDotBranch -> lastSummary
-                                                    turnStatus == "completed" -> dotAnswer
-                                                    else -> ""
-                                                },
-                                            )
-                                        }
-                                        throw TurnCompletedSignal(outcome)
-                                    }
-                                }
-                            }
-                            is CodexSocketEvent.Closed -> {
-                                consecutiveCloseFailures += 1
-                                if (event.disabled || event.outdated) {
-                                    fatalError = event.error ?: "Codex event stream unavailable."
-                                } else if (consecutiveCloseFailures >= 5) {
-                                    fatalError = event.error ?: "Codex event stream closed repeatedly."
-                                }
-                            }
-                        }
+            begin: (suspend () -> String?)? = null,
+        ): NativeTeamOutcome = try {
+            turnObservation.observe(
+                update = { status ->
+                    if (status == TeamSessionStatus.RUNNING) running = true
+                    update(status)
+                },
+                onText = onText,
+                onSnapshot = { snapshot ->
+                    val settings = snapshot.nativeExt.obj().o("thread/settings/updated").o("threadSettings")
+                    if (settings != null && settings != observedSettings) {
+                        observedSettings = settings
+                        recordRootSettings(settings, fromSettings = true)
                     }
-                } catch (done: TurnCompletedSignal) {
-                    return done.outcome
-                }
-
-                if (fatalError != null) {
-                    return NativeTeamOutcome(TeamSessionStatus.FAILED, fatalError)
-                }
-                if (canceled) return NativeTeamOutcome(TeamSessionStatus.CANCELLED, lastSummary)
-                delay(backoffMs)
-                backoffMs = (backoffMs * 2).coerceAtMost(8_000L)
-            }
-            return if (canceled) {
-                NativeTeamOutcome(TeamSessionStatus.CANCELLED, lastSummary)
-            } else {
-                NativeTeamOutcome(TeamSessionStatus.FAILED, lastSummary)
-            }
+                },
+                begin = begin,
+            )
+        } finally {
+            running = false
         }
 
         override suspend fun message(text: String, mode: TeamDeliveryMode): Boolean =
@@ -573,3 +432,4 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
         }
     }
 }
+

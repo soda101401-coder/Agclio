@@ -34,6 +34,17 @@ pub(crate) fn parse_timestamp_ms(val: &Value) -> Option<i64> {
     Some(secs.saturating_mul(1000).saturating_add(nanos / 1_000_000))
 }
 
+fn cascade_status_name(value: &Value) -> Option<&str> {
+    match value.as_u64().or_else(|| value.as_str()?.parse::<u64>().ok()) {
+        Some(0) => Some("CASCADE_RUN_STATUS_UNSPECIFIED"),
+        Some(1) => Some("CASCADE_RUN_STATUS_IDLE"),
+        Some(2) => Some("CASCADE_RUN_STATUS_RUNNING"),
+        Some(3) => Some("CASCADE_RUN_STATUS_CANCELING"),
+        Some(4) => Some("CASCADE_RUN_STATUS_BUSY"),
+        _ => value.as_str(),
+    }
+}
+
 pub(crate) fn parse_run_phase(status: Option<&str>, has_waiting: bool) -> RunPhase {
     if has_waiting {
         return RunPhase::WaitingApproval;
@@ -129,7 +140,7 @@ fn apply_step_to_snapshot(
     trajectory_id: &str,
 ) {
     let step_type = step["type"].as_str().unwrap_or("");
-    let step_status = step["status"].as_str().unwrap_or("");
+    let step_status = super::tool_projection::map_step_status(&step["status"]);
 
     if step_type == "CORTEX_STEP_TYPE_USER_INPUT" || step.get("userInput").is_some() {
         let user_input = &step["userInput"];
@@ -182,7 +193,7 @@ fn apply_step_to_snapshot(
             .unwrap_or_else(|| format!("step:{step_idx}"));
         let streaming = matches!(
             step_status,
-            "CORTEX_STEP_STATUS_RUNNING" | "CORTEX_STEP_STATUS_GENERATING"
+            "RUNNING"
         );
         if let Some(pos) = *active_assistant_idx {
             if let Some(msg) = snapshot.messages.get_mut(pos) {
@@ -385,22 +396,20 @@ pub(super) fn extract_user_input_text(user_input: &Value) -> String {
 pub(super) use super::tool_projection::tool_record_from_step;
 
 fn is_step_waiting_interaction(step: &Value) -> bool {
-    let status = step["status"].as_str().unwrap_or("");
+    let status = super::tool_projection::map_step_status(&step["status"]);
     let terminal = matches!(
         status,
-        "CORTEX_STEP_STATUS_DONE"
-            | "CORTEX_STEP_STATUS_CANCELED"
-            | "CORTEX_STEP_STATUS_ERROR"
-            | "CORTEX_STEP_STATUS_INTERRUPTED"
+        "SUCCESS" | "CANCELED" | "ERROR"
     );
     if terminal {
         return false;
     }
-    status == "CORTEX_STEP_STATUS_WAITING"
+    status == "WAITING"
         || step
             .get("requestedInteraction")
             .is_some_and(|v| v.is_object() && !v.as_object().unwrap().is_empty())
         || step["type"].as_str() == Some("CORTEX_STEP_TYPE_ASK_QUESTION")
+        || step["type"] == 138 || step["type"] == "138"
 }
 
 fn resolve_interaction_type(step: &Value) -> &'static str {
@@ -429,7 +438,9 @@ fn resolve_interaction_type(step: &Value) -> &'static str {
             }
         }
     }
-    if step.get("askQuestion").is_some() {
+    if step.get("askQuestion").is_some()
+        || step["type"] == "CORTEX_STEP_TYPE_ASK_QUESTION" || step["type"] == 138 || step["type"] == "138"
+        || step["metadata"]["toolCall"]["name"] == "ask_question" {
         "ask_question"
     } else if step.get("runCommand").is_some() {
         "run_command"
@@ -549,13 +560,13 @@ pub(super) fn project_agy_team_receipt(store:&SessionStore,key:&SessionKey,frame
             let _=store.apply_delta_if(key,SessionDelta::NativeExtPatched{patch:json!({"agyTeamLastStep":marker})},|current|current.is_some_and(|s|owns(s)&&s.native_ext["trajectoryId"].as_str()==Some(trajectory)));
         }
     }
-    if update["status"]!="CASCADE_RUN_STATUS_IDLE" || update["fullyIdle"]!=true{return;}
+    if cascade_status_name(&update["status"])!=Some("CASCADE_RUN_STATUS_IDLE") || update["fullyIdle"]!=true{return;}
     let Some(snapshot)=store.snapshot(key).filter(&owns)else{return};
     if !snapshot.pending_approvals.is_empty(){return;}
     let marker=&snapshot.native_ext["agyTeamLastStep"];
     if marker["trajectoryId"].as_str()!=Some(trajectory)||marker["totalLength"].as_u64()!=total||marker["runtimeId"].as_str()!=Some(runtime)||marker["generation"].as_u64()!=Some(generation){return;}
     let Some(last)=marker["stepIndex"].as_u64()else{return};
-    let terminal=if update["mainTrajectoryUpdate"]["lastStepError"].is_object(){"FAILED"}else{match marker["stepStatus"].as_str(){Some("CORTEX_STEP_STATUS_DONE")=>"COMPLETED",Some("CORTEX_STEP_STATUS_ERROR")=>"FAILED",Some("CORTEX_STEP_STATUS_CANCELED"|"CORTEX_STEP_STATUS_INTERRUPTED")=>"CANCELLED",_=>return}};
+    let terminal=if update["mainTrajectoryUpdate"]["lastStepError"].is_object(){"FAILED"}else{match super::tool_projection::map_step_status(&marker["stepStatus"]){"SUCCESS"=>"COMPLETED","ERROR"=>"FAILED","CANCELED"=>"CANCELLED",_=>return}};
     let Some(user)=snapshot.messages.iter().filter(|m|m.role=="user"&&m.meta["stepIndex"].as_u64().is_some_and(|i|i<=last)).max_by_key(|m|m.meta["stepIndex"].as_u64())else{return};
     let Some(turn)=user.meta["clientMessageId"].as_str().filter(|id|!id.is_empty()).or_else(||user.meta["tags"].as_array()?.iter().filter_map(Value::as_str).find_map(|tag|tag.strip_prefix("client_msg:").filter(|id|!id.is_empty())))else{return};
     let user_idx=user.meta["stepIndex"].as_u64().unwrap_or(last);
@@ -661,7 +672,7 @@ fn project_agent_state_update(
         }
     }
 
-    if let Some(status_str) = update["status"].as_str() {
+    if let Some(status_str) = cascade_status_name(&update["status"]) {
         let err_msg = update["mainTrajectoryUpdate"]["lastStepError"]["userErrorMessage"]
             .as_str()
             .or_else(|| update["mainTrajectoryUpdate"]["lastStepError"]["shortError"].as_str())
@@ -697,7 +708,7 @@ fn project_live_step(
     has_waiting: &mut bool,
 ) {
     let step_type = step["type"].as_str().unwrap_or("");
-    let step_status = step["status"].as_str().unwrap_or("");
+    let step_status = super::tool_projection::map_step_status(&step["status"]);
 
     if step_type == "CORTEX_STEP_TYPE_USER_INPUT" || step.get("userInput").is_some() {
         let user_input = &step["userInput"];
@@ -751,7 +762,7 @@ fn project_live_step(
             .unwrap_or_else(|| format!("step:{step_idx}"));
         let streaming = matches!(
             step_status,
-            "CORTEX_STEP_STATUS_RUNNING" | "CORTEX_STEP_STATUS_GENERATING"
+            "RUNNING"
         );
         store.apply_delta(
             key,
@@ -803,10 +814,7 @@ fn project_live_step(
         );
     } else if matches!(
         step_status,
-        "CORTEX_STEP_STATUS_DONE"
-            | "CORTEX_STEP_STATUS_CANCELED"
-            | "CORTEX_STEP_STATUS_ERROR"
-            | "CORTEX_STEP_STATUS_RUNNING"
+        "SUCCESS" | "CANCELED" | "ERROR" | "RUNNING"
     ) {
         store.apply_delta(key, SessionDelta::ApprovalResolved { request_id: req_id });
     }
@@ -825,4 +833,21 @@ fn team_native_receipt_requires_echo_terminal_and_same_hub(){
     assert!(store.snapshot(&key).unwrap().native_ext.get("teamTurnReceipt").is_none());
     project_agy_team_receipt(&store,&key,&frame,"app:termux",9);
     let receipt=store.snapshot(&key).unwrap().native_ext["teamTurnReceipt"].clone();assert_eq!(receipt["turnId"],"m-1");assert_eq!(receipt["status"],"COMPLETED");assert_eq!(receipt["runtimeId"],"app:termux");assert_eq!(receipt["generation"],"9");
+    // The protobuf JSON serializer may emit enum numbers (also as strings).
+    frame["update"]["status"]=json!(1);
+    frame["update"]["mainTrajectoryUpdate"]["stepsUpdate"]["steps"][0]["userInput"]["clientMessageId"]=json!("m-2");
+    frame["update"]["mainTrajectoryUpdate"]["stepsUpdate"]["steps"][0]["status"]=json!("3");
+    frame["update"]["mainTrajectoryUpdate"]["stepsUpdate"]["steps"][1]["status"]=json!(3);
+    project_agy_event_inner(&store,&key,&frame);
+    project_agy_team_receipt(&store,&key,&frame,"app:termux",9);
+    assert_eq!(store.snapshot(&key).unwrap().native_ext["teamTurnReceipt"]["turnId"],"m-2");
+    assert_eq!(store.snapshot(&key).unwrap().native_ext["teamTurnReceipt"]["status"],"COMPLETED");
+}
+
+#[test]
+fn native_numeric_waiting_input_remains_an_approval(){
+    let step=json!({"type":138,"status":9,"askQuestion":{}});
+    assert!(is_step_waiting_interaction(&step));
+    assert_eq!(resolve_interaction_type(&step),"ask_question");
+    assert!(!is_step_waiting_interaction(&json!({"type":138,"status":"3","askQuestion":{}})));
 }

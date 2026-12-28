@@ -309,3 +309,28 @@ fn history_settles_only_a_finished_turn_with_an_answer() {
     }
     assert_eq!(snapshot.messages[1].meta["responseDurationMs"], 5000);
 }
+
+#[test]
+fn active_thread_flags_keep_native_wait_state_without_inventing_completion() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Codex, "thr-flags").unwrap();
+    let notify = |method: &str, data: Value| {
+        let mut params = data;
+        params["threadId"] = json!("thr-flags");
+        project_codex_bridge_frame(&store, "default", &json!({
+            "type": "bridge_line", "payload": {"method": method, "params": params}
+        }));
+    };
+    notify("turn/started", json!({"turn":{"id":"turn-1"}}));
+    notify("thread/status/changed", json!({"status":{"type":"active","activeFlags":["waitingOnUserInput"]}}));
+    let s = store.snapshot(&key).unwrap();
+    assert_eq!(s.run_state.phase, RunPhase::WaitingApproval);
+    assert_eq!(s.run_state.status_text.as_deref(), Some("waitingOnUserInput"));
+    assert_eq!(s.run_state.active_turn_id.as_deref(), Some("turn-1"));
+    assert!(s.native_ext.get("teamTurnReceipt").is_none());
+    notify("thread/status/changed", json!({"status":{"type":"idle"}}));
+    assert_eq!(store.snapshot(&key).unwrap().run_state.phase, RunPhase::WaitingApproval);
+    notify("turn/completed", json!({"turn":{"id":"turn-1","status":"completed"}}));
+    notify("thread/status/changed", json!({"status":{"type":"active"}}));
+    assert_eq!(store.snapshot(&key).unwrap().run_state.phase, RunPhase::Idle);
+}
