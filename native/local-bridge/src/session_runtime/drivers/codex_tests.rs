@@ -711,3 +711,24 @@ async fn native_children_and_terminal_inventory_use_original_parent_and_reviewed
         json!({"processId":"process","itemId":"item","command":"ls"})).await.unwrap()["terminated"],true);
     assert_eq!(calls.lock().unwrap().iter().filter(|m|*m=="thread/backgroundTerminals/terminate").count(),1);
 }
+
+#[tokio::test]
+async fn empty_settings_ack_never_overwrites_native_observed_effort() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Codex, "settings-ack").unwrap();
+    let ctx = DriverContext {profile: key.profile.clone(), ..Default::default()};
+    let driver = CodexDriver::new(CodexSource::Mock(Arc::new(|method, params| {
+        assert_eq!(method, "thread/settings/update");
+        assert_eq!(params["effort"], "high");
+        json!({"success":true,"result":{}})
+    }), None), store.clone());
+    merge_config_options(&store, &key, extract_config_options(&json!({"effort":"medium"})));
+    driver.set_config(&ctx, &key, json!({"effort":"high"})).await.unwrap();
+    assert_eq!(store.snapshot(&key).unwrap().config_options.iter().find(|o|o.id=="effort").unwrap().value, "medium");
+}
+
+#[test]
+fn codex_model_wire_slug_is_not_preset_identity() {
+    assert_eq!(codex_model_slug(&json!({"id":"preset","model":"wire-slug"})), Some("wire-slug"));
+    assert_eq!(codex_model_slug(&json!({"id":"legacy-slug"})), Some("legacy-slug"));
+}

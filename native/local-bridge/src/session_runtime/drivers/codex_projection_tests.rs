@@ -334,3 +334,20 @@ fn active_thread_flags_keep_native_wait_state_without_inventing_completion() {
     notify("thread/status/changed", json!({"status":{"type":"active"}}));
     assert_eq!(store.snapshot(&key).unwrap().run_state.phase, RunPhase::Idle);
 }
+
+#[test]
+fn native_effort_null_is_observed_while_omission_is_not() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Codex, "effort-null").unwrap();
+    let notify = |settings: Value| {
+        project_codex_bridge_frame(&store, "default", &json!({"type":"bridge_line","payload":{
+            "method":"thread/settings/updated","params":{"threadId":"effort-null","threadSettings":settings}
+        }}));
+    };
+    let value = || store.snapshot(&key).unwrap().config_options.into_iter().find(|o|o.id=="effort").unwrap().value;
+    notify(json!({"model":"wire","effort":"medium"}));
+    notify(json!({"model":"wire-new"}));
+    assert_eq!(value(), "medium");
+    notify(json!({"model":"wire-new","effort":null}));
+    assert_eq!(value(), Value::Null);
+}

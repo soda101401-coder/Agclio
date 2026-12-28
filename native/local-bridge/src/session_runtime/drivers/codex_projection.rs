@@ -520,8 +520,7 @@ pub(crate) fn extract_config_options(settings: &Value) -> Vec<ConfigOption> {
     if let Some(effort) = obj
         .get("effort")
         .or_else(|| obj.get("reasoningEffort"))
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
+        .filter(|v| v.is_null() || v.as_str().is_some_and(|s| !s.is_empty()))
     {
         out.push(ConfigOption {
             id: "effort".to_owned(),
@@ -529,7 +528,7 @@ pub(crate) fn extract_config_options(settings: &Value) -> Vec<ConfigOption> {
             label: "Reasoning Effort".to_owned(),
             description: None,
             control_type: None,
-            value: json!(effort),
+            value: effort.clone(),
             choices: Vec::new(),
         });
     }

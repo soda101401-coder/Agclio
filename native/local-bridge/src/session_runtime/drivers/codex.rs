@@ -456,6 +456,12 @@ fn normalize_cwds(obj: &mut serde_json::Map<String, Value>) {
     }
 }
 
+/// The app-server Model.id identifies a preset; Model.model is its wire slug.
+fn codex_model_slug(model: &Value) -> Option<&str> {
+    model["model"].as_str().filter(|s| !s.is_empty())
+        .or_else(|| model["id"].as_str().filter(|s| !s.is_empty()))
+}
+
 fn normalize_codex_config_patch(patch: &Value) -> Result<Value, DriverError> {
     let Some(src) = patch.as_object() else {
         return Err(DriverError::bad_request(
@@ -732,7 +738,7 @@ fn is_method_not_found(reply: &Value) -> bool {
 
 pub(super) fn native_start_settings(result:&Value)->Value{
     let mut selected=serde_json::Map::new();for field in ["approvalPolicy","sandbox","activePermissionProfile","collaborationMode","model","effort","reasoningEffort","serviceTier"]{
-        if let Some(value)=result.get(field).filter(|v|!v.is_null()){selected.insert(field.to_owned(),value.clone());}
+        if let Some(value)=result.get(field).filter(|v|!v.is_null()||matches!(field,"effort"|"reasoningEffort")){selected.insert(field.to_owned(),value.clone());}
     }
     if !selected.contains_key("sandbox"){if let Some(value)=result.get("sandboxPolicy").filter(|v|!v.is_null()){selected.insert("sandbox".into(),value.clone());}}
     Value::Object(selected)

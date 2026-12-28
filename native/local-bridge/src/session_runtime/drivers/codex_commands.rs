@@ -115,16 +115,9 @@ impl CodexDriver {
             .await
         {
             if let Ok(result) = extract_rpc_result(&reply) {
-                let settings = if result["threadSettings"].is_object() {
-                    &result["threadSettings"]
-                } else {
-                    &payload
-                };
-                let mut opts = extract_config_options(settings);
-                if opts.is_empty() {
-                    opts = extract_config_options(&payload);
-                }
-                merge_config_options(&self.store, key, opts);
+                // An empty native ACK is acceptance, not an observed selection.
+                // The existing thread/settings/updated notification owns that state.
+                merge_config_options(&self.store, key, extract_config_options(&result["threadSettings"]));
                 self.store.apply_delta(
                     key,
                     SessionDelta::NativeExtPatched {
@@ -260,11 +253,11 @@ impl ProviderDriver for CodexDriver {
             let permissions_cwd=permission_catalog_cwd(cwd, canonical_cwd, key.is_some())?;
             let observed=|id:&str| snapshot.as_ref().and_then(|s|s.config_options.iter().find(|o|o.id==id)).map(|o|o.value.clone()).unwrap_or(Value::Null);
             let current_model=observed("model");
-            let selected=current_model.as_str().or_else(||models.iter().find(|m|m["isDefault"]==true).and_then(|m|m["id"].as_str()));
+            let selected=current_model.as_str().or_else(||models.iter().find(|m|m["isDefault"]==true).and_then(codex_model_slug));
             let mut opts=Vec::new();
             let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|ConfigOption{id:id.into(),category:category.into(),label:label.into(),description:None,control_type:Some("select".into()),value,choices};
-            opts.push(option("model","model","Model",current_model.clone(),models.iter().map(|m|json!({"id":m["id"],"label":m["displayName"].as_str().or_else(||m["id"].as_str()),"native":m})).collect()));
-            if let Some(model)=models.iter().find(|m|m["id"].as_str()==selected) {
+            opts.push(option("model","model","Model",current_model.clone(),models.iter().filter_map(|m|{let slug=codex_model_slug(m)?;Some(json!({"id":slug,"label":m["displayName"].as_str().unwrap_or(slug),"native":m}))}).collect()));
+            if let Some(model)=models.iter().find(|m|codex_model_slug(m)==selected) {
                 let efforts=model["supportedReasoningEfforts"].as_array().map(|rows|rows.iter().filter_map(|r|{let id=r["reasoningEffort"].as_str()?;Some(json!({"id":id,"label":id,"native":r}))}).collect::<Vec<_>>()).unwrap_or_default();
                 if !efforts.is_empty(){opts.push(option("effort","thought_level","Reasoning Effort",observed("effort"),efforts));}
             }
@@ -292,7 +285,7 @@ impl ProviderDriver for CodexDriver {
                         let ultra=flags.get("ultrafast_mode")==Some(&true)&&required["ultrafast_mode"]!=false&&(policy_reply["supportsIndependentSpeedModes"]==true||required["fast_mode"]!=false);
                         let matches=|actual:&Value,id:&str| actual.as_str().is_some_and(|s|s==id||(s=="fast"&&id=="priority")||(s=="priority"&&id=="fast"));
                         for model in &models {
-                            let Some(model_id)=model["id"].as_str() else{continue}; let mut seen=HashSet::new(); let default_tier=&model["defaultServiceTier"];
+                            let Some(model_id)=codex_model_slug(model) else{continue}; let mut seen=HashSet::new(); let default_tier=&model["defaultServiceTier"];
                             let mut choices=Vec::new(); for m in model["serviceTiers"].as_array().into_iter().flatten(){let Some(id)=m["id"].as_str()else{continue};let permitted=match id {"flex"=>true,"ultrafast"=>ultra,_=>fast};if !permitted||id=="default"||!seen.insert(id.to_owned()){continue;}choices.push(json!({"id":id,"value":id,"label":m["name"].as_str().unwrap_or(id),"description":m["description"],"catalogDefault":matches(default_tier,id)}));}
                             if !choices.is_empty(){choices.insert(0,json!({"id":"default","value":"default","label":"Standard","catalogDefault":default_tier.is_null()||matches(default_tier,"default")})); tiers_by_model.insert(model_id.to_owned(),Value::Array(choices));}
                         }
@@ -314,7 +307,7 @@ impl ProviderDriver for CodexDriver {
             let mut model_bound_controls=std::collections::BTreeMap::new();
             let mut model_control_meta=std::collections::BTreeMap::new();
             for model in &models {
-                let Some(model_id)=model["id"].as_str() else{continue};
+                let Some(model_id)=codex_model_slug(model) else{continue};
                 let efforts_arr=model["supportedReasoningEfforts"].as_array();
                 let efforts:Vec<Value>=efforts_arr.map(|rows|rows.iter().filter_map(|r|{let id=r["reasoningEffort"].as_str()?;Some(json!({"id":id,"label":id,"native":r}))}).collect()).unwrap_or_default();
                 let default_effort=model["defaultReasoningEffort"].as_str().filter(|s|!s.is_empty()).map(str::to_owned);
@@ -807,16 +800,9 @@ impl ProviderDriver for CodexDriver {
                 let actual=thread["cwd"].as_str().filter(|s|!s.is_empty()).ok_or_else(||DriverError::unavailable("Codex did not confirm working directory"))?;
                 self.store.apply_delta(key,SessionDelta::NativeExtPatched{patch:json!({"cwd":actual,"thread":{"cwd":actual}})});
             }
-            let settings = if result["threadSettings"].is_object() {
-                &result["threadSettings"]
-            } else {
-                &normalized
-            };
-            let mut opts = extract_config_options(settings);
-            if opts.is_empty() {
-                opts = extract_config_options(&normalized);
-            }
-            merge_config_options(&self.store, key, opts);
+            // Current Codex returns {} and publishes actual settings via the
+            // native event. Older servers may include an observed threadSettings.
+            merge_config_options(&self.store, key, extract_config_options(&result["threadSettings"]));
             Ok(reply)
         })
     }

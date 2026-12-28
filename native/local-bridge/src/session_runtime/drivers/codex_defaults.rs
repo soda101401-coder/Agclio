@@ -287,7 +287,7 @@ impl CodexDriver {
                 .ok_or_else(|| DriverError::internal("Invalid Codex model catalog"))?;
             models.extend(
                 rows.iter()
-                    .filter(|m| m["id"].as_str().is_some_and(|id| !id.is_empty()))
+                    .filter(|m| codex_model_slug(m).is_some())
                     .cloned(),
             );
             cursor = body["nextCursor"]
@@ -336,12 +336,13 @@ impl CodexDriver {
         let models = self
             .native_model_catalog(ctx, params["modelProvider"].as_str())
             .await?;
-        let selected = models.iter().find(|m| m["id"] == model && m["hidden"] != true);
+        let selected = models.iter().find(|m| codex_model_slug(m)==Some(model) && m["hidden"] != true)
+            .or_else(|| models.iter().find(|m| m["id"] == model && m["hidden"] != true));
         let Some(selected) = selected else {
             return Ok(());
         };
         if explicit_model.is_none() {
-            params["model"] = selected["id"].clone();
+            params["model"] = json!(codex_model_slug(selected));
         }
         if !explicit_effort {
             if let Some(effort) = saved_effort.filter(|e| {
