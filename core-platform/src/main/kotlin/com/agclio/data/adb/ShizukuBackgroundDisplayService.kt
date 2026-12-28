@@ -2,6 +2,7 @@ package com.agclio.data.adb
 
 import android.app.ActivityManager
 import android.app.ActivityOptions
+import android.app.AppOpsManager
 import android.app.KeyguardManager
 import android.content.ComponentName
 import android.content.Context
@@ -27,17 +28,22 @@ import android.view.InputEvent
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.Surface
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
 
 /**
  * Shizuku shell UserService owning the independent display lifecycle: display creation,
- * activity launch/resume, and display-scoped key injection.
+ * activity launch/resume, display-scoped key injection, and optional async audio muting.
  */
 class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder() {
     private val appUid = appContext.applicationInfo.uid
+    private val userId = appUid / 100_000
     private var active: OwnedDisplay? = null
     private val lock = Any()
+    private val audioExecutor = Executors.newSingleThreadExecutor {
+        Thread(it, "agclio-display-audio").apply { isDaemon = true }
+    }
 
     private class OwnedDisplay(
         val owner: IBinder,
@@ -45,18 +51,20 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
         val display: VirtualDisplay,
         val surface: Surface,
         val host: Context,
+        @Volatile var muteEnabled: Boolean,
     ) {
         // A lookup hint only. Task ids and display membership can change between launches.
         val launched = mutableSetOf<ComponentName>()
+        val muted = mutableSetOf<String>()
     }
 
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
         if (code == DESTROY) {
             check(getCallingUid() == SHELL_UID || getCallingUid() == appUid)
-            synchronized(lock) { releaseLocked() }
+            synchronized(lock) { releaseLocked(syncRestoreAudio = true) }
             exitProcess(0)
         }
-        if (code !in CREATE..KEY) return super.onTransact(code, data, reply, flags)
+        if (code !in CREATE..MUTE) return super.onTransact(code, data, reply, flags)
         data.enforceInterface(DESCRIPTOR)
         checkNotNull(reply)
         if (getCallingUid() != appUid || Process.myUid() != SHELL_UID) {
@@ -73,7 +81,8 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
                             val width = data.readInt()
                             val height = data.readInt()
                             val density = data.readInt()
-                            val id = create(owner, surface, width, height, density)
+                            val muteAudio = data.dataAvail() >= 4 && data.readInt() != 0
+                            val id = create(owner, surface, width, height, density, muteAudio)
                             reply.writeNoException()
                             reply.writeInt(id)
                         }
@@ -96,6 +105,14 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
                             injectKey(current, keyCode)
                             reply.writeNoException()
                         }
+                        MUTE -> {
+                            val displayId = data.readInt()
+                            val enabled = data.readInt() != 0
+                            val pkg = data.readString().orEmpty()
+                            val current = requireOwned(owner, displayId)
+                            updateMuteAsync(current, enabled, pkg)
+                            reply.writeNoException()
+                        }
                     }
                 } catch (failure: Exception) {
                     val detail = failure.message?.takeIf(String::isNotBlank) ?: failure.javaClass.simpleName
@@ -116,7 +133,9 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
         return current
     }
 
-    private fun create(owner: IBinder, surface: Surface, width: Int, height: Int, density: Int): Int {
+    private fun create(
+        owner: IBinder, surface: Surface, width: Int, height: Int, density: Int, muteAudio: Boolean,
+    ): Int {
         var virtual: VirtualDisplay? = null
         val death = IBinder.DeathRecipient { synchronized(lock) { if (active?.owner == owner) releaseLocked() } }
         var linked = false
@@ -146,7 +165,7 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
             )) { "Android refused to create an independent display." }
             policy.verify(virtual.display)
             check(owner.isBinderAlive && isUnlocked(host)) { "Independent display authorization ended." }
-            active = OwnedDisplay(owner, death, virtual, surface, host)
+            active = OwnedDisplay(owner, death, virtual, surface, host, muteAudio)
             return virtual.display.displayId
         } catch (failure: Exception) {
             // No targets have been launched before all platform isolation checks pass.
@@ -164,6 +183,7 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
         val id = current.display.display.displayId
         val start = SystemClock.elapsedRealtime()
         if (target in current.launched && resumeOnDisplay(context, id, target)) {
+            if (current.muteEnabled) audioExecutor.execute { muteIfNotOnMain(current, target.packageName) }
             Log.d("AndroidPhoneHost", "display=$id resumeDispatchMs=${SystemClock.elapsedRealtime() - start}")
             return
         }
@@ -176,6 +196,7 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
         if (canRequireNewTask) options.setMovableTaskRequired(true)
         context.startActivity(intent, options.toBundle())
         current.launched.add(target)
+        if (current.muteEnabled) audioExecutor.execute { muteIfNotOnMain(current, target.packageName) }
         Log.d("AndroidPhoneHost", "display=$id launchDispatchMs=${SystemClock.elapsedRealtime() - start}")
     }
 
@@ -250,17 +271,117 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
         }
     }
 
-    private fun releaseLocked() {
+    private fun updateMuteAsync(current: OwnedDisplay, enabled: Boolean, pkg: String) {
+        current.muteEnabled = enabled
+        audioExecutor.execute {
+            if (!enabled) {
+                restoreMuted(current)
+            } else if (pkg.isNotBlank()) {
+                muteIfNotOnMain(current, pkg)
+            }
+        }
+    }
+
+    private fun muteIfNotOnMain(current: OwnedDisplay, pkg: String) {
+        if (!current.muteEnabled) return
+        val mainTop = topPackageOnDisplay(current.host, Display.DEFAULT_DISPLAY)
+        synchronized(current.muted) {
+            if (mainTop != null && current.muted.remove(mainTop)) {
+                runCatching { setPlayAudio(current.host, mainTop, allow = true) }
+            }
+            if (pkg.isBlank() || pkg == appContext.packageName || pkg == mainTop || pkg in current.muted) return
+        }
+        if (setPlayAudio(current.host, pkg, allow = false)) {
+            val shouldRevert = synchronized(current.muted) {
+                if (current.muteEnabled && active === current) {
+                    current.muted.add(pkg)
+                    false
+                } else {
+                    true
+                }
+            }
+            if (shouldRevert) runCatching { setPlayAudio(current.host, pkg, allow = true) }
+        }
+    }
+
+    private fun restoreMuted(current: OwnedDisplay) {
+        val packages = synchronized(current.muted) {
+            val copy = current.muted.toList()
+            current.muted.clear()
+            copy
+        }
+        packages.forEach { pkg -> runCatching { setPlayAudio(current.host, pkg, allow = true) } }
+    }
+
+    private fun setPlayAudio(context: Context, pkg: String, allow: Boolean): Boolean {
+        if (!PACKAGE_NAME.matches(pkg)) return false
+        val uid = runCatching { context.packageManager.getPackageUid(pkg, 0) }.getOrNull()?.takeIf { it >= 0 }
+        if (uid != null && setPlayAudioDirect(context, uid, pkg, allow)) return true
+        val mode = if (allow) "allow" else "ignore"
+        val u = userId.toString()
+        val pkgOk = runShell("/system/bin/cmd", "appops", "set", "--user", u, pkg, "PLAY_AUDIO", mode)
+        val uidOk = uid != null &&
+            runShell("/system/bin/cmd", "appops", "set", "--user", u, "--uid", uid.toString(), "PLAY_AUDIO", mode)
+        return pkgOk || uidOk
+    }
+
+    private fun setPlayAudioDirect(context: Context, uid: Int, pkg: String, allow: Boolean): Boolean = runCatching {
+        val ops = context.getSystemService(AppOpsManager::class.java) ?: return false
+        val op = playAudioOp ?: return false
+        val mode = if (allow) AppOpsManager.MODE_ALLOWED else AppOpsManager.MODE_IGNORED
+        val setMode = appOpsSetMode
+        val setUidMode = appOpsSetUidMode
+        if (setMode == null && setUidMode == null) return false
+        setMode?.invoke(ops, op, uid, pkg, mode)
+        setUidMode?.invoke(ops, op, uid, mode)
+        true
+    }.getOrDefault(false)
+
+    @Suppress("DEPRECATION")
+    private fun topPackageOnDisplay(context: Context, displayId: Int): String? {
+        val manager = context.getSystemService(ActivityManager::class.java) ?: return null
+        val field = taskDisplayId ?: return null
+        return runCatching {
+            manager.getRunningTasks(16).firstOrNull { field.getInt(it) == displayId }?.topActivity?.packageName
+        }.getOrNull()
+    }
+
+    private fun releaseLocked(syncRestoreAudio: Boolean = false) {
         val current = active ?: return
         active = null
+        current.muteEnabled = false
+        if (syncRestoreAudio) restoreMuted(current) else audioExecutor.execute { restoreMuted(current) }
         runCatching { current.owner.unlinkToDeath(current.ownerDeath, 0) }
         runCatching { current.display.release() }
         runCatching { current.surface.release() }
     }
 
     companion object {
+        private val PACKAGE_NAME = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$")
         private val taskDisplayId by lazy {
             runCatching { ActivityManager.RunningTaskInfo::class.java.getField("displayId") }.getOrNull()
+        }
+        private val playAudioOp by lazy {
+            runCatching {
+                AppOpsManager::class.java.getMethod("strOpToOp", String::class.java)
+                    .invoke(null, "android:play_audio") as? Int
+            }.getOrNull()
+        }
+        private val appOpsSetMode by lazy {
+            runCatching {
+                AppOpsManager::class.java.getMethod(
+                    "setMode", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType,
+                    String::class.java, Int::class.javaPrimitiveType,
+                )
+            }.getOrNull()
+        }
+        private val appOpsSetUidMode by lazy {
+            runCatching {
+                AppOpsManager::class.java.getMethod(
+                    "setUidMode", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType,
+                    Int::class.javaPrimitiveType,
+                )
+            }.getOrNull()
         }
         private val inputInjector by lazy {
             runCatching {
@@ -283,6 +404,7 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
         const val LAUNCH = CREATE + 1
         const val CLOSE = CREATE + 2
         const val KEY = CREATE + 3
+        const val MUTE = CREATE + 4
         private const val DESTROY = 16777115
         private const val SHELL_UID = 2000
         private const val SHELL_PACKAGE = "com.android.shell"

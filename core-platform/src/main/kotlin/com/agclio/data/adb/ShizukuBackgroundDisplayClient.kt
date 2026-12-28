@@ -22,7 +22,7 @@ internal class ShizukuBackgroundDisplayClient(
 
     fun isAlive(): Boolean = remote?.isBinderAlive == true
 
-    suspend fun create(surface: Surface, width: Int, height: Int, density: Int): Int =
+    suspend fun create(surface: Surface, width: Int, height: Int, density: Int, muteAudio: Boolean = false): Int =
         session.use { binder ->
             remote = binder
             binder.linkToDeath(death, 0)
@@ -31,6 +31,7 @@ internal class ShizukuBackgroundDisplayClient(
                 writeInt(width)
                 writeInt(height)
                 writeInt(density)
+                writeInt(if (muteAudio) 1 else 0)
             }) { readInt() }
         }
 
@@ -49,6 +50,16 @@ internal class ShizukuBackgroundDisplayClient(
         call(binder, ShizukuBackgroundDisplayService.KEY, {
             writeInt(displayId)
             writeInt(keyCode)
+        }) { Unit }
+    }
+
+    suspend fun setMute(displayId: Int, enabled: Boolean, packageName: String = "") = withContext(Dispatchers.IO) {
+        if (ShizukuAutomation.status() != ShizukuAutomation.Status.READY) return@withContext
+        val binder = remote?.takeIf { it.isBinderAlive } ?: return@withContext
+        call(binder, ShizukuBackgroundDisplayService.MUTE, {
+            writeInt(displayId)
+            writeInt(if (enabled) 1 else 0)
+            writeString(packageName)
         }) { Unit }
     }
 

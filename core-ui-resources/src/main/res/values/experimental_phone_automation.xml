@@ -9,4 +9,7 @@
     <string name="phone_experiment_target">%1$s · %2$s</string>
     <string name="phone_experiment_note">Enabling this switches phone operations to the experimental secondary display. Existing Android permissions still apply. Turn it off to release the display and restore normal phone control. The experiment never falls back to the main screen.</string>
     <string name="phone_experiment_preview">Live secondary-display preview</string>
+    <string name="phone_experiment_mute_title">Mute secondary-display apps</string>
+    <string name="phone_experiment_mute_on">On · mutes apps asynchronously and restores audio on close</string>
+    <string name="phone_experiment_mute_off">Off · apps on the secondary display play audio normally</string>
 </resources>

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -34,7 +35,9 @@ import com.agclio.ui.designsystem.DsSwitch
 internal fun ExperimentalPhoneSettings() {
     val context = LocalContext.current.applicationContext
     val session = ExperimentalPhoneSession
+    LaunchedEffect(Unit) { session.syncMutePreference(context) }
     val enabled by session.enabledState.collectAsStateWithLifecycle()
+    val muteAudio by session.muteAudioState.collectAsStateWithLifecycle()
     val state by session.state.collectAsStateWithLifecycle()
     val ready = state as? State.Ready
     val status = when (val actual = state) {
@@ -53,17 +56,25 @@ internal fun ExperimentalPhoneSettings() {
         }
     }
 
-    DsSettingsGroup(if (ready == null) 1 else 2) { index ->
-        if (index == 0) {
-            DsSettingsRow(
+    DsSettingsGroup(if (ready == null) 2 else 3) { index ->
+        when (index) {
+            0 -> DsSettingsRow(
                 title = stringResource(R.string.phone_experiment_title),
                 subtitle = status,
                 icon = DsRoundedIcons.Monitor,
                 trailing = { DsSwitch(checked = enabled, onCheckedChange = null) },
                 onClick = { session.toggle(context) },
             )
-        } else if (ready != null) {
-            ExperimentalPhonePreview(ready.scope)
+            1 -> DsSettingsRow(
+                title = stringResource(R.string.phone_experiment_mute_title),
+                subtitle = stringResource(
+                    if (muteAudio) R.string.phone_experiment_mute_on else R.string.phone_experiment_mute_off,
+                ),
+                icon = if (muteAudio) DsRoundedIcons.VolumeOff else DsRoundedIcons.VolumeUp,
+                trailing = { DsSwitch(checked = muteAudio, onCheckedChange = null) },
+                onClick = { session.toggleMute(context) },
+            )
+            else -> ready?.let { ExperimentalPhonePreview(it.scope) }
         }
     }
     (state as? State.Failed)?.let {

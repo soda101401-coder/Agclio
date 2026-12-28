@@ -61,6 +61,9 @@ object ExperimentalPhoneSession {
     private val mutableEnabled = MutableStateFlow(false)
     val enabledState: StateFlow<Boolean> = mutableEnabled.asStateFlow()
     val enabled: Boolean get() = mutableEnabled.value
+    private val mutableMuteAudio = MutableStateFlow(false)
+    val muteAudioState: StateFlow<Boolean> = mutableMuteAudio.asStateFlow()
+    private val mutePrefLoaded = AtomicBoolean(false)
     private val epoch = AtomicLong()
     val modeGeneration: Long get() = epoch.get()
     private val mutableState = MutableStateFlow<State>(State.Idle)
@@ -117,6 +120,28 @@ object ExperimentalPhoneSession {
         runCatching { Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED }.getOrDefault(false)
 
     fun isCurrent(scope: Scope): Boolean = current() == scope
+
+    fun syncMutePreference(context: Context) {
+        if (!mutePrefLoaded.compareAndSet(false, true)) return
+        val saved = context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_MUTE_AUDIO, false)
+        mutableMuteAudio.value = saved
+    }
+
+    fun toggleMute(context: Context) {
+        val app = context.applicationContext
+        syncMutePreference(app)
+        val next = !mutableMuteAudio.value
+        mutableMuteAudio.value = next
+        app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_MUTE_AUDIO, next).apply()
+        val run = active ?: return
+        val scope = run.scope ?: return
+        lifecycle.launch {
+            runCatching { run.bridge.setMute(scope.displayId, next, scope.targetPackage) }
+        }
+    }
 
     /** The process owns both transitions, even if the settings page leaves composition mid-call. */
     fun toggle(context: Context) {
@@ -177,8 +202,9 @@ object ExperimentalPhoneSession {
         val spec = run.spec
         synchronized(publication) { active = run }
         try {
+            syncMutePreference(app)
             registerLifecycle(run)
-            val displayId = run.bridge.create(run.reader.surface, spec.width, spec.height, spec.density)
+            val displayId = run.bridge.create(run.reader.surface, spec.width, spec.height, spec.density, mutableMuteAudio.value)
             ensureActive(run)
             val display = requireNotNull(run.manager.getDisplay(displayId)) { "The created display is not accessible." }
             check(displayId != Display.DEFAULT_DISPLAY && display.isValid &&
@@ -253,6 +279,9 @@ object ExperimentalPhoneSession {
                 // Keep the caller's ordinary app permissions for links and settings actions.
                 val options = ActivityOptions.makeBasic().setLaunchDisplayId(scope.displayId)
                 run.context.startActivity(page.addFlags(ShizukuBackgroundDisplayService.INDEPENDENT_TASK_FLAGS), options.toBundle())
+                if (mutableMuteAudio.value) {
+                    lifecycle.launch { runCatching { run.bridge.setMute(scope.displayId, true, target.packageName) } }
+                }
             }
             val dispatched = SystemClock.elapsedRealtime()
             val confirmedWindow = withContext(Dispatchers.IO) {
@@ -497,6 +526,8 @@ object ExperimentalPhoneSession {
     private fun interrupted(): Result<Scope> = Result.failure(IllegalStateException("Independent display changed or stopped."))
     private fun errorMessage(error: Throwable): String = error.message?.takeIf(String::isNotBlank) ?: error.javaClass.simpleName
 
+    private const val PREFS_NAME = "experimental_phone"
+    private const val KEY_MUTE_AUDIO = "mute_audio"
     private const val FIRST_FRAME_TIMEOUT = 5_000L
     private const val RELEASE_TIMEOUT = 1_500L
 }
