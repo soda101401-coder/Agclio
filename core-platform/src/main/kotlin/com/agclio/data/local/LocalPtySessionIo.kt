@@ -209,6 +209,9 @@ internal fun LocalPtySession.notifySessionClosedImpl(reason: String? = null) {
     val why = if (reason.isNullOrBlank()) "" else "\r\n\r\n\u001b[1;31m$reason\u001b[0m"
     if (!showExitNotice) {
         if (why.isNotEmpty()) writeToEmulator("$why\r\n")
+        else if (isSsh) sessionScope.launch(Dispatchers.Main) {
+            if (pendingTextNotify) flushPendingTextChanged()
+        }
         return
     }
     val msg = "$why\r\n\r\n\u001b[1;33m[进程已结束 - 按回车关闭标签页]\u001b[0m\r\n"
@@ -220,7 +223,7 @@ private fun LocalPtySession.writeToEmulator(text: String) {
         val bytes = text.toByteArray(Charsets.UTF_8)
         sessionScope.launch(Dispatchers.Main) {
             terminalSession.emulator?.append(bytes, bytes.size)
-            notifyTextChanged()
+            if (isSsh) flushPendingTextChanged() else notifyTextChanged()
         }
     } catch (_: Exception) {
     }

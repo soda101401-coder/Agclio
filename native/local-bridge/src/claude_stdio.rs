@@ -12,6 +12,9 @@ mod feedback;
 mod usage_owner;
 #[path = "claude_storage.rs"]
 mod native_storage;
+#[path = "claude_socket_frame.rs"]
+mod socket_frame;
+use socket_frame::SocketFrame;
 #[path = "claude_remote.rs"]
 mod remote;
 pub(crate) use control::Plan as ControlPlan;
@@ -1147,21 +1150,22 @@ async fn serve_socket(socket: WebSocket, instance: Instance, mut cursor:u64) {
             let (frame, finished) = {
                 let s=instance.stream.lock().await;
                 if cursor < s.first() || cursor > s.next {
-                    (Some(json!({"type":"bridge_error","error":"Claude replay gap; reload native history"})),true)
+                    (Some(SocketFrame::Control(json!({"type":"bridge_error","error":"Claude replay gap; reload native history"}))),true)
                 } else if cursor < s.next {
                     let index=(cursor-s.first()) as usize;
                     let (_,_,v)=s.replay.get(index)?;
-                    (Some(json!({"type":"bridge_line","seq":cursor,"data":v.as_ref()})),false)
+                    // Hold only the retained payload reference while inspecting the cursor.
+                    (Some(SocketFrame::Replay { seq: cursor, data: Arc::clone(v) }),false)
                 } else if !s.live && (*instance.reaped.borrow() || instance.reaped.has_changed().is_err()) {
                     let error = if s.reason==Some("stopped") || (s.reason==Some("stdout_closed") && s.exit_code==Some(0)) {
                         None
                     } else { s.reason };
-                    (Some(json!({"type":"bridge_state","event":"exited","state":s.bridge_state(instance.history_offset()),
-                        "exit_code":s.exit_code.unwrap_or(-1),"error":error.unwrap_or("")})),true)
+                    (Some(SocketFrame::Control(json!({"type":"bridge_state","event":"exited","state":s.bridge_state(instance.history_offset()),
+                        "exit_code":s.exit_code.unwrap_or(-1),"error":error.unwrap_or("")}))),true)
                 } else { (None,false) }
             };
             if let Some(frame)=frame {
-                timeout(WS_SEND_TIMEOUT,output.send(Message::Text(frame.to_string().into()))).await
+                timeout(WS_SEND_TIMEOUT,output.send(Message::Text(frame.encode().ok()?.into()))).await
                     .ok().and_then(Result::ok)?;
                 if finished { return Some(()); }
                 cursor+=1;

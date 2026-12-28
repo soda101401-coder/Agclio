@@ -39,7 +39,7 @@ private fun LocalPtySession.requestInitialHistory() {
                 Log.d(TAG, "[$id] Flushing early buffered output: ${buffered.size} bytes")
                 sessionScope.launch(Dispatchers.Main) {
                     terminalSession.emulator?.append(buffered, buffered.size)
-                    notifyTextChanged()
+                    flushPendingTextChanged()
                 }
             }
         }
@@ -153,7 +153,7 @@ internal fun LocalPtySession.createTmuxParser(): TmuxControlParser = TmuxControl
                     }
                 }
                 terminalSession.emulator?.append(data, data.size)
-                notifyTextChanged()
+                if (hasClear) flushPendingTextChanged() else scheduleTextChanged()
             }
             if (hasClear && isSsh) {
                 sessionScope.launch(Dispatchers.IO) {
@@ -177,7 +177,7 @@ internal fun LocalPtySession.createTmuxParser(): TmuxControlParser = TmuxControl
             val chunk = data.copyOfRange(offset, offset + length)
             sessionScope.launch(Dispatchers.Main) {
                 terminalSession.emulator?.append(chunk, chunk.size)
-                notifyTextChanged()
+                scheduleTextChanged()
             }
         }
     },
@@ -267,7 +267,7 @@ internal fun LocalPtySession.createTmuxParser(): TmuxControlParser = TmuxControl
                     if (formatted.isNotEmpty()) {
                         terminalSession.emulator?.append(formatted, formatted.size)
                     }
-                    notifyTextChanged()
+                    flushPendingTextChanged()
                 }
             }
         }
@@ -342,7 +342,7 @@ private fun LocalPtySession.handleAntigemInfo(infoStr: String) {
         }
 
         if (changed) {
-            notifyTextChanged()
+            flushPendingTextChanged()
         }
     }
 
