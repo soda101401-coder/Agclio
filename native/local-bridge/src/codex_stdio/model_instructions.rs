@@ -170,33 +170,6 @@ fn publish_revision(home: &RolloutPaths, bytes: &[u8]) -> io::Result<PathBuf> {
     Ok(home.guest.join(filename))
 }
 
-struct UserLayer<'a> {
-    file: &'a str,
-    version: &'a str,
-    config: &'a Value,
-}
-fn user_layer(response: &Value) -> Option<UserLayer<'_>> {
-    let mut layers = response["result"]["layers"]
-        .as_array()?
-        .iter()
-        .filter(|layer| {
-            let name = &layer["name"];
-            name["type"] == "user"
-                && name["profile"].is_null()
-                && layer["disabledReason"]
-                    .as_str()
-                    .is_none_or(|s| s.trim().is_empty())
-        });
-    let layer = layers.next()?;
-    if layers.next().is_some() {
-        return None;
-    }
-    Some(UserLayer {
-        file: layer["name"]["file"].as_str()?,
-        version: layer["version"].as_str()?,
-        config: &layer["config"],
-    })
-}
 fn user_path_is_home(file: &str, home: &Path) -> bool {
     let path = Path::new(file);
     path.is_absolute() && path.parent() == Some(home) && path.file_name().is_some()
@@ -294,6 +267,7 @@ pub(super) async fn write(codex: Codex, params: Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+use super::config_layer::user_layer;
     use std::os::unix::fs::symlink;
     #[test]
     fn immutable_revisions_use_real_profile_codex_home_and_keep_old_content() {

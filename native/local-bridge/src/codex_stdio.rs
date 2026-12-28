@@ -791,6 +791,7 @@ mod phone;
 #[cfg(test)]
 mod subscription_tests;
 mod idle;
+pub(crate) mod config_layer;
 mod model_instructions;
 pub(crate) mod requests;
 pub(crate) mod session_routes;

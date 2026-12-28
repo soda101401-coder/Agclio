@@ -519,64 +519,38 @@ internal suspend fun CodexSessionFacade.mcpListImpl(threadId: String?, expectedT
 }
 
 internal suspend fun CodexSessionFacade.configuredMcpServersImpl(binding: RustCodexRuntime.Binding?, cwd: String?) : Result<JsonObject> = runCatching {
-    client.rpc("config/read", buildJsonObject { put("includeLayers", false); cwd?.let { put("cwd", it) } }, binding = binding).getOrThrow().obj()
-        .o("config").o("mcp_servers") ?: JsonObject(emptyMap())
-}
+    client.nativeMcpConfig(binding, "mcp/config/read", buildJsonObject { cwd?.let { put("cwd", it) } })
+        .obj().o("effective") ?: error("Codex returned no MCP configuration")
+}.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-internal suspend fun CodexSessionFacade.writeMcp(name: String, value: JsonElement, expectedTarget: String, threadId: String?,
-        editing: Boolean = false, phonePreset: Boolean = false) : Result<Unit> = runCatching {
+internal suspend fun CodexSessionFacade.writeMcp(
+    name: String, value: JsonElement, expectedTarget: String, threadId: String?, editing: Boolean = false,
+): Result<Unit> = runCatching {
     val binding = mcpBinding(threadId, expectedTarget)
-    writeMcpAtBinding(client,binding,name,value,editing,phonePreset,verify={if(threadId==null)checkMcpSettingsBinding(binding,expectedTarget)}).getOrThrow()
-}.onFailure { if(it is kotlinx.coroutines.CancellationException)throw it }
-internal suspend fun writeMcpAtBinding(client:CodexBridgeClient,binding:RustCodexRuntime.Binding?,name:String,value:JsonElement,editing:Boolean=false,phonePreset:Boolean=false,requireAbsent:Boolean=false,expectedExisting:JsonObject?=null,verify:()->Unit={}):Result<Unit> = runCatching {
-    val response = client.rpc("config/read", buildJsonObject { put("includeLayers", true) },
-        timeoutMs = 10_000, binding = binding).getOrThrow().obj() ?: error("Invalid config response")
-    val user = response.a("layers").orEmpty().mapNotNull { it.obj() }.singleOrNull { layer ->
-        val source = layer.o("name") ?: return@singleOrNull false
-        source.str("type") == "user" && (source["profile"] == null || source["profile"] == JsonNull) &&
-            layer.str("disabledReason").isNullOrBlank()
-    } ?: error("当前服务未返回可确认的用户配置层。")
-    val file = user.o("name").str("file")?.takeIf { it.startsWith("/") } ?: error("Invalid user config path")
-    val version = user.str("version")?.takeIf { it.isNotBlank() } ?: error("Missing config version")
-    val old = user.o("config").o("mcp_servers")?.get(name) as? JsonObject
-    val effective = response.o("config").o("mcp_servers")?.get(name)
-    if(requireAbsent)check(old==null&&(effective==null||effective==JsonNull)){"Native MCP name collision"}
-    if(expectedExisting!=null)check(old==expectedExisting&&com.agclio.data.agent.extensions.matchesMcpConfig(expectedExisting,effective as? JsonObject ?: error("Native MCP configuration changed"))){"Native MCP configuration changed"}
-    if (phonePreset) {
-        check(binding != null && !AuthPreferences.isRemoteEndpoint()) { "Local Codex required" }
-        if (old != null) {
-            val local = Regex("""http://127\.0\.0\.1:[0-9]+/android""")
-            check(local.matches(old.str("url").orEmpty()) && "command" !in old &&
-                old.o("http_headers").orEmpty().keys.all { it.equals("X-Device-Id", true) }) {
-                "android_automation_mcp already has a custom configuration"
-            }
-        }
-    }
-    val replacement = if (value is JsonObject) {
-        if (editing || old != null) check(old != null) { "该服务不属于用户配置层，请编辑其原生来源。" }
-        else check(effective == null || effective == JsonNull) { "同名服务来自其他配置层，请使用不同名称。" }
-        // Replace only fields owned by the shared editor; retain native timeouts,
-        // tool filters, auth options and future extension fields.
-        val owned = setOf("command", "args", "env", "url", "http_headers")
-        JsonObject(old.orEmpty().filterKeys { it !in owned } + value)
-    } else {
-        check(old != null) { "该服务不属于用户配置层，请编辑其原生来源。" }
-        value
-    }
-    verify()
-    val result = client.rpc("config/batchWrite", buildJsonObject {
-        put("filePath", file)
-        put("expectedVersion", version)
-        put("edits", JsonArray(listOf(buildJsonObject {
-            put("keyPath", "mcp_servers.${JsonPrimitive(name)}")
-            put("value", replacement)
-            put("mergeStrategy", "replace")
-        })))
-        put("reloadUserConfig", true)
-    }, binding = binding).getOrThrow().obj()
-    check(result.str("status") in setOf("ok", "okOverridden")) { "配置写入结果未知，请刷新。" }
-    client.rpc("config/mcpServer/reload", binding = binding).getOrThrow()
-    Unit
+    writeMcpAtBinding(client, binding, name, value, editing, verify = {
+        if (threadId == null || binding == null) checkMcpSettingsBinding(binding, expectedTarget)
+        if (threadId != null) check(isCurrentNativeThreadIntent(threadId)) { "Codex 会话已切换，请刷新。" }
+    }).getOrThrow()
+}.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
+internal suspend fun writeMcpAtBinding(
+    client: CodexBridgeClient,
+    binding: RustCodexRuntime.Binding?,
+    name: String,
+    value: JsonElement,
+    editing: Boolean = false,
+    requireAbsent: Boolean = false,
+    expectedExisting: JsonObject? = null,
+    verify: () -> Unit = {},
+): Result<Unit> = runCatching {
+    val receipt = client.nativeMcpConfig(binding, "mcp/config/update", buildJsonObject {
+        put("name", name)
+        put("value", value)
+        if (editing) put("editing", true)
+        if (requireAbsent) put("requireAbsent", true)
+        expectedExisting?.let { put("expectedExisting", it) }
+    }, verify).obj()
+    check(receipt?.get("verified") == JsonPrimitive(true)) { "配置写入结果未知，请刷新。" }
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
 internal suspend fun CodexSessionFacade.addLocalMcpImpl(name: String, command: List<String>, env: Map<String, String>, expectedTarget: String, threadId: String?, enabled: Boolean?, editing: Boolean) : Result<Unit> {
