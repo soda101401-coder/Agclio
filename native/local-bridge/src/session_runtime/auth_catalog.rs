@@ -25,7 +25,7 @@ const SIGNING_IN_TTL: Duration = Duration::from_secs(15 * 60);
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     fs,
     path::PathBuf,
     sync::{Arc, RwLock},
@@ -60,6 +60,8 @@ pub struct QuotaWindow {
     pub window_duration_mins: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resets_at_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delta_used_percent: Option<f64>,
 }
 
 /// Unified per-`(profile, provider)` authentication and quota snapshot.
@@ -325,13 +327,52 @@ impl AuthCatalog {
             status.updated_at_ms = now_ms();
         }
         status.native_ext = scrub_native_ext(status.native_ext);
+        if status.provider == ProviderId::Dsh {
+            if let Some(ref mut v) = status.balance {
+                normalize_dsh_balance(v);
+            }
+        }
         let key = (status.profile.clone(), status.provider, status.runtime_id.clone());
         {
             let mut timers = self.signing_in_started.write().unwrap_or_else(|e| e.into_inner());
             let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
             if !self.current_status(&status) { return None; }
-            if guard.get(&key).is_some_and(|previous|previous.inventory_revision != status.inventory_revision) {
-                timers.remove(&key);
+            if let Some(previous) = guard.get(&key) {
+                let inventory_same = previous.inventory_revision == status.inventory_revision;
+                if !inventory_same {
+                    timers.remove(&key);
+                } else if !matches!(status.phase, AuthPhase::SignedOut | AuthPhase::Unknown) {
+                    let account_changed = status
+                        .email
+                        .as_deref()
+                        .is_some_and(|incoming| {
+                            previous
+                                .email
+                                .as_deref()
+                                .is_some_and(|prev| !prev.eq_ignore_ascii_case(incoming))
+                        })
+                        || status
+                            .account_label
+                            .as_deref()
+                            .is_some_and(|incoming| {
+                                previous
+                                    .account_label
+                                    .as_deref()
+                                    .is_some_and(|prev| !prev.eq_ignore_ascii_case(incoming))
+                            });
+                    if !account_changed {
+                        if status.quotas.is_empty() && !previous.quotas.is_empty() {
+                            status.quotas = previous.quotas.clone();
+                        } else if !status.quotas.is_empty() {
+                            status.quotas = merge_quota_deltas(&previous.quotas, status.quotas);
+                        }
+                        if status.balance.as_ref().is_none_or(Value::is_null)
+                            && previous.balance.is_some()
+                        {
+                            status.balance = previous.balance.clone();
+                        }
+                    }
+                }
             }
             if status.phase == AuthPhase::SigningIn {
                 timers.entry(key.clone()).or_insert_with(Instant::now);
@@ -391,11 +432,54 @@ impl AuthCatalog {
                 _ => {}
             }
         }
-        if let Some(v) = update.account_label { entry.account_label = non_empty(v); }
-        if let Some(v) = update.email { entry.email = non_empty(v); }
+        let next_account_label = update.account_label.map(non_empty);
+        let next_email = update.email.map(non_empty);
+        let account_changed = next_email
+            .as_ref()
+            .and_then(|v| v.as_deref())
+            .is_some_and(|incoming| {
+                entry
+                    .email
+                    .as_deref()
+                    .is_some_and(|prev| !prev.eq_ignore_ascii_case(incoming))
+            })
+            || next_account_label
+                .as_ref()
+                .and_then(|v| v.as_deref())
+                .is_some_and(|incoming| {
+                    entry
+                        .account_label
+                        .as_deref()
+                        .is_some_and(|prev| !prev.eq_ignore_ascii_case(incoming))
+                });
+        if account_changed {
+            entry.balance = None;
+            entry.quotas.clear();
+        }
+        if let Some(v) = next_account_label { entry.account_label = v; }
+        if let Some(v) = next_email { entry.email = v; }
         if let Some(v) = update.plan { entry.plan = non_empty(v); }
-        if let Some(v) = update.balance { entry.balance = (!v.is_null()).then_some(v); }
-        if let Some(v) = update.quotas { entry.quotas = v; }
+        if let Some(mut v) = update.balance {
+            if !v.is_null() {
+                if update.provider == ProviderId::Dsh {
+                    normalize_dsh_balance(&mut v);
+                }
+                entry.balance = Some(v);
+            } else if entry.phase == AuthPhase::SignedOut || inventory_changed || account_changed {
+                entry.balance = None;
+            }
+        }
+        if let Some(v) = update.quotas {
+            if !v.is_empty() {
+                entry.quotas = merge_quota_deltas(&entry.quotas, v);
+            } else if update.phase.is_none()
+                || entry.phase == AuthPhase::SignedOut
+                || inventory_changed
+                || account_changed
+            {
+                entry.quotas.clear();
+            }
+        }
         if let Some(v) = update.auth_mode { entry.auth_mode = non_empty(v); }
         if let Some(v) = update.login_url { entry.login_url = non_empty(v); }
         if let Some(v) = update.error { entry.error = non_empty(v); }
@@ -444,6 +528,75 @@ impl AuthCatalog {
 fn non_empty(raw: String) -> Option<String> {
     let trimmed = raw.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+const DSH_LOW_BALANCE_THRESHOLD: f64 = 5.0;
+
+fn merge_quota_deltas(previous: &[QuotaWindow], mut next: Vec<QuotaWindow>) -> Vec<QuotaWindow> {
+    for window in &mut next {
+        if window.delta_used_percent.is_some() {
+            continue;
+        }
+        let Some(new_used) = window.used_percent.filter(|v| v.is_finite()) else {
+            continue;
+        };
+        let Some(prev) = previous.iter().find(|p| p.id == window.id) else {
+            continue;
+        };
+        // Only compute delta within the same quota window (ignore reset rollovers).
+        if let (Some(prev_reset), Some(next_reset)) = (prev.resets_at_ms, window.resets_at_ms) {
+            if next_reset > prev_reset + 60_000 {
+                continue;
+            }
+        }
+        if let Some(old_used) = prev.used_percent.filter(|v| v.is_finite()) {
+            let delta = ((new_used - old_used) * 100.0).round() / 100.0;
+            if delta.abs() >= 0.01 {
+                window.delta_used_percent = Some(delta);
+            }
+        }
+    }
+    next
+}
+
+fn normalize_dsh_balance(balance: &mut Value) {
+    let Some(obj) = balance.as_object_mut() else {
+        return;
+    };
+    let mut totals_by_currency: BTreeMap<String, f64> = BTreeMap::new();
+    for key in ["recharge", "bonus"] {
+        if let Some(wallets) = obj.get(key).and_then(Value::as_array) {
+            for wallet in wallets {
+                let currency = wallet
+                    .get("currency")
+                    .and_then(Value::as_str)
+                    .map(|s| s.trim().to_ascii_uppercase())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "CNY".to_owned());
+                let amount = wallet
+                    .get("balance")
+                    .and_then(|v| {
+                        v.as_f64()
+                            .or_else(|| v.as_str().and_then(|s| s.trim().parse::<f64>().ok()))
+                    })
+                    .filter(|v| v.is_finite() && *v >= 0.0);
+                if let Some(amount) = amount {
+                    *totals_by_currency.entry(currency).or_insert(0.0) += amount;
+                }
+            }
+        }
+    }
+    let primary = totals_by_currency
+        .get("CNY")
+        .map(|v| ("CNY".to_owned(), *v))
+        .or_else(|| totals_by_currency.into_iter().next());
+    if let Some((currency, total)) = primary {
+        let rounded = (total * 100.0).round() / 100.0;
+        obj.insert("currency".to_owned(), json!(currency));
+        obj.insert("totalBalance".to_owned(), json!(rounded));
+        obj.insert("lowThreshold".to_owned(), json!(DSH_LOW_BALANCE_THRESHOLD));
+        obj.insert("isLow".to_owned(), json!(rounded < DSH_LOW_BALANCE_THRESHOLD));
+    }
 }
 
 fn is_revoked_auth_error(message: &str) -> bool {
@@ -825,5 +978,176 @@ mod inventory_auth_tests {
         assert!(cold.get_for_runtime("default",ProviderId::Acp,a).is_none());
         assert!(cold.get_for_runtime("work",ProviderId::Acp,a).is_none());
         assert!(cold.get_for_runtime("default",ProviderId::Acp,b).is_none());
+    }
+
+    #[test]
+    fn preserves_quotas_and_balance_on_empty_refresh_computes_deltas_and_normalizes_dsh_balance() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog = AuthCatalog::with_home_dir(dir.path().to_path_buf());
+        let first = catalog.apply_update(
+            "default",
+            AuthStatusUpdate {
+                profile: Some("default".into()),
+                provider: ProviderId::Codex,
+                phase: Some(AuthPhase::SignedIn),
+                account_label: Some("Alice".into()),
+                email: Some("alice@example.com".into()),
+                plan: Some("pro".into()),
+                balance: None,
+                quotas: Some(vec![QuotaWindow {
+                    id: "codex:primary".into(),
+                    label: Some("5h".into()),
+                    used_percent: Some(20.0),
+                    remaining_percent: Some(80.0),
+                    window_duration_mins: Some(300),
+                    resets_at_ms: Some(1_700_000_000_000),
+                    delta_used_percent: None,
+                }]),
+                auth_mode: None,
+                login_url: None,
+                error: None,
+                native_ext: None,
+                probe_only: false,
+            },
+        );
+        assert_eq!(first.quotas.len(), 1);
+        assert_eq!(first.quotas[0].delta_used_percent, None);
+
+        // Empty quotas refresh preserves previous quotas.
+        let empty_refresh = catalog.apply_update(
+            "default",
+            AuthStatusUpdate {
+                profile: Some("default".into()),
+                provider: ProviderId::Codex,
+                phase: Some(AuthPhase::SignedIn),
+                account_label: None,
+                email: None,
+                plan: None,
+                balance: Some(Value::Null),
+                quotas: Some(vec![]),
+                auth_mode: None,
+                login_url: None,
+                error: None,
+                native_ext: None,
+                probe_only: false,
+            },
+        );
+        assert_eq!(empty_refresh.quotas.len(), 1);
+        assert_eq!(empty_refresh.quotas[0].used_percent, Some(20.0));
+
+        // Subsequent update in the same reset window records deltaUsedPercent.
+        let second = catalog.apply_update(
+            "default",
+            AuthStatusUpdate {
+                profile: Some("default".into()),
+                provider: ProviderId::Codex,
+                phase: Some(AuthPhase::SignedIn),
+                account_label: None,
+                email: None,
+                plan: None,
+                balance: None,
+                quotas: Some(vec![QuotaWindow {
+                    id: "codex:primary".into(),
+                    label: Some("5h".into()),
+                    used_percent: Some(27.5),
+                    remaining_percent: Some(72.5),
+                    window_duration_mins: Some(300),
+                    resets_at_ms: Some(1_700_000_000_000),
+                    delta_used_percent: None,
+                }]),
+                auth_mode: None,
+                login_url: None,
+                error: None,
+                native_ext: None,
+                probe_only: false,
+            },
+        );
+        assert_eq!(second.quotas[0].delta_used_percent, Some(7.5));
+
+        // SignedOut clears quotas cleanly.
+        let signed_out = catalog.apply_update(
+            "default",
+            AuthStatusUpdate {
+                profile: Some("default".into()),
+                provider: ProviderId::Codex,
+                phase: Some(AuthPhase::SignedOut),
+                account_label: None,
+                email: None,
+                plan: None,
+                balance: None,
+                quotas: Some(vec![]),
+                auth_mode: None,
+                login_url: None,
+                error: None,
+                native_ext: None,
+                probe_only: false,
+            },
+        );
+        assert!(signed_out.quotas.is_empty());
+
+        // DSH balance normalizes recharge + bonus into totalBalance & isLow.
+        let dsh = catalog.apply_update(
+            "default",
+            AuthStatusUpdate {
+                profile: Some("default".into()),
+                provider: ProviderId::Dsh,
+                phase: Some(AuthPhase::SignedIn),
+                account_label: None,
+                email: None,
+                plan: None,
+                balance: Some(json!({
+                    "recharge": [{"currency": "CNY", "balance": "3.20"}],
+                    "bonus": [{"currency": "CNY", "balance": "1.10"}]
+                })),
+                quotas: None,
+                auth_mode: None,
+                login_url: None,
+                error: None,
+                native_ext: None,
+                probe_only: false,
+            },
+        );
+        let bal = dsh.balance.unwrap();
+        assert_eq!(bal["currency"], "CNY");
+        assert_eq!(bal["totalBalance"], 4.3);
+        assert_eq!(bal["lowThreshold"], 5.0);
+        assert_eq!(bal["isLow"], true);
+
+        // Observed probe refresh (upsert_observed path) also retains quotas & computes deltas.
+        let mut probed = ProviderAuthStatus::unknown("default", ProviderId::Claude);
+        probed.phase = AuthPhase::SignedIn;
+        probed.email = Some("bob@example.com".into());
+        probed.quotas = vec![QuotaWindow {
+            id: "claude:5h".into(),
+            label: Some("5h".into()),
+            used_percent: Some(30.0),
+            remaining_percent: Some(70.0),
+            window_duration_mins: Some(300),
+            resets_at_ms: Some(1_700_000_000_000),
+            delta_used_percent: None,
+        }];
+        catalog.upsert(probed);
+
+        let mut empty_probe = ProviderAuthStatus::unknown("default", ProviderId::Claude);
+        empty_probe.phase = AuthPhase::SignedIn;
+        empty_probe.email = Some("bob@example.com".into());
+        let retained = catalog.upsert(empty_probe);
+        assert_eq!(retained.quotas.len(), 1);
+        assert_eq!(retained.quotas[0].used_percent, Some(30.0));
+
+        let mut next_probe = ProviderAuthStatus::unknown("default", ProviderId::Claude);
+        next_probe.phase = AuthPhase::SignedIn;
+        next_probe.email = Some("bob@example.com".into());
+        next_probe.quotas = vec![QuotaWindow {
+            id: "claude:5h".into(),
+            label: Some("5h".into()),
+            used_percent: Some(42.5),
+            remaining_percent: Some(57.5),
+            window_duration_mins: Some(300),
+            resets_at_ms: Some(1_700_000_000_000),
+            delta_used_percent: None,
+        }];
+        let with_delta = catalog.upsert(next_probe);
+        assert_eq!(with_delta.quotas[0].delta_used_percent, Some(12.5));
     }
 }

@@ -12,6 +12,7 @@ pub(crate) use fs_actions::rename_entry;
 pub(crate) mod fs_archive;
 pub(crate) mod project_backup;
 pub(crate) mod agy_extras;
+pub(crate) mod pricing_catalog;
 pub(crate) mod provider_extras;
 mod claude_voice_token;
 pub(crate) mod extensions_gateway;
@@ -223,6 +224,7 @@ impl PublicServices {
             .merge(acp_discovery::routes(self.home_dir.clone()))
             .merge(prompt_pipeline::routes(self.home_dir.clone()))
             .merge(agy_extras::routes(self.home_dir.clone(), self.host_requests.clone()))
+            .merge(pricing_catalog::routes(self.home_dir.clone()))
             .merge(provider_extras::routes(self.home_dir.clone()))
             .merge(claude_voice_token::routes(self.home_dir.clone(), managed_profiles))
             .merge(extensions_gateway::routes(self.home_dir.clone(), session_store))

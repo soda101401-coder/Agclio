@@ -190,7 +190,7 @@ impl ProviderDriver for CodexDriver {
                 if let Ok(reply)=self.rpc(&scope,"account/rateLimits/read",json!({}),Duration::from_secs(15)).await{
                     if let Ok(r)=extract_rpc_result(&reply){
                         let mut push=|prefix:&str,limits:&Value|{for name in ["primary","secondary"]{let w=&limits[name];if let Some(used)=w["usedPercent"].as_f64().filter(|n|(0.0..=100.0).contains(n)){
-                            status.quotas.push(QuotaWindow{id:format!("{prefix}:{name}"),label:limits["limitName"].as_str().map(str::to_owned),used_percent:Some(used),remaining_percent:Some(100.0-used),window_duration_mins:w["windowDurationMins"].as_i64(),resets_at_ms:w["resetsAt"].as_i64().and_then(|s|s.checked_mul(1000))});
+                            status.quotas.push(QuotaWindow{id:format!("{prefix}:{name}"),label:limits["limitName"].as_str().map(str::to_owned),used_percent:Some(used),remaining_percent:Some(100.0-used),window_duration_mins:w["windowDurationMins"].as_i64(),resets_at_ms:w["resetsAt"].as_i64().and_then(|s|s.checked_mul(1000)),delta_used_percent:None});
                         }}};
                         if let Some(all)=r["rateLimitsByLimitId"].as_object().filter(|m|!m.is_empty()){for (id,limits) in all{push(id,limits);}}
                         else{push(r["rateLimits"]["limitId"].as_str().unwrap_or("default"),&r["rateLimits"]);}

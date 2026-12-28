@@ -181,7 +181,7 @@ impl ProviderDriver for ClaudeDriver {
                 }).and_then(|receipt| receipt.get("usage")) {
                     let rl=&usage["rate_limits"];
                     let mut push=|id:String,label:String,used:Option<f64>,reset:&Value,mins:i64|{if let Some(used)=used.filter(|n|(0.0..=100.0).contains(n)){
-                        status.quotas.push(QuotaWindow{id,label:Some(label),used_percent:Some(used),remaining_percent:Some(100.0-used),window_duration_mins:Some(mins),resets_at_ms:reset.as_str().and_then(|s|chrono::DateTime::parse_from_rfc3339(s).ok()).map(|d|d.timestamp_millis())});
+                        status.quotas.push(QuotaWindow{id,label:Some(label),used_percent:Some(used),remaining_percent:Some(100.0-used),window_duration_mins:Some(mins),resets_at_ms:reset.as_str().and_then(|s|chrono::DateTime::parse_from_rfc3339(s).ok()).map(|d|d.timestamp_millis()),delta_used_percent:None});
                     }};
                     for (field,label,mins) in [("five_hour","5h",300),("seven_day","7d",10080),("seven_day_opus","Opus",10080),("seven_day_sonnet","Sonnet",10080)]{let w=&rl[field];push(field.into(),label.into(),w["utilization"].as_f64(),&w["resets_at"],mins);}
                     for (i,m) in rl["model_scoped"].as_array().into_iter().flatten().enumerate(){if let Some(name)=m["display_name"].as_str(){push(format!("model:{i}:{name}"),name.into(),m["utilization"].as_f64(),&m["resets_at"],10080);}}
