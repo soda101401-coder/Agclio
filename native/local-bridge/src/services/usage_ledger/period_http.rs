@@ -136,7 +136,10 @@ async fn handle(
             "Android usage profile changed; refresh and retry",
         );
     }
-    let pricing = state.pricing.as_ref().map(|p| p.pricing_snapshot());
+    let pricing = state.pricing.as_ref().map(|p| {
+        p.spawn_background_refresh();
+        p.pricing_snapshot()
+    });
     match tokio::task::spawn_blocking(move || run(state.root, profile, req.command, pricing)).await {
         Ok(Ok(body)) => Json(body).into_response(),
         Ok(Err(e)) if e.kind() == io::ErrorKind::WouldBlock => error(

@@ -186,6 +186,7 @@ impl PublicServices {
         let usage_ledger_router =
             usage_ledger::routes(self.home_dir.clone(), self.ws_hub.clone());
         let pricing_service = pricing_catalog::PricingService::new(self.home_dir.clone());
+        pricing_service.spawn_background_refresh();
         let device_usage_router = match (managed_profiles, crate::bootstrap::usage_statistics_no_backup(), self.host_requests.clone()) {
             (true, Some(no_backup), Some(host)) if host.has_android_binding() =>
                 usage_ledger::period_http::routes_with_pricing(no_backup, host, pricing_service.clone()),

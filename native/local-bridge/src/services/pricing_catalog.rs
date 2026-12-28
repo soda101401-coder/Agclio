@@ -202,6 +202,27 @@ impl PricingService {
             .clone()
     }
 
+    pub(crate) fn is_stale(&self) -> bool {
+        let now = now_ms();
+        let current = self.snapshot();
+        current.pricing.is_empty()
+            || (now.saturating_sub(current.pricing.updated_at_ms) >= REFRESH_INTERVAL_MS)
+            || current.fx.usd_to_cny.is_none()
+            || (now.saturating_sub(current.fx.updated_at_ms) >= REFRESH_INTERVAL_MS)
+    }
+
+    pub(crate) fn spawn_background_refresh(&self) {
+        if !self.is_stale() {
+            return;
+        }
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            let svc = self.clone();
+            handle.spawn(async move {
+                let _ = svc.refresh_if_needed(false).await;
+            });
+        }
+    }
+
     async fn refresh_if_needed(&self, force: bool) -> PersistedCatalog {
         let now = now_ms();
         let current = self.snapshot();
@@ -851,5 +872,47 @@ mod tests {
         assert_eq!(parsed["resolved"]["inputPerMillion"], 0.28);
         assert_eq!(parsed["resolved"]["cacheReadPerMillion"], 0.028);
         assert_eq!(parsed["fx"]["usdToCny"], 7.24);
+    }
+
+    #[test]
+    fn pricing_service_detects_empty_and_expired_catalog_as_stale() {
+        let dir = tempfile::tempdir().unwrap();
+        let svc = PricingService::new(dir.path().to_path_buf());
+        assert!(svc.is_stale(), "empty catalog should be stale");
+
+        let now = now_ms();
+        let mut pricing = ModelPricingSnapshot::default();
+        pricing.bare_rates.insert(
+            "claude-sonnet-4-5".into(),
+            ModelTokenRates {
+                input_per_million: 3.0,
+                output_per_million: 15.0,
+                cache_read_per_million: None,
+                cache_write_per_million: None,
+                reasoning_per_million: None,
+            },
+        );
+        pricing.updated_at_ms = now;
+        let fx = FxRateSnapshot {
+            usd_to_cny: Some(7.24),
+            updated_at_ms: now,
+            rate_date: "2026-12-28".into(),
+            source: "frankfurter".into(),
+        };
+        *svc.state.write().unwrap() = PersistedCatalog {
+            version: 1,
+            pricing: pricing.clone(),
+            fx: fx.clone(),
+        };
+        assert!(!svc.is_stale(), "fresh pricing and fx should not be stale");
+
+        // Expire FX past 24h TTL
+        svc.state.write().unwrap().fx.updated_at_ms = now - REFRESH_INTERVAL_MS - 1;
+        assert!(svc.is_stale(), "expired fx should trigger stale");
+
+        // Restore FX and expire pricing past 24h TTL
+        svc.state.write().unwrap().fx.updated_at_ms = now;
+        svc.state.write().unwrap().pricing.updated_at_ms = now - REFRESH_INTERVAL_MS - 1;
+        assert!(svc.is_stale(), "expired pricing should trigger stale");
     }
 }
