@@ -705,8 +705,7 @@ private fun buildVideoAgentPrompt(
             val range = if (span.startId == span.endId) "#${span.startId}" else "#${span.startId}..#${span.endId}"
             "$range「${span.previewText}」"
         }
-        "
-重点引用片段：$rendered"
+        "\n重点引用片段：$rendered"
     } else {
         ""
     }
@@ -714,9 +713,7 @@ private fun buildVideoAgentPrompt(
         AiEditExecutionMode.DIRECT -> "请通过 agclio-video 直接执行修改，完成后简洁汇报新版本号与前后时长/片段变化。"
         AiEditExecutionMode.PROPOSE -> "请先读取当前状态与文稿并给出剪辑方案和预期改动，等我确认后再调用 video_plan 修改。"
     }
-    return "请使用 video-edit 工作流处理当前视频工程（$mediaSummary）。$quoteBlock
-需求：$userTask
-$modeDirective"
+    return "请使用 video-edit 工作流处理当前视频工程（$mediaSummary）。$quoteBlock\n需求：$userTask\n$modeDirective"
 }
 
 @OptIn(ExperimentalLayoutApi::class)
