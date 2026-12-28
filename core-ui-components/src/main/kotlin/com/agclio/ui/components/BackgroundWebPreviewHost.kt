@@ -502,28 +502,6 @@ class BackgroundWebPreviewHost(
             .put("tabs", tabsJson())
     }
 
-    override suspend fun goBack(): JSONObject = withContext(Dispatchers.Main) {
-        if (destroyed) return@withContext hostError("Browser host is no longer active")
-        val tab = activeTab()?.takeUnless { it.webView.rendererGone } ?: return@withContext hostError("No active browser page")
-        if (tab.webView.canGoBack()) {
-            tab.webView.goBack()
-            JSONObject().put("ok", true).put("op", "back")
-        } else {
-            hostError("Cannot go back")
-        }
-    }
-
-    override suspend fun goForward(): JSONObject = withContext(Dispatchers.Main) {
-        if (destroyed) return@withContext hostError("Browser host is no longer active")
-        val tab = activeTab()?.takeUnless { it.webView.rendererGone } ?: return@withContext hostError("No active browser page")
-        if (tab.webView.canGoForward()) {
-            tab.webView.goForward()
-            JSONObject().put("ok", true).put("op", "forward")
-        } else {
-            hostError("Cannot go forward")
-        }
-    }
-
     private fun parseEvalJson(raw: String): JSONObject {
         if (raw == "null" || raw.isBlank()) return hostError("Empty JS result")
         val unwrapped = runCatching {
