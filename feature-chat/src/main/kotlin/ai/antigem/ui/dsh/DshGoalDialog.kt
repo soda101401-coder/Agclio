@@ -73,8 +73,6 @@ internal fun DshGoalDialog(
         }
     }
 
-    BackHandler(enabled = editing) { editing = false }
-
     DsBottomSheet(
         onDismiss = onDismiss,
         skipPartiallyExpanded = true,
@@ -91,6 +89,7 @@ internal fun DshGoalDialog(
             }
         } else null,
     ) {
+        BackHandler(enabled = editing) { editing = false }
         DsSheetScrollColumn(
             contentPadding = PaddingValues(
                 start = AgclioDesign.spacing.screenHorizontal,

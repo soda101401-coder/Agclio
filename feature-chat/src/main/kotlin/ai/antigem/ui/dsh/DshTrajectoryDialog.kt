@@ -62,7 +62,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.activity.compose.BackHandler
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -100,8 +99,6 @@ internal fun DshTrajectoryDialog(
     val tabs = remember(trajectoryLabel, timingLabel) {
         listOf(DsSegmentOption("trajectory", trajectoryLabel), DsSegmentOption("ledger", timingLabel))
     }
-
-    BackHandler(enabled = showDetails) { selectedSeq = null }
 
     DsFullScreenDialog(onDismissRequest = navigateBack) {
         DsPageFrame(
