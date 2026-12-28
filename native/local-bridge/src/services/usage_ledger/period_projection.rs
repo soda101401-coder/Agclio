@@ -4,6 +4,7 @@ use super::{
     period_meter::{Entry, MoneyKind},
     period_store,
 };
+use crate::services::pricing_catalog::ModelPricingSnapshot;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, io, path::Path};
 
@@ -50,7 +51,31 @@ pub(crate) struct UsageTotals {
 }
 
 impl UsageTotals {
-    fn add(&mut self, entry: &Entry) {
+    fn add_money(&mut self, currency: &str, kind: MoneyKind, amount: f64) {
+        if !amount.is_finite() || amount < 0.0 {
+            return;
+        }
+        if let Some(m) = self
+            .money
+            .iter_mut()
+            .find(|m| m.currency == currency && m.kind == kind)
+        {
+            let next = m.amount + amount;
+            if next.is_finite() {
+                m.amount = next;
+                m.observed = m.observed.saturating_add(1);
+            }
+        } else {
+            self.money.push(CurrencyTotal {
+                currency: currency.to_owned(),
+                kind,
+                amount,
+                observed: 1,
+            });
+        }
+    }
+
+    fn add(&mut self, entry: &Entry, estimated_usd: Option<f64>) {
         self.receipts = self.receipts.saturating_add(1);
         let t = entry.tokens;
         self.gross_total.add(t.gross_total);
@@ -63,24 +88,9 @@ impl UsageTotals {
         self.reasoning_output.add(t.reasoning_output);
         self.native_requests.add(entry.requests);
         if let Some(money) = &entry.money {
-            let existing = self
-                .money
-                .iter_mut()
-                .find(|m| m.currency == money.currency && m.kind == money.kind);
-            if let Some(m) = existing {
-                let amount = m.amount + money.amount;
-                if amount.is_finite() {
-                    m.amount = amount;
-                    m.observed = m.observed.saturating_add(1);
-                }
-            } else {
-                self.money.push(CurrencyTotal {
-                    currency: money.currency.clone(),
-                    kind: money.kind,
-                    amount: money.amount,
-                    observed: 1,
-                });
-            }
+            self.add_money(&money.currency, money.kind, money.amount);
+        } else if let Some(usd) = estimated_usd {
+            self.add_money("USD", MoneyKind::Estimated, usd);
         }
     }
 }
@@ -139,6 +149,16 @@ pub(crate) fn query_selected(
     boundaries_ms: Vec<i64>,
     selection: Option<Selection>,
 ) -> io::Result<PeriodSummary> {
+    query_selected_with_pricing(no_backup, profile, boundaries_ms, selection, None)
+}
+
+pub(crate) fn query_selected_with_pricing(
+    no_backup: &Path,
+    profile: &str,
+    boundaries_ms: Vec<i64>,
+    selection: Option<Selection>,
+    pricing: Option<&ModelPricingSnapshot>,
+) -> io::Result<PeriodSummary> {
     if selection.as_ref().is_some_and(|filter| {
         !PROVIDERS.contains(&filter.provider.as_str())
             || filter.unidentified_model && filter.model_id.is_some()
@@ -178,16 +198,44 @@ pub(crate) fn query_selected(
         let index = boundaries_ms
             .partition_point(|b| *b <= entry.accounting_time_ms)
             .saturating_sub(1);
-        windows[index].add(entry);
-        total.add(entry);
+        let estimated_usd = if entry.money.is_none() {
+            pricing.and_then(|catalog| {
+                let t = entry.tokens;
+                let cache_read = t.cache_read_input.unwrap_or(0);
+                let cache_write = t.cache_write_input.unwrap_or(0);
+                let uncached_input = t.uncached_input.unwrap_or_else(|| {
+                    t.gross_input
+                        .unwrap_or(0)
+                        .saturating_sub(cache_read)
+                        .saturating_sub(cache_write)
+                });
+                let reasoning = t.reasoning_output.unwrap_or(0);
+                let visible_output = t.visible_output.unwrap_or_else(|| {
+                    t.gross_output.unwrap_or(0).saturating_sub(reasoning)
+                });
+                catalog.estimate_cost_usd(
+                    &scope.provider,
+                    entry.model.as_deref(),
+                    uncached_input,
+                    visible_output,
+                    reasoning,
+                    cache_read,
+                    cache_write,
+                )
+            })
+        } else {
+            None
+        };
+        windows[index].add(entry, estimated_usd);
+        total.add(entry, estimated_usd);
         providers
             .entry(scope.provider.clone())
             .or_default()
-            .add(entry);
+            .add(entry, estimated_usd);
         models
             .entry((scope.provider.clone(), entry.model.clone()))
             .or_default()
-            .add(entry);
+            .add(entry, estimated_usd);
     })?;
     let by_model = models
         .into_iter()
@@ -287,5 +335,136 @@ mod tests {
         )
         .unwrap();
         assert_eq!(unknown.total.gross_total.value, Some(50));
+    }
+
+    #[test]
+    fn estimates_equivalent_api_usd_cost_for_unpriced_models_without_overwriting_native_money() {
+        use crate::services::pricing_catalog::ModelTokenRates;
+        use crate::services::usage_ledger::period_meter::Money;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path();
+        let state = period_store::migrate_consent(
+            path,
+            PreviousConsent {
+                collection_started_at_ms: Some(1),
+            },
+            10,
+        )
+        .unwrap();
+        // 1. Subscription Claude entry with no native money -> should get Estimated USD.
+        period_store::record(
+            path,
+            Observation {
+                scope: NativeScope {
+                    profile: "test".into(),
+                    provider: "claude".into(),
+                    home: "bound".into(),
+                    instance: None,
+                    account: None,
+                    thread: "t1".into(),
+                },
+                source_id: "e1".into(),
+                runtime: "linux".into(),
+                runtime_generation: "g1".into(),
+                occurred_at_ms: Some(15),
+                observed_at_ms: 20,
+                consent_generation: state.consent().generation,
+                model: Some("claude-sonnet-4-5".into()),
+                sample: NativeSample::Transaction {
+                    tokens: TokenCounters::codex(11_000_000, 200_000, Some(10_000_000), None)
+                    .unwrap(),
+                    requests: Some(1),
+                    money: None,
+                },
+            },
+            20,
+        )
+        .unwrap();
+        // 2. Paid DSH entry with native CNY money -> must preserve Reported CNY only.
+        period_store::record(
+            path,
+            Observation {
+                scope: NativeScope {
+                    profile: "test".into(),
+                    provider: "dsh".into(),
+                    home: "bound".into(),
+                    instance: None,
+                    account: None,
+                    thread: "t2".into(),
+                },
+                source_id: "e2".into(),
+                runtime: "linux".into(),
+                runtime_generation: "g1".into(),
+                occurred_at_ms: Some(16),
+                observed_at_ms: 21,
+                consent_generation: state.consent().generation,
+                model: Some("deepseek-chat".into()),
+                sample: NativeSample::Transaction {
+                    tokens: TokenCounters::codex(100_000, 50_000, None, None).unwrap(),
+                    requests: Some(1),
+                    money: Some(Money {
+                        amount: 0.42,
+                        currency: "CNY".into(),
+                        kind: MoneyKind::Reported,
+                    }),
+                },
+            },
+            21,
+        )
+        .unwrap();
+        // 3. Unknown model entry -> must not emit fake $0.00 estimated cost.
+        period_store::record(
+            path,
+            Observation {
+                scope: NativeScope {
+                    profile: "test".into(),
+                    provider: "codex".into(),
+                    home: "bound".into(),
+                    instance: None,
+                    account: None,
+                    thread: "t3".into(),
+                },
+                source_id: "e3".into(),
+                runtime: "linux".into(),
+                runtime_generation: "g1".into(),
+                occurred_at_ms: Some(17),
+                observed_at_ms: 22,
+                consent_generation: state.consent().generation,
+                model: None,
+                sample: NativeSample::Transaction {
+                    tokens: TokenCounters::codex(10_000, 5_000, None, None).unwrap(),
+                    requests: Some(1),
+                    money: None,
+                },
+            },
+            22,
+        )
+        .unwrap();
+
+        let mut catalog = ModelPricingSnapshot::default();
+        catalog.scoped_rates.insert(
+            "anthropic/claude-sonnet-4-5".into(),
+            ModelTokenRates {
+                input_per_million: 3.0,
+                output_per_million: 15.0,
+                cache_read_per_million: Some(0.3),
+                cache_write_per_million: Some(3.75),
+                reasoning_per_million: None,
+            },
+        );
+        let summary =
+            query_selected_with_pricing(path, "test", vec![10, 30], None, Some(&catalog)).unwrap();
+        // 1M * $3 + 10M * $0.3 + 0.2M * $15 = $3 + $3 + $3 = $9.00
+        let claude_est = summary.providers["claude"]
+            .money
+            .iter()
+            .find(|m| m.currency == "USD" && m.kind == MoneyKind::Estimated)
+            .expect("expected estimated USD cost for claude");
+        assert!((claude_est.amount - 9.0).abs() < 1e-6);
+        assert_eq!(summary.providers["dsh"].money.len(), 1);
+        assert_eq!(summary.providers["dsh"].money[0].kind, MoneyKind::Reported);
+        assert_eq!(summary.providers["dsh"].money[0].currency, "CNY");
+        assert!(summary.providers["codex"].money.is_empty());
     }
 }

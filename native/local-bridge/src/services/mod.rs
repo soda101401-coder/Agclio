@@ -185,16 +185,17 @@ impl PublicServices {
 
         let usage_ledger_router =
             usage_ledger::routes(self.home_dir.clone(), self.ws_hub.clone());
+        let pricing_service = pricing_catalog::PricingService::new(self.home_dir.clone());
         let device_usage_router = match (managed_profiles, crate::bootstrap::usage_statistics_no_backup(), self.host_requests.clone()) {
             (true, Some(no_backup), Some(host)) if host.has_android_binding() =>
-                usage_ledger::period_http::routes(no_backup, host),
+                usage_ledger::period_http::routes_with_pricing(no_backup, host, pricing_service.clone()),
             (_, None, host) if !host.as_ref().is_some_and(|h| h.has_android_binding()) => {
                 let root = self
                     .home_dir
                     .canonicalize()
                     .unwrap_or_else(|_| self.home_dir.clone())
                     .join("agent-data");
-                usage_ledger::period_http::routes_local(root)
+                usage_ledger::period_http::routes_local_with_pricing(root, pricing_service.clone())
             }
             _ => Router::new(),
         };
@@ -224,7 +225,7 @@ impl PublicServices {
             .merge(acp_discovery::routes(self.home_dir.clone()))
             .merge(prompt_pipeline::routes(self.home_dir.clone()))
             .merge(agy_extras::routes(self.home_dir.clone(), self.host_requests.clone()))
-            .merge(pricing_catalog::routes(self.home_dir.clone()))
+            .merge(pricing_catalog::routes_with_service(pricing_service))
             .merge(provider_extras::routes(self.home_dir.clone()))
             .merge(claude_voice_token::routes(self.home_dir.clone(), managed_profiles))
             .merge(extensions_gateway::routes(self.home_dir.clone(), session_store))

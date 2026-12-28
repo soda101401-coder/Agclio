@@ -354,7 +354,7 @@ internal fun ChatViewModel.observeQuotaTurnConsumption() {
         isStreaming.collect { streaming ->
             val conv = store.currentConversation.value
             val backend = nativeChatOptionsBackend(conv, newChatAgent.value)
-            val isQuotaBackend = backend === codexBackend || backend === claudeBackend
+            val isQuotaBackend = backend === codexBackend || backend === claudeBackend || backend === agyBackend
             val currentModelId = selectedModelId.value.ifBlank { conv?.modelId.orEmpty() }
             val currentModel = availableModels.value.firstOrNull { it.id == currentModelId }
                 ?: AiModel(id = currentModelId, displayName = currentModelId, family = ModelFamily.OTHER)
@@ -437,6 +437,7 @@ internal suspend fun ChatViewModel.refreshNativeComposerQuotaImpl(backend: Agent
                 codexBackend.refreshFocusedNativeAccount(conversationId)
             else codexBackend.refreshRateLimits()
         }
+        agyBackend -> RustBridgeControlStore.refreshAuthStatuses(rustSessionHub.chatStorageProfile())
         dshBackend -> dshBackend.refreshBalance()
     }
 }

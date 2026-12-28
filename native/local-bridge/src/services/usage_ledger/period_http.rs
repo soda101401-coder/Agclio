@@ -20,6 +20,7 @@ use std::{io, path::PathBuf};
 struct UsageStatsState {
     root: PathBuf,
     host: Option<HostRequests>,
+    pricing: Option<crate::services::pricing_catalog::PricingService>,
 }
 
 #[derive(Deserialize)]
@@ -66,21 +67,41 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
     no_backup: PathBuf,
     host: HostRequests,
 ) -> Router<S> {
-    routes_with_host(no_backup, Some(host))
+    routes_with_host(no_backup, Some(host), None)
+}
+
+pub(crate) fn routes_with_pricing<S: Clone + Send + Sync + 'static>(
+    no_backup: PathBuf,
+    host: HostRequests,
+    pricing: crate::services::pricing_catalog::PricingService,
+) -> Router<S> {
+    routes_with_host(no_backup, Some(host), Some(pricing))
 }
 
 pub(crate) fn routes_local<S: Clone + Send + Sync + 'static>(root: PathBuf) -> Router<S> {
-    routes_with_host(root, None)
+    routes_with_host(root, None, None)
+}
+
+pub(crate) fn routes_local_with_pricing<S: Clone + Send + Sync + 'static>(
+    root: PathBuf,
+    pricing: crate::services::pricing_catalog::PricingService,
+) -> Router<S> {
+    routes_with_host(root, None, Some(pricing))
 }
 
 fn routes_with_host<S: Clone + Send + Sync + 'static>(
     root: PathBuf,
     host: Option<HostRequests>,
+    pricing: Option<crate::services::pricing_catalog::PricingService>,
 ) -> Router<S> {
     Router::new()
         .route("/api/local/usage/statistics", post(handle))
         .layer(DefaultBodyLimit::max(16 * 1024))
-        .with_state(UsageStatsState { root, host })
+        .with_state(UsageStatsState {
+            root,
+            host,
+            pricing,
+        })
 }
 
 fn error(status: StatusCode, key: &str) -> Response {
@@ -115,7 +136,8 @@ async fn handle(
             "Android usage profile changed; refresh and retry",
         );
     }
-    match tokio::task::spawn_blocking(move || run(state.root, profile, req.command)).await {
+    let pricing = state.pricing.as_ref().map(|p| p.pricing_snapshot());
+    match tokio::task::spawn_blocking(move || run(state.root, profile, req.command, pricing)).await {
         Ok(Ok(body)) => Json(body).into_response(),
         Ok(Err(e)) if e.kind() == io::ErrorKind::WouldBlock => error(
             StatusCode::CONFLICT,
@@ -140,7 +162,12 @@ fn valid_day(day: &str) -> bool {
     day.len() == 10 && chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").is_ok()
 }
 
-fn run(no_backup: PathBuf, profile: String, command: Command) -> io::Result<Value> {
+fn run(
+    no_backup: PathBuf,
+    profile: String,
+    command: Command,
+    pricing: Option<crate::services::pricing_catalog::ModelPricingSnapshot>,
+) -> io::Result<Value> {
     match command {
         Command::Status => Ok(
             json!({"success":true,"privacy":period_store::privacy(&no_backup)?,
@@ -174,9 +201,12 @@ fn run(no_backup: PathBuf, profile: String, command: Command) -> io::Result<Valu
         Command::Period {
             boundaries_ms,
             selection,
-        } => Ok(json!({"success":true,
-            "summary":period_projection::query_selected(&no_backup, &profile, boundaries_ms, selection)?
-        })),
+        } => {
+            let pricing_ref = pricing.as_ref().filter(|p| !p.is_empty());
+            Ok(json!({"success":true,
+                "summary":period_projection::query_selected_with_pricing(&no_backup, &profile, boundaries_ms, selection, pricing_ref)?
+            }))
+        }
         Command::LegacyHistory {
             first_day,
             last_day,

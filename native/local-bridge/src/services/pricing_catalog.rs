@@ -108,6 +108,31 @@ impl ModelPricingSnapshot {
         }
         self.bare_rates.get(&norm).cloned()
     }
+
+    /// Computes 5-dimension disjoint equivalent API USD cost; returns `None` if model is unknown.
+    pub(crate) fn estimate_cost_usd(
+        &self,
+        provider: &str,
+        model: Option<&str>,
+        uncached_input: u64,
+        visible_output: u64,
+        reasoning_output: u64,
+        cache_read_input: u64,
+        cache_write_input: u64,
+    ) -> Option<f64> {
+        let model = model.map(str::trim).filter(|m| !m.is_empty())?;
+        let rates = self.resolve(model, Some(provider))?;
+        let r_cache_read = rates.cache_read_per_million.unwrap_or(rates.input_per_million);
+        let r_cache_write = rates.cache_write_per_million.unwrap_or(rates.input_per_million);
+        let r_reasoning = rates.reasoning_per_million.unwrap_or(rates.output_per_million);
+        let total = (uncached_input as f64 * rates.input_per_million
+            + cache_read_input as f64 * r_cache_read
+            + cache_write_input as f64 * r_cache_write
+            + visible_output as f64 * rates.output_per_million
+            + reasoning_output as f64 * r_reasoning)
+            / 1_000_000.0;
+        (total.is_finite() && total > 0.0).then_some(total)
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -135,7 +160,7 @@ struct PersistedCatalog {
 }
 
 #[derive(Clone)]
-struct PricingService {
+pub(crate) struct PricingService {
     cache_path: PathBuf,
     state: Arc<RwLock<PersistedCatalog>>,
     refreshing: Arc<AtomicBool>,
@@ -143,7 +168,7 @@ struct PricingService {
 }
 
 impl PricingService {
-    fn new(home_dir: PathBuf) -> Self {
+    pub(crate) fn new(home_dir: PathBuf) -> Self {
         let root = home_dir.canonicalize().unwrap_or(home_dir);
         let cache_path = root.join("agent-data").join("pricing").join(CACHE_FILE_NAME);
         let initial = read_persisted(&cache_path).unwrap_or(PersistedCatalog {
@@ -167,6 +192,14 @@ impl PricingService {
 
     fn snapshot(&self) -> PersistedCatalog {
         self.state.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub(crate) fn pricing_snapshot(&self) -> ModelPricingSnapshot {
+        self.state
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .pricing
+            .clone()
     }
 
     async fn refresh_if_needed(&self, force: bool) -> PersistedCatalog {
@@ -337,7 +370,10 @@ struct RefreshRequest {
 }
 
 pub(crate) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf) -> Router<S> {
-    let svc = PricingService::new(home_dir);
+    routes_with_service(PricingService::new(home_dir))
+}
+
+pub(crate) fn routes_with_service<S: Clone + Send + Sync + 'static>(svc: PricingService) -> Router<S> {
     Router::new()
         .route("/api/v2/pricing", get(get_pricing))
         .route("/api/v2/pricing/refresh", post(post_pricing_refresh))
