@@ -72,6 +72,7 @@ struct MuxHandle {
     native_watchers: Arc<Mutex<HashMap<String,mpsc::Sender<DshMuxFrame>>>>,
 }
 
+#[derive(Clone)]
 pub struct DshDriver {
     host: Option<dsh_host::Host>,
     store: SessionStore,
@@ -289,17 +290,12 @@ impl DshDriver {
 
     async fn ensure_session_follow(&self, ep: &DshEndpoint, key: &SessionKey) -> Result<Arc<MuxHandle>, DriverError> {
         let mux = self.ensure_mux(ep).await?;
-        let needs_home = mux.streams.lock().unwrap_or_else(|e| e.into_inner())
-            .values().find(|follow| follow.key == *key).is_none_or(|follow| follow.usage.home.is_none());
-        // An unavailable or too slow optional meter must not delay native work.
-        let mut home = if needs_home {
-            tokio::time::timeout(Duration::from_millis(200), self.prove_usage_home(ep)).await.ok().flatten()
-        } else { None };
-        let (mut ready, created_stream_id) = {
+        let hosted = matches!(&ep.owner, EndpointOwner::Hosted { .. });
+        let (mut ready, created_stream_id, usage_stream) = {
             let mut streams = mux.streams.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(follow) = streams.values_mut().find(|follow| follow.key == *key) {
-                if let Some(proof) = home.take() { follow.usage.bind(proof); }
-                (follow.ready.subscribe(), None)
+            if let Some((id, follow)) = streams.iter_mut().find(|(_, follow)| follow.key == *key) {
+                let proof = (hosted && follow.usage.begin_proof()).then(|| id.clone());
+                (follow.ready.subscribe(), None, proof)
             } else {
                 let stream_id = next_id("follow");
                 let args = json!({ "request": {
@@ -316,15 +312,18 @@ impl DshDriver {
                 })).map_err(|error| DriverError::internal(error.to_string()))?;
                 let (ready, receiver) = watch::channel(false);
                 let mut usage = usage_follow::FollowUsage::default();
-                if let Some(proof) = home.take() { usage.bind(proof); }
+                let proof = (hosted && usage.begin_proof()).then(|| stream_id.clone());
                 streams.insert(stream_id.clone(), FollowStream { key: key.clone(), ready, usage, transcript: Default::default() });
                 if mux.tx.send(frame).is_err() || mux.tx.send(state_frame).is_err() {
                     streams.remove(&stream_id);
                     return Err(DriverError::unavailable("DSH mux stream channel closed"));
                 }
-                (receiver, Some(stream_id))
+                (receiver, Some(stream_id), proof)
             }
         };
+        if let Some(stream_id)=usage_stream {
+            self.schedule_usage_home_proof(ep, key, &mux, stream_id);
+        }
         if !matches!(tokio::time::timeout(Duration::from_secs(5), ready.wait_for(|ready| *ready)).await, Ok(Ok(_))) {
             if let Some(stream_id) = created_stream_id {
                 mux.streams.lock().unwrap_or_else(|e| e.into_inner()).remove(&stream_id);

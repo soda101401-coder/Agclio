@@ -1,7 +1,7 @@
 //! Meter only the existing Rust-owned follow after an authenticated home proof.
-use super::{DshDriver, DshEndpoint, EndpointOwner};
+use super::{DshDriver, DshEndpoint, EndpointOwner, MuxHandle, session_owner};
 use crate::services::usage_ledger::{
-    period_meter::{Consent, NativeScope, Observation},
+    period_meter::{Consent, NativeSample, NativeScope, Observation},
     period_store::{privacy, record},
 };
 use crate::session_runtime::types::{SessionKey, now_ms};
@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 use std::{
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
 };
 
 #[derive(Debug)]
@@ -27,7 +29,31 @@ fn directory_identity(path: &Path) -> Option<String> {
 }
 
 impl DshDriver {
-    pub(super) async fn prove_usage_home(&self, ep: &DshEndpoint) -> Option<HomeProof> {
+    /// A single optional proof per live follow. Do not wait here: the required
+    /// native follow activation and prompt have independent ownership.
+    pub(super) fn schedule_usage_home_proof(
+        &self, ep: &DshEndpoint, key: &SessionKey, mux: &Arc<MuxHandle>, stream_id: String,
+    ) {
+        let driver = self.clone();
+        let ep = ep.clone();
+        let key = key.clone();
+        let mux = Arc::downgrade(mux);
+        tokio::spawn(async move {
+            let proof = tokio::time::timeout(Duration::from_millis(200), driver.prove_usage_home(&ep))
+                .await.ok().flatten();
+            let Some(mux) = mux.upgrade() else { return; };
+            // Same lock order as the native mux event pump and owner changes.
+            let _commit = driver.owner_commit.lock().unwrap_or_else(|e| e.into_inner());
+            let mut streams = mux.streams.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(follow) = streams.get_mut(&stream_id).filter(|f|f.key == key) else { return; };
+            let owned = !mux.tx.is_closed() && !*mux.stop.borrow() && key.profile == ep.profile
+                && session_owner(&driver.store,&key).as_ref() == Some(&ep.owner)
+                && hosted_runtime(&ep.owner,driver.host.as_ref()).is_some();
+            follow.usage.finish_proof(proof.filter(|p|owned && directory_identity(&p.path).as_ref()==Some(&p.identity)),&key,&ep.owner,driver.host.as_ref());
+        });
+    }
+
+    async fn prove_usage_home(&self, ep: &DshEndpoint) -> Option<HomeProof> {
         if !matches!(&ep.owner, EndpointOwner::Hosted { .. }) {
             return None;
         }
@@ -144,19 +170,92 @@ impl LiveWindow {
     }
 }
 
+/// Only compact native usage receipts are deferred; never copy prompt, tools
+/// or transcript while the physical owner is being proved.
+struct DeferredSample {
+    epoch: u64,
+    source_id: String,
+    model: Option<String>,
+    occurred_at_ms: Option<i64>,
+    observed_at_ms: i64,
+    sample: NativeSample,
+}
+
+impl DeferredSample {
+    fn from_event(epoch:u64,event:&Value,observed_at_ms:i64)->Option<Self> {
+        let (source_id,model,occurred_at_ms,sample)=super::measured_usage::dsh_measured_usage(event,true)?;
+        Some(Self{epoch,source_id,model,occurred_at_ms,observed_at_ms,sample})
+    }
+}
+
+fn hosted_runtime<'a>(owner:&'a EndpointOwner,host:Option<&crate::dsh_host::Host>)->Option<(&'a String,&'a String)> {
+    match owner {
+        EndpointOwner::Hosted{runtime_id,generation}
+            if host.is_some_and(|h|h.is_generation_live(runtime_id,generation))=>Some((runtime_id,generation)),
+        _=>None,
+    }
+}
+
+fn still_consented(backup:&Path,epoch:u64)->bool {
+    privacy(backup).ok().is_some_and(|state| {
+        let consent=state.consent();
+        consent.generation==epoch && consent.collect_since_ms.is_some()
+    })
+}
+
 #[derive(Default)]
 pub(super) struct FollowUsage {
-    pub(super) home: Option<HomeProof>,
+    home: Option<HomeProof>,
     window: LiveWindow,
+    /// Present only for the existing bounded native home-proof attempt.
+    deferred: Option<Vec<DeferredSample>>,
 }
 
 impl FollowUsage {
-    pub(super) fn bind(&mut self, home: HomeProof) {
-        if self.home.is_none() {
-            // Keep the already-observed cursor; never inherit an active turn.
-            self.window.turn = None;
-            self.home = Some(home);
+    pub(super) fn begin_proof(&mut self)->bool {
+        if self.home.is_some() || self.deferred.is_some() { return false; }
+        self.deferred=Some(Vec::new());
+        true
+    }
+
+    fn settle_proof(&mut self,home:Option<HomeProof>)->Vec<DeferredSample> {
+        let Some(deferred)=self.deferred.take() else {return Vec::new();};
+        if let Some(home)=home {
+            // A fresh live turn admitted while our exact proof was pending
+            // retains its original consent epoch and cursor; no history replay.
+            self.home=Some(home);
+            deferred
+        } else {
+            self.window.turn=None;
+            Vec::new()
         }
+    }
+
+    fn finish_proof(&mut self,home:Option<HomeProof>,key:&SessionKey,owner:&EndpointOwner,host:Option<&crate::dsh_host::Host>) {
+        for sample in self.settle_proof(home) {
+            if !self.write_sample(sample,key,owner,host) { self.window.turn=None; }
+        }
+    }
+
+    fn write_sample(&self,receipt:DeferredSample,key:&SessionKey,owner:&EndpointOwner,host:Option<&crate::dsh_host::Host>)->bool {
+        let Some(home)=self.home.as_ref().filter(|p|directory_identity(&p.path).as_ref()==Some(&p.identity)) else{return false;};
+        let Some((runtime,generation))=hosted_runtime(owner,host) else{return false;};
+        let Some(backup)=crate::bootstrap::usage_statistics_no_backup() else{return false;};
+        if !still_consented(&backup,receipt.epoch) {return false;}
+        // The original native observation time and stable source ID survive
+        // deferred physical proof; never substitute the proof-completion time.
+        let fact=Observation {
+            scope:NativeScope {
+                profile:key.profile.clone(),provider:"dsh".into(),home:home.identity.clone(),
+                instance:None,account:None,thread:key.conversation_id.clone(),
+            },
+            consent_generation:receipt.epoch,source_id:receipt.source_id,
+            runtime:runtime.clone(),runtime_generation:generation.clone(),
+            occurred_at_ms:receipt.occurred_at_ms,observed_at_ms:receipt.observed_at_ms,
+            model:receipt.model,sample:receipt.sample,
+        };
+        let _=record(&backup,fact,now_ms());
+        true
     }
 
     pub(super) fn observe(
@@ -166,81 +265,33 @@ impl FollowUsage {
         owner: &EndpointOwner,
         host: Option<&crate::dsh_host::Host>,
     ) {
-        if !matches!(frame["type"].as_str(), Some("snapshot" | "event")) {
-            return;
-        }
-        let now = now_ms();
-        let backup = crate::bootstrap::usage_statistics_no_backup();
-        let live_home = self
-            .home
-            .as_ref()
-            .filter(|p| directory_identity(&p.path).as_ref() == Some(&p.identity));
-        let hosted = match owner {
-            EndpointOwner::Hosted {
-                runtime_id,
-                generation,
-            } if host.is_some_and(|h| h.is_generation_live(runtime_id, generation)) => {
-                Some((runtime_id, generation))
+        if !matches!(frame["type"].as_str(),Some("snapshot"|"event")) { return; }
+        let now=now_ms();
+        let backup=crate::bootstrap::usage_statistics_no_backup();
+        let home=self.home.as_ref();
+        let proving=self.deferred.is_some();
+        let sample=self.window.inspect(frame,&key.conversation_id,|| {
+            // The exact home is checked at the original turn start and again
+            // when recording a measured sample, not for every token event.
+            hosted_runtime(owner,host)?;
+            if !proving && !home.is_some_and(|p|directory_identity(&p.path).as_ref()==Some(&p.identity)) {
+                return None;
             }
-            _ => None,
-        };
-        let sample = self.window.inspect(
-            frame,
-            &key.conversation_id,
-            || {
-                live_home?;
-                hosted?;
-                privacy(backup.as_ref()?).ok().map(|p| p.consent())
-            },
-            now,
-        );
-        let Some((epoch, event)) = sample else {
-            return;
-        };
-        let Some(home) = live_home else {
-            self.window.turn = None;
-            return;
-        };
-        let Some((runtime, generation)) = hosted else {
-            self.window.turn = None;
-            return;
-        };
-        let Some(backup) = backup else {
-            return;
-        };
-        if !privacy(&backup).ok().is_some_and(|state| {
-            let consent = state.consent();
-            consent.generation == epoch && consent.collect_since_ms.is_some()
-        }) {
-            self.window.turn = None;
-            return;
+            privacy(backup.as_ref()?).ok().map(|p|p.consent())
+        },now);
+        let Some((epoch,event))=sample else{return;};
+        let Some(receipt)=DeferredSample::from_event(epoch,event,now) else{return;};
+        if self.home.is_some() {
+            if !self.write_sample(receipt,key,owner,host) {self.window.turn=None;}
+        } else if let Some(deferred)=self.deferred.as_mut() {
+            if hosted_runtime(owner,host).is_some() && backup.as_ref().is_some_and(|path|still_consented(path,epoch)) {
+                deferred.push(receipt);
+            } else {
+                self.window.turn=None;
+            }
+        } else {
+            self.window.turn=None;
         }
-        let Some((source_id, model, occurred_at_ms, sample)) =
-            super::measured_usage::dsh_measured_usage(event, true)
-        else {
-            return;
-        };
-        // The physical directory identity is independent of executor restarts.
-        // Do not use runtime generation or current UI model as identity.
-        let fact = Observation {
-            scope: NativeScope {
-                profile: key.profile.clone(),
-                provider: "dsh".into(),
-                home: home.identity.clone(),
-                instance: None,
-                account: None,
-                thread: key.conversation_id.clone(),
-            },
-            consent_generation: epoch,
-            source_id,
-            runtime: runtime.clone(),
-            runtime_generation: generation.clone(),
-            occurred_at_ms,
-            observed_at_ms: now,
-            model,
-            sample,
-        };
-        let _ = record(&backup, fact, now);
     }
 }
 
@@ -248,6 +299,42 @@ impl FollowUsage {
 mod tests {
     use super::*;
     use std::cell::Cell;
+    #[test]
+    fn pending_home_proof_keeps_fresh_native_samples_in_order() {
+        let mut follow = FollowUsage::default();
+        assert!(follow.begin_proof());
+        assert!(!follow.begin_proof()); // one in-flight proof for this follow
+        let consent = || Some(Consent { generation: 7, collect_since_ms: Some(100) });
+        follow.window.inspect(&json!({"type":"snapshot","header":{"id":"s"},"cursor":0}),"s",consent,110);
+        follow.window.inspect(&json!({"type":"event","event":{"seq":1,"type":"turn/start","time":111,"data":{"turn":1}}}),"s",consent,111);
+        for seq in [2,3] {
+            let observed=111+seq;
+            let frame=json!({"type":"event","event":{"seq":seq,"type":"assistant/message","time":observed,
+                "data":{"turn":1,"step":seq,"usage":{"inputTokens":2,"outputTokens":1}}}});
+            let (epoch,event)=follow.window.inspect(&frame,"s",consent,observed).unwrap();
+            follow.deferred.as_mut().unwrap().push(DeferredSample::from_event(epoch,event,observed).unwrap());
+        }
+        let rows=follow.settle_proof(Some(HomeProof{path:PathBuf::from("/not-read-by-this-fixture"),identity:"verified".into()}));
+        assert_eq!(rows.iter().map(|row| row.source_id.as_str()).collect::<Vec<_>>(),vec!["dsh:seq:2","dsh:seq:3"]);
+        assert_eq!(rows[0].epoch,7);
+        assert_eq!(rows[0].observed_at_ms,113);
+        assert!(follow.window.turn.is_some()); // the proof is not a new turn
+        assert!(!follow.begin_proof());
+    }
+
+    #[test]
+    fn failed_or_stale_home_proof_never_admits_pending_samples() {
+        let mut follow=FollowUsage::default();
+        assert!(follow.begin_proof());
+        follow.window.turn=Some((1,7,111));
+        let event=json!({"seq":2,"type":"assistant/message","time":112,
+            "data":{"turn":1,"step":1,"usage":{"inputTokens":2,"outputTokens":1}}});
+        follow.deferred.as_mut().unwrap().push(DeferredSample::from_event(7,&event,113).unwrap());
+        assert!(follow.settle_proof(None).is_empty());
+        assert!(follow.window.turn.is_none());
+        assert!(follow.begin_proof());
+    }
+
     #[test]
     fn snapshot_turns_gaps_and_replay_never_become_usage() {
         let mut window = LiveWindow::default();
