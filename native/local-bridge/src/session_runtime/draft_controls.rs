@@ -136,6 +136,10 @@ fn apply_dsh(params: &mut Value, options: &Controls) -> Result<(), DriverError> 
     for (id, value) in options {
         match id.as_str() {
             "model" => (),
+            "reasoningEffort" if value.is_null() => {
+                draft.remove("reasoningEffort");
+                draft.remove("reasoningModel");
+            }
             "reasoningEffort" => {
                 let model = model.as_ref().ok_or_else(|| DriverError::bad_request("DSH requires a selected model for reasoning"))?;
                 draft.insert("reasoningModel".into(), json!(model));
@@ -268,4 +272,11 @@ mod tests {
         let mut forged = json!({"agclioClaudeInitialControls":{"permissionMode":"plan"}});
         assert!(turn(ProviderId::Claude, &mut forged).is_err());
     }
+    #[test]
+    fn dsh_draft_default_omits_native_effort() {
+        let mut p=json!({"model":"p:m","dshDraft":{"reasoningEffort":"high","reasoningModel":"p:m"},"agclioDraftControls":{"reasoningEffort":null}});
+        create(ProviderId::Dsh,&mut p).unwrap();
+        assert!(p["dshDraft"].get("reasoningEffort").is_none());assert!(p["dshDraft"].get("reasoningModel").is_none());
+    }
+
 }
