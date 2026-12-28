@@ -9,7 +9,6 @@ import com.agclio.data.git.GitWorktreeEntry
 import com.agclio.data.git.WorkspaceGitRepository
 import com.agclio.data.local.RuntimeEnvironment
 import com.agclio.data.local.RuntimeEnvironments
-import com.agclio.data.local.SharedProjectGitScope
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.checkpoint.FullDiffContent
 import com.agclio.ui.designsystem.DsActionPair
@@ -80,9 +79,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 private enum class GitWorkbenchTab { CHANGES, WORKTREES }
 
@@ -167,7 +164,6 @@ fun GitWorkbenchSheet(
     var loadingDiffPath by remember(owner) { mutableStateOf<String?>(null) }
     var pendingDiscard by remember(owner) { mutableStateOf<Pair<GitRepoSnapshot,GitFileChange>?>(null) }
     var pendingRemoveWt by remember(owner) { mutableStateOf<GitWorktreeEntry?>(null) }
-    var reviewScope by remember(owner) { mutableStateOf<SharedProjectGitScope?>(null) }
     var review by remember(owner) { mutableStateOf<GitDetachedReviewRepository.Review?>(null) }
     val reviewScroll = remember(review) { ScrollState(0) }
 
@@ -211,13 +207,6 @@ fun GitWorkbenchSheet(
 
     LaunchedEffect(owner) {
         if (snapshot == null || loading) reload()
-    }
-    LaunchedEffect(owner, snapshot?.repositoryId) {
-        if (snapshot == null || worktreesOnly) return@LaunchedEffect
-        val captured = withContext(Dispatchers.IO) {
-            runCatching { SharedProjectGitScope.capture(context, workspacePath) }.getOrNull()
-        }
-        if (targetCurrent()) reviewScope = captured
     }
 
     DsBottomSheet(onDismiss = onDismiss, animateContentSize = true) {
@@ -494,25 +483,23 @@ fun GitWorkbenchSheet(
                                             },
                                             onRequestRemove = { pendingRemoveWt = it },
                                             onReviewWorktree = { wt ->
-                                                val pinned = reviewScope ?: return@GitWorktreesTabContent
                                                 busy = true
                                                 notice = null
                                                 scope.launch {
                                                     if (!targetCurrent()) return@launch
-                                                    GitDetachedReviewRepository.open(context, pinned, snap.repoRoot, wt.path)
+                                                    GitDetachedReviewRepository.open(context, workspacePath, comparisonRuntime, snap.repoRoot, wt.path)
                                                         .onSuccess { review = it }
                                                         .onFailure { noticeTone = DsStatusTone.WARNING; notice = it.message }
                                                     busy = false
                                                 }
                                             },
-                                            canReview = reviewScope != null,
+                                            canReview = !worktreesOnly,
                                             onCreateReview = { head ->
-                                                val pinned = reviewScope ?: return@GitWorktreesTabContent
                                                 busy = true
                                                 notice = null
                                                 scope.launch {
                                                     if (!targetCurrent()) return@launch
-                                                    GitDetachedReviewRepository.create(context, pinned, snap.repoRoot, head)
+                                                    GitDetachedReviewRepository.create(context, workspacePath, comparisonRuntime, snap.repoRoot, head)
                                                         .onSuccess {
                                                             reload(force = true)
                                                             review = it

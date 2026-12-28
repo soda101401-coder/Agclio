@@ -21,6 +21,7 @@ pub mod git;
 mod git_runtime;
 mod git_clone;
 mod git_workbench;
+mod git_review;
 pub(crate) mod worktrees;
 pub(crate) mod comparison;
 pub mod mcp_memory;
@@ -159,6 +160,10 @@ impl PublicServices {
             .route("/api/git/commit/details", get(git::git_commit_details))
             .route("/api/git/commit/diff", get(git::git_commit_diff))
             .route("/api/git/commit/content", get(git::git_commit_content))
+            .route("/api/git/review/create", post(git_review::review_create))
+            .route("/api/git/review/open", post(git_review::review_open))
+            .route("/api/git/review/inspect", post(git_review::review_inspect))
+            .route("/api/git/review/diff", post(git_review::review_diff))
             .route_layer(axum::middleware::from_fn_with_state(git_runtime.clone(), git_runtime::GitRuntime::route));
         let git_binding_router = Router::new()
             .route("/api/local/git/bind", post(git_runtime::GitRuntime::bind))

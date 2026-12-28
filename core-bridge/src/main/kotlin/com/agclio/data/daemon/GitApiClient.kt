@@ -761,5 +761,25 @@ object GitApiClient {
             null
         }
     }
+
+    suspend fun reviewPost(
+        action: String,
+        payload: JSONObject,
+        connection: GitConnection? = null,
+    ): JSONObject? = withContext(Dispatchers.IO) {
+        try {
+            val request = gitRequest(connection)
+                .url("$baseUrl/api/git/review/$action")
+                .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            client.newCall(request).execute().use { response ->
+                val bodyStr = response.body?.string() ?: return@withContext null
+                JSONObject(bodyStr)
+            }
+        } catch (e: Exception) {
+            Log.d(TAG, "reviewPost($action) failed: ${e.message}")
+            null
+        }
+    }
 }
 

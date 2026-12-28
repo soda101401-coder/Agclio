@@ -1,97 +1,126 @@
 package com.agclio.data.git
 
-import com.agclio.core.resources.R
-import com.agclio.data.local.SharedProjectGitScope
 import android.content.Context
+import com.agclio.core.resources.R
+import com.agclio.data.daemon.GitApiClient
+import com.agclio.data.local.RuntimeEnvironment
+import com.agclio.data.local.RustPublicServices
+import com.agclio.data.local.RustPublicServices.GitConnection
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.util.UUID
+import org.json.JSONObject
 
 /** Manual checkout and review only. Never assigns a worktree to an Agent. */
 internal object GitDetachedReviewRepository {
     class Review internal constructor(
-        internal val scope: SharedProjectGitScope,
+        internal val project: String,
+        internal val runtimeId: String,
         internal val root: String,
-        internal val commonIdentity: String,
-        internal val checkout: ScopedDetachedReviewCheckout,
-    ) {
-        val path get() = checkout.path
-        val base get() = checkout.base
+        val path: String,
+        val base: String,
+        internal val commonDir: String,
+        internal val adminDir: String,
+    )
+
+    private fun connection(runtimeId: String): GitConnection =
+        GitConnection(RustPublicServices.gitConnectionScope(runtimeId))
+
+    private fun parseReview(project: String, runtimeId: String, json: JSONObject): Review {
+        check(json.optBoolean("success", false))
+        val root = json.getString("root")
+        val path = json.getString("path")
+        val base = json.getString("base")
+        val commonDir = json.getString("commonDir")
+        val adminDir = json.getString("adminDir")
+        check(root.isNotBlank() && path.isNotBlank() && GitReviewIdentity.validOid(base))
+        return Review(project, runtimeId, root, path, base, commonDir, adminDir)
     }
 
-    private suspend fun SharedProjectGitScope.read(args: List<String>, cwd: String = directory): String {
-        val result = git(args, cwd)
-        check(result.exitCode == 0)
-        return result.output.removeSuffix("\n")
+    suspend fun create(
+        context: Context,
+        workspacePath: String,
+        runtime: RuntimeEnvironment,
+        expectedRoot: String,
+        expectedHead: String,
+    ): Result<Review> = guarded(context) {
+        val project = workspacePath.removePrefix("file://")
+        val payload = JSONObject()
+            .put("project", project)
+            .put("expectedRoot", expectedRoot)
+            .put("expectedHead", expectedHead)
+        val reply = checkNotNull(GitApiClient.reviewPost("create", payload, connection(runtime.id)))
+        parseReview(project, runtime.id, reply)
     }
 
-    private suspend fun SharedProjectGitScope.common(cwd: String) =
-        identity(read(listOf("rev-parse", "--path-format=absolute", "--git-common-dir"), cwd))
-
-    suspend fun create(context: Context, scope: SharedProjectGitScope, expectedRoot: String, expectedHead: String): Result<Review> =
-        guarded(context) {
-            val root = scope.read(listOf("rev-parse", "--show-toplevel"))
-            check(root == expectedRoot)
-            val common = scope.common(root)
-            val source = scope.identity(root)
-            val head = scope.read(listOf("rev-parse", "--verify", "HEAD^{commit}"), root)
-            check(GitReviewIdentity.validOid(expectedHead) && head == expectedHead)
-            val path = GitReviewIdentity.sibling(root, head, UUID.randomUUID().toString().replace("-", "").take(12))
-            check(!scope.hostPath(path).exists())
-            val filtersOff = scope.filtersDisabled(root)
-            scope.verify()
-            check(scope.identity(root) == source && scope.common(root) == common &&
-                scope.read(listOf("rev-parse", "--verify", "HEAD^{commit}"), root) == head)
-            val added = scope.git(filtersOff + listOf("worktree", "add", "--detach", "--", path, head), root, timeout = 45)
-            check(added.exitCode == 0)
-            // A timeout or failed proof never triggers retry, cleanup, merge or checkout of any branch.
-            val review = bind(scope, root, path, common)
-            check(review.checkout.selectedHead == head)
-            review
-        }
-
-    suspend fun open(context: Context, scope: SharedProjectGitScope, expectedRoot: String, path: String): Result<Review> =
-        guarded(context) {
-            val root = scope.read(listOf("rev-parse", "--show-toplevel"))
-            check(root == expectedRoot)
-            bind(scope, root, path, scope.common(root))
-        }
-
-    private suspend fun bind(scope: SharedProjectGitScope, root: String, path: String, common: String): Review {
-        val checkout = ScopedDetachedReviewCheckout.capture(scope, root, path, common)
-        return Review(scope, root, common, checkout)
+    suspend fun open(
+        context: Context,
+        workspacePath: String,
+        runtime: RuntimeEnvironment,
+        expectedRoot: String,
+        path: String,
+    ): Result<Review> = guarded(context) {
+        val project = workspacePath.removePrefix("file://")
+        val payload = JSONObject()
+            .put("project", project)
+            .put("expectedRoot", expectedRoot)
+            .put("path", path)
+        val reply = checkNotNull(GitApiClient.reviewPost("open", payload, connection(runtime.id)))
+        parseReview(project, runtime.id, reply)
     }
 
     suspend fun inspect(context: Context, review: Review): Result<GitRepoSnapshot> = guarded(context) {
-        val current = bind(review.scope, review.root, review.path, review.commonIdentity)
-        check(review.checkout.isSameCheckout(current.checkout))
-        val tracked = review.scope.read(review.scope.filtersDisabled(review.path) +
-            listOf("diff", "--no-ext-diff", "--no-textconv", "--no-renames",
-            "--name-status", "-z", review.base, "--"), review.path)
-            .split('\u0000').filter { it.isNotEmpty() }
-        check(tracked.size % 2 == 0)
-        val untracked = review.scope.read(listOf("ls-files", "--others", "--exclude-standard", "-z"), review.path)
-            .split('\u0000').filter { it.isNotEmpty() }
-        val changes = tracked.chunked(2).map { (status, path) -> GitFileChange(path, status, false, false) } +
-            untracked.map { GitFileChange(it, "?", false, true) }
-        check(review.checkout.isSameCheckout(bind(review.scope, review.root, review.path, review.commonIdentity).checkout))
+        val payload = JSONObject()
+            .put("project", review.project)
+            .put("root", review.root)
+            .put("path", review.path)
+            .put("base", review.base)
+            .put("commonDir", review.commonDir)
+            .put("adminDir", review.adminDir)
+        val reply = checkNotNull(GitApiClient.reviewPost("inspect", payload, connection(review.runtimeId)))
+        check(reply.optBoolean("success", false))
+        val array = reply.optJSONArray("changes")
+        val changes = buildList {
+            if (array != null) {
+                for (i in 0 until array.length()) {
+                    val item = array.getJSONObject(i)
+                    add(
+                        GitFileChange(
+                            path = item.getString("path"),
+                            status = item.getString("status"),
+                            staged = item.optBoolean("staged", false),
+                            untracked = item.optBoolean("untracked", false),
+                        )
+                    )
+                }
+            }
+        }
         GitRepoSnapshot(review.path, "", 0, 0, changes.sortedBy { it.path }, emptyList())
     }
 
     suspend fun diff(context: Context, review: Review, change: GitFileChange): Result<String> = guarded(context) {
         check(!change.untracked)
-        check(review.checkout.isSameCheckout(bind(review.scope, review.root, review.path, review.commonIdentity).checkout))
-        val diff = review.scope.read(review.scope.filtersDisabled(review.path) + listOf("diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", review.base, "--", change.path),
-            review.path)
-        check(review.checkout.isSameCheckout(bind(review.scope, review.root, review.path, review.commonIdentity).checkout))
-        diff.ifBlank { context.getString(R.string.agclio_git_workbench_no_text_diff) }
+        val payload = JSONObject()
+            .put("project", review.project)
+            .put("root", review.root)
+            .put("path", review.path)
+            .put("base", review.base)
+            .put("commonDir", review.commonDir)
+            .put("adminDir", review.adminDir)
+            .put("file", change.path)
+        val reply = checkNotNull(GitApiClient.reviewPost("diff", payload, connection(review.runtimeId)))
+        check(reply.optBoolean("success", false))
+        reply.optString("diff", "").ifBlank { context.getString(R.string.agclio_git_workbench_no_text_diff) }
     }
 
     private suspend fun <T> guarded(context: Context, block: suspend () -> T): Result<T> =
         withContext(Dispatchers.IO) {
-            try { Result.success(block()) }
-            catch (e: CancellationException) { throw e }
-            catch (_: Exception) { Result.failure(IllegalStateException(context.getString(R.string.git_review_unconfirmed))) }
+            try {
+                Result.success(block())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                Result.failure(IllegalStateException(context.getString(R.string.git_review_unconfirmed)))
+            }
         }
 }
