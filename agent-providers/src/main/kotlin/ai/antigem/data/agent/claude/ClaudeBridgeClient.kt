@@ -233,32 +233,8 @@ class ClaudeBridgeClient(
             value.also { remoteRevisions[key] = RemoteRevision(base, header, it) }
         fun prior(key: String): JSONObject = remoteRevisions[key]?.takeIf { it.base == base && it.header == header }?.value
             ?: error("配置版本已变化，请重新加载后保存。")
-        fun patch(old: JSONObject, next: JSONObject): JSONObject {
-            val out = JSONObject()
-            for (key in old.keys()) if (!next.has(key)) out.put(key, JSONObject.NULL)
-            for (key in next.keys()) {
-                val a = old.opt(key)
-                val b = next.get(key)
-                if (a is JSONObject && b is JSONObject) {
-                    val p = patch(a, b)
-                    if (p.length() > 0) out.put(key, p)
-                } else if (!old.has(key) || a.toString() != b.toString()) out.put(key, b)
-            }
-            return out
-        }
         val result = when (operation) {
-            "settings" -> remember("settings", manage("config", operation))
-            "save-settings" -> {
-                val old = prior("settings")
-                val desired = args.getJSONObject("settings")
-                manage("config", operation, JSONObject().put("expected_revision", old.getString("revision"))
-                    .put("patch", patch(old.getJSONObject("settings"), desired))).also {
-                    remember("settings", JSONObject().put("revision", it.getString("revision")).put("settings", desired))
-                }
-            }
-            "save-chat-default" -> manage("config", operation, JSONObject()
-                .put("expected_revision", prior("settings").getString("revision"))
-                .put("chat_default", args.getJSONObject("chat_default"))).also { remember("settings", it) }
+            "settings", "save-settings", "save-chat-default" -> manage("config", operation, args)
             "mcp-add", "mcp-remove", "plugin", "plugins" -> manage("config", operation, args)
             "providers" -> remember("providers", manage("storage", operation))
             "save-provider", "delete-provider" -> {
@@ -291,7 +267,6 @@ class ClaudeBridgeClient(
                 val data = request("models/" + operation.removePrefix("provider-"), args)
                 if (operation == "provider-import") {
                     remoteRevisions.remove("providers")
-                    remoteRevisions.remove("settings")
                 }
                 if (operation == "provider-fetch") data.getJSONObject("data") else data
             }
@@ -332,13 +307,14 @@ class ClaudeBridgeClient(
         nativeManage<ClaudeSettingsResponse>("settings", targetRuntimeId = targetRuntimeId)
             ?: Result.failure(unmanagedRemoteError())
 
-    suspend fun saveSettings(settings: kotlinx.serialization.json.JsonObject, targetRuntimeId: String? = settingsRuntimeId()): Result<BridgeSimpleResponse> =
-        nativeManage<BridgeSimpleResponse>("save-settings", args = org.json.JSONObject().put("settings", org.json.JSONObject(settings.toString())), targetRuntimeId = targetRuntimeId)
+    suspend fun saveSettings(settings: kotlinx.serialization.json.JsonObject, expectedRevision: String, targetRuntimeId: String? = settingsRuntimeId()): Result<ClaudeSettingsResponse> =
+        nativeManage<ClaudeSettingsResponse>("save-settings", args = JSONObject().put("desired_settings", JSONObject(settings.toString()))
+            .put("expected_revision", expectedRevision), targetRuntimeId = targetRuntimeId)
             ?: Result.failure(unmanagedRemoteError())
 
-    suspend fun saveChatDefault(change: kotlinx.serialization.json.JsonObject, targetRuntimeId: String?): Result<ClaudeSettingsResponse> =
+    suspend fun saveChatDefault(change: kotlinx.serialization.json.JsonObject, expectedRevision: String, targetRuntimeId: String?): Result<ClaudeSettingsResponse> =
         nativeManage<ClaudeSettingsResponse>("save-chat-default",
-            args = JSONObject().put("chat_default", JSONObject(change.toString())), targetRuntimeId = targetRuntimeId)
+            args = JSONObject().put("chat_default", JSONObject(change.toString())).put("expected_revision", expectedRevision), targetRuntimeId = targetRuntimeId)
             ?: Result.failure(IllegalStateException("Claude 原生聊天默认设置不可用。"))
 
     // ---- custom providers

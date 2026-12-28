@@ -202,6 +202,8 @@ struct SettingsPatch {
     #[serde(default)]
     patch:Value,
     #[serde(default)]
+    desired_settings:Option<Value>,
+    #[serde(default)]
     chat_default:Option<ChatDefaultChange>,
 }
 
@@ -305,14 +307,33 @@ fn patch_object(target:&mut Value,patch:&Value) {
         }
     } else {*target=patch.clone();}
 }
+// UI submits the desired object with its observed file revision. Only Rust
+// resolves the native merge patch, after comparing the current revision.
+fn desired_diff(old:&Value, next:&Value)->Value {
+    let (Some(old),Some(next))=(old.as_object(),next.as_object()) else{return next.clone()};
+    let mut out=serde_json::Map::new();
+    for key in old.keys() {if !next.contains_key(key){out.insert(key.clone(),Value::Null);}}
+    for (key,value) in next {
+        match old.get(key) {
+            Some(previous) if previous==value=>{},
+            Some(previous) if previous.is_object()&&value.is_object()=>{
+                let patch=desired_diff(previous,value);
+                if patch.as_object().is_some_and(|p|!p.is_empty()){out.insert(key.clone(),patch);}
+            }
+            _=>{out.insert(key.clone(),value.clone());}
+        }
+    }
+    Value::Object(out)
+}
 fn settings_write(req:SettingsPatch)->io::Result<Value> {
     let path=settings_path(&req.config_dir)?;
     let (mut settings,revision)=read_settings(&path)?;
     if revision!=req.expected_revision {return Err(invalid("Claude settings revision changed"));}
-    let typed=req.chat_default.is_some();
-    let patch=match (req.patch, req.chat_default) {
-        (patch, None) if patch.is_object() => patch,
-        (Value::Null, Some(change)) => default_change_patch(&settings, change)?,
+    let typed=req.chat_default.is_some()||req.desired_settings.is_some();
+    let patch=match (req.patch, req.chat_default,req.desired_settings) {
+        (patch, None,None) if patch.is_object() => patch,
+        (Value::Null, Some(change),None) => default_change_patch(&settings, change)?,
+        (Value::Null,None,Some(desired)) if desired.is_object()=>desired_diff(&settings,&desired),
         _ => return Err(invalid("Provide exactly one Claude settings change")),
     };
     if typed && patch.as_object().is_some_and(|object| object.is_empty()) {
@@ -392,7 +413,7 @@ async fn remote_manage(State(host):State<ControlHost>,
                     Err(_)=>return fail(StatusCode::BAD_REQUEST,"Invalid Claude chat default"),
                 }
             } else {None};
-            settings_patch(State(host),Json(SettingsPatch{config_dir:config.config_dir,expected_revision:revision.into(),patch:args["patch"].clone(),chat_default})).await
+            settings_patch(State(host),Json(SettingsPatch{config_dir:config.config_dir,expected_revision:revision.into(),patch:args["patch"].clone(),desired_settings:args.get("desired_settings").cloned(),chat_default})).await
         }
         "plugins"=>plugins_route(State(host),Json(plan)).await,
         "plugin"=>{
@@ -445,6 +466,29 @@ pub(super) fn routes()->Router<ControlHost> {
 mod tests {
     use super::*;
     #[test]
+    fn desired_settings_revision_and_native_receipt() {
+        let dir=tempfile::tempdir().unwrap();
+        let config=dir.path().canonicalize().unwrap();
+        let path=config.join("settings.json");
+        std::fs::write(&path,br#"{"a":{"keep":1,"remove":2},"obsolete":true,"array":[1,2],"null":null}"#).unwrap();
+        let (mut old,revision)=read_settings(&path).unwrap();
+        let desired=json!({"a":{"keep":1,"add":3},"array":[4],"null":null});
+        let patch=desired_diff(&old,&desired);
+        assert_eq!(patch,json!({"a":{"remove":null,"add":3},"obsolete":null,"array":[4]}));
+        patch_object(&mut old,&patch);
+        assert_eq!(old,desired);
+        let save=|revision:&str,desired:Value|settings_write(SettingsPatch{config_dir:config.clone(),expected_revision:revision.into(),patch:Value::Null,desired_settings:Some(desired),chat_default:None});
+        let receipt=save(&revision,desired.clone()).unwrap();
+        assert_eq!(receipt["settings"],desired);
+        let next=receipt["revision"].as_str().unwrap();
+        assert_ne!(revision,next);
+        assert!(save(&revision,json!({"bad":true})).is_err());
+        let unchanged=save(next,desired).unwrap();
+        assert_eq!(unchanged["revision"],next);
+        assert!(desired_diff(&old,&old).as_object().unwrap().is_empty());
+    }
+
+    #[test]
     fn settings_patch_retains_unrelated_native_keys() {
         let mut v=json!({"permissions":{"ask":["Bash"],"defaultMode":"default"},"hooks":{"Stop":[]},"env":{"A":"B"}});
         patch_object(&mut v,&json!({"permissions":{"defaultMode":"plan"}}));
@@ -464,7 +508,7 @@ mod tests {
         std::fs::write(&path,serde_json::to_vec(&original).unwrap()).unwrap();
         let (_,revision)=read_settings(&path).unwrap();
         let update=|revision:&str, chat_default| settings_write(SettingsPatch {
-            config_dir:dir.clone(), expected_revision:revision.to_owned(), patch:Value::Null, chat_default:Some(chat_default),
+            config_dir:dir.clone(), expected_revision:revision.to_owned(), patch:Value::Null, desired_settings:None, chat_default:Some(chat_default),
         });
         assert!(update("stale",ChatDefaultChange::Model{value:None}).is_err());
         let saved=update(&revision,ChatDefaultChange::Effort{

@@ -473,23 +473,11 @@ object RustClaudeRuntime {
                         host.call(path, wrap(native), timeout)
                     }
                 }
+                fun revisionKey(key: String) = "$profile:${runtime.identity.id}:$key"
                 fun remember(key: String, value: JSONObject): JSONObject =
-                    value.also { revisions[profile + ":" + runtime.identity.id + ":" + key] = host.generation to it }
-                fun prior(key: String): JSONObject = revisions[profile + ":" + runtime.identity.id + ":" + key]?.takeIf { it.first == host.generation }?.second
+                    value.also { revisions[revisionKey(key)] = host.generation to it }
+                fun prior(key: String): JSONObject = revisions[revisionKey(key)]?.takeIf { it.first == host.generation }?.second
                     ?: error("配置版本已变化，请重新加载后保存。")
-                fun patch(old: JSONObject, next: JSONObject): JSONObject {
-                    val out = JSONObject()
-                    for (key in old.keys()) if (!next.has(key)) out.put(key, JSONObject.NULL)
-                    for (key in next.keys()) {
-                        val a = old.opt(key)
-                        val b = next.get(key)
-                        if (a is JSONObject && b is JSONObject) {
-                            val p = patch(a, b)
-                            if (p.length() > 0) out.put(key, p)
-                        } else if (!old.has(key) || a.toString() != b.toString()) out.put(key, b)
-                    }
-                    return out
-                }
                 val result = when (operation) {
                     "login-start" -> {
                         val method = args.getString("method")
@@ -524,19 +512,13 @@ object RustClaudeRuntime {
                     "sandbox" -> JSONObject().put("success", true)
                         .put("enabled", false).put("available", false).put("verified", false)
                         .put("reason", "Android 本地运行使用应用权限边界，不启动 CLI 嵌套沙箱。")
-                    "settings" -> remember("settings", host.call("/api/local/claude/control/settings/read", configBody))
-                    "save-settings" -> {
-                        val old = prior("settings")
-                        val desired = args.getJSONObject("settings")
-                        host.call("/api/local/claude/control/settings/patch", configBody
-                            .put("expected_revision", old.getString("revision"))
-                            .put("patch", patch(old.getJSONObject("settings"), desired))).also {
-                            remember("settings", JSONObject().put("revision", it.getString("revision")).put("settings", desired))
-                        }
-                    }
-                    "save-chat-default" -> host.call("/api/local/claude/control/settings/patch", configBody
-                        .put("expected_revision", prior("settings").getString("revision"))
-                        .put("chat_default", args.getJSONObject("chat_default"))).also { remember("settings", it) }
+                    "settings" -> host.call("/api/local/claude/control/settings/read", configBody)
+                    "save-settings", "save-chat-default" -> host.call("/api/local/claude/control/settings/patch", configBody
+                        .put("expected_revision", args.getString("expected_revision"))
+                        .apply {
+                            if (operation == "save-settings") put("desired_settings", args.getJSONObject("desired_settings"))
+                            else put("chat_default", args.getJSONObject("chat_default"))
+                        })
                     "plugins" -> {
                         val plugins = control("/api/local/claude/control/catalog/plugins", 130)
                         val marketplaces = control("/api/local/claude/control/catalog/marketplaces", 70)
@@ -577,8 +559,7 @@ object RustClaudeRuntime {
                     "provider-restart" -> host.call("/api/local/claude/storage/providers/restart",
                         args.put("config_dir", config.absolutePath), 60)
                     "provider-import" -> host.call("/api/local/claude/storage/providers/import", configBody).also {
-                        revisions.remove(runtime.identity.id + ":settings")
-                        revisions.remove(runtime.identity.id + ":providers")
+                        revisions.remove(revisionKey("providers"))
                     }
                     "providers" -> remember("providers", host.call("/api/local/claude/storage/providers/list", configBody))
                     "save-provider", "delete-provider" -> {

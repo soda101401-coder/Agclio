@@ -37,6 +37,8 @@ class ClaudeConfigManager(
     private val _chatDefaults = MutableStateFlow<ClaudeChatDefaults?>(null)
     val chatDefaults: StateFlow<ClaudeChatDefaults?> = _chatDefaults.asStateFlow()
     private var settingsOrigin: String? = null
+    private var settingsRevision: String? = null
+    private val settingsGate = kotlinx.coroutines.sync.Mutex()
 
     private val _settingsPath = MutableStateFlow("")
     val settingsPath: StateFlow<String> = _settingsPath.asStateFlow()
@@ -68,68 +70,80 @@ class ClaudeConfigManager(
         saveSettings(next, onSaved = { loadSandbox() })
     }
 
+    private fun clearSettings(error: String? = null) {
+        settingsOrigin = null
+        settingsRevision = null
+        _settings.value = null
+        _chatDefaults.value = null
+        _settingsPath.value = ""
+        _settingsError.value = error
+    }
+
+    private fun publishSettings(origin: String, response: ClaudeSettingsResponse): Boolean {
+        // The editable revision travels with this exact native read/write receipt.
+        if (!response.success || response.revision.isNullOrBlank() || origin != client.settingsScope()) return false
+        settingsOrigin = origin
+        settingsRevision = response.revision
+        _settingsPath.value = response.path
+        _settings.value = response.settings
+        _chatDefaults.value = response.chat_defaults
+        _settingsError.value = null
+        return true
+    }
+
     fun loadSettings() {
         val origin = client.settingsScope()
         val runtimeId = client.settingsRuntimeId()
-        if (settingsOrigin != origin) {
-            settingsOrigin = null
-            _settings.value = null
-            _chatDefaults.value = null
-            _settingsPath.value = ""
-            _settingsError.value = null
-        }
-        scope.launch {
+        if (settingsOrigin != origin) clearSettings()
+        scope.launch { settingsGate.withLock {
+            if (origin != client.settingsScope()) return@withLock
             client.settings(runtimeId)
-                .onSuccess {
+                .onSuccess { response ->
                     if (origin != client.settingsScope()) return@onSuccess
-                    _settingsPath.value = it.path
-                    if (it.success) {
-                        settingsOrigin = origin
-                        _settings.value = it.settings
-                        _chatDefaults.value = it.chat_defaults
-                        _settingsError.value = null
-                    } else {
-                        settingsOrigin = null
-                        _settings.value = null
-                        _chatDefaults.value = null
-                        _settingsError.value = it.error
+                    if (!publishSettings(origin, response)) {
+                        val error = response.error ?: "Claude 配置版本未确认。"
+                        if (settingsOrigin == origin) _settingsError.value = error else clearSettings(error)
                     }
                 }
                 .onFailure {
                     if (origin == client.settingsScope()) {
-                        settingsOrigin = null
-                        _settings.value = null
-                        _chatDefaults.value = null
-                        _settingsError.value = it.message
+                        if (settingsOrigin == origin) _settingsError.value = it.message else clearSettings(it.message)
                     }
                 }
-        }
+        } }
     }
 
     fun saveSettings(newSettings: JsonObject, feedback: String = "已保存", onSaved: (() -> Unit)? = null) {
         val origin = client.settingsScope()
         val runtimeId = client.settingsRuntimeId()
-        if (settingsOrigin != origin) {
+        val revision = settingsRevision
+        if (settingsOrigin != origin || revision.isNullOrBlank()) {
             loadSettings()
             _messages.tryEmit("请先读取当前环境的 Claude 配置。")
             return
         }
-        scope.launch {
-            if (origin != client.settingsScope()) return@launch
-            client.saveSettings(newSettings, runtimeId)
-                .onSuccess {
-                    if (it.success) {
-                        if (origin == client.settingsScope()) {
-                            _settings.value = newSettings
-                            _settingsError.value = null
-                            _messages.tryEmit(feedback)
-                            onSettingsChanged()
-                            onSaved?.invoke()
-                        }
-                    } else _messages.tryEmit("保存失败：${it.error}")
+        scope.launch { settingsGate.withLock {
+            if (origin != client.settingsScope() || settingsOrigin != origin) return@withLock
+            if (settingsRevision != revision) {
+                _messages.tryEmit("Claude 配置已变化，请重新编辑。")
+                return@withLock
+            }
+            client.saveSettings(newSettings, revision, runtimeId)
+                .onSuccess { response ->
+                    if (origin != client.settingsScope()) return@onSuccess
+                    if (publishSettings(origin, response)) {
+                        _messages.tryEmit(feedback)
+                        onSettingsChanged()
+                        onSaved?.invoke()
+                    } else _messages.tryEmit("保存失败：${response.error.orEmpty()}")
                 }
-                .onFailure { _messages.tryEmit("保存失败：${it.message}") }
-        }
+                .onFailure {
+                    if (origin == client.settingsScope()) {
+                        _messages.tryEmit("保存失败：${it.message}")
+                        loadSettings()
+                    }
+                }
+        } }
     }
 
     fun currentChatDefaults(): ClaudeChatDefaults? =
@@ -138,15 +152,13 @@ class ClaudeConfigManager(
     fun saveChatDefault(expected: ClaudeChatDefaults, change: JsonObject) {
         val origin = client.settingsScope()
         val runtime = client.settingsRuntimeId()
-        if (settingsOrigin != origin || _chatDefaults.value !== expected) return
-        scope.launch {
-            if (origin != client.settingsScope() || _chatDefaults.value !== expected) return@launch
-            client.saveChatDefault(change, runtime).onSuccess { response ->
+        val revision = settingsRevision
+        if (settingsOrigin != origin || _chatDefaults.value !== expected || revision.isNullOrBlank()) return
+        scope.launch { settingsGate.withLock {
+            if (origin != client.settingsScope() || _chatDefaults.value !== expected || settingsRevision != revision) return@withLock
+            client.saveChatDefault(change, revision, runtime).onSuccess { response ->
                 if (origin != client.settingsScope()) return@onSuccess
-                if (response.success && response.chat_defaults != null) {
-                    _settings.value = response.settings
-                    _chatDefaults.value = response.chat_defaults
-                    _settingsError.value = null
+                if (response.chat_defaults != null && publishSettings(origin, response)) {
                     _messages.tryEmit("已保存")
                     onSettingsChanged()
                 } else _messages.tryEmit("保存失败：${response.error.orEmpty()}")
@@ -156,7 +168,7 @@ class ClaudeConfigManager(
                     loadSettings()
                 }
             }
-        }
+        } }
     }
 
     /** Sets (or removes, when [value] is null) a top-level key. */

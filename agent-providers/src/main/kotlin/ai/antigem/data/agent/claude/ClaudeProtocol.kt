@@ -295,6 +295,7 @@ data class ClaudeSettingsResponse(
     val settings: JsonObject = JsonObject(emptyMap()),
     val error: String? = null,
     val chat_defaults: ClaudeChatDefaults? = null,
+    val revision: String? = null,
 )
 
 @Serializable
