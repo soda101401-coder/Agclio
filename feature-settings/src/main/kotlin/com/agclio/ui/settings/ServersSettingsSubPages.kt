@@ -146,6 +146,7 @@ private suspend fun probeBridge(resources: Resources, base: String, token: Strin
 
 internal enum class RuntimePage(@StringRes val titleRes: Int, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
     CONNECTION(R.string.agclio_server_subpage_page_connection, DsRoundedIcons.Runtime),
+    PASEO_HOSTS(R.string.paseo_hosts_title, DsRoundedIcons.Server),
     HOST_TASKS(R.string.agclio_server_subpage_page_host_tasks, DsRoundedIcons.Server),
     STRATEGY(R.string.settings_app_runtime_strategy, DsRoundedIcons.Runtime),
     PATHS(R.string.agclio_server_subpage_page_paths, DsRoundedIcons.Terminal),

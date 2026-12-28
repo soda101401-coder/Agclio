@@ -36,6 +36,7 @@ enum class ProviderId(val wire: String) {
     @SerialName("acp") ACP("acp"),
     @SerialName("agy") AGY("agy"),
     @SerialName("dsh") DSH("dsh"),
+    @SerialName("paseo") PASEO("paseo"),
     /** Decode-only legacy history owner. Never instantiate a backend. */
 }
 

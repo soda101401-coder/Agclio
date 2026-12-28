@@ -50,7 +50,7 @@ fun ProviderId.toAgentKind(): AgentKind = when (this) {
     ProviderId.CLAUDE -> AgentKind.CLAUDE
     ProviderId.OPENCODE -> AgentKind.OPENCODE
     ProviderId.DSH -> AgentKind.DSH
-    ProviderId.AGY, ProviderId.ACP -> AgentKind.AGY
+    ProviderId.AGY, ProviderId.ACP, ProviderId.PASEO -> AgentKind.AGY
 }
 
 fun Conversation.toProviderId(): ProviderId = when {
@@ -643,6 +643,7 @@ internal fun SessionSnapshot.nativeTerminalReceipt(): com.agclio.domain.model.Ag
             turn == value(ext["openCodeTerminal"]?.objOrNull(), "executionId")
         ProviderId.ACP -> runtime != null && execution != null &&
             runtime == value(ext, "runtimeId") && execution == value(ext, "executionId")
+        ProviderId.PASEO -> false
     }
     if (!owned) return null
     return com.agclio.domain.model.AgentNativeTerminalReceipt(

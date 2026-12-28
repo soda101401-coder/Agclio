@@ -79,6 +79,7 @@ internal data class RustProviderSessionPolicy(
                 requireFocusedSessionOnImplicitSend = true,
             ),
             ProviderId.OPENCODE to DEFAULT,
+            ProviderId.PASEO to DEFAULT,
             ProviderId.DSH to RustProviderSessionPolicy(
                 directRoutePrefix = "dsh-direct:",
                 attachStreamAfterResume = true,

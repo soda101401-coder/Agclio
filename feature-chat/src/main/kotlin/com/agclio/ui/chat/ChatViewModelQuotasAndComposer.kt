@@ -139,7 +139,7 @@ internal fun ChatViewModel.buildUnifiedRustQuotasFlow(
     if (windows.isEmpty()) return@combine emptyList()
     // Account windows are not interchangeable with model buckets or another execution's quotas.
     val (primary, secondary) = when (provider) {
-        ProviderId.AGY, ProviderId.ACP -> return@combine emptyList()
+        ProviderId.AGY, ProviderId.ACP, ProviderId.PASEO -> return@combine emptyList()
         ProviderId.CLAUDE -> return@combine emptyList()
         ProviderId.CODEX -> {
             val scopes = windows.groupBy { it.id.substringBeforeLast(':') }
