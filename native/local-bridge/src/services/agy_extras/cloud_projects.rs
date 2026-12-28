@@ -8,10 +8,10 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::OnceLock};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct Owner {
-    host: String, runtime_id: String, generation: u64, profile: String, account: String,
+pub(super) struct Owner {
+    host: String, pub(super) runtime_id: String, pub(super) generation: u64, pub(super) profile: String, account: String,
 }
-fn owner(lease: &CloudHubOwner) -> Owner {
+pub(super) fn owner(lease: &CloudHubOwner) -> Owner {
     static HOST: OnceLock<String> = OnceLock::new();
     Owner { host: HOST.get_or_init(generate_ephemeral_id).clone(), runtime_id: lease.endpoint.runtime_id.clone(),
         generation: lease.endpoint.generation, profile: lease.endpoint.profile.clone(), account: lease.account.clone() }
@@ -19,11 +19,11 @@ fn owner(lease: &CloudHubOwner) -> Owner {
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase")]
-struct RemoteResource {
+pub(super) struct RemoteResource {
     #[serde(rename = "type")] kind: String,
-    resource_id: String, display_name: String, icon_url: String, url: String, is_private: bool, default_branch: String,
+    resource_id: String, pub(super) display_name: String, icon_url: String, url: String, is_private: bool, default_branch: String,
 }
-type ResourceKey = (String, String);
+pub(super) type ResourceKey = (String, String);
 impl RemoteResource {
     fn key(&self) -> ResourceKey { (self.kind.clone(), self.resource_id.clone()) }
     fn valid(&self) -> bool { !self.kind.trim().is_empty() && !self.resource_id.trim().is_empty() }
@@ -50,7 +50,7 @@ impl Action {
         | Self::Delete { project_id } | Self::Resources { project_id, .. } => project_id } }
 }
 
-fn resource_map(items: &[RemoteResource]) -> Result<BTreeMap<ResourceKey, RemoteResource>, String> {
+pub(super) fn resource_map(items: &[RemoteResource]) -> Result<BTreeMap<ResourceKey, RemoteResource>, String> {
     if items.len() > 2000 || items.iter().any(|item| !item.valid()) { return Err("Invalid native project resource descriptor".into()); }
     let map: BTreeMap<_,_> = items.iter().map(|item| (item.key(), item.clone())).collect();
     if map.len() != items.len() { return Err("Duplicate native project resource identity".into()); }

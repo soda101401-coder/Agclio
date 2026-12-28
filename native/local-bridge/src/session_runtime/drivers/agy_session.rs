@@ -68,6 +68,7 @@ impl ProviderDriver for AgyDriver {
                 "AskSideQuestion".to_owned(),
                 "WarmUpEnvironment".to_owned(),
                 "FetchSandboxPort".to_owned(),
+                "cloud_extensions".to_owned(),
                 "GetMcpServerStates".to_owned(),
                 "ToggleMcpServer".to_owned(),
                 "RefreshMcpServers".to_owned(),

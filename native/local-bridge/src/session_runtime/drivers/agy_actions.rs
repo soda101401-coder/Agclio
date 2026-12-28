@@ -48,6 +48,13 @@ impl AgyDriver {
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             match action {
+                "cloud_extensions" => {
+                    if key.profile != ctx.profile {
+                        return Err(DriverError::conflict("AGY cloud profile changed"));
+                    }
+                    crate::services::agy_extras::cloud_extensions::execute(
+                        &ctx.profile, ctx.runtime_selection(), params).await
+                }
                 "AskSideQuestion" => self.ask_side_question(ctx, key, &params).await,
                 "WarmUpEnvironment" | "FetchSandboxPort" => self.cloud_session_action(ctx, key, action, &params).await,
                 "RewindUserMessage" => {

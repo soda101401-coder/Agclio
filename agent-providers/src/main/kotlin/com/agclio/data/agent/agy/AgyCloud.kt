@@ -5,6 +5,11 @@ import com.agclio.data.session.AgyCloudOwnerV2
 import com.agclio.data.session.AgyCloudResourceV2
 import com.agclio.data.session.AgyCloudMutationV2
 import com.agclio.data.session.RustBridgeControlStore
+import com.agclio.data.session.SessionRuntimeJson
+import com.agclio.data.remote.RemoteServerManager
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import com.agclio.data.remote.services.withAgyHubJsonAccount
 import com.agclio.data.local.LocalServerManager
 import com.agclio.data.preferences.AuthPreferences
@@ -286,12 +291,12 @@ object AgyCloud {
     data class ResourceKey(val type: String, val id: String)
     data class ResourceOrigin internal constructor(val endpoint: String, val bridge: String,
         val rust: Boolean, val host: String?, val generation: Long?, val account: Long, val execution: Long,
-        val cloudOwner: AgyCloudOwnerV2? = null)
+        val cloudOwner: AgyCloudOwnerV2? = null, val runtimeId: String? = null)
     fun resourceOrigin(): ResourceOrigin {
         val status = LocalServerManager.agyHubPreviewStatus.value
         return ResourceOrigin(AuthPreferences.currentHubUrl, AuthPreferences.currentBridgeHttpUrl,
             LocalServerManager.ownsAgyHub(), status.hostGeneration, status.generation,
-            status.accountRevision, AgyAccounts.executionGeneration)
+            status.accountRevision, AgyAccounts.executionGeneration, runtimeId = status.runtimeId.takeIf { LocalServerManager.ownsAgyHub() })
     }
     fun projectOrigin(): ResourceOrigin = resourceOrigin().copy(cloudOwner = RustBridgeControlStore.currentAgyCloudOwner())
     fun resourceKey(resource: AgyCloudResourceV2) = ResourceKey(resource.type, resource.resourceId)
@@ -300,7 +305,47 @@ object AgyCloud {
             (origin.cloudOwner == null || projectOrigin() == origin)) { "云端账户或 Hub 已变化，请重新打开项目。" }
     }
 
+    // Old standalone remote Hubs have no Rust SessionRuntime. Preserve that explicit contract,
+    // never fall back to the direct Hub protocol for a managed connection or failed operation.
+    private fun legacyRemote() = AuthPreferences.isRemoteEndpoint() && !RemoteServerManager.usesManagedRustAgy()
+
+    private suspend fun cloudExtension(origin: ResourceOrigin, operation: String,
+        projectOwned: Boolean = false, arguments: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit = {}
+    ): Result<Pair<AgyCloudOwnerV2, JsonElement>> = runCatching {
+        fun sameOrigin() = enabled.value && resourceOrigin() == origin.copy(cloudOwner = null) &&
+            (!projectOwned || projectOrigin() == origin)
+        check(sameOrigin()) { "云端账户或 Hub 已变化，请重新打开项目。" }
+        val scope = RustBridgeControlStore.captureAgySessionScope()
+        val reviewed = origin.cloudOwner
+        val runtime = reviewed?.runtimeId ?: origin.runtimeId
+        val generation = reviewed?.generation ?: origin.generation.takeIf { origin.rust }
+        val params = buildJsonObject {
+            put("operation", operation)
+            reviewed?.let { put("owner", SessionRuntimeJson.encodeToJsonElement(AgyCloudOwnerV2.serializer(), it)) }
+            generation?.let { put("generation", it) }
+            arguments()
+        }
+        val receipt = RustBridgeControlStore.agySessionAction(scope, "provider-defaults",
+            "cloud_extensions", params, runtimeId = runtime).getOrThrow().jsonObject
+        check(sameOrigin()) { "云端连接已变化，请刷新核对。" }
+        val owner = SessionRuntimeJson.decodeFromString(AgyCloudOwnerV2.serializer(), checkNotNull(receipt["owner"]).toString())
+        check(owner.profile == scope.profile && (runtime == null || owner.runtimeId == runtime) &&
+            (generation == null || owner.generation == generation) && (reviewed == null || owner == reviewed))
+        owner to checkNotNull(receipt["value"])
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
     suspend fun resourceProviders(origin: ResourceOrigin): Result<List<ResourceProvider>> =
+        if (legacyRemote()) legacyResourceProviders(origin)
+        else cloudExtension(origin, "providers", projectOwned = true).mapCatching { (_, data) ->
+            JSONArray(data.toString()).jsonObjects().map { ResourceProvider(it.getString("type"), it.getString("name")) }
+        }
+
+    suspend fun resources(origin: ResourceOrigin, provider: ResourceProvider): Result<List<AgyCloudResourceV2>> =
+        if (legacyRemote()) legacyResources(origin, provider)
+        else cloudExtension(origin, "resources", projectOwned = true) { put("providerType", provider.type) }
+            .mapCatching { (_, data) -> JSONArray(data.toString()).jsonObjects().map { it.toCloudResource() } }
+
+    private suspend fun legacyResourceProviders(origin: ResourceOrigin): Result<List<ResourceProvider>> =
         withAgyHubJsonAccount(origin.endpoint) { client ->
             checkOrigin(origin)
             val response = client.unary(
@@ -321,7 +366,7 @@ object AgyCloud {
 
     /** Exposes only resource descriptors. Picker OAuth tokens are deliberately
      * not passed to the app UI, browser or a separate credential store. */
-    suspend fun resources(origin: ResourceOrigin, provider: ResourceProvider): Result<List<AgyCloudResourceV2>> =
+    private suspend fun legacyResources(origin: ResourceOrigin, provider: ResourceProvider): Result<List<AgyCloudResourceV2>> =
         withAgyHubJsonAccount(origin.endpoint) { client ->
             checkOrigin(origin)
             val advertised = client.unary(
@@ -397,6 +442,22 @@ object AgyCloud {
     }
 
     suspend fun plugins(): Result<List<CloudPlugin>> {
+        if (legacyRemote()) return legacyPlugins()
+        val origin = resourceOrigin()
+        return cloudExtension(origin, "plugins").mapCatching { (owner, data) ->
+            val reviewed = origin.copy(cloudOwner = owner)
+            JSONArray(data.toString()).jsonObjects().map { plugin ->
+                CloudPlugin(plugin.getString("id"), plugin.getString("name"), plugin.jsonString("description"),
+                    plugin.jsonString("logoUrl"), plugin.getBoolean("connected"), plugin.getBoolean("expired"),
+                    plugin.jsonString("account"), plugin.getJSONArray("connections").jsonObjects().map { item ->
+                        CloudConnection(item.getString("id"), item.getString("account"), item.getString("state"),
+                            item.getBoolean("connected"), item.getBoolean("expired"), item.getBoolean("canDisconnect"))
+                    }, reviewed)
+            }
+        }
+    }
+
+    private suspend fun legacyPlugins(): Result<List<CloudPlugin>> {
         val origin = resourceOrigin()
         return withAgyHubJsonAccount(origin.endpoint) { client ->
             checkOrigin(origin)
@@ -438,6 +499,11 @@ object AgyCloud {
      * Antigravity page. A provider's native HTTPS authorization URL is opened
      * unchanged, without attaching our signed-in Google email. */
     suspend fun connectUrl(pluginId: String, origin: ResourceOrigin = resourceOrigin()): Result<String> =
+        if (legacyRemote()) legacyConnectUrl(pluginId, origin)
+        else cloudExtension(origin, "authorize") { put("pluginId", pluginId) }
+            .mapCatching { (_, data) -> (data as kotlinx.serialization.json.JsonPrimitive).content }
+
+    private suspend fun legacyConnectUrl(pluginId: String, origin: ResourceOrigin): Result<String> =
         withAgyHubJsonAccount(origin.endpoint) { client ->
             checkOrigin(origin)
             val p = client.unary(
@@ -464,6 +530,15 @@ object AgyCloud {
      * plugin. The RPC accepts account rather than connection ID, so require
      * exact uniqueness and re-read the native list before and after mutation. */
     suspend fun disconnectPlugin(plugin: CloudPlugin, connection: CloudConnection): Result<Unit> {
+        if (legacyRemote()) return legacyDisconnect(plugin, connection)
+        val origin = plugin.origin ?: return Result.failure(IllegalStateException("插件连接来源已失效"))
+        if (connection !in plugin.connections) return Result.failure(IllegalStateException("插件连接来源已变化"))
+        return cloudExtension(origin, "disconnect") {
+            put("pluginId", plugin.id); put("account", connection.account); put("connectionId", connection.id)
+        }.mapCatching { (_, data) -> check(data.toString() == "true") { "原生断开结果未确认" } }
+    }
+
+    private suspend fun legacyDisconnect(plugin: CloudPlugin, connection: CloudConnection): Result<Unit> {
         val origin = plugin.origin ?: return Result.failure(IllegalStateException("插件连接来源已失效"))
         return withAgyHubJsonAccount(origin.endpoint) { client ->
             checkOrigin(origin)

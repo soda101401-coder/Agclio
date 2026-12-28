@@ -269,7 +269,7 @@ internal fun ConnectionsTab(modifier: Modifier) {
                             kind = DsButtonKind.SECONDARY, enabled = !disconnectBusy, onClick = {
                                 error = null
                                 scope.launch {
-                                    AgyCloud.connectUrl(p.id, origin).onSuccess { url ->
+                                    AgyCloud.connectUrl(p.id, p.origin ?: origin).onSuccess { url ->
                                         if (AgyCloud.resourceOrigin() == origin) {
                                             runCatching { uri.openUri(url) }.onSuccess { connecting = true }
                                                 .onFailure { error = "无法打开官方授权页面" }
