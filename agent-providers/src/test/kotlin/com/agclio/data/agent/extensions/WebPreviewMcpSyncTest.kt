@@ -34,8 +34,9 @@ class WebPreviewMcpSyncTest {
 
     @Test
     fun `plan upserts when enabled and removes agclio entry when disabled`() {
-        val upsert = planLocalMcpAction(
-            agent = AgentKind.CODEX,
+        val upsert = planLocalMcpAction<WebPreviewMcpEndpoint>(
+            expectedPath = "/web-preview",
+            matches = { endpoint, actual -> webPreviewMcpMatches(endpoint, AgentKind.CODEX, actual) },
             shouldAttach = true,
             existingPresent = false,
             existingConfig = null,
@@ -44,8 +45,9 @@ class WebPreviewMcpSyncTest {
         assertTrue(upsert is LocalMcpAction.Upsert)
 
         val managedConfig: JsonObject = webPreviewMcpConfig(sampleEndpoint, AgentKind.CODEX)
-        val noOpWhenMatched = planLocalMcpAction(
-            agent = AgentKind.CODEX,
+        val noOpWhenMatched = planLocalMcpAction<WebPreviewMcpEndpoint>(
+            expectedPath = "/web-preview",
+            matches = { endpoint, actual -> webPreviewMcpMatches(endpoint, AgentKind.CODEX, actual) },
             shouldAttach = true,
             existingPresent = true,
             existingConfig = managedConfig,
@@ -53,8 +55,9 @@ class WebPreviewMcpSyncTest {
         )
         assertEquals(LocalMcpAction.NoOp, noOpWhenMatched)
 
-        val remove = planLocalMcpAction(
-            agent = AgentKind.CODEX,
+        val remove = planLocalMcpAction<WebPreviewMcpEndpoint>(
+            expectedPath = "/web-preview",
+            matches = { endpoint, actual -> webPreviewMcpMatches(endpoint, AgentKind.CODEX, actual) },
             shouldAttach = false,
             existingPresent = true,
             existingConfig = managedConfig,
@@ -63,8 +66,9 @@ class WebPreviewMcpSyncTest {
         assertEquals(LocalMcpAction.Remove, remove)
 
         val foreign = buildJsonObject { put("url", "https://custom.example.com/web-preview") }
-        val keepForeign = planLocalMcpAction(
-            agent = AgentKind.CODEX,
+        val keepForeign = planLocalMcpAction<WebPreviewMcpEndpoint>(
+            expectedPath = "/web-preview",
+            matches = { endpoint, actual -> webPreviewMcpMatches(endpoint, AgentKind.CODEX, actual) },
             shouldAttach = false,
             existingPresent = true,
             existingConfig = foreign,

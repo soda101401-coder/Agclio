@@ -4,6 +4,7 @@ import com.agclio.data.agent.extensions.AGCLIO_TEAM_MCP_NAME
 import com.agclio.data.agent.extensions.LocalMcpAction
 import com.agclio.data.agent.extensions.planLocalMcpAction
 import com.agclio.data.agent.extensions.teamMcpConfig
+import com.agclio.data.agent.extensions.teamMcpMatches
 import com.agclio.data.local.RustPublicServices.TeamMcpEndpoint
 import com.agclio.domain.model.AgentKind
 import kotlinx.serialization.json.JsonPrimitive
@@ -75,8 +76,9 @@ class AgyLocalTeamTest {
         val teamEntry = teamMcpConfig(endpoint, AgentKind.AGY)
         assertEquals(
             LocalMcpAction.Upsert(endpoint, replacing = false),
-            planLocalMcpAction(
-                agent = AgentKind.AGY,
+            planLocalMcpAction<TeamMcpEndpoint>(
+                expectedPath = "/api/mcp/team",
+                matches = { endpoint, actual -> teamMcpMatches(endpoint, AgentKind.AGY, actual) },
                 shouldAttach = true,
                 existingPresent = false,
                 existingConfig = null,
@@ -85,8 +87,9 @@ class AgyLocalTeamTest {
         )
         assertEquals(
             LocalMcpAction.NoOp,
-            planLocalMcpAction(
-                agent = AgentKind.AGY,
+            planLocalMcpAction<TeamMcpEndpoint>(
+                expectedPath = "/api/mcp/team",
+                matches = { endpoint, actual -> teamMcpMatches(endpoint, AgentKind.AGY, actual) },
                 shouldAttach = true,
                 existingPresent = true,
                 existingConfig = teamEntry,
@@ -100,8 +103,9 @@ class AgyLocalTeamTest {
         }
         assertEquals(
             LocalMcpAction.NoOp,
-            planLocalMcpAction(
-                agent = AgentKind.AGY,
+            planLocalMcpAction<TeamMcpEndpoint>(
+                expectedPath = "/api/mcp/team",
+                matches = { endpoint, actual -> teamMcpMatches(endpoint, AgentKind.AGY, actual) },
                 shouldAttach = true,
                 existingPresent = true,
                 existingConfig = userEntry,
@@ -110,8 +114,9 @@ class AgyLocalTeamTest {
         )
         assertEquals(
             LocalMcpAction.Remove,
-            planLocalMcpAction(
-                agent = AgentKind.AGY,
+            planLocalMcpAction<TeamMcpEndpoint>(
+                expectedPath = "/api/mcp/team",
+                matches = { endpoint, actual -> teamMcpMatches(endpoint, AgentKind.AGY, actual) },
                 shouldAttach = false,
                 existingPresent = true,
                 existingConfig = teamEntry,

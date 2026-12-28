@@ -1,7 +1,7 @@
 //! Native Codex instructions use the exact CODEX_HOME pair from its launch
 //! binding. Publish an immutable revision, then change only the actual
 //! app-server user's config pointer with its native expectedVersion CAS.
-use super::Codex;
+use super::{Codex, config_layer::user_layer};
 use crate::codex_turn_meta::RolloutPaths;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -267,7 +267,6 @@ pub(super) async fn write(codex: Codex, params: Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-use super::config_layer::user_layer;
     use std::os::unix::fs::symlink;
     #[test]
     fn immutable_revisions_use_real_profile_codex_home_and_keep_old_content() {

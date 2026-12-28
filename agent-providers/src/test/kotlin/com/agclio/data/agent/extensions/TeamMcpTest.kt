@@ -83,8 +83,9 @@ class TeamMcpTest {
 
         assertEquals(
             LocalMcpAction.Upsert(endpoint, replacing = false),
-            planLocalMcpAction(
-                agent = AgentKind.CODEX,
+            planLocalMcpAction<TeamMcpEndpoint>(
+                expectedPath = "/api/mcp/team",
+                matches = { endpoint, actual -> teamMcpMatches(endpoint, AgentKind.CODEX, actual) },
                 shouldAttach = true,
                 existingPresent = false,
                 existingConfig = null,
@@ -93,8 +94,9 @@ class TeamMcpTest {
         )
         assertEquals(
             LocalMcpAction.NoOp,
-            planLocalMcpAction(
-                agent = AgentKind.CODEX,
+            planLocalMcpAction<TeamMcpEndpoint>(
+                expectedPath = "/api/mcp/team",
+                matches = { endpoint, actual -> teamMcpMatches(endpoint, AgentKind.CODEX, actual) },
                 shouldAttach = true,
                 existingPresent = true,
                 existingConfig = current,
@@ -103,8 +105,9 @@ class TeamMcpTest {
         )
         assertEquals(
             LocalMcpAction.Upsert(endpoint, replacing = true),
-            planLocalMcpAction(
-                agent = AgentKind.CODEX,
+            planLocalMcpAction<TeamMcpEndpoint>(
+                expectedPath = "/api/mcp/team",
+                matches = { endpoint, actual -> teamMcpMatches(endpoint, AgentKind.CODEX, actual) },
                 shouldAttach = true,
                 existingPresent = true,
                 existingConfig = stale,
@@ -113,8 +116,9 @@ class TeamMcpTest {
         )
         assertEquals(
             LocalMcpAction.NoOp,
-            planLocalMcpAction(
-                agent = AgentKind.CODEX,
+            planLocalMcpAction<TeamMcpEndpoint>(
+                expectedPath = "/api/mcp/team",
+                matches = { endpoint, actual -> teamMcpMatches(endpoint, AgentKind.CODEX, actual) },
                 shouldAttach = true,
                 existingPresent = true,
                 existingConfig = foreign,
@@ -123,8 +127,9 @@ class TeamMcpTest {
         )
         assertEquals(
             LocalMcpAction.NoOp,
-            planLocalMcpAction(
-                agent = AgentKind.OPENCODE,
+            planLocalMcpAction<TeamMcpEndpoint>(
+                expectedPath = "/api/mcp/team",
+                matches = { endpoint, actual -> teamMcpMatches(endpoint, AgentKind.OPENCODE, actual) },
                 shouldAttach = true,
                 existingPresent = true,
                 existingConfig = null,
@@ -133,8 +138,9 @@ class TeamMcpTest {
         )
         assertEquals(
             LocalMcpAction.NoOp,
-            planLocalMcpAction(
-                agent = AgentKind.CLAUDE,
+            planLocalMcpAction<TeamMcpEndpoint>(
+                expectedPath = "/api/mcp/team",
+                matches = { endpoint, actual -> teamMcpMatches(endpoint, AgentKind.CLAUDE, actual) },
                 shouldAttach = true,
                 existingPresent = false,
                 existingConfig = null,
@@ -143,8 +149,9 @@ class TeamMcpTest {
         )
         assertEquals(
             LocalMcpAction.Remove,
-            planLocalMcpAction(
-                agent = AgentKind.CLAUDE,
+            planLocalMcpAction<TeamMcpEndpoint>(
+                expectedPath = "/api/mcp/team",
+                matches = { endpoint, actual -> teamMcpMatches(endpoint, AgentKind.CLAUDE, actual) },
                 shouldAttach = false,
                 existingPresent = true,
                 existingConfig = current,
@@ -153,8 +160,9 @@ class TeamMcpTest {
         )
         assertEquals(
             LocalMcpAction.NoOp,
-            planLocalMcpAction(
-                agent = AgentKind.DSH,
+            planLocalMcpAction<TeamMcpEndpoint>(
+                expectedPath = "/api/mcp/team",
+                matches = { endpoint, actual -> teamMcpMatches(endpoint, AgentKind.DSH, actual) },
                 shouldAttach = false,
                 existingPresent = true,
                 existingConfig = current,

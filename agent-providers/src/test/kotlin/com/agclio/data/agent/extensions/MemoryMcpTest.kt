@@ -83,31 +83,31 @@ class MemoryMcpTest {
 
         assertEquals(
             LocalMcpAction.Upsert(endpoint, replacing = false),
-            planLocalMcpAction(AgentKind.CODEX, shouldAttach = true, existingPresent = false, existingConfig = null, resolveEndpoint = { endpoint }),
+            planLocalMcpAction<MemoryMcpEndpoint>(expectedPath = "/api/mcp/memory", matches = { endpoint, actual -> memoryMcpMatches(endpoint, AgentKind.CODEX, actual) }, shouldAttach = true, existingPresent = false, existingConfig = null, resolveEndpoint = { endpoint }),
         )
         assertEquals(
             LocalMcpAction.NoOp,
-            planLocalMcpAction(AgentKind.CODEX, shouldAttach = true, existingPresent = true, existingConfig = current, resolveEndpoint = { endpoint }),
+            planLocalMcpAction<MemoryMcpEndpoint>(expectedPath = "/api/mcp/memory", matches = { endpoint, actual -> memoryMcpMatches(endpoint, AgentKind.CODEX, actual) }, shouldAttach = true, existingPresent = true, existingConfig = current, resolveEndpoint = { endpoint }),
         )
         assertEquals(
             LocalMcpAction.Upsert(endpoint, replacing = true),
-            planLocalMcpAction(AgentKind.CODEX, shouldAttach = true, existingPresent = true, existingConfig = stale, resolveEndpoint = { endpoint }),
+            planLocalMcpAction<MemoryMcpEndpoint>(expectedPath = "/api/mcp/memory", matches = { endpoint, actual -> memoryMcpMatches(endpoint, AgentKind.CODEX, actual) }, shouldAttach = true, existingPresent = true, existingConfig = stale, resolveEndpoint = { endpoint }),
         )
         assertEquals(
             LocalMcpAction.NoOp,
-            planLocalMcpAction(AgentKind.CODEX, shouldAttach = true, existingPresent = true, existingConfig = foreign, resolveEndpoint = { endpoint }),
+            planLocalMcpAction<MemoryMcpEndpoint>(expectedPath = "/api/mcp/memory", matches = { endpoint, actual -> memoryMcpMatches(endpoint, AgentKind.CODEX, actual) }, shouldAttach = true, existingPresent = true, existingConfig = foreign, resolveEndpoint = { endpoint }),
         )
         assertEquals(
             LocalMcpAction.NoOp,
-            planLocalMcpAction(AgentKind.OPENCODE, shouldAttach = true, existingPresent = true, existingConfig = null, resolveEndpoint = { endpoint }),
+            planLocalMcpAction<MemoryMcpEndpoint>(expectedPath = "/api/mcp/memory", matches = { endpoint, actual -> memoryMcpMatches(endpoint, AgentKind.OPENCODE, actual) }, shouldAttach = true, existingPresent = true, existingConfig = null, resolveEndpoint = { endpoint }),
         )
         assertEquals(
             LocalMcpAction.Remove,
-            planLocalMcpAction(AgentKind.CLAUDE, shouldAttach = false, existingPresent = true, existingConfig = current, resolveEndpoint = { endpoint }),
+            planLocalMcpAction<MemoryMcpEndpoint>(expectedPath = "/api/mcp/memory", matches = { endpoint, actual -> memoryMcpMatches(endpoint, AgentKind.CLAUDE, actual) }, shouldAttach = false, existingPresent = true, existingConfig = current, resolveEndpoint = { endpoint }),
         )
         assertEquals(
             LocalMcpAction.NoOp,
-            planLocalMcpAction(AgentKind.DSH, shouldAttach = false, existingPresent = true, existingConfig = current, isExistingEnabled = false, resolveEndpoint = { endpoint }),
+            planLocalMcpAction<MemoryMcpEndpoint>(expectedPath = "/api/mcp/memory", matches = { endpoint, actual -> memoryMcpMatches(endpoint, AgentKind.DSH, actual) }, shouldAttach = false, existingPresent = true, existingConfig = current, isExistingEnabled = false, resolveEndpoint = { endpoint }),
         )
     }
 }
