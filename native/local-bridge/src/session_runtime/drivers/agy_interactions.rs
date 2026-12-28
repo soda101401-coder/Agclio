@@ -11,6 +11,9 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[path = "agy_question_answers.rs"]
+mod question_answers;
+
 pub(crate) const STEERING_TAG: &str = "agclio:steer";
 
 static ID_COUNTER: AtomicU64 = AtomicU64::new(1);
@@ -737,46 +740,7 @@ fn build_single_interaction_body(
             let skip_all = payload
                 .and_then(|p| p["skipped"].as_bool().or_else(|| p["skip"].as_bool()))
                 .unwrap_or(false);
-            let responses = payload
-                .and_then(|p| p["responses"].as_array())
-                .map(|arr| {
-                    arr.iter()
-                        .map(|item| {
-                            let options: Vec<Value> = item["options"]
-                                .as_array()
-                                .into_iter()
-                                .flatten()
-                                .map(|opt| {
-                                    let text = opt["text"]
-                                        .as_str()
-                                        .filter(|s| !s.is_empty())
-                                        .or_else(|| opt["label"].as_str())
-                                        .unwrap_or("");
-                                    json!({
-                                        "id": opt["id"].as_str().unwrap_or(""),
-                                        "text": text
-                                    })
-                                })
-                                .collect();
-                            let selected: Vec<String> = item["selectedOptionIds"]
-                                .as_array()
-                                .into_iter()
-                                .flatten()
-                                .filter_map(Value::as_str)
-                                .map(str::to_owned)
-                                .collect();
-                            json!({
-                                "question": item["question"].as_str().unwrap_or(""),
-                                "options": options,
-                                "isMultiSelect": item["isMultiSelect"].as_bool().unwrap_or(selected.len() > 1),
-                                "selectedOptionIds": selected,
-                                "writeInResponse": item["writeInResponse"].as_str().unwrap_or(""),
-                                "skipped": item["skipped"].as_bool().unwrap_or(skip_all)
-                            })
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default();
+            let responses = question_answers::native_responses(payload, pending, skip_all)?;
             interaction.insert(
                 "askQuestion".to_owned(),
                 json!({

@@ -253,6 +253,7 @@ object UnifiedChatRequestMapper {
                     }
                     is JsonObject -> {
                         val label = optElem.str("label")
+                            ?: optElem.str("text")
                             ?: optElem.str("name")
                             ?: optElem.str("title")
                             ?: optElem.str("value")
@@ -331,7 +332,7 @@ object UnifiedChatRequestPayloads {
     ): JsonObject = buildJsonObject {
         put("answers", buildJsonObject {
             questionnaire.questions.zip(responses).forEach { (question, response) ->
-                val values = response.selectedOptionIds.orEmpty() +
+                val values = if (response.skipped == true) emptyList() else response.selectedOptionIds.orEmpty() +
                     listOfNotNull(response.writeInResponse?.trim()?.takeIf { it.isNotEmpty() })
                 put(question.id, buildJsonArray { values.forEach { add(JsonPrimitive(it)) } })
             }
@@ -340,6 +341,7 @@ object UnifiedChatRequestPayloads {
             questionnaire.questions.zip(responses).forEach { (question, response) ->
                 add(buildJsonObject {
                     put("questionId", question.id)
+                    if (response.skipped == true) put("skipped", true)
                     put("selectedOptionIds", buildJsonArray {
                         response.selectedOptionIds.orEmpty().forEach { add(JsonPrimitive(it)) }
                     })

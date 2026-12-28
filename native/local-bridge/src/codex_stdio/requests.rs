@@ -2,6 +2,8 @@
 //! admission to the writer until the native typed, thread-scoped resolution.
 use super::*;
 use std::sync::Weak;
+#[path = "interaction_intent.rs"]
+mod intent;
 
 pub(super) struct NativeRequest {
     id: Value,
@@ -128,16 +130,24 @@ impl Codex {
         // Admission and transport form one owned operation. Dropping the HTTP
         // request cannot strand an admitted approval between checking and writing.
         let sent = tokio::spawn(async move {
-            let id = {
+            let (id, field, value) = {
                 let mut session = codex.inner.lock().await;
                 if !session.running || *codex.stop_requested.borrow() {
                     return not_dispatched("Codex app-server is unavailable");
                 }
+                let Some(request) = session.pending.get(&key).filter(|request| !request.replied &&
+                    expected_thread.as_deref().is_none_or(|thread| request.thread() == Some(thread))) else {
+                    return not_dispatched("Unknown Codex request for this thread");
+                };
+                let (field, value) = match intent::native_reply(&request.frame, field, value) {
+                    Ok(reply) => reply,
+                    Err(error) => return not_dispatched(&error.message),
+                };
                 let Some(id) = session.take_reply(&key, expected_thread.as_deref()) else {
                     return not_dispatched("Unknown Codex request for this thread");
                 };
                 session.reply_writes += 1;
-                id
+                (id, field, value)
             };
             let mut frame = json!({"id": id});
             frame[field] = value;

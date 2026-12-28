@@ -2,8 +2,6 @@ package com.agclio.ui.team
 
 import com.agclio.data.agent.team.DotGroupExecutionUpdate
 import com.agclio.data.agent.team.DotGroupNativeRequest
-import com.agclio.data.session.ProviderId
-import com.agclio.data.session.SessionRuntimeJson
 import com.agclio.data.session.ToolRecord
 import com.agclio.domain.model.ExecutionState
 import com.agclio.theme.AgclioDesign
@@ -28,9 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -113,13 +109,7 @@ internal fun TeamDotGroupNativeRequests(controller: TeamDotController, roomId: S
                 submittingIds = submitting,
                 onRespondQuestion = { req, responses ->
                     if (responses == null) submit(req, error = UnifiedChatRequestPayloads.questionCancelError())
-                    else if (pending.singleOrNull { it.item == req.raw }?.provider == ProviderId.AGY &&
-                        req.raw.kind == "ask_question") {
-                        val native = SessionRuntimeJson.encodeToJsonElement(
-                            ListSerializer(com.agclio.data.remote.dto.AskQuestionResponseItemDto.serializer()), responses,
-                        )
-                        submit(req, result = JsonObject(mapOf("responses" to native)))
-                    } else submit(req, result = UnifiedChatRequestPayloads.questionResult(req.questionnaire, responses))
+                    else submit(req, result = UnifiedChatRequestPayloads.questionResult(req.questionnaire, responses))
                 },
                 onRespondElicitation = { req, action, content ->
                     if (req is UnifiedChatRequest.Unsupported) submit(req, error = UnifiedChatRequestPayloads.questionCancelError())

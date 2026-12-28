@@ -742,13 +742,6 @@ internal fun AgentComposerRequests(
             onRespondQuestion = { req, responses ->
                 if (responses == null) {
                     submitUnified(req, error = UnifiedChatRequestPayloads.questionCancelError())
-                } else if (sessionKey?.provider == com.agclio.data.session.ProviderId.AGY && req.raw.kind == "ask_question") {
-                    // Hub needs the native question, options and write-in response even
-                    // when the Rust approval arrived ahead of the transcript.
-                    submitUnified(req, result = com.agclio.data.session.SessionRuntimeJson.encodeToJsonElement(
-                        kotlinx.serialization.builtins.ListSerializer(com.agclio.data.remote.dto.AskQuestionResponseItemDto.serializer()),
-                        responses,
-                    ).let { native -> JsonObject(mapOf("responses" to native)) })
                 } else {
                     submitUnified(req, result = UnifiedChatRequestPayloads.questionResult(req.questionnaire, responses))
                 }

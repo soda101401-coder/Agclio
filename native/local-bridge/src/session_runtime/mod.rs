@@ -27,7 +27,7 @@ mod turn_receipts;
 mod turn_submission;
 mod memory_jobs;
 mod github_ci;
-
+pub(crate) mod question_intent;
 #[cfg(test)]
 mod tests;
 

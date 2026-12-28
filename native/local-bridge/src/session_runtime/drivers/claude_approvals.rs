@@ -253,7 +253,8 @@ fn build_ask_user_question_input(orig_input: &Value, res: &Value) -> Result<Valu
     updated.remove("annotations");
     let reports_unanswered = res["reportsUnanswered"].as_bool().unwrap_or(false);
 
-    if let Some(ans_obj) = res["answers"].as_object() {
+    let structured = crate::session_runtime::question_intent::is_structured_response(res);
+    if let Some(ans_obj) = res["answers"].as_object().filter(|_| !structured) {
         updated.insert("answers".to_owned(), Value::Object(ans_obj.clone()));
         if let Some(ann) = res["annotations"].as_object() {
             if !ann.is_empty() {
@@ -276,14 +277,15 @@ fn build_ask_user_question_input(orig_input: &Value, res: &Value) -> Result<Valu
             }
         }
     } else if let Some(responses) = res["responses"].as_array() {
-        for (idx, resp) in responses.iter().enumerate() {
-            let q = resp["question"]
-                .as_str()
-                .and_then(|prompt| questions.iter().find(|q| q["question"].as_str() == Some(prompt)))
-                .or_else(|| questions.get(idx));
-            let prompt = resp["question"]
-                .as_str()
-                .or_else(|| q.and_then(|q| q["question"].as_str()))
+        let ordered = if structured {
+            crate::session_runtime::question_intent::ordered_responses(&questions, responses)?
+                .into_iter().map(|(question, response)| (Some(question), response)).collect::<Vec<_>>()
+        } else { responses.iter().enumerate().map(|(idx, response)| {
+            let q = response["question"].as_str().and_then(|prompt| questions.iter().find(|q| q["question"].as_str() == Some(prompt))).or_else(|| questions.get(idx));
+            (q, response)
+        }).collect() };
+        for (q, resp) in ordered {
+            let prompt = if structured { q.and_then(|q| q["question"].as_str()) } else { resp["question"].as_str().or_else(|| q.and_then(|q| q["question"].as_str())) }
                 .ok_or_else(|| DriverError::bad_request("AskUserQuestion response missing prompt"))?;
             let multi = q.and_then(|q| q["multiSelect"].as_bool()).unwrap_or(false);
             let skipped = resp["skipped"].as_bool().unwrap_or(false);
@@ -320,7 +322,7 @@ fn build_ask_user_question_input(orig_input: &Value, res: &Value) -> Result<Valu
             let note = if skipped {
                 ""
             } else {
-                resp["writeInResponse"].as_str().unwrap_or("").trim()
+                resp[if structured { "customText" } else { "writeInResponse" }].as_str().unwrap_or("").trim()
             };
             let answer = if multi {
                 let mut parts = selected_labels.clone();
@@ -361,4 +363,27 @@ fn build_ask_user_question_input(orig_input: &Value, res: &Value) -> Result<Valu
         updated.insert("annotations".to_owned(), Value::Object(annotations));
     }
     Ok(Value::Object(updated))
+}
+
+#[cfg(test)]
+mod common_question_tests {
+    use super::*;
+    #[test]
+    fn common_response_resolves_native_prompt_value_and_note() {
+        let input = json!({"questions":[
+            {"id":"a","question":"Choose","multiSelect":false,"options":[{"id":"first","label":"Native A"}]},
+            {"question":"Other","multiSelect":false}
+        ]});
+        let response = json!({"answers":{"a":["wrong"]},"responses":[
+            {"questionId":"q_2","selectedOptionIds":[],"skipped":true},
+            {"questionId":"a","selectedOptionIds":["first"],"customText":"note"}
+        ]});
+        let native = build_ask_user_question_input(&input,&response).unwrap();
+        assert_eq!(native["answers"],json!({"Choose":"Native A"}));
+        assert_eq!(native["annotations"],json!({"Choose":{"notes":"note"}}));
+        let mut bad=response;bad["responses"][0]["questionId"]=json!("other");
+        assert!(build_ask_user_question_input(&input,&bad).is_err());
+        let legacy=json!({"answers":{"Choose":"legacy"}});
+        assert_eq!(build_ask_user_question_input(&input,&legacy).unwrap()["answers"],legacy["answers"]);
+    }
 }

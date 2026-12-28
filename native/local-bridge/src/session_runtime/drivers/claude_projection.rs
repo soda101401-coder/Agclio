@@ -466,7 +466,7 @@ fn project_control_request(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: &
                 kind,
                 preview,
                 options,
-                payload: req.clone(),
+                payload: if req["tool_name"] == "AskUserQuestion" { let mut raw=req.clone();raw["presentation"]=super::super::question_intent::question_presentation(&req["input"]);raw } else { req.clone() },
             },
         },
     );
