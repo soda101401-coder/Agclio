@@ -1,3 +1,4 @@
+
 package com.agclio.data.automation
 
 import android.accessibilityservice.AccessibilityService
@@ -117,7 +118,7 @@ class AutomationAccessibilityService : AccessibilityService() {
             gestureEngine.cancel()
             observers.forEach { it.onHumanTouchInterrupt() }
         }
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && event.displayId == Display.DEFAULT_DISPLAY) {
             event.packageName?.toString()?.let { foregroundPackage = it }
             event.className?.toString()?.let { foregroundClass = it }
         }

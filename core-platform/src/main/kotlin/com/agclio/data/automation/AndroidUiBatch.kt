@@ -1,3 +1,4 @@
+
 package com.agclio.data.automation
 
 import com.agclio.core.platform.R
@@ -31,7 +32,7 @@ internal class AndroidUiBatch(
 
     private fun activeRoot(prefetch: Int = 0): AccessibilityNodeInfo {
         checkAccess()
-        return service.getRootInActiveWindow(prefetch) ?: throw GuiBatchStop("No active window.")
+        return AndroidUiTreeRead.root(service, prefetch) ?: throw GuiBatchStop("No active window.")
     }
 
     private val origin = activeRoot()

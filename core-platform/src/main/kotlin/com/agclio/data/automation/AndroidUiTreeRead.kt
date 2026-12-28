@@ -1,7 +1,10 @@
+
 package com.agclio.data.automation
 
 import android.util.Log
+import android.view.Display
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 
 /** One traversal. Only aggregate timings and counts leave this reader. */
 internal class AndroidUiTreeRead {
@@ -12,7 +15,7 @@ internal class AndroidUiTreeRead {
     private var childCalls = 0
 
     fun activeRoot(service: AutomationAccessibilityService): AccessibilityNodeInfo? =
-        service.getRootInActiveWindow(PREFETCH)
+        root(service, PREFETCH)
 
     fun rootsReady() {
         rootsEnd = System.nanoTime()
@@ -38,9 +41,37 @@ internal class AndroidUiTreeRead {
     }
 
     companion object {
+        /** getRootInActiveWindow may refer to ANY logical display. All current phone tools
+         * (including coordinates and screenshots) use the default display only. */
+        fun root(service: AutomationAccessibilityService, prefetch: Int = 0): AccessibilityNodeInfo? =
+            withMainWindows(service) { windows ->
+                val active = windows.firstOrNull { it.isActive } ?: windows.firstOrNull { it.isFocused }
+                active?.getRoot(prefetch)
+            }
+
+        fun <T> withMainWindows(service: AutomationAccessibilityService, block: (List<AccessibilityWindowInfo>) -> T): T =
+            withDisplayWindowScope(service.windows, Display.DEFAULT_DISPLAY, { it.displayId },
+                { @Suppress("DEPRECATION") it.recycle() }, block)
+
+        fun ownsElement(service: AutomationAccessibilityService, node: AccessibilityNodeInfo): Boolean =
+            withMainWindows(service) { windows -> windows.any { it.id == node.windowId } }
+
         // Keep Android's hybrid order, but return each bounded batch with the requested node
         // before the next getChild can interrupt prefetch. No application-level node cache.
         const val PREFETCH = AccessibilityNodeInfo.FLAG_PREFETCH_DESCENDANTS_HYBRID or
             AccessibilityNodeInfo.FLAG_PREFETCH_UNINTERRUPTIBLE
     }
+}
+
+/** Filter before any content read and release every window, including rejected ones. */
+internal inline fun <W, T> withDisplayWindowScope(
+    windows: List<W>,
+    display: Int,
+    displayOf: (W) -> Int,
+    release: (W) -> Unit,
+    block: (List<W>) -> T,
+): T = try {
+    block(windows.filter { displayOf(it) == display })
+} finally {
+    windows.forEach(release)
 }

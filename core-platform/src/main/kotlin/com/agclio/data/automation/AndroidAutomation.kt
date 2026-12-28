@@ -1,3 +1,4 @@
+
 package com.agclio.data.automation
 
 import android.accessibilityservice.AccessibilityService
@@ -143,7 +144,7 @@ object AndroidAutomation {
     internal fun prepareBatch(svc: AutomationAccessibilityService, args: JSONObject, epoch: Long, admitted: (() -> Boolean)?): AndroidUiBatch {
         val snapshot = previousSnapshot ?: throw GuiBatchStop("Read a compact snapshot first.")
         return AndroidUiBatch(svc, epoch, args, snapshot, admitted, { id ->
-            elements[id]?.takeIf { it.refresh() && it.isVisibleToUser }
+            elements[id]?.takeIf { it.refresh() && it.isVisibleToUser && AndroidUiTreeRead.ownsElement(svc, it) }
         }) { root ->
             uiTree(svc, JSONObject().put("since_snapshot", snapshot.token), compact = true, checkedRoot = root)
         }
@@ -281,7 +282,7 @@ object AndroidAutomation {
     }
 
     internal fun foreground(svc: AutomationAccessibilityService): String {
-        val pkg = svc.getRootInActiveWindow(0)?.packageName ?: svc.foregroundPackage
+        val pkg = AndroidUiTreeRead.root(svc)?.packageName ?: svc.foregroundPackage
         return "In front: ${pkg ?: "unknown"}"
     }
 
@@ -296,7 +297,7 @@ object AndroidAutomation {
             put("screen_px", "${w}x$h")
             put("screen_on", power.isInteractive)
             put("locked", keyguard.isKeyguardLocked)
-            put("foreground_package", svc.getRootInActiveWindow(0)?.packageName ?: svc.foregroundPackage ?: JSONObject.NULL)
+            put("foreground_package", AndroidUiTreeRead.root(svc)?.packageName ?: svc.foregroundPackage ?: JSONObject.NULL)
             put("foreground_activity", svc.foregroundClass ?: JSONObject.NULL)
             put("screenshots", if (canTakeScreenshots()) "yes" else if (adb != null) "via ADB" else "no (needs Android 11+, Shizuku or ADB)")
             put("adb", adb?.serial ?: "not connected")
@@ -482,7 +483,9 @@ object AndroidAutomation {
         val previous = previousSnapshot
         forgetElements()
         val read = AndroidUiTreeRead()
-        val roots = if (allWindows) svc.windows.mapNotNull { w -> w.root?.let { "${w.title ?: it.packageName} (${windowType(w.type)})" to it } }
+        val roots = if (allWindows) AndroidUiTreeRead.withMainWindows(svc) { windows ->
+            windows.mapNotNull { w -> w.root?.let { "${w.title ?: it.packageName} (${windowType(w.type)})" to it } }
+        }
         else listOfNotNull((checkedRoot ?: read.activeRoot(svc))?.let { "${it.packageName}" to it })
         if (roots.isEmpty()) return "No window content available (the screen may be off, or showing a secure lock screen)."
         read.rootsReady()
@@ -567,9 +570,9 @@ object AndroidAutomation {
         else -> "other"
     }
 
-    private fun element(args: JSONObject): Pair<String?, AccessibilityNodeInfo?> {
+    private fun element(svc: AutomationAccessibilityService, args: JSONObject): Pair<String?, AccessibilityNodeInfo?> {
         val id = args.optString("element_id").trim().ifBlank { null } ?: return null to null
-        return id to elements[id]?.takeIf { it.refresh() && it.isVisibleToUser }
+        return id to elements[id]?.takeIf { it.refresh() && it.isVisibleToUser && AndroidUiTreeRead.ownsElement(svc, it) }
     }
 
     // ---------------- actions ----------------
@@ -581,7 +584,7 @@ object AndroidAutomation {
 
     private suspend fun tap(svc: AutomationAccessibilityService, args: JSONObject): JSONObject {
         val long = args.optBoolean("long_press")
-        val (id, node) = element(args)
+        val (id, node) = element(svc, args)
         val what: String
         if (id != null) {
             node ?: return staleElement(id)
@@ -606,7 +609,7 @@ object AndroidAutomation {
     }
 
     private suspend fun typeText(svc: AutomationAccessibilityService, args: JSONObject): JSONObject {
-        val (id, node) = element(args)
+        val (id, node) = element(svc, args)
         if (id != null && node == null) return staleElement(id)
         val input = args.getString("text")
         val append = args.optBoolean("append")
@@ -633,7 +636,7 @@ object AndroidAutomation {
 
     private suspend fun scroll(context: Context, svc: AutomationAccessibilityService, args: JSONObject): JSONObject {
         val direction = args.getString("direction").lowercase()
-        val (id, node) = element(args)
+        val (id, node) = element(svc, args)
         if (id != null) {
             node ?: return staleElement(id)
             val scrollable = generateSequence(node) { it.parent }.firstOrNull { it.isScrollable }
@@ -739,10 +742,14 @@ object AndroidAutomation {
         val gone = args.optBoolean("gone")
         val matched = awaitGuiCondition(svc.uiChanges, timeout, checkActive) {
             // Text search runs in the target app. Fetch roots lazily and skip descendant prefetch.
-            val found = svc.windows.asSequence().mapNotNull { it.getRoot(0) }
-                .ifEmpty { sequenceOf(svc.getRootInActiveWindow(0)).filterNotNull() }
-                .any { root -> root.findAccessibilityNodeInfosByText(wanted).any { it.isVisibleToUser } }
-            found != gone
+            AndroidUiTreeRead.withMainWindows(svc) { windows ->
+                var observed = false
+                val found = windows.asSequence().mapNotNull { it.getRoot(0) }.any { root ->
+                    observed = true
+                    root.findAccessibilityNodeInfosByText(wanted).any { it.isVisibleToUser }
+                }
+                observed && found != gone
+            }
         }
         if (matched) return text(if (gone) "\"$wanted\" is gone." else "\"$wanted\" is on screen.")
         return error("Timed out after ${timeout}ms: \"$wanted\" ${if (gone) "is still on screen" else "never appeared"}.")
