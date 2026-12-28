@@ -19,6 +19,7 @@ import com.agclio.data.agent.team.DotTurnObserver
 import com.agclio.data.local.LocalServerManager
 import com.agclio.data.local.RuntimeEnvironments
 import com.agclio.data.local.RustPublicServices
+import com.agclio.data.local.currentAgyMcpProfile
 import com.agclio.data.session.AgclioV2ServicesClient
 import com.agclio.data.session.AgclioSessionClient
 import com.agclio.data.session.TeamDispatchClient
@@ -236,6 +237,12 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
         @Volatile private var autoExecutionPolicy = DEFAULT_POLICY
         @Volatile private var mcpServerName: String? = null
 
+        private fun teamMcpOwnerCurrent(): Boolean = runCatching {
+            pinned.verifyWorkspaceScope()
+            currentHost() === host && host.isAlive &&
+                RustPublicServices.currentAgyMcpProfile(binding.runtime.id) == binding.profile
+        }.getOrDefault(false)
+
         suspend fun prepareNative()=withContext(Dispatchers.IO+pinned){
                 check(binding.isLive() && host.isAlive && currentHost()===host);pinned.verify()
                 if (teamMcpEndpoint != null && mcpServerName == null) {
@@ -244,7 +251,7 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
                         ?.let(::scopedTeamMcpName)
                     if (plannedName != null) {
                         mcpServerName = plannedName
-                        check(upsertAgyTeamMcp(app,teamMcpEndpoint,hubClient,hubUrl)==plannedName){"AGY Team MCP config was not confirmed"}
+                        check(upsertAgyTeamMcp(teamMcpEndpoint,hubUrl,::teamMcpOwnerCurrent)==plannedName){"AGY Team MCP config was not confirmed"}
                         val ready=withTimeoutOrNull(15_000){while(binding.isLive()){pinned.verify();val state=hubClient.getMcpServerStates(hubUrl).getOrNull()?.firstOrNull{it.name==plannedName && it.isEnabled && it.status=="MCP_SERVER_STATUS_READY" && it.tools.isNotEmpty()};if(state!=null)return@withTimeoutOrNull true;delay(250)};false}==true
                         check(ready){"AGY native Team MCP is not connected"}
                     }
@@ -340,7 +347,7 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
             val serverName = mcpServerName ?: return
             mcpServerName = null
             withContext(NonCancellable + Dispatchers.IO + pinned) {
-                removeAgyTeamMcp(app, serverName, hubClient, hubUrl)
+                teamMcpEndpoint?.let { removeAgyTeamMcp(serverName, it, hubUrl, ::teamMcpOwnerCurrent) }
             }
         }
 

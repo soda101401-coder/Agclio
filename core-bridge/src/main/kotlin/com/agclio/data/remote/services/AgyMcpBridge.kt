@@ -45,7 +45,8 @@ internal suspend fun captureAgyMcpOwner(hubUrl: String, stillCurrent: () -> Bool
     val framedHeader = AuthPreferences.currentFramedHeader
     val edge = AuthPreferences.edgeHeader()
     val remote = AuthPreferences.isRemoteEndpoint()
-    val pinned = if (remote) null else AgyHubPinnedOperation.capture()
+    val pinned = if (remote) null else (kotlinx.coroutines.currentCoroutineContext()[AgyHubPinnedOperation]
+        ?: AgyHubPinnedOperation.capture())
     val local = pinned?.binding
     val remoteHub = if (remote) {
         check(RemoteServerManager.usesManagedRustAgy()) { "远端未提供 Rust AGY MCP 接口。" }

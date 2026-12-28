@@ -44,23 +44,16 @@ class AgyLocalTeamTest {
     }
 
     @Test
-    fun upsertAndRemovePreserveSiblingServersAndExtraFields() {
-        val original = parseAgyMcpConfigObject(
-            """{"mcpServers":{"user-mcp":{"command":"node","args":["srv.js"]}},"custom":42}"""
-        )!!
-        val teamEntry = teamMcpConfig(endpoint, AgentKind.AGY)
-
-        val updated = withAgyMcpServer(original, AGCLIO_TEAM_MCP_NAME, teamEntry)
-        assertEquals(JsonPrimitive(42), updated["custom"])
-        val updatedServers = agyMcpServersOf(updated)
-        assertTrue("user-mcp" in updatedServers)
-        assertEquals(teamEntry, updatedServers[AGCLIO_TEAM_MCP_NAME])
-
-        val cleaned = withoutAgyMcpServer(updated, AGCLIO_TEAM_MCP_NAME)
-        assertEquals(JsonPrimitive(42), cleaned["custom"])
-        val cleanedServers = agyMcpServersOf(cleaned)
-        assertTrue("user-mcp" in cleanedServers)
-        assertFalse(AGCLIO_TEAM_MCP_NAME in cleanedServers)
+    fun cleanupOnlyMatchesTheOriginalTokenAndActor() {
+        val row = teamMcpConfig(endpoint, AgentKind.AGY)
+        assertTrue(agyTeamRowBelongsToActor(row, "sess-agy-1"))
+        assertFalse(agyTeamRowBelongsToActor(row, "different-actor"))
+        assertTrue(agyTeamRowMatches(endpoint, row))
+        val replacement = TeamMcpEndpoint(endpoint.url, endpoint.headers + ("X-Agclio-Team-Token" to "replacement"))
+        val replacementRow = teamMcpConfig(replacement, AgentKind.AGY)
+        assertTrue(agyTeamRowBelongsToActor(replacementRow, "sess-agy-1"))
+        assertFalse(agyTeamRowMatches(endpoint, replacementRow))
+        assertTrue(agyTeamRowMatches(replacement, replacementRow))
     }
 
     @Test

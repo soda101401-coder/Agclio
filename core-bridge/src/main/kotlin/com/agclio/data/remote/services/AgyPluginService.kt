@@ -140,32 +140,8 @@ class AgyPluginService(
         stillCurrent: () -> Boolean
     ): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            val initialHub = AuthPreferences.currentHubUrl
-            val initialBridge = AuthPreferences.currentBridgeHttpUrl
-            val initialAccount = com.agclio.data.remote.AgyAccounts.executionGeneration
-            val initialStatus = com.agclio.data.local.LocalServerManager.agyHubPreviewStatus.value
-            val initialRust = com.agclio.data.local.LocalServerManager.ownsAgyHub()
-            val initialBinding = com.agclio.data.local.LocalServerManager.currentAgyHubRpcBinding()
-            fun verify() {
-                val current = com.agclio.data.local.LocalServerManager.agyHubPreviewStatus.value
-                check(stillCurrent() && !AuthPreferences.isRemoteEndpoint() && hubUrl == initialHub && AuthPreferences.currentHubUrl == initialHub &&
-                    AuthPreferences.currentBridgeHttpUrl == initialBridge &&
-                    com.agclio.data.remote.AgyAccounts.executionGeneration == initialAccount &&
-                    current.accountRevision == initialStatus.accountRevision &&
-                    current.hostGeneration == initialStatus.hostGeneration &&
-                    current.generation == initialStatus.generation &&
-                    com.agclio.data.local.LocalServerManager.ownsAgyHub() == initialRust &&
-                    (!initialRust || (initialBinding != null &&
-                        com.agclio.data.local.LocalServerManager.isCurrentAgyHubRpcBinding(initialBinding)))) {
-                    "Hub 连接或账户已变化，请重新读取配置。"
-                }
-            }
-            verify()
-            val currentJson = checkNotNull(IdeApiClient.getMcpConfig()) { "无法确认原生 MCP 配置。" }
-            verify()
-            val rootObj = JSONObject(currentJson)
-            val mcpServersObj = rootObj.optJSONObject("mcpServers") ?: JSONObject().also { rootObj.put("mcpServers", it) }
-
+            check(stillCurrent() && hubUrl == AuthPreferences.currentHubUrl && !AuthPreferences.isRemoteEndpoint())
+            val raw = checkNotNull(IdeApiClient.getMcpConfig(stillCurrent)) { "无法确认原生 MCP 配置。" }
             val serverKey = plugin.id.ifBlank { plugin.title.lowercase().replace("\\s+".toRegex(), "-") }
 
             val serverSpecObj = JSONObject()
@@ -195,16 +171,9 @@ class AgyPluginService(
                 }
             }
 
-            mcpServersObj.put(serverKey, serverSpecObj)
-
-            verify()
-            check(IdeApiClient.saveMcpConfig(rootObj.toString(), expectedContent = currentJson)) { "原生 MCP 配置写入未确认，请刷新。" }
-            verify()
-            mcpService.refreshMcpServers(hubUrl, stillCurrent = { verify(); true }).getOrElse { failure ->
-                if (failure is kotlinx.coroutines.CancellationException) throw failure
-                throw IllegalStateException("配置已保存，但原生刷新未确认，请刷新后再试。", failure)
-            }
-            verify()
+            check(serverSpecObj.has("command") || serverSpecObj.has("serverUrl")) { "原生 MCP 插件未提供可执行配置。" }
+            mcpService.editConfig("set", serverKey, serverSpecObj, expectedContent = raw,
+                hubUrl = hubUrl, stillCurrent = stillCurrent, requireLiveOwner = true).getOrThrow()
             Result.success(Unit)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled

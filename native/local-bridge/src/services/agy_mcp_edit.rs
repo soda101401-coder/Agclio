@@ -25,6 +25,7 @@ pub(super) struct Intent {
     #[serde(flatten)] mutation:Mutation,
     expected_content:Option<String>,
     hub_owner:Option<HubOwner>,
+    #[serde(default)] require_live_owner: bool,
 }
 
 impl Mutation {
@@ -104,6 +105,11 @@ fn confirmed()->Response{
 async fn mutate(access:ConfigAccess,intent:Intent)->Response{
     let old=match expected(intent.expected_content){Ok(v)=>v,Err(r)=>return r};
     let mutation=intent.mutation;
+    if let Some(owner)=intent.hub_owner.as_ref() {
+        if owner.profile!=access.profile() || access.runtime().is_some_and(|id|owner.runtime_id.as_deref()!=Some(id)) {
+            return mcp_error(StatusCode::CONFLICT,"AGY MCP scope changed before edit");
+        }
+    }
     if let Mutation::Toggle{server_name,enabled}=&mutation {
         let Some(owner)=intent.hub_owner.as_ref() else {
             return mcp_error(StatusCode::CONFLICT,"Native AGY MCP connection is unconfirmed");
@@ -150,8 +156,17 @@ async fn mutate(access:ConfigAccess,intent:Intent)->Response{
         return if result.is_ok(){confirmed()}else{unconfirmed(false,"Native AGY toggle acknowledged, but persisted configuration is unconfirmed")};
     }
 
-    // Saving configuration without a live Hub is still allowed. The native
-    // reload has its own actual receipt and must never be advertised as success.
+    // Team/marketplace edits belong to a specific live Hub/account. Resolve
+    // that same endpoint before their disk mutation, then use it for reload.
+    // Ordinary explicitly offline settings edits keep their separate contract.
+    let pinned_endpoint=if intent.require_live_owner {
+        let Some(owner)=intent.hub_owner.as_ref() else {
+            return mcp_error(StatusCode::CONFLICT,"Native AGY MCP connection is unconfirmed");
+        };
+        match bound_hub(&access,owner).await {
+            Ok(ep)=>Some(ep),Err(_)=>return mcp_error(StatusCode::CONFLICT,"Native AGY MCP connection changed")
+        }
+    } else {None};
     let edit=mutation.clone();
     let desired=match access.run(move|home|{
         let (path,current)=read_mcp_config(home)?;
@@ -163,8 +178,11 @@ async fn mutate(access:ConfigAccess,intent:Intent)->Response{
     let Some(owner)=intent.hub_owner.as_ref() else{
         return unconfirmed(true,"Native MCP config saved, but Hub reload was not confirmed");
     };
-    let endpoint=match bound_hub(&access,owner).await{
-        Ok(ep)=>ep,Err(_)=>return unconfirmed(true,"Native MCP config saved, but its Hub changed before reload")
+    let endpoint=match pinned_endpoint {
+        Some(ep)=>ep,
+        None=>match bound_hub(&access,owner).await {
+            Ok(ep)=>ep,Err(_)=>return unconfirmed(true,"Native MCP config saved, but its Hub changed before reload")
+        }
     };
     if native_command(&endpoint,"RefreshMcpServers",&json!({})).await.is_err(){
         return unconfirmed(true,"Native MCP config saved, but Hub reload was not confirmed");

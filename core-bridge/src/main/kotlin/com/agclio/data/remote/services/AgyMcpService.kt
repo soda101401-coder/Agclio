@@ -174,6 +174,7 @@ class AgyMcpService {
         enabled: Boolean? = null,
         hubUrl: String = AuthPreferences.currentHubUrl,
         stillCurrent: () -> Boolean = { true },
+        requireLiveOwner: Boolean = false,
     ): Result<Unit> = try {
         check(stillCurrent() && hubUrl == AuthPreferences.currentHubUrl)
         if (AuthPreferences.isRemoteEndpoint() &&
@@ -198,9 +199,10 @@ class AgyMcpService {
             val owner = try {
                 captureAgyMcpOwner(hubUrl, stillCurrent)
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Exception) { if (operation == "toggle") throw failure else null }
+            catch (failure: Exception) { if (operation == "toggle" || requireLiveOwner) throw failure else null }
             val guard = { stillCurrent() && (owner == null || runCatching { owner.requireCurrent() }.isSuccess) }
             val intent = JSONObject().put("operation", operation).put("serverName", serverName)
+            if (requireLiveOwner) intent.put("requireLiveOwner", true)
             value?.let { intent.put("value", it) }
             enabled?.let { intent.put("enabled", it) }
             expectedContent?.let { intent.put("expectedContent", it) }
