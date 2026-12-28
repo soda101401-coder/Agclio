@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 
 object LocalTerminalManager {
-    internal const val TAG = "AntiGemTerminal"
+    internal const val TAG = "AgclioTerminal"
     internal const val TMUX_SESSION_NAME = "antigem"
 
     var lastKnownCols: Int = 60

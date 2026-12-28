@@ -177,10 +177,10 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         private const val WAKE_LOCK_TIMEOUT_MS = 60L * 60L * 1000L
         private const val WAKE_LOCK_RENEW_INTERVAL_MS = 45L * 60L * 1000L
 
-        const val ACTION_WAKE_LOCK = "ai.antigem.service_wake_lock"
-        const val ACTION_WAKE_UNLOCK = "ai.antigem.service_wake_unlock"
-        const val ACTION_STOP_SERVICE = "ai.antigem.service_stop"
-        private const val ACTION_AUTOMATION_WAKE = "ai.antigem.service_automation_wake"
+        const val ACTION_WAKE_LOCK = "com.agclio.service_wake_lock"
+        const val ACTION_WAKE_UNLOCK = "com.agclio.service_wake_unlock"
+        const val ACTION_STOP_SERVICE = "com.agclio.service_stop"
+        private const val ACTION_AUTOMATION_WAKE = "com.agclio.service_automation_wake"
         // This receipt is published only after Android startForeground succeeds,
         // not upon requesting the service or in onCreate's optimistic state.
         private val automationForeground = MutableStateFlow(false)

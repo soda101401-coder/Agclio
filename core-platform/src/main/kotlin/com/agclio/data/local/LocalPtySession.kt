@@ -99,7 +99,7 @@ class LocalPtySession(
     private val externalTransport: ExternalPtyTransport? = null,
     preparedLinux: PreparedLinuxPty? = null,
 ) : TerminalSessionClient {
-    internal val TAG = "AntiGemTerminal"
+    internal val TAG = "AgclioTerminal"
 
     var assignedPaneId: String? = initialPaneId
     var assignedWindowId: String? = initialWindowId

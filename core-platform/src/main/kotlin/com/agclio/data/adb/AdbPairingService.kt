@@ -31,7 +31,7 @@ class AdbPairingService : Service() {
     }
 
     companion object {
-        const val ACTION_STOP = "ai.antigem.adb.STOP_PAIRING"
-        const val ACTION_CODE = "ai.antigem.adb.PAIRING_CODE"
+        const val ACTION_STOP = "com.agclio.adb.STOP_PAIRING"
+        const val ACTION_CODE = "com.agclio.adb.PAIRING_CODE"
     }
 }

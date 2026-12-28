@@ -172,7 +172,7 @@ class ChatRunNotification(private val app: Application) {
     }
 
     companion object {
-        const val OPEN_ACTION = "ai.antigem.action.OPEN_CHAT_RUN"
+        const val OPEN_ACTION = "com.agclio.action.OPEN_CHAT_RUN"
         const val EXTRA_CONVERSATION = "run_conversation_id"
         private const val CHANNEL = "agent_run_updates"
         private const val NOTIFICATION_ID = 7351

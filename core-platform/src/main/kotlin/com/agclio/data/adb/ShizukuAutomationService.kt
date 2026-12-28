@@ -57,7 +57,7 @@ class ShizukuAutomationService(context: Context) : Binder() {
     }
 
     companion object {
-        const val DESCRIPTOR = "ai.antigem.data.adb.ShizukuAutomationService"
+        const val DESCRIPTOR = "com.agclio.data.adb.ShizukuAutomationService"
         const val ENABLE = IBinder.FIRST_CALL_TRANSACTION
         private const val DESTROY = 16777115
     }

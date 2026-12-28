@@ -21,7 +21,7 @@ class AgclioDeviceAdminReceiver : DeviceAdminReceiver() {
     }
 
     companion object {
-        private const val TAG = "AntiGemDeviceAdmin"
+        private const val TAG = "AgclioDeviceAdmin"
 
         fun getComponentName(context: Context): ComponentName {
             return ComponentName(context, AgclioDeviceAdminReceiver::class.java)

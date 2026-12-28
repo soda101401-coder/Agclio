@@ -30,14 +30,14 @@ internal object RuntimeHostProtocol {
     const val BRIDGE_STATE = 103
     const val ADMISSION_TIME = "admissionElapsedMs"
     const val BRIDGE_PAYLOAD_BYTES = 192 * 1024
-    const val BRIDGE_START = "ai.antigem.runtime.BRIDGE_START"
+    const val BRIDGE_START = "com.agclio.runtime.BRIDGE_START"
     const val MAX_PTY_INPUT = 8192
     const val MAX_PTY_CHUNK = 32768
     const val REPLY = 100
     const val SNAPSHOT = 101
     const val DNS_STATE = 102
-    const val START = "ai.antigem.runtime.START"
-    const val NOTIFICATION_STOP = "ai.antigem.runtime.STOP"
+    const val START = "com.agclio.runtime.START"
+    const val NOTIFICATION_STOP = "com.agclio.runtime.STOP"
     const val MAX_COMMAND = 8192
     const val MAX_ACTIVE = 4
     const val MAX_TAIL = 4096

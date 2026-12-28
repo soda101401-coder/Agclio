@@ -102,7 +102,7 @@ class ShizukuDocumentService(context: Context) : Binder() {
     }
 
     companion object {
-        private const val DESCRIPTOR = "ai.antigem.data.adb.ShizukuDocumentService"
+        private const val DESCRIPTOR = "com.agclio.data.adb.ShizukuDocumentService"
         private const val OPEN = IBinder.FIRST_CALL_TRANSACTION
         private const val DESTROY = 16777115
         private const val SHELL_UID = 2000

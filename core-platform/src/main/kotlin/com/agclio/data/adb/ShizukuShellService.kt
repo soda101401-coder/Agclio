@@ -91,7 +91,7 @@ class ShizukuShellService(context: Context) : Binder() {
 
     internal companion object {
         const val SHELL_UID = 2000
-        const val DESCRIPTOR = "ai.antigem.data.adb.ShizukuShellService"
+        const val DESCRIPTOR = "com.agclio.data.adb.ShizukuShellService"
         const val EXEC = IBinder.FIRST_CALL_TRANSACTION
         const val STDOUT = 1
         const val STDERR = 2

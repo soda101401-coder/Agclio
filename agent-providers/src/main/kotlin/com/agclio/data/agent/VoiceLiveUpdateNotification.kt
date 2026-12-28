@@ -41,9 +41,9 @@ object VoiceLiveSessionBridge {
     private const val TAG = "VoiceLiveSession"
     internal const val CHANNEL_ID = "voice_live_updates"
     internal const val NOTIFICATION_ID = 1342
-    internal const val ACTION_TOGGLE_MUTE = "ai.antigem.action.VOICE_LIVE_TOGGLE_MUTE"
-    internal const val ACTION_END = "ai.antigem.action.VOICE_LIVE_END"
-    internal const val ACTION_REOPEN = "ai.antigem.action.VOICE_LIVE_REOPEN"
+    internal const val ACTION_TOGGLE_MUTE = "com.agclio.action.VOICE_LIVE_TOGGLE_MUTE"
+    internal const val ACTION_END = "com.agclio.action.VOICE_LIVE_END"
+    internal const val ACTION_REOPEN = "com.agclio.action.VOICE_LIVE_REOPEN"
     internal const val EXTRA_CONVERSATION_ID = "voice_live_conversation_id"
 
     private val _reopenOverlayRequests = MutableStateFlow(0L)
