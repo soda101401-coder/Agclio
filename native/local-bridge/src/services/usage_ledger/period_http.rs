@@ -17,9 +17,9 @@ use serde_json::{Value, json};
 use std::{io, path::PathBuf};
 
 #[derive(Clone)]
-struct UsageAndroidState {
-    no_backup: PathBuf,
-    host: HostRequests,
+struct UsageStatsState {
+    root: PathBuf,
+    host: Option<HostRequests>,
 }
 
 #[derive(Deserialize)]
@@ -66,10 +66,21 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
     no_backup: PathBuf,
     host: HostRequests,
 ) -> Router<S> {
+    routes_with_host(no_backup, Some(host))
+}
+
+pub(crate) fn routes_local<S: Clone + Send + Sync + 'static>(root: PathBuf) -> Router<S> {
+    routes_with_host(root, None)
+}
+
+fn routes_with_host<S: Clone + Send + Sync + 'static>(
+    root: PathBuf,
+    host: Option<HostRequests>,
+) -> Router<S> {
     Router::new()
         .route("/api/local/usage/statistics", post(handle))
         .layer(DefaultBodyLimit::max(16 * 1024))
-        .with_state(UsageAndroidState { no_backup, host })
+        .with_state(UsageStatsState { root, host })
 }
 
 fn error(status: StatusCode, key: &str) -> Response {
@@ -77,15 +88,17 @@ fn error(status: StatusCode, key: &str) -> Response {
 }
 
 async fn handle(
-    State(state): State<UsageAndroidState>,
+    State(state): State<UsageStatsState>,
     headers: HeaderMap,
     Json(req): Json<UsageRequest>,
 ) -> Response {
-    if !state.host.has_android_binding() || !state.host.authorized(&headers) {
-        return error(
-            StatusCode::FORBIDDEN,
-            "Android host permission required for usage statistics",
-        );
+    if let Some(host) = &state.host {
+        if !host.has_android_binding() || !host.authorized(&headers) {
+            return error(
+                StatusCode::FORBIDDEN,
+                "Android host permission required for usage statistics",
+            );
+        }
     }
     let Ok(profile) = crate::services::storage::resolve_profile(&headers) else {
         return error(StatusCode::BAD_REQUEST, "Invalid usage profile");
@@ -93,7 +106,8 @@ async fn handle(
     if req.profile != profile
         || state
             .host
-            .current_binding()
+            .as_ref()
+            .and_then(|host| host.current_binding())
             .is_some_and(|b| b.profile != profile)
     {
         return error(
@@ -101,7 +115,7 @@ async fn handle(
             "Android usage profile changed; refresh and retry",
         );
     }
-    match tokio::task::spawn_blocking(move || run(state.no_backup, profile, req.command)).await {
+    match tokio::task::spawn_blocking(move || run(state.root, profile, req.command)).await {
         Ok(Ok(body)) => Json(body).into_response(),
         Ok(Err(e)) if e.kind() == io::ErrorKind::WouldBlock => error(
             StatusCode::CONFLICT,
@@ -266,5 +280,35 @@ mod tests {
         let service = routes::<()>(tmp.path().to_owned(), state);
         let body = r#"{"profile":"default","command":{"operation":"status"}}"#;
         assert_eq!(send(service, Some(&secret), body).await.0, 403);
+    }
+
+    #[tokio::test]
+    async fn local_nonandroid_host_reuses_statistics_route_with_profile_guards() {
+        let tmp = tempfile::tempdir().unwrap();
+        let service = routes_local::<()>(tmp.path().to_owned());
+        let request = r#"{"profile":"default","command":{"operation":"status"}}"#;
+        let (status, value) = send(service.clone(), None, request).await;
+        assert_eq!(status, 200);
+        assert_eq!(value["privacy"]["consent"]["generation"], 0);
+        assert_eq!(
+            send(
+                service.clone(),
+                None,
+                r#"{"profile":"other","command":{"operation":"status"}}"#
+            )
+            .await
+            .0,
+            409
+        );
+        assert_eq!(
+            send(
+                service,
+                None,
+                r#"{"profile":"default","command":{"operation":"enable","expectedGeneration":0,"fakePath":"/tmp/statistics"}}"#
+            )
+            .await
+            .0,
+            422
+        );
     }
 }

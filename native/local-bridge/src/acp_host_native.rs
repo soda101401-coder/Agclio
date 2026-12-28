@@ -61,6 +61,15 @@ impl Owner {
     pub(super) fn request_stop(&self) {
         self.stop.send_replace(true);
     }
+    pub(super) fn provider_id(&self) -> &str {
+        &self.provider_id
+    }
+    pub(super) fn runtime_id(&self) -> &str {
+        &self.runtime_id
+    }
+    pub(super) fn cwd(&self) -> &str {
+        &self.cwd
+    }
 }
 
 #[derive(Deserialize)]

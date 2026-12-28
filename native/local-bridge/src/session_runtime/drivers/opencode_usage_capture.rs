@@ -23,6 +23,7 @@ pub(super) struct Capture {
     opened_at_ms: i64,
     connected: bool,
     starts: BTreeMap<(String, String), Option<Started>>,
+    compactions: BTreeMap<String, Option<Consent>>,
 }
 
 fn native_id(value: &Value) -> Option<&str> {
@@ -49,6 +50,7 @@ impl Capture {
             opened_at_ms,
             connected: false,
             starts: BTreeMap::new(),
+            compactions: BTreeMap::new(),
         }
     }
 
@@ -79,6 +81,9 @@ impl Capture {
                     | "session.step.started"
                     | "session.step.ended"
                     | "session.step.failed"
+                    | "session.compaction.started"
+                    | "session.compaction.ended"
+                    | "session.compaction.failed"
                     | "session.execution.started"
                     | "session.execution.succeeded"
                     | "session.execution.failed"
@@ -93,6 +98,7 @@ impl Capture {
 
     pub(super) fn invalidate(&mut self) {
         self.starts.clear();
+        self.compactions.clear();
     }
 
     /// The caller has already revalidated the concrete managed endpoint,
@@ -137,6 +143,14 @@ impl Capture {
         ) {
             self.starts.retain(|(session, _), _| session != thread);
             return Ok(None);
+        }
+        if matches!(
+            kind,
+            "session.compaction.started"
+                | "session.compaction.ended"
+                | "session.compaction.failed"
+        ) {
+            return self.accept_compaction(event, kind, thread, observed_at_ms);
         }
         let Some(assistant) = native_id(&data["assistantMessageID"]) else {
             return Ok(None);
@@ -254,6 +268,85 @@ impl Capture {
             }
             _ => Ok(None),
         }
+    }
+
+    fn accept_compaction(
+        &mut self,
+        event: &Value,
+        kind: &str,
+        thread: &str,
+        observed_at_ms: i64,
+    ) -> std::io::Result<Option<Outcome>> {
+        let Some(created) = event["created"].as_i64().filter(|v| *v > 0) else {
+            return Ok(None);
+        };
+        if created < self.opened_at_ms
+            || created > observed_at_ms
+            || native_id(&event["id"])
+                .and_then(|s| s.strip_prefix("evt_"))
+                .is_none_or(str::is_empty)
+        {
+            return Ok(None);
+        }
+        if kind == "session.compaction.started" {
+            let consent = period_store::privacy(&self.no_backup)?.consent();
+            if consent.generation == 0
+                || consent
+                    .collect_since_ms
+                    .is_none_or(|since| since > created || since > observed_at_ms)
+            {
+                self.compactions.remove(thread);
+                return Ok(None);
+            }
+            if let Some(existing) = self.compactions.get_mut(thread) {
+                *existing = None;
+                return Ok(None);
+            }
+            if self.compactions.len() >= MAX_IN_FLIGHT {
+                return Ok(None);
+            }
+            self.compactions.insert(thread.to_owned(), Some(consent));
+            return Ok(None);
+        }
+        let consent = match self.compactions.remove(thread) {
+            Some(Some(consent)) => consent,
+            Some(None) => return Ok(None),
+            None => {
+                let live = period_store::privacy(&self.no_backup)?.consent();
+                if live.generation == 0
+                    || live
+                        .collect_since_ms
+                        .is_none_or(|since| since > created || since > observed_at_ms)
+                {
+                    return Ok(None);
+                }
+                live
+            }
+        };
+        let Some((source_id, model, occurred_at_ms, sample)) =
+            usage_sample::opencode_v2_compaction_usage(event, thread)
+        else {
+            return Ok(None);
+        };
+        let fact = Observation {
+            scope: NativeScope {
+                profile: self.profile.clone(),
+                provider: "opencode".into(),
+                home: self.home.clone(),
+                instance: None,
+                account: None,
+                thread: thread.to_owned(),
+            },
+            consent_generation: consent.generation,
+            source_id,
+            runtime: self.runtime.clone(),
+            runtime_generation: self.generation.clone(),
+            occurred_at_ms,
+            observed_at_ms,
+            model,
+            sample,
+        };
+        period_store::record(&self.no_backup, fact, super::now_ms()).map(Some)
     }
 }
 
@@ -593,5 +686,49 @@ mod tests {
             None
         );
         assert_eq!(count(path, "work", t, t + 90), 0);
+    }
+
+    #[test]
+    fn v2_compaction_records_once_with_model_and_respects_consent() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path();
+        let t = super::super::now_ms() - 10_000;
+        period_store::change_privacy(path, 0, period_store::PrivacyChange::Enable, t).unwrap();
+        let mut c = Capture::new(
+            path.to_owned(),
+            "work".into(),
+            "r".into(),
+            "1".into(),
+            "h".into(),
+            t + 1,
+        );
+        assert!(Capture::relevant(&json!({"type":"session.compaction.ended"})));
+        c.accept(&json!({"type":"server.connected","id":"evt_connected","data":{"stream":"live"}}), "thread", t + 2).unwrap();
+        let compact = json!({
+            "type": "session.compaction.ended",
+            "id": "evt_compact_1",
+            "created": t + 5,
+            "durable": { "aggregateID": "thread", "version": 1, "seq": 10 },
+            "data": {
+                "sessionID": "thread",
+                "model": { "providerID": "openai", "id": "compact-native" },
+                "tokens": { "input": 100, "output": 20, "reasoning": 5, "cache": { "read": 10, "write": 0 } },
+                "cost": 0.02
+            }
+        });
+        assert_eq!(
+            c.accept(&compact, "thread", t + 6).unwrap(),
+            Some(Outcome::Recorded)
+        );
+        assert_eq!(
+            c.accept(&compact, "thread", t + 7).unwrap(),
+            Some(Outcome::Duplicate)
+        );
+        let mut models = Vec::new();
+        period_store::visit_period(path, "work", t, t + 90, |_, e| {
+            models.push(e.model.clone());
+        })
+        .unwrap();
+        assert_eq!(models, vec![Some("openai/compact-native".to_owned())]);
     }
 }

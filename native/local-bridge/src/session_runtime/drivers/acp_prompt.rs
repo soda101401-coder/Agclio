@@ -123,6 +123,7 @@ impl AcpDriver {
         }
 
         self.flush_pending_config(ctx, key, exec_hint).await;
+        host.begin_usage_turn(&ctx.profile, &key.conversation_id, exec_hint, &turn_id);
         let body = json!({ "sessionId": key.conversation_id, "prompt": blocks });
         match host
             .rpc_request_with_receipt(
@@ -137,6 +138,7 @@ impl AcpDriver {
             .await
         {
             Ok((execution, result)) => {
+                host.finish_usage_turn(&ctx.profile, &key.conversation_id, Some(&execution), &turn_id);
                 self.note_adopted_draft_written(key);
                 host.publish_turn_state(
                     &self.store,
@@ -149,6 +151,7 @@ impl AcpDriver {
                 Ok(result)
             }
             Err(error) => {
+                host.finish_usage_turn(&ctx.profile, &key.conversation_id, exec_hint, &turn_id);
                 host.publish_turn_state(
                     &self.store,
                     key,

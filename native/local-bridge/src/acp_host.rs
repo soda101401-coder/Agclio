@@ -7,6 +7,8 @@ mod auth;
 mod native;
 #[path = "acp_host_rpc.rs"]
 mod rpc;
+#[path = "acp_host_usage.rs"]
+mod usage;
 use rpc::StdinFrame;
 #[cfg(test)]
 pub(crate) use rpc::FixtureStdin;
@@ -71,6 +73,7 @@ pub(crate) struct Host {
     released: Arc<Notify>,
     session_store: Arc<std::sync::RwLock<Option<crate::session_runtime::store::SessionStore>>>,
     auth_catalog: Arc<std::sync::RwLock<Option<crate::session_runtime::auth_catalog::AuthCatalog>>>,
+    usage_capture: Arc<std::sync::Mutex<usage::Capture>>,
 }
 
 struct LiveChannel {
@@ -183,6 +186,7 @@ impl Host {
             released: Arc::default(),
             session_store: Arc::new(std::sync::RwLock::new(None)),
             auth_catalog: Arc::new(std::sync::RwLock::new(None)),
+            usage_capture: Arc::default(),
         }
     }
 
@@ -226,6 +230,123 @@ impl Host {
     pub(crate) fn has_live_channel(&self, profile: &str) -> bool {
         let channels = self.channels.lock().unwrap_or_else(|e| e.into_inner());
         channels.values().any(|ch| ch.profile == profile)
+    }
+
+    fn usage_statistics_root(&self) -> Option<PathBuf> {
+        if let Some(no_backup) = crate::bootstrap::usage_statistics_no_backup() {
+            return Some(no_backup);
+        }
+        if crate::bootstrap::android().is_some() {
+            return None;
+        }
+        Some(
+            self.core
+                .canonicalize()
+                .unwrap_or_else(|_| self.core.clone())
+                .join("agent-data"),
+        )
+    }
+
+    pub(crate) fn begin_usage_turn(
+        &self,
+        profile: &str,
+        session_id: &str,
+        execution_hint: Option<&str>,
+        turn_id: &str,
+    ) {
+        let Some(root) = self.usage_statistics_root() else {
+            return;
+        };
+        let Ok(ch) = self.resolve_channel(profile, Some(session_id), execution_hint) else {
+            return;
+        };
+        self.usage_capture
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .begin_turn(
+                &root,
+                &ch.execution_id,
+                session_id,
+                turn_id,
+                crate::session_runtime::types::now_ms(),
+            );
+    }
+
+    pub(crate) fn finish_usage_turn(
+        &self,
+        profile: &str,
+        session_id: &str,
+        execution_hint: Option<&str>,
+        turn_id: &str,
+    ) {
+        let execution_id = execution_hint
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .or_else(|| {
+                self.resolve_channel(profile, Some(session_id), None)
+                    .ok()
+                    .map(|ch| ch.execution_id.clone())
+            });
+        if let Some(execution_id) = execution_id {
+            self.usage_capture
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .finish_turn(&execution_id, session_id, turn_id);
+        }
+    }
+
+    fn capture_acp_usage(&self, execution_id: &str, profile: &str, session_id: &str, update: &Value) {
+        if !matches!(
+            update["sessionUpdate"].as_str(),
+            Some("usage_update" | "token_usage")
+        ) {
+            return;
+        }
+        let Some(root) = self.usage_statistics_root() else {
+            return;
+        };
+        let ch = self
+            .channels
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(execution_id)
+            .cloned();
+        let (provider_id, runtime_id, home) = match ch.as_ref().and_then(|c| c.native.as_ref()) {
+            Some(owner) => (
+                Some(owner.provider_id().to_owned()),
+                owner.runtime_id().to_owned(),
+                owner.cwd().to_owned(),
+            ),
+            None => (
+                None,
+                "acp:bridge".to_owned(),
+                self.core.to_string_lossy().into_owned(),
+            ),
+        };
+        let now = crate::session_runtime::types::now_ms();
+        let obs = self
+            .usage_capture
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .accept(
+                execution_id,
+                profile,
+                session_id,
+                provider_id.as_deref(),
+                &runtime_id,
+                &home,
+                update,
+                now,
+            );
+        if let Some(obs) = obs {
+            tokio::task::spawn_blocking(move || {
+                let _ = crate::services::usage_ledger::period_store::record(
+                    &root,
+                    obs,
+                    crate::session_runtime::types::now_ms(),
+                );
+            });
+        }
     }
 
     fn resolve_channel(
@@ -285,6 +406,7 @@ impl Host {
                     let turn=store.inspect_snapshot(&key,|s|if s.native_ext["executionId"].as_str()==Some(execution_id){s.run_state.active_turn_id.clone().filter(|id|id.starts_with("acp-prompt-"))}else{None}).flatten();
                     crate::session_runtime::drivers::acp::project_acp_update_turn(&store, &key, &params["update"],turn.as_deref());
                 }
+                self.capture_acp_usage(execution_id, profile, session_id, &params["update"]);
             }
             AcpInboundFrame::Notification { method, raw }
                 if method == "auth/status_update" || method == "_auth/status_update" =>
@@ -422,6 +544,7 @@ impl Host {
     }
 
     fn detach_channel(&self, id: &str) {
+        self.usage_capture.lock().unwrap_or_else(|e| e.into_inner()).drop_execution(id);
         if let Some(ch) = self.channels.lock().unwrap_or_else(|e| e.into_inner()).remove(id) {
             ch.fail_all_pending("ACP stdio connection closed");
         }

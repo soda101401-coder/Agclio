@@ -20,6 +20,8 @@ const MAX_THREADS: usize = 128;
 #[derive(Default)]
 struct ActiveThread {
     active: Option<(String, Consent)>,
+    active_model: Option<String>,
+    model_ambiguous: bool,
     epoch: u64,
     ordinal: u64,
     last_touch_ms: i64,
@@ -75,7 +77,7 @@ impl Capture {
     pub(super) fn relevant(data: &Value) -> bool {
         matches!(
             data["method"].as_str(),
-            Some("turn/started" | "turn/completed" | "thread/tokenUsage/updated")
+            Some("turn/started" | "turn/completed" | "model/rerouted" | "thread/tokenUsage/updated")
         )
     }
 
@@ -123,8 +125,36 @@ impl Capture {
                 state.last_absolute = None;
             }
             state.active = Some((turn.to_owned(), consent));
+            state.active_model = id(&params["turn"]["model"])
+                .or_else(|| id(&params["model"]))
+                .map(str::to_owned);
+            state.model_ambiguous = false;
             state.last_touch_ms = observed_at_ms;
             return Ok(Outcome::Baseline);
+        }
+        if data["method"] == "model/rerouted" {
+            let turn = id(&params["turnId"]).or_else(|| id(&params["turn"]["id"]));
+            let to_model = id(&params["toModel"]);
+            if let (Some(turn), Some(to_model), Some(state)) =
+                (turn, to_model, self.by_thread.get_mut(thread))
+            {
+                if state
+                    .active
+                    .as_ref()
+                    .is_some_and(|(active_turn, _)| active_turn == turn)
+                {
+                    if state.active_model.as_deref().is_some_and(|prev| prev != to_model)
+                        && state.last_absolute.is_some()
+                    {
+                        state.model_ambiguous = true;
+                        state.active_model = None;
+                    } else if !state.model_ambiguous {
+                        state.active_model = Some(to_model.to_owned());
+                    }
+                    state.last_touch_ms = observed_at_ms;
+                }
+            }
+            return Ok(Outcome::Declined);
         }
         if data["method"] == "turn/completed" {
             let turn = id(&params["turn"]["id"]).or_else(|| id(&params["turnId"]));
@@ -137,6 +167,8 @@ impl Capture {
                 .is_some_and(|(id, _)| Some(id.as_str()) == turn)
             {
                 state.active = None;
+                state.active_model = None;
+                state.model_ambiguous = false;
                 state.last_touch_ms = observed_at_ms;
             }
             return Ok(Outcome::Declined);
@@ -178,7 +210,9 @@ impl Capture {
             runtime_generation: self.native_generation.clone(),
             occurred_at_ms: None,
             observed_at_ms,
-            model: None, // This app-server event does not carry the native model.
+            model: (!state.model_ambiguous)
+                .then(|| state.active_model.clone())
+                .flatten(),
             sample: NativeSample::Absolute {
                 lineage,
                 ordinal,
@@ -200,6 +234,8 @@ impl Capture {
             state.epoch = FEED_IDS.fetch_add(1, Ordering::Relaxed);
             state.ordinal = 0;
             state.active = None;
+            state.active_model = None;
+            state.model_ambiguous = false;
             state.last_absolute = None;
         } else {
             state.ordinal = ordinal;
@@ -339,5 +375,49 @@ mod tests {
                 .unwrap(),
             Outcome::Declined
         );
+    }
+
+    #[test]
+    fn turn_model_and_reroute_attribute_codex_usage_and_clear_on_completion() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("nobackup");
+        let home = tmp.path().join("codex");
+        fs::create_dir_all(&path).unwrap();
+        fs::create_dir_all(&home).unwrap();
+        let home = home.canonicalize().unwrap();
+        let at = now_ms() - 10_000;
+        period_store::change_privacy(&path, 0, period_store::PrivacyChange::Enable, at).unwrap();
+        let mut capture = Capture::new(path.clone(), &home, "work".into(), "r".into(), 1, 1).unwrap();
+        assert!(Capture::relevant(&json!({"method":"model/rerouted"})));
+
+        let start = json!({"method":"turn/started","params":{"threadId":"th","turn":{"id":"t1","model":"gpt-5.4"}}});
+        assert_eq!(capture.accept(&start, at + 1).unwrap(), Outcome::Baseline);
+        let reroute = json!({"method":"model/rerouted","params":{"threadId":"th","turnId":"t1","fromModel":"gpt-5.4","toModel":"gpt-5.4-mini"}});
+        assert_eq!(capture.accept(&reroute, at + 2).unwrap(), Outcome::Declined);
+        assert_eq!(
+            capture.accept(&usage("th", "t1", 50, 50), at + 3).unwrap(),
+            Outcome::Recorded
+        );
+        let mut models = Vec::new();
+        period_store::visit_period(&path, "work", at, at + 10_000, |_, e| {
+            models.push(e.model.clone());
+        })
+        .unwrap();
+        assert_eq!(models, vec![Some("gpt-5.4-mini".to_owned())]);
+
+        // Completion clears active model; next turn without model stays None.
+        assert_eq!(capture.accept(&turn("th", "t1", "turn/completed"), at + 4).unwrap(), Outcome::Declined);
+        assert_eq!(capture.accept(&turn("th", "t2", "turn/started"), at + 5).unwrap(), Outcome::Baseline);
+        assert_eq!(
+            capture.accept(&usage("th", "t2", 120, 70), at + 6).unwrap(),
+            Outcome::Recorded
+        );
+        let mut models2 = Vec::new();
+        period_store::visit_period(&path, "work", at, at + 10_000, |_, e| {
+            models2.push(e.model.clone());
+        })
+        .unwrap();
+        models2.sort();
+        assert_eq!(models2, vec![None, Some("gpt-5.4-mini".to_owned())]);
     }
 }

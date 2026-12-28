@@ -187,6 +187,14 @@ impl PublicServices {
         let device_usage_router = match (managed_profiles, crate::bootstrap::usage_statistics_no_backup(), self.host_requests.clone()) {
             (true, Some(no_backup), Some(host)) if host.has_android_binding() =>
                 usage_ledger::period_http::routes(no_backup, host),
+            (_, None, host) if !host.as_ref().is_some_and(|h| h.has_android_binding()) => {
+                let root = self
+                    .home_dir
+                    .canonicalize()
+                    .unwrap_or_else(|_| self.home_dir.clone())
+                    .join("agent-data");
+                usage_ledger::period_http::routes_local(root)
+            }
             _ => Router::new(),
         };
         let conversation_catalog_router =

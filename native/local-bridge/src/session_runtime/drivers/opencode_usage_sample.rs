@@ -36,7 +36,6 @@ pub(crate) fn opencode_v2_step_usage(
 /// step. Its public terminal event is the transaction view; the internal
 /// session.usage.recorded and public session.usage.updated are not additional
 /// receipts. A caller still needs the exact current native owner and feed.
-#[cfg(test)]
 pub(crate) fn opencode_v2_compaction_usage(
     event: &Value,
     native_thread: &str,

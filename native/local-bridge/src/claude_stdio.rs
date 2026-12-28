@@ -268,6 +268,7 @@ impl Stream {
             let terminal=if value["is_error"].as_bool()==Some(true)||value["subtype"].as_str().is_some_and(|s|s.starts_with("error")){Some("FAILED")}else if value["is_error"].as_bool()==Some(false)||value["subtype"]=="success"{Some("COMPLETED")}else{None};
             if let (Some(id),Some(status))=(prompt,terminal){let summary=value["result"].as_str().map(|s|s.chars().take(4000).collect::<String>());receipt=Some(json!({"turnId":id,"status":status,"summary":summary}));}
         }
+        if kind==Some("assistant"){self.usage.observe_assistant_model(&value);}
         let usage=self.usage.result(&value,receipt.as_ref().and_then(|r|r["turnId"].as_str()));
         if let Some(receipt)=receipt{value["_agclioTeamReceipt"]=receipt;}
         let v = Arc::new(value);
