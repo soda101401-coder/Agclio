@@ -115,5 +115,6 @@ Rust CLI 核心不扩展为 Android 系统服务；APP 控制系统进程与设�
 - [UI Design System V1](ui-design-system-v1.md)
 - [本机 Linux 与 Root](root-ubuntu.md) · [语音接线](voice-architecture.md)
 - [构建与发布](build-zh-cn.md) · [应用签名](SIGNING.md)
+- 研究归档（非当前实现规范）：[长期记忆与跨章节创作](architecture/memory-research.md)
 
 专项文档负责细节及兼容约束；架构职责冲突时以当前本文与用户明确指令为准，过时规范按实际实现同步修正。
