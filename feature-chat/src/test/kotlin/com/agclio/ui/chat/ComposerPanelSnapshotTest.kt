@@ -158,4 +158,13 @@ class ComposerPanelSnapshotTest {
         assertEquals(listOf(update.single().second.first(), before.single().second.last()), merged.single().second)
         assertEquals(merged, mergePanelQuotas(merged, emptyList()))
     }
+
+    @Test fun explicitNativeUnsupportedRemovesPreviouslyPaintedEffortButNotIndependentThinking() {
+        val fresh = empty.copy(retiredControlIds = setOf("effort"), groups = listOf(toggle))
+        val result = fresh.withPrevious(cached, true)
+        assertEquals("thinking", result.groups.single().id)
+        assertNull(result.groups.single().thinkingToggle)
+        assertEquals("thinking", empty.copy(retiredControlIds = setOf("effort")).withPrevious(cached, true).groups.single().id)
+        assertTrue(empty.copy(retiredControlIds = setOf("effort", "thinking")).withPrevious(cached, true).groups.isEmpty())
+    }
 }

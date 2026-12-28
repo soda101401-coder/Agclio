@@ -7,7 +7,7 @@
 //! Works with zero CLI processes running so draft panels, new sessions, and settings share a
 //! single Rust-owned source of truth.
 
-use super::at_rest_catalog::scope_filename;
+use super::at_rest_catalog::{model_control_known, scope_filename, selected_catalog_model};
 use super::draft_controls;
 use super::types::{now_ms, valid_profile, ConfigOption, ProviderControlCatalog, ProviderId};
 use crate::services::storage::write_json_atomic;
@@ -371,39 +371,53 @@ impl ProviderDefaultsStore {
         self.apply_to_catalog_scoped(profile,provider,runtime_id,catalog,None)
     }
     pub(crate) fn apply_to_catalog_scoped(&self,profile:&str,provider:ProviderId,runtime_id:Option<&str>,catalog:&mut ProviderControlCatalog,scope:Option<&str>){
-        let Some(entry) = self.get_scoped(profile, provider, runtime_id,scope) else { return; };
-        if let Some(saved_model) = entry.model.as_deref() {
-            let candidate = json!(saved_model);
-            if let Some(model_opt) = catalog
-                .config_options
-                .iter_mut()
-                .find(|o| entry.model_config_id.as_deref().map_or(o.id == "model" || o.category == "model", |id|o.id==id))
-            {
-                if option_allows_value(model_opt, &candidate) {
-                    model_opt.value = candidate;
+
+        let entry = self.get_scoped(profile, provider, runtime_id,scope);
+        let observed_model = selected_catalog_model(catalog);
+        if let Some(entry) = entry.as_ref() {
+            if let Some(saved_model) = entry.model.as_deref() {
+                let candidate = json!(saved_model);
+                if let Some(model_opt) = catalog.config_options.iter_mut().find(|o| entry.model_config_id.as_deref().map_or(o.id == "model" || o.category == "model", |id|o.id==id)) {
+                    if option_allows_value(model_opt, &candidate) { model_opt.value = candidate; }
+                }
+            }
+            // Every model row owns its advertised choices and its persisted default.
+            for (model, rows) in &mut catalog.model_bound_controls {
+                for option in rows {
+                    if let Some(value) = entry.model_options.get(model).and_then(|values| values.get(&option.id)).or_else(|| entry.options.get(&option.id)) {
+                        if !option.choices.is_empty() && option_allows_value(option, value) { option.value=value.clone(); }
+                    }
                 }
             }
         }
-        let effective_model = catalog
-            .config_options
-            .iter()
-            .find(|o| entry.model_config_id.as_deref().map_or(o.id=="model" || o.category=="model",|id|o.id==id))
-            .and_then(|o| o.value.as_str())
-            .map(str::to_owned)
-            .or_else(|| entry.model.clone());
-
-        for option in &mut catalog.config_options {
-            if option.id == "model" || option.category == "model" {
-                continue;
+        let effective_model = selected_catalog_model(catalog).or_else(||entry.as_ref().and_then(|e|e.model.clone()));
+        if let Some(model) = effective_model.as_deref() {
+            let bound = catalog.model_bound_controls.get(model);
+            if let Some(bound) = bound {
+                let meta = catalog.model_control_meta.get(model);
+                let changed = observed_model.as_deref() != Some(model);
+                let all_bound_ids: std::collections::HashSet<_> = catalog.model_bound_controls.values().flatten().map(|o| o.id.as_str()).collect();
+                catalog.config_options.retain(|o| {
+                    let offered = bound.iter().any(|b| b.id == o.id && !b.choices.is_empty());
+                    offered || !(model_control_known(meta, &o.id) || changed && (all_bound_ids.contains(o.id.as_str()) || matches!(o.id.as_str(),"effort"|"reasoningEffort"|"variant"|"thinking")))
+                });
+                for advertised in bound.iter().filter(|b| !b.choices.is_empty()) {
+                    if let Some(row) = catalog.config_options.iter_mut().find(|o| o.id == advertised.id) {
+                        let actual = row.value.clone();
+                        *row = advertised.clone();
+                        if !changed && !actual.is_null() && option_allows_value(row, &actual) { row.value = actual; }
+                    } else {
+                        catalog.config_options.push(advertised.clone());
+                    }
+                }
             }
-            let persisted = effective_model
-                .as_deref()
-                .and_then(|m| entry.model_options.get(m))
-                .and_then(|opts| opts.get(&option.id))
-                .or_else(|| entry.options.get(&option.id));
-            if let Some(value) = persisted {
-                if option_allows_value(option, value) {
-                    option.value = value.clone();
+        }
+        if let Some(entry) = entry.as_ref() {
+            for option in &mut catalog.config_options {
+                if option.id == "model" || option.category == "model" { continue; }
+                let persisted = effective_model.as_deref().and_then(|m| entry.model_options.get(m)).and_then(|opts| opts.get(&option.id)).or_else(|| entry.options.get(&option.id));
+                if let Some(value) = persisted {
+                    if option_allows_value(option, value) { option.value = value.clone(); }
                 }
             }
         }
@@ -421,6 +435,10 @@ impl ProviderDefaultsStore {
         self.merge_into_draft_controls_scoped(profile,provider,runtime_id,params,None)
     }
     pub(crate) fn merge_into_draft_controls_scoped(&self,profile:&str,provider:ProviderId,runtime_id:Option<&str>,params:&mut Value,scope:Option<&str>){
+        self.merge_into_draft_controls_observed(profile,provider,runtime_id,params,scope,None)
+    }
+
+    pub(super) fn merge_into_draft_controls_observed(&self,profile:&str,provider:ProviderId,runtime_id:Option<&str>,params:&mut Value,scope:Option<&str>,catalog:Option<&ProviderControlCatalog>){
         let Some(entry)=self.get_scoped(profile,provider,runtime_id,scope) else{return;};
         let model_config_id=entry.model_config_id.as_deref().unwrap_or("model");
         let Some(root) = params.as_object_mut() else {
@@ -435,7 +453,7 @@ impl ProviderDefaultsStore {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_owned);
-        let effective_model = explicit_model.clone().or_else(|| entry.model.clone());
+        let effective_model = explicit_model.clone().or_else(|| entry.model.clone()).or_else(||catalog.and_then(selected_catalog_model));
 
         let mut merged = Map::new();
         if explicit_model.is_none() {
@@ -457,6 +475,19 @@ impl ProviderDefaultsStore {
                         merged.insert(id.clone(), value.clone());
                     }
                 }
+            }
+        }
+        // This only filters inherited defaults. Explicit user intent is still sent
+        // unchanged and the native provider remains the authority.
+        if let Some(catalog) = catalog {
+            if let Some(model) = effective_model.as_deref() {
+                let bound = catalog.model_bound_controls.get(model);
+                let meta = catalog.model_control_meta.get(model);
+                merged.retain(|id,value| {
+                    let offered = bound.and_then(|rows| rows.iter().find(|o| o.id == *id && !o.choices.is_empty()));
+                    if let Some(option) = offered { option_allows_value(option,value) }
+                    else { !model_control_known(meta,id) }
+                });
             }
         }
         if merged.is_empty() {
@@ -674,5 +705,45 @@ mod tests {
         store.merge_into_draft_controls("default", ProviderId::Codex, None, &mut params);
         assert_eq!(params["agclioDraftControls"]["model"], json!("gpt-5.4"));
         assert_eq!(params["agclioDraftControls"]["effort"], json!("low"));
+    }
+
+    #[test]
+    fn selected_model_uses_its_non_overlapping_native_effort_choices() {
+        let store=ProviderDefaultsStore::new();
+        let mut catalog=sample_catalog(ProviderId::Codex);
+        let a="gpt-5.4-mini"; let b="gpt-5.4";
+        let mut old=catalog.config_options[1].clone();
+        old.value=json!("low"); old.choices=vec![json!("low")];
+        let mut next=old.clone();next.value=Value::Null;next.choices=vec![json!("high")];
+        catalog.config_options[1]=old.clone();
+        catalog.model_bound_controls.insert(a.into(),vec![old]);
+        catalog.model_bound_controls.insert(b.into(),vec![next]);
+        for model in [a,b] { catalog.model_control_meta.insert(model.into(),super::super::types::ModelControlMeta{efforts_known:Some(true),..Default::default()}); }
+        store.upsert_option("default",ProviderId::Codex,None,"model",json!(b),None,None).unwrap();
+        store.upsert_option("default",ProviderId::Codex,None,"effort",json!("high"),Some(b),Some(true)).unwrap();
+        store.apply_to_catalog("default",ProviderId::Codex,None,&mut catalog);
+        let effort=catalog.config_options.iter().find(|o|o.id=="effort").unwrap();
+        assert_eq!(effort.choices,vec![json!("high")]);
+        assert_eq!(effort.value,json!("high"));
+        assert_eq!(catalog.model_bound_controls[b][0].value,json!("high"));
+        let mut params=json!({});
+        store.merge_into_draft_controls("default",ProviderId::Codex,None,&mut params);
+        assert_eq!(params["agclioDraftControls"]["effort"],effort.value);
+    }
+
+    #[test]
+    fn explicit_unsupported_drops_only_inherited_old_effort_not_user_intent() {
+        let store=ProviderDefaultsStore::new();
+        let model="gpt-5.4-mini";
+        store.upsert_option("default",ProviderId::Codex,None,"effort",json!("high"),Some(model),Some(true)).unwrap();
+        let mut catalog=sample_catalog(ProviderId::Codex);
+        catalog.model_control_meta.insert(model.into(),super::super::types::ModelControlMeta{efforts_known:Some(true),..Default::default()});
+        catalog.model_bound_controls.insert(model.into(),vec![]);
+        let mut params=json!({"model":model});
+        store.merge_into_draft_controls_observed("default",ProviderId::Codex,None,&mut params,None,Some(&catalog));
+        assert!(params["agclioDraftControls"].get("effort").is_none());
+        let mut explicit=json!({"model":model,"agclioDraftControls":{"effort":"high"}});
+        store.merge_into_draft_controls_observed("default",ProviderId::Codex,None,&mut explicit,None,Some(&catalog));
+        assert_eq!(explicit["agclioDraftControls"]["effort"],"high");
     }
 }

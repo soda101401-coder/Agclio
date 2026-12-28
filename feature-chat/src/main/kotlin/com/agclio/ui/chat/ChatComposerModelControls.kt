@@ -15,6 +15,7 @@ import com.agclio.data.local.LocalServerManager
 import com.agclio.data.session.ProviderControlCatalog
 import com.agclio.data.session.ProviderId
 import com.agclio.data.session.toAgentControl
+import com.agclio.data.session.explicitlyUnsupportedControlIds
 import com.agclio.data.session.RustAgentChatBackend
 import com.agclio.data.session.toProviderId
 import com.agclio.data.agent.AgentChatOptionsBackend
@@ -264,6 +265,9 @@ private fun readComposerPanel(
         balance = sections.accountBalance.takeIf { state.showModelQuota },
         balanceDeadline = remember(sections.accountBalance) { System.currentTimeMillis() + AgentQuotaStatus.NATIVE_FRESHNESS_MS },
         persistent = persistent,
+        retiredControlIds = if (rustSession) currentConv?.let {
+            viewModel.backendRegistry.rustBackendFor(it)?.confirmedUnsupportedControls(it.id)
+        }.orEmpty() else draftControls?.retiredControlIds.orEmpty(),
     )
 }
 
@@ -331,6 +335,7 @@ internal data class DraftQuickPanelPresentation(
     val loading: Boolean = false,
     val promoted: Boolean = false,
     val pendingChoices: Map<String, String> = emptyMap(),
+    val retiredControlIds: Set<String> = emptySet(),
 )
 
 /** One catalog, same composer groups while the native session is being created or asleep. */
@@ -409,16 +414,16 @@ internal fun rememberDraftQuickPanelControls(
                 !com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint()
             // Android publishes native readiness/auth after its enabled CLI
             // launch. A passive model panel must never wake or restart it.
-            if (localNative) {
+            val cached = if (retry == 0) {
+                backend.readProviderControls(conversationId = owner.conversationId, runtimeId = owner.runtimeId,
+                    cwd = owner.cwd, allowWake = false, cacheOnly = true).getOrNull()
+            } else null
+            if (localNative && cached?.source != "atRestCached") {
                 check(viewModel.prepareVisibleNativeAgent(backend.kind,
                     viewModel.chatSessionKeyFor(currentConv), checkNotNull(owner.runtimeId), checkOnly = true)) {
                     "Selected native provider scope changed"
                 }
             }
-            val cached = if (retry == 0) {
-                backend.readProviderControls(conversationId = owner.conversationId, runtimeId = owner.runtimeId,
-                    cwd = owner.cwd, allowWake = false, cacheOnly = true).getOrNull()
-            } else null
             if (!current()) return@LaunchedEffect
             when (panelProvider) {
                 ProviderId.ACP -> {
@@ -502,7 +507,8 @@ internal fun rememberDraftQuickPanelControls(
             projectQuickComposerControlGroups(groups), projectQuickComposerControlGroups(nativeGroups), pendingChoices)) {
         SideEffect { if (painting == handoff) painting = null }
     }
-    return DraftQuickPanelPresentation(groups, retryAction, promoted = handoff != null, pendingChoices = pendingChoices)
+    return DraftQuickPanelPresentation(groups, retryAction, promoted = handoff != null, pendingChoices = pendingChoices,
+        retiredControlIds = currentCatalog.explicitlyUnsupportedControlIds(model))
 }
 
 @Composable

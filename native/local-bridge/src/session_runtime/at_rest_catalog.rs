@@ -9,7 +9,8 @@
 //! binary fingerprints for targeted invalidation. Zero SQLite.
 
 use super::inventory_receipt::{self, Revision};
-use super::types::{now_ms, valid_profile, ProviderControlCatalog, ProviderId};
+use super::types::{now_ms, valid_profile, ConfigOption, ModelControlMeta, ProviderControlCatalog, ProviderId};
+use serde_json::Value;
 use crate::services::storage::write_json_atomic;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -84,6 +85,87 @@ type ControlKey = (String, ProviderId, Option<String>, Option<String>);
 pub struct AtRestControlCatalog {
     entries: Arc<RwLock<HashMap<ControlKey, PersistedControlEntry>>>,
     home_dir: Option<PathBuf>,
+}
+
+
+/** The native catalog distinguishes a missing observation from a known empty capability. */
+pub(super) fn model_control_known(meta: Option<&ModelControlMeta>, id: &str) -> bool {
+    match id {
+        "effort" | "reasoningEffort" | "variant" => meta.and_then(|m| m.efforts_known) == Some(true),
+        "thinking" => meta.and_then(|m| m.thinking_known) == Some(true),
+        _ => false,
+    }
+}
+
+pub(super) fn selected_catalog_model(catalog: &ProviderControlCatalog) -> Option<String> {
+    let model = catalog.config_options.iter().find(|o| o.id == "model" || o.category == "model")?;
+    let value = model.value.as_str();
+    let id = |c: &Value| c["id"].as_str().or_else(|| c["value"].as_str()).or_else(|| c.as_str()).map(str::to_owned);
+    if let Some(value) = value {
+        if let Some(row) = model.choices.iter().find(|c| id(c).as_deref() == Some(value)) { return id(row); }
+        let mut aliases = model.choices.iter().filter(|c| c["catalogKey"].as_str() == Some(value));
+        if let Some(row) = aliases.next() { if aliases.next().is_none() { return id(row); } }
+        return Some(value.to_owned());
+    }
+    let mut defaults = model.choices.iter().filter(|c| c["isDefault"] == true || c["native"]["isDefault"] == true);
+    let row = defaults.next()?;
+    if defaults.next().is_none() { id(row) } else { None }
+}
+
+/// Preserve only actual prior same-model observations. A newly returned nonempty model
+/// directory is authoritative for membership; an empty response is not evidence of removal.
+/// A present, known-empty model capability is authoritative and retires its old row.
+pub(super) fn retain_known_model_controls(catalog: &mut ProviderControlCatalog, previous: &ProviderControlCatalog, keep_draft_model: bool) {
+    let selected_before = selected_catalog_model(previous);
+    let has_models = catalog.config_options.iter().any(|o| o.category == "model" && !o.choices.is_empty());
+    if !has_models && keep_draft_model {
+        if let Some(old) = previous.config_options.iter().find(|o| o.category == "model" && !o.choices.is_empty()) {
+            if let Some(model) = catalog.config_options.iter_mut().find(|o| o.id == old.id) { *model = old.clone(); }
+            else { catalog.config_options.insert(0, old.clone()); }
+        }
+    }
+    let model_ids: Vec<String> = catalog.config_options.iter().filter(|o| o.category == "model")
+        .flat_map(|o| &o.choices).filter_map(|c| c["id"].as_str().or_else(|| c["value"].as_str()).or_else(|| c.as_str()).map(str::to_owned)).collect();
+    let diagnostics = catalog.native_ext["diagnostics"].as_array().cloned().unwrap_or_default();
+    let unknown = |id: &str| diagnostics.iter().any(|d| d["control"].as_str() == Some(id));
+    let mut old = previous.model_bound_controls.clone();
+    // A v2 cache preceding structured metadata can still attest the selected native row.
+    if let Some(model) = selected_before.as_ref() {
+        let bound = old.entry(model.clone()).or_default();
+        for option in &previous.config_options {
+            if matches!(option.id.as_str(), "effort" | "reasoningEffort" | "variant" | "thinking") &&
+                !option.choices.is_empty() && !bound.iter().any(|o| o.id == option.id) {
+                bound.push(option.clone());
+            }
+        }
+    }
+    for (model, old_rows) in old {
+        if !model_ids.contains(&model) && !catalog.model_bound_controls.contains_key(&model) { continue; }
+        let meta = catalog.model_control_meta.entry(model.clone()).or_default();
+        let rows = catalog.model_bound_controls.entry(model.clone()).or_default();
+        for prior in old_rows {
+            if prior.choices.is_empty() || model_control_known(Some(meta), &prior.id) { continue; }
+            if !matches!(prior.id.as_str(), "effort" | "reasoningEffort" | "variant" | "thinking") && !unknown(&prior.id) { continue; }
+            if rows.iter().any(|o| o.id == prior.id && !o.choices.is_empty()) { continue; }
+            if let Some(row) = rows.iter_mut().find(|o| o.id == prior.id) {
+                row.choices = prior.choices.clone();
+                if row.value.is_null() && keep_draft_model { row.value = prior.value.clone(); }
+            } else {
+                rows.push(if keep_draft_model { prior } else { ConfigOption { value: Value::Null, ..prior } });
+            }
+            // Keep a historical observation as such; do not make a failed live
+            // observation count as a newly confirmed capability.
+        }
+    }
+    if keep_draft_model {
+        let selected = selected_catalog_model(catalog);
+        if selected == selected_before {
+            for prior in &previous.config_options {
+                if prior.choices.is_empty() || !unknown(&prior.id) { continue; }
+                if !catalog.config_options.iter().any(|o| o.id == prior.id) { catalog.config_options.push(prior.clone()); }
+            }
+        }
+    }
 }
 
 impl AtRestControlCatalog {
@@ -189,7 +271,7 @@ impl AtRestControlCatalog {
     pub(super) fn upsert_observed_scoped(&self, profile: &str, runtime_id: Option<&str>, catalog: ProviderControlCatalog,
         binary_fingerprint: Option<String>, observed: Revision, scope: Option<&str>) -> Option<PersistedControlEntry> {
         let revision = observed.ok()?;
-        let entry = PersistedControlEntry {
+        let mut entry = PersistedControlEntry {
             schema_version: SCHEMA_VERSION,
             provider: catalog.provider,
             profile: profile.to_owned(),
@@ -209,10 +291,14 @@ impl AtRestControlCatalog {
         {
             let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
             if self.inventory_revision(profile, entry.provider, runtime_id) != Ok(revision) { return None; }
+            if let Some(prior) = guard.get(&key).filter(|p| p.inventory_revision == entry.inventory_revision) {
+                retain_known_model_controls(&mut entry.catalog, &prior.catalog, true);
+            }
             guard.insert(key, entry.clone());
-        }
-        if let Some(path) = self.entry_path(profile, entry.provider, runtime_id, scope) {
-            let _ = write_json_atomic(&path, &entry);
+            // Serialise persistence with the observation update so an older write cannot replace a newer one.
+            if let Some(path) = self.entry_path(profile, entry.provider, runtime_id, scope) {
+                let _ = write_json_atomic(&path, &entry);
+            }
         }
         (self.inventory_revision(profile, entry.provider, runtime_id) == Ok(entry.inventory_revision.clone())).then_some(entry)
     }
@@ -420,5 +506,30 @@ mod inventory_tests {
         assert!(cold.get("default",ProviderId::Codex,a).is_none());
         cold.upsert("default",a,model(ProviderId::Codex),None);
         assert!(AtRestControlCatalog::with_home_dir(dir.path().to_path_buf()).get("default",ProviderId::Codex,a).is_some());
+    }
+
+    #[test]
+    fn partial_model_capability_keeps_same_scope_disk_choices_until_native_removes_them() {
+        use crate::session_runtime::types::{ConfigOption,ModelControlMeta};
+        let home=tempfile::tempdir().unwrap();
+        let store=AtRestControlCatalog::with_home_dir(home.path().to_path_buf());
+        let model="model-a";
+        let mk=|known:bool, choices:Vec<serde_json::Value>|{
+            let mut c:ProviderControlCatalog=serde_json::from_value(serde_json::json!({"provider":"codex","configOptions":[{"id":"model","category":"model","label":"Model","value":model,"choices":[{"id":model}]}]})).unwrap();
+            c.model_control_meta.insert(model.into(),ModelControlMeta{efforts_known:Some(known),..Default::default()});
+            let mut bound=Vec::new();
+            if !choices.is_empty(){bound.push(ConfigOption{id:"effort".into(),category:"thought_level".into(),label:"Effort".into(),description:None,control_type:Some("select".into()),value:serde_json::json!("high"),choices});}
+            c.model_bound_controls.insert(model.into(),bound);
+            c
+        };
+        let rev=store.inventory_revision("default",ProviderId::Codex,Some("r"));
+        store.upsert_observed_scoped("default",Some("r"),mk(true,vec![serde_json::json!("high")]),None,rev.clone(),Some("same")).unwrap();
+        store.upsert_observed_scoped("default",Some("r"),mk(false,vec![]),None,rev.clone(),Some("same")).unwrap();
+        let reloaded=AtRestControlCatalog::with_home_dir(home.path().to_path_buf());
+        let cached=reloaded.get_scoped("default",ProviderId::Codex,Some("r"),Some("same")).unwrap();
+        assert_eq!(cached.catalog.model_bound_controls[model][0].choices,vec![serde_json::json!("high")]);
+        assert!(reloaded.get_scoped("default",ProviderId::Codex,Some("r"),Some("other")).is_none());
+        reloaded.upsert_observed_scoped("default",Some("r"),mk(true,vec![]),None,rev,Some("same")).unwrap();
+        assert!(reloaded.get_scoped("default",ProviderId::Codex,Some("r"),Some("same")).unwrap().catalog.model_bound_controls[model].is_empty());
     }
 }

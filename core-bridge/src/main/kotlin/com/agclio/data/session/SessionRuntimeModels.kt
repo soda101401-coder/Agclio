@@ -126,10 +126,19 @@ data class UsageSummary(
 )
 
 @Serializable
+data class ModelControlMeta(
+    val effortsKnown: Boolean? = null,
+    val thinkingKnown: Boolean? = null,
+    val defaultEffort: String? = null,
+)
+
+@Serializable
 data class ProviderControlCatalog(
     val provider: ProviderId,
     val configOptions: List<ConfigOption> = emptyList(),
     val nativeExt: JsonElement = JsonNull,
+    val modelBoundControls: Map<String, List<ConfigOption>> = emptyMap(),
+    val modelControlMeta: Map<String, ModelControlMeta> = emptyMap(),
 )
 
 @Serializable

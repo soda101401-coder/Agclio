@@ -702,9 +702,15 @@ async fn get_provider_controls(
             return err_response(DriverError::conflict("Provider package inventory changed during catalog read"));
         };
         updated_at_ms = Some(persisted.updated_at_ms);
+        catalog = persisted.catalog;
     }
     if key.is_none() {
         runtime.provider_defaults.apply_to_catalog(&ctx.profile, provider, ctx.runtime_id.as_deref(), &mut catalog);
+    } else if source == "native" {
+        // Same exact account/workspace/runtime: use only model structure, never a draft value.
+        if let Some(cached)=runtime.at_rest_controls.get_scoped(&ctx.profile,provider,ctx.runtime_id.as_deref(),scope.as_deref()) {
+            at_rest_catalog::retain_known_model_controls(&mut catalog,&cached.catalog,false);
+        }
     }
     let snapshot_values=current.as_ref().map(|s|s.config_options.iter().map(|o|(o.id.clone(),o.value.clone())).collect::<serde_json::Map<String,serde_json::Value>>());
     Json(json!({"success":true,"profile":ctx.profile,"catalog":catalog,"source":source,"freshness":freshness,"updatedAtMs":updated_at_ms,"catalogError":error,

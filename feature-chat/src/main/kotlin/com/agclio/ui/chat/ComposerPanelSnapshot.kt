@@ -76,6 +76,7 @@ internal data class ComposerPanelSnapshot(
     val balance: ComposerBalanceUi?,
     val balanceDeadline: Long,
     val persistent: Boolean,
+    val retiredControlIds: Set<String> = emptySet(),
 ) {
     fun displayOnly() = copy(
         groups = groups.map { it.displayOnly() },
@@ -155,7 +156,11 @@ internal fun ComposerPanelSnapshot.withPrevious(
         if (model.id.isBlank() || isInternalPlaceholderModelId(model.id)) previous?.model ?: model else model
     val prior = previous?.takeIf { it.model.id == visibleModel.id }
     val visiblePersistent = pendingChoices["effort"]?.let { it == "persistent" } ?: persistent
-    val merged = mergeComposerSlots(prior?.groups.orEmpty(), groups, visiblePersistent, pendingChoices)
+    fun List<ComposerOptionGroup>.withoutRetired() = mapNotNull { row ->
+        val nested = row.thinkingToggle?.takeUnless { it.id in retiredControlIds }
+        if (row.id in retiredControlIds) nested else row.copy(thinkingToggle = nested)
+    }
+    val merged = mergeComposerSlots(prior?.groups.orEmpty().withoutRetired(), groups.withoutRetired(), visiblePersistent, pendingChoices)
     return copy(
         model = visibleModel,
         persistent = visiblePersistent,

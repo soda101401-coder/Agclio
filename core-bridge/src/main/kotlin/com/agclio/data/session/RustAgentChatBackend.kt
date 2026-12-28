@@ -222,7 +222,9 @@ class RustAgentChatBackend(
                 // fallback while the provider is asleep or reconnecting.
                 if (prior == null || reply.source == "native" ||
                     (prior.source == "sessionCached" && reply.source == "atRestCached")) {
-                    controlCatalogObservation = ControlCatalogObservation(route, key, authorityNow, reply)
+                    val model = (authorityNow.model as? JsonPrimitive)?.contentOrNull.orEmpty()
+                    val stable = if (prior != null) reply.copy(catalog = reply.catalog.retainKnownModelStructure(prior.catalog, model)) else reply
+                    controlCatalogObservation = ControlCatalogObservation(route, key, authorityNow, stable)
                 }
             }
         }
@@ -234,6 +236,15 @@ class RustAgentChatBackend(
         reply
     }.onFailure { if (it is CancellationException) throw it }
 
+    fun confirmedUnsupportedControls(conversationId: String?): Set<String> {
+        val observation = controlCatalogObservation ?: return emptySet()
+        val owner = focus?.takeIf { isCurrentFocus(it) && it.key.conversationId == conversationId } ?: return emptySet()
+        val snapshot = lastSnapshot.value?.takeIf { it.key == owner.key } ?: return emptySet()
+        if (observation.key != snapshot.key || observation.authority != catalogAuthority(snapshot,owner)) return emptySet()
+        val model = (observation.authority.model as? JsonPrimitive)?.contentOrNull.orEmpty()
+        return observation.catalog.catalog.explicitlyUnsupportedControlIds(model)
+    }
+
     private fun snapshotWithCatalog(snap: SessionSnapshot): SessionSnapshot {
         val observation = controlCatalogObservation ?: return snap
         val owner=focus?:return snap
@@ -243,17 +254,17 @@ class RustAgentChatBackend(
         val baseline=response.snapshotValues
         val newer=response.snapshotEpoch==snap.bridgeEpoch&&response.snapshotRevision?.let{snap.revision>it}==true&&baseline!=null
         val model = (observation.authority.model as? JsonPrimitive)?.contentOrNull.orEmpty()
-        val catalogOptions = if (response.source == "atRestCached") projectModelBoundDraftControls(response.catalog, model)
-            else response.catalog.configOptions
+        val catalogOptions = projectModelBoundDraftControls(response.catalog, model, draftDefaults = false)
         val options=catalogOptions.map { candidate ->
             val actual=native[candidate.id]
             if (response.source != "native") {
                 // A dormant catalog supplies structure, never a session default as an observed value.
                 // Confirmed native choices and values always take priority over its cached projection.
                 candidate.copy(value = actual?.value ?: JsonNull,
-                    choices = actual?.choices?.takeIf { it.isNotEmpty() } ?: candidate.choices)
+                    choices = candidate.choices.takeIf { it.isNotEmpty() } ?: actual?.choices.orEmpty())
             } else if(newer&&actual!=null&&baseline?.get(actual.id)!=actual.value)candidate.copy(value=actual.value) else candidate
-        }+snap.configOptions.filter{actual->catalogOptions.none{it.id==actual.id}}
+        }+snap.configOptions.filter{actual->catalogOptions.none{it.id==actual.id} &&
+            !response.catalog.explicitlyUnsupportedControl(model,actual.id)}
         return snap.copy(configOptions = options)
     }
 

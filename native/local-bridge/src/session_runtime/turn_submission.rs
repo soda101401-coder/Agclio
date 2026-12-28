@@ -1,6 +1,6 @@
 //! Typed session creation and admission beneath transport and product entry points.
 use super::{
-    CommandQuery, SessionRuntime, begin_command, draft_controls, drivers, err_response,
+    CommandQuery, SessionRuntime, begin_command, control_catalog_scope, draft_controls, drivers, err_response,
     github_ci, memory_jobs, prepare_interactive_composer, resources, transport_context,
     turn_receipts, voice_turns,
     driver::{DriverContext, DriverError},
@@ -130,7 +130,11 @@ pub(super) async fn create(
                 runtime.provider_defaults.merge_into_draft_controls_scoped(&ctx.profile,provider,ctx.runtime_id.as_deref(),&mut params,Some(&scope));
             }
         }
-    } else { runtime.provider_defaults.merge_into_draft_controls(&ctx.profile, provider, ctx.runtime_id.as_deref(), &mut params); }
+    } else {
+        let scope=control_catalog_scope(runtime,&ctx,provider,params["cwd"].as_str());
+        let known=runtime.at_rest_controls.get_scoped(&ctx.profile,provider,ctx.runtime_id.as_deref(),scope.as_deref());
+        runtime.provider_defaults.merge_into_draft_controls_observed(&ctx.profile, provider, ctx.runtime_id.as_deref(), &mut params,None,known.as_ref().map(|entry|&entry.catalog));
+    }
     if let Err(error) = draft_controls::create(provider, &mut params) { return Err(error); }
     // Remove the product-only extraction configuration before native RPC.
     let _=memory_jobs::take_config(&mut params);
@@ -224,7 +228,10 @@ pub(super) async fn submit_linked(
     }else{None};
     // Fingerprint above covers the original frozen intent, not its provider-specific projection.
     if provider != ProviderId::Acp && params["agclioComposer"]["firstTurn"] == true {
-        runtime.provider_defaults.merge_into_draft_controls(&ctx.profile, provider, ctx.runtime_id.as_deref(), &mut params);
+        let cwd=runtime.store.inspect_snapshot(&key,|s|s.canonical_meta.cwd.clone()).flatten();
+        let scope=control_catalog_scope(runtime,&ctx,provider,cwd.as_deref());
+        let known=runtime.at_rest_controls.get_scoped(&ctx.profile,provider,ctx.runtime_id.as_deref(),scope.as_deref());
+        runtime.provider_defaults.merge_into_draft_controls_observed(&ctx.profile,provider,ctx.runtime_id.as_deref(),&mut params,None,known.as_ref().map(|entry|&entry.catalog));
     }
     if let Err(error) = draft_controls::turn(provider, &mut params) { return Err(error); }
     // Application voice receipt binds to the exact existing native send.
