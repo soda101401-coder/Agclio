@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "ai.antigem.agent.providers"
+    namespace = "com.agclio.agent.providers"
     // No module resources or resource-dependent host tests.
     androidResources.enable = false
     testOptions {

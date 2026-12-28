@@ -1,0 +1,582 @@
+package com.agclio.ui.team
+
+import com.agclio.core.voice.CascadedCallSummarySnapshot
+import com.agclio.data.agent.AgentChatOptionsBackend
+import com.agclio.data.agent.team.DotGroupTurnResult
+import com.agclio.data.agent.team.TeamSessionNode
+import com.agclio.data.agent.team.DotPersonalMemoryInput
+import com.agclio.data.agent.team.TeamSessionStatus
+import com.agclio.data.local.TeamControlCapabilities
+import com.agclio.data.local.TeamControlEvent
+import com.agclio.data.local.TeamControlMailboxStatus
+import com.agclio.data.local.TeamControlNode
+import com.agclio.data.local.TeamControlNodeStatus
+import com.agclio.data.local.TeamControlSnapshot
+import com.agclio.domain.model.AgentKind
+import com.agclio.domain.model.ChatMessage
+import com.agclio.domain.model.MessageRole
+import com.agclio.ui.chat.ChatViewModel
+import android.content.Context
+import com.agclio.data.files.AttachedFiles
+import com.agclio.data.files.FileExplorerApi
+import com.agclio.data.files.ImageShrinker
+import com.agclio.data.local.RuntimeEnvironments
+import com.agclio.data.local.RustPublicServices
+import com.agclio.data.preferences.AuthPreferences
+import com.agclio.domain.model.ChatAttachment
+import com.agclio.ui.components.AppToastHelper
+import com.agclio.ui.components.ChatToastType
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.util.Base64
+import android.webkit.MimeTypeMap
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.agclio.ui.chat.SendMessageResult
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+
+private const val MAX_ATTACHMENT_BYTES = 50L * 1024L * 1024L
+
+internal fun TeamDotController.addAttachmentsFromUris(uris: List<Uri>) {
+    if (uris.isEmpty()) return
+    if (AuthPreferences.isRemoteEndpoint()) {
+        AppToastHelper.showToast(
+            appContext.getString(com.agclio.core.resources.R.string.team_dot_remote_unsupported),
+            ChatToastType.ERROR,
+        )
+        return
+    }
+    val originThreadId = convStore.activeThreadId.value
+    uris.forEach { uri ->
+        val attId = "dot-att-${UUID.randomUUID()}"
+        val job = scope.launch {
+            try {
+                val staged = withContext(Dispatchers.IO) { stageAttachmentFromUri(attId, uri) }
+                if (staged == null) {
+                    AppToastHelper.showToast(
+                        appContext.getString(com.agclio.core.resources.R.string.team_dot_attach_read_failed),
+                        ChatToastType.ERROR,
+                    )
+                    return@launch
+                }
+                if (convStore.activeThreadId.value != originThreadId) {
+                    withContext(Dispatchers.IO) { AttachedFiles.discardLocal(appContext, staged.payload) }
+                    return@launch
+                }
+                pendingPayloads[attId] = staged.payload
+                pendingAttachments.update { list -> list.filterNot { it.id == attId } + staged.ui }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                pendingAttachments.update { list -> list.filterNot { it.id == attId } }
+                pendingPayloads.remove(attId)
+                AppToastHelper.showToast(
+                    e.message?.takeIf { it.isNotBlank() }
+                        ?: appContext.getString(com.agclio.core.resources.R.string.team_dot_attach_read_failed),
+                    ChatToastType.ERROR,
+                )
+            } finally {
+                pendingUploadJobs.remove(attId)
+            }
+        }
+        pendingUploadJobs[attId] = job
+    }
+}
+
+internal fun TeamDotController.removePendingAttachment(id: String) {
+    pendingUploadJobs.remove(id)?.cancel()
+    pendingAttachments.update { list -> list.filterNot { it.id == id } }
+    val payload = pendingPayloads.remove(id)
+    if (payload != null) {
+        scope.launch(Dispatchers.IO) {
+            runCatching { AttachedFiles.discardLocal(appContext, payload) }
+        }
+    }
+}
+
+internal fun TeamDotController.clearPendingAttachments(discardBlobs: Boolean) {
+    pendingUploadJobs.values.forEach { it.cancel() }
+    pendingUploadJobs.clear()
+    val payloads = pendingPayloads.values.toList()
+    pendingPayloads.clear()
+    pendingAttachments.value = emptyList()
+    if (discardBlobs && payloads.isNotEmpty()) {
+        scope.launch(Dispatchers.IO) {
+            payloads.forEach { runCatching { AttachedFiles.discardLocal(appContext, it) } }
+        }
+    }
+}
+
+private data class StagedDotAttachment(
+    val ui: TeamDotAttachment,
+    val payload: ChatAttachment,
+)
+
+private suspend fun TeamDotController.stageAttachmentFromUri(attId: String, uri: Uri): StagedDotAttachment? {
+    val resolver = appContext.contentResolver
+    var fileName = "attachment_${System.currentTimeMillis()}"
+    var fileSize = -1L
+    runCatching {
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                val nameIdx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                val sizeIdx = c.getColumnIndex(OpenableColumns.SIZE)
+                if (nameIdx >= 0) c.getString(nameIdx)?.takeIf { it.isNotBlank() }?.let { fileName = it }
+                if (sizeIdx >= 0 && !c.isNull(sizeIdx)) fileSize = c.getLong(sizeIdx)
+            }
+        }
+    }
+    val ext = fileName.substringAfterLast('.', "").lowercase()
+    val mimeType = resolver.getType(uri)
+        ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+        ?: AttachedFiles.mimeOf(fileName)
+
+    if (fileSize > MAX_ATTACHMENT_BYTES) {
+        throw java.io.IOException(appContext.getString(com.agclio.core.resources.R.string.team_dot_attach_too_large))
+    }
+
+    if (mimeType.startsWith("image/")) {
+        val shrunk = ImageShrinker.fromUri(appContext, uri, mimeType, fileSize)
+        if (shrunk != null) {
+            val shrunkName = ImageShrinker.nameFor(fileName, shrunk)
+            val base = ChatAttachment(
+                id = attId,
+                name = shrunkName,
+                path = "",
+                isImage = true,
+                localUri = uri.toString(),
+                size = shrunk.bytes.size.toLong(),
+                mimeType = shrunk.mimeType,
+                base64 = Base64.encodeToString(shrunk.bytes, Base64.NO_WRAP),
+            )
+            val saved = resolver.openInputStream(uri)?.use { stream ->
+                AttachedFiles.saveLocal(appContext, base, stream, originalName = shrunkName, maxBytes = MAX_ATTACHMENT_BYTES)
+            } ?: AttachedFiles.saveLocal(appContext, base, shrunk.bytes.inputStream(), originalName = shrunkName, maxBytes = MAX_ATTACHMENT_BYTES)
+            return StagedDotAttachment(
+                ui = TeamDotAttachment(
+                    id = saved.id,
+                    name = saved.name,
+                    path = saved.path,
+                    isImage = true,
+                    localUri = saved.localUri,
+                    size = saved.size,
+                    mimeType = saved.mimeType,
+                    reference = saved.reference,
+                ),
+                payload = saved,
+            )
+        }
+    }
+
+    if (AttachedFiles.isInlineTextMime(mimeType) && (fileSize < 0L || fileSize <= AttachedFiles.INLINE_TEXT_BYTES)) {
+        val inlineBytes = resolver.openInputStream(uri)?.use { AttachedFiles.readInlineText(it) }
+        if (inlineBytes != null) {
+            val base = ChatAttachment(
+                id = attId,
+                name = fileName,
+                path = "",
+                isImage = false,
+                localUri = uri.toString(),
+                size = inlineBytes.size.toLong(),
+                mimeType = mimeType,
+                base64 = Base64.encodeToString(inlineBytes, Base64.NO_WRAP),
+            )
+            val saved = AttachedFiles.saveLocal(appContext, base, inlineBytes.inputStream(), originalName = fileName, maxBytes = MAX_ATTACHMENT_BYTES)
+            return StagedDotAttachment(
+                ui = TeamDotAttachment(
+                    id = saved.id,
+                    name = saved.name,
+                    path = saved.path,
+                    isImage = false,
+                    localUri = saved.localUri,
+                    size = saved.size,
+                    mimeType = saved.mimeType,
+                    reference = false,
+                ),
+                payload = saved,
+            )
+        }
+    }
+
+    val placeholderUi = TeamDotAttachment(
+        id = attId,
+        name = fileName,
+        isImage = false,
+        localUri = uri.toString(),
+        size = fileSize.coerceAtLeast(0L),
+        mimeType = mimeType,
+        reference = true,
+        isUploading = true,
+        progress = 0f,
+    )
+    pendingAttachments.update { list -> list.filterNot { it.id == attId } + placeholderUi }
+
+    val localBase = ChatAttachment(
+        id = attId,
+        name = fileName,
+        path = "",
+        isImage = false,
+        localUri = uri.toString(),
+        size = fileSize.coerceAtLeast(0L),
+        mimeType = mimeType,
+        reference = true,
+    )
+    val savedLocal = resolver.openInputStream(uri)?.use { stream ->
+        AttachedFiles.saveLocal(appContext, localBase, stream, originalName = fileName, maxBytes = MAX_ATTACHMENT_BYTES)
+    } ?: return null
+
+    var uploadedPath = ""
+    val runtime = RuntimeEnvironments.current(appContext)
+    if (runtime.isInstalled) {
+        runCatching {
+            val scopeKey = RustPublicServices.editorConnectionScope()
+            val folder = AttachedFiles.newUploadFolder(
+                UUID.randomUUID().toString().replace("-", "").take(16),
+                runtime.id,
+            )
+            val safeName = fileName.map { c ->
+                if (c == '/' || c == '\\' || c == '`' || c.isISOControl()) '_' else c
+            }.joinToString("").trim().take(80).let {
+                if (it.isBlank() || it == "." || it == "..") "attachment" else it
+            }
+            val target = "$folder/$safeName"
+            val uploaded = FileExplorerApi.uploadScoped(
+                input = {
+                    val localUri = savedLocal.localUri?.let(Uri::parse) ?: uri
+                    resolver.openInputStream(localUri) ?: throw java.io.IOException("Unable to read attachment")
+                },
+                length = savedLocal.size.takeIf { it > 0L } ?: -1L,
+                targetPath = target,
+                conflict = "rename",
+                scope = scopeKey,
+                marker = null,
+            ) { _ -> }
+            if (uploaded.ok) {
+                uploadedPath = uploaded.path?.takeIf { it.isNotBlank() } ?: target
+            }
+        }
+    }
+    val finalPayload = savedLocal.copy(
+        path = uploadedPath,
+        reference = uploadedPath.isNotBlank(),
+    )
+    return StagedDotAttachment(
+        ui = TeamDotAttachment(
+            id = finalPayload.id,
+            name = finalPayload.name,
+            path = finalPayload.path,
+            isImage = false,
+            localUri = finalPayload.localUri,
+            size = finalPayload.size,
+            mimeType = finalPayload.mimeType,
+            reference = finalPayload.reference,
+            isUploading = false,
+            progress = 1f,
+        ),
+        payload = finalPayload,
+    )
+}
+
+internal fun TeamDotController.sendMessage(rawText: String, fromVoice: Boolean = false, replyTo: TeamDotReplyRef? = null) {
+    val text = rawText.trim()
+    val currentPending = pendingAttachments.value
+    if (currentPending.any { it.isUploading }) return
+    if (text.isEmpty() && currentPending.isEmpty()) return
+    val snapshotUi = currentPending
+    val snapshotPayloads = snapshotUi.mapNotNull { pendingPayloads[it.id] }
+    if (activeMode() == TeamDotMode.GROUP_CHAT) {
+        val config = prefs.config.value
+        val members = config.groupMembers.filter {
+            it.agentKind in viewModel.enabledAgents.value && viewModel.teamRuntime.dotGroup.supports(it.agentKind)
+        }
+        if (members.size < 2) return
+        val roomId = convStore.activeThreadId.value
+        clearPendingAttachments(discardBlobs = false)
+        val user = TeamDotThreadItem.UserBubble(
+            id = "user-${UUID.randomUUID()}",
+            text = text,
+            timestampMs = System.currentTimeMillis(),
+            replyTo = replyTo,
+            attachments = snapshotUi,
+        )
+        group.submit(roomId, user, config, members, snapshotPayloads)
+        return
+    }
+    if (sending.value || coordinatorRunning.value) {
+        stopCoordinatorReply()
+    }
+    val activeCoordinator = activeAgent()
+    val threadId = convStore.activeThreadId.value.ifBlank {
+        convStore.ensureModeStream(TeamDotMode.COORDINATOR).id
+    }
+    val now = System.currentTimeMillis()
+
+    // Dot IM always runs strictly inside its isolated headless DotGroupRuntime session and
+    // never borrows or mutates the main Workspace ChatViewModel conversation.
+    if (!usesIsolatedSoloRuntime(activeCoordinator)) {
+        convStore.appendMessage(
+            threadId,
+            TeamDotThreadItem.DotBubble(
+                id = "err-${UUID.randomUUID()}",
+                text = appContext.getString(com.agclio.core.resources.R.string.team_dot_remote_unsupported),
+                timestampMs = now,
+            )
+        )
+        return
+    }
+    clearPendingAttachments(discardBlobs = false)
+    sendIsolatedSoloTurn(
+        threadId = threadId,
+        activeCoordinator = activeCoordinator,
+        text = text,
+        fromVoice = fromVoice,
+        replyTo = replyTo,
+        now = now,
+        uiAttachments = snapshotUi,
+        payloadAttachments = snapshotPayloads,
+        checkRotation = true,
+    )
+}
+
+internal fun TeamDotController.sendIsolatedSoloTurn(
+    threadId: String,
+    activeCoordinator: AgentKind,
+    text: String,
+    fromVoice: Boolean,
+    replyTo: TeamDotReplyRef?,
+    now: Long,
+    uiAttachments: List<TeamDotAttachment> = emptyList(),
+    payloadAttachments: List<ChatAttachment> = emptyList(),
+    voiceDirective: String? = null,
+    overrideModelId: String? = null,
+    checkRotation: Boolean = false,
+    onVoiceStreamingText: ((String, Boolean) -> Unit)? = null,
+    onVoiceEndedWithoutReply: (() -> Unit)? = null,
+) {
+    coordinatorAgent.value = activeCoordinator
+    val previousActiveAt = coordinatorLastActiveByThread[threadId] ?: 0L
+    val previousTurns = coordinatorTurnCountByThread[threadId] ?: 0
+    val stickyHigh = coordinatorTopicEffortByThread[threadId] == TeamDotEffortPolicy.EFFORT_HIGH
+    val hasActiveChildren = _uiState.value.activeNodes.isNotEmpty()
+    val config = prefs.config.value
+    val enabledPool = viewModel.enabledAgents.value.ifEmpty { setOf(activeCoordinator) }
+    val modelId = overrideModelId?.ifBlank { null }
+        ?: activeModelId(activeCoordinator).ifBlank { _uiState.value.coordinatorModelId }
+    val displayName = _uiState.value.coordinatorDisplayName
+    val userBubbleId = "user-${UUID.randomUUID()}"
+    val scheduling = if (voiceDirective == null && text.isNotBlank()) {
+        dotScheduleContext(appContext, activeCoordinator, userBubbleId)
+    } else null
+
+    val basePrompt = if (replyTo != null) {
+        "[Replying to ${replyTo.senderName}: \"${replyTo.snippet}\"]\n$text"
+    } else {
+        text
+    }
+    val outboundPrompt = if (scheduling != null) {
+        scheduling.prompt(basePrompt, now)
+    } else if (!voiceDirective.isNullOrBlank()) {
+        "[Voice call style]\n${voiceDirective.trim()}\n\n$basePrompt"
+    } else {
+        basePrompt
+    }
+    convStore.appendMessage(
+        threadId,
+        TeamDotThreadItem.UserBubble(
+            id = userBubbleId,
+            text = text,
+            timestampMs = now,
+            fromVoice = fromVoice,
+            replyTo = replyTo,
+            attachments = uiAttachments,
+        )
+    )
+
+    clearPendingCoordinatorBubble()
+    val pendingId = "dot-${UUID.randomUUID()}"
+    pendingCoordinatorBubbleId = pendingId
+    pendingCoordinatorThreadId = threadId
+    convStore.upsertMessage(
+        threadId,
+        TeamDotThreadItem.DotBubble(
+            id = pendingId,
+            text = "",
+            timestampMs = now + 1L,
+            isAck = false,
+            groupStatus = GroupBubbleStatus.STREAMING,
+            stableKey = pendingId,
+        ),
+        persist = false,
+    )
+    coordinatorTyping.value = true
+    coordinatorRunning.value = true
+
+    soloJob?.cancel()
+    val job = scope.launch(start = CoroutineStart.LAZY) {
+        try {
+            val projected = RustTeamDotContext.solo(
+                context = appContext,
+                transcript = convStore.messagesOfThread(threadId),
+                triggerId = userBubbleId,
+                text = text,
+                lastActiveMs = previousActiveAt,
+                nowMs = now,
+                priorTurns = previousTurns,
+                stickyHigh = stickyHigh,
+                hasActiveChildren = hasActiveChildren,
+                checkRotation = checkRotation,
+                manualEffort = config.dotReasoningChoiceId,
+            )
+            val result = if (projected == null) {
+                DotGroupTurnResult.Failed(null, appContext.getString(com.agclio.core.resources.R.string.team_dot_status_offline))
+            } else {
+                if (soloJob !== coroutineContext[Job]) return@launch
+                coordinatorLastActiveByThread[threadId] = now
+                coordinatorTurnCountByThread[threadId] = projected.nextTurns
+                coordinatorTopicEffortByThread[threadId] = if (projected.complex) TeamDotEffortPolicy.EFFORT_HIGH else TeamDotEffortPolicy.EFFORT_LOW
+                viewModel.teamRuntime.dotGroup.runMemberTurn(
+                    roomId = threadId,
+                    memberId = "solo:${activeCoordinator.name.lowercase()}",
+                    kind = activeCoordinator,
+                    modelId = modelId,
+                    displayName = displayName,
+                    initialPrompt = {
+                        buildIsolatedSoloInitialPrompt(
+                            history = projected.history,
+                            outboundPrompt = outboundPrompt,
+                            config = config,
+                            enabledPool = enabledPool,
+                            isComplex = projected.complex,
+                        )
+                    },
+                    roomPrompt = outboundPrompt,
+                    reasoningEffort = projected.effort,
+                    pureChat = config.dotWorkProfile == DotWorkProfile.PURE_CHAT,
+                    soloWork = config.dotWorkProfile == DotWorkProfile.WORK,
+                    personalMemory = DotPersonalMemoryInput(userBubbleId, text),
+                    attachments = payloadAttachments,
+                    onSession = { sessionId ->
+                        com.agclio.data.agent.team.DotIsolatedSessionRegistry.get(appContext).register(sessionId)
+                        convStore.bindBackendConversation(threadId, sessionId)
+                    },
+                    onTeamRoot = { rootId -> convStore.bindTeamRoot(threadId,rootId) },
+                )
+            }
+            coroutineContext.ensureActive()
+            when (result) {
+                is DotGroupTurnResult.Completed -> {
+                    var awaitingScheduleConfirmation = false
+                    val finalText = if (scheduling != null && isDotScheduleReply(result.text)) {
+                        val draft = parseDotScheduleReply(result.text, scheduling, System.currentTimeMillis())
+                        if (draft == null || convStore.activeThreadId.value != threadId ||
+                            !scheduleProposal.compareAndSet(null, DotScheduleProposal(scheduling, draft, threadId, pendingId))) {
+                            appContext.getString(com.agclio.core.resources.R.string.team_dot_schedule_invalid)
+                        } else {
+                            awaitingScheduleConfirmation = true
+                            appContext.getString(com.agclio.core.resources.R.string.team_dot_schedule_pending, draft.task.name)
+                        }
+                    } else cleanDotReplyText(result.text)
+                    if (finalText.isNotEmpty()) {
+                        convStore.upsertMessage(
+                            threadId,
+                            TeamDotThreadItem.DotBubble(
+                                id = pendingId,
+                                text = finalText,
+                                timestampMs = System.currentTimeMillis(),
+                                isAck = false,
+                                groupStatus = GroupBubbleStatus.COMPLETED,
+                                stableKey = pendingId,
+                            ),
+                            persist = !awaitingScheduleConfirmation,
+                        )
+                        onVoiceStreamingText?.invoke(finalText, false)
+                    } else {
+                        convStore.removeMessage(threadId, pendingId, persist = false)
+                        onVoiceEndedWithoutReply?.invoke()
+                    }
+                }
+
+                is DotGroupTurnResult.Aborted -> {
+                    convStore.removeMessage(threadId, pendingId, persist = false)
+                    onVoiceEndedWithoutReply?.invoke()
+                }
+
+                is DotGroupTurnResult.Failed -> {
+                    convStore.upsertMessage(
+                        threadId,
+                        TeamDotThreadItem.DotBubble(
+                            id = pendingId,
+                            text = "",
+                            timestampMs = System.currentTimeMillis(),
+                            isAck = false,
+                            groupStatus = GroupBubbleStatus.FAILED,
+                            errorReason = result.reason.ifBlank { null },
+                            failed = true,
+                            stableKey = pendingId,
+                        ),
+                        persist = true,
+                    )
+                    onVoiceEndedWithoutReply?.invoke()
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            convStore.removeMessage(threadId, pendingId, persist = false)
+            throw cancelled
+        } finally {
+            // An interrupted native turn can finish cleanup after its replacement has started.
+            if (soloJob === coroutineContext[Job]) {
+                if (pendingCoordinatorBubbleId == pendingId) {
+                    pendingCoordinatorBubbleId = null
+                    pendingCoordinatorThreadId = null
+                }
+                coordinatorTyping.value = false
+                coordinatorRunning.value = false
+                soloJob = null
+            }
+        }
+    }
+    soloJob = job
+    job.start()
+}
+
+private fun TeamDotController.buildIsolatedSoloInitialPrompt(
+    history: String,
+    outboundPrompt: String,
+    config: TeamDotConfig,
+    enabledPool: Set<AgentKind>,
+    isComplex: Boolean,
+): String {
+    val systemContext = buildDotSoloSystemContext(
+        config = config,
+        enabledPool = enabledPool.joinToString { agentDisplayName(it) },
+        isComplex = isComplex,
+    )
+    return buildString {
+        appendLine(systemContext)
+        append(history)
+        appendLine()
+        append(outboundPrompt)
+    }
+}

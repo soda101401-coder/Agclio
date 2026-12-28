@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "ai.antigem.core.designsystem"
+    namespace = "com.agclio.core.designsystem"
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

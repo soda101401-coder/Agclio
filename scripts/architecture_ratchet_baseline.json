@@ -3,17 +3,17 @@
   "soft_line_limit": 800,
   "hard_line_limit": 1000,
   "max_lines": {
-    "agent-providers/src/main/kotlin/ai/antigem/data/agent/opencode/OpenCodeSessionFacade.kt": 854,
-    "agent-providers/src/main/kotlin/ai/antigem/data/agent/team/NativeTeamRuntime.kt": 841,
-    "core-bridge/src/main/kotlin/ai/antigem/data/remote/RemoteServerManager.kt": 927,
-    "core-bridge/src/main/kotlin/ai/antigem/data/session/AgclioSessionClient.kt": 1026,
-    "core-bridge/src/main/kotlin/ai/antigem/data/session/AgclioV2ServicesClient.kt": 1046,
-    "core-bridge/src/main/kotlin/ai/antigem/data/session/RustAgentChatBackend.kt": 2035,
-    "core-bridge/src/main/kotlin/ai/antigem/data/session/SessionRuntimeModels.kt": 833,
-    "core-platform/src/main/kotlin/ai/antigem/data/local/RustPublicServices.kt": 925,
-    "core-platform/src/main/kotlin/ai/antigem/data/local/TeamControlClient.kt": 1103,
-    "feature-chat/src/main/kotlin/ai/antigem/ui/chat/ChatViewModel.kt": 1515,
-    "feature-chat/src/main/kotlin/ai/antigem/ui/chat/ChatViewModelSending.kt": 845,
+    "agent-providers/src/main/kotlin/com/agclio/data/agent/opencode/OpenCodeSessionFacade.kt": 854,
+    "agent-providers/src/main/kotlin/com/agclio/data/agent/team/NativeTeamRuntime.kt": 841,
+    "core-bridge/src/main/kotlin/com/agclio/data/remote/RemoteServerManager.kt": 927,
+    "core-bridge/src/main/kotlin/com/agclio/data/session/AgclioSessionClient.kt": 1026,
+    "core-bridge/src/main/kotlin/com/agclio/data/session/AgclioV2ServicesClient.kt": 1046,
+    "core-bridge/src/main/kotlin/com/agclio/data/session/RustAgentChatBackend.kt": 2035,
+    "core-bridge/src/main/kotlin/com/agclio/data/session/SessionRuntimeModels.kt": 833,
+    "core-platform/src/main/kotlin/com/agclio/data/local/RustPublicServices.kt": 925,
+    "core-platform/src/main/kotlin/com/agclio/data/local/TeamControlClient.kt": 1103,
+    "feature-chat/src/main/kotlin/com/agclio/ui/chat/ChatViewModel.kt": 1515,
+    "feature-chat/src/main/kotlin/com/agclio/ui/chat/ChatViewModelSending.kt": 845,
     "native/local-bridge/src/acp_host.rs": 883,
     "native/local-bridge/src/agy_hub.rs": 838,
     "native/local-bridge/src/agy_hub_host.rs": 1559,
@@ -57,7 +57,7 @@
     "kotlin_files": []
   },
   "provider_branch_leak": {
-    "core-bridge/src/main/kotlin/ai/antigem/data/session/RustAgentChatBackend.kt": 0,
-    "feature-chat/src/main/kotlin/ai/antigem/ui/chat/ChatViewModel.kt": 221
+    "core-bridge/src/main/kotlin/com/agclio/data/session/RustAgentChatBackend.kt": 0,
+    "feature-chat/src/main/kotlin/com/agclio/ui/chat/ChatViewModel.kt": 221
   }
 }

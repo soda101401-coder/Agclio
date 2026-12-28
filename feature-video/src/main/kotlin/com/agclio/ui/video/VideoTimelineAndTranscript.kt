@@ -1,0 +1,353 @@
+package com.agclio.ui.video
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import com.agclio.core.video.EditPlan
+import com.agclio.core.video.Token
+import com.agclio.core.video.TokenKind
+import com.agclio.theme.AgclioDesign
+import com.agclio.ui.designsystem.DsButton
+import com.agclio.ui.designsystem.DsButtonKind
+import com.agclio.ui.designsystem.DsButtonSize
+import com.agclio.ui.designsystem.DsCard
+import com.agclio.ui.designsystem.DsSegmentOption
+import com.agclio.ui.designsystem.DsSlidingSelector
+import com.agclio.ui.designsystem.DsSlidingSelectorSize
+import com.agclio.ui.designsystem.DsSquircleShape
+import com.agclio.ui.designsystem.dsGroupedCardColor
+import com.agclio.ui.designsystem.dsHighContrastFill
+import com.agclio.ui.designsystem.dsOpacityPressFeedback
+import com.agclio.ui.designsystem.dsSoftSelectedFill
+
+/**
+ * Compact interactive timeline bar visualizing kept vs. cut regions on the source timeline.
+ */
+@Composable
+internal fun VideoCompactTimeline(
+    plan: EditPlan,
+    currentSourceMs: Long,
+    isComparingOriginal: Boolean,
+    onSeekToSourceMs: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val totalSrcMs = plan.probe.durationMs.coerceAtLeast(1L)
+    val currentOutMs = remember(plan, currentSourceMs) {
+        VideoStudioUiLogic.mapSourceToOutputMs(plan, currentSourceMs)
+    }
+    val displayCurrent = if (isComparingOriginal) currentSourceMs else currentOutMs
+    val displayTotal = if (isComparingOriginal) totalSrcMs else plan.stats.outputDurationMs.coerceAtLeast(1L)
+
+    val keptColor = dsHighContrastFill()
+    val cutColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+    val playheadColor = MaterialTheme.colorScheme.onSurface
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "${VideoStudioUiLogic.formatTimecode(displayCurrent)} / ${VideoStudioUiLogic.formatTimecode(displayTotal)}",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Medium,
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = if (isComparingOriginal) {
+                    "原片 ${VideoStudioUiLogic.formatShortDuration(totalSrcMs)}"
+                } else {
+                    "已保留 ${plan.keptSegments.size} 段 · 省 ${(plan.stats.savedRatio * 100f).toInt()}%"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(22.dp)
+                .clip(DsSquircleShape(AgclioDesign.radii.sm))
+                .pointerInput(totalSrcMs) {
+                    detectTapGestures { offset ->
+                        val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        onSeekToSourceMs((frac * totalSrcMs).toLong())
+                    }
+                }
+                .pointerInput(totalSrcMs) {
+                    detectHorizontalDragGestures { change, _ ->
+                        change.consume()
+                        val frac = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        onSeekToSourceMs((frac * totalSrcMs).toLong())
+                    }
+                },
+        ) {
+            val barTop = size.height * 0.25f
+            val barHeight = size.height * 0.5f
+            val radius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+
+            // Base cut track
+            drawRoundRect(
+                color = cutColor,
+                topLeft = Offset(0f, barTop),
+                size = Size(size.width, barHeight),
+                cornerRadius = radius,
+            )
+
+            // Kept segments
+            for (seg in plan.keptSegments) {
+                val startX = (seg.srcStartMs.toFloat() / totalSrcMs) * size.width
+                val endX = (seg.srcEndMs.toFloat() / totalSrcMs) * size.width
+                val segWidth = (endX - startX).coerceAtLeast(2.dp.toPx())
+                drawRoundRect(
+                    color = keptColor.copy(alpha = if (seg.scale > 1.01f) 0.96f else 0.72f),
+                    topLeft = Offset(startX, barTop),
+                    size = Size(segWidth, barHeight),
+                    cornerRadius = radius,
+                )
+            }
+
+            // Playhead needle
+            val headX = ((currentSourceMs.toFloat() / totalSrcMs).coerceIn(0f, 1f)) * size.width
+            drawRoundRect(
+                color = playheadColor,
+                topLeft = Offset((headX - 1.5.dp.toPx()).coerceIn(0f, size.width - 3.dp.toPx()), 1.dp.toPx()),
+                size = Size(3.dp.toPx(), size.height - 2.dp.toPx()),
+                cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),
+            )
+        }
+    }
+}
+
+/**
+ * Descript-style transcript-driven text editor:
+ * - Tap a kept word to seek playback to its exact timestamp
+ * - Tap a deleted word/filler/retake chip to restore it (emits Rust `EditPatch`)
+ * - Tap a kept word with long-press or toggle mode to cut it cleanly
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun VideoTranscriptPanel(
+    plan: EditPlan,
+    filter: TranscriptFilter,
+    currentSourceMs: Long,
+    audioSkippedReason: String?,
+    onFilterChange: (TranscriptFilter) -> Unit,
+    onTokenSeek: (Long) -> Unit,
+    onToggleTokenCut: (tokenId: Int, currentlyDeleted: Boolean) -> Unit,
+    onRestoreFillers: () -> Unit,
+    onResetEdits: () -> Unit,
+    onOpenAsrConfig: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val activeTokenId = remember(plan, currentSourceMs) {
+        VideoStudioUiLogic.findActiveTokenId(plan, currentSourceMs)
+    }
+    val deletedCount = remember(plan.tokens) {
+        plan.tokens.count { it.deleted && it.kind != TokenKind.SILENCE }
+    }
+    val deletedFillerCount = remember(plan.tokens) {
+        plan.tokens.count { it.deleted && it.kind == TokenKind.FILLER }
+    }
+    val visibleTokens = remember(plan.tokens, filter) {
+        plan.tokens.filter { token ->
+            if (token.kind == TokenKind.SILENCE) return@filter false
+            when (filter) {
+                TranscriptFilter.ALL -> true
+                TranscriptFilter.DELETED -> token.deleted
+            }
+        }
+    }
+
+    DsCard(
+        modifier = modifier.fillMaxWidth(),
+        containerColor = dsGroupedCardColor(),
+        contentPadding = PaddingValues(AgclioDesign.spacing.md),
+    ) {
+        // Filter bar + quick actions
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DsSlidingSelector(
+                options = listOf(
+                    DsSegmentOption(TranscriptFilter.ALL, "全部"),
+                    DsSegmentOption(TranscriptFilter.DELETED, "已删 $deletedCount"),
+                ),
+                selected = filter,
+                onSelect = onFilterChange,
+                size = DsSlidingSelectorSize.Slim,
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (deletedFillerCount > 0) {
+                    DsButton(
+                        text = "恢复口癖",
+                        onClick = onRestoreFillers,
+                        kind = DsButtonKind.TEXT,
+                        size = DsButtonSize.COMPACT,
+                    )
+                }
+                DsButton(
+                    text = "重置",
+                    onClick = onResetEdits,
+                    kind = DsButtonKind.TEXT,
+                    size = DsButtonSize.COMPACT,
+                )
+            }
+        }
+
+        if (plan.tokens.none { it.kind != TokenKind.SILENCE }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = AgclioDesign.spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+            ) {
+                Text(
+                    text = audioSkippedReason ?: "当前工程无逐词文稿",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = "仍可直接调整画幅、景别推近并硬件导出；配置云端转写后可按文稿精剪与生成字幕。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                )
+                DsButton(
+                    text = "配置云端转写",
+                    onClick = onOpenAsrConfig,
+                    kind = DsButtonKind.SECONDARY,
+                    size = DsButtonSize.COMPACT,
+                )
+            }
+        } else if (visibleTokens.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = AgclioDesign.spacing.xl),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "当前没有已删片段",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+            ) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    visibleTokens.forEach { token ->
+                        TranscriptTokenChip(
+                            token = token,
+                            isActive = token.id == activeTokenId,
+                            onSeek = { onTokenSeek(token.startMs) },
+                            onToggleCut = { onToggleTokenCut(token.id, token.deleted) },
+                        )
+                    }
+                }
+                Text(
+                    text = "点按保留词跳转播放，点按已删词恢复，长按保留词可删剪。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TranscriptTokenChip(
+    token: Token,
+    isActive: Boolean,
+    onSeek: () -> Unit,
+    onToggleCut: () -> Unit,
+) {
+    val chipShape = DsSquircleShape(AgclioDesign.radii.sm)
+    val bgColor = when {
+        isActive -> dsSoftSelectedFill()
+        token.deleted -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+        else -> Color.Transparent
+    }
+    val textColor = when {
+        token.deleted -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.56f)
+        isActive -> MaterialTheme.colorScheme.onSurface
+        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
+    }
+
+    Box(
+        modifier = Modifier
+            .clip(chipShape)
+            .background(bgColor)
+            .dsOpacityPressFeedback()
+            .pointerInput(token.id, token.deleted) {
+                detectTapGestures(
+                    onTap = {
+                        if (token.deleted) onToggleCut() else onSeek()
+                    },
+                    onLongPress = {
+                        onToggleCut()
+                    },
+                )
+            }
+            .padding(horizontal = 6.dp, vertical = 3.dp),
+    ) {
+        Text(
+            text = token.text,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+                textDecoration = if (token.deleted) TextDecoration.LineThrough else TextDecoration.None,
+            ),
+            color = textColor,
+        )
+    }
+}

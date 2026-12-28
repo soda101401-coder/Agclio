@@ -1,0 +1,146 @@
+package com.agclio.data.session
+
+import com.agclio.data.agent.AgentConnection
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RustSessionControlProjectionTest {
+
+    private fun runningSnapshot(
+        provider: ProviderId,
+        phase: RunPhase = RunPhase.RUNNING,
+        nativeExt: kotlinx.serialization.json.JsonElement = kotlinx.serialization.json.JsonNull,
+        slashCommands: List<SlashCommand> = emptyList(),
+    ) = SessionSnapshot(
+        key = SessionKey(profile = "default", provider = provider, conversationId = "conv-1"),
+        runState = RunState(phase = phase),
+        slashCommands = slashCommands,
+        nativeExt = nativeExt,
+    )
+
+    @Test
+    fun canSteerRespectsAdvertisedProviderCapabilities() {
+        val codexCaps = ProviderCapabilities(
+            provider = ProviderId.CODEX,
+            protocol = "app-server-v2",
+            permissionModel = "codex_decisions",
+            supportsSteer = true,
+        )
+        val openCodeCaps = ProviderCapabilities(
+            provider = ProviderId.OPENCODE,
+            protocol = "http-sse",
+            permissionModel = "opencode_rule_permissions",
+            supportsSteer = false,
+        )
+
+        val codexRunning = runningSnapshot(ProviderId.CODEX)
+            .projectChatControls(AgentConnection.READY, emptyList(), "", codexCaps)
+        assertTrue(codexRunning.canSteer)
+        assertTrue(codexRunning.canSend)
+
+        val codexIdle = runningSnapshot(ProviderId.CODEX, phase = RunPhase.IDLE)
+            .projectChatControls(AgentConnection.READY, emptyList(), "", codexCaps)
+        assertFalse(codexIdle.canSteer)
+
+        val openCodeRunning = runningSnapshot(ProviderId.OPENCODE)
+            .projectChatControls(AgentConnection.READY, emptyList(), "", openCodeCaps)
+        assertFalse(openCodeRunning.canSteer)
+        assertTrue(openCodeRunning.canSend)
+    }
+
+    @Test
+    fun acpCanSteerDefaultsOffUnlessExtensionAdvertised() {
+        val acpDefault = runningSnapshot(ProviderId.ACP)
+            .projectChatControls(AgentConnection.READY, emptyList(), "")
+        assertFalse(acpDefault.canSteer)
+
+        val acpWithSteering = runningSnapshot(
+            provider = ProviderId.ACP,
+            nativeExt = buildJsonObject { put("supportsSteeringExtension", JsonPrimitive(true)) },
+        ).projectChatControls(AgentConnection.READY, emptyList(), "")
+        assertTrue(acpWithSteering.canSteer)
+
+        val staticAcp = ProviderCapabilities(ProviderId.ACP, "acp", "acp_permission_options")
+        assertTrue(runningSnapshot(
+            provider = ProviderId.ACP,
+            nativeExt = buildJsonObject { put("supportsSteeringExtension", JsonPrimitive(true)) },
+        ).canSteerNow(staticAcp))
+        assertFalse(runningSnapshot(
+            provider = ProviderId.ACP,
+            nativeExt = buildJsonObject { put("supportsSteeringExtension", JsonPrimitive(false)) },
+        ).canSteerNow(staticAcp.copy(supportsSteer = true)))
+        assertFalse(runningSnapshot(ProviderId.ACP).canSteerNow(staticAcp))
+
+        val acpCancelling = runningSnapshot(
+            provider = ProviderId.ACP,
+            phase = RunPhase.CANCELLING,
+            nativeExt = buildJsonObject { put("supportsSteeringExtension", JsonPrimitive(true)) },
+        ).projectChatControls(AgentConnection.READY, emptyList(), "")
+        assertFalse(acpCancelling.canSteer)
+        assertFalse(acpCancelling.canSend)
+    }
+
+    @Test
+    fun unobservedCapabilitiesStayFailOpenForNativeNonAcpProviders() {
+        val claudeRunning = runningSnapshot(
+            provider = ProviderId.CLAUDE,
+            slashCommands = listOf(SlashCommand(name = "compact", description = "Compact context", argumentHint = "[focus]")),
+        ).projectChatControls(AgentConnection.READY, emptyList(), "")
+
+        assertTrue(claudeRunning.canSteer)
+        assertEquals(1, claudeRunning.commands.size)
+        assertEquals("compact", claudeRunning.commands.first().id)
+        assertEquals("[focus]", claudeRunning.commands.first().argumentHint)
+
+        assertFalse(runningSnapshot(ProviderId.OPENCODE).canSteerNow(null))
+        assertTrue(runningSnapshot(ProviderId.AGY).canSteerNow(null))
+        assertFalse(runningSnapshot(ProviderId.DSH).canSteerNow(null))
+    }
+
+    @Test
+    fun canQueueAndQueuedCountProjectFromCapabilitiesAndCanonicalMeta() {
+        val openCodeCaps = ProviderCapabilities(
+            provider = ProviderId.OPENCODE,
+            protocol = "http-sse",
+            permissionModel = "opencode_rule_permissions",
+            supportsSteer = false,
+            supportsQueue = true,
+        )
+        val openCodeRunning = runningSnapshot(ProviderId.OPENCODE).copy(
+            canonicalMeta = SessionCanonicalMeta(queuedCount = 2),
+        ).projectChatControls(AgentConnection.READY, emptyList(), "", openCodeCaps)
+
+        assertFalse(openCodeRunning.canSteer)
+        assertTrue(openCodeRunning.canQueue)
+        assertEquals(2, openCodeRunning.queuedCount)
+
+        val openCodeIdle = runningSnapshot(ProviderId.OPENCODE, phase = RunPhase.IDLE)
+            .projectChatControls(AgentConnection.READY, emptyList(), "", openCodeCaps)
+        assertFalse(openCodeIdle.canQueue)
+
+        assertTrue(runningSnapshot(ProviderId.CODEX).canQueueNow(null))
+        assertTrue(runningSnapshot(ProviderId.CLAUDE).canQueueNow(null))
+        assertTrue(runningSnapshot(ProviderId.OPENCODE).canQueueNow(null))
+        assertTrue(runningSnapshot(ProviderId.AGY).canQueueNow(null))
+        assertTrue(runningSnapshot(ProviderId.DSH).canQueueNow(null))
+        assertFalse(runningSnapshot(ProviderId.ACP).canQueueNow(null))
+
+        val canonicalSteer = runningSnapshot(ProviderId.ACP).copy(
+            canonicalMeta = SessionCanonicalMeta(canSteer = true, queuedCount = -1),
+        ).projectChatControls(AgentConnection.READY, emptyList(), "")
+        assertTrue(canonicalSteer.canSteer)
+        assertEquals(0, canonicalSteer.queuedCount)
+    }
+    @Test fun nativeComposerRetainsTypedChoiceValues(){
+        val nullValue=kotlinx.serialization.json.JsonNull
+        val boolValue=JsonPrimitive(false)
+        val objectValue=buildJsonObject{put("id",JsonPrimitive("native"))}
+        fun row(id:String,value:kotlinx.serialization.json.JsonElement)=buildJsonObject{put("id",JsonPrimitive(id));put("value",value)}
+        val option=ConfigOption(id="test",category="mode",label="Native",choices=listOf(row("default",nullValue),row("false",boolValue),row("full",objectValue)))
+        assertEquals(nullValue,option.nativeComposerChoiceValue("default"));assertEquals(boolValue,option.nativeComposerChoiceValue("false"));assertEquals(objectValue,option.nativeComposerChoiceValue("full"));org.junit.Assert.assertNull(option.nativeComposerChoiceValue("not-advertised"));assertEquals(boolValue,ConfigOption(id="bool",category="mode",label="Native",controlType="boolean").nativeComposerChoiceValue("false"))
+    }
+}

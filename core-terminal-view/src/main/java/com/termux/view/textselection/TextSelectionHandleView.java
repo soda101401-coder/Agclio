@@ -12,7 +12,7 @@ import android.view.ViewParent;
 import android.view.WindowManager;
 import android.widget.PopupWindow;
 
-import ai.antigem.core.resources.R;
+import com.agclio.core.resources.R;
 import com.termux.view.TerminalView;
 
 @SuppressLint("ViewConstructor")

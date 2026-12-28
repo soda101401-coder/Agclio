@@ -1,0 +1,99 @@
+package com.agclio.data.automation
+
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PhoneControlOptimizationTest {
+
+    @Test
+    fun awaitUiIdleReturnsQuicklyWhenNoEventsArrive() = runBlocking {
+        val signals = MutableStateFlow(0L)
+        val start = System.currentTimeMillis()
+        awaitUiIdle(signals = signals, quietMs = 80L, initialWaitMs = 80L, maxMs = 1_000L)
+        val elapsed = System.currentTimeMillis() - start
+        assertTrue("Expected fast idle return (< 250ms), got ${elapsed}ms", elapsed < 250L)
+    }
+
+    @Test
+    fun awaitUiIdleWaitsForBurstThenSettlesAfterQuietWindow() = runBlocking {
+        val signals = MutableStateFlow(0L)
+        val producer = launch {
+            delay(30L)
+            signals.value = 1L
+            delay(30L)
+            signals.value = 2L
+        }
+        val start = System.currentTimeMillis()
+        awaitUiIdle(signals = signals, quietMs = 80L, initialWaitMs = 120L, maxMs = 1_000L)
+        producer.join()
+        val elapsed = System.currentTimeMillis() - start
+        assertTrue("Expected wait >= 120ms after burst, got ${elapsed}ms", elapsed >= 120L)
+        assertTrue("Expected settle well before maxMs (< 450ms), got ${elapsed}ms", elapsed < 450L)
+    }
+
+    @Test
+    fun awaitUiIdleCapsAtMaxMsUnderContinuousEvents() = runBlocking {
+        val signals = MutableStateFlow(0L)
+        val producer = launch {
+            repeat(15) { i ->
+                delay(25L)
+                signals.value = (i + 1).toLong()
+            }
+        }
+        val start = System.currentTimeMillis()
+        awaitUiIdle(signals = signals, quietMs = 80L, initialWaitMs = 100L, maxMs = 180L)
+        val elapsed = System.currentTimeMillis() - start
+        producer.cancel()
+        assertTrue("Expected cap near maxMs (< 350ms), got ${elapsed}ms", elapsed < 350L)
+    }
+
+    @Test
+    fun sensitiveScreenshotReturnsStructuredTakeoverSignal() {
+        val result = sensitiveScreenshotResult("Foreground: com.bank.app")
+        assertFalse(result.optBoolean("isError"))
+        val text = result.getJSONArray("content").getJSONObject(0).getString("text")
+        val payload = JSONObject(text)
+        assertTrue(payload.getBoolean("is_sensitive"))
+        assertTrue(payload.getBoolean("requires_human_takeover"))
+        assertEquals("secure_window", payload.getString("reason"))
+        assertEquals("Foreground: com.bank.app", payload.getString("foreground"))
+    }
+
+    @Test
+    fun toolCatalogReflectsOptimizedDefaultsAndBatchKeySupport() {
+        assertEquals(720, DEFAULT_SCREENSHOT_MAX_WIDTH)
+        assertEquals(60, DEFAULT_SCREENSHOT_QUALITY)
+
+        val tools = AutomationTools.tools()
+        val byName = (0 until tools.length()).associate { i ->
+            val obj = tools.getJSONObject(i)
+            obj.getString("name") to obj
+        }
+
+        val screenshot = byName.getValue("android_screenshot")
+        assertTrue(screenshot.getString("description").contains("is_sensitive"))
+        val shotProps = screenshot.getJSONObject("inputSchema").getJSONObject("properties")
+        assertTrue(shotProps.getJSONObject("max_width").getString("description").contains("720"))
+        assertTrue(shotProps.getJSONObject("quality").getString("description").contains("60"))
+
+        val tap = byName.getValue("android_tap")
+        val tapSnapDesc = tap.getJSONObject("inputSchema").getJSONObject("properties")
+            .getJSONObject("include_final_snapshot").getString("description")
+        assertTrue(tapSnapDesc.contains("Default true"))
+
+        val batch = byName.getValue("android_batch")
+        val batchProps = batch.getJSONObject("inputSchema").getJSONObject("properties")
+        assertTrue(batchProps.getJSONObject("include_final_snapshot").getString("description").contains("Default true"))
+        val stepEnum = batchProps.getJSONObject("steps").getJSONObject("items")
+            .getJSONObject("properties").getJSONObject("tool").getJSONArray("enum")
+        val allowed = (0 until stepEnum.length()).map { stepEnum.getString(it) }
+        assertTrue("android_press_key" in allowed)
+    }
+}

@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "ai.antigem.core.resources"
+    namespace = "com.agclio.core.resources"
 }
 
 kotlin {

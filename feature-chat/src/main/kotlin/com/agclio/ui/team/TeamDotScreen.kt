@@ -1,0 +1,653 @@
+package com.agclio.ui.team
+
+import com.agclio.core.resources.R
+import com.agclio.data.memory.MemoryBridgeClient
+import com.agclio.theme.AgclioDesign
+import com.agclio.theme.AppMotion
+import androidx.compose.animation.AnimatedContent
+import com.agclio.ui.components.AppToastHelper
+import com.agclio.ui.components.ChatToastType
+import com.agclio.ui.components.SelectTextSheet
+import com.agclio.data.files.FileOpener
+import com.agclio.data.local.RuntimeEnvironments
+import com.agclio.ui.components.FullScreenImageDialog
+import com.agclio.theme.rememberDsPopupTriggerState
+import com.agclio.ui.chat.HudPull
+import com.agclio.ui.components.AttachmentSelectorBottomSheet
+import androidx.compose.ui.unit.IntRect
+import com.agclio.ui.designsystem.DsBottomSheet
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import java.io.File
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.agclio.ui.components.copyPlainTextToClipboard
+import android.os.Build
+import com.agclio.ui.designsystem.DsSheetHeader
+import com.agclio.ui.designsystem.dsSheetHeightCap
+import com.agclio.ui.settings.AgentMemoryScreen
+import com.agclio.ui.designsystem.DsPageFrame
+import com.agclio.ui.designsystem.LocalPageFooterHeight
+import com.agclio.ui.designsystem.LocalPageHeaderHeight
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+internal fun isMentionedInDraft(draft: String, handle: String): Boolean {
+    if (draft.isBlank() || handle.isBlank()) return false
+    val pattern = Regex("""(?:^|\s)@${Regex.escape(handle)}(?:\s|$)""", RegexOption.IGNORE_CASE)
+    return pattern.containsMatchIn(draft)
+}
+
+
+/**
+ * Pure Dots-style dual-sided IM screen.
+ * Clean 3-point floating header (Back | Center Avatar + Name pill | Call) +
+ * pure right/left chat bubbles + clean floating pill composer.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+private enum class TeamDotScreenPage { CHAT, GROUP_INFO, HUB }
+
+@Composable
+internal fun TeamDotConversation(
+    controller: TeamDotController,
+    onBackToChat: () -> Unit,
+    onStartVoiceCall: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val state by controller.chromeStateFlow.collectAsStateWithLifecycle()
+    TeamDotScheduleConfirmation(controller, state.activeThreadId)
+    var draft by rememberSaveable(state.activeThreadId) { mutableStateOf("") }
+    var replyTarget by remember(state.activeThreadId) { mutableStateOf<TeamDotReplyRef?>(null) }
+    var replyFromSwipe by remember(state.activeThreadId) { mutableStateOf(false) }
+    fun selectReply(target: TeamDotMessageMenuTarget, fromSwipe: Boolean = false) {
+        replyFromSwipe = fromSwipe
+        replyTarget = TeamDotReplyRef(
+            messageId = target.messageId,
+            senderName = target.senderName,
+            snippet = buildReplySnippet(target.text),
+            groupMemberId = target.groupMemberId,
+            senderAgent = target.senderAgent,
+        )
+    }
+    var contextTarget by remember { mutableStateOf<TeamDotMessageMenuTarget?>(null) }
+    var selectTextContent by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val reducedMotion = AgclioDesign.reducedMotion
+    val inGroup = state.mode == TeamDotMode.GROUP_CHAT
+    val selfSenderLabel = if (inGroup) {
+        state.ownerNickname.ifBlank { stringResource(R.string.team_dot_you) }
+    } else {
+        stringResource(R.string.team_dot_you)
+    }
+    val memberOptions = remember(state.groupModelOptions) {
+        state.groupModelOptions.mapTo(hashSetOf()) { it.groupMemberId }
+    }
+    val members = remember(state.groupMembers, memberOptions) {
+        state.groupMembers.filter { it.baseModelKey in memberOptions }
+    }
+    val membersById = remember(members) { members.associateBy { it.memberId } }
+    val sendEnabled = if (inGroup) members.size >= 2 else true
+    val startVoiceCall = onStartVoiceCall.takeUnless { inGroup }
+    var activePage by rememberSaveable { mutableStateOf(TeamDotScreenPage.CHAT) }
+    var hubReturnPage by rememberSaveable { mutableStateOf(TeamDotScreenPage.CHAT) }
+    var receiptSheetMessageId by remember { mutableStateOf<String?>(null) }
+    var showQuickAnnouncementEditor by rememberSaveable { mutableStateOf(false) }
+    var hubInitialPage by remember { mutableStateOf(DotHubPage.PROFILE) }
+    var showDotMemorySheet by rememberSaveable { mutableStateOf(false) }
+    var showDotBuiltInPromptSheet by rememberSaveable { mutableStateOf(false) }
+    var showAttachPicker by remember { mutableStateOf(false) }
+    var attachmentAnchor by remember { mutableStateOf<IntRect?>(null) }
+    val attachmentMenuTrigger = rememberDsPopupTriggerState()
+    val dotHudPull = remember { HudPull() }
+    var previewImage by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingSaveFile by remember { mutableStateOf<TeamDotOutputFile?>(null) }
+    var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
+    val listState = rememberLazyListState()
+    val uiScope = rememberCoroutineScope()
+    val runtimeHomePath = remember(context) {
+        runCatching { RuntimeEnvironments.current(context).homePath }.getOrNull()
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 5),
+    ) { uris ->
+        if (uris.isNotEmpty()) controller.addAttachmentsFromUris(uris)
+    }
+
+    val cameraPhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture(),
+    ) { success ->
+        val uri = tempCameraUri
+        tempCameraUri = null
+        if (success && uri != null) {
+            controller.addAttachmentsFromUris(listOf(uri))
+        }
+    }
+
+    val launchCameraCapture: () -> Unit = {
+        runCatching {
+            val photoFile = File.createTempFile("dot_camera_", ".jpg", context.cacheDir)
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photoFile)
+            tempCameraUri = uri
+            cameraPhotoLauncher.launch(uri)
+        }.onFailure {
+            tempCameraUri = null
+            AppToastHelper.showToast(context.getString(R.string.team_dot_file_open_failed), ChatToastType.ERROR)
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            launchCameraCapture()
+        } else {
+            AppToastHelper.showNotice(
+                message = context.getString(R.string.team_dot_camera_permission_denied),
+                type = ChatToastType.ERROR,
+                actionLabel = context.getString(R.string.team_dot_open_app_settings),
+                onAction = {
+                    runCatching {
+                        val intent = android.content.Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", context.packageName, null),
+                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(intent)
+                    }
+                },
+                dedupeKey = "team_dot:camera_permission",
+            )
+        }
+    }
+
+    val onTakePhotoClick: () -> Unit = {
+        if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            launchCameraCapture()
+        } else {
+            cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
+        }
+    }
+
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isNotEmpty()) controller.addAttachmentsFromUris(uris)
+    }
+
+    val saveFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("*/*"),
+    ) { destUri ->
+        val target = pendingSaveFile
+        pendingSaveFile = null
+        if (destUri == null || target == null) return@rememberLauncherForActivityResult
+        uiScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching {
+                    val localFile = FileOpener.materialize(context, target.path, target.sizeBytes).getOrThrow()
+                    context.contentResolver.openOutputStream(destUri)?.use { out ->
+                        localFile.inputStream().use { input -> input.copyTo(out) }
+                    } ?: error("OutputStream unavailable")
+                }
+            }
+            if (saved.isSuccess) {
+                AppToastHelper.showToast(
+                    context.getString(R.string.team_dot_file_saved, target.name),
+                    ChatToastType.SUCCESS,
+                )
+            } else {
+                AppToastHelper.showToast(
+                    context.getString(R.string.team_dot_file_save_failed),
+                    ChatToastType.ERROR,
+                )
+            }
+        }
+    }
+
+    val openUserAttachment: (TeamDotAttachment) -> Unit = { att ->
+        val target = att.localUri?.takeIf { it.isNotBlank() } ?: att.path
+        if (target.isNotBlank()) {
+            if (att.isImage) {
+                previewImage = target to att.name
+            } else if (target.startsWith("content://")) {
+                FileOpener.view(
+                    context = context,
+                    uri = Uri.parse(target),
+                    name = att.name,
+                    contentMime = att.mimeType,
+                )?.let { AppToastHelper.showToast(it, ChatToastType.ERROR) }
+            } else {
+                uiScope.launch {
+                    val uriRes = FileOpener.uriFor(context, target, att.size)
+                    uriRes.onSuccess { uri ->
+                        FileOpener.view(context, uri, att.name, contentMime = att.mimeType)?.let {
+                            AppToastHelper.showToast(it, ChatToastType.ERROR)
+                        }
+                    }.onFailure {
+                        AppToastHelper.showToast(context.getString(R.string.team_dot_file_open_failed), ChatToastType.ERROR)
+                    }
+                }
+            }
+        }
+    }
+
+    val openOutputFile: (TeamDotOutputFile) -> Unit = { file ->
+        if (file.isImage) {
+            previewImage = file.path to file.name
+        } else {
+            uiScope.launch {
+                val uriRes = FileOpener.uriFor(context, file.path, file.sizeBytes)
+                uriRes.onSuccess { uri ->
+                    FileOpener.view(context, uri, file.name, contentMime = file.mimeType)?.let {
+                        AppToastHelper.showToast(it, ChatToastType.ERROR)
+                    }
+                }.onFailure {
+                    AppToastHelper.showToast(context.getString(R.string.team_dot_file_open_failed), ChatToastType.ERROR)
+                }
+            }
+        }
+    }
+
+    val saveOutputFile: (TeamDotOutputFile) -> Unit = { file ->
+        pendingSaveFile = file
+        runCatching { saveFileLauncher.launch(file.name) }.onFailure {
+            pendingSaveFile = null
+            AppToastHelper.showToast(context.getString(R.string.team_dot_file_save_failed), ChatToastType.ERROR)
+        }
+    }
+
+    val shareOutputFile: (TeamDotOutputFile) -> Unit = { file ->
+        uiScope.launch {
+            val uriRes = FileOpener.uriFor(context, file.path, file.sizeBytes)
+            uriRes.onSuccess { uri ->
+                FileOpener.share(context, listOf(uri to file.name))?.let {
+                    AppToastHelper.showToast(it, ChatToastType.ERROR)
+                }
+            }.onFailure {
+                AppToastHelper.showToast(context.getString(R.string.team_dot_file_open_failed), ChatToastType.ERROR)
+            }
+        }
+    }
+
+    // Seed seen keys per thread so history never re-animates, while newly arriving messages animate in.
+    val animatedIds = remember(state.activeThreadId) {
+        controller.timelineMessagesFlow.value.mapTo(hashSetOf()) { item ->
+            (item as? TeamDotThreadItem.DotBubble)?.stableKey ?: item.id
+        }
+    }
+
+    val blurModifier = if (contextTarget != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        Modifier.blur(12.dp)
+    } else {
+        Modifier
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+    AnimatedContent(
+        targetState = activePage,
+        modifier = Modifier.fillMaxSize(),
+        transitionSpec = {
+            AppMotion.Transitions.horizontalPush(
+                forward = targetState.ordinal > initialState.ordinal,
+                reducedMotion = reducedMotion,
+            )
+        },
+        label = "team_dot_screen_stack",
+    ) { page ->
+    when (page) {
+    TeamDotScreenPage.CHAT -> Box(modifier = Modifier.fillMaxSize()) {
+    DsPageFrame(
+        modifier = Modifier.fillMaxSize().then(blurModifier),
+        overlayHeader = true,
+        header = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                TeamDotTopHeader(
+                    state = state,
+                    members = members,
+                    onBackToChat = onBackToChat,
+                    onOpenHub = {
+                        if (inGroup) {
+                            activePage = TeamDotScreenPage.GROUP_INFO
+                        } else {
+                            hubReturnPage = TeamDotScreenPage.CHAT
+                            hubInitialPage = DotHubPage.PROFILE
+                            activePage = TeamDotScreenPage.HUB
+                        }
+                    },
+                    onOpenMore = {
+                        if (inGroup) {
+                            activePage = TeamDotScreenPage.GROUP_INFO
+                        } else {
+                            hubReturnPage = TeamDotScreenPage.CHAT
+                            hubInitialPage = DotHubPage.PROFILE
+                            activePage = TeamDotScreenPage.HUB
+                        }
+                    },
+                    onSwitchMode = controller::setMode,
+                    onLongPressCapsule = {
+                        if (inGroup) {
+                            activePage = TeamDotScreenPage.GROUP_INFO
+                        } else {
+                            hubReturnPage = TeamDotScreenPage.CHAT
+                            hubInitialPage = DotHubPage.MODEL_PROVIDERS
+                            activePage = TeamDotScreenPage.HUB
+                        }
+                    },
+                    hudPull = dotHudPull,
+                )
+                if (inGroup) {
+                    TeamDotGroupBanners(
+                        announcement = state.groupAnnouncement,
+                        pinnedMessages = state.pinnedMessages,
+                        onOpenAnnouncementEditor = { showQuickAnnouncementEditor = true },
+                        onUnpinMessage = controller::unpinMessage,
+                    )
+                }
+            }
+        },
+        footer = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                if (inGroup) {
+                    TeamDotGroupReadingStripHost(
+                        controller = controller,
+                        members = members,
+                    )
+                    TeamDotGroupNativeRequests(controller, state.activeThreadId)
+                }
+                TeamDotComposerFooter(
+                draft = draft,
+                onDraftChange = { draft = it },
+                replyTo = replyTarget,
+                replyFromSwipe = replyFromSwipe,
+                onClearReply = {
+                    replyTarget = null
+                    replyFromSwipe = false
+                },
+                sendEnabled = sendEnabled,
+                inGroup = inGroup,
+                members = members,
+                pendingAttachments = state.pendingAttachments,
+                onOpenHub = {
+                    if (inGroup) {
+                        activePage = TeamDotScreenPage.GROUP_INFO
+                    } else {
+                        hubReturnPage = TeamDotScreenPage.CHAT
+                        hubInitialPage = DotHubPage.SETTINGS
+                        activePage = TeamDotScreenPage.HUB
+                    }
+                },
+                isAttachmentMenuOpen = showAttachPicker,
+                attachmentMenuTrigger = attachmentMenuTrigger,
+                onAttachmentAnchorChanged = { attachmentAnchor = it },
+                onPickAttachment = { showAttachPicker = !showAttachPicker },
+                onRemovePendingAttachment = controller::removePendingAttachment,
+                onSend = {
+                    val toSend = draft.trim()
+                    val hasReadyAtt = state.pendingAttachments.any { !it.isUploading }
+                    val anyUploading = state.pendingAttachments.any { it.isUploading }
+                    if (sendEnabled && !anyUploading && (toSend.isNotEmpty() || hasReadyAtt)) {
+                        val activeReply = replyTarget
+                        draft = ""
+                        replyTarget = null
+                        replyFromSwipe = false
+                        controller.sendMessage(toSend, replyTo = activeReply)
+                    }
+                },
+                onStartVoiceCall = startVoiceCall,
+            )
+            }
+        },
+    ) {
+        val headerHeight = LocalPageHeaderHeight.current
+        val footerHeight = LocalPageFooterHeight.current
+        TeamDotTimelineHost(
+            controller = controller,
+            activeThreadId = state.activeThreadId,
+            inGroup = inGroup,
+            selfSenderLabel = selfSenderLabel,
+            coordinatorDisplayName = state.coordinatorDisplayName,
+            coordinatorAgent = state.coordinatorAgent,
+            bubbleStyle = state.dotBubbleStyle,
+            members = members,
+            membersById = membersById,
+            animatedIds = animatedIds,
+            listState = listState,
+            replyFromSwipe = replyFromSwipe,
+            headerHeight = headerHeight,
+            footerHeight = footerHeight,
+            runtimeHomePath = runtimeHomePath,
+            onOpenGroupInfo = { activePage = TeamDotScreenPage.GROUP_INFO },
+            onSelectReply = { target, fromSwipe -> selectReply(target, fromSwipe = fromSwipe) },
+            onOpenContext = { contextTarget = it },
+            onOpenReceiptSheet = { receiptSheetMessageId = it },
+            onOpenAttachment = openUserAttachment,
+            onOpenOutputFile = openOutputFile,
+            onSaveOutputFile = saveOutputFile,
+            onShareOutputFile = shareOutputFile,
+        )
+    }
+
+        TeamDotPullDownHudHost(
+            pull = dotHudPull,
+            chromeState = state,
+            controller = controller,
+            members = members,
+            onSwitchMode = controller::setMode,
+            onOpenSettings = {
+                if (inGroup) {
+                    activePage = TeamDotScreenPage.GROUP_INFO
+                } else {
+                    hubReturnPage = TeamDotScreenPage.CHAT
+                    hubInitialPage = DotHubPage.PROFILE
+                    activePage = TeamDotScreenPage.HUB
+                }
+            },
+            onNudgeMember = if (inGroup) controller::nudgeGroupMember else null,
+        )
+    }
+
+    TeamDotScreenPage.GROUP_INFO -> TeamDotGroupInfoSheet(
+        state = state,
+        onDismiss = { activePage = TeamDotScreenPage.CHAT },
+        onSetMode = { nextMode ->
+            controller.setMode(nextMode)
+            if (nextMode != TeamDotMode.GROUP_CHAT) activePage = TeamDotScreenPage.CHAT
+        },
+        onUpdateGroupProfile = controller::updateGroupProfile,
+        onUpdateAnnouncement = controller::updateGroupAnnouncement,
+        onAddMember = { option, name, role ->
+            controller.addGroupMember(option = option, displayName = name, roleTitle = role)
+        },
+        onUpdateMember = controller::updateGroupMember,
+        onRemoveMember = controller::removeGroupMember,
+        onUnpinMessage = controller::unpinMessage,
+        onAddGroupFile = controller::addGroupFile,
+        onRemoveGroupFile = controller::removeGroupFile,
+        onSummarizeGroup = controller::summarizeGroupDiscussion,
+        onSetRoutingPolicy = controller::setGroupRoutingPolicy,
+        onSetMaxRelayRounds = controller::setMaxRelayRounds,
+        onOpenDotSettings = {
+            hubReturnPage = TeamDotScreenPage.GROUP_INFO
+            hubInitialPage = DotHubPage.SETTINGS
+            activePage = TeamDotScreenPage.HUB
+        },
+        onClearHistory = controller::clearCurrentHistory,
+    )
+
+    TeamDotScreenPage.HUB -> TeamDotHubSheet(
+        state = state,
+        initialPage = hubInitialPage,
+        onTogglePinnedModel = controller::togglePinnedModel,
+        onSetMode = controller::setMode,
+        onToggleGroupMember = controller::toggleGroupMember,
+        onSetRoutingPolicy = controller::setGroupRoutingPolicy,
+        onSetMaxRelayRounds = controller::setMaxRelayRounds,
+        onSelectModel = { option ->
+            controller.selectModel(option)
+        },
+        onSelectReasoningTier = controller::selectReasoningTier,
+        onSelectAutoReasoning = controller::selectAutoReasoningTier,
+        onSetWorkProfile = controller::setDotWorkProfile,
+        onSetBuiltInEnabled = controller::setDotBuiltInEnabled,
+        onOpenBuiltInPrompt = {
+            showDotBuiltInPromptSheet = true
+        },
+        onSelectChatStyle = controller::setDotChatStyle,
+        onSelectBubbleStyle = controller::setDotBubbleStyle,
+        onUpdateCustomInstructions = controller::setDotCustomInstructions,
+        onOpenDotMemory = {
+            showDotMemorySheet = true
+        },
+        onStartNewTopic = controller::startNewTopic,
+        onCancelNode = controller::cancelNode,
+        onDismissNode = controller::dismissNode,
+        onResolveApproval = controller::resolveApproval,
+        onHoldMailbox = controller::holdRootMailbox,
+        onResumeMailbox = controller::resumeRootMailbox,
+        onFlushWakeups = controller::flushPendingWakeups,
+        onResetRoot = controller::resetRootState,
+        onDismiss = { activePage = hubReturnPage },
+    )
+    }
+    }
+    }
+
+    TeamDotMessageContextOverlay(
+        target = contextTarget,
+        onReply = { target ->
+            selectReply(target)
+            contextTarget = null
+        },
+        onCopy = { target ->
+            copyPlainTextToClipboard(
+                context = context,
+                label = "Dot",
+                text = target.text,
+                toastMessage = context.getString(R.string.code_block_copied),
+            )
+            contextTarget = null
+        },
+        onSelectText = { target ->
+            selectTextContent = target.text
+            contextTarget = null
+        },
+        onDismiss = { contextTarget = null },
+        isPinned = inGroup && contextTarget?.let { t -> state.pinnedMessages.any { it.sourceMessageId == t.messageId } } == true,
+        onTogglePin = if (inGroup) {
+            { target ->
+                controller.togglePinMessage(target)
+                contextTarget = null
+            }
+        } else null,
+    )
+
+    receiptSheetMessageId?.let { targetMsgId ->
+        TeamDotReadReceiptSheetHost(
+            controller = controller,
+            messageId = targetMsgId,
+            members = members,
+            onNudgeMember = controller::nudgeGroupMember,
+            onDismiss = { receiptSheetMessageId = null },
+        )
+    }
+
+
+    if (showQuickAnnouncementEditor) {
+        TeamDotGroupAnnouncementSheet(
+            initialText = state.groupAnnouncement,
+            onDismiss = { showQuickAnnouncementEditor = false },
+            onSave = controller::updateGroupAnnouncement,
+        )
+    }
+
+    selectTextContent?.let { content ->
+        SelectTextSheet(
+            content = content,
+            onDismiss = { selectTextContent = null },
+        )
+    }
+
+    if (showAttachPicker) {
+        AttachmentSelectorBottomSheet(
+            onPickImage = {
+                runCatching {
+                    photoPickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                }
+            },
+            onTakePhoto = onTakePhotoClick,
+            onPickFile = {
+                runCatching { filePickerLauncher.launch(arrayOf("*/*")) }
+            },
+            onPickFromFiles = {},
+            onDismiss = { showAttachPicker = false },
+            showCamera = true,
+            showWorkspace = false,
+            anchor = attachmentAnchor,
+            trigger = attachmentMenuTrigger,
+        )
+    }
+
+    previewImage?.let { (imageUrl, title) ->
+        FullScreenImageDialog(
+            imageUrl = imageUrl,
+            title = title,
+            onDismiss = { previewImage = null },
+        )
+    }
+
+
+    if (showDotMemorySheet) {
+        DsBottomSheet(
+            onDismiss = { showDotMemorySheet = false },
+            skipPartiallyExpanded = true,
+        ) {
+            DsSheetHeader(
+                title = stringResource(R.string.team_dot_memory_title),
+                subtitle = stringResource(R.string.team_dot_memory_sheet_subtitle),
+                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .dsSheetHeightCap(0.84f),
+            ) {
+                AgentMemoryScreen(namespace = MemoryBridgeClient.DOT_NAMESPACE)
+            }
+        }
+    }
+
+    if (showDotBuiltInPromptSheet) {
+        TeamDotBuiltInPromptSheet(
+            state = state,
+            onSave = controller::setDotBuiltInTemplate,
+            onDismiss = { showDotBuiltInPromptSheet = false },
+        )
+    }
+}

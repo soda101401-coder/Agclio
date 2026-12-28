@@ -1,0 +1,443 @@
+package com.agclio.ui.team
+
+import com.agclio.core.voice.CascadedCallSummarySnapshot
+import com.agclio.data.agent.AgentChatOptionsBackend
+import com.agclio.data.agent.team.DotGroupTurnResult
+import com.agclio.data.agent.team.dotVisibleReply
+import com.agclio.data.agent.team.TeamSessionNode
+import com.agclio.data.memory.AgentMemory
+import com.agclio.data.memory.MemoryBridgeClient
+import com.agclio.data.agent.team.TeamSessionStatus
+import com.agclio.data.local.TeamControlCapabilities
+import com.agclio.data.local.TeamControlEvent
+import com.agclio.data.local.TeamControlMailboxStatus
+import com.agclio.data.local.TeamControlNode
+import com.agclio.data.local.TeamControlNodeStatus
+import com.agclio.data.local.TeamControlSnapshot
+import com.agclio.domain.model.AgentKind
+import com.agclio.domain.model.ChatMessage
+import com.agclio.domain.model.MessageRole
+import com.agclio.ui.chat.ChatViewModel
+import android.content.Context
+import com.agclio.data.files.AttachedFiles
+import com.agclio.data.files.FileExplorerApi
+import com.agclio.data.files.ImageShrinker
+import com.agclio.data.local.RuntimeEnvironments
+import com.agclio.data.local.RustPublicServices
+import com.agclio.data.preferences.AuthPreferences
+import com.agclio.domain.model.ChatAttachment
+import com.agclio.ui.components.AppToastHelper
+import com.agclio.ui.components.ChatToastType
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.util.Base64
+import android.webkit.MimeTypeMap
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import com.agclio.ui.chat.SendMessageResult
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+
+/**
+ * Pure-IM controller for the standalone Team Dot screen.
+ * - Stores isolated Dot threads/messages in [TeamDotConversationStore] (migrating legacy history).
+ * - Keeps Dot model + reasoning tier preferences in [TeamDotPreferences], separate from fast voice routing.
+ * - Emits an immediate lightweight ack bubble on send, followed by concise colleague-style replies.
+ * - Keeps background `team-control-v1` nodes/tasks accessible in the top-avatar sheet without cluttering the IM thread.
+ * - Syncs voice-call user turns live (`recordVoiceUserTurn`) and call summaries on hangup without double-announcing.
+ */
+@Stable
+internal class TeamDotController(
+    internal val appContext: Context,
+    internal val viewModel: ChatViewModel,
+    internal val scope: CoroutineScope,
+) {
+    internal val prefs = TeamDotPreferences.get(appContext)
+    internal val convStore = TeamDotConversationStore.get(appContext)
+    internal val group = GroupChatRouter(appContext, viewModel.teamRuntime, convStore, scope, ::groupDataForRoom)
+    internal val groupActions = TeamDotGroupActions(
+        appContext = appContext,
+        viewModel = viewModel,
+        prefs = prefs,
+        convStore = convStore,
+        group = group,
+        scope = scope,
+    )
+    internal val channel = viewModel.teamRuntime.controlChannel
+    internal val client = channel.client
+    internal val coordinatorAgent = MutableStateFlow(
+        prefs.config.value.dotAgent?.takeIf { it in viewModel.enabledAgents.value }
+            ?: viewModel.enabledAgents.value.firstOrNull()
+            ?: viewModel.newChatAgent.value
+    )
+    internal val reasoningOption = MutableStateFlow<TeamDotReasoningOption?>(null)
+    internal val sending = MutableStateFlow(false)
+    internal val coordinatorTyping = MutableStateFlow(false)
+    internal val coordinatorRunning = MutableStateFlow(false)
+    internal val cancelingIds = MutableStateFlow<Set<String>>(emptySet())
+    internal val pendingAttachments = MutableStateFlow<List<TeamDotAttachment>>(emptyList())
+    internal val scheduleProposal = MutableStateFlow<DotScheduleProposal?>(null)
+    internal val pendingPayloads = ConcurrentHashMap<String, ChatAttachment>()
+    internal val pendingUploadJobs = ConcurrentHashMap<String, Job>()
+    private suspend fun groupDataForRoom(roomId: String, base: TeamDotConfig): TeamDotConfig =
+        groupActions.refreshGroupData(roomId, base)
+
+    private val seenWakeupMessageIds = object : LinkedHashMap<String, Boolean>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean = size > 500
+    }
+    private val seenWakeupLock = Any()
+    internal fun markWakeupSeen(id: String): Boolean = synchronized(seenWakeupLock) {
+        if (seenWakeupMessageIds.containsKey(id)) false else {
+            seenWakeupMessageIds[id] = true
+            true
+        }
+    }
+    internal val coordinatorTopicEffortByThread = ConcurrentHashMap<String, String>()
+    internal val coordinatorTurnCountByThread = ConcurrentHashMap<String, Int>()
+    internal val coordinatorLastActiveByThread = ConcurrentHashMap<String, Long>()
+    internal var soloJob: Job? = null
+    internal var voiceThreadId: String? = null
+    internal var pendingCoordinatorBubbleId: String? = null
+    internal var pendingCoordinatorThreadId: String? = null
+
+    internal val _uiState = MutableStateFlow(TeamDotUiState(
+        coordinatorAgent = coordinatorAgent.value,
+        activeThreadId = convStore.activeThreadId.value,
+        mode = activeMode(),
+    ))
+    val uiState: StateFlow<TeamDotUiState> = _uiState.asStateFlow()
+
+    internal val _timelineMessagesFlow = MutableStateFlow<List<TeamDotThreadItem>>(emptyList())
+    val timelineMessagesFlow: StateFlow<List<TeamDotThreadItem>> = _timelineMessagesFlow.asStateFlow()
+
+    internal val _groupPresenceFlow = MutableStateFlow(TeamDotGroupPresenceState())
+    val groupPresenceFlow: StateFlow<TeamDotGroupPresenceState> = _groupPresenceFlow.asStateFlow()
+
+    internal val _chromeStateFlow = MutableStateFlow(_uiState.value)
+    val chromeStateFlow: StateFlow<TeamDotUiState> = _chromeStateFlow.asStateFlow()
+
+    init {
+        scope.launch {
+            channel.events.collect { onControlEvent(it) }
+        }
+        scope.launch {
+            combine(convStore.activeThreadId, channel.connected) { roomId, connected -> roomId to connected }
+                .distinctUntilChanged()
+                .collect { (roomId, _) ->
+                    if (convStore.threads.value.any { it.id == roomId && it.mode == TeamDotMode.GROUP_CHAT }) {
+                        groupDataForRoom(roomId, prefs.config.value)
+                    }
+                }
+        }
+        observeReasoningControl()
+        observeUnifiedState()
+    }
+
+    fun selectModel(option: TeamDotModelOption) {
+        prefs.setDotModel(option.agentKind, option.modelId)
+        coordinatorAgent.value = option.agentKind
+    }
+
+    fun selectReasoningTier(optionId: String, choiceId: String) {
+        if (optionId.isBlank() || choiceId.isBlank()) return
+        prefs.setDotReasoningTier(optionId, choiceId)
+    }
+
+    fun selectAutoReasoningTier() {
+        prefs.setDotReasoningTier("", "")
+    }
+
+    internal fun activeMode(): TeamDotMode =
+        convStore.threads.value.firstOrNull { it.id == convStore.activeThreadId.value }?.mode
+            ?: TeamDotMode.COORDINATOR
+
+    fun setMode(mode: TeamDotMode) {
+        if (mode == activeMode()) return
+        if (activeMode() == TeamDotMode.GROUP_CHAT) group.pause()
+        convStore.switchToMode(mode)
+    }
+
+    fun toggleGroupMember(option: TeamDotModelOption) {
+        val wasSelected = prefs.config.value.groupMembers.any { it.memberId == option.groupMemberId }
+        prefs.toggleGroupMember(option)
+        if (wasSelected) {
+            group.onMemberRemoved(convStore.activeThreadId.value, option.groupMemberId)
+        }
+    }
+    fun setGroupRoutingPolicy(policy: GroupRoutingPolicy) = prefs.setGroupRoutingPolicy(policy)
+    fun setMaxRelayRounds(rounds: Int) = prefs.setMaxRelayRounds(rounds)
+    fun togglePinnedModel(option: TeamDotModelOption) = prefs.togglePinnedModel(option.groupMemberId)
+    fun pauseGroupChat() = group.pause()
+    fun updateGroupProfile(
+        groupName: String,
+        groupAvatarEmoji: String,
+        ownerNickname: String,
+        ownerAvatarEmoji: String,
+    ) = groupActions.updateGroupProfile(groupName, groupAvatarEmoji, ownerNickname, ownerAvatarEmoji)
+    suspend fun updateGroupAnnouncement(text: String, notifyAll: Boolean = false) =
+        groupActions.updateGroupAnnouncement(text, notifyAll)
+    fun addGroupMember(
+        option: TeamDotModelOption,
+        displayName: String = option.displayName,
+        roleTitle: String = "",
+        persona: String = "",
+        mentionOnly: Boolean = false,
+        avatarEmoji: String = "",
+    ) = groupActions.addGroupMember(option, displayName, roleTitle, persona, mentionOnly, avatarEmoji)
+    fun updateGroupMember(memberId: String, transform: (GroupMemberConfig) -> GroupMemberConfig) =
+        groupActions.updateGroupMember(memberId, transform)
+    fun removeGroupMember(memberId: String) = groupActions.removeGroupMember(memberId)
+    fun togglePinMessage(target: TeamDotMessageMenuTarget) = groupActions.togglePinMessage(target)
+    fun unpinMessage(pinId: String) = groupActions.unpinMessage(pinId)
+    suspend fun addGroupFile(title: String, content: String) = groupActions.addGroupFile(title, content)
+    fun removeGroupFile(fileId: String) = groupActions.removeGroupFile(fileId)
+    fun nudgeGroupMember(memberId: String) = groupActions.nudgeGroupMember(memberId)
+    fun summarizeGroupDiscussion(saveToAnnouncement: Boolean) =
+        groupActions.summarizeGroupDiscussion(saveToAnnouncement)
+
+    internal fun clearPendingCoordinatorBubble() {
+        val pendingId = pendingCoordinatorBubbleId
+        val pendingThread = pendingCoordinatorThreadId
+        pendingCoordinatorBubbleId = null
+        pendingCoordinatorThreadId = null
+        coordinatorTyping.value = false
+        if (pendingId != null && pendingThread != null) {
+            convStore.removeMessage(pendingThread, pendingId, persist = false)
+        }
+    }
+
+    internal fun usesIsolatedSoloRuntime(agent: AgentKind = activeAgent()): Boolean =
+        viewModel.teamRuntime.dotGroup.supports(agent)
+
+    internal fun cancelSoloTurn(closeRoomThreadId: String? = null) {
+        soloJob?.cancel()
+        soloJob = null
+        coordinatorRunning.value = false
+        clearPendingCoordinatorBubble()
+        if (!closeRoomThreadId.isNullOrBlank()) {
+            viewModel.teamRuntime.dotGroup.closeRoom(closeRoomThreadId)
+        }
+    }
+
+    fun stopCoordinatorReply() {
+        if (soloJob != null) {
+            cancelSoloTurn()
+            return
+        }
+        clearPendingCoordinatorBubble()
+        coordinatorRunning.value = false
+    }
+
+    fun dispose() {
+        clearPendingAttachments(discardBlobs = true)
+        cancelSoloTurn()
+        group.dispose()
+    }
+
+    fun startNewTopic() {
+        val threadId = convStore.activeThreadId.value
+        if (threadId.isBlank()) return
+        if (activeMode() == TeamDotMode.GROUP_CHAT) {
+            group.onTopicReset(threadId)
+        }
+        convStore.startNewTopic(threadId)
+        coordinatorTopicEffortByThread.remove(threadId)
+        coordinatorTurnCountByThread.remove(threadId)
+        coordinatorLastActiveByThread.remove(threadId)
+        if (activeMode() == TeamDotMode.COORDINATOR) {
+            cancelSoloTurn(closeRoomThreadId = threadId)
+        } else {
+            clearPendingCoordinatorBubble()
+        }
+    }
+
+    fun setDotWorkProfile(profile: DotWorkProfile) {
+        if (prefs.config.value.dotWorkProfile == profile) return
+        prefs.setDotWorkProfile(profile)
+        val threadId = convStore.activeThreadId.value
+        if (activeMode() == TeamDotMode.GROUP_CHAT && threadId.isNotBlank()) {
+            group.onTopicReset(threadId)
+        }
+    }
+
+    fun setDotBuiltInEnabled(enabled: Boolean) = prefs.setDotBuiltInEnabled(enabled)
+
+    fun setDotBuiltInTemplate(template: String?) = prefs.setDotBuiltInTemplate(template)
+
+    fun setDotChatStyle(style: DotChatStyle) = prefs.setDotChatStyle(style)
+
+    fun setDotBubbleStyle(style: DotBubbleStyle) = prefs.setDotBubbleStyle(style)
+
+    fun setDotCustomInstructions(instructions: String) = prefs.setDotCustomInstructions(instructions)
+
+    /** Prepares an isolated Dot voice call on the active Dot thread without touching main chat. */
+    fun prepareVoiceCall(): String? {
+        if (activeMode() == TeamDotMode.GROUP_CHAT) return null
+        val agent = activeAgent()
+        if (!usesIsolatedSoloRuntime(agent)) {
+            AppToastHelper.showToast(
+                appContext.getString(com.agclio.core.resources.R.string.team_dot_remote_unsupported),
+                ChatToastType.ERROR,
+            )
+            return null
+        }
+        coordinatorAgent.value = agent
+        val threadId = convStore.activeThreadId.value.ifBlank {
+            convStore.ensureModeStream(TeamDotMode.COORDINATOR).id
+        }
+        voiceThreadId = threadId
+        return threadId
+    }
+
+    fun canDispatchVoiceTurn(): Boolean {
+        val threadId = voiceThreadId ?: convStore.activeThreadId.value
+        return threadId.isNotBlank() && !coordinatorRunning.value && usesIsolatedSoloRuntime(activeAgent())
+    }
+
+    fun dispatchVoiceTurn(
+        rawText: String,
+        directive: String?,
+        onStreamingText: (String, Boolean) -> Unit,
+        onEndedWithoutReply: () -> Unit,
+    ): Boolean {
+        val text = rawText.trim()
+        if (text.isEmpty() || coordinatorRunning.value) return false
+        val threadId = voiceThreadId ?: convStore.activeThreadId.value.ifBlank {
+            convStore.ensureModeStream(TeamDotMode.COORDINATOR).id
+        }
+        voiceThreadId = threadId
+        val config = prefs.config.value
+        val baseAgent = activeAgent()
+        val fastTarget = TeamDotModelRouter.resolveFastVoiceTarget(
+            viewModel = viewModel,
+            config = config,
+            fallbackAgent = baseAgent,
+        )
+        val targetAgent = fastTarget?.agentKind?.takeIf { usesIsolatedSoloRuntime(it) } ?: baseAgent
+        if (!usesIsolatedSoloRuntime(targetAgent)) return false
+        val targetModelId = fastTarget?.modelId?.takeIf { it.isNotBlank() && targetAgent == fastTarget.agentKind }
+        sendIsolatedSoloTurn(
+            threadId = threadId,
+            activeCoordinator = targetAgent,
+            text = text,
+            fromVoice = true,
+            replyTo = null,
+            now = System.currentTimeMillis(),
+            voiceDirective = directive,
+            overrideModelId = targetModelId,
+            onVoiceStreamingText = onStreamingText,
+            onVoiceEndedWithoutReply = onEndedWithoutReply,
+        )
+        return true
+    }
+
+    fun interruptVoiceTurn() {
+        cancelSoloTurn()
+    }
+
+
+    fun recordCallSummary(snapshot: CascadedCallSummarySnapshot) {
+        val threadId = voiceThreadId ?: return
+        voiceThreadId = null
+        val durationSec = ((snapshot.durationMs + 500L) / 1_000L).toInt().coerceAtLeast(1)
+        val summary = buildString {
+            val assistantPart = cleanDotReplyText(snapshot.lastAssistantTranscript)
+            val userPart = snapshot.lastUserTranscript.trim()
+            if (assistantPart.isNotEmpty()) {
+                append(assistantPart)
+            } else if (userPart.isNotEmpty()) {
+                append(userPart)
+            }
+        }
+        convStore.appendMessage(
+            threadId,
+            TeamDotThreadItem.DotBubble(
+                id = "call-${UUID.randomUUID()}",
+                text = summary,
+                timestampMs = System.currentTimeMillis(),
+                isCallSummary = true,
+                callDurationSec = durationSec,
+            )
+        )
+    }
+
+
+    internal fun activeAgent(): AgentKind {
+        val cfg = prefs.config.value
+        val pool = viewModel.enabledAgents.value.ifEmpty { setOf(coordinatorAgent.value) }
+        return cfg.dotAgent?.takeIf { it in pool }
+            ?: coordinatorAgent.value.takeIf { it in pool }
+            ?: pool.first()
+    }
+
+    internal fun activeModelId(agent: AgentKind): String {
+        val cfg = prefs.config.value
+        return if (cfg.dotAgent == null || cfg.dotAgent == agent) cfg.dotModelId else ""
+    }
+
+}
+
+@Composable
+internal fun rememberTeamDotController(
+    viewModel: ChatViewModel,
+): TeamDotController {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val controller = remember(viewModel) {
+        TeamDotController(
+            appContext = context.applicationContext,
+            viewModel = viewModel,
+            scope = scope,
+        )
+    }
+    DisposableEffect(controller) {
+        onDispose { controller.dispose() }
+    }
+    return controller
+}
+
+
+
+internal data class TeamDotGroupPresenceState(
+    val readingMemberIds: Set<String> = emptySet(),
+    val receipts: Map<String, Map<String, GroupReadStatus>> = emptyMap(),
+)
+
+private val DOT_INTERNAL_HEADER_LINE = Regex("(?m)^\\[(?:Dot IM Chat \\||Team Child Update\\])[^\\n]*\\n?")
+private val DOT_TRAILING_CONTROL_MARKER = Regex("\\s*\\[(?:PASS|DONE)\\][.。!！]*\\s*$", RegexOption.IGNORE_CASE)
+
+internal fun cleanDotReplyText(raw: String): String {
+    val trimmed = dotVisibleReply(raw).trim()
+    if (trimmed.isEmpty()) return ""
+    return trimmed
+        .replace(DOT_INTERNAL_HEADER_LINE, "")
+        .replace(DOT_TRAILING_CONTROL_MARKER, "")
+        .trim()
+}
+
+internal fun formatCoalescedForChat(raw: String): String {
+    val lines = dotVisibleReply(raw).lines()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && !it.startsWith("[Team Child Update]") }
+    return lines.joinToString("\n").trim()
+}

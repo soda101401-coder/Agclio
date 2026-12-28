@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "ai.antigem.core.platform"
+    namespace = "com.agclio.core.platform"
     testOptions {
         unitTests.isReturnDefaultValues = true
     }

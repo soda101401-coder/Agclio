@@ -48,7 +48,7 @@
         android:fullBackupContent="false"
         android:largeHeap="true"
         android:hasFragileUserData="true"
-        android:manageSpaceActivity="ai.antigem.ui.settings.ManageSpaceActivity"
+        android:manageSpaceActivity="com.agclio.ui.settings.ManageSpaceActivity"
         android:usesCleartextTraffic="true"
         android:icon="@mipmap/ic_agclio_launcher"
         android:label="@string/app_name"
@@ -69,7 +69,7 @@
         </provider>
 
         <provider
-            android:name="ai.antigem.data.adb.WirelessShizukuProvider"
+            android:name="com.agclio.data.adb.WirelessShizukuProvider"
             android:authorities="${applicationId}.shizuku"
             android:multiprocess="false"
             android:enabled="true"
@@ -168,23 +168,23 @@
         </activity>
 
         <receiver
-            android:name="ai.antigem.data.agent.AgentLiveUpdateDismissReceiver"
+            android:name="com.agclio.data.agent.AgentLiveUpdateDismissReceiver"
             android:exported="false" />
 
         <service
-            android:name="ai.antigem.data.agent.VoiceLiveSessionService"
+            android:name="com.agclio.data.agent.VoiceLiveSessionService"
             android:enabled="true"
             android:exported="false"
             android:stopWithTask="false"
             android:foregroundServiceType="microphone" />
 
         <receiver
-            android:name="ai.antigem.data.agent.VoiceLiveActionReceiver"
+            android:name="com.agclio.data.agent.VoiceLiveActionReceiver"
             android:exported="false" />
 
         <!-- Private execution owner. Termux service and its public contract stay unchanged. -->
         <service
-            android:name="ai.antigem.data.local.RuntimeHostService"
+            android:name="com.agclio.data.local.RuntimeHostService"
             android:process=":runtime"
             android:exported="false"
             android:stopWithTask="false"
@@ -205,10 +205,10 @@
                 android:value="Background terminal and AI language server execution" />
         </service>
 
-        <receiver android:name="ai.antigem.data.automation.AutomationActionReceiver" android:exported="false" />
+        <receiver android:name="com.agclio.data.automation.AutomationActionReceiver" android:exported="false" />
 
         <receiver
-            android:name="ai.antigem.data.automation.LocalAutomationReceiver"
+            android:name="com.agclio.data.automation.LocalAutomationReceiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
@@ -221,7 +221,7 @@
 
         <!-- Android Automation (android_automation_mcp): screen reading, gestures and screenshots -->
         <service
-            android:name="ai.antigem.data.automation.AutomationAccessibilityService"
+            android:name="com.agclio.data.automation.AutomationAccessibilityService"
             android:label="@string/accessibility_service_name"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
             android:exported="true">
@@ -235,7 +235,7 @@
 
         <!-- Holds the ADB pairing notification (code entry) while the user is in Developer options -->
         <service
-            android:name="ai.antigem.data.adb.AdbPairingService"
+            android:name="com.agclio.data.adb.AdbPairingService"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property
@@ -244,7 +244,7 @@
         </service>
 
         <provider
-            android:name="ai.antigem.data.files.AgclioFileProvider"
+            android:name="com.agclio.data.files.AgclioFileProvider"
             android:authorities="${applicationId}.fileprovider"
             android:exported="false"
             android:grantUriPermissions="true">
@@ -255,7 +255,7 @@
 
         <!-- Manage Space Activity (Clear Storage Interceptor) -->
         <activity
-            android:name="ai.antigem.ui.settings.ManageSpaceActivity"
+            android:name="com.agclio.ui.settings.ManageSpaceActivity"
             android:exported="true"
             android:label="@string/native_space_manager"
             android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize"
@@ -268,7 +268,7 @@
 
         <!-- Device Admin Receiver for Accidental Uninstall Protection -->
         <receiver
-            android:name="ai.antigem.data.admin.AgclioDeviceAdminReceiver"
+            android:name="com.agclio.data.admin.AgclioDeviceAdminReceiver"
             android:permission="android.permission.BIND_DEVICE_ADMIN"
             android:exported="true">
             <meta-data

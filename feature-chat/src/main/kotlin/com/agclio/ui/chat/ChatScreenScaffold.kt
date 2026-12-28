@@ -1,0 +1,530 @@
+package com.agclio.ui.chat
+
+import com.agclio.data.agent.codex.readSessionMcpStatus
+import com.agclio.data.daemon.ProjectItem
+import com.agclio.data.local.LocalServerManager
+import com.agclio.data.local.LocalServerStatus
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import com.agclio.data.preferences.ChatDisplayPrefs
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.agclio.domain.model.AgentKind
+import com.agclio.domain.model.ChatMessage
+import com.agclio.domain.model.ContextWindowState
+import com.agclio.domain.model.Conversation
+import com.agclio.domain.model.SessionUsageSummary
+import com.agclio.theme.AgclioDesign
+import com.agclio.theme.AppMotion
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import com.agclio.ui.designsystem.DsEdge
+import com.agclio.ui.designsystem.dsHeldImePadding
+import com.agclio.ui.designsystem.LocalMaterialPageActive
+import com.agclio.ui.designsystem.dsEdgeMaterial
+import com.agclio.ui.designsystem.dsElevatedFloatingSurfaceColor
+import com.agclio.ui.designsystem.dsMaterialSource
+import com.agclio.ui.designsystem.dsScreenCanvasBackground
+import com.agclio.core.resources.R
+import com.agclio.ui.designsystem.DsCircleIconButton
+import com.agclio.ui.designsystem.DsHintBanner
+import com.agclio.ui.designsystem.DsStatusTone
+import com.agclio.ui.designsystem.DsRoundedIcons
+import com.agclio.ui.designsystem.DsOverlayVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.DrawerState
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.zIndex
+import kotlin.math.abs
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+internal fun ChatScreenScaffold(
+    viewModel: ChatViewModel,
+    drawerState: DrawerState,
+    currentConv: Conversation?,
+    conversations: List<Conversation>,
+    messages: List<ChatMessage>,
+    canonicalMessages: List<ChatMessage>,
+    hasFeedItems: Boolean,
+    mode: ChatAgentMode,
+    statuses: ChatAgentStatuses,
+    dialogs: ChatScreenDialogState,
+    scrollState: ChatListScrollState,
+    draftState: ChatDraftState,
+    linkHandlers: ChatLinkHandlers,
+    timelineUiState: ChatTimelineUiState,
+    timelineCallbacks: ChatTimelineCallbacks,
+    composerUiState: ChatComposerUiState,
+    composerCallbacks: ChatComposerCallbacks,
+    cloudEnabled: Boolean,
+    cloudProjects: List<com.agclio.data.session.AgyCloudProjectV2>,
+    usedProjects: List<ProjectItem>,
+    systemConnectionState: com.agclio.data.remote.SystemConnectionState,
+    conversationError: String?,
+    isLocalToolsInstalled: Boolean,
+    isReadOnlyChat: Boolean,
+    isActivelyRunning: Boolean,
+    isVisible: Boolean,
+    isTopBarVisible: Boolean,
+    contextNavStyle: com.agclio.data.preferences.ChatNavStyle,
+    showTopContext: Boolean,
+    capsuleLongPress: com.agclio.data.preferences.CapsuleLongPressAction,
+    activeContextState: ContextWindowState,
+    activeSessionUsage: SessionUsageSummary,
+    activeReportedUsage: com.agclio.domain.model.ReportedTokenUsage?,
+    newChatAgent: AgentKind,
+    onOpenNativeReview: (() -> Unit)?,
+    onOpenNativeTerminals: (() -> Unit)?,
+    onOpenMcp: (() -> Unit)? = null,
+    conversationBackStack: MutableList<String>,
+    canNavigateBackConversation: Boolean,
+    navigateBackConversation: () -> Unit,
+    composerWidthPx: Int,
+    onComposerWidthChanged: (Int) -> Unit,
+    onDockedQuestionChanged: (String?) -> Unit,
+    onOpenTeamDot: (() -> Unit)? = null,
+    teamDotActiveCount: Int = 0,
+) {
+    val density = LocalDensity.current
+    val drawerFullyOpen by remember(drawerState) {
+        derivedStateOf { drawerState.currentValue == DrawerValue.Open && !drawerState.isAnimationRunning }
+    }
+    val petEnabled by ChatDisplayPrefs.chatPet.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    remember(context) { com.agclio.data.preferences.ChatNavStylePrefs.ensureInit(context) }
+    val workspaceLayoutMode by com.agclio.data.preferences.ChatNavStylePrefs.workspaceLayoutMode.collectAsStateWithLifecycle()
+    val isTopWorkspaceCard = workspaceLayoutMode == com.agclio.data.preferences.ChatWorkspaceLayoutMode.TOP_WORKSPACE_WITH_COMPOSER_CARD && !isReadOnlyChat
+    val liveRunSnapshot = composerUiState.activeRunState.takeIf { !isReadOnlyChat && it.conversationId == currentConv?.id }
+    val observedRustChrome by viewModel.focusedChatChrome.collectAsStateWithLifecycle()
+    val focusedRustChrome = observedRustChrome.forSession(viewModel.chatSessionKeyFor(currentConv))
+    val chromeDerived by produceState(
+        initialValue = Pair<com.agclio.domain.model.StructuredBlock.PlanProgress?, List<com.agclio.domain.model.StructuredBlock.SubagentActivity>>(
+            null,
+            emptyList(),
+        ),
+        currentConv?.id,
+        messages,
+        conversations,
+        liveRunSnapshot,
+        focusedRustChrome.hasCanonicalPlan,
+        focusedRustChrome.canonicalPlan,
+        focusedRustChrome.canonicalSubagents,
+        isReadOnlyChat,
+    ) {
+        if (isReadOnlyChat) {
+            value = null to emptyList()
+            return@produceState
+        }
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val taskMessages = chatChromeTaskMessages(currentConv?.id, messages)
+            val projectedPlan = if (focusedRustChrome.hasCanonicalPlan) focusedRustChrome.canonicalPlan
+                else activeSessionPlan(taskMessages)
+            val plan = mergeRunSnapshotPlan(projectedPlan, liveRunSnapshot)
+            // Token updates do not change which child conversations belong to this chat.
+            val hubChildren = hubSubagentConversations(currentConv?.id, conversations)
+            val projectedSubagents = activeSessionSubagents(taskMessages)
+            val subagentsWithHubState = mergeHubSubagentConversations(projectedSubagents, hubChildren)
+            val subagentsWithCanonical = mergeCanonicalSubagents(subagentsWithHubState, focusedRustChrome.canonicalSubagents)
+            val subagents = mergeRunSnapshotSubagents(subagentsWithCanonical, liveRunSnapshot)
+            plan to subagents
+        }
+    }
+    val latestPlan = chromeDerived.first
+    val activeSubagents = chromeDerived.second
+    val topBarShowLocalRuntime = isTopWorkspaceCard && currentConv?.isCloud != true &&
+        !com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint()
+    var topBarWorkspaceRuntimeId by remember(currentConv?.id, topBarShowLocalRuntime) { mutableStateOf<String?>(null) }
+    LaunchedEffect(
+        topBarShowLocalRuntime, currentConv?.id, currentConv?.agent, currentConv?.acpProvider,
+        composerUiState.codexState, composerUiState.openCodeState, composerUiState.claudeState,
+        composerUiState.dshRuntimeStatus, systemConnectionState
+    ) {
+        if (!topBarShowLocalRuntime) {
+            topBarWorkspaceRuntimeId = null
+        } else {
+            topBarWorkspaceRuntimeId = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                if (currentConv == null) com.agclio.data.local.RuntimeEnvironments.current(context).id
+                else viewModel.workspaceRuntimeId(currentConv)
+            }
+        }
+    }
+    var bottomDockHeight by remember { mutableIntStateOf(0) }
+    var expandedBottomDockHeight by remember { mutableIntStateOf(0) }
+    var composerContentHeight by remember { mutableIntStateOf(0) }
+    val overlayHeader = hasFeedItems
+    val isGestureSwipeNav = contextNavStyle == com.agclio.data.preferences.ChatNavStyle.GESTURE_SWIPE_CAPSULE
+    val reduced = AgclioDesign.reducedMotion
+    var topCapsuleDragPx by remember { mutableFloatStateOf(0f) }
+    val localServerErrorFlow = remember {
+        LocalServerManager.rustHostStatus.map { it is LocalServerStatus.Error }.distinctUntilChanged()
+    }
+    val loadSessionMcpStatus: suspend (String) -> com.agclio.data.agent.codex.CodexSessionMcpStatus? =
+        remember(viewModel) {
+            { threadId -> viewModel.readCodexSessionMcpStatus(threadId) }
+        }
+    val contextHudState = remember(currentConv?.id, newChatAgent, isTopBarVisible) { TopBarContextHudState() }
+    androidx.compose.runtime.SideEffect {
+        contextHudState.conversation = currentConv
+        contextHudState.loadSessionMcpStatus = loadSessionMcpStatus
+        contextHudState.isLocalServerErrorFlow = localServerErrorFlow
+        contextHudState.onOpenMcp = onOpenMcp
+        contextHudState.liveRunSnapshot = liveRunSnapshot
+    }
+    val smoothTopCapsuleDragPxState = animateFloatAsState(
+        targetValue = if (isGestureSwipeNav) topCapsuleDragPx else 0f,
+        animationSpec = AppMotion.Springs.snappy(topCapsuleDragPx != 0f || reduced),
+        label = "chat_viewport_capsule_parallax"
+    )
+    val materialVisible = LocalMaterialPageActive.current ?: isVisible
+    Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .dsScreenCanvasBackground(MaterialTheme.colorScheme.background)
+        ) {
+            Scaffold(
+                snackbarHost = {},
+                topBar = {
+                    if (isTopBarVisible) {
+                        Box {
+                            if (overlayHeader) {
+                                Box(
+                                    Modifier
+                                        .matchParentSize()
+                                        .dsEdgeMaterial(
+                                            base = MaterialTheme.colorScheme.background,
+                                            edge = DsEdge.Top,
+                                            backdrop = materialVisible,
+                                            solidFraction = 0.24f
+                                        )
+                                )
+                            }
+                            ChatTopBar(
+                                viewModel = viewModel,
+                                drawerState = drawerState,
+                                currentConv = currentConv,
+                                conversations = conversations,
+                                messages = messages,
+                                compact = contextCompact(
+                                    currentConv, canonicalMessages, timelineUiState.effectiveSlashCommands,
+                                    busy = isActivelyRunning || composerUiState.isBackgroundActive ||
+                                        activeContextState.isCompacting || timelineUiState.attachments.isNotEmpty() ||
+                                        viewModel.isUploadingAttachment.collectAsStateWithLifecycle().value,
+                                    controls = composerUiState.routedControls,
+                                    hubScope = if (mode.isAgy) viewModel.agyBackend.commandScope(
+                                        timelineUiState.agyHubUrl, currentConv
+                                    ) else null,
+                                ),
+                                cloudProjects = cloudProjects,
+                                agentEntries = statuses.agentEntries,
+                                systemConnectionState = systemConnectionState,
+                                isLocalToolsInstalled = isLocalToolsInstalled,
+                                canNavigateBackConversation = canNavigateBackConversation,
+                                onClearConversationBackStack = { conversationBackStack.clear() },
+                                onNavigateBackConversation = navigateBackConversation,
+                                onOpenProjectPicker = { dialogs.showProjectPickerDialog = true },
+                                onOpenChatTelemetry = {
+                                    dialogs.telemetryFocusMessage = null
+                                    dialogs.showSessionStats = true
+                                },
+                                sessionStatsOpen = dialogs.showSessionStats,
+                                onDismissSessionStats = {
+                                    dialogs.showSessionStats = false
+                                    dialogs.telemetryFocusMessage = null
+                                },
+                                focusTelemetryMessage = dialogs.telemetryFocusMessage,
+                                onViewRawPayload = timelineCallbacks.onShowRawPayload,
+                                showTopContext = showTopContext,
+                                longPressOpensModel = capsuleLongPress == com.agclio.data.preferences.CapsuleLongPressAction.MODEL && !isReadOnlyChat,
+                                onOpenModelPicker = { dialogs.showModelSelector = true },
+                                contextState = activeContextState,
+                                sessionUsage = activeSessionUsage,
+                                reportedUsage = activeReportedUsage,
+                                onOpenNativeReview = onOpenNativeReview,
+                                onOpenNativeTerminals = onOpenNativeTerminals,
+                                onOpenLocalServerOutput = { dialogs.showLocalServerOutputDialog = true },
+                                enabledAgents = statuses.enabledAgents,
+                                newChatAgent = newChatAgent,
+                                onPickAgent = viewModel::setNewChatAgent,
+                                onOpenAcpSettings = { dialogs.settingsRequest = ChatSettingsRequest(section = com.agclio.ui.settings.SettingsSection.AGENTS) },
+                                onCapsuleDragOffsetChange = { topCapsuleDragPx = it },
+                                contextHudState = contextHudState,
+                                showTopWorkspaceButton = isTopWorkspaceCard,
+                                showLocalRuntime = topBarShowLocalRuntime,
+                                workspaceRuntimeId = topBarWorkspaceRuntimeId,
+                                onOpenTerminal = composerCallbacks.onOpenTerminal,
+                                onOpenTeamDot = onOpenTeamDot,
+                                teamDotActiveCount = teamDotActiveCount,
+                                workspacePicker = if (isTopWorkspaceCard) {
+                                    { close ->
+                                        ChatWorkspacePicker(
+                                            viewModel, currentConv, conversations, mode.isAgy, cloudEnabled,
+                                            cloudProjects, usedProjects, close,
+                                            onOpenWorkspaceFolderBrowser = { dialogs.showWorkspaceFolderBrowserDialog = true },
+                                            onOpenGitClone = { dialogs.showGitCloneDialog = true },
+                                            onOpenCloudCreate = { dialogs.showCloudCreate = true },
+                                            onOpenCloudProjects = { dialogs.showCloudProjects = true },
+                                            onOpenProjectInstructions = { dialogs.projectContextWorkspace = it },
+                                            inline = true
+                                        )
+                                    }
+                                } else null,
+                            )
+                        }
+                    }
+                },
+                containerColor = Color.Transparent,
+                contentWindowInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout)
+            ) { paddingValues ->
+                val layoutDirection = LocalLayoutDirection.current
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(
+                            start = paddingValues.calculateStartPadding(layoutDirection),
+                            end = paddingValues.calculateEndPadding(layoutDirection),
+                            top = 0.dp,
+                            bottom = paddingValues.calculateBottomPadding()
+                        )
+                ) {
+                    // Keep the timeline's bottom contentPadding anchored to the expanded dock height
+                    // while the composer is scroll-collapsed so folding the input bar on upward scroll
+                    // never shrinks LazyColumn's afterContentPadding and yanks the viewport to the tail.
+                    val timelineBottomDockHeight = if (scrollState.showWorkspaceCapsule) {
+                        bottomDockHeight
+                    } else {
+                        maxOf(expandedBottomDockHeight, bottomDockHeight)
+                    }
+                    val overlayPadding = with(density) { timelineBottomDockHeight.toDp() }
+                    val hasSeparateWorkspaceRow = composerUiState.navStyle.usesBottomWorkspace &&
+                        !isReadOnlyChat && !isTopWorkspaceCard
+                    val hasActiveExecutionPlan = latestPlan != null
+                    val composerPadding = with(density) { composerContentHeight.toDp() }
+                    val alignScrollButtonWithWorkspace = hasSeparateWorkspaceRow && !hasActiveExecutionPlan && !petEnabled
+                    // The composer height already moves with its layout. Animate only changes in button alignment.
+                    val scrollButtonWorkspaceFractionState = animateFloatAsState(
+                        targetValue = if (alignScrollButtonWithWorkspace) 1f else 0f,
+                        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reduced),
+                        label = "scroll_to_bottom_offset"
+                    )
+                    val scrollButtonBaseBottom = (composerPadding + 10.dp).coerceAtLeast(0.dp)
+                    val scrollButtonAlignedBottom = (composerPadding - 38.dp).coerceAtLeast(12.dp)
+                    val scrollButtonDeltaPx = with(density) { (scrollButtonBaseBottom - scrollButtonAlignedBottom).toPx() }
+                    val capsuleDragMaxPx = with(density) { 84.dp.toPx() }
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .dsMaterialSource(materialVisible)
+                        ) {
+                            com.agclio.ui.designsystem.DsClearMaterialBackdrop {
+                                ChatTimeline(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .graphicsLayer {
+                                            val dragPx = smoothTopCapsuleDragPxState.value
+                                            if (dragPx != 0f) {
+                                                val dragFrac = (abs(dragPx) / capsuleDragMaxPx).coerceIn(0f, 1f)
+                                                translationX = dragPx * 0.42f
+                                                alpha = 1f - dragFrac * 0.22f
+                                                val s = 1f - dragFrac * 0.015f
+                                                scaleX = s
+                                                scaleY = s
+                                            }
+                                        },
+                                    viewModel = viewModel,
+                                    listState = scrollState.listState,
+                                    emptyScrollState = scrollState.emptyScrollState,
+                                    inputState = draftState.inputState,
+                                    state = timelineUiState,
+                                    callbacks = timelineCallbacks,
+                                    bottomOverlayPadding = overlayPadding,
+                                    topOverlayPadding = paddingValues.calculateTopPadding(),
+                                    previewRouteVisible = isVisible && materialVisible && !drawerFullyOpen &&
+                                        dialogs.settingsRequest == null && !dialogs.showArtifactsDrawer,
+                                    onPullUpNewChat = {
+                                        conversationBackStack.clear()
+                                        viewModel.startNewChat()
+                                    }
+                                )
+                            }
+                        }
+                        val showScrollToBottom = scrollState.showScrollButton &&
+                            !scrollState.isAtBottom &&
+                            messages.isNotEmpty() &&
+                            timelineUiState.feedItems.size > 2
+                        DsOverlayVisibility(
+                            visible = showScrollToBottom,
+                            enter = fadeIn(
+                                AppMotion.standardTween(AppMotion.Durations.FAST, reduced)
+                            ) + scaleIn(
+                                initialScale = 0.78f,
+                                transformOrigin = TransformOrigin(0.5f, 1f),
+                                animationSpec = AppMotion.Springs.snappy(reduced)
+                            ) + slideInVertically(
+                                animationSpec = AppMotion.Springs.snappy(reduced)
+                            ) { it / 2 },
+                            exit = fadeOut(
+                                AppMotion.standardTween(AppMotion.Durations.FAST, reduced)
+                            ) + scaleOut(
+                                targetScale = 0.78f,
+                                transformOrigin = TransformOrigin(0.5f, 1f),
+                                animationSpec = AppMotion.Springs.snappy(reduced)
+                            ) + slideOutVertically(
+                                animationSpec = AppMotion.Springs.snappy(reduced)
+                            ) { it / 2 },
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .zIndex(2f)
+                                .windowInsetsPadding(
+                                    WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom)
+                                )
+                                .padding(end = 16.dp, bottom = scrollButtonBaseBottom)
+                                .graphicsLayer {
+                                    translationY = scrollButtonDeltaPx * scrollButtonWorkspaceFractionState.value
+                                }
+                        ) {
+                            Box {
+                                val runningLabel = if (isActivelyRunning) {
+                                    stringResource(R.string.agclio_execution_state_running)
+                                } else null
+                                DsCircleIconButton(
+                                    icon = DsRoundedIcons.ArrowDown,
+                                    modifier = if (runningLabel == null) Modifier else Modifier.semantics {
+                                        stateDescription = runningLabel
+                                    },
+                                    contentDescription = stringResource(R.string.chat_screen_jump_to_bottom),
+                                    onClick = { timelineCallbacks.onResumeFollowTail() },
+                                    size = 36.dp,
+                                    iconSize = 18.dp,
+                                    containerColor = dsElevatedFloatingSurfaceColor(),
+                                    separatedSurface = true
+                                )
+                                if (isActivelyRunning) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(top = 1.dp, end = 1.dp)
+                                            .size(8.dp)
+                                            .background(MaterialTheme.colorScheme.primary, CircleShape)
+                                            .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape)
+                                    )
+                                }
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .zIndex(1f)
+                                .onSizeChanged {
+                                    if (kotlin.math.abs(it.height - bottomDockHeight) >= 4) {
+                                        bottomDockHeight = it.height
+                                    }
+                                    if (scrollState.showWorkspaceCapsule &&
+                                        kotlin.math.abs(it.height - expandedBottomDockHeight) >= 4
+                                    ) {
+                                        expandedBottomDockHeight = it.height
+                                    }
+                                }
+                        ) {
+                            if (hasFeedItems) {
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .dsHeldImePadding()
+                                        .dsEdgeMaterial(
+                                            base = MaterialTheme.colorScheme.background,
+                                            edge = DsEdge.Bottom,
+                                            backdrop = materialVisible,
+                                            solidFraction = 0.24f
+                                        )
+                                )
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .navigationBarsPadding()
+                                    .dsHeldImePadding()
+                                    .onSizeChanged {
+                                        if (kotlin.math.abs(it.height - composerContentHeight) >= 4) {
+                                            composerContentHeight = it.height
+                                        }
+                                    }
+                            ) {
+                                if (!isReadOnlyChat) {
+                                    ChatRuntimeFailure(viewModel, currentConv,
+                                        isVisible && dialogs.settingsRequest == null && !drawerFullyOpen)
+                                    ChatBackgroundAction(viewModel, currentConv, composerUiState.activeRunState,
+                                        isVisible && dialogs.settingsRequest == null && !drawerFullyOpen)
+                                }
+                                ChatComposerArea(
+                                    viewModel = viewModel,
+                                    inputState = draftState.inputState,
+                                    chatInputFocusRequester = scrollState.chatInputFocusRequester,
+                                    fileLinkHandler = linkHandlers.fileLinkHandler,
+                                    state = composerUiState,
+                                    callbacks = composerCallbacks,
+                                    composerWidthPx = composerWidthPx,
+                                    onComposerWidthChanged = onComposerWidthChanged,
+                                    onAttachmentAnchorChanged = { dialogs.attachmentAnchor = it },
+                                    onDockedQuestionChanged = onDockedQuestionChanged,
+                                    workspaceCapsuleVisible = scrollState.showWorkspaceCapsule,
+                                    latestPlan = latestPlan,
+                                    activeSubagents = activeSubagents,
+                                    onExpandComposer = scrollState.onResumeFollowTail,
+                                    petEnabled = petEnabled,
+                                    petVisible = isVisible && dialogs.settingsRequest == null && !drawerFullyOpen,
+                                    workspacePicker = { close ->
+                                        ChatWorkspacePicker(
+                                            viewModel, currentConv, conversations, mode.isAgy, cloudEnabled,
+                                            cloudProjects, usedProjects, close,
+                                            onOpenWorkspaceFolderBrowser = { dialogs.showWorkspaceFolderBrowserDialog = true },
+                                            onOpenGitClone = { dialogs.showGitCloneDialog = true },
+                                            onOpenCloudCreate = { dialogs.showCloudCreate = true },
+                                            onOpenCloudProjects = { dialogs.showCloudProjects = true },
+                                            onOpenProjectInstructions = { dialogs.projectContextWorkspace = it },
+                                            inline = true
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            TopBarMorphingContextHudOverlay(
+                state = contextHudState,
+                modifier = Modifier.zIndex(10f),
+            )
+    }
+}

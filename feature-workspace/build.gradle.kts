@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "ai.antigem.feature.workspace"
+    namespace = "com.agclio.feature.workspace"
 }
 
 kotlin {

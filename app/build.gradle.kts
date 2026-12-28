@@ -101,7 +101,7 @@ val disableR8ForTesting = providers.gradleProperty("agclioDisableR8").orNull == 
 // the APK's name suffix in a release: the in-app updater downloads the file of its own kind
 val apkSuffix = if (chrootProp == "true") "-chroot" else ""
 android {
-    namespace = "ai.antigem"
+    namespace = "com.agclio"
     ndkVersion = "28.2.13676358"
     defaultConfig {
         applicationId = "com.agclio"

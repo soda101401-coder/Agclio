@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "ai.antigem.core.bridge"
+    namespace = "com.agclio.core.bridge"
     // No module resources or resource-dependent host tests.
     androidResources.enable = false
     testOptions {

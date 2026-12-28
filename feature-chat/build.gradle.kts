@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "ai.antigem.feature.chat"
+    namespace = "com.agclio.feature.chat"
 }
 
 kotlin {

@@ -1,0 +1,11 @@
+package com.agclio
+
+enum class AppViewMode {
+    CHAT,
+    IDE,
+    TERMINAL,
+    FILES,
+    /** The Run screen: a folder's commands and their live output (runs keep going on other screens) */
+    RUN,
+    VIDEO
+}

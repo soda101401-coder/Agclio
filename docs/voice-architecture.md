@@ -1,6 +1,6 @@
 # `:core-voice` Architecture
 
-`:core-voice` is a self-contained Android library module (`namespace = "ai.antigem.core.voice"`, `minSdk = 35`) that provides speech-to-text dictation, message read-aloud, and full-duplex Voice Mode for Agclio without coupling to UI frameworks or specific agent transports.
+`:core-voice` is a self-contained Android library module (`namespace = "com.agclio.core.voice"`, `minSdk = 35`) that provides speech-to-text dictation, message read-aloud, and full-duplex Voice Mode for Agclio without coupling to UI frameworks or specific agent transports.
 
 ## Module Boundaries
 

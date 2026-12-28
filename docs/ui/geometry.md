@@ -39,7 +39,7 @@
 - 横杠只负责视觉和无障碍描述，真实拖拽及关闭语义仍由整张半屏卡共同承载，不压缩至横杠命中域；标题/关闭/操作按钮触控尺寸、内容滚动区、键盘/导航栏避让及半屏停驻规则不变。
 
 ## 圆角令牌与轮廓
-- 圆角只由 [`AppRadii` / `AgclioDesign.radii`](../../core-designsystem/src/main/kotlin/ai/antigem/theme/DesignTokens.kt) 和 [`DsSquircleShape`](../../core-designsystem/src/main/kotlin/ai/antigem/ui/designsystem/DsSquircleShape.kt) 管理。标准组外缘用 `cardGroup`，常态浮层用 `popover` 或 `sheet`，确认框用 `alert`，悬浮输入栏用 `composer`，独立输入凹槽用 `md`；胶囊和圆按钮不用连续方角算法。
+- 圆角只由 [`AppRadii` / `AgclioDesign.radii`](../../core-designsystem/src/main/kotlin/com/agclio/theme/DesignTokens.kt) 和 [`DsSquircleShape`](../../core-designsystem/src/main/kotlin/com/agclio/ui/designsystem/DsSquircleShape.kt) 管理。标准组外缘用 `cardGroup`，常态浮层用 `popover` 或 `sheet`，确认框用 `alert`，悬浮输入栏用 `composer`，独立输入凹槽用 `md`；胶囊和圆按钮不用连续方角算法。
 - [FlClash 固定版本](https://github.com/concord-net/FlClash/tree/3bd22c49e67c1ae805a6278d102bd317435ad844) 通过 [prism_ui 固定版本](https://github.com/chen08209/prism_ui/tree/c661c8040033daac613f12e8bedae0f4d061e69f) 使用 Flutter 圆润超椭圆。Agclio 对齐其分层与连续观感，复用自己的 Kotlin 曲线，不要求与 Flutter 逐点相同。
 - Snap 半屏留边时使用同一连续轮廓；有设备圆角时，用已有浮起系数平滑回到贴边的物理圆弧。四角半径、停驻档位、动效参数及预测返回裁切不随形状改动。
 - `AppRadii.fit` 按最短边三分之一向下选阶梯；合法的同心内嵌形状用 `AppRadii.concentric` 递减半径。分组相邻行的接缝是方角，不为了圆角额外套卡、加底色或加行间距。

@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "ai.antigem.core.video"
+    namespace = "com.agclio.core.video"
     androidResources.enable = false
     testOptions {
         unitTests.isReturnDefaultValues = true

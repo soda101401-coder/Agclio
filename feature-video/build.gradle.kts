@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "ai.antigem.feature.video"
+    namespace = "com.agclio.feature.video"
 }
 
 kotlin {

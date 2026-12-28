@@ -1,0 +1,397 @@
+package com.agclio.data.updater
+
+import com.agclio.core.resources.R
+import com.agclio.data.local.ComponentTasks
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.util.Log
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+private const val TAG = "AppUpdateManager"
+private const val FORK_REPO = "soda101401-coder/Agclio"
+private val ALLOWED_FORK_REPOS = listOf(FORK_REPO)
+private const val DEFAULT_VERSION_URL = "https://raw.githubusercontent.com/$FORK_REPO/main/version.json"
+private const val FORK_RELEASES_API_BASE = "https://api.github.com/repos/$FORK_REPO/releases"
+private const val FORK_RELEASES_PER_PAGE = 100
+private const val FORK_RELEASES_MAX_PAGES = 5
+private const val FORK_RELEASE_TAG_API = "https://api.github.com/repos/$FORK_REPO/releases/tags"
+private val ALLOWED_DOWNLOAD_PREFIXES = ALLOWED_FORK_REPOS.map { "https://github.com/$it/releases/download/" }
+
+data class AppUpdateInfo(
+    val versionCode: Int,
+    val versionName: String,
+    val currentVersionCode: Int,
+    val currentVersionName: String,
+    val packageName: String,
+    val downloadUrl: String,
+    val changelog: List<String>,
+    val isCritical: Boolean = false
+)
+
+sealed class DownloadState {
+    object Idle : DownloadState()
+    data class Downloading(val progress: Float, val downloadedBytes: Long, val totalBytes: Long) : DownloadState()
+    data class Completed(val file: File) : DownloadState()
+    data class Error(val message: String) : DownloadState()
+}
+
+class AppUpdateManager(private val context: Context) {
+
+    private val httpClient: OkHttpClient
+        get() = com.agclio.data.local.GitHubNetworkHelper.apiClient
+
+
+    /**
+     * Checks if a new version is available by fetching centralized version.json from GitHub.
+     */
+    suspend fun checkForUpdates(
+        versionJsonUrl: String = DEFAULT_VERSION_URL,
+        forceCheck: Boolean = false
+    ): Result<AppUpdateInfo?> = withContext(Dispatchers.IO) {
+        try {
+            val rawJson = com.agclio.data.local.GitHubNetworkHelper.fetchTextWithFailover(
+                directUrl = versionJsonUrl,
+                userAgent = "Agclio-Updater/${com.agclio.data.preferences.AppBuildConfig.versionName}"
+            ).getOrElse { err ->
+                return@withContext Result.failure(err)
+            }
+
+            val json = JSONObject(rawJson)
+            val remoteVersionCode = json.optInt("version_code", 0)
+            val remoteVersionName = json.optString("version_name", "1.0.0")
+            val releaseTag = json.optString("release_tag", "").trim()
+            val minSupportedCode = json.optInt("min_supported_version_code", 0)
+            val changelog = when (val raw = json.opt("changelog")) {
+                is org.json.JSONArray -> (0 until raw.length()).map { raw.optString(it) }
+                is String -> listOf(raw)
+                else -> listOf("General improvements and bug fixes.")
+            }
+            val isCritical = json.optBoolean("is_critical", false) || (com.agclio.data.preferences.AppBuildConfig.versionCode < minSupportedCode)
+
+            if (remoteVersionCode <= 0) {
+                return@withContext Result.failure(IllegalStateException("Invalid Agclio version metadata"))
+            }
+            if (remoteVersionCode <= com.agclio.data.preferences.AppBuildConfig.versionCode) {
+                return@withContext Result.success(null)
+            }
+
+            // Resolve only APK releases from our own fork (tag v<version>-zh-cn.<n>), ignoring independent
+            // runtime releases (runtime-*) even when a runtime release is published later or marked Latest.
+            val downloadUrl = apkUrl(
+                versionName = remoteVersionName,
+                suffix = com.agclio.data.preferences.AppBuildConfig.apkSuffix,
+                preferredTag = releaseTag,
+                expectedVersionCode = remoteVersionCode.takeIf { it > 0 }
+            )
+
+            if (remoteVersionCode > com.agclio.data.preferences.AppBuildConfig.versionCode && downloadUrl.isNotBlank()) {
+                // Verify that the APK asset is actually published and downloadable on GitHub
+                if (!isPublished(downloadUrl)) {
+                    // Release is not yet fully published or APK is still building on CI
+                    return@withContext Result.failure(IllegalStateException("Agclio APK is not downloadable yet"))
+                }
+
+                Result.success(
+                    AppUpdateInfo(
+                        versionCode = remoteVersionCode,
+                        versionName = remoteVersionName,
+                        currentVersionCode = com.agclio.data.preferences.AppBuildConfig.versionCode,
+                        currentVersionName = com.agclio.data.preferences.AppBuildConfig.versionName,
+                        packageName = context.packageName,
+                        downloadUrl = downloadUrl,
+                        changelog = changelog,
+                        isCritical = isCritical
+                    )
+                )
+            } else {
+                Result.failure(IllegalStateException("Agclio APK for the published version is not available yet"))
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to check for updates: ${e.message}", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Resolve only APK assets published by our own fork (`soda101401-coder/Agclio`), never the original `ai.antigem`
+     * package and never independent runtime releases (`runtime-*`).
+     *
+     * When [preferredTag] is provided in `version.json`, lookup is strictly scoped to that exact tag so an
+     * unpublished newer revision never silently falls back to downloading an older revision of the same versionName.
+     * When [preferredTag] is absent (legacy `version.json`), pages through releases (up to 500) and picks the
+     * highest numeric `v<versionName>-zh-cn.<rev>` revision that matches [expectedVersionCode] (if stated in notes).
+     */
+    private fun apkUrl(
+        versionName: String,
+        suffix: String,
+        preferredTag: String = "",
+        expectedVersionCode: Int? = null
+    ): String = runCatching {
+        if (preferredTag.isNotBlank()) {
+            if (!isValidApkReleaseTag(preferredTag, versionName)) return@runCatching ""
+            val tagRequest = Request.Builder()
+                .url("$FORK_RELEASE_TAG_API/$preferredTag")
+                .header("User-Agent", "Agclio-Updater/${com.agclio.data.preferences.AppBuildConfig.versionName}")
+                .build()
+            return@runCatching httpClient.newCall(tagRequest).execute().use { response ->
+                if (!response.isSuccessful) "" else selectApkDownloadUrlFromReleaseJson(
+                    rawReleaseJson = response.body?.string().orEmpty(),
+                    versionName = versionName,
+                    suffix = suffix,
+                    expectedVersionCode = expectedVersionCode
+                )
+            }
+        }
+
+        val candidates = mutableListOf<ApkReleaseCandidate>()
+        for (page in 1..FORK_RELEASES_MAX_PAGES) {
+            val request = Request.Builder()
+                .url("$FORK_RELEASES_API_BASE?per_page=$FORK_RELEASES_PER_PAGE&page=$page")
+                .header("User-Agent", "Agclio-Updater/${com.agclio.data.preferences.AppBuildConfig.versionName}")
+                .build()
+            val pageSize = httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use -1
+                val raw = response.body?.string().orEmpty()
+                val arr = runCatching { Json.parseToJsonElement(raw).jsonArray }.getOrNull() ?: return@use -1
+                candidates += collectApkReleaseCandidates(arr, versionName, suffix, expectedVersionCode)
+                arr.size
+            }
+            if (pageSize < FORK_RELEASES_PER_PAGE) break
+        }
+        selectBestApkCandidate(candidates)?.downloadUrl.orEmpty()
+    }.getOrDefault("")
+
+    companion object {
+        internal data class ApkDownload(val update: AppUpdateInfo, val state: DownloadState) {
+            fun matches(info: AppUpdateInfo): Boolean =
+                update.versionCode == info.versionCode && update.downloadUrl == info.downloadUrl
+        }
+
+        private val _apkDownload = MutableStateFlow<ApkDownload?>(null)
+        internal val apkDownload = _apkDownload.asStateFlow()
+
+        private val VERSION_CODE_PATTERN = Regex("""versionCode\s*[:=]?\s*(\d+)""", RegexOption.IGNORE_CASE)
+
+        internal data class ApkReleaseCandidate(
+            val tagName: String,
+            val revision: Int,
+            val downloadUrl: String
+        )
+
+        fun expectedApkAssetName(versionName: String, suffix: String): String = when (suffix) {
+            "-chroot" -> "Agclio-v$versionName-zh-CN-arm64-chroot.apk"
+            "-x86_64" -> "Agclio-v$versionName-zh-CN-x86_64.apk"
+            else -> "Agclio-v$versionName-zh-CN-arm64.apk"
+        }
+
+        fun parseApkReleaseRevision(tagName: String, versionName: String): Int? {
+            if (versionName.isBlank()) return null
+            if (tagName == "v$versionName") return 0
+            val revStr = when {
+                tagName.startsWith("v$versionName-agclio.") -> tagName.removePrefix("v$versionName-agclio.")
+                tagName.startsWith("v$versionName-zh-cn.") -> tagName.removePrefix("v$versionName-zh-cn.")
+                else -> return null
+            }
+            if (revStr.isEmpty() || !revStr.all { it.isDigit() }) return null
+            return revStr.toIntOrNull()?.takeIf { it > 0 }
+        }
+
+        fun isValidApkReleaseTag(tagName: String, versionName: String): Boolean =
+            parseApkReleaseRevision(tagName, versionName) != null
+
+        fun extractDeclaredVersionCode(releaseBody: String): Int? =
+            VERSION_CODE_PATTERN.find(releaseBody)?.groupValues?.getOrNull(1)?.toIntOrNull()
+
+        fun selectApkDownloadUrlFromReleaseJson(
+            rawReleaseJson: String,
+            versionName: String,
+            suffix: String,
+            expectedVersionCode: Int? = null
+        ): String = runCatching {
+            val release = Json.parseToJsonElement(rawReleaseJson).jsonObject
+            toApkCandidate(release, versionName, suffix, expectedVersionCode)?.downloadUrl.orEmpty()
+        }.getOrDefault("")
+
+        fun selectApkDownloadUrlFromReleasesJson(
+            rawReleasesJson: String,
+            versionName: String,
+            suffix: String,
+            expectedVersionCode: Int? = null
+        ): String = runCatching {
+            val releases = Json.parseToJsonElement(rawReleasesJson).jsonArray
+            selectBestApkCandidate(collectApkReleaseCandidates(releases, versionName, suffix, expectedVersionCode))
+                ?.downloadUrl.orEmpty()
+        }.getOrDefault("")
+
+        fun selectApkDownloadUrlFromReleasePages(
+            rawReleasePages: List<String>,
+            versionName: String,
+            suffix: String,
+            expectedVersionCode: Int? = null
+        ): String = runCatching {
+            val all = rawReleasePages.flatMap { raw ->
+                val releases = Json.parseToJsonElement(raw).jsonArray
+                collectApkReleaseCandidates(releases, versionName, suffix, expectedVersionCode)
+            }
+            selectBestApkCandidate(all)?.downloadUrl.orEmpty()
+        }.getOrDefault("")
+
+        private fun toApkCandidate(
+            release: JsonObject,
+            versionName: String,
+            suffix: String,
+            expectedVersionCode: Int?
+        ): ApkReleaseCandidate? {
+            if (release["draft"]?.jsonPrimitive?.booleanOrNull == true) return null
+            if (release["prerelease"]?.jsonPrimitive?.booleanOrNull == true) return null
+            val tag = release["tag_name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val revision = parseApkReleaseRevision(tag, versionName) ?: return null
+            if (expectedVersionCode != null && expectedVersionCode > 0) {
+                val body = release["body"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val declaredCode = extractDeclaredVersionCode(body)
+                if (declaredCode != null && declaredCode != expectedVersionCode) return null
+            }
+            val expectedName = expectedApkAssetName(versionName, suffix)
+            val assets = (release["assets"] as? JsonArray) ?: return null
+            val url = assets.asSequence()
+                .mapNotNull { it as? JsonObject }
+                .firstOrNull { it["name"]?.jsonPrimitive?.contentOrNull == expectedName }
+                ?.get("browser_download_url")?.jsonPrimitive?.contentOrNull
+                ?.takeIf { url -> ALLOWED_DOWNLOAD_PREFIXES.any { url.startsWith(it) } }
+                ?: return null
+            return ApkReleaseCandidate(tagName = tag, revision = revision, downloadUrl = url)
+        }
+
+        private fun collectApkReleaseCandidates(
+            releases: JsonArray,
+            versionName: String,
+            suffix: String,
+            expectedVersionCode: Int?
+        ): List<ApkReleaseCandidate> = releases.mapNotNull { item ->
+            (item as? JsonObject)?.let { toApkCandidate(it, versionName, suffix, expectedVersionCode) }
+        }
+
+        private fun selectBestApkCandidate(candidates: List<ApkReleaseCandidate>): ApkReleaseCandidate? =
+            candidates.maxByOrNull { it.revision }
+    }
+
+    /** Whether the release file is on GitHub (a release is published before CI has uploaded its APKs). */
+    private fun isPublished(url: String): Boolean =
+        com.agclio.data.local.GitHubNetworkHelper.headProbeWithFailover(
+            directUrl = url,
+            userAgent = "Agclio-Updater/${com.agclio.data.preferences.AppBuildConfig.versionName}"
+        )
+
+
+    /** The release download owns only transfer state; the visible UI owns the installer. */
+    internal fun startApkDownload(update: AppUpdateInfo): Boolean {
+        val app = context.applicationContext
+        lateinit var file: File
+        return ComponentTasks.start(
+            id = "apk-update",
+            onStart = {
+                _apkDownload.value = ApkDownload(update, DownloadState.Downloading(0f, 0L, 0L))
+            },
+            onComplete = { failure ->
+                val state = if (failure == null) DownloadState.Completed(file)
+                else DownloadState.Error(
+                    failure.localizedMessage?.takeIf(String::isNotBlank)
+                        ?: app.getString(R.string.main_ui_unknown_error)
+                )
+                _apkDownload.value = ApkDownload(update, state)
+            },
+        ) {
+            file = AppUpdateManager(app).downloadApk(update.downloadUrl) { fraction, down, total ->
+                _apkDownload.value = ApkDownload(update, DownloadState.Downloading(fraction, down, total))
+            }.getOrThrow()
+        }
+    }
+
+    /**
+     * Downloads the APK file to cache directory with live progress updates.
+     */
+    private suspend fun downloadApk(
+        downloadUrl: String,
+        onProgress: (Float, Long, Long) -> Unit
+    ): Result<File> = withContext(Dispatchers.IO) {
+        try {
+            val targetDir = context.externalCacheDir ?: context.cacheDir
+            val targetFile = File(targetDir, "agclio_update_${System.currentTimeMillis()}.apk")
+            var lastUiUpdate = 0L
+            com.agclio.data.local.GitHubNetworkHelper.downloadFileWithFailover(
+                directUrl = downloadUrl,
+                destination = targetFile,
+                userAgent = "Agclio-Updater/${com.agclio.data.preferences.AppBuildConfig.versionName}"
+            ) { downloadedBytes, totalBytes ->
+                val now = System.currentTimeMillis()
+                if (now - lastUiUpdate >= 100L || (totalBytes > 0L && downloadedBytes >= totalBytes)) {
+                    lastUiUpdate = now
+                    val progress = if (totalBytes > 0L) {
+                        (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                    } else 0f
+                    onProgress(progress, downloadedBytes, totalBytes)
+                }
+            }
+            Result.success(targetFile)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            Log.e(TAG, "Download APK error: ${e.message}", e)
+            Result.failure(e)
+        }
+    }
+
+    internal enum class ApkInstallRequest { LAUNCHED, PERMISSION_REQUIRED, FAILED }
+
+    internal fun requestApkInstall(apkFile: File): ApkInstallRequest {
+        return try {
+            val authority = "${context.packageName}.fileprovider"
+            val apkUri = FileProvider.getUriForFile(context, authority, apkFile)
+
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(apkUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+
+            // Android 8.0+ Unknown sources permission check
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (!context.packageManager.canRequestPackageInstalls()) {
+                    val manageIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                        data = Uri.parse("package:${context.packageName}")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(manageIntent)
+                    return ApkInstallRequest.PERMISSION_REQUIRED
+                }
+            }
+
+            context.startActivity(intent)
+            ApkInstallRequest.LAUNCHED
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to launch package installer: ${e.message}", e)
+            ApkInstallRequest.FAILED
+        }
+    }
+}

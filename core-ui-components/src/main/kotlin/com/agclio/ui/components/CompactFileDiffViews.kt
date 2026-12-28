@@ -1,0 +1,506 @@
+package com.agclio.ui.components
+
+import com.agclio.core.resources.R
+import com.agclio.domain.model.FileDiffEntry
+import com.agclio.domain.model.StructuredBlock
+import com.agclio.theme.AppColors
+import com.agclio.theme.AppMotion
+import com.agclio.theme.chatContentColors
+import com.agclio.theme.isAppInDarkTheme
+import com.agclio.ui.designsystem.DsBottomSheet
+import com.agclio.ui.designsystem.DsButton
+import com.agclio.ui.designsystem.DsButtonKind
+import com.agclio.ui.designsystem.DsButtonSize
+import com.agclio.ui.designsystem.DsExpandableContent
+import com.agclio.ui.designsystem.DsHairlineDivider
+import com.agclio.ui.designsystem.DsRoundedIcons
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private const val DEFAULT_SUMMARY_VISIBLE_FILES = 6
+private const val SHEET_MAX_DIFF_LINES = 400
+
+/**
+ * Minimal single-row turn diff summary bar placed at the bottom of a completed turn.
+ * Stays collapsed by default; expands into a flat file list and opens a bottom-sheet diff viewer on tap.
+ */
+@Composable
+fun TurnFileDiffSummaryBar(
+    block: StructuredBlock.FileDiff,
+    modifier: Modifier = Modifier,
+) {
+    if (block.entries.isEmpty()) return
+    var expanded by rememberSaveable(block.id) { mutableStateOf(false) }
+    val counts = remember(block.entries) { block.entries.map(::resolveDiffCounts) }
+    val totalAdded = remember(counts) { counts.sumOf { it.first } }
+    val totalRemoved = remember(counts) { counts.sumOf { it.second } }
+    val contentColors = chatContentColors()
+
+    ChatInlineStatusCard(
+        icon = DsRoundedIcons.Diff,
+        title = stringResource(R.string.agclio_execution_files_changed, block.entries.size),
+        modifier = modifier,
+        expanded = expanded,
+        onToggle = { expanded = !expanded },
+        headerExtra = {
+            if (totalAdded > 0) {
+                DiffCountText("+$totalAdded", contentColors.success)
+            }
+            if (totalRemoved > 0) {
+                DiffCountText("-$totalRemoved", contentColors.error)
+            }
+        },
+        expandedContent = {
+            CompactFileDiffList(
+                block = block,
+                horizontalPadding = 12.dp,
+                maxCollapsedFiles = DEFAULT_SUMMARY_VISIBLE_FILES,
+            )
+        },
+    )
+}
+
+/**
+ * Flat minimal file list for the expanded execution capsule and the expanded bottom summary bar.
+ * Avoids nested cards and auto-expanded diffs; tapping a file opens [FileDiffPreviewSheet].
+ */
+@Composable
+fun CompactFileDiffList(
+    block: StructuredBlock.FileDiff,
+    modifier: Modifier = Modifier,
+    horizontalPadding: androidx.compose.ui.unit.Dp = 4.dp,
+    maxCollapsedFiles: Int = Int.MAX_VALUE,
+) {
+    if (block.entries.isEmpty()) return
+    val links = LocalFileLinkHandler.current
+    val scheme = MaterialTheme.colorScheme
+    val contentColors = chatContentColors()
+    val isDark = isAppInDarkTheme()
+    val dividerColor = scheme.onSurface.copy(alpha = if (isDark) 0.10f else 0.07f)
+    var showAll by remember(block.id, block.entries.size, maxCollapsedFiles) {
+        mutableStateOf(block.entries.size <= maxCollapsedFiles)
+    }
+    var activeIndex by remember(block.id) { mutableStateOf<Int?>(null) }
+
+    val visibleEntries = if (showAll) block.entries else block.entries.take(maxCollapsedFiles)
+    val hiddenCount = (block.entries.size - visibleEntries.size).coerceAtLeast(0)
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        visibleEntries.forEachIndexed { idx, entry ->
+            if (idx > 0) {
+                DsHairlineDivider(
+                    modifier = Modifier.padding(horizontal = horizontalPadding),
+                    color = dividerColor,
+                )
+            }
+            val fileName = entry.path.substringAfterLast('/').ifBlank { entry.path }
+            val shortParent = entry.path
+                .substringBeforeLast('/', "")
+                .substringAfterLast('/')
+                .takeIf { it.isNotBlank() }
+            val dotColor = changeTypeColor(entry.changeType, contentColors)
+            val isDeleted = entry.changeType.equals("delete", ignoreCase = true)
+            val hasPreview = entry.diffPreview.isNotBlank()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(36.dp)
+                    .clickable {
+                        when {
+                            hasPreview -> activeIndex = idx
+                            entry.path.isNotBlank() && !isDeleted -> links.onOpenFile(entry.path)
+                            else -> activeIndex = idx
+                        }
+                    }
+                    .padding(horizontal = horizontalPadding),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(dotColor),
+                )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = fileName,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (shortParent != null) {
+                        Text(
+                            text = shortParent,
+                            fontSize = 11.sp,
+                            color = scheme.onSurfaceVariant.copy(alpha = 0.65f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                val (addedCount, removedCount) = remember(entry) { resolveDiffCounts(entry) }
+                if (addedCount > 0) DiffCountText("+$addedCount", contentColors.success)
+                if (removedCount > 0) DiffCountText("-$removedCount", contentColors.error)
+                Icon(
+                    imageVector = DsRoundedIcons.Right,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant.copy(alpha = 0.58f),
+                    modifier = Modifier.size(13.dp),
+                )
+            }
+        }
+        if (block.entries.size > maxCollapsedFiles) {
+            DsHairlineDivider(
+                modifier = Modifier.padding(horizontal = horizontalPadding),
+                color = dividerColor,
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(30.dp)
+                    .clickable { showAll = !showAll },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (hiddenCount > 0) {
+                        stringResource(R.string.agclio_execution_show_more_files, hiddenCount)
+                    } else {
+                        stringResource(R.string.agclio_execution_collapse_files)
+                    },
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+
+    val selected = activeIndex
+    if (selected != null && selected in block.entries.indices) {
+        FileDiffPreviewSheet(
+            block = block,
+            initialIndex = selected,
+            onDismiss = { activeIndex = null },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FileDiffPreviewSheet(
+    block: StructuredBlock.FileDiff,
+    initialIndex: Int,
+    onDismiss: () -> Unit,
+) {
+    val entries = block.entries
+    if (entries.isEmpty()) return
+    var currentIndex by remember(block.id, initialIndex, entries.size) {
+        mutableIntStateOf(initialIndex.coerceIn(0, entries.lastIndex))
+    }
+    val entry = entries[currentIndex]
+    val links = LocalFileLinkHandler.current
+    val scheme = MaterialTheme.colorScheme
+    val contentColors = chatContentColors()
+    val isDark = isAppInDarkTheme()
+    val dividerColor = scheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.08f)
+    val pillBg = scheme.onSurface.copy(alpha = if (isDark) 0.09f else 0.06f)
+    val fileName = entry.path.substringAfterLast('/').ifBlank { entry.path }
+    val isDeleted = entry.changeType.equals("delete", ignoreCase = true)
+    val canOpenFile = entry.path.isNotBlank() && !isDeleted
+    val canOpenDiff = entry.diffPreview.isNotBlank() && links.onOpenAgentDiff != null
+
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        title = fileName,
+        subtitle = entry.path.takeIf { it.isNotBlank() && it != fileName },
+        headerActions = if (entries.size > 1) {
+            {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(pillBg)
+                        .height(28.dp)
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val hasPrev = currentIndex > 0
+                    val hasNext = currentIndex < entries.lastIndex
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .clickable(enabled = hasPrev) { currentIndex-- }
+                            .alpha(if (hasPrev) 1f else 0.3f),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = DsRoundedIcons.Left,
+                            contentDescription = stringResource(R.string.agclio_execution_prev_file),
+                            tint = scheme.onSurface,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                    Text(
+                        text = "${currentIndex + 1}/${entries.size}",
+                        fontSize = 11.sp,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .clickable(enabled = hasNext) { currentIndex++ }
+                            .alpha(if (hasNext) 1f else 0.3f),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = DsRoundedIcons.Right,
+                            contentDescription = stringResource(R.string.agclio_execution_next_file),
+                            tint = scheme.onSurface,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                }
+            }
+        } else null,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            DsHairlineDivider(color = dividerColor)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 140.dp, max = 420.dp)
+                    .background(AppColors.editorBg),
+            ) {
+                if (entry.diffPreview.isBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(140.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.agclio_execution_diff_no_preview),
+                            fontSize = 12.5.sp,
+                            color = AppColors.editorText.copy(alpha = 0.6f),
+                        )
+                    }
+                } else {
+                    val diffLines = remember(entry.diffPreview) {
+                        entry.diffPreview.lines().take(SHEET_MAX_DIFF_LINES)
+                    }
+                    val lineNumbers = remember(diffLines) { diffNewLineNumbers(diffLines) }
+                    val prefixes = remember(diffLines) { diffContentPrefixes(diffLines) }
+                    val lineStyles = remember(diffLines, prefixes) {
+                        diffLines.mapIndexed { index, line ->
+                            when {
+                                prefixes[index] == '+' ->
+                                    AppColors.editorAddedBg to AppColors.editorAddedText
+                                prefixes[index] == '-' ->
+                                    AppColors.editorRemovedBg to AppColors.editorRemovedText
+                                line.startsWith("@@") ->
+                                    AppColors.editorInfoBg to AppColors.editorInfoText
+                                else -> Color.Transparent to AppColors.editorText
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(vertical = 8.dp),
+                    ) {
+                        Column(modifier = Modifier.width(38.dp)) {
+                            diffLines.forEachIndexed { index, _ ->
+                                val sourceLine = lineNumbers[index]?.takeIf { canOpenFile }
+                                val bg = lineStyles[index].first
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(bg)
+                                        .then(
+                                            if (sourceLine != null) {
+                                                Modifier.clickable {
+                                                    onDismiss()
+                                                    links.onOpenFile("${entry.path}:$sourceLine")
+                                                }
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .padding(start = 8.dp, end = 6.dp),
+                                    contentAlignment = Alignment.CenterEnd,
+                                ) {
+                                    Text(
+                                        text = sourceLine?.toString() ?: " ",
+                                        fontSize = 10.5.sp,
+                                        lineHeight = 17.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = AppColors.editorInfoText.copy(alpha = 0.72f),
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState())
+                                .width(IntrinsicSize.Max),
+                        ) {
+                            diffLines.forEachIndexed { index, line ->
+                                val (bg, fg) = lineStyles[index]
+                                Text(
+                                    text = line.ifEmpty { " " },
+                                    fontSize = 11.sp,
+                                    lineHeight = 17.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = fg,
+                                    maxLines = 1,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(bg)
+                                        .padding(start = 4.dp, end = 12.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            DsHairlineDivider(color = dividerColor)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(changeTypeColor(entry.changeType, contentColors)),
+                )
+                Text(
+                    text = changeTypeLabel(entry.changeType),
+                    fontSize = 12.sp,
+                    color = scheme.onSurfaceVariant,
+                )
+                val (addedCount, removedCount) = remember(entry) { resolveDiffCounts(entry) }
+                if (addedCount > 0) DiffCountText("+$addedCount", contentColors.success)
+                if (removedCount > 0) DiffCountText("-$removedCount", contentColors.error)
+                Spacer(Modifier.weight(1f))
+                if (canOpenDiff) {
+                    DsButton(
+                        text = stringResource(R.string.agclio_execution_open_diff),
+                        onClick = {
+                            onDismiss()
+                            links.onOpenAgentDiff?.invoke(block.id, entry)
+                        },
+                        kind = DsButtonKind.TEXT,
+                        size = DsButtonSize.COMPACT,
+                    )
+                }
+                if (canOpenFile) {
+                    DsButton(
+                        text = stringResource(R.string.agclio_execution_open_file),
+                        onClick = {
+                            onDismiss()
+                            links.onOpenFile(entry.path)
+                        },
+                        kind = DsButtonKind.SECONDARY,
+                        size = DsButtonSize.COMPACT,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun resolveDiffCounts(entry: FileDiffEntry): Pair<Int, Int> {
+    if (entry.addedLines != null || entry.removedLines != null) {
+        return (entry.addedLines ?: 0) to (entry.removedLines ?: 0)
+    }
+    return unifiedDiffCounts(entry.diffPreview) ?: (0 to 0)
+}
+
+@Composable
+private fun DiffCountText(text: String, color: Color) {
+    Text(
+        text = text,
+        fontSize = 11.5.sp,
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.SemiBold,
+        color = color,
+        maxLines = 1,
+    )
+}
+
+private fun changeTypeColor(
+    changeType: String,
+    contentColors: com.agclio.theme.ChatContentColors,
+): Color = when {
+    changeType.equals("add", ignoreCase = true) -> contentColors.success
+    changeType.equals("delete", ignoreCase = true) -> contentColors.error
+    else -> contentColors.editing
+}
+
+@Composable
+private fun changeTypeLabel(changeType: String): String = when {
+    changeType.equals("add", ignoreCase = true) -> stringResource(R.string.agclio_execution_change_added)
+    changeType.equals("delete", ignoreCase = true) -> stringResource(R.string.agclio_execution_change_deleted)
+    changeType.equals("rename", ignoreCase = true) -> stringResource(R.string.agclio_file_ui_rename)
+    else -> stringResource(R.string.agclio_execution_change_modified)
+}

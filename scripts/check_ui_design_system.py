@@ -70,7 +70,7 @@ LOCAL_MOTION_SPEC = re.compile(
     r"spring\s*(?:<[^>\n]+>)?\s*\(\s*(?:dampingRatio|stiffness)\s*=\s*[-+]?(?:\d+(?:\.\d*)?|\.\d+)[fF]?)"
 )
 MOTION_REFERENCE = re.compile(r"\bAppMotion\.((?:Durations|Easings|Springs|Transitions)\.\w+|\w+)\b")
-MOTION_OWNER = "core-designsystem/src/main/kotlin/ai/antigem/theme/AppMotion.kt"
+MOTION_OWNER = "core-designsystem/src/main/kotlin/com/agclio/theme/AppMotion.kt"
 
 
 def motion_findings(path: str, source: str) -> list[tuple[str, str, int]]:
@@ -828,7 +828,7 @@ def component_catalog() -> None:
 
 
 def self_test() -> None:
-    path = "feature-chat/src/main/kotlin/ai/antigem/ui/Test.kt"
+    path = "feature-chat/src/main/kotlin/com/agclio/ui/Test.kt"
     assert not findings(path, "DsButton(text = label, onClick = action)")
     assert len(findings(path, "val start = runtime::executeArgv")) == 1
     for symbol in ("executeArgvLive", "executeArgvWithInput", "executeCommandLive", "executeScriptLive"):
@@ -841,8 +841,8 @@ def self_test() -> None:
     assert direct_host_execution(path, "import java.lang.ProcessBuilder as MyProcess\nMyProcess(argv)")
     assert not direct_host_execution(path, "import java.lang.ProcessBuilder as MyProcess\nfun accepts(builder: MyProcess) {}")
     assert direct_host_execution("core-terminal-view/src/main/kotlin/Terminal.kt", "runtime.executeArgvLive(argv)")
-    assert direct_host_execution("app/src/main/java/ai/antigem/MainActivity.kt", "class MainActivity : ComponentActivity() { fun f() = ProcessBuilder(argv) }")
-    assert not direct_host_execution("app/src/main/java/ai/antigem/AndroidCliHost.kt", "object AndroidCliHost { fun f() = runtime.executeArgv(argv) }")
+    assert direct_host_execution("app/src/main/java/com/agclio/MainActivity.kt", "class MainActivity : ComponentActivity() { fun f() = ProcessBuilder(argv) }")
+    assert not direct_host_execution("app/src/main/java/com/agclio/AndroidCliHost.kt", "object AndroidCliHost { fun f() = runtime.executeArgv(argv) }")
     assert not direct_host_execution("feature-chat/src/test/kotlin/Test.kt", "ProcessBuilder(argv)")
     assert findings(path, "java.lang.ProcessBuilder(\nargv)")[0][:2] == ("host:ui-direct-exec", "ProcessBuilder")
     assert len(findings("feature-settings/src/main/kotlin/data/Installer.kt", "runtime.executeCommand(cmd)")) == 1
@@ -862,9 +862,9 @@ def self_test() -> None:
     assert len(findings(path, 'Text("💬 Conversation")')) == 1
     assert not new_findings(path, "Button(onClick = action) {}", "\nButton(onClick = action) {}")
     assert len(new_findings(path, "", "Card() {}")) == 1
-    assert not new_findings(path, "Card() {}", "Card() {}", old_path="core-terminal-view/src/main/kotlin/ai/antigem/ui/components/Old.kt")
-    assert len(new_findings(path, "Card() {}", "Card() {}\nButton(onClick = action) {}", old_path="core-terminal-view/src/main/kotlin/ai/antigem/ui/components/Old.kt")) == 1
-    assert len(new_findings(path, "Card() {}", "Card() {}", old_path="core-designsystem/src/main/kotlin/ai/antigem/ui/designsystem/Old.kt")) == 1
+    assert not new_findings(path, "Card() {}", "Card() {}", old_path="core-terminal-view/src/main/kotlin/com/agclio/ui/components/Old.kt")
+    assert len(new_findings(path, "Card() {}", "Card() {}\nButton(onClick = action) {}", old_path="core-terminal-view/src/main/kotlin/com/agclio/ui/components/Old.kt")) == 1
+    assert len(new_findings(path, "Card() {}", "Card() {}", old_path="core-designsystem/src/main/kotlin/com/agclio/ui/designsystem/Old.kt")) == 1
     assert findings(path, "private fun LocalStatusCard() {}")[0][0] == "review:composite:LocalStatusCard"
     assert findings(path, "val color = AppColors.success")[0][0] == "review:semantic-color"
     assert not new_findings(path, "val color = AppColors.success", "val color = AppColors.success")
@@ -892,7 +892,7 @@ def self_test() -> None:
     assert findings(path, "withFrameMillis { clock = it }")[0][0] == "review:motion"
     assert not findings(path, 'val label = "tween(220)"')
     # Guardrails for DsContentDialog, raw Dialog / androidx.compose.ui.window.Dialog, and HorizontalDivider.
-    ds_path = "core-designsystem/src/main/kotlin/ai/antigem/ui/designsystem/Sample.kt"
+    ds_path = "core-designsystem/src/main/kotlin/com/agclio/ui/designsystem/Sample.kt"
     assert findings(path, "DsContentDialog(onDismiss = close) {}")[0][0] == "component:DsContentDialog"
     assert not findings(path, "// ui-native: legacy modal contract\nDsContentDialog(onDismiss = close) {}")
     assert not findings(ds_path, "DsContentDialog(onDismiss = close) {}")
@@ -921,7 +921,7 @@ def self_test() -> None:
     assert not findings(path, "// ui-native: WebView/canvas\nDsPageFrame(overlayHeader = false) {}")
     assert not findings(ds_path, "DsPageFrame(overlayHeader = false) {}")
     # Guardrails for the two-control single-choice iron rule.
-    settings_path = "feature-settings/src/main/kotlin/ai/antigem/ui/settings/SampleSettings.kt"
+    settings_path = "feature-settings/src/main/kotlin/com/agclio/ui/settings/SampleSettings.kt"
     assert findings(path, "ChatExpandableSelectorRow(title = t) {}")[0][0] == "choice:accordion-selector"
     assert not findings(path, "// ui-native: legacy compat\nChatExpandableSelectorRow(title = t) {}")
     assert findings(settings_path, "DsExpandableSettingsRow(title = t) {\n    DsAdaptiveSlidingSelector(items = list)\n}")[0][0] == "choice:accordion-selector"

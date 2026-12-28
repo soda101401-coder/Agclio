@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "ai.antigem.core.voice"
+    namespace = "com.agclio.core.voice"
     androidResources.enable = false
     testOptions {
         unitTests.isReturnDefaultValues = true

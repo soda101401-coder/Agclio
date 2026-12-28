@@ -1,0 +1,13 @@
+package com.agclio.theme
+
+import androidx.compose.ui.graphics.Color
+
+// The app's palette names, from before themes existed. They are now live views of the theme on screen
+// (ThemeManager / AppColors), so every place that uses them follows a theme change. The "Light"/"Dark" pairs were
+// always picked by the current mode (`if (isDark) …Dark else …Light`): both names of a pair give the theme's color.
+// New code should use AppColors or MaterialTheme.colorScheme directly.
+
+/** Status colors (named after the quota pill where they started). */
+val QuotaGreen: Color get() = AppColors.success
+val QuotaAmber: Color get() = AppColors.warning
+val QuotaRed: Color get() = AppColors.danger

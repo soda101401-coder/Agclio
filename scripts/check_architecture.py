@@ -53,8 +53,8 @@ HOST_FORBIDDEN_IMPORTS = re.compile(
     r"^\s*import\s+(?:"
     r"exa\.|"
     r"com\.squareup\.wire\.|"
-    r"ai\.antigem\.ui\.|"
-    r"ai\.antigem\.data\.agent\.(?:agy|claude|codex|dsh|opencode|team|acp)\."
+    r"com\.agclio\.ui\.|"
+    r"com\.agclio\.data\.agent\.(?:agy|claude|codex|dsh|opencode|team|acp)\."
     r")",
     re.MULTILINE,
 )
@@ -70,8 +70,8 @@ UI_PROTO_REF = re.compile(
 )
 GRADLE_PROTO_DEP = re.compile(r'project\(\s*":protocol-agy-proto"\s*\)')
 
-RUST_BACKEND_PATH = "core-bridge/src/main/kotlin/ai/antigem/data/session/RustAgentChatBackend.kt"
-CHAT_VM_PATH = "feature-chat/src/main/kotlin/ai/antigem/ui/chat/ChatViewModel.kt"
+RUST_BACKEND_PATH = "core-bridge/src/main/kotlin/com/agclio/data/session/RustAgentChatBackend.kt"
+CHAT_VM_PATH = "feature-chat/src/main/kotlin/com/agclio/ui/chat/ChatViewModel.kt"
 PROVIDER_ID_REF = re.compile(r"\bProviderId\.(?:AGY|CLAUDE|CODEX|OPENCODE|DSH|ACP)\b")
 CHAT_VM_BACKEND_REF = re.compile(
     r"\b(?:codexBackend|claudeBackend|openCodeBackend|dshBackend|acpBackend|agyBackend)\b"
@@ -134,8 +134,8 @@ def check_host_boundary() -> list[str]:
                 violations.append(f"{rel}:{lineno}: forbidden host import `{match.group(0).strip()}`")
 
     for guarded in (
-        "core-platform/src/main/kotlin/ai/antigem/data/local/LocalServerRustHost.kt",
-        "core-platform/src/main/kotlin/ai/antigem/data/local/LocalServerHostBridge.kt",
+        "core-platform/src/main/kotlin/com/agclio/data/local/LocalServerRustHost.kt",
+        "core-platform/src/main/kotlin/com/agclio/data/local/LocalServerHostBridge.kt",
     ):
         path = ROOT / guarded
         if not path.is_file():

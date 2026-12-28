@@ -4,7 +4,7 @@
 
 ## Agclio Icon System V2
 
-自有图标用 [`DsIconKind` / `DsRoundedIcons`](../../core-designsystem/src/main/kotlin/ai/antigem/ui/designsystem/DsIcon.kt)，几何和尺寸以实现为准。
+自有图标用 [`DsIconKind` / `DsRoundedIcons`](../../core-designsystem/src/main/kotlin/com/agclio/ui/designsystem/DsIcon.kt)，几何和尺寸以实现为准。
 
 - **前导矢量图标着色**：`DsIcon`、`DsSettingsRow` 与 `SettingsRow` 默认将前导矢量图标着色对齐 `MaterialTheme.colorScheme.onSurface`（与主行文字同色），危险项用 `AppColors.danger`，禁用态叠 `AgclioDesign.alpha.disabled`，品牌色项仅在 `useBrandTint = true` 时保留品牌色。
 - **可选填充色块前导图标**：常态下普通图标无独立底色或阴影；当用户开启 `ThemeManager.filledPrefixIcons` 时，`SettingsRow` 前导图标按 `SettingsGlyphTone`（`CONNECTION` / `DATA` / `SETTINGS` / `SYSTEM` / `NEUTRAL`，由 `deriveSettingsGlyphPalette` 保障对比度 `≥4.5:1`）渲染在 `30dp`、`9dp` 圆角语义底块内，同时组内分割线左缩进自动扩至 `60dp`。

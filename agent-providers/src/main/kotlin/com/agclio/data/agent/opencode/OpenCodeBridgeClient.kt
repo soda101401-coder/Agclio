@@ -1,0 +1,741 @@
+package com.agclio.data.agent.opencode
+
+import com.agclio.data.remote.PinnedBridgeScope
+import com.agclio.data.agent.pollRemoteAgentCliJob
+import com.agclio.data.agent.startRemoteAgentCliJob
+import com.agclio.data.preferences.AuthPreferences
+import com.agclio.data.local.sharedBridgeScope
+import com.agclio.data.local.RustOpenCodeRuntime
+import com.agclio.data.local.SharedHttpClient
+import android.content.Context
+import okhttp3.OkHttpClient
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import java.net.Proxy
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import okhttp3.Call
+import okhttp3.Response
+import com.agclio.data.remote.AgyBridgeService
+import com.agclio.data.remote.RemoteServerManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
+
+/** OpenCode is turned off on the bridge, or the bridge has no OpenCode support yet. */
+class OpenCodeUnavailableException(message: String, val disabled: Boolean = false, val outdated: Boolean = false) : Exception(message)
+
+class OpenCodeLocationChangedException(message: String) : java.io.IOException(message)
+
+@Serializable
+data class OpenCodeStatus(
+    val success: Boolean = false,
+    val installed: Boolean = false,
+    val running: Boolean = false,
+    val starting: Boolean = false,
+    val binary: String? = null,
+    val version: String? = null,
+    val error: String? = null,
+    val logs: List<String>? = null,
+    val uptime_seconds: Long? = null
+)
+
+@Serializable
+data class OpenCodeCustomModel(
+    val id: String,
+    val name: String? = null,
+    val context_length: Long? = null,
+    val max_output_tokens: Long? = null,
+    val reasoning: Boolean = false,
+    val no_tools: Boolean = false,
+    val images: Boolean = false,
+    /** Fetched models only: where the bridge found what the model can do ("endpoint", "ollama", "models.dev"); never saved. */
+    val detected: String? = null
+)
+
+@Serializable
+data class OpenCodeCustomProvider(
+    val id: String = "",
+    val name: String = "",
+    /** "openai" (chat/completions) or "anthropic" (messages). */
+    val kind: String = "openai",
+    val base_url: String = "",
+    /** Only sent when saving (blank keeps the saved key, "-" clears it); the bridge never returns it. */
+    val api_key: String? = null,
+    val has_api_key: Boolean = false,
+    val api_key_hint: String? = null,
+    val headers: Map<String, String>? = null,
+    val models: List<OpenCodeCustomModel> = emptyList()
+)
+
+@Serializable
+private data class CustomProvidersResponse(
+    val success: Boolean = false,
+    val error: String? = null,
+    val providers: List<OpenCodeCustomProvider> = emptyList()
+)
+
+@Serializable
+private data class CustomProviderResponse(val success: Boolean = false, val error: String? = null, val provider: OpenCodeCustomProvider? = null)
+
+@Serializable
+private data class FetchModelsResponse(val success: Boolean = false, val error: String? = null, val models: List<OpenCodeCustomModel> = emptyList())
+
+@Serializable
+private data class FetchModelsRequest(val kind: String, val base_url: String, val api_key: String, val id: String)
+
+typealias OpenCodeCliJob = com.agclio.data.agent.AgentCliJob
+
+@Serializable
+private data class SimpleResponse(val success: Boolean = false, val error: String? = null)
+
+/**
+ * Talks to the bridge's `/api/opencode/` endpoints. `/x/...` is OpenCode's own v2 API relayed by the bridge (which
+ * runs `opencode serve` and adds its password); the rest is the bridge's own (status, custom providers).
+ */
+class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeService.instance,
+    context: Context? = null) {
+    private val app = context?.applicationContext
+    private fun managedRemote() = app?.let(RemoteServerManager::usesManagedRustOpenCode) == true
+    internal suspend fun usesRustRuntime(): Boolean = withContext(Dispatchers.IO) {
+        !AuthPreferences.isRemoteEndpoint()
+    }
+
+    private val directClient by lazy {
+        SharedHttpClient.root.newBuilder().proxy(Proxy.NO_PROXY).followRedirects(false).followSslRedirects(false)
+            .retryOnConnectionFailure(false).readTimeout(75, TimeUnit.SECONDS).build()
+    }
+
+    private val directWsClient by lazy {
+        directClient.newBuilder()
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .pingInterval(30, TimeUnit.SECONDS).build()
+    }
+
+    private fun directRequest(request: Request, connection: RustOpenCodeRuntime.Connection): Request {
+        val session = connection.host
+        val target = session.baseUrl.toHttpUrl()
+        return request.newBuilder().url(request.url.newBuilder()
+            .scheme(target.scheme).host(target.host).port(target.port).build())
+            .header(session.authHeaderName, "1")
+            .header("X-Agclio-OpenCode-Generation", connection.generation).build()
+    }
+
+    internal fun nativeContext(): Context = checkNotNull(app).also {
+        if (!RustOpenCodeRuntime.isAgentEnabled(it)) {
+            throw OpenCodeUnavailableException("OpenCode 已在智能体设置中停用。", disabled = true)
+        }
+    }
+
+    private suspend fun nativeSession(): RustOpenCodeRuntime.Connection =
+        RustOpenCodeRuntime.session(nativeContext())
+
+    private val sessionEnvironments by lazy {
+        app?.getSharedPreferences("opencode_session_environments", Context.MODE_PRIVATE)
+    }
+
+    internal fun sessionRuntimeId(id: String?): String? =
+        if (id == null || AuthPreferences.isRemoteEndpoint()) null else sessionEnvironments?.getString(id, null)
+
+    internal fun rememberSessionRuntime(id: String, runtimeId: String?) {
+        if (runtimeId == null || AuthPreferences.isRemoteEndpoint()) return
+        val prior = sessionRuntimeId(id)
+        if (prior == null || (prior != runtimeId &&
+                com.agclio.data.local.AgentPersistentStorage.canAdoptHistoricalSession(prior, runtimeId))) {
+            sessionEnvironments?.edit()?.putString(id, runtimeId)?.apply()
+        }
+    }
+
+    private val jsonType = "application/json".toMediaType()
+
+    private fun url(path: String) = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/opencode" + path
+
+    /** Cold starts of `opencode serve` can take a while on a phone. */
+    private val client by lazy { bridge.client.newBuilder().readTimeout(75, TimeUnit.SECONDS).build() }
+
+    /** Close the actual socket when the calling coroutine is cancelled, even
+     * while the IO thread is blocked in a native response or SSE read. */
+    private suspend fun <T> readCall(call: Call, block: suspend (Response) -> T): T = coroutineScope {
+        val cancelWatch = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+            try { awaitCancellation() } finally { call.cancel() }
+        }
+        try {
+            call.execute().use { response -> block(response) }
+        } finally {
+            cancelWatch.cancel()
+        }
+    }
+
+    private suspend fun execute(
+        request: Request, binding: RustOpenCodeRuntime.Connection? = null,
+        nativeHttp: OkHttpClient = directClient,
+        scopedNative: Boolean? = null,
+        maxResponseBytes: Long? = null,
+        runtimeId: String? = null,
+        mcpDeletionLocation: McpLocation? = null
+    ): String = withContext(Dispatchers.IO) {
+        if (mcpDeletionLocation != null && !mcpDeletionLocation.native) checkRequestLocation(mcpDeletionLocation)
+        val path = request.url.encodedPath
+        val native = scopedNative ?: usesRustRuntime()
+        val direct = binding != null || (native && (path == "/api/opencode/x" || path.startsWith("/api/opencode/x/")))
+        if (!direct) {
+            val relative = path.removePrefix("/api/opencode")
+            val segments = request.url.pathSegments.drop(2)
+            val id = segments.getOrNull(1).orEmpty()
+            val action = when {
+                relative == "/mcp" && request.method == "GET" -> "mcp.list"
+                segments.size == 2 && segments.first() == "mcp" && request.method == "PUT" -> "mcp.put"
+                segments.size == 2 && segments.first() == "mcp" && request.method == "DELETE" -> "mcp.delete"
+                relative == "/custom-providers/fetch-models" && request.method == "POST" -> "models.fetch"
+                relative == "/custom-providers" && request.method == "GET" -> "providers.list"
+                relative == "/custom-providers" && request.method == "POST" -> "providers.add"
+                segments.size == 2 && segments.first() == "custom-providers" && request.method == "PUT" -> "providers.update"
+                segments.size == 2 && segments.first() == "custom-providers" && request.method == "DELETE" -> "providers.delete"
+                else -> null
+            }
+            if (action != null) {
+                if (!native && !managedRemote()) {
+                    throw OpenCodeUnavailableException("当前服务器不支持原生 OpenCode 配置，请连接受管 Rust 服务。", outdated = true)
+                }
+                val body = request.body?.let {
+                    val buffer = okio.Buffer()
+                    it.writeTo(buffer)
+                    org.json.JSONObject(buffer.readUtf8())
+                }
+                if (native) return@withContext RustOpenCodeRuntime.config(
+                    nativeContext(), action, id, body, runtimeId,
+                    validateBinding = mcpDeletionLocation?.let { target ->
+                        { current -> check(current == target.connection) { "OpenCode 服务已变化，请刷新后重试。" } }
+                    }
+                ).toString()
+                val scope = PinnedBridgeScope()
+                val base = scope.base
+                check(mcpDeletionLocation == null || mcpDeletionLocation.base == base) { "OpenCode 远程连接已切换" }
+                fun verify() = scope.verify(managedRemote(), "OpenCode 远程连接已切换")
+                verify()
+                val payload = org.json.JSONObject().put("action", action).put("id", id).put("value", body ?: org.json.JSONObject.NULL)
+                val http = client.newBuilder().retryOnConnectionFailure(false).build()
+                val result = readCall(http.newCall(Request.Builder().url("$base/api/opencode/config")
+                    .post(payload.toString().toRequestBody(jsonType)).build())) { response ->
+                    val value = org.json.JSONObject(response.body?.string().orEmpty())
+                    check(response.isSuccessful && value.optBoolean("success")) { value.optString("error", "OpenCode 配置请求失败") }
+                    value.toString()
+                }
+                verify()
+                if (action !in setOf("providers.list", "mcp.list", "models.fetch")) {
+                    try {
+                        readCall(http.newCall(Request.Builder().url("$base/api/opencode/x/location/reload")
+                            .post("{}".toRequestBody(jsonType)).build())) { response -> check(response.isSuccessful) }
+                        verify()
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (failure: Exception) { throw java.io.IOException("配置已保存，但 OpenCode 尚未重新加载；请重启后检查。", failure) }
+                }
+                return@withContext result
+            }
+            // Local v2 must never silently fall through to a different backend.
+            // Install/update is handled explicitly by LocalCliJobs; only
+            // managed remote Rust connections use the remaining proxy routes.
+            if (native) throw OpenCodeUnavailableException("当前原生 OpenCode 不支持此管理请求。")
+        }
+        val call = if (direct) nativeHttp.newCall(directRequest(request, binding ?: nativeSession()))
+            else client.newCall(request)
+        readCall(call) { resp ->
+            val text = if (maxResponseBytes != null) {
+                val bytes = resp.peekBody(maxResponseBytes + 1).bytes()
+                require(bytes.size.toLong() <= maxResponseBytes) { "OpenCode 响应超过读取上限。" }
+                bytes.toString(Charsets.UTF_8)
+            } else resp.body?.string().orEmpty()
+            val isJson = text.trimStart().let { it.startsWith("{") || it.startsWith("[") }
+            if (resp.code == 404 && !isJson) throw OpenCodeUnavailableException("这个服务器还不支持 OpenCode，请更新并重启服务器。", outdated = true)
+            if (resp.code == 503 && text.contains("\"disabled\":true")) {
+                throw OpenCodeUnavailableException("服务器启动时关掉了 OpenCode，请重启服务器后再用。", disabled = true)
+            }
+            if (!resp.isSuccessful) {
+                val msg = runCatching { OpenCodeJson.parseToJsonElement(text).obj() }.getOrNull()
+                    ?.let { it.str("error") ?: it.str("message") }
+                    ?: text.trim().take(200)
+                throw IllegalStateException(msg.ifBlank { "HTTP ${resp.code}" })
+            }
+            text
+        }
+    }
+
+    /** Use the existing local v2 binding, without starting or replacing a server.
+     * The native location response supplies the canonical directory. */
+    suspend fun nativePtyManager(directory: String? = null): OpenCodePtyManager {
+        val location = mcpLocation(directory)
+        check(location.native && location.connection != null) { "OpenCode native service is not running" }
+        val first = api("GET", "/pty", location = location).getOrThrow()
+        val canonical = OpenCodePtyProtocol.directory(first)
+        val pinned = McpLocation(canonical, location.base, location.native, location.runtimeId, location.connection)
+        checkLocation(pinned, requireRunning = true)
+        val binding = checkNotNull(location.connection)
+        return OpenCodePtyManager(canonical, binding.generation, connect = { id, listener ->
+            checkLocation(pinned, requireRunning = true)
+            val target = (pinned.base + "/api/opencode/x/pty/$id/connect-token").toHttpUrl()
+                .newBuilder().addQueryParameter("location[directory]", canonical).build()
+            val tokenRequest = Request.Builder().url(target).header("x-opencode-ticket", "1")
+                .post("{}".toRequestBody(jsonType)).build()
+            val response = OpenCodeJson.parseToJsonElement(execute(tokenRequest, binding,
+                directClient.newBuilder().callTimeout(5, TimeUnit.SECONDS).build(), scopedNative = true))
+            val ticket = OpenCodePtyProtocol.ticket(response, canonical)
+            checkLocation(pinned, requireRunning = true)
+            val request = RustOpenCodeRuntime.nativePtySocketRequest(nativeContext(), binding, id, canonical, ticket)
+            directWsClient.newWebSocket(request, listener)
+        }) { method, route, body ->
+            api(method, route, body, pinned).getOrThrow()
+        }
+    }
+
+    // ---- OpenCode API (relayed)
+
+    /** Location-owned operations must not jump to another runtime generation or server. */
+    class McpLocation internal constructor(
+        val directory: String?,
+        internal val base: String,
+        internal val native: Boolean,
+        val runtimeId: String?,
+        internal val connection: RustOpenCodeRuntime.Connection?
+    ) {
+        val isNative: Boolean get() = native
+        val isNativeConnected: Boolean get() = native && connection != null
+    }
+
+    suspend fun mcpLocation(directory: String?, sessionId: String? = null,
+        existingObservedOnly: Boolean = false): McpLocation =
+        resolveMcpLocation(directory, sessionId, existingObservedOnly)
+
+    internal suspend fun verifyLocation(location: McpLocation) = checkLocation(location, requireRunning = true)
+
+    fun sameServer(a: McpLocation?, b: McpLocation): Boolean =
+        a != null && a.base == b.base && a.native == b.native && a.runtimeId == b.runtimeId && a.connection == b.connection
+
+    // Native HTTP dispatch already checks the exact generation in the Rust proxy.
+    // Validate the selected endpoint here without another binding lookup.
+    private suspend fun checkRequestLocation(location: McpLocation) {
+        if (location.native != usesRustRuntime() ||
+            (!location.native && location.base != AuthPreferences.currentBridgeHttpUrl.trimEnd('/'))) throw OpenCodeLocationChangedException("OpenCode 连接已切换，请刷新。")
+        if (location.native && location.connection == null)
+            throw OpenCodeLocationChangedException("OpenCode 服务未连接，请刷新。")
+    }
+
+    private suspend fun checkLocation(location: McpLocation, requireRunning: Boolean) {
+        if (requireRunning || location.connection != null || !location.native) {
+            checkRequestLocation(location)
+        } else if (!usesRustRuntime()) {
+            throw OpenCodeLocationChangedException("OpenCode 连接已切换，请刷新。")
+        }
+        if (location.native) {
+            val context = nativeContext()
+            if (location.connection == null &&
+                com.agclio.data.local.RuntimeEnvironments.current(context).id != location.runtimeId)
+                throw OpenCodeLocationChangedException("OpenCode 运行环境已切换，请刷新。")
+            val active = RustOpenCodeRuntime.activeConnection(context, location.runtimeId)
+            if (active != location.connection || (requireRunning && active == null))
+                throw OpenCodeLocationChangedException("OpenCode 服务已变化，请刷新后重试。")
+        }
+    }
+
+    private fun segment(value: String): String {
+        require(value.isNotBlank() && value != "." && value != "..")
+        return java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+    }
+
+    /** One request to OpenCode's `/api{path}`; the JSON answer (JsonNull for an empty one). */
+    suspend fun api(method: String, path: String, body: JsonElement? = null,
+        location: McpLocation? = null, waitForOAuth: Boolean = false): Result<JsonElement> = runCatching {
+        if (location != null) checkRequestLocation(location)
+        val rb = when {
+            body != null -> OpenCodeJson.encodeToString(JsonElement.serializer(), body).toRequestBody(jsonType)
+            method == "POST" || method == "PUT" || method == "PATCH" -> "{}".toRequestBody(jsonType)
+            else -> null
+        }
+        // Ordinary first messages have no slash-command location. Scope creation
+        // to the same directory as the session body before the server picks its instance.
+        val createDirectory = if (method == "POST" && path == "/session")
+            (body as? JsonObject)?.o("location").str("directory") else null
+        val target = (location?.base?.let { "$it/api/opencode/x$path" } ?: url("/x$path")).toHttpUrl()
+            .newBuilder().apply { (createDirectory ?: location?.directory)?.let { addQueryParameter("location[directory]", it) } }.build()
+        val native = location?.native ?: usesRustRuntime()
+        val segments = target.pathSegments
+        val sessionId = segments.getOrNull(4)?.takeIf { segments.getOrNull(3) == "session" }
+        val runtimeId = if (native) sessionRuntimeId(sessionId) else null
+        // A scoped read may discover a session from that server's authenticated list.
+        // An unscoped session operation must never start the currently selected guest.
+        check(!native || sessionId == null || sessionId == "active" || runtimeId != null ||
+            (location != null && method == "GET")) {
+            "OpenCode 会话所属运行环境尚未确认，请刷新原生会话列表后重试。"
+        }
+        check(runtimeId == null || location == null ||
+            com.agclio.data.local.AgentPersistentStorage.canAdoptHistoricalSession(runtimeId, location.runtimeId)) {
+            "OpenCode 会话所属的运行环境与请求绑定不一致。"
+        }
+        if (sessionId != null && location?.runtimeId != null) rememberSessionRuntime(sessionId, location.runtimeId)
+        val binding = when {
+            !native -> null
+            location?.connection != null -> location.connection
+            method == "POST" && path == "/session" -> RustOpenCodeRuntime.bindForNewSession(nativeContext()).also {
+                check(location == null || location.connection == it) { "OpenCode 服务已变化，请刷新后重试。" }
+            }
+            runtimeId != null -> RustOpenCodeRuntime.bindForRuntime(
+                nativeContext(),
+                resolveTargetRuntimeId(nativeContext(), runtimeId, sessionId),
+            )
+            else -> nativeSession()
+        }
+        val request = Request.Builder().url(target).method(method, rb).apply {
+            if (waitForOAuth && (native || managedRemote())) header("X-Agclio-OpenCode-Wait", "1")
+        }.build()
+        val text = execute(request, binding, scopedNative = native)
+        if (location != null) checkLocation(location, requireRunning = true)
+        val result = if (text.isBlank()) JsonNull else OpenCodeJson.parseToJsonElement(text)
+        if (binding != null && (path == "/session" && method == "POST" ||
+                sessionId != null && (segments.size == 5 && method == "GET" || path.endsWith("/fork") && method == "POST"))) {
+            result.obj().o("data").str("id")?.let { rememberSessionRuntime(it, binding.runtimeId) }
+        }
+        result
+    }.onFailure { if (it is CancellationException) throw it }
+
+    suspend fun get(path: String, location: McpLocation? = null) = api("GET", path, location = location)
+    suspend fun post(path: String, body: JsonElement? = null, location: McpLocation? = null) = api("POST", path, body, location)
+
+    // ---- bridge endpoints
+
+    suspend fun status(): Result<OpenCodeStatus> = runCatching {
+        if (usesRustRuntime()) {
+            val status = RustOpenCodeRuntime.status(nativeContext())
+            OpenCodeStatus(success = true, installed = status.installed, running = status.running,
+                starting = status.starting, binary = status.binary, version = status.version, error = status.error)
+        } else if (managedRemote()) {
+            OpenCodeJson.decodeFromString<OpenCodeStatus>(execute(Request.Builder().url(url("/status")).get().build()))
+        } else {
+            throw OpenCodeUnavailableException("当前服务器不支持原生 OpenCode，请连接受管 Rust 服务。", outdated = true)
+        }
+    }.onFailure { if (it is CancellationException) throw it }
+
+    suspend fun restart(): Result<Unit> = runCatching {
+        if (usesRustRuntime()) {
+            RustOpenCodeRuntime.session(nativeContext(), restart = true)
+            return@runCatching
+        }
+        if (managedRemote()) {
+            val ctx = checkNotNull(app)
+            if (!RemoteServerManager.usesSshManagedRust(ctx)) {
+                throw OpenCodeUnavailableException("直连远程 Rust 服务不支持从手机端重启，请在目标主机上重启服务。")
+            }
+            RemoteServerManager.restartManagedRustServer(ctx)
+            return@runCatching
+        }
+        throw OpenCodeUnavailableException("当前服务器不支持原生 OpenCode 重启，请连接受管 Rust 服务。", outdated = true)
+    }
+
+    /** Local install/update is app-owned. Only a remote server owns its own job. */
+    suspend fun startCliJob(action: String): Result<OpenCodeCliJob> = startRemoteAgentCliJob(
+        agent = "opencode",
+        displayName = "OpenCode",
+        action = action,
+        managedRemote = app?.let(RemoteServerManager::usesManagedRustOpenCode) == true,
+        managedComponent = app?.let(RemoteServerManager::usesManagedRustOpenCodeComponent) == true,
+    )
+
+    suspend fun cliJob(): Result<OpenCodeCliJob?> = pollRemoteAgentCliJob(
+        agent = "opencode",
+        managedRemote = app?.let(RemoteServerManager::usesManagedRustOpenCode) == true,
+        managedComponent = app?.let(RemoteServerManager::usesManagedRustOpenCodeComponent) == true,
+        completedNotice = "\n请在所有远程任务结束后重启 Rust 服务以启用新版本。",
+    )
+
+    // ---- provider sign-in
+
+    /** One confirmed provider location; route through the Rust native-auth contract on managed servers. */
+    suspend fun providerLocation():McpLocation=catalogLocation()
+    private suspend fun nativeAuth(action:String,location:McpLocation?,params:JsonObject):Result<JsonElement>{
+        if(!usesRustRuntime()&&!managedRemote())return Result.failure(OpenCodeUnavailableException("当前服务器不支持原生 OpenCode 认证，请连接受管 Rust 服务。",outdated=true))
+        return try{
+            val target=location?:providerLocation();checkLocation(target,true)
+            val route=com.agclio.data.local.RustPublicServices.sharedBridgeScope();val binding=target.connection
+            val profile=if(target.native)com.agclio.data.local.AgentPersistentStorage.activeProfile(checkNotNull(app))else "default"
+            fun current()=route==com.agclio.data.local.RustPublicServices.sharedBridgeScope()&&target.native==!AuthPreferences.isRemoteEndpoint()&&(if(target.native)binding!=null&&binding.host.generation==com.agclio.data.local.LocalServerManager.rustHostConnection().generation&&profile==com.agclio.data.local.AgentPersistentStorage.activeProfile(checkNotNull(app))else target.base==AuthPreferences.currentBridgeHttpUrl.trimEnd('/'))
+            val args=kotlinx.serialization.json.buildJsonObject{params.forEach{(k,v)->put(k,v)};target.directory?.let{put("directory",kotlinx.serialization.json.JsonPrimitive(it))}}
+            val headers=binding?.let{mapOf("X-Agclio-OpenCode-Generation" to it.generation)}.orEmpty()
+            val result=com.agclio.data.session.AgclioV2ServicesClient.forPinnedSharedBridge(nativeHostTimeoutSeconds = 90L).providerAuthAction(com.agclio.data.session.ProviderId.OPENCODE,action,args,profile,target.runtimeId,headers,::current).getOrThrow()
+            checkLocation(target,true);check(current()){ "OpenCode authentication owner changed" };Result.success(result)
+        }catch(cancelled:CancellationException){throw cancelled}catch(failure:Exception){Result.failure(failure)}
+    }
+    suspend fun integrations(location:McpLocation?=null):Result<List<OpenCodeAuth.Integration>> = nativeAuth("integrations",location,kotlinx.serialization.json.buildJsonObject{}).mapCatching{OpenCodeAuth.integrations(it.obj().a("data")?:error("OpenCode 未返回 Provider 列表"))}
+    private fun integrationArgs(integrationId:String,methodId:String,answer:Map<String,JsonElement>)=kotlinx.serialization.json.buildJsonObject{
+        put("integrationId",kotlinx.serialization.json.JsonPrimitive(integrationId));put("methodId",kotlinx.serialization.json.JsonPrimitive(methodId));if(answer.isNotEmpty())put("answer",JsonObject(answer))
+    }
+    private fun attemptArgs(integrationId:String,attemptId:String,code:String?=null)=kotlinx.serialization.json.buildJsonObject{put("integrationId",kotlinx.serialization.json.JsonPrimitive(integrationId));put("attemptId",kotlinx.serialization.json.JsonPrimitive(attemptId));code?.let{put("code",kotlinx.serialization.json.JsonPrimitive(it))}}
+    suspend fun startOAuth(integrationId:String,methodId:String,answer:Map<String,JsonElement>,location:McpLocation?=null):Result<OpenCodeAuth.Attempt> = nativeAuth("oauth_start",location,integrationArgs(integrationId,methodId,answer)).mapCatching{OpenCodeAuth.attempt(it.obj())?:error("OpenCode 没有开始登录")}
+    suspend fun oauthStatus(integrationId:String,attemptId:String,location:McpLocation?=null):Result<OpenCodeAuth.AttemptStatus> = nativeAuth("oauth_status",location,attemptArgs(integrationId,attemptId)).mapCatching{OpenCodeAuth.status(it.obj())}
+    suspend fun completeOAuth(integrationId:String,attemptId:String,code:String,location:McpLocation?=null):Result<Unit> = nativeAuth("oauth_complete",location,attemptArgs(integrationId,attemptId,code)).map{}
+    suspend fun cancelOAuth(integrationId:String,attemptId:String,location:McpLocation?=null):Result<Unit> = nativeAuth("oauth_cancel",location,attemptArgs(integrationId,attemptId)).map{}
+    suspend fun connectExternal(integrationId:String,methodId:String,answer:Map<String,JsonElement>,location:McpLocation?=null):Result<Unit> = nativeAuth("connect_external",location,integrationArgs(integrationId,methodId,answer)).map{}
+    suspend fun connectKey(integrationId:String,key:String,answer:Map<String,JsonElement> = emptyMap(),label:String="Added from Agclio",location:McpLocation?=null):Result<Unit> = nativeAuth("connect_key",location,kotlinx.serialization.json.buildJsonObject{put("integrationId",kotlinx.serialization.json.JsonPrimitive(integrationId));put("key",kotlinx.serialization.json.JsonPrimitive(key));put("label",kotlinx.serialization.json.JsonPrimitive(label));if(answer.isNotEmpty())put("answer",JsonObject(answer))}).map{}
+    suspend fun credentials(location:McpLocation?=null):Result<List<OpenCodeAuth.Credential>> = nativeAuth("credentials",location,kotlinx.serialization.json.buildJsonObject{}).mapCatching{val o=it.obj();check(o.bool("success")==true){o.str("error")?:"无法读取 OpenCode 账户列表"};OpenCodeAuth.credentials(o.a("credentials")?:error("OpenCode 未返回账户列表"))}
+    private fun credentialArgs(id:String)=kotlinx.serialization.json.buildJsonObject{put("credentialId",kotlinx.serialization.json.JsonPrimitive(id))}
+    suspend fun activateCredential(id:String,location:McpLocation?=null):Result<Unit> = nativeAuth("activate_credential",location,credentialArgs(id)).map{}
+    suspend fun removeCredential(id:String,location:McpLocation?=null):Result<Unit> = nativeAuth("remove_credential",location,credentialArgs(id)).map{}
+    suspend fun forwardOAuthCallback(callbackUrl:String,location:McpLocation?=null):Result<Unit> = nativeAuth("oauth_callback",location,kotlinx.serialization.json.buildJsonObject{put("url",kotlinx.serialization.json.JsonPrimitive(callbackUrl))}).map{}
+
+    /** One MCP server as Settings shows it. [saved]: added from the app (it can be removed there). */
+    data class McpServer(val name: String, val saved: Boolean, val config: JsonObject?, val status: String?, val error: String?,
+        val integrationId: String? = null, val title: String? = null)
+
+    data class OpenCodeSavedPermission(
+        val id: String, val projectId: String, val action: String, val resource: String
+    )
+
+    suspend fun savedPermissions(location: McpLocation): Result<List<OpenCodeSavedPermission>> =
+        get("/permission/saved", location).mapCatching { response ->
+            val entries = response.obj().a("data") ?: error("OpenCode 未返回已保存权限规则。")
+            require(entries.size <= 2000) { "已保存权限规则超过安全读取上限。" }
+            entries.mapIndexed { index, raw ->
+                val item = raw.obj() ?: error("权限规则 #${index + 1} 无效。")
+                OpenCodeSavedPermission(
+                    id = item.str("id")?.takeIf { it.isNotBlank() } ?: error("权限规则缺少 ID。"),
+                    projectId = item.str("projectID")?.takeIf { it.isNotBlank() } ?: error("权限规则缺少项目身份。"),
+                    action = item.str("action")?.takeIf { it.isNotBlank() } ?: error("权限规则缺少操作。"),
+                    resource = item.str("resource").orEmpty()
+                )
+            }
+        }.onFailure { if (it is CancellationException) throw it }
+
+    suspend fun updateSavedPermission(
+        id: String, action: String, resource: String, location: McpLocation
+    ): Result<Unit> = api("PATCH", "/permission/saved/${segment(id)}", buildJsonObject {
+        put("action", kotlinx.serialization.json.JsonPrimitive(action))
+        put("resource", kotlinx.serialization.json.JsonPrimitive(resource))
+    }, location).mapCatching { response ->
+        val updated = response.obj().o("data") ?: error("OpenCode 未确认权限规则更新。")
+        check(updated.str("id") == id && updated.str("action") == action && updated.str("resource") == resource) {
+            "OpenCode 返回的权限规则与提交内容不一致。"
+        }
+    }.onFailure { if (it is CancellationException) throw it }
+
+    suspend fun removeSavedPermission(id: String, location: McpLocation): Result<Unit> =
+        api("DELETE", "/permission/saved/${segment(id)}", location = location).map { }
+
+    /** Server-generated projected transcript; never reconstruct from display messages. */
+    internal suspend fun exportNativeSession(id: String, sanitize: Boolean, location: McpLocation): Result<String> = runCatching {
+        check(location.isNativeConnected) { "OpenCode native service is not running" }
+        verifyLocation(location)
+        val target = "${location.base}/api/opencode/x/experimental/session/${segment(id)}/export"
+            .toHttpUrl().newBuilder().addQueryParameter("sanitize", sanitize.toString()).build()
+        val text = execute(Request.Builder().url(target).get().build(), location.connection,
+            scopedNative = true, maxResponseBytes = 16L * 1024 * 1024)
+        val data = OpenCodeJson.parseToJsonElement(text).obj().o("data") ?: error("OpenCode 未返回原生会话归档。")
+        check(data.o("info").str("id") == id && data.a("messages") != null) {
+            "OpenCode 原生会话归档身份或结构不匹配。"
+        }
+        verifyLocation(location)
+        text
+    }.onFailure { if (it is CancellationException) throw it }
+
+    internal suspend fun importNativeSession(
+        info: JsonObject, messages: kotlinx.serialization.json.JsonArray, destination: String, location: McpLocation
+    ): Result<String> = runCatching {
+        check(location.isNativeConnected) { "OpenCode native service is not running" }
+        val id = info.str("id") ?: error("归档缺少会话 ID。")
+        require(destination.startsWith("/") && '\u0000' !in destination)
+        val payload = buildJsonObject {
+            put("info", info)
+            put("messages", messages)
+            put("location", buildJsonObject { put("directory", JsonPrimitive(destination)) })
+        }
+        require(payload.toString().toByteArray(Charsets.UTF_8).size <= 16 * 1024 * 1024) { "导入请求超过 16 MiB 上限。" }
+        val result = post("/experimental/session/import", payload, location).getOrThrow().obj().o("data")
+        check(result.str("id") == id && result.o("location").str("directory") == destination) {
+            "导入后的会话或目标位置尚未确认，请刷新历史检查，不要直接重试。"
+        }
+        id
+    }.onFailure { if (it is CancellationException) throw it }
+
+    /** A 204 only acknowledges admission; the native runner may move at a later boundary. */
+    internal suspend fun moveNativeSession(id: String, directory: String, location: McpLocation): Result<Unit> =
+        runCatching {
+            require(directory.startsWith("/") && '\u0000' !in directory)
+            post("/session/${segment(id)}/move", buildJsonObject {
+                put("directory", JsonPrimitive(directory))
+                put("delivery", JsonPrimitive("queue"))
+            }, location).getOrThrow()
+            Unit
+        }.onFailure { if (it is CancellationException) throw it }
+
+    data class NativePlugin(
+        val id: String?, val sourceType: String, val target: String?, val path: String?,
+        val version: String?, val outdated: Boolean, val updating: Boolean,
+        val state: String, val failure: String?, val features: List<String>
+    )
+
+    private fun decodePlugins(response: JsonElement, location: McpLocation): List<NativePlugin> {
+        val body = response.obj() ?: error("OpenCode 未返回插件目录。")
+        val directory = body.o("location").str("directory") ?: error("插件目录缺少原生工作区。")
+        check(directory == location.directory) { "插件目录工作区不匹配，请刷新。" }
+        val entries = body.a("data") ?: error("插件目录缺少数据。")
+        require(entries.size <= 512) { "插件目录超过读取上限。" }
+        return entries.map { raw ->
+            val item = raw.obj() ?: error("无效的插件记录。")
+            val source = item.o("source") ?: error("插件缺少来源。")
+            val state = item.o("state") ?: error("插件缺少状态。")
+            val features = item.o("features") ?: error("插件缺少能力描述。")
+            val sourceType = source.str("type") ?: error("插件来源缺少类型。")
+            val status = state.str("status") ?: error("插件状态缺少类型。")
+            val target = source.str("target")
+            check(sourceType != "package" || !target.isNullOrBlank()) { "包插件缺少官方更新目标。" }
+            NativePlugin(item.str("id"), sourceType, target, source.str("path"),
+                source.str("version"), source.bool("outdated") == true, source.bool("updating") == true,
+                status, state.str("error")?.take(500),
+                listOf("server", "tui", "rpc", "gui").filter { features.bool(it) == true })
+        }
+    }
+
+    internal suspend fun listNativePlugins(location: McpLocation, checkUpdates: Boolean = false): Result<List<NativePlugin>> =
+        runCatching {
+            val response = if (checkUpdates) post("/plugin/check", buildJsonObject { }, location)
+                else get("/plugin", location)
+            decodePlugins(response.getOrThrow(), location)
+        }.onFailure { if (it is CancellationException) throw it }
+
+    internal suspend fun installNativePlugin(packageSpec:String,location:McpLocation,profile:String):Result<List<NativePlugin>> =
+        runCatching {
+            val connection=checkNotNull(location.connection)
+            val directory=checkNotNull(location.directory)
+            checkLocation(location,true)
+            val body=buildJsonObject {
+                put("runtimeId",JsonPrimitive(connection.runtimeId));put("directory",JsonPrimitive(directory));put("package",JsonPrimitive(packageSpec))
+            }.toString().toRequestBody(jsonType)
+            val request=Request.Builder().url("${connection.host.baseUrl}/api/v2/providers/opencode/plugins/install")
+                .header("x-agclio-persistence-environment",profile).post(body).build()
+            val raw=execute(request,binding=connection,scopedNative=true,
+                nativeHttp=directClient.newBuilder().readTimeout(270,TimeUnit.SECONDS)
+                    .callTimeout(275,TimeUnit.SECONDS).retryOnConnectionFailure(false).build())
+            checkLocation(location,true)
+            val reply=OpenCodeJson.parseToJsonElement(raw).obj() ?: error("Rust 插件安装回执缺失")
+            check(reply.bool("success")==true)
+            val result=checkNotNull(reply.o("result"))
+            check(result.str("runtimeId")==connection.runtimeId && result.str("generation")==connection.generation &&
+                result.str("profile")==profile) { "原生插件安装作用域已变化" }
+            decodePlugins(checkNotNull(result["inventory"]),location)
+        }.onFailure { if(it is CancellationException)throw it }
+
+    internal suspend fun updateNativePlugin(target: String, location: McpLocation): Result<Unit> =
+        runCatching {
+            post("/plugin/update", buildJsonObject {
+                put("targets", kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive(target))))
+            }, location).getOrThrow()
+            Unit
+        }.onFailure { if (it is CancellationException) throw it }
+
+    /** The servers the app added plus every server OpenCode reports (the user's own config included), with their status. */
+    suspend fun mcpList(location: McpLocation? = null): Result<List<McpServer>> = runCatching {
+        if (location != null) checkLocation(location, requireRunning = false)
+        val o = OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(url("/mcp")).get().build(),
+            runtimeId = location?.runtimeId, scopedNative = location?.native)).obj()
+        if (o.bool("success") == false) error(o.str("error") ?: "Could not list the MCP servers")
+        val saved = o.o("servers") ?: JsonObject(emptyMap())
+        val liveStatus = if (managedRemote()) get("/mcp", location).getOrThrow().obj()
+        else if (location != null) {
+            if (location.native && location.connection == null) null
+            else get("/mcp", location).getOrThrow().obj()
+        } else if (usesRustRuntime()) {
+            val binding = RustOpenCodeRuntime.activeConnection(nativeContext())
+            binding?.let {
+                OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(url("/x/mcp")).get().build(), it)).obj()
+            }
+        } else null
+        if (location != null) checkLocation(location, requireRunning = false)
+        val live = liveStatus.a("data").orEmpty().mapNotNull { it.obj() }.associateBy { it.str("name").orEmpty() }
+        (saved.keys + live.keys).filter { it.isNotBlank() }.distinct().sorted().map { name ->
+            val st = live[name]?.o("status")
+            McpServer(name, name in saved.keys, saved[name]?.obj(), st.str("status"), st.str("error"),
+                live[name].str("integrationID"), live[name].str("title"))
+        }
+    }.onFailure { if (it is CancellationException) throw it }
+
+    /** Adds (or replaces) a local MCP server (a command OpenCode starts) for every OpenCode chat. */
+    suspend fun addLocalMcp(name: String, command: List<String>, env: Map<String, String>,
+        location: McpLocation? = null, disabled: Boolean? = null): Result<Unit> = runCatching {
+        if (location != null) checkLocation(location, requireRunning = false)
+        val body = kotlinx.serialization.json.buildJsonObject {
+            put("type", kotlinx.serialization.json.JsonPrimitive("local"))
+            put("command", kotlinx.serialization.json.JsonArray(command.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+            if (env.isNotEmpty()) put("environment", JsonObject(env.mapValues { kotlinx.serialization.json.JsonPrimitive(it.value) }))
+            disabled?.let { put("disabled", JsonPrimitive(it)) }
+        }
+        val o = OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(url("/mcp/$name"))
+            .put(OpenCodeJson.encodeToString(JsonElement.serializer(), body).toRequestBody(jsonType)).build(),
+            runtimeId = location?.runtimeId, scopedNative = location?.native)).obj()
+        if (o.bool("success") != true) error(o.str("error") ?: "Could not add the MCP server")
+    }
+
+    suspend fun removeMcp(name: String, location: McpLocation? = null): Result<Unit> = runCatching {
+        if (location != null) checkLocation(location, requireRunning = false)
+        val target = url("/mcp/$name")
+        if (location != null && !location.native) {
+            check(target == "${location.base}/api/opencode/mcp/$name") { "OpenCode 远程连接已切换" }
+        }
+        val o = OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(target).delete().build(),
+            runtimeId = location?.runtimeId, scopedNative = location?.native, mcpDeletionLocation = location)).obj()
+        if (o.bool("success") != true) error(o.str("error") ?: "Could not remove the MCP server")
+    }
+
+    /** Adds (or replaces) a remote MCP server for every OpenCode chat. */
+    suspend fun addRemoteMcp(name: String, url: String, headers: Map<String, String>,
+        location: McpLocation? = null, disabled: Boolean? = null): Result<Unit> = runCatching {
+        if (location != null) checkLocation(location, requireRunning = false)
+        val body = kotlinx.serialization.json.buildJsonObject {
+            put("type", kotlinx.serialization.json.JsonPrimitive("remote"))
+            put("url", kotlinx.serialization.json.JsonPrimitive(url))
+            if (headers.isNotEmpty()) put("headers", kotlinx.serialization.json.JsonObject(headers.mapValues { kotlinx.serialization.json.JsonPrimitive(it.value) }))
+            disabled?.let { put("disabled", JsonPrimitive(it)) }
+        }
+        val o = OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(url("/mcp/$name"))
+            .put(OpenCodeJson.encodeToString(JsonElement.serializer(), body).toRequestBody(jsonType)).build(),
+            runtimeId = location?.runtimeId, scopedNative = location?.native)).obj()
+        if (o.bool("success") != true) error(o.str("error") ?: "Could not add the MCP server")
+    }
+
+    suspend fun customProviders(): Result<List<OpenCodeCustomProvider>> = runCatching {
+        val r = OpenCodeJson.decodeFromString<CustomProvidersResponse>(execute(Request.Builder().url(url("/custom-providers")).get().build()))
+        if (!r.success) error(r.error ?: "无法读取自定义提供商")
+        r.providers
+    }
+
+    /** Adds [p] (blank id) or updates it. */
+    suspend fun saveCustomProvider(p: OpenCodeCustomProvider): Result<OpenCodeCustomProvider> = runCatching {
+        val body = OpenCodeJson.encodeToString(p).toRequestBody(jsonType)
+        val req = if (p.id.isBlank()) Request.Builder().url(url("/custom-providers")).post(body).build()
+        else Request.Builder().url(url("/custom-providers/${p.id}")).put(body).build()
+        val r = OpenCodeJson.decodeFromString<CustomProviderResponse>(execute(req))
+        if (!r.success) error(r.error ?: "无法保存提供商")
+        r.provider ?: p
+    }
+
+    suspend fun deleteCustomProvider(id: String): Result<Unit> = runCatching {
+        val r = OpenCodeJson.decodeFromString<SimpleResponse>(execute(Request.Builder().url(url("/custom-providers/$id")).delete().build()))
+        if (!r.success) error(r.error ?: "无法移除提供商")
+    }
+
+    /** The model ids an endpoint lists (`GET {base}/models`). [savedId]: use that provider's saved key when [apiKey] is blank. */
+    suspend fun fetchModels(kind: String, baseUrl: String, apiKey: String, savedId: String = ""): Result<List<OpenCodeCustomModel>> = runCatching {
+        val body = OpenCodeJson.encodeToString(FetchModelsRequest(kind, baseUrl, apiKey, savedId)).toRequestBody(jsonType)
+        val r = OpenCodeJson.decodeFromString<FetchModelsResponse>(execute(Request.Builder().url(url("/custom-providers/fetch-models")).post(body).build()))
+        if (!r.success) error(r.error ?: "无法获取模型列表")
+        r.models
+    }
+}

@@ -1,0 +1,582 @@
+package com.agclio.ui.video
+
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.agclio.core.video.VideoStudioPipeline
+import com.agclio.data.local.AppVoiceModels
+import com.agclio.data.local.LocalVoiceInstallTarget
+import com.agclio.theme.AgclioDesign
+import com.agclio.ui.designsystem.DsBlockScanIndicator
+import com.agclio.ui.designsystem.DsButton
+import com.agclio.ui.designsystem.DsButtonKind
+import com.agclio.ui.designsystem.DsButtonSize
+import com.agclio.ui.designsystem.DsCard
+import com.agclio.ui.designsystem.DsEdge
+import com.agclio.ui.designsystem.DsLoadingState
+import com.agclio.ui.designsystem.DsRoundedIcons
+import com.agclio.ui.designsystem.DsTopBarIconButton
+import com.agclio.ui.designsystem.dsEdgeMaterial
+import com.agclio.ui.designsystem.dsGroupedCardColor
+import com.agclio.ui.designsystem.dsOpacityPressFeedback
+import com.agclio.ui.designsystem.dsTopEdgeMaterial
+import java.util.Locale
+import com.agclio.ui.components.AppToastHelper
+import com.agclio.ui.components.ChatToastType
+
+/**
+ * Thin Jetpack Compose UI shell for Agclio Video Studio.
+ * All editing plans, versioning, and MCP synchronization live in Rust `local-bridge`;
+ * hardware preview and export run locally via Media3.
+ */
+@Composable
+fun VideoStudioScreen(
+    isVisible: Boolean,
+    onNavigateBack: () -> Unit,
+    onAskAiToEdit: ((String) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val controller = remember(context, scope) { VideoStudioController(context, scope) }
+    val state = controller.state
+    val localVoiceState by AppVoiceModels.state.collectAsState()
+    var seekRequestMs by remember { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(Unit) {
+        AppVoiceModels.check(context)
+    }
+
+    LaunchedEffect(isVisible, state.plan?.planId) {
+        if (isVisible && state.plan != null) {
+            controller.refreshActiveSession()
+        }
+    }
+
+    val openVideoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            controller.ingestVideo(uri)
+        }
+    }
+
+    val launchPicker = { openVideoLauncher.launch(arrayOf("video/*")) }
+    val pageBg = MaterialTheme.colorScheme.background
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(pageBg),
+    ) {
+        // Frosted top bar aligned with Agclio V1 chrome
+        VideoStudioTopBar(
+            state = state,
+            onBack = onNavigateBack,
+            onUndo = controller::undoVersion,
+            onOpenExport = { controller.openSheet(VideoStudioSheet.EXPORT) },
+        )
+
+        // Error banner when present
+        if (!state.errorMessage.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = AgclioDesign.spacing.xs),
+            ) {
+                DsCard(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentPadding = PaddingValues(AgclioDesign.spacing.md),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = state.errorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.weight(1f),
+                        )
+                        DsButton(
+                            text = "关闭",
+                            onClick = controller::clearError,
+                            kind = DsButtonKind.TEXT,
+                            size = DsButtonSize.COMPACT,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Main content area
+        when {
+            state.isBusyIngesting -> {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = AgclioDesign.spacing.screenHorizontal),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val stageLabel = when (state.ingestStage) {
+                        VideoStudioPipeline.IngestStage.Probing -> "正在读取视频参数…"
+                        VideoStudioPipeline.IngestStage.ExtractingAudio -> "正在提取 16 kHz 音轨…"
+                        VideoStudioPipeline.IngestStage.Transcribing -> "正在识别逐词时间轴…"
+                        VideoStudioPipeline.IngestStage.Planning -> "正在生成剪辑方案…"
+                        null -> "正在处理…"
+                    }
+                    DsLoadingState(
+                        label = stageLabel,
+                        subtitle = "全程零拷贝读取，不占用额外存储空间",
+                    )
+                }
+            }
+
+            state.plan == null || state.sourceUri == null -> {
+                VideoEmptyImportStage(
+                    localAsrReady = localVoiceState.hasModel,
+                    cloudAsrConfigured = state.hasCloudAsrConfig,
+                    preferCloudAsr = state.preferCloudAsr,
+                    onPickVideo = launchPicker,
+                    onOpenLinkImport = { controller.openSheet(VideoStudioSheet.LINK_IMPORT) },
+                    onOpenAsrConfig = { controller.openSheet(VideoStudioSheet.ASR_CONFIG) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            else -> {
+                val activePlan = state.plan
+                val activeUri = state.sourceUri
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = AgclioDesign.spacing.screenHorizontal),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+                ) {
+                    VideoPreviewStage(
+                        sourceUri = activeUri,
+                        plan = activePlan,
+                        currentSourceMs = state.currentSourceMs,
+                        isPlaying = state.isPlaying,
+                        isVisible = isVisible,
+                        isComparingOriginal = state.isComparingOriginal,
+                        showSafeZone = state.showSafeZone,
+                        seekRequestMs = seekRequestMs,
+                        onSeekConsumed = { seekRequestMs = null },
+                        onComparingChanged = controller::setComparingOriginal,
+                        onPlaybackTick = controller::updatePlaybackState,
+                        modifier = Modifier.weight(0.46f),
+                    )
+
+                    VideoCompactTimeline(
+                        plan = activePlan,
+                        currentSourceMs = state.currentSourceMs,
+                        isComparingOriginal = state.isComparingOriginal,
+                        onSeekToSourceMs = { seekRequestMs = it },
+                    )
+
+                    VideoTranscriptPanel(
+                        plan = activePlan,
+                        filter = state.transcriptFilter,
+                        currentSourceMs = state.currentSourceMs,
+                        audioSkippedReason = state.audioSkippedReason,
+                        onFilterChange = controller::setTranscriptFilter,
+                        onTokenSeek = { seekRequestMs = it },
+                        onToggleTokenCut = controller::toggleTokenCut,
+                        onRestoreFillers = controller::restoreAllFillers,
+                        onResetEdits = controller::resetEdits,
+                        onOpenAsrConfig = { controller.openSheet(VideoStudioSheet.ASR_CONFIG) },
+                        modifier = Modifier.weight(0.54f),
+                    )
+                }
+
+                // Frosted bottom adjustment dock
+                VideoStudioBottomDock(
+                    onOpenAiEdit = { controller.openSheet(VideoStudioSheet.AI_EDIT) },
+                    onOpenAspect = { controller.openSheet(VideoStudioSheet.ASPECT) },
+                    onOpenCaption = { controller.openSheet(VideoStudioSheet.CAPTION) },
+                    onOpenPacing = { controller.openSheet(VideoStudioSheet.PACING) },
+                    onPickAnother = launchPicker,
+                )
+            }
+        }
+    }
+
+    // Active DsSnapBottomSheet panels
+    when (state.activeSheet) {
+        VideoStudioSheet.ASPECT -> {
+            VideoAspectSheet(
+                selected = state.plan?.aspectRatio ?: state.request.aspectRatio,
+                showSafeZone = state.showSafeZone,
+                onSelectAspect = controller::setAspectRatio,
+                onToggleSafeZone = controller::setShowSafeZone,
+                onDismiss = controller::dismissSheet,
+            )
+        }
+        VideoStudioSheet.CAPTION -> {
+            VideoCaptionSheet(
+                selected = state.plan?.captionPreset ?: state.request.captionPreset,
+                onSelectPreset = controller::setCaptionPreset,
+                onDismiss = controller::dismissSheet,
+            )
+        }
+        VideoStudioSheet.PACING -> {
+            VideoPacingSheet(
+                request = state.request,
+                onSelectStyle = controller::setStyle,
+                onTogglePauses = controller::setRemovePauses,
+                onToggleFillers = controller::setRemoveFillers,
+                onToggleRetakes = controller::setRemoveRetakes,
+                onTogglePunchIn = controller::setPunchIn,
+                onDismiss = controller::dismissSheet,
+            )
+        }
+        VideoStudioSheet.EXPORT -> {
+            VideoExportSheet(
+                resolution = state.exportResolution,
+                includeSrt = state.exportIncludeSrt,
+                exportState = state.exportState,
+                savedMessage = state.savedToGalleryMessage,
+                onResolutionChange = controller::setExportResolution,
+                onIncludeSrtChange = controller::setExportIncludeSrt,
+                onStartExport = controller::startExport,
+                onSaveToGallery = controller::saveExportedToGallery,
+                onShareFile = { file ->
+                    controller.buildShareIntent(file)?.let { intent ->
+                        runCatching {
+                            context.startActivity(Intent.createChooser(intent, "分享视频"))
+                        }.onFailure {
+                            AppToastHelper.showToast("无法分享视频", ChatToastType.ERROR)
+                        }
+                    }
+                },
+                onDismiss = controller::dismissSheet,
+            )
+        }
+        VideoStudioSheet.ASR_CONFIG -> {
+            VideoAsrConfigSheet(
+                localVoiceState = localVoiceState,
+                initialEndpoint = state.asrEndpoint,
+                initialApiKey = state.asrApiKey,
+                initialModel = state.asrModel,
+                initialPreferCloud = state.preferCloudAsr,
+                onInstallLocalModel = {
+                    AppVoiceModels.requestInstall(
+                        context = context,
+                        useMirror = true,
+                        target = LocalVoiceInstallTarget.STT,
+                    ) {}
+                },
+                onCancelLocalInstall = { AppVoiceModels.cancelInstall() },
+                onSave = controller::saveAsrConfig,
+                onDismiss = controller::dismissSheet,
+            )
+        }
+        VideoStudioSheet.LINK_IMPORT -> {
+            VideoLinkImportSheet(
+                onImported = { uri ->
+                    controller.dismissSheet()
+                    controller.ingestVideo(uri)
+                },
+                onDismiss = controller::dismissSheet,
+            )
+        }
+        VideoStudioSheet.AI_EDIT -> {
+            val activePlan = state.plan
+            val durationSec = ((activePlan?.stats?.outputDurationMs ?: 0L) / 1000.0)
+            val savedSec = ((activePlan?.stats?.savedMs ?: 0L) / 1000.0)
+            VideoAiEditSheet(
+                planVersion = state.activeVersion.coerceAtLeast(activePlan?.version ?: 1),
+                durationLabel = String.format(Locale.US, "%.1fs", durationSec),
+                savedLabel = if (savedSec >= 0.1) String.format(Locale.US, "%.1fs", savedSec) else "",
+                onSubmitInstruction = { prompt ->
+                    controller.dismissSheet()
+                    onAskAiToEdit?.invoke(prompt)
+                },
+                onDismiss = controller::dismissSheet,
+            )
+        }
+        VideoStudioSheet.NONE -> Unit
+    }
+}
+
+@Composable
+private fun VideoStudioTopBar(
+    state: VideoStudioUiState,
+    onBack: () -> Unit,
+    onUndo: () -> Unit,
+    onOpenExport: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .dsTopEdgeMaterial(base = MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+    ) {
+        DsTopBarIconButton(
+            icon = DsRoundedIcons.Back,
+            contentDescription = "返回",
+            onClick = onBack,
+        )
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+            ) {
+                Text(
+                    text = "视频剪辑",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (state.isApplyingPatch) {
+                    DsBlockScanIndicator(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        blockCount = 4,
+                    )
+                }
+            }
+            val plan = state.plan
+            if (plan != null) {
+                val src = VideoStudioUiLogic.formatShortDuration(plan.stats.sourceDurationMs)
+                val out = VideoStudioUiLogic.formatShortDuration(plan.stats.outputDurationMs)
+                val savedPct = (plan.stats.savedRatio * 100f).toInt()
+                Text(
+                    text = "$src → $out · 省 $savedPct% · v${plan.version}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        if (state.plan != null) {
+            DsTopBarIconButton(
+                icon = DsRoundedIcons.Undo,
+                contentDescription = "撤销",
+                enabled = state.canUndo && !state.isApplyingPatch,
+                onClick = onUndo,
+            )
+            DsButton(
+                text = "导出",
+                onClick = onOpenExport,
+                kind = DsButtonKind.PRIMARY,
+                size = DsButtonSize.COMPACT,
+                enabled = !state.isApplyingPatch,
+            )
+        }
+    }
+}
+
+@Composable
+private fun VideoEmptyImportStage(
+    localAsrReady: Boolean,
+    cloudAsrConfigured: Boolean,
+    preferCloudAsr: Boolean,
+    onPickVideo: () -> Unit,
+    onOpenLinkImport: () -> Unit,
+    onOpenAsrConfig: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        DsCard(
+            containerColor = dsGroupedCardColor(),
+            contentPadding = PaddingValues(AgclioDesign.spacing.xl),
+        ) {
+            Icon(
+                imageVector = DsRoundedIcons.Video,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(32.dp),
+            )
+            Spacer(modifier = Modifier.height(AgclioDesign.spacing.xs))
+            Text(
+                text = "导入视频开始精剪",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = "支持自动删停顿、去口癖与重录、景别推近、字幕排版及硬件单次导出，也可直接让智能体协同精修。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
+            DsButton(
+                text = "选择视频",
+                onClick = onPickVideo,
+                kind = DsButtonKind.PRIMARY,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            DsButton(
+                text = "从链接导入",
+                onClick = onOpenLinkImport,
+                kind = DsButtonKind.SECONDARY,
+                leadingIcon = DsRoundedIcons.Link,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            val asrStatusLabel = when {
+                preferCloudAsr && cloudAsrConfigured -> "语音转写：云端优先"
+                localAsrReady -> "语音转写：本地 SenseVoice 已就绪"
+                cloudAsrConfigured -> "语音转写：云端接口已配置"
+                else -> "配置语音转写"
+            }
+            DsButton(
+                text = asrStatusLabel,
+                onClick = onOpenAsrConfig,
+                kind = DsButtonKind.TEXT,
+                size = DsButtonSize.COMPACT,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun VideoStudioBottomDock(
+    onOpenAiEdit: () -> Unit,
+    onOpenAspect: () -> Unit,
+    onOpenCaption: () -> Unit,
+    onOpenPacing: () -> Unit,
+    onPickAnother: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .dsEdgeMaterial(
+                base = MaterialTheme.colorScheme.background,
+                edge = DsEdge.Bottom,
+                solidFraction = 0.64f,
+            )
+            .navigationBarsPadding()
+            .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DockActionItem(
+            icon = DsRoundedIcons.Reasoning,
+            label = "AI 剪辑",
+            onClick = onOpenAiEdit,
+            highlighted = true,
+            modifier = Modifier.weight(1f),
+        )
+        DockActionItem(
+            icon = DsRoundedIcons.Image,
+            label = "画幅",
+            onClick = onOpenAspect,
+            modifier = Modifier.weight(1f),
+        )
+        DockActionItem(
+            icon = DsRoundedIcons.Context,
+            label = "字幕",
+            onClick = onOpenCaption,
+            modifier = Modifier.weight(1f),
+        )
+        DockActionItem(
+            icon = DsRoundedIcons.Appearance,
+            label = "节奏声音",
+            onClick = onOpenPacing,
+            modifier = Modifier.weight(1f),
+        )
+        DockActionItem(
+            icon = DsRoundedIcons.FolderOpen,
+            label = "换片",
+            onClick = onPickAnother,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun DockActionItem(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    highlighted: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val tint = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+    Column(
+        modifier = modifier
+            .heightIn(min = AgclioDesign.sizes.touchTarget)
+            .dsOpacityPressFeedback()
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(DsRoundedIcons.toolbarSize),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Normal,
+            color = tint,
+            maxLines = 1,
+        )
+    }
+}

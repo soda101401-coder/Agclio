@@ -1,0 +1,402 @@
+package com.agclio.ui.files
+
+import com.agclio.ui.designsystem.DsEmptyStateKind
+import com.agclio.theme.AppMotion
+
+import com.agclio.ui.designsystem.DsRoundedIcons
+
+import com.agclio.ui.designsystem.DsSelectionCheck
+import com.agclio.core.resources.R
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.SubcomposeAsyncImage
+import coil.request.ImageRequest
+import com.agclio.data.files.ExplorerEntry
+import com.agclio.data.files.FileExplorerApi
+import com.agclio.data.files.FileKind
+import com.agclio.data.files.FileKinds
+import com.agclio.theme.AgclioDesign
+import com.agclio.ui.components.AttachmentTypeBadge
+import com.agclio.ui.designsystem.DsCheckbox
+import com.agclio.ui.designsystem.DsEmptyState
+import com.agclio.ui.designsystem.DsIconButton
+import com.agclio.ui.designsystem.DsIconKind
+import com.agclio.ui.designsystem.DsObjectRow
+import com.agclio.ui.designsystem.DsSectionHeader
+import com.agclio.ui.designsystem.DsSurfaceRimTier
+import com.agclio.ui.designsystem.dsElasticPress
+import com.agclio.ui.designsystem.dsGroupedCardColor
+import com.agclio.ui.designsystem.dsHighContrastFill
+import com.agclio.ui.designsystem.dsOnHighContrastFill
+import com.agclio.ui.designsystem.dsSoftSelectedFill
+import com.agclio.ui.designsystem.dsSurfaceInnerRim
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+// ---------------- formatting ----------------
+
+internal fun formatModified(millis: Long): String {
+    if (millis <= 0) return ""
+    val now = Calendar.getInstance()
+    val then = Calendar.getInstance().apply { timeInMillis = millis }
+    val sameYear = now.get(Calendar.YEAR) == then.get(Calendar.YEAR)
+    val sameDay = sameYear && now.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR)
+    val pattern = when {
+        sameDay -> "'今天' HH:mm"
+        sameYear -> "MMM d, HH:mm"
+        else -> "MMM d, yyyy"
+    }
+    return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(millis))
+}
+
+internal fun entrySubtitle(e: ExplorerEntry): String = if (e.isDir) {
+    val count = when {
+        e.childCount > 1000 -> "1000+ 项"
+        e.childCount == 1 -> "1 项"
+        e.childCount > 1 -> "${e.childCount} 项"
+        else -> "空文件夹"
+    }
+    listOf(count, formatModified(e.modTime)).filter { it.isNotBlank() }.joinToString("  ·  ")
+} else {
+    listOf(FileKinds.formatSize(e.size), formatModified(e.modTime)).filter { it.isNotBlank() }.joinToString("  ·  ")
+}
+
+// ---------------- icon tile / thumbnail ----------------
+
+@Composable
+internal fun ExplorerFolderIcon(size: Dp, modifier: Modifier = Modifier) {
+    com.agclio.ui.designsystem.DsFolderIcon(size = size, modifier = modifier)
+}
+
+@Composable
+internal fun EntryIcon(entry: ExplorerEntry, size: Dp, thumbnails: Boolean, corner: Dp = 12.dp) {
+    val folderColor = MaterialTheme.colorScheme.primary
+    val kind = entry.kind
+    val tint = FileKinds.color(kind, entry.name, folderColor)
+    val shape = RoundedCornerShape(corner)
+    val showThumb = thumbnails && kind == FileKind.IMAGE && !entry.name.endsWith(".svg", true)
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(shape)
+            .background(if (showThumb) tint.copy(alpha = 0.08f) else Color.Transparent),
+        contentAlignment = Alignment.Center
+    ) {
+        val fallback: @Composable () -> Unit = {
+            if (entry.isDir) {
+                ExplorerFolderIcon(if (size <= 36.dp) 30.dp else size * 0.80f)
+            } else {
+                AttachmentTypeBadge(
+                    name = entry.name,
+                    uri = "",
+                    isAudio = kind == FileKind.AUDIO,
+                    isVideo = kind == FileKind.VIDEO,
+                    isFolder = false,
+                    size = if (size <= 36.dp) 34.dp else size * 0.82f,
+                    cornerRadius = corner,
+                )
+            }
+        }
+        if (showThumb) {
+            val context = LocalContext.current
+            // the phone tab's files are read here, not through the bridge
+            val onPhone = LocalExplorerSide.current == com.agclio.data.files.ExplorerSide.PHONE
+            val model = remember(entry.path, entry.modTime) {
+                val src: Any = if (onPhone || FileExplorerApi.isLocallyReadable(entry.path)) File(entry.path) else FileExplorerApi.rawUrl(entry.path)
+                ImageRequest.Builder(context).data(src).size(256).crossfade(true).build()
+            }
+            SubcomposeAsyncImage(
+                model = model,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                loading = { fallback() },
+                error = { fallback() },
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            fallback()
+        }
+        if (entry.symlink) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(2.dp)
+                    .size(size * 0.36f)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(DsRoundedIcons.Link, contentDescription = stringResource(R.string.explorer_components_link), tint = tint, modifier = Modifier.size(size * 0.26f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectionMark(selected: Boolean) {
+    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+        if (selected) DsSelectionCheck()
+    }
+}
+
+// ---------------- list row ----------------
+
+@Composable
+internal fun EntryRow(
+    entry: ExplorerEntry,
+    selected: Boolean,
+    selecting: Boolean,
+    thumbnails: Boolean,
+    dimmed: Boolean,
+    cut: Boolean,
+    subtitleOverride: String? = null,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onMore: () -> Unit
+) {
+    DsObjectRow(
+        title = entry.name,
+        subtitle = subtitleOverride ?: entrySubtitle(entry),
+        onClick = onClick,
+        onLongClick = onLongClick,
+        selectionMode = selecting,
+        selected = selected,
+        onSelectedChange = { onClick() },
+        modifier = Modifier
+            .padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xxs)
+            .clip(RoundedCornerShape(AgclioDesign.radii.md))
+            .alpha(if (dimmed || cut) 0.45f else if (entry.hidden) 0.5f else 1f),
+        leading = { EntryIcon(entry, 34.dp, thumbnails) },
+        trailing = {
+            DsIconButton(
+                icon = DsIconKind.More.vector,
+                label = stringResource(R.string.explorer_components_more_for, entry.name.toString()),
+                onClick = onMore
+            )
+        }
+    )
+}
+
+// ---------------- grid tile ----------------
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun EntryTile(
+    entry: ExplorerEntry,
+    selected: Boolean,
+    selecting: Boolean,
+    thumbnails: Boolean,
+    dimmed: Boolean,
+    cut: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    val tileShape = RoundedCornerShape(AgclioDesign.radii.lg)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(AgclioDesign.spacing.xs)
+            .dsElasticPress(highlightShape = tileShape)
+            .clip(tileShape)
+            .background(if (selected) dsSoftSelectedFill() else dsGroupedCardColor())
+            .dsSurfaceInnerRim(shape = tileShape, tier = DsSurfaceRimTier.TACTILE)
+            .combinedClickable(
+                role = if (selecting) Role.Checkbox else null,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .then(if (selecting) Modifier.semantics { toggleableState = ToggleableState(selected) } else Modifier)
+            .alpha(if (dimmed || cut) 0.45f else if (entry.hidden) 0.5f else 1f)
+    ) {
+        Box(Modifier.fillMaxWidth()) {
+            // fill the cell: every tile is the same width, so icons and names line up whatever the name's length
+            Column(Modifier.fillMaxWidth().padding(AgclioDesign.spacing.listItemGap), horizontalAlignment = Alignment.CenterHorizontally) {
+                EntryIcon(entry, 64.dp, thumbnails, corner = AgclioDesign.radii.md)
+                Spacer(Modifier.height(AgclioDesign.spacing.sm))
+                Text(
+                    entry.name,
+                    style = AgclioDesign.typography.sectionTitle,
+                    fontWeight = if (entry.isDir) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 2,
+                    minLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    if (entry.isDir) entrySubtitle(entry).substringBefore("  ·") else FileKinds.formatSize(entry.size),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            AnimatedVisibility(selecting, enter = AppMotion.Transitions.selectionEnter(AgclioDesign.reducedMotion), exit = AppMotion.Transitions.selectionExit(AgclioDesign.reducedMotion), modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)) {
+                SelectionMark(selected)
+            }
+        }
+    }
+}
+
+// ---------------- breadcrumbs ----------------
+
+internal data class Crumb(val label: String, val path: String, val icon: ImageVector? = null)
+
+internal fun crumbsFor(path: String, home: String): List<Crumb> {
+    val clean = path.trimEnd('/').ifBlank { "/" }
+    val storage = listOf("/storage/emulated/0", "/sdcard").firstOrNull { clean == it || clean.startsWith("$it/") }
+    val (root, rootPath) = when {
+        home.isNotBlank() && (clean == home || clean.startsWith("$home/")) -> Crumb("主目录", home, DsRoundedIcons.Home) to home
+        storage != null -> Crumb("内部存储", storage, DsRoundedIcons.Device) to storage
+        else -> Crumb("根目录", "/", DsRoundedIcons.Storage) to "/"
+    }
+    val rest = clean.removePrefix(rootPath).trim('/').split('/').filter { it.isNotBlank() }
+    val crumbs = mutableListOf(root)
+    var acc = rootPath.trimEnd('/')
+    rest.forEach { seg ->
+        acc = "$acc/$seg"
+        crumbs += Crumb(seg, acc)
+    }
+    return crumbs
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+internal fun Modifier.combinedClickableCompat(onClick: () -> Unit, onLongClick: () -> Unit): Modifier =
+    this.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+
+// ---------------- small pieces ----------------
+
+@Composable
+internal fun SectionLabel(text: String) {
+    DsSectionHeader(
+        title = text,
+        modifier = Modifier.padding(
+            start = AgclioDesign.spacing.md,
+            end = AgclioDesign.spacing.md,
+            top = AgclioDesign.spacing.md,
+            bottom = AgclioDesign.spacing.xs
+        )
+    )
+}
+
+@Composable
+internal fun EmptyState(icon: ImageVector, title: String, body: String, kind: DsEmptyStateKind = DsEmptyStateKind.PAGE, action: (@Composable () -> Unit)? = null) {
+    Column(
+        Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        DsEmptyState(
+            icon = icon,
+            title = title,
+            subtitle = body,
+            kind = kind
+        )
+        if (action != null) {
+            action()
+        }
+    }
+}
+
+/** A round icon + label button used in the action sheet's quick row. */
+@Composable
+internal fun QuickAction(icon: ImageVector, label: String, tint: Color = MaterialTheme.colorScheme.primary, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .width(68.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .combinedClickableCompat(onClick = onClick, onLongClick = onClick)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            Modifier
+                .size(46.dp)
+                .clip(RoundedCornerShape(15.dp))
+                .background(tint.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(label, fontSize = 11.5.sp, maxLines = 1, color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+/** File action sheet keeps its own reviewed compact layout and long-press interaction. */
+@Composable
+internal fun SheetRow(icon: ImageVector, title: String, subtitle: String? = null, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, titleColor: Color = MaterialTheme.colorScheme.onSurface, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .combinedClickableCompat(onClick = onClick, onLongClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(18.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 15.sp, color = titleColor, fontWeight = FontWeight.Medium)
+            if (subtitle != null) Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+internal fun fileKindIcon(kind: FileKind, name: String = ""): ImageVector = when (kind) {
+    FileKind.FOLDER -> DsRoundedIcons.Folder
+    FileKind.CODE -> when (FileKinds.extOf(name)) {
+        "sh", "bash", "zsh", "fish", "bat", "ps1" -> DsRoundedIcons.Terminal
+        "html", "htm", "css", "scss", "vue", "svelte" -> DsRoundedIcons.Globe
+        "js", "mjs", "cjs", "jsx", "ts", "tsx" -> DsRoundedIcons.Code
+        else -> DsRoundedIcons.Code
+    }
+    FileKind.TEXT -> DsRoundedIcons.File
+    FileKind.MARKDOWN -> DsRoundedIcons.Context
+    FileKind.DATA -> DsRoundedIcons.Code
+    FileKind.IMAGE -> DsRoundedIcons.Image
+    FileKind.VIDEO -> DsRoundedIcons.Play
+    FileKind.AUDIO -> DsRoundedIcons.AudioWave
+    FileKind.ARCHIVE -> DsRoundedIcons.Archive
+    FileKind.PDF -> DsRoundedIcons.File
+    FileKind.DOCUMENT -> DsRoundedIcons.File
+    FileKind.APK -> DsRoundedIcons.Package
+    FileKind.FONT -> DsRoundedIcons.File
+    FileKind.BINARY -> DsRoundedIcons.File
+}

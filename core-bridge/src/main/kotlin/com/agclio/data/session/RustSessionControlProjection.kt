@@ -1,0 +1,168 @@
+package com.agclio.data.session
+
+import com.agclio.data.agent.AgentChatControls
+import com.agclio.data.agent.AgentConnection
+import com.agclio.data.agent.AgentContextUsage
+import com.agclio.data.agent.AgentControlCategory
+import com.agclio.data.agent.AgentControlChoice
+import com.agclio.domain.model.AiModel
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+
+/** The choice ID is presentation identity; its value is the native wire JSON. */
+internal fun ConfigOption.nativeComposerChoiceValue(choiceId:String):JsonElement? {
+    val rows=choices.flatMap { entry->(entry as? JsonObject)?.get("options")?.let{it as? JsonArray}?.toList()?:listOf(entry) }
+    for(row in rows){
+        when(row){
+            is JsonObject->{
+                val id=(row["id"] as? JsonPrimitive)?.contentOrNull?: (row["value"] as? JsonPrimitive)?.contentOrNull
+                if(id==choiceId)return if(row.containsKey("value"))row["value"] else row["id"]
+            }
+            is JsonPrimitive->if(row.contentOrNull==choiceId)return row
+            else->Unit
+        }
+    }
+    val bool=controlType.equals("boolean",true)||(controlType.isNullOrBlank()&&(value as? JsonPrimitive)?.let{!it.isString&&it.booleanOrNull!=null}==true)
+    return if(rows.isEmpty()&&bool)when(choiceId){"true"->JsonPrimitive(true);"false"->JsonPrimitive(false);else->null}else null
+}
+
+internal fun SessionSnapshot.canSteerNow(
+    capabilities: ProviderCapabilities? = null,
+): Boolean {
+    if (runState.phase != RunPhase.RUNNING) return false
+    val current = capabilities?.takeIf { it.provider == key.provider }
+    if (key.provider == ProviderId.ACP) {
+        val ext = nativeExt as? JsonObject
+        val explicit = (ext?.get("canSteer") as? JsonPrimitive)?.booleanOrNull
+            ?: (ext?.get("supportsSteering") as? JsonPrimitive)?.booleanOrNull
+            ?: (ext?.get("supportsSteeringExtension") as? JsonPrimitive)?.booleanOrNull
+        return explicit ?: (current?.supportsSteer == true)
+    }
+    return current?.supportsSteer ?: when (key.provider) {
+        ProviderId.CODEX, ProviderId.CLAUDE, ProviderId.AGY -> true
+        ProviderId.OPENCODE, ProviderId.DSH, ProviderId.ACP -> false
+    }
+}
+
+internal fun SessionSnapshot.canQueueNow(
+    capabilities: ProviderCapabilities? = null,
+): Boolean {
+    if (runState.phase != RunPhase.RUNNING) return false
+    val current = capabilities?.takeIf { it.provider == key.provider }
+    return current?.supportsQueue ?: when (key.provider) {
+        ProviderId.CODEX, ProviderId.CLAUDE,
+        ProviderId.OPENCODE, ProviderId.AGY, ProviderId.DSH -> true
+        ProviderId.ACP -> false
+    }
+}
+
+/** ACP has no standard compact RPC; only a live native argument-free command may be sent. */
+fun AgentChatControls?.offersAcpContextCompact(conversationId: String): Boolean =
+    this?.takeIf { it.conversationId == conversationId && it.connection == AgentConnection.READY && it.canSend }
+        ?.commands?.singleOrNull { it.id.equals("compact", ignoreCase = true) }
+        ?.argumentHint?.isBlank() == true
+
+internal fun SessionSnapshot.projectChatControls(
+    connection: AgentConnection,
+    models: List<AiModel>,
+    selectedModelId: String,
+    capabilities: ProviderCapabilities? = null,
+): AgentChatControls {
+    val provider = key.provider
+    val commands = if (slashCommands.isNotEmpty()) {
+        slashCommands.map { cmd ->
+            AgentControlChoice(
+                id = cmd.name,
+                label = cmd.name,
+                description = cmd.description,
+                argumentHint = cmd.argumentHint.orEmpty(),
+            )
+        }
+    } else {
+        val rawArray = ((nativeExt as? JsonObject)?.get("slashCommands") as? JsonArray)
+            ?: ((nativeExt as? JsonObject)?.get("availableCommands") as? JsonArray)
+        rawArray?.mapNotNull { elem ->
+            when (elem) {
+                is JsonPrimitive -> {
+                    val name = elem.contentOrNull?.trim()?.removePrefix("/").orEmpty()
+                    if (name.isEmpty()) null else AgentControlChoice(id = name, label = name)
+                }
+                is JsonObject -> {
+                    val name = (elem["name"] as? JsonPrimitive)?.contentOrNull?.trim()?.removePrefix("/")
+                        ?: return@mapNotNull null
+                    val hint = ((elem["input"] as? JsonObject)?.get("hint") as? JsonPrimitive)?.contentOrNull
+                        ?: (elem["argumentHint"] as? JsonPrimitive)?.contentOrNull
+                    AgentControlChoice(
+                        id = name,
+                        label = name,
+                        description = (elem["description"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+                        argumentHint = hint.orEmpty(),
+                    )
+                }
+                else -> null
+            }
+        }.orEmpty()
+    }
+    val ctx = if (contextState.maxTokens > 0L) {
+        AgentContextUsage(used = contextState.usedTokens, limit = contextState.maxTokens)
+    } else null
+    return AgentChatControls(
+        conversationId = key.conversationId,
+        connection = connection,
+        models = models,
+        modelId = selectedModelId,
+        options = if (provider == ProviderId.ACP) acpSessionOptions().map { it.control }
+            else configOptions.map { it.toAgentControl() },
+        context = ctx,
+        commands = commands,
+        approval = if (provider == ProviderId.ACP) pendingApprovals.firstNotNullOfOrNull { it.toAcpPermission() }
+            else pendingApprovals.firstOrNull()?.toAgentApproval(),
+        canSteer = (runState.phase == RunPhase.RUNNING && canonicalMeta.canSteer) || canSteerNow(capabilities),
+        canQueue = canQueueNow(capabilities),
+        queuedCount = canonicalMeta.queuedCount.coerceAtLeast(0),
+        canSend = runState.phase != RunPhase.CANCELLING,
+    )
+}
+
+internal fun SessionSnapshot.projectChatModels(): Pair<List<AiModel>?, String?> {
+    if (key.provider == ProviderId.ACP) {
+        val option = acpSessionOptions().firstOrNull {
+            it.control.semantic == AgentControlCategory.MODEL
+        }?.control
+        val models = option?.choices.orEmpty().map {
+            AiModel(id = it.id, displayName = it.label, description = it.description)
+        }
+        return models to option?.selectedId.orEmpty()
+    }
+    val modelOption = configOptions.firstOrNull {
+        it.category.equals("model", ignoreCase = true) || it.id.equals("model", ignoreCase = true)
+    }
+    if (modelOption != null) {
+        val selected = (modelOption.value as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+        val parsed = modelOption.choices.mapNotNull { elem ->
+            when (elem) {
+                is JsonPrimitive -> elem.contentOrNull?.let { AiModel(id = it, displayName = it) }
+                is JsonObject -> {
+                    val id = (elem["id"] as? JsonPrimitive)?.contentOrNull
+                        ?: (elem["value"] as? JsonPrimitive)?.contentOrNull
+                        ?: return@mapNotNull null
+                    val name = (elem["label"] as? JsonPrimitive)?.contentOrNull
+                        ?: (elem["name"] as? JsonPrimitive)?.contentOrNull
+                        ?: id
+                    AiModel(
+                        id = id,
+                        displayName = name,
+                        description = (elem["description"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+                    )
+                }
+                else -> null
+            }
+        }
+        return parsed.takeIf { it.isNotEmpty() } to selected
+    }
+    return null to null
+}

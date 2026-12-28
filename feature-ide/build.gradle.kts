@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "ai.antigem.feature.ide"
+    namespace = "com.agclio.feature.ide"
 }
 
 kotlin {

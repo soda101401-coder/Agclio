@@ -80,7 +80,7 @@
 - 页面级半屏给 `DsBottomSheet` 传入 `title`，顶部固定显示 `DsSheetHeader`。可关闭时默认显示左侧关闭按钮，沿用整卡退场动画。已有返回、取消或标识的页面用 `leading` 接管左侧，右侧操作放 `headerActions`。正文按需直接放列表、表单、图表或日志，无需再套卡；半屏内的平面动作/选择列表统一复用 `DsSheetActionRow`、`DsSheetDivider` 与 `DsSheetFooterNote`（单点维护行高、图标槽、间距、分隔线缩进与底部说明，禁止各业务页手写重复行或嵌套小卡）。可选 `footer` 固定在正文下方。轻提示仍用 `DsBottomNoticeCard`。
 - 普通纵向正文用 `DsSheetScrollColumn`，仅在仍有隐藏内容的一侧复用 `dsEdgeMaterial`，关闭模糊时保留渐隐；手柄与固定操作区在滚动区外。分段切换的摘要与明细共用 `DsSegmentedContent`。浮层显隐与父容器布局解耦时用 `DsOverlayVisibility`。
 - `DsSectionHeader` / `DsSheetHeader` 的标题文本标注读屏标题语义；副标题与独立操作保持原焦点。所有可关闭底部 Sheet 通过 `LocalDsSheetDismiss` 在 `DsSheetHeader` 左上角统一提供 `×` 关闭按钮（二级子页可覆写为 `←` 返回），标题栏与正文统一对齐 `screenHorizontal`（`16dp`）左右留白并保持 `md`（`12dp`）顶栏与正文间距；多字说明文案不塞进顶栏副标题，统一放进正文卡片下方的 `DsSectionFooter`。
-- **可上拉展开的底部详情**：像 Token 统计详情这样先短览、再上拉看更多的面板，由公共入口统一接入 [`DsSnapBottomSheet`](../../core-designsystem/src/main/kotlin/ai/antigem/ui/designsystem/DsSnapBottomSheet.kt)。内容够长时先以留边浮卡打开，上拉后过渡到贴边展开档；短内容按自身高度展示。业务页传入内容和关闭回调，档位、留边与动画手感由公共组件统一管理。
+- **可上拉展开的底部详情**：像 Token 统计详情这样先短览、再上拉看更多的面板，由公共入口统一接入 [`DsSnapBottomSheet`](../../core-designsystem/src/main/kotlin/com/agclio/ui/designsystem/DsSnapBottomSheet.kt)。内容够长时先以留边浮卡打开，上拉后过渡到贴边展开档；短内容按自身高度展示。业务页传入内容和关闭回调，档位、留边与动画手感由公共组件统一管理。
 
 | 层级与容器形态 | 触发硬门槛 | 公共入口与典型场景 |
 | --- | --- | --- |

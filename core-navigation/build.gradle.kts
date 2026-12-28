@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "ai.antigem.core.navigation"
+    namespace = "com.agclio.core.navigation"
     buildFeatures { compose = true }
 }
 

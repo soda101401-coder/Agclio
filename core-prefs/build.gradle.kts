@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "ai.antigem.core.prefs"
+    namespace = "com.agclio.core.prefs"
     // No module resources or resource-dependent host tests.
     androidResources.enable = false
     testOptions {
