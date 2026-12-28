@@ -92,12 +92,12 @@ internal fun VoiceLocalModelCard(settings: VoiceSettings, cardBg: Color) {
                                     }
                                     if (!accepted) requestRejected = target
                                 },
-                                kind = DsButtonKind.PRIMARY, size = DsButtonSize.COMPACT
+                                kind = DsButtonKind.SECONDARY, size = DsButtonSize.COMPACT
                             )
                             !selected -> DsButton(
                                 text = stringResource(if (stt) R.string.voice_local_srv_use else R.string.voice_local_tts_use),
                                 onClick = { applyLocalVoicePreferences(context, target) },
-                                kind = DsButtonKind.PRIMARY, size = DsButtonSize.COMPACT
+                                kind = DsButtonKind.SECONDARY, size = DsButtonSize.COMPACT
                             )
                         }
                     }

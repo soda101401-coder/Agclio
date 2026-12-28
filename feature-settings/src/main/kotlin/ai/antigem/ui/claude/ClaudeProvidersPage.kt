@@ -228,7 +228,7 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
             title = stringResource(R.string.claude_providers_page_add_a_provider),
             footer = stringResource(R.string.agclio_claude_provider_guide),
         ) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                 availablePresets.forEach { preset ->
                     val providerMark = remember(preset.label) {
                         ai.antigem.ui.components.BrandMarks.forProvider(preset.label, preset.label)
@@ -574,7 +574,7 @@ private fun ProviderRow(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm)
                                 .animateContentSize(AppMotion.Springs.disclosureSize(AgclioDesign.reducedMotion)),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {

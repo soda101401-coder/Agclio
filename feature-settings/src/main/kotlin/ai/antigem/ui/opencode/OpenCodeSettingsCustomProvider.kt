@@ -1,4 +1,6 @@
 package ai.antigem.ui.opencode
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsEmptyStateKind
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.opencode.OpenCodeSessionFacade
@@ -436,6 +438,13 @@ internal fun OpenCodeCustomProviderEditor(
                                     }
                                 )
                             }
+                        }
+                    }
+                    if (rows.isNotEmpty() || query.isNotEmpty()) item(key = "models-filter") {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                        ) {
                             if (rows.size > 8 || query.isNotEmpty()) {
                                 DsSearchField(
                                     value = query,
@@ -448,7 +457,7 @@ internal fun OpenCodeCustomProviderEditor(
                             if (rows.isNotEmpty()) {
                                 Row(
                                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                                 ) {
                                     ModelFilter.entries.forEach { f ->
                                         val n = when (f) {
@@ -497,7 +506,11 @@ internal fun OpenCodeCustomProviderEditor(
                         )
                     }
                     if (rows.isNotEmpty() && shown.isEmpty()) item(key = "none") {
-                        Text(stringResource(R.string.open_code_custom_provider_no_match), style = AgclioDesign.typography.rowSubtitle, color = dim, modifier = Modifier.padding(vertical = 12.dp))
+                        DsEmptyState(
+                            icon = DsRoundedIcons.Search,
+                            title = stringResource(R.string.open_code_custom_provider_no_match),
+                            kind = DsEmptyStateKind.INLINE
+                        )
                     }
                 }
     }
@@ -516,7 +529,7 @@ private fun ProviderModelRow(model: OpenCodeCustomModel, added: OpenCodeCustomMo
                 .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                 .clickable(onClick = onToggle),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
             DsCheckbox(checked = added != null, onCheckedChange = { onToggle() })
             if (modelMark != null) {
@@ -547,7 +560,7 @@ private fun ProviderModelRow(model: OpenCodeCustomModel, added: OpenCodeCustomMo
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ModelCapabilityChips(model: OpenCodeCustomModel, onChange: (OpenCodeCustomModel) -> Unit, modifier: Modifier = Modifier) {
-    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
         CapabilityChip(stringResource(R.string.open_code_custom_provider_images), DsRoundedIcons.Image, model.images) { onChange(model.copy(images = it)) }
         CapabilityChip(stringResource(R.string.open_code_custom_provider_reasoning), DsRoundedIcons.Reasoning, model.reasoning) { onChange(model.copy(reasoning = it)) }
         CapabilityChip(stringResource(R.string.open_code_custom_provider_tools), DsRoundedIcons.Wrench, !model.no_tools) { onChange(model.copy(no_tools = !it)) }

@@ -1,5 +1,6 @@
 package ai.antigem.data.agent.opencode
 
+import ai.antigem.data.json.str
 import ai.antigem.data.agent.AgentPreferences
 import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.agent.team.*
@@ -110,4 +111,3 @@ internal class OpenCodeTeamProvider(private val app:Application):NativeTeamProvi
     }
 }
 
-private fun JsonObject.str(name:String):String?=(get(name) as? JsonPrimitive)?.contentOrNull

@@ -1,5 +1,8 @@
 package ai.antigem.data.agent.extensions.marketplace
 
+import ai.antigem.data.json.bool
+import ai.antigem.data.json.long
+import ai.antigem.data.json.strictNonBlankStr
 import ai.antigem.data.agent.agy.AgyNativePluginManager
 import ai.antigem.data.agent.agy.AgyPluginMarketplace
 import ai.antigem.data.agent.claude.ClaudeConfigManager
@@ -230,14 +233,7 @@ object SkillsPlazaClient {
         return if (parts.size >= 3) "${parts[0]}/${parts[1]}" else null
     }
 
-    private fun JsonObject.str(key: String): String? =
-        (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-
-    private fun JsonObject.bool(key: String): Boolean? =
-        (this[key] as? JsonPrimitive)?.booleanOrNull
-
-    private fun JsonObject.long(key: String): Long? =
-        (this[key] as? JsonPrimitive)?.longOrNull
+    private fun JsonObject.str(key: String): String? = strictNonBlankStr(key)
 }
 
 object PluginsPlazaCatalog {
@@ -374,8 +370,7 @@ object PluginsPlazaClient {
         }
     }
 
-    private fun JsonObject.str(key: String): String? =
-        (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+    private fun JsonObject.str(key: String): String? = strictNonBlankStr(key)
 }
 
 object PluginsPlazaAggregator {

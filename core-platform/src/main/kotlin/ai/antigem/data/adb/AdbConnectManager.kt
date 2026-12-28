@@ -1,6 +1,6 @@
 package ai.antigem.data.adb
 
-import android.app.NotificationChannel
+import ai.antigem.data.notification.AppNotificationChannels
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -590,12 +590,13 @@ object AdbConnectManager {
     private fun notificationManager() = appContext.getSystemService(NotificationManager::class.java)
 
     private fun ensureChannel(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, context.getString(R.string.notification_adb_pairing_channel), NotificationManager.IMPORTANCE_HIGH).apply {
-                description = context.getString(R.string.notification_adb_pairing_channel_description)
-                setShowBadge(false)
-            }
+        AppNotificationChannels.ensureChannel(
+            context = context,
+            id = CHANNEL_ID,
+            name = context.getString(R.string.notification_adb_pairing_channel),
+            importance = NotificationManager.IMPORTANCE_HIGH,
+            description = context.getString(R.string.notification_adb_pairing_channel_description),
+            showBadge = false,
         )
     }
 

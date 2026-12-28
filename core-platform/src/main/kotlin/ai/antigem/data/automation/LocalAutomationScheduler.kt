@@ -1,5 +1,6 @@
 package ai.antigem.data.automation
 
+import ai.antigem.data.notification.AppNotificationChannels
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.preferences.AuthPreferences
@@ -7,7 +8,6 @@ import org.json.JSONObject
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlarmManager
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ComponentName
@@ -677,7 +677,7 @@ object LocalAutomationScheduler {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         val zh = context.resources.configuration.locales[0].language == "zh"
         val label = if (zh) "本机定时任务" else "Local automations"
-        nm.createNotificationChannel(NotificationChannel(NOTIFICATION_CHANNEL_ID, label, NotificationManager.IMPORTANCE_DEFAULT))
+        AppNotificationChannels.ensureChannel(context, NOTIFICATION_CHANNEL_ID, label, NotificationManager.IMPORTANCE_DEFAULT)
         val status = when (run.status) {
             AutomationRunStatus.SUCCESS -> if (zh) "已完成" else "Completed"
             else -> if (zh) "请打开应用检查结果" else "Open the app to review the result"

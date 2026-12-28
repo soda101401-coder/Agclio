@@ -1,11 +1,10 @@
 package ai.antigem.data.updater
 
-import android.app.NotificationChannel
+import ai.antigem.data.notification.AppNotificationChannels
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.work.Constraints
@@ -49,12 +48,13 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return false
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(CHANNEL_ID, context.getString(R.string.notification_app_updates_channel), NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = context.getString(R.string.notification_app_updates_channel_description)
-            }
-            context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
-        }
+        AppNotificationChannels.ensureChannel(
+            context = context,
+            id = CHANNEL_ID,
+            name = context.getString(R.string.notification_app_updates_channel),
+            importance = NotificationManager.IMPORTANCE_DEFAULT,
+            description = context.getString(R.string.notification_app_updates_channel_description),
+        )
 
         // Opening the app runs the existing launch-time update check, which shows the update dialog.
         val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)

@@ -1,5 +1,6 @@
 package ai.antigem.data.session
 
+import ai.antigem.data.remote.applyBridgeHeaders
 import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.routeSharedBridge
 import ai.antigem.data.local.sharedBridgeScope
@@ -83,14 +84,13 @@ class AgclioV2ServicesClient(
     private fun Request.Builder.applyHeaders(
         profile: String? = null,
         extraHeaders: Map<String, String> = emptyMap(),
-    ): Request.Builder {
-        headersProvider().forEach { (k, v) -> header(k, v) }
-        extraHeaders.forEach { (k, v) -> header(k, v) }
-        if (!profile.isNullOrBlank()) {
-            header(PROFILE_HEADER, profile)
-        }
-        return this
-    }
+    ): Request.Builder = applyBridgeHeaders(
+        baseHeaders = headersProvider(),
+        profile = profile,
+        extraHeaders = extraHeaders,
+        profileHeader = PROFILE_HEADER,
+        extraAfterProfile = false,
+    )
 
     // ---- Auth Catalog (/api/v2/auth) ----
 

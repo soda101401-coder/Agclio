@@ -1,8 +1,8 @@
 package ai.antigem.data.local
 
+import ai.antigem.data.notification.AppNotificationChannels
 import android.app.Application
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
@@ -657,9 +657,12 @@ class RuntimeHostService : Service() {
     private fun sendSnapshot(client: Messenger, snapshot: RuntimeHostSnapshot = current()) = send(client, RuntimeHostProtocol.SNAPSHOT,
         RuntimeHostProtocol.envelope().apply { putSerializable("snapshot", snapshot) })
     private fun promote() {
-        val manager = checkNotNull(getSystemService(NotificationManager::class.java))
-        manager.createNotificationChannel(NotificationChannel(CHANNEL,
-            getString(ai.antigem.core.platform.R.string.runtime_host_notification_channel), NotificationManager.IMPORTANCE_LOW))
+        checkNotNull(AppNotificationChannels.ensureChannel(
+            this,
+            CHANNEL,
+            getString(ai.antigem.core.platform.R.string.runtime_host_notification_channel),
+            NotificationManager.IMPORTANCE_LOW,
+        ))
         if (!foreground) {
             val count = activeCount()
             startForeground(NOTIFICATION, notification(count))

@@ -15,10 +15,10 @@ import ai.antigem.ui.designsystem.DsTopBar
 import ai.antigem.ui.designsystem.DsTopBarIconButton
 import ai.antigem.ui.designsystem.DsTopBarSelector
 import android.annotation.SuppressLint
-import android.content.ContentValues
 import android.content.Context
 import android.os.Build
-import android.os.Environment
+import android.print.PrintAttributes
+import android.print.PrintManager
 import android.provider.MediaStore
 import android.webkit.WebView
 import androidx.compose.foundation.background
@@ -983,8 +983,8 @@ private fun escapeXml(input: String): String =
         .replace("'", "&apos;")
 
 private fun sanitizeExportStem(raw: String): String =
-    raw.replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_")
-        .trim('_')
+    safePublicDownloadName(raw)
+        .replace(Regex("\\s+"), "_")
         .take(36)
         .ifBlank { "Agclio_Document" }
 
@@ -1000,29 +1000,16 @@ private suspend fun saveOfficeExportFile(
         val fileName = "${stem}_$stamp.$ext"
         val bytes = content.toByteArray(Charsets.UTF_8)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val resolver = context.contentResolver
-            val values = ContentValues().apply {
-                put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-                put(MediaStore.Downloads.MIME_TYPE, mimeType)
-                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Agclio")
-                put(MediaStore.Downloads.IS_PENDING, 1)
-            }
-            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                ?: error("MediaStore Downloads insert failed")
-            try {
-                resolver.openOutputStream(uri)?.use { it.write(bytes) }
-                    ?: error("OutputStream unavailable")
-                values.clear()
-                values.put(MediaStore.Downloads.IS_PENDING, 0)
-                resolver.update(uri, values, null, null)
-                fileName
-            } catch (failure: Exception) {
-                resolver.delete(uri, null, null)
-                throw failure
-            }
+            val published = writePublicDownload(
+                context = context,
+                fileName = fileName,
+                mimeType = mimeType,
+                export = true,
+            ) { out -> out.write(bytes) } ?: error("MediaStore Downloads insert failed")
+            published.displayName
         } else {
             val dir = File(context.cacheDir, "agclio-exports").apply { mkdirs() }
-            val file = File(dir, fileName)
+            val file = File(dir, safePublicDownloadName(fileName))
             file.writeBytes(bytes)
             file.name
         }

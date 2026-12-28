@@ -1,5 +1,6 @@
 package ai.antigem.data.agent.opencode
 
+import ai.antigem.data.remote.PinnedBridgeScope
 import ai.antigem.data.agent.pollRemoteAgentCliJob
 import ai.antigem.data.agent.startRemoteAgentCliJob
 import ai.antigem.data.preferences.AuthPreferences
@@ -220,11 +221,10 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
                         { current -> check(current == target.connection) { "OpenCode 服务已变化，请刷新后重试。" } }
                     }
                 ).toString()
-                val base = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
+                val scope = PinnedBridgeScope()
+                val base = scope.base
                 check(mcpDeletionLocation == null || mcpDeletionLocation.base == base) { "OpenCode 远程连接已切换" }
-                val header = AuthPreferences.currentFramedHeader
-                fun verify() = check(managedRemote() && base == AuthPreferences.currentBridgeHttpUrl.trimEnd('/') &&
-                    header == AuthPreferences.currentFramedHeader) { "OpenCode 远程连接已切换" }
+                fun verify() = scope.verify(managedRemote(), "OpenCode 远程连接已切换")
                 verify()
                 val payload = org.json.JSONObject().put("action", action).put("id", id).put("value", body ?: org.json.JSONObject.NULL)
                 val http = client.newBuilder().retryOnConnectionFailure(false).build()

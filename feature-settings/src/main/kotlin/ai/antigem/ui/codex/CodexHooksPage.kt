@@ -184,7 +184,7 @@ internal fun CodexHooksPage(backend: CodexSessionFacade) {
                         .fillMaxWidth()
                         .heightIn(max = 320.dp)
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                 ) {
                     Text(
                         listOf(hook.source, hook.handlerType, hookTrustLabel(hook.trustStatus))

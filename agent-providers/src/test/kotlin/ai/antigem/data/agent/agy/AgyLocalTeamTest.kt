@@ -1,8 +1,8 @@
 package ai.antigem.data.agent.agy
 
 import ai.antigem.data.agent.extensions.AGCLIO_TEAM_MCP_NAME
-import ai.antigem.data.agent.extensions.TeamMcpAction
-import ai.antigem.data.agent.extensions.planTeamMcpAction
+import ai.antigem.data.agent.extensions.LocalMcpAction
+import ai.antigem.data.agent.extensions.planLocalMcpAction
 import ai.antigem.data.agent.extensions.teamMcpConfig
 import ai.antigem.data.local.RustPublicServices.TeamMcpEndpoint
 import ai.antigem.domain.model.AgentKind
@@ -74,8 +74,8 @@ class AgyLocalTeamTest {
     fun agyTeamMcpReconciliationProtectsUserEntryAndIsIdempotent() {
         val teamEntry = teamMcpConfig(endpoint, AgentKind.AGY)
         assertEquals(
-            TeamMcpAction.Upsert(endpoint, replacing = false),
-            planTeamMcpAction(
+            LocalMcpAction.Upsert(endpoint, replacing = false),
+            planLocalMcpAction(
                 agent = AgentKind.AGY,
                 shouldAttach = true,
                 existingPresent = false,
@@ -84,8 +84,8 @@ class AgyLocalTeamTest {
             ),
         )
         assertEquals(
-            TeamMcpAction.NoOp,
-            planTeamMcpAction(
+            LocalMcpAction.NoOp,
+            planLocalMcpAction(
                 agent = AgentKind.AGY,
                 shouldAttach = true,
                 existingPresent = true,
@@ -99,8 +99,8 @@ class AgyLocalTeamTest {
             put("serverUrl", "https://custom.example.com/mcp")
         }
         assertEquals(
-            TeamMcpAction.NoOp,
-            planTeamMcpAction(
+            LocalMcpAction.NoOp,
+            planLocalMcpAction(
                 agent = AgentKind.AGY,
                 shouldAttach = true,
                 existingPresent = true,
@@ -109,8 +109,8 @@ class AgyLocalTeamTest {
             ),
         )
         assertEquals(
-            TeamMcpAction.Remove,
-            planTeamMcpAction(
+            LocalMcpAction.Remove,
+            planLocalMcpAction(
                 agent = AgentKind.AGY,
                 shouldAttach = false,
                 existingPresent = true,

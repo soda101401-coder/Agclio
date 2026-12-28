@@ -1,5 +1,6 @@
 package ai.antigem.data.agent.extensions
 
+import ai.antigem.data.json.str
 import ai.antigem.data.remote.AndroidAutomationMcpPreset
 import ai.antigem.domain.model.AgentKind
 import kotlinx.coroutines.CancellationException
@@ -16,7 +17,7 @@ internal fun hasPhoneMcpBinding(config: JsonObject, name: String? = config.strin
     }
 }
 
-private fun JsonObject.string(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
+private fun JsonObject.string(key: String): String? = str(key)
 
 /**
  * Syncs the built-in Android automation MCP entry across every enabled local native backend that

@@ -1,9 +1,7 @@
 package ai.antigem.data.preferences
 
 import android.content.Context
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 
 /** Android host lifetime, independent of the CLI residency/performance strategy. */
 enum class AndroidHostMode {
@@ -20,26 +18,20 @@ internal fun decodeAndroidHostMode(value: String?): AndroidHostMode =
 object AndroidHostModePreferences {
     private const val PREFS = "android_host_mode"
     private const val MODE = "mode"
-    private val selected = MutableStateFlow(AndroidHostMode.CONTINUOUS)
-    private val selection = selected.asStateFlow()
-    private var initialized = false
 
-    @Synchronized
+    private val store = StateFlowPrefs(
+        prefsName = PREFS,
+        defaultValue = AndroidHostMode.CONTINUOUS,
+        read = { sp -> decodeAndroidHostMode(sp.getString(MODE, null)) },
+        write = { value -> putString(MODE, value.name) },
+    )
+
     fun mode(context: Context): StateFlow<AndroidHostMode> {
-        if (!initialized) {
-            selected.value = decodeAndroidHostMode(context.applicationContext
-                .getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(MODE, null))
-            initialized = true
-        }
-        return selection
+        store.ensureInit(context)
+        return store.state
     }
 
-    @Synchronized
     fun setMode(context: Context, value: AndroidHostMode) {
-        mode(context)
-        if (selected.value == value) return
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(MODE, value.name).apply()
-        selected.value = value
+        store.set(context, value)
     }
 }

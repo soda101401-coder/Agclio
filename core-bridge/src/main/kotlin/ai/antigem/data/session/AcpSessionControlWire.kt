@@ -1,5 +1,6 @@
 package ai.antigem.data.session
 
+import ai.antigem.data.json.nonBlankStr
 import ai.antigem.data.agent.AgentApproval
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlCategory
@@ -19,8 +20,7 @@ internal class AcpSessionOption(val control: AgentControl, private val encode: (
         choice.takeIf { id -> control.choices.any { it.id == id } }?.let(encode)
 }
 
-private fun JsonObject.text(key: String): String? =
-    (get(key) as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
+private fun JsonObject.text(key: String): String? = nonBlankStr(key)
 
 private fun resolveAcpWireCategory(rawCategory: String?, id: String): String {
     val semantic = AgentControlCategory.fromWire(rawCategory)

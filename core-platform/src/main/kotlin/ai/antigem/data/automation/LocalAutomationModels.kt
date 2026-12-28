@@ -1,9 +1,9 @@
 package ai.antigem.data.automation
 
+import ai.antigem.data.local.AtomicFiles
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.io.FileOutputStream
 import java.time.Instant
 import java.util.TimeZone
 import java.util.UUID
@@ -271,9 +271,7 @@ internal class LocalAutomationStore(private val baseDir: File) {
         val root = JSONObject().put("version", SCHEMA_VERSION)
             .put("tasks", JSONArray().apply { state.tasks.forEach { put(taskToJson(it)) } })
             .put("runs", JSONArray().apply { state.runs.forEach { put(runToJson(it)) } })
-        val tmp = File(baseDir, "automations.json.tmp")
-        FileOutputStream(tmp).use { it.write(root.toString().toByteArray()); it.fd.sync() }
-        java.nio.file.Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        AtomicFiles.writeTextAtomic(file, root.toString(), tempPrefix = ".automations-")
     }
 
     private fun taskToJson(t: LocalAutomationTask): JSONObject = JSONObject().apply {

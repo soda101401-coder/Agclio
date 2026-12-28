@@ -204,7 +204,7 @@ internal fun FetchedModelsDialog(
             )
         }
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             if (models.size > 8) {
                 DsSearchField(
                     value = query,
@@ -241,7 +241,7 @@ internal fun FetchedModelsDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         DsCheckbox(checked = added || m.id in picked, onCheckedChange = null, enabled = !added)
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(AgclioDesign.spacing.sm))
                         Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
                             Text(
                                 text = displayName ?: m.id,

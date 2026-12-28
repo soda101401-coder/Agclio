@@ -76,14 +76,14 @@ class TeamMcpTest {
     }
 
     @Test
-    fun planTeamMcpActionCoversAttachRefreshConflictAndRemoval() {
+    fun planLocalMcpActionCoversAttachRefreshConflictAndRemoval() {
         val current = teamMcpConfig(endpoint, AgentKind.CODEX)
         val stale = JsonObject(current + ("url" to JsonPrimitive("http://127.0.0.1:38999/api/mcp/team")))
         val foreign = buildJsonObject { put("url", "https://example.com/mcp") }
 
         assertEquals(
-            TeamMcpAction.Upsert(endpoint, replacing = false),
-            planTeamMcpAction(
+            LocalMcpAction.Upsert(endpoint, replacing = false),
+            planLocalMcpAction(
                 agent = AgentKind.CODEX,
                 shouldAttach = true,
                 existingPresent = false,
@@ -92,8 +92,8 @@ class TeamMcpTest {
             ),
         )
         assertEquals(
-            TeamMcpAction.NoOp,
-            planTeamMcpAction(
+            LocalMcpAction.NoOp,
+            planLocalMcpAction(
                 agent = AgentKind.CODEX,
                 shouldAttach = true,
                 existingPresent = true,
@@ -102,8 +102,8 @@ class TeamMcpTest {
             ),
         )
         assertEquals(
-            TeamMcpAction.Upsert(endpoint, replacing = true),
-            planTeamMcpAction(
+            LocalMcpAction.Upsert(endpoint, replacing = true),
+            planLocalMcpAction(
                 agent = AgentKind.CODEX,
                 shouldAttach = true,
                 existingPresent = true,
@@ -112,8 +112,8 @@ class TeamMcpTest {
             ),
         )
         assertEquals(
-            TeamMcpAction.NoOp,
-            planTeamMcpAction(
+            LocalMcpAction.NoOp,
+            planLocalMcpAction(
                 agent = AgentKind.CODEX,
                 shouldAttach = true,
                 existingPresent = true,
@@ -122,8 +122,8 @@ class TeamMcpTest {
             ),
         )
         assertEquals(
-            TeamMcpAction.NoOp,
-            planTeamMcpAction(
+            LocalMcpAction.NoOp,
+            planLocalMcpAction(
                 agent = AgentKind.OPENCODE,
                 shouldAttach = true,
                 existingPresent = true,
@@ -132,8 +132,8 @@ class TeamMcpTest {
             ),
         )
         assertEquals(
-            TeamMcpAction.NoOp,
-            planTeamMcpAction(
+            LocalMcpAction.NoOp,
+            planLocalMcpAction(
                 agent = AgentKind.CLAUDE,
                 shouldAttach = true,
                 existingPresent = false,
@@ -142,8 +142,8 @@ class TeamMcpTest {
             ),
         )
         assertEquals(
-            TeamMcpAction.Remove,
-            planTeamMcpAction(
+            LocalMcpAction.Remove,
+            planLocalMcpAction(
                 agent = AgentKind.CLAUDE,
                 shouldAttach = false,
                 existingPresent = true,
@@ -152,8 +152,8 @@ class TeamMcpTest {
             ),
         )
         assertEquals(
-            TeamMcpAction.NoOp,
-            planTeamMcpAction(
+            LocalMcpAction.NoOp,
+            planLocalMcpAction(
                 agent = AgentKind.DSH,
                 shouldAttach = false,
                 existingPresent = true,

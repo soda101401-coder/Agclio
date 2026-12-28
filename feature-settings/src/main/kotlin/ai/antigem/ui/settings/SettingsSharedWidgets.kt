@@ -2,12 +2,43 @@ package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.QuotaGreen
+import ai.antigem.ui.designsystem.DsFullScreenDialog
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsLogPanel
+import ai.antigem.ui.designsystem.DsPageFrame
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSettingsSubPage
+import ai.antigem.ui.designsystem.DsSpacedColumn
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsTopBar
+import ai.antigem.ui.designsystem.dsGroupedCanvasColor
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 
 /** Shared muted helper caption used across settings screens and engine panels. */
 @Composable
@@ -33,4 +64,134 @@ internal fun PluginActionProgress(action: String) {
             else -> stringResource(R.string.claude_settings_screen_working)
         }
     )
+}
+
+@Composable
+internal fun StepCard(
+    title: String?,
+    badge: String?,
+    cardBg: Color,
+    badgeColor: Color = QuotaGreen,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    DsGroupedCard(containerColor = cardBg) {
+        DsSpacedColumn(
+            Modifier.fillMaxWidth().padding(SettingsDesign.PageGutter),
+            verticalSpacing = AgclioDesign.spacing.md,
+        ) {
+            if (title != null || badge != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (title != null) Text(title, style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+                    badge?.let { DsStatusPill(label = it, dotColor = badgeColor) }
+                }
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+internal fun CheckRow(label: String, on: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            if (on) DsRoundedIcons.Success else DsRoundedIcons.CircleMinus,
+            null,
+            tint = if (on) QuotaGreen else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(AgclioDesign.spacing.sm))
+        Text(label, style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+        Text(
+            if (on) stringResource(R.string.adb_connect_screen_wireless_on) else stringResource(R.string.adb_connect_screen_off),
+            style = AgclioDesign.typography.rowSubtitle,
+            color = if (on) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+internal fun Pill(text: String, color: Color) {
+    DsStatusPill(label = text, dotColor = color)
+}
+
+@Composable
+internal fun Mono(text: String) = DsInsetBlock(Modifier.fillMaxWidth()) {
+    Text(
+        text,
+        style = AgclioDesign.typography.codeInline,
+        modifier = Modifier.fillMaxWidth().padding(AgclioDesign.spacing.sm),
+    )
+}
+
+@Composable
+internal fun LogBox(lines: List<String>) {
+    DsLogPanel(lines = lines, maxHeight = 180.dp)
+}
+
+/** Shared entry row for complex feature guides (per V1 copy & feature guide governance). */
+@Composable
+internal fun FeatureGuideRow(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    DsGroupedCard {
+        DsSettingsRow(
+            title = title,
+            subtitle = subtitle,
+            icon = DsRoundedIcons.Skills,
+            onClick = onClick,
+        )
+    }
+}
+
+/** A guide section uses the same surface and typography as other settings pages. */
+@Composable
+internal fun FeatureGuideSection(title: String, vararg paragraphs: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+        DsSectionHeader(title)
+        DsGroupedCard {
+            Column(
+                Modifier.padding(AgclioDesign.spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+            ) {
+                paragraphs.forEach { Hint(it) }
+            }
+        }
+    }
+}
+
+/** Full-screen V1 guide dialog reusing DsPageFrame + DsTopBar + DsGroupedCard. */
+@Composable
+internal fun FeatureGuideDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val background = dsGroupedCanvasColor()
+    DsFullScreenDialog(
+        onDismissRequest = onDismiss,
+        systemBarSurfaceColor = background,
+    ) {
+        val scrollState = rememberScrollState()
+        DsPageFrame(
+            overlayHeader = true,
+            containerColor = background,
+            insets = WindowInsets.safeDrawing,
+            header = {
+                DsTopBar(
+                    title = title,
+                    navigationIcon = DsIconKind.Close.vector,
+                    navigationDescription = stringResource(R.string.browser_screen_dismiss),
+                    onNavigateBack = onDismiss,
+                    scrolled = scrollState.value > 0,
+                )
+            },
+        ) {
+            DsSettingsSubPage(
+                scrollState = scrollState,
+                content = content,
+            )
+        }
+    }
 }

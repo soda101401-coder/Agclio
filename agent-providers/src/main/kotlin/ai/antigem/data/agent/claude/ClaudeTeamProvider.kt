@@ -441,12 +441,6 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
 
 private fun buildTeamMcpConfig(endpoint: ai.antigem.data.local.RustPublicServices.TeamMcpEndpoint): JsonObject = buildJsonObject {
     put("mcpServers", buildJsonObject {
-        put("agclio_team", buildJsonObject {
-            put("type", "http")
-            put("url", endpoint.url)
-            put("headers", buildJsonObject {
-                endpoint.headers.forEach { (name, value) -> put(name, value) }
-            })
-        })
+        put("agclio_team", ai.antigem.data.agent.extensions.teamMcpConfig(endpoint, AgentKind.CLAUDE))
     })
 }

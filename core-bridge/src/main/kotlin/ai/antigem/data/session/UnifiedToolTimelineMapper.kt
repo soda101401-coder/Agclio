@@ -1,5 +1,8 @@
 package ai.antigem.data.session
 
+import ai.antigem.data.json.int
+import ai.antigem.data.json.long
+import ai.antigem.data.json.str as jsonStr
 import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.FileDiffEntry
 import ai.antigem.domain.model.PlanStepItem
@@ -229,15 +232,7 @@ object UnifiedToolTimelineMapper {
         return added to removed
     }
 
-    private fun JsonObject.rawText(key: String): String? =
-        (this[key] as? JsonPrimitive)?.contentOrNull
+    private fun JsonObject.rawText(key: String): String? = jsonStr(key)
 
-    private fun JsonObject.str(key: String): String? =
-        (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-
-    private fun JsonObject.int(key: String): Int? =
-        (this[key] as? JsonPrimitive)?.intOrNull
-
-    private fun JsonObject.long(key: String): Long? =
-        (this[key] as? JsonPrimitive)?.longOrNull
+    private fun JsonObject.str(key: String): String? = jsonStr(key)?.trim()?.takeIf { it.isNotEmpty() }
 }

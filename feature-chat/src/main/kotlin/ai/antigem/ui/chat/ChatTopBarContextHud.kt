@@ -302,8 +302,8 @@ private fun HudContext(state: TopBarContextHudState, dismiss: () -> Unit) {
     val metric = when {
         ctx.isCompacting -> stringResource(R.string.agclio_context_compacting)
         used != null && max != null && fraction != null ->
-            "${formatHudTokens(used.toLong())} / ${formatHudTokens(max.toLong())} · ${(fraction * 100f).toInt()}%"
-        used != null -> formatHudTokens(used.toLong())
+            "${formatTokensCompact(used.toLong())} / ${formatTokensCompact(max.toLong())} · ${(fraction * 100f).toInt()}%"
+        used != null -> formatTokensCompact(used.toLong())
         fraction != null -> "${(fraction * 100f).toInt()}%"
         else -> "—"
     }
@@ -658,7 +658,7 @@ private fun HudUsage(usage: SessionUsageSummary) {
             prefix + ai.antigem.ui.components.formatTelemetryCost(cost, usage.costCurrency)
         }
         !usage.quotaDeltaLabel.isNullOrBlank() -> usage.quotaDeltaLabel.orEmpty()
-        usage.totalDurationMs > 0L -> formatHudDuration(usage.totalDurationMs)
+        usage.totalDurationMs > 0L -> formatDurationCompact(usage.totalDurationMs)
         else -> "—"
     }
     val total = usage.totalTokens
@@ -666,7 +666,7 @@ private fun HudUsage(usage: SessionUsageSummary) {
         stringResource(R.string.agclio_capsule_hud_requests) to
             if (usage.totalRequests > 0) usage.totalRequests.toString() else "—",
         stringResource(R.string.agclio_capsule_session_tokens) to
-            if (total > 0L) formatHudTokens(total) else "—",
+            if (total > 0L) formatTokensCompact(total) else "—",
         thirdLabel to thirdValue
     )
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -688,9 +688,9 @@ private fun HudUsage(usage: SessionUsageSummary) {
     if (usage.totalInputTokens > 0L || usage.totalOutputTokens > 0L || usage.totalCacheReadTokens > 0L) {
         val breakdown = stringResource(
             R.string.agclio_capsule_hud_token_breakdown,
-            formatHudTokens(usage.totalInputTokens),
-            formatHudTokens(usage.totalOutputTokens),
-            formatHudTokens(usage.totalCacheReadTokens),
+            formatTokensCompact(usage.totalInputTokens),
+            formatTokensCompact(usage.totalOutputTokens),
+            formatTokensCompact(usage.totalCacheReadTokens),
         )
         val cacheHitSuffix = usage.cacheHitFraction?.let { frac ->
             " · " + stringResource(R.string.agclio_capsule_hud_cache_hit, (frac * 100f).toInt())
@@ -740,20 +740,4 @@ private fun HudActions(state: TopBarContextHudState, dismiss: () -> Unit) {
     }
 }
 
-private fun formatHudTokens(tokens: Long): String = when {
-    tokens >= 1_000_000L -> String.format("%.1fM", tokens / 1_000_000f)
-    tokens >= 1_000L -> String.format("%.1fk", tokens / 1_000f)
-    else -> tokens.toString()
-}
 
-private fun formatHudDuration(durationMs: Long): String {
-    if (durationMs < 1_000L) return "${durationMs}ms"
-    val seconds = durationMs / 1000.0
-    return if (seconds < 60.0) {
-        String.format("%.1fs", seconds)
-    } else {
-        val mins = (seconds / 60).toInt()
-        val remSec = (seconds % 60).toInt()
-        "${mins}m${remSec}s"
-    }
-}

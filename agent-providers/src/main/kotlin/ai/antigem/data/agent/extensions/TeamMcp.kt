@@ -2,16 +2,12 @@ package ai.antigem.data.agent.extensions
 
 import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.RustPublicServices.TeamMcpEndpoint
-import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
 import android.content.Context
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
-import java.net.URI
 
 /** Built-in MCP registration for native multi-agent team orchestration. */
 internal const val AGCLIO_TEAM_MCP_NAME = "agclio-team"
@@ -23,20 +19,19 @@ internal fun scopedTeamMcpName(actorId: String): String {
 }
 
 private const val TEAM_PROJECTION_ID = "00000000000000000000000000000001"
+private const val TEAM_MCP_PATH = "/api/mcp/team"
 
 /**
  * Reuse the existing native MCP projection rules for the built-in team service.
  * The endpoint is resolved by the caller so this helper stays pure and testable.
  */
 internal fun teamMcpConfig(endpoint: TeamMcpEndpoint, agent: AgentKind): JsonObject =
-    nativeMcpConfig(
-        SharedMcpDefinition(
-            name = "team",
-            url = endpoint.url,
-            headers = endpoint.headers,
-            id = TEAM_PROJECTION_ID,
-        ),
-        agent,
+    localMcpConfig(
+        name = "team",
+        projectionId = TEAM_PROJECTION_ID,
+        url = endpoint.url,
+        headers = endpoint.headers,
+        agent = agent,
     )
 
 /** Standard ACP `session/new` representation of the same HTTP MCP server. */
@@ -58,25 +53,8 @@ internal fun teamMcpMatches(endpoint: TeamMcpEndpoint, agent: AgentKind, actual:
 
 /** A stale Agclio loopback registration may be refreshed; an unrelated same-name server may not. */
 internal fun teamMcpLooksLikeAgclio(actual: JsonObject): Boolean =
-    listOf("url", "serverUrl").mapNotNull { (actual[it] as? JsonPrimitive)?.contentOrNull }
-        .any { raw ->
-            runCatching { URI(raw) }.getOrNull()?.let { uri ->
-                uri.scheme in setOf("http", "https") &&
-                    uri.host in setOf("127.0.0.1", "localhost", "::1", "[::1]") &&
-                    uri.path.trimEnd('/') == "/api/mcp/team"
-            } == true
-        }
+    looksLikeAgclioLoopbackMcp(actual, TEAM_MCP_PATH)
 
-internal sealed interface TeamMcpAction {
-    data object NoOp : TeamMcpAction
-    data object Remove : TeamMcpAction
-    data class Upsert(val endpoint: TeamMcpEndpoint, val replacing: Boolean) : TeamMcpAction
-}
-
-/**
- * Pure reconciliation policy shared by local native Agent backends (Codex, OpenCode, Claude, DSH)
- * so attachment, refresh, conflict protection, and removal rules stay in a single place.
- */
 internal inline fun planTeamMcpAction(
     agent: AgentKind,
     shouldAttach: Boolean,
@@ -84,27 +62,15 @@ internal inline fun planTeamMcpAction(
     existingConfig: JsonObject?,
     resolveEndpoint: () -> TeamMcpEndpoint?,
     isExistingEnabled: Boolean = true,
-): TeamMcpAction {
-    if (!shouldAttach) {
-        return if (existingConfig != null && isExistingEnabled && teamMcpLooksLikeAgclio(existingConfig)) {
-            TeamMcpAction.Remove
-        } else {
-            TeamMcpAction.NoOp
-        }
-    }
-    if (existingConfig != null && !teamMcpLooksLikeAgclio(existingConfig)) {
-        return TeamMcpAction.NoOp
-    }
-    if (existingConfig == null && existingPresent) {
-        // An uninspectable same-name entry is not safe to replace.
-        return TeamMcpAction.NoOp
-    }
-    val endpoint = resolveEndpoint() ?: return TeamMcpAction.NoOp
-    if (existingConfig != null && isExistingEnabled && teamMcpMatches(endpoint, agent, existingConfig)) {
-        return TeamMcpAction.NoOp
-    }
-    return TeamMcpAction.Upsert(endpoint = endpoint, replacing = existingConfig != null)
-}
+): LocalMcpAction<TeamMcpEndpoint> = planLocalMcpAction(
+    shouldAttach = shouldAttach,
+    existingPresent = existingPresent,
+    existingConfig = existingConfig,
+    expectedPath = TEAM_MCP_PATH,
+    matches = { endpoint, actual -> teamMcpMatches(endpoint, agent, actual) },
+    resolveEndpoint = resolveEndpoint,
+    isExistingEnabled = isExistingEnabled,
+)
 
 /**
  * Shared local-team MCP reconciler for native Agent backends.
@@ -122,34 +88,23 @@ internal suspend fun reconcileLocalTeamMcp(
     onMissingEndpoint: (() -> Nothing)? = null,
     onRemove: suspend (JsonObject) -> Unit,
     onUpsert: suspend (endpoint: TeamMcpEndpoint, replacing: Boolean) -> Unit,
-): Boolean {
-    if (AuthPreferences.isRemoteEndpoint()) return false
-    val action = planTeamMcpAction(
-        agent = agent,
-        shouldAttach = shouldAttach,
-        existingPresent = existingPresent,
-        existingConfig = existingConfig,
-        isExistingEnabled = isExistingEnabled,
-        resolveEndpoint = {
-            val sessionId = callerSessionId?.takeIf { it.isNotBlank() }
-            val token = callerToken?.takeIf { it.isNotBlank() }
-            val resolved = if (sessionId != null && token != null) {
-                RustPublicServices.localTeamMcpEndpoint(context, sessionId, token)
-            } else {
-                null
-            }
-            resolved ?: onMissingEndpoint?.invoke()
-        },
-    )
-    return when (action) {
-        TeamMcpAction.NoOp -> false
-        TeamMcpAction.Remove -> {
-            onRemove(requireNotNull(existingConfig))
-            true
+): Boolean = reconcileLocalMcp(
+    shouldAttach = shouldAttach,
+    existingPresent = existingPresent,
+    existingConfig = existingConfig,
+    expectedPath = TEAM_MCP_PATH,
+    isExistingEnabled = isExistingEnabled,
+    matches = { endpoint, actual -> teamMcpMatches(endpoint, agent, actual) },
+    resolveEndpoint = {
+        val sessionId = callerSessionId?.takeIf { it.isNotBlank() }
+        val token = callerToken?.takeIf { it.isNotBlank() }
+        val resolved = if (sessionId != null && token != null) {
+            RustPublicServices.localTeamMcpEndpoint(context, sessionId, token)
+        } else {
+            null
         }
-        is TeamMcpAction.Upsert -> {
-            onUpsert(action.endpoint, action.replacing)
-            true
-        }
-    }
-}
+        resolved ?: onMissingEndpoint?.invoke()
+    },
+    onRemove = { onRemove(it) },
+    onUpsert = { endpoint, replacing -> onUpsert(endpoint, replacing) },
+)

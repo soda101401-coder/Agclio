@@ -62,9 +62,9 @@ object ChatNavStylePrefs {
         if (sp.getString(KEY_STYLE, null) != ChatNavStyle.GESTURE_SWIPE_CAPSULE.name) {
             sp.edit().putString(KEY_STYLE, ChatNavStyle.GESTURE_SWIPE_CAPSULE.name).apply()
         }
-        _contextPosition.value = ContextIndicatorPosition.entries.firstOrNull { it.name == sp.getString(KEY_CONTEXT_POSITION, null) } ?: ContextIndicatorPosition.TOP_CAPSULE
-        _longPressAction.value = CapsuleLongPressAction.entries.firstOrNull { it.name == sp.getString(KEY_LONG_PRESS, null) } ?: CapsuleLongPressAction.CONTEXT
-        _workspaceLayoutMode.value = ChatWorkspaceLayoutMode.entries.firstOrNull { it.name == sp.getString(KEY_WORKSPACE_LAYOUT, null) } ?: ChatWorkspaceLayoutMode.BOTTOM_CAPSULES_WITH_ISLAND
+        _contextPosition.value = sp.getEnum(KEY_CONTEXT_POSITION, ContextIndicatorPosition.TOP_CAPSULE)
+        _longPressAction.value = sp.getEnum(KEY_LONG_PRESS, CapsuleLongPressAction.CONTEXT)
+        _workspaceLayoutMode.value = sp.getEnum(KEY_WORKSPACE_LAYOUT, ChatWorkspaceLayoutMode.BOTTOM_CAPSULES_WITH_ISLAND)
     }
 
     fun setContextPosition(context: Context, position: ContextIndicatorPosition) {

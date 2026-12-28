@@ -159,7 +159,7 @@ internal fun DshServerPage(backend: DshChatBackend) {
 
             val err = runtimeStatus.error ?: serviceError
             if (!err.isNullOrBlank() && !busy) {
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(AgclioDesign.spacing.sm))
                 ai.antigem.ui.settings.CliIssueSummary(stringResource(R.string.cli_panel_service), err)
             }
         }

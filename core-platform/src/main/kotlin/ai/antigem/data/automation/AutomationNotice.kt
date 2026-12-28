@@ -1,13 +1,12 @@
 package ai.antigem.data.automation
 
+import ai.antigem.data.notification.AppNotificationChannels
 import ai.antigem.core.platform.R
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import androidx.core.app.NotificationCompat
 
 internal object AutomationNotice {
@@ -39,9 +38,7 @@ internal object AutomationNotice {
             return
         }
         val title = c.getString(R.string.phone_notice_control)
-        if (Build.VERSION.SDK_INT >= 26) {
-            manager.createNotificationChannel(NotificationChannel(CHANNEL, title, NotificationManager.IMPORTANCE_LOW))
-        }
+        AppNotificationChannels.ensureChannel(c, CHANNEL, title, NotificationManager.IMPORTANCE_LOW)
         val body = if (paused) c.getString(R.string.phone_notice_paused) else status.activity.orEmpty()
         val builder = NotificationCompat.Builder(c, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_menu_view).setContentTitle(title)

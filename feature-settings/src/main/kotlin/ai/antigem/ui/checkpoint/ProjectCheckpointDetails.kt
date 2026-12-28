@@ -1,5 +1,9 @@
 package ai.antigem.ui.checkpoint
 
+import ai.antigem.ui.designsystem.DsSheetFooterNote
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsEmptyStateKind
+import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -68,7 +72,7 @@ internal fun toastError(e: Throwable) {
 internal fun SectionLabel(text: String) {
     Spacer(Modifier.height(SettingsDesign.GroupSpacing))
     DsSectionHeader(title = text)
-    Spacer(Modifier.height(10.dp))
+    Spacer(Modifier.height(AgclioDesign.spacing.sm))
 }
 
 @Composable
@@ -196,7 +200,7 @@ internal fun CleanOldDialog(p: CheckpointProjectInfo, onDismiss: () -> Unit, onP
         onConfirm = { onPick(days) },
         onDismiss = onDismiss
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             DsOptionRow(
                 title = stringResource(R.string.settings_checkpoint_duration),
                 options = listOf(1, 3, 7, 30).map { d ->
@@ -205,7 +209,7 @@ internal fun CleanOldDialog(p: CheckpointProjectInfo, onDismiss: () -> Unit, onP
                 selected = days,
                 onSelect = { days = it }
             )
-            Text(stringResource(R.string.project_checkpoints_screen_newer_checkpoints_stay_and_keep_working), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.project_checkpoints_screen_newer_checkpoints_stay_and_keep_working), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -264,19 +268,26 @@ internal fun CheckpointHistory(project: CheckpointProjectInfo, storage: String, 
             }
         } else if (error != null && list == null) {
             Column(Modifier.fillMaxSize().padding(top = headerHeight)) {
-                Column(Modifier.padding(16.dp)) {
-                    Notice(DsRoundedIcons.Warning, AppColors.danger, error!!)
-                    DsButton(
-                        text = stringResource(R.string.browser_screen_reload),
-                        onClick = { refresh++ },
-                        kind = DsButtonKind.TEXT
+                Box(Modifier.padding(AgclioDesign.spacing.screenHorizontal)) {
+                    DsHintBanner(
+                        text = error!!,
+                        tone = DsStatusTone.DANGER,
+                        actionLabel = stringResource(R.string.browser_screen_reload),
+                        onAction = { refresh++ }
                     )
                 }
             }
         } else if (list != null && list.isEmpty()) {
-            Column(Modifier.fillMaxSize().padding(top = headerHeight)) {
-                error?.let { Box(Modifier.padding(16.dp)) { Notice(DsRoundedIcons.Warning, AppColors.danger, it) } }
-                Text(stringResource(R.string.project_checkpoints_screen_no_checkpoints_left), fontSize = 13.sp, color = muted, modifier = Modifier.padding(20.dp))
+            Column(
+                Modifier.fillMaxSize().padding(top = headerHeight).padding(horizontal = AgclioDesign.spacing.screenHorizontal),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+            ) {
+                error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+                DsEmptyState(
+                    icon = DsRoundedIcons.History,
+                    title = stringResource(R.string.project_checkpoints_screen_no_checkpoints_left),
+                    kind = DsEmptyStateKind.INLINE
+                )
             }
         } else if (list != null) {
             val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -381,11 +392,7 @@ fun TrackProjectDialog(state: CheckpointProjectState, onAnswer: (String?) -> Uni
                     "此文件夹不是 git 仓库。检查点仅适用于 git 项目：在此运行 git init 后才会开始工作。"
                 )
             }
-            Text(
-                text = stringResource(R.string.project_checkpoints_screen_you_can_change_this_any_time_in),
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            DsSheetFooterNote(stringResource(R.string.project_checkpoints_screen_you_can_change_this_any_time_in))
             DsActionPair(
                 secondaryLabel = stringResource(R.string.project_checkpoints_screen_not_for_this_project),
                 primaryLabel = stringResource(R.string.project_checkpoints_screen_keep_checkpoints),

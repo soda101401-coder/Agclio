@@ -53,11 +53,7 @@ private fun formatElapsedCompact(seconds: Long): String {
     }
 }
 
-private fun formatTokensCompact(count: Long): String = when {
-    count >= 1_000_000L -> String.format("%.2fM", count / 1_000_000.0)
-    count >= 1_000L -> String.format("%.1fK", count / 1_000.0)
-    else -> count.toString()
-}
+
 
 /**
  * Native goal management. Checklist progress is reported independently by the agent.
@@ -183,8 +179,8 @@ internal fun CodexGoalCardContent(
             "complete" -> stringResource(R.string.chat_codex_goal_complete)
             else -> goal.status
         }
-        val tokText = goal.tokenBudget?.let { "${formatTokensCompact(goal.tokensUsed)} / ${formatTokensCompact(it)}" }
-            ?: formatTokensCompact(goal.tokensUsed)
+        val tokText = goal.tokenBudget?.let { "${formatTokensCompact(upperK = true, millionDecimals = 2, tokens = goal.tokensUsed)} / ${formatTokensCompact(upperK = true, millionDecimals = 2, tokens = it)}" }
+            ?: formatTokensCompact(upperK = true, millionDecimals = 2, tokens = goal.tokensUsed)
 
         FlowRow(
             modifier = Modifier.fillMaxWidth(),

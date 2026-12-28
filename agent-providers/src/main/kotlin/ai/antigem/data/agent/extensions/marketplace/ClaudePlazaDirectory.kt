@@ -1,5 +1,6 @@
 package ai.antigem.data.agent.extensions.marketplace
 
+import ai.antigem.data.json.strictString
 import ai.antigem.data.local.SharedHttpClient
 import ai.antigem.domain.model.AgentKind
 import java.util.concurrent.TimeUnit
@@ -75,6 +76,5 @@ object ClaudePlazaDirectory {
         }.also { require(it.isNotEmpty()) }
     }
 
-    private fun JsonObject.text(field: String) =
-        (get(field) as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
+    private fun JsonObject.text(field: String) = strictString(field)?.trim().orEmpty()
 }

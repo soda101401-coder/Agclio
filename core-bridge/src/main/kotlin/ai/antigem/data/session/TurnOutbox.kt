@@ -1,17 +1,15 @@
 package ai.antigem.data.session
 
+import ai.antigem.data.local.AtomicFiles
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
-import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.nio.channels.FileChannel
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.security.MessageDigest
-import java.util.UUID
 
 /** Exact native send intent. Never a second session/transcript or an approval. */
 @Serializable
@@ -104,17 +102,7 @@ internal class TurnOutbox(private val directory: File, private val maxTotalBytes
         val used=all.sumOf { it.length() }-if(dst.exists())dst.length()else 0L
         val reserve=if(inserting) (all.size+1L)*STATE_WRITE_RESERVE else 0L
         check(used <= maxTotalBytes - bytes.size - reserve){"Offline queue storage limit reached"}
-        val temp = File(directory, ".${row.intentId}-${UUID.randomUUID()}.tmp")
-        try {
-            FileOutputStream(temp).use {
-                check(temp.setReadable(false, false) && temp.setWritable(false, false) &&
-                    temp.setReadable(true, true) && temp.setWritable(true, true))
-                it.write(bytes)
-                it.fd.sync()
-            }
-            Files.move(temp.toPath(),dst.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING)
-            syncDirectory()
-        } finally { temp.delete() }
+        AtomicFiles.writeBytesAtomic(dst, bytes, tempPrefix = ".${row.intentId}-", fsyncFile = true, fsyncDir = true, ownerOnly = true)
     }
     private fun syncDirectory() { FileChannel.open(directory.toPath(),StandardOpenOption.READ).use { it.force(true) } }
     private fun sameScope(row: QueuedNativeTurn, key: SessionKey, route: String) =

@@ -1,11 +1,10 @@
 package ai.antigem.data.agent.acp
 
+import ai.antigem.data.json.obj as jsonObj
+import ai.antigem.data.json.str as jsonStr
+import ai.antigem.data.json.strictString
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 
-internal fun JsonObject.obj(key: String): JsonObject? = get(key) as? JsonObject
-
-internal fun JsonObject.text(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
-
-internal fun JsonObject.string(key: String): String? = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
+internal fun JsonObject.obj(key: String): JsonObject? = jsonObj(key)
+internal fun JsonObject.text(key: String): String? = jsonStr(key)
+internal fun JsonObject.string(key: String): String? = strictString(key)

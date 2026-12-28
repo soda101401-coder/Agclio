@@ -34,42 +34,42 @@ class WebPreviewMcpSyncTest {
 
     @Test
     fun `plan upserts when enabled and removes agclio entry when disabled`() {
-        val upsert = planWebPreviewMcpAction(
+        val upsert = planLocalMcpAction(
             agent = AgentKind.CODEX,
             shouldAttach = true,
             existingPresent = false,
             existingConfig = null,
             resolveEndpoint = { sampleEndpoint },
         )
-        assertTrue(upsert is WebPreviewMcpAction.Upsert)
+        assertTrue(upsert is LocalMcpAction.Upsert)
 
         val managedConfig: JsonObject = webPreviewMcpConfig(sampleEndpoint, AgentKind.CODEX)
-        val noOpWhenMatched = planWebPreviewMcpAction(
+        val noOpWhenMatched = planLocalMcpAction(
             agent = AgentKind.CODEX,
             shouldAttach = true,
             existingPresent = true,
             existingConfig = managedConfig,
             resolveEndpoint = { sampleEndpoint },
         )
-        assertEquals(WebPreviewMcpAction.NoOp, noOpWhenMatched)
+        assertEquals(LocalMcpAction.NoOp, noOpWhenMatched)
 
-        val remove = planWebPreviewMcpAction(
+        val remove = planLocalMcpAction(
             agent = AgentKind.CODEX,
             shouldAttach = false,
             existingPresent = true,
             existingConfig = managedConfig,
             resolveEndpoint = { sampleEndpoint },
         )
-        assertEquals(WebPreviewMcpAction.Remove, remove)
+        assertEquals(LocalMcpAction.Remove, remove)
 
         val foreign = buildJsonObject { put("url", "https://custom.example.com/web-preview") }
-        val keepForeign = planWebPreviewMcpAction(
+        val keepForeign = planLocalMcpAction(
             agent = AgentKind.CODEX,
             shouldAttach = false,
             existingPresent = true,
             existingConfig = foreign,
             resolveEndpoint = { sampleEndpoint },
         )
-        assertEquals(WebPreviewMcpAction.NoOp, keepForeign)
+        assertEquals(LocalMcpAction.NoOp, keepForeign)
     }
 }

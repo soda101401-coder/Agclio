@@ -129,10 +129,12 @@ internal fun SeekBar(c: VideoPlayerController, onScrub: (Float?) -> Unit, modifi
 
 internal fun speedLabel(s: Float): String = if (s == s.toInt().toFloat()) "${s.toInt()}×" else "${s}×"
 
-internal fun formatTime(ms: Int): String {
-    val total = (ms / 1000).coerceAtLeast(0)
-    val h = total / 3600
-    val m = (total % 3600) / 60
-    val s = total % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+internal fun formatPlaybackClock(ms: Long): String {
+    val total = (ms / 1000L).coerceAtLeast(0L)
+    val h = total / 3600L
+    val m = (total % 3600L) / 60L
+    val s = total % 60L
+    return if (h > 0L) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
 }
+
+internal fun formatTime(ms: Int): String = formatPlaybackClock(ms.toLong())

@@ -1,5 +1,6 @@
 package ai.antigem.data.remote.services
 
+import ai.antigem.data.json.strictString
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.agyMcpAccountIdentity
@@ -130,7 +131,7 @@ internal fun decodeAgyMcpStates(result: JsonObject): List<McpServerState> {
     }
 }
 
-private fun JsonObject.text(field: String) = (get(field) as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+private fun JsonObject.text(field: String) = strictString(field).orEmpty()
 private fun JsonObject.flag(field: String) = (get(field) as? JsonPrimitive)?.booleanOrNull ?: false
 private fun JsonObject.strings(field: String) = (get(field) as? JsonArray).orEmpty().mapNotNull {
     (it as? JsonPrimitive)?.takeIf { value -> value.isString }?.content

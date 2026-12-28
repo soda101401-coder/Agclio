@@ -1,8 +1,8 @@
 package ai.antigem.data.service
 
+import ai.antigem.data.notification.AppNotificationChannels
 import android.annotation.SuppressLint
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
@@ -399,17 +399,14 @@ open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     }
 
     private fun setupNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val name = getString(R.string.notification_terminal_service)
-            val descriptionText = getString(R.string.notification_terminal_service_description)
-            val importance = NotificationManager.IMPORTANCE_LOW
-            val channel = NotificationChannel(CHANNEL_ID, name, importance).apply {
-                description = descriptionText
-                setShowBadge(false)
-            }
-            val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            notificationManager.createNotificationChannel(channel)
-        }
+        AppNotificationChannels.ensureChannel(
+            context = this,
+            id = CHANNEL_ID,
+            name = getString(R.string.notification_terminal_service),
+            importance = NotificationManager.IMPORTANCE_LOW,
+            description = getString(R.string.notification_terminal_service_description),
+            showBadge = false,
+        )
     }
 
     private fun updateNotification() {

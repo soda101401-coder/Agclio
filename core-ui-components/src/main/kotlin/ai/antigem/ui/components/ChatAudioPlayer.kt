@@ -107,15 +107,10 @@ internal object ActiveAudio {
     }
 }
 
-fun formatAudioDuration(seconds: Int): String {
-    val mins = seconds / 60
-    val secs = seconds % 60
-    return String.format("%d:%02d", mins, secs)
-}
+fun formatAudioDuration(seconds: Int): String =
+    formatPlaybackClock(seconds.coerceAtLeast(0).toLong() * 1000L)
 
-fun formatAudioMs(ms: Int): String {
-    return formatAudioDuration((ms / 1000).coerceAtLeast(0))
-}
+fun formatAudioMs(ms: Int): String = formatPlaybackClock(ms.toLong())
 
 @Composable
 fun ChatAudioPlayer(

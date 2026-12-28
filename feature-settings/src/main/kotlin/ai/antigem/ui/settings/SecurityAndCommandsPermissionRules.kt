@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsEmptyStateKind
+import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.theme.rememberDsPopupTriggerState
 import ai.antigem.ui.designsystem.dsPopupMenuTrigger
 import ai.antigem.core.resources.R
@@ -97,18 +99,15 @@ internal fun PermissionRulesSubPage(
         onBack = {
             showAddRuleCard = false
             onBack()
+        },
+        actions = {
+            DsTopBarExpandButton(
+                expanded = showAddRuleCard,
+                onToggle = { showAddRuleCard = !showAddRuleCard },
+                contentDescription = stringResource(R.string.settings_dialog_add_rule)
+            )
         }
     ) {
-        DsSectionHeader(
-            title = "权限规则",
-            trailingAction = {
-                DsTopBarExpandButton(
-                    expanded = showAddRuleCard,
-                    onToggle = { showAddRuleCard = !showAddRuleCard },
-                    contentDescription = stringResource(R.string.settings_dialog_add_rule)
-                )
-            }
-        )
         AddPermissionRuleExpandCard(
             expanded = showAddRuleCard,
             onDismiss = { showAddRuleCard = false },
@@ -121,7 +120,7 @@ internal fun PermissionRulesSubPage(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
         ) {
             val filters = listOf(
                 "ALL" to stringResource(R.string.permission_rule_filter_all),
@@ -141,11 +140,10 @@ internal fun PermissionRulesSubPage(
         }
 
         if (filteredRules.isEmpty()) {
-            Text(
-                text = if (allRules.isEmpty()) "暂无自定义规则，将使用全局安全预设。" else "当前筛选条件下没有规则。",
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 8.dp)
+            DsEmptyState(
+                icon = DsRoundedIcons.Security,
+                title = if (allRules.isEmpty()) "暂无自定义规则，将使用全局安全预设。" else "当前筛选条件下没有规则。",
+                kind = if (allRules.isEmpty()) DsEmptyStateKind.INLINE else DsEmptyStateKind.SEARCH
             )
         } else {
             filteredRules.forEach { rule ->

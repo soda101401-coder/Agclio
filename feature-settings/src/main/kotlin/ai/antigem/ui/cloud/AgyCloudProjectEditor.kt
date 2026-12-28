@@ -1,4 +1,7 @@
 package ai.antigem.ui.cloud
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsEmptyStateKind
+import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.agy.AgyCloud
@@ -161,12 +164,20 @@ internal fun CloudProjectEditor(
             )
         }
         if (providerError != null || loadError != null) {
-            DsHintBanner(text = providerError ?: loadError.orEmpty(), tone = DsStatusTone.WARNING)
-            DsButton(text = "打开云端页面", kind = DsButtonKind.SECONDARY, onClick = { uri.openUri(AgyCloud.WEB_URL) })
+            DsHintBanner(
+                text = providerError ?: loadError.orEmpty(),
+                tone = DsStatusTone.WARNING,
+                actionLabel = "打开云端页面",
+                onAction = { uri.openUri(AgyCloud.WEB_URL) }
+            )
         } else if (providers == null || provider != null && available == null) {
             DsLoadingRow(label = "读取原生资源…")
         } else if (providers?.isEmpty() == true) {
-            Text("Hub 未返回资源提供方。")
+            DsEmptyState(
+                icon = DsRoundedIcons.Cloud,
+                title = "Hub 未返回资源提供方。",
+                kind = DsEmptyStateKind.INLINE
+            )
         }
         DsSearchField(
             value = search,
@@ -177,7 +188,13 @@ internal fun CloudProjectEditor(
         )
         val shown = available.orEmpty().filter { search.isBlank() ||
             it.displayName.contains(search, true) || it.resourceId.contains(search, true) }
-        if (available != null && shown.isEmpty()) Text("未返回匹配资源。", style = AgclioDesign.typography.rowSubtitle)
+        if (available != null && shown.isEmpty()) {
+            DsEmptyState(
+                icon = DsRoundedIcons.Search,
+                title = "未返回匹配资源。",
+                kind = DsEmptyStateKind.INLINE
+            )
+        }
         LazyColumn(Modifier.heightIn(max = 230.dp)) {
             items(shown, key = { AgyCloud.resourceKey(it).let { k -> k.type+":"+k.id } }) { r ->
                 val k = AgyCloud.resourceKey(r)
@@ -227,7 +244,7 @@ internal fun ConnectionsTab(modifier: Modifier) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
             items(plugins.orEmpty(), key = { it.id }) { p ->
                 DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(Modifier.padding(AgclioDesign.spacing.cardPadding), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                         Text(p.name, style = AgclioDesign.typography.rowTitle)
                         if (p.description.isNotBlank()) Text(p.description, style = AgclioDesign.typography.rowSubtitle, color = subtle())
                         if (p.connections.isEmpty()) Text("暂无已连接账号", style = AgclioDesign.typography.rowSubtitle, color = subtle())

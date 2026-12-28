@@ -1,5 +1,6 @@
 package ai.antigem.data.session
 
+import ai.antigem.data.remote.applyBridgeHeaders
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CancellationException
@@ -84,12 +85,13 @@ class AgclioSessionClient(
     private fun Request.Builder.applyHeaders(
         profile: String?,
         extraHeaders: Map<String, String>,
-    ): Request.Builder {
-        for ((k, v) in headersProvider()) header(k, v)
-        if (!profile.isNullOrBlank()) header(PROFILE_HEADER, profile)
-        for ((k, v) in extraHeaders) header(k, v)
-        return this
-    }
+    ): Request.Builder = applyBridgeHeaders(
+        baseHeaders = headersProvider(),
+        profile = profile,
+        extraHeaders = extraHeaders,
+        profileHeader = PROFILE_HEADER,
+        extraAfterProfile = true,
+    )
 
     suspend fun providerCapabilities(
         profile: String = "default",

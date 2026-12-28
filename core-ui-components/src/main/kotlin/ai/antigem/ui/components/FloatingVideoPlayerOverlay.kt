@@ -235,8 +235,8 @@ fun FloatingVideoPlayerOverlay(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                val posFormatted = formatMs(activeState.positionMs)
-                                val durFormatted = formatMs(activeState.durationMs)
+                                val posFormatted = formatPlaybackClock(activeState.positionMs)
+                                val durFormatted = formatPlaybackClock(activeState.durationMs)
                                 Text(
                                     text = "$posFormatted / $durFormatted",
                                     fontSize = 11.sp,
@@ -333,10 +333,4 @@ fun FloatingVideoPlayerOverlay(
     }
 }
 
-private fun formatMs(ms: Long): String {
-    if (ms <= 0L) return "0:00"
-    val totalSec = ms / 1000
-    val minutes = totalSec / 60
-    val seconds = totalSec % 60
-    return String.format("%d:%02d", minutes, seconds)
-}
+

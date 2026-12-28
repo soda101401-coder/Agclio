@@ -1,5 +1,9 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.core.resources.R
 import ai.antigem.data.preferences.CostDisplayCurrency
 import ai.antigem.data.preferences.PublicModelPricingCatalog
@@ -120,28 +124,23 @@ internal fun TokenBreakdownDetailSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
+                .padding(bottom = AgclioDesign.spacing.md),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
-            if (panel.loading || panel.failure) {
-                Text(stringResource(if (panel.loading) R.string.token_stats_loading else R.string.token_stats_unavailable))
+            DsSheetHeader(
+                title = stringResource(
+                    if (groupBy == TokenGroupBy.MODEL) R.string.token_stats_sheet_model_title
+                    else R.string.token_stats_sheet_engine_title
+                )
+            )
+            if (panel.loading) {
+                DsLoadingRow(stringResource(R.string.token_stats_loading))
                 return@Column
             }
-            // 1. Sheet Header: centered title
-            Box(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = stringResource(
-                        if (groupBy == TokenGroupBy.MODEL) R.string.token_stats_sheet_model_title
-                        else R.string.token_stats_sheet_engine_title
-                    ),
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.align(Alignment.Center),
-                )
+            if (panel.failure) {
+                DsHintBanner(text = stringResource(R.string.token_stats_unavailable), tone = DsStatusTone.DANGER)
+                return@Column
             }
 
             // 2. Identity Row: Brand Logo + Name + ID & Share Pill ("占 XX%")

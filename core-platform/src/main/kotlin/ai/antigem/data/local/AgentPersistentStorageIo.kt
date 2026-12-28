@@ -276,14 +276,8 @@ internal fun AgentPersistentStorage.isRuntimeMigrationDoneImpl(migrationsDir: Fi
 internal fun AgentPersistentStorage.markRuntimeMigrationDoneImpl(migrationsDir: File, runtimeKey: String, profile: String) {
     ensurePrivateDir(migrationsDir)
     val marker = runtimeMigrationDoneFile(migrationsDir, runtimeKey, profile)
-    val temp = Files.createTempFile(migrationsDir.toPath(), ".done-", ".tmp")
-    try {
-        Files.write(temp, "ok\n".toByteArray(Charsets.UTF_8))
-        Files.move(temp, marker.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
-        completedRuntimeMigrations["$runtimeKey:$profile"] = true
-    } finally {
-        runCatching { Files.deleteIfExists(temp) }
-    }
+    AtomicFiles.writeTextAtomic(marker, "ok\n", tempPrefix = ".done-", fsyncFile = false)
+    completedRuntimeMigrations["$runtimeKey:$profile"] = true
 }
 
 internal fun AgentPersistentStorage.rewriteCodexStateRolloutPathsImpl(
@@ -384,13 +378,7 @@ private fun AgentPersistentStorage.writeReceiptAtomically(receiptFile: File, rec
         append("  \"migrated_at\": ").append(receipt.migratedAt).append("\n")
         append("}")
     }
-    val temp = Files.createTempFile(parent.toPath(), ".receipt-", ".tmp")
-    try {
-        Files.write(temp, payload.toByteArray(Charsets.UTF_8))
-        Files.move(temp, receiptFile.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
-    } finally {
-        runCatching { Files.deleteIfExists(temp) }
-    }
+    AtomicFiles.writeTextAtomic(receiptFile, payload, tempPrefix = ".receipt-", fsyncFile = false)
 }
 
 internal fun AgentPersistentStorage.ensurePrivateDir(dir: File): File {

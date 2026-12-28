@@ -5,8 +5,6 @@ import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.nio.file.attribute.BasicFileAttributes
 
 private const val RETAINED_JOURNAL_RECORDS = 64
@@ -35,12 +33,7 @@ internal class RuntimeHostJournal(context: Context) {
             .put("packageName", session.packageName ?: JSONObject.NULL)
             .toString()
         val path = File(dir, session.requestId + ".json").toPath()
-        val temp = Files.createTempFile(dir.toPath(), ".record-", ".tmp")
-        try {
-            Files.writeString(temp, data)
-            java.nio.channels.FileChannel.open(temp, java.nio.file.StandardOpenOption.WRITE).use { it.force(true) }
-            Files.move(temp, path, ATOMIC_MOVE, REPLACE_EXISTING)
-        } finally { Files.deleteIfExists(temp) }
+        AtomicFiles.writeTextAtomic(path, data, tempPrefix = ".record-")
         // Retention only of service metadata, never of Rust execution/lease evidence.
         records(skipAtMost = RETAINED_JOURNAL_RECORDS).drop(RETAINED_JOURNAL_RECORDS).forEach { candidate ->
             val old = read(candidate)

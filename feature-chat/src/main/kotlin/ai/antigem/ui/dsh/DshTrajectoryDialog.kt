@@ -1,5 +1,8 @@
 package ai.antigem.ui.dsh
 
+import ai.antigem.ui.chat.formatDurationCompact
+import ai.antigem.ui.chat.formatTokensCompact
+
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
@@ -764,18 +767,4 @@ private fun ToolTimingRow(row: DshToolTimingRow) {
     }
 }
 
-internal fun formatDurationCompact(ms: Long): String {
-    if (ms <= 0L) return "0ms"
-    if (ms < 1_000L) return "${ms}ms"
-    val secs = ms / 1000.0
-    if (secs < 60.0) return String.format(Locale.US, "%.1fs", secs)
-    val mins = (ms / 60_000L)
-    val remSec = (ms % 60_000L) / 1000L
-    return "${mins}m${remSec}s"
-}
 
-private fun formatTokensCompact(tokens: Long): String = when {
-    tokens >= 1_000_000L -> String.format(Locale.US, "%.1fM", tokens / 1_000_000.0)
-    tokens >= 1_000L -> String.format(Locale.US, "%.1fk", tokens / 1_000.0)
-    else -> tokens.toString()
-}

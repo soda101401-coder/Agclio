@@ -344,7 +344,7 @@ private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
                 avatarName = accountState.profile?.displayName.orEmpty().ifBlank { accountState.profile?.contact.orEmpty() },
             )
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(AgclioDesign.spacing.md))
 
             when {
                 engineBusy -> {
@@ -380,7 +380,7 @@ private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
                     }
                     DsLoadingRow(label = stageText)
                     accountState.authorizeUrl?.takeIf { it.isNotBlank() }?.let { url ->
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(AgclioDesign.spacing.sm))
                         SelectionContainer {
                             Text(
                                 text = url,
@@ -399,7 +399,7 @@ private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
                         onClick = { backend.refreshAccountInfo() },
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(AgclioDesign.spacing.sm))
                     DsJoinedActionPair(
                         first = DsAction(
                             label = stringResource(R.string.agclio_dsh_native_reopen_auth),
@@ -505,7 +505,7 @@ private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
             val actionButtons = notice.actions.filter { it.targetType != "dismiss" }
             DsGroupedCard {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier.fillMaxWidth().padding(AgclioDesign.spacing.cardPadding),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Row(
@@ -622,7 +622,7 @@ private fun DshAccountPage(backend: DshChatBackend, onOpenServer: () -> Unit) {
                 )
             }
             apiKeyFeedback?.let { (msg, ok) ->
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(AgclioDesign.spacing.sm))
                 DsHintBanner(text = msg, tone = if (ok) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
             }
         }

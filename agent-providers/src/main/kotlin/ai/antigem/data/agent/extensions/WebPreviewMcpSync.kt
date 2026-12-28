@@ -9,9 +9,6 @@ import android.content.Context
 import android.provider.Settings
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import java.net.URI
 
 internal const val WEB_PREVIEW_MCP_NAME = WebPreviewMcp.SERVER_NAME
 
@@ -58,14 +55,12 @@ internal suspend fun resolveLocalWebPreviewMcpEndpoint(context: Context): WebPre
 }
 
 internal fun webPreviewMcpConfig(endpoint: WebPreviewMcpEndpoint, agent: AgentKind): JsonObject =
-    nativeMcpConfig(
-        SharedMcpDefinition(
-            name = WEB_PREVIEW_MCP_NAME,
-            url = endpoint.url,
-            headers = endpoint.headers,
-            id = WEB_PREVIEW_PROJECTION_ID,
-        ),
-        agent,
+    localMcpConfig(
+        name = WEB_PREVIEW_MCP_NAME,
+        projectionId = WEB_PREVIEW_PROJECTION_ID,
+        url = endpoint.url,
+        headers = endpoint.headers,
+        agent = agent,
     )
 
 internal fun webPreviewMcpMatches(endpoint: WebPreviewMcpEndpoint, agent: AgentKind, actual: JsonObject): Boolean =
@@ -73,20 +68,7 @@ internal fun webPreviewMcpMatches(endpoint: WebPreviewMcpEndpoint, agent: AgentK
 
 /** Only Agclio-managed loopback `/web-preview` registrations may be refreshed or removed. */
 internal fun webPreviewMcpLooksLikeAgclio(actual: JsonObject): Boolean =
-    listOf("url", "serverUrl").mapNotNull { (actual[it] as? JsonPrimitive)?.contentOrNull }
-        .any { raw ->
-            runCatching { URI(raw) }.getOrNull()?.let { uri ->
-                uri.scheme in setOf("http", "https") &&
-                    uri.host in setOf("127.0.0.1", "localhost", "::1", "[::1]") &&
-                    uri.path.trimEnd('/') == WebPreviewMcp.PATH
-            } == true
-        }
-
-internal sealed interface WebPreviewMcpAction {
-    data object NoOp : WebPreviewMcpAction
-    data object Remove : WebPreviewMcpAction
-    data class Upsert(val endpoint: WebPreviewMcpEndpoint, val replacing: Boolean) : WebPreviewMcpAction
-}
+    looksLikeAgclioLoopbackMcp(actual, WebPreviewMcp.PATH)
 
 internal inline fun planWebPreviewMcpAction(
     agent: AgentKind,
@@ -95,26 +77,15 @@ internal inline fun planWebPreviewMcpAction(
     existingConfig: JsonObject?,
     resolveEndpoint: () -> WebPreviewMcpEndpoint?,
     isExistingEnabled: Boolean = true,
-): WebPreviewMcpAction {
-    if (!shouldAttach) {
-        return if (existingConfig != null && isExistingEnabled && webPreviewMcpLooksLikeAgclio(existingConfig)) {
-            WebPreviewMcpAction.Remove
-        } else {
-            WebPreviewMcpAction.NoOp
-        }
-    }
-    if (existingConfig != null && !webPreviewMcpLooksLikeAgclio(existingConfig)) {
-        return WebPreviewMcpAction.NoOp
-    }
-    if (existingConfig == null && existingPresent) {
-        return WebPreviewMcpAction.NoOp
-    }
-    val endpoint = resolveEndpoint() ?: return WebPreviewMcpAction.NoOp
-    if (existingConfig != null && isExistingEnabled && webPreviewMcpMatches(endpoint, agent, existingConfig)) {
-        return WebPreviewMcpAction.NoOp
-    }
-    return WebPreviewMcpAction.Upsert(endpoint = endpoint, replacing = existingConfig != null)
-}
+): LocalMcpAction<WebPreviewMcpEndpoint> = planLocalMcpAction(
+    shouldAttach = shouldAttach,
+    existingPresent = existingPresent,
+    existingConfig = existingConfig,
+    expectedPath = WebPreviewMcp.PATH,
+    matches = { endpoint, actual -> webPreviewMcpMatches(endpoint, agent, actual) },
+    resolveEndpoint = resolveEndpoint,
+    isExistingEnabled = isExistingEnabled,
+)
 
 internal suspend fun reconcileLocalWebPreviewMcp(
     context: Context,
@@ -124,26 +95,14 @@ internal suspend fun reconcileLocalWebPreviewMcp(
     isExistingEnabled: Boolean = true,
     onRemove: suspend (JsonObject) -> Unit,
     onUpsert: suspend (endpoint: WebPreviewMcpEndpoint, replacing: Boolean) -> Unit,
-): Boolean {
-    if (AuthPreferences.isRemoteEndpoint()) return false
-    val shouldAttach = shouldAttachLocalWebPreviewMcp(context)
-    val action = planWebPreviewMcpAction(
-        agent = agent,
-        shouldAttach = shouldAttach,
-        existingPresent = existingPresent,
-        existingConfig = existingConfig,
-        isExistingEnabled = isExistingEnabled,
-        resolveEndpoint = { resolveLocalWebPreviewMcpEndpoint(context) },
-    )
-    return when (action) {
-        WebPreviewMcpAction.NoOp -> false
-        WebPreviewMcpAction.Remove -> {
-            onRemove(requireNotNull(existingConfig))
-            true
-        }
-        is WebPreviewMcpAction.Upsert -> {
-            onUpsert(action.endpoint, action.replacing)
-            true
-        }
-    }
-}
+): Boolean = reconcileLocalMcp(
+    shouldAttach = shouldAttachLocalWebPreviewMcp(context),
+    existingPresent = existingPresent,
+    existingConfig = existingConfig,
+    expectedPath = WebPreviewMcp.PATH,
+    isExistingEnabled = isExistingEnabled,
+    matches = { endpoint, actual -> webPreviewMcpMatches(endpoint, agent, actual) },
+    resolveEndpoint = { resolveLocalWebPreviewMcpEndpoint(context) },
+    onRemove = { onRemove(it) },
+    onUpsert = { endpoint, replacing -> onUpsert(endpoint, replacing) },
+)

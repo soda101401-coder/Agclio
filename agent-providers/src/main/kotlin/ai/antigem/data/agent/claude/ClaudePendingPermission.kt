@@ -1,5 +1,6 @@
 package ai.antigem.data.agent.claude
 
+import ai.antigem.data.json.nonBlankStr
 import ai.antigem.data.session.ApprovalItem
 import ai.antigem.domain.model.ChoiceOption
 import ai.antigem.domain.model.ChoiceQuestion
@@ -62,8 +63,7 @@ data class ClaudePendingPermission(
     }
 }
 
-private fun JsonObject.text(key: String): String? =
-    (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+private fun JsonObject.text(key: String): String? = nonBlankStr(key)
 
 /** Minimal type namespace preserved for callers referencing `ClaudeTranscript.PendingPermission`. */
 object ClaudeTranscript {

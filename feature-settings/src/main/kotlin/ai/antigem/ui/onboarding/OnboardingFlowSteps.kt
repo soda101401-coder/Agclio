@@ -1,5 +1,8 @@
 package ai.antigem.ui.onboarding
 
+import ai.antigem.ui.designsystem.DsSectionFooter
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.LinuxExecutorPreference
 import ai.antigem.data.local.LinuxImageSourcePreference
@@ -100,7 +103,7 @@ internal fun OnboardingBootstrapPill(state: OnboardingBootstrapState, modifier: 
                     color = if (isReady) AppColors.success else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(AgclioDesign.spacing.sm))
             LinearProgressIndicator(
                 progress = { (if (isReady) 100 else state.percent).coerceIn(0, 100) / 100f },
                 modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
@@ -135,44 +138,42 @@ internal fun OnboardingStep1Runtime(
             text = stringResource(R.string.onboarding_brand_eyebrow),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp),
+            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.xs),
         )
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(AgclioDesign.spacing.xs))
         Text(
             text = stringResource(R.string.onboarding_step1_title),
             fontSize = 24.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 4.dp),
+            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.xs),
         )
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(AgclioDesign.spacing.xs))
         Text(
             text = stringResource(R.string.onboarding_step1_subtitle),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp),
+            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.xs),
         )
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(AgclioDesign.spacing.md))
 
-        DsSlidingSelector(
+        DsAdaptiveSlidingSelector(
             options = listOf(
                 DsSegmentOption(OnboardingMode.LOCAL, stringResource(R.string.onboarding_mode_local)),
                 DsSegmentOption(OnboardingMode.REMOTE, stringResource(R.string.onboarding_mode_remote)),
             ),
             selected = mode,
             onSelect = onModeChange,
-            equalWidth = true,
             modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(AgclioDesign.spacing.lg))
 
         if (mode == OnboardingMode.LOCAL) {
             DsSectionHeader(stringResource(R.string.onboarding_executor_section))
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(AgclioDesign.spacing.sm))
             DsGroupedCard(
                 modifier = Modifier.selectableGroup(),
                 containerColor = cardBg,
-                contentPadding = PaddingValues(10.dp)
             ) {
                 val execChoices = buildList {
                     if (rootAvailable) {
@@ -182,7 +183,8 @@ internal fun OnboardingStep1Runtime(
                     add(Triple(LinuxExecutorPreference.BURROW, "Burrow", R.string.onboarding_executor_burrow_desc))
                     add(Triple(LinuxExecutorPreference.AUTO, stringResource(R.string.settings_terminal_shell_auto), R.string.onboarding_executor_auto_desc))
                 }
-                execChoices.forEach { (pref, title, descRes) ->
+                execChoices.forEachIndexed { idx, (pref, title, descRes) ->
+                    if (idx > 0) DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
                     val recommended = (rootAvailable && pref == LinuxExecutorPreference.ROOT) ||
                         (!rootAvailable && pref == LinuxExecutorPreference.CREST)
                     DsChoiceRow(
@@ -196,9 +198,9 @@ internal fun OnboardingStep1Runtime(
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(AgclioDesign.spacing.md))
             DsSectionHeader(stringResource(R.string.onboarding_mirror_section))
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(AgclioDesign.spacing.sm))
             DsGroupedCard(containerColor = cardBg) {
                 DsSettingsRow(
                     title = stringResource(R.string.onboarding_mirror_row_title),
@@ -213,24 +215,18 @@ internal fun OnboardingStep1Runtime(
                     subtitle = localArchiveName?.let {
                         stringResource(R.string.onboarding_import_archive_selected, it)
                     } ?: stringResource(R.string.onboarding_import_archive_subtitle),
-                    trailing = {
-                        DsButton(
-                            text = stringResource(
-                                if (localArchiveName != null) R.string.onboarding_import_archive_repick
-                                else R.string.onboarding_import_archive_pick
-                            ),
-                            onClick = onPickArchive,
-                            kind = DsButtonKind.SECONDARY,
-                            size = DsButtonSize.COMPACT,
-                        )
-                    },
+                    trailingText = stringResource(
+                        if (localArchiveName != null) R.string.onboarding_import_archive_repick
+                        else R.string.onboarding_import_archive_pick
+                    ),
+                    showChevron = true,
                     onClick = onPickArchive,
                 )
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(AgclioDesign.spacing.md))
             DsSectionHeader(stringResource(R.string.onboarding_tools_section))
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(AgclioDesign.spacing.sm))
             DsGroupedCard(containerColor = cardBg) {
                 DsSettingsRow(
                     title = SharedTool.NODE.title,
@@ -254,7 +250,7 @@ internal fun OnboardingStep1Runtime(
                 )
             }
         } else {
-            DsGroupedCard(containerColor = cardBg, contentPadding = PaddingValues(16.dp)) {
+            DsGroupedCard(containerColor = cardBg, contentPadding = PaddingValues(AgclioDesign.spacing.lg)) {
                 DsTextField(
                     value = remoteUrl,
                     onValueChange = onRemoteUrlChange,
@@ -262,7 +258,7 @@ internal fun OnboardingStep1Runtime(
                     placeholder = stringResource(R.string.onboarding_remote_url_placeholder),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(AgclioDesign.spacing.md))
                 DsTextField(
                     value = remoteToken,
                     onValueChange = onRemoteTokenChange,
@@ -271,13 +267,9 @@ internal fun OnboardingStep1Runtime(
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = stringResource(R.string.onboarding_remote_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
+            Spacer(Modifier.height(AgclioDesign.spacing.xs))
+            DsSectionFooter(stringResource(R.string.onboarding_remote_hint))
         }
     }
 }
@@ -300,19 +292,19 @@ internal fun OnboardingStep2Permissions(
             fontSize = 22.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 4.dp),
+            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.xs),
         )
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(AgclioDesign.spacing.xs))
         Text(
             text = stringResource(R.string.onboarding_step2_subtitle),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp),
+            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.xs),
         )
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(AgclioDesign.spacing.lg))
 
         DsSectionHeader(stringResource(R.string.onboarding_perms_basic_section))
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(AgclioDesign.spacing.sm))
         DsGroupedCard(containerColor = cardBg) {
             PermissionActionRow(
                 title = stringResource(R.string.onboarding_perm_notification_title),
@@ -331,9 +323,9 @@ internal fun OnboardingStep2Permissions(
             )
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(AgclioDesign.spacing.lg))
         DsSectionHeader(stringResource(R.string.onboarding_perms_keepalive_section))
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(AgclioDesign.spacing.sm))
         DsGroupedCard(containerColor = cardBg) {
             PermissionActionRow(
                 title = stringResource(R.string.onboarding_perm_battery_title),
@@ -414,16 +406,16 @@ internal fun OnboardingStep3Models(
             fontSize = 22.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 4.dp),
+            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.xs),
         )
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(AgclioDesign.spacing.xs))
         Text(
             text = stringResource(R.string.onboarding_step3_subtitle),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp),
+            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.xs),
         )
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(AgclioDesign.spacing.lg))
 
         DsGroupedCard(containerColor = cardBg) {
             rows.forEachIndexed { idx, (kind, title, descRes) ->
@@ -460,7 +452,7 @@ internal fun OnboardingStep3Models(
                             !installed -> DsButton(
                                 text = stringResource(R.string.onboarding_cli_download),
                                 onClick = { onDownloadCli(toolId) },
-                                kind = DsButtonKind.PRIMARY,
+                                kind = DsButtonKind.SECONDARY,
                                 size = DsButtonSize.COMPACT,
                             )
                             else -> DsSwitch(

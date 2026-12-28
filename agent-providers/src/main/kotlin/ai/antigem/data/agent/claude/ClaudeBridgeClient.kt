@@ -1,5 +1,6 @@
 package ai.antigem.data.agent.claude
 
+import ai.antigem.data.remote.PinnedBridgeScope
 import ai.antigem.data.preferences.AuthPreferences
 import android.content.Context
 import ai.antigem.data.local.RustClaudeRuntime
@@ -212,10 +213,10 @@ class ClaudeBridgeClient(
         bridge.client.newBuilder().retryOnConnectionFailure(false).readTimeout(330, TimeUnit.SECONDS).build()
     }
     private suspend fun remoteManage(operation: String, cwd: String?, args: JSONObject): String? {
-        val base = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
-        val header = AuthPreferences.currentFramedHeader
-        fun verify() = check(managedRemote() && base == AuthPreferences.currentBridgeHttpUrl.trimEnd('/') &&
-            header == AuthPreferences.currentFramedHeader) { "Claude 远程环境已切换" }
+        val scope = PinnedBridgeScope()
+        val base = scope.base
+        val header = scope.header
+        fun verify() = scope.verify(managedRemote(), "Claude 远程环境已切换")
         suspend fun request(path: String, body: JSONObject): JSONObject {
             verify()
             val value = call<kotlinx.serialization.json.JsonObject>(Request.Builder()

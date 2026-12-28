@@ -1,9 +1,7 @@
 package ai.antigem.data.preferences
 
 import android.content.Context
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Extensible palette specification for the chat composer's active-run border glow.
@@ -110,29 +108,24 @@ object ComposerGlowPrefs {
         )
     )
 
-    @Volatile
-    private var prefs: android.content.SharedPreferences? = null
-
-    private val _config = MutableStateFlow(ComposerGlowConfig())
-    val config: StateFlow<ComposerGlowConfig> = _config.asStateFlow()
-
-    @Synchronized
-    fun init(context: Context) {
-        if (prefs != null) return
-        val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs = sp
-        val presetId = sp.getString(KEY_PRESET_ID, PRESET_BLUE_AURA).orEmpty().ifBlank { PRESET_BLUE_AURA }
-        val customRaw = sp.getString(KEY_CUSTOM_COLORS, "").orEmpty()
-        val customColors = parseCustomColors(customRaw)
-        _config.value = ComposerGlowConfig(presetId = presetId, customArgbColors = customColors)
-    }
-
-    private fun persist(next: ComposerGlowConfig) {
-        _config.value = next
-        prefs?.edit()?.apply {
+    private val store = StateFlowPrefs(
+        prefsName = PREFS_NAME,
+        defaultValue = ComposerGlowConfig(),
+        read = { sp ->
+            val presetId = sp.getString(KEY_PRESET_ID, PRESET_BLUE_AURA).orEmpty().ifBlank { PRESET_BLUE_AURA }
+            val customColors = parseCustomColors(sp.getString(KEY_CUSTOM_COLORS, "").orEmpty())
+            ComposerGlowConfig(presetId = presetId, customArgbColors = customColors)
+        },
+        write = { next ->
             putString(KEY_PRESET_ID, next.presetId)
             putString(KEY_CUSTOM_COLORS, encodeCustomColors(next.customArgbColors))
-        }?.apply()
+        },
+    )
+
+    val config: StateFlow<ComposerGlowConfig> = store.state
+
+    fun init(context: Context) {
+        store.ensureInit(context)
     }
 
     internal fun encodeCustomColors(colors: List<Long>): String =

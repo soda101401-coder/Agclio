@@ -1,5 +1,7 @@
 package ai.antigem.data.agent.extensions.marketplace
 
+import ai.antigem.data.json.bool
+import ai.antigem.data.json.strictNonBlankStr
 import ai.antigem.data.agent.extensions.SharedMcpDefinition
 import ai.antigem.data.local.SharedHttpClient
 import java.net.URLEncoder
@@ -755,9 +757,5 @@ object McpPlazaClient {
     private fun isHttpUrl(value: String): Boolean =
         value.startsWith("http://", ignoreCase = true) || value.startsWith("https://", ignoreCase = true)
 
-    private fun JsonObject.str(key: String): String? =
-        (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-
-    private fun JsonObject.bool(key: String): Boolean? =
-        (this[key] as? JsonPrimitive)?.booleanOrNull
+    private fun JsonObject.str(key: String): String? = strictNonBlankStr(key)
 }

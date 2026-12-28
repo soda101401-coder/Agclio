@@ -1,5 +1,10 @@
 package ai.antigem.data.session
 
+import ai.antigem.data.json.bool
+import ai.antigem.data.json.int
+import ai.antigem.data.json.long
+import ai.antigem.data.json.nonBlankStr
+import ai.antigem.data.json.stringList
 import ai.antigem.data.agent.AgentApproval
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlChoice
@@ -83,22 +88,7 @@ fun RunPhase.toAgentRunPhase(): AgentRunPhase = when (this) {
 
 private fun JsonElement.objOrNull(): JsonObject? = this as? JsonObject
 
-private fun JsonObject.str(key: String): String? =
-    (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
-
-private fun JsonObject.long(key: String): Long? =
-    (this[key] as? JsonPrimitive)?.longOrNull
-
-private fun JsonObject.int(key: String): Int? =
-    (this[key] as? JsonPrimitive)?.intOrNull
-
-private fun JsonObject.bool(key: String): Boolean? =
-    (this[key] as? JsonPrimitive)?.booleanOrNull
-
-private fun JsonObject.stringList(key: String): List<String> =
-    (this[key] as? JsonArray)
-        ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) }
-        .orEmpty()
+private fun JsonObject.str(key: String): String? = nonBlankStr(key)
 
 private val AGY_PERMISSION_SCOPE_NAMES = mapOf(
     0 to "PERMISSION_SCOPE_UNSPECIFIED",

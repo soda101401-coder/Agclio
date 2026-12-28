@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import ai.antigem.core.video.AspectRatio
 import ai.antigem.core.video.AsrTranscriber
+import ai.antigem.data.local.KeystoreSecretPrefs
 import ai.antigem.core.video.CaptionEvent
 import ai.antigem.core.video.CaptionPreset
 import ai.antigem.core.video.CloudAsrClient
@@ -150,7 +151,7 @@ class VideoStudioController(
     var state by mutableStateOf(
         VideoStudioUiState(
             asrEndpoint = prefs.getString(KEY_ASR_ENDPOINT, "") ?: "",
-            asrApiKey = prefs.getString(KEY_ASR_API_KEY, "") ?: "",
+            asrApiKey = KeystoreSecretPrefs.getOrMigratePlaintext(appContext, prefs, KEY_ASR_API_KEY, SECRET_NAMESPACE, KEY_ASR_API_KEY),
             asrModel = prefs.getString(KEY_ASR_MODEL, "whisper-1") ?: "whisper-1",
             preferCloudAsr = prefs.getBoolean(KEY_PREFER_CLOUD_ASR, false),
         ),
@@ -470,9 +471,10 @@ class VideoStudioController(
         val cleanKey = apiKey.trim()
         val cleanModel = model.trim().ifEmpty { "whisper-1" }
         val cleanPreferCloud = preferCloud && cleanEndpoint.isNotBlank() && cleanKey.isNotBlank()
+        KeystoreSecretPrefs.set(appContext, SECRET_NAMESPACE, KEY_ASR_API_KEY, cleanKey)
         prefs.edit()
             .putString(KEY_ASR_ENDPOINT, cleanEndpoint)
-            .putString(KEY_ASR_API_KEY, cleanKey)
+            .remove(KEY_ASR_API_KEY)
             .putString(KEY_ASR_MODEL, cleanModel)
             .putBoolean(KEY_PREFER_CLOUD_ASR, cleanPreferCloud)
             .apply()
@@ -541,6 +543,7 @@ class VideoStudioController(
 
     companion object {
         private const val PREFS_NAME = "agclio_video_studio_ui"
+        private const val SECRET_NAMESPACE = "video_studio"
         private const val KEY_ASR_ENDPOINT = "asr_endpoint"
         private const val KEY_ASR_API_KEY = "asr_api_key"
         private const val KEY_ASR_MODEL = "asr_model"

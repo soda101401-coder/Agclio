@@ -1,5 +1,9 @@
 package ai.antigem.protocol.dsh
 
+import ai.antigem.data.json.bool as jsonBool
+import ai.antigem.data.json.int as jsonInt
+import ai.antigem.data.json.long as jsonLong
+import ai.antigem.data.json.str as jsonStr
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -487,7 +491,7 @@ data class DshUserQuestionRequest(
     val rawPayload: JsonObject
 )
 
-internal fun JsonObject.str(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
-internal fun JsonObject.bool(key: String): Boolean? = (get(key) as? JsonPrimitive)?.booleanOrNull
-internal fun JsonObject.int(key: String): Int? = (get(key) as? JsonPrimitive)?.intOrNull
-internal fun JsonObject.long(key: String): Long? = (get(key) as? JsonPrimitive)?.longOrNull
+internal fun JsonObject.str(key: String): String? = jsonStr(key)
+internal fun JsonObject.bool(key: String): Boolean? = jsonBool(key)
+internal fun JsonObject.int(key: String): Int? = jsonInt(key)
+internal fun JsonObject.long(key: String): Long? = jsonLong(key)

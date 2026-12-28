@@ -372,26 +372,17 @@ private fun CodexPluginsContent(
             selected = tab,
             onSelect = { tab = it },
             style = DsSlidingSelectorStyle.HighContrast,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            textStyle = MaterialTheme.typography.labelMedium.copy(
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-            ),
+            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = AgclioDesign.spacing.sm),
         )
         if (data == null && tab != 2) {
             Column(Modifier.padding(SettingsDesign.PageGutter)) {
                 if (error != null) {
-                    DsHintBanner(text = error, tone = DsStatusTone.DANGER)
-                    Spacer(Modifier.height(8.dp))
-                    if (tab == 1) {
-                        DsButton(
-                            text = stringResource(R.string.chat_screen_retry),
-                            onClick = { scope.launch { reload(1) } },
-                            kind = DsButtonKind.SECONDARY,
-                            minHeight = 36.dp,
-                            enabled = !loading
-                        )
-                    }
+                    DsHintBanner(
+                        text = error,
+                        tone = DsStatusTone.DANGER,
+                        actionLabel = if (tab == 1 && !loading) stringResource(R.string.chat_screen_retry) else null,
+                        onAction = if (tab == 1 && !loading) { { scope.launch { reload(1) } } } else null
+                    )
                 } else {
                     DsLoadingRow(stringResource(R.string.codex_plugins_page_loading_plugins))
                 }

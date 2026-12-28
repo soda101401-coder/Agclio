@@ -2,6 +2,11 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsButtonSize
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsSectionFooter
+import ai.antigem.ui.designsystem.DsInsetDivider
+import ai.antigem.ui.designsystem.DsGroupedCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -251,43 +256,80 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
             }
         }
         SystemSection.PROCESSES -> {
+            var showAllPorts by remember(distro) { mutableStateOf(false) }
             action(stringResource(R.string.linux_system_guest_ps)) { perform { ports = null; currentQuery = null; result = LinuxSystemManagement.processes(context, distro, policy) } }
-            action(stringResource(R.string.linux_system_ports)) { perform { result = null; currentQuery = null; ports = LinuxSystemManagement.ports(context, distro, policy) } }
+            action(stringResource(R.string.linux_system_ports)) { perform { result = null; currentQuery = null; showAllPorts = false; ports = LinuxSystemManagement.ports(context, distro, policy) } }
             ports?.let { report ->
-                Text(DateFormat.getDateTimeInstance().format(Date(report.observedAt)), style = AgclioDesign.typography.rowSubtitle)
-                if (!report.complete) DsHintBanner(text = stringResource(R.string.agclio_linux_panel_ports_partial), tone = DsStatusTone.WARNING)
-                if (report.sockets.isEmpty()) Text(stringResource(R.string.agclio_linux_panel_ports_empty), style = AgclioDesign.typography.rowSubtitle)
-                report.sockets.take(150).forEach { socket ->
-                    Text(socket.protocol.uppercase() + " · " + (socket.family ?: stringResource(R.string.agclio_linux_panel_unknown)) + " · " + socket.address + ":" + socket.port,
-                        style = AgclioDesign.typography.rowTitle)
-                    Text(linuxBindingLabel(socket.binding) + " · " + (socket.ownerObservation ?: stringResource(R.string.agclio_linux_panel_port_owner_unknown)), style = AgclioDesign.typography.rowSubtitle)
-                }
-                if (report.sockets.size > 150) Text(stringResource(R.string.agclio_linux_panel_port_limit, report.sockets.size), style = AgclioDesign.typography.rowSubtitle)
-                if (report.diagnostics.isNotBlank()) Text(report.diagnostics, style = AgclioDesign.typography.rowSubtitle)
-            }
-            Text(stringResource(R.string.runtime_local_executions_title), style = AgclioDesign.typography.rowTitle)
-            local.take(24).forEach { entry ->
-                val parts = listOfNotNull(
-                    linuxRoleLabel(entry.owner.role.name),
-                    entry.owner.agent?.name,
-                    linuxPhaseLabel(entry.phase.name),
-                    entry.exitCode?.let { stringResource(R.string.agclio_linux_panel_exit_code_short, it) }
+                DsSectionHeader(
+                    title = stringResource(R.string.linux_system_ports),
+                    subtitle = DateFormat.getDateTimeInstance().format(Date(report.observedAt))
                 )
-                Text(parts.joinToString(" · "), style = AgclioDesign.typography.rowSubtitle)
-            }
-            snapshot?.sessions.orEmpty().filter { it.environment == distro.container }.take(24).forEach { entry ->
-                val kindLabel = when (entry.kind.name.uppercase()) {
-                    "COMMAND" -> stringResource(R.string.agclio_linux_panel_background_command)
-                    "PTY" -> stringResource(R.string.agclio_linux_panel_persistent_terminal)
-                    else -> entry.kind.name
+                if (!report.complete) DsHintBanner(text = stringResource(R.string.agclio_linux_panel_ports_partial), tone = DsStatusTone.WARNING)
+                if (report.sockets.isEmpty()) {
+                    DsSectionFooter(stringResource(R.string.agclio_linux_panel_ports_empty))
+                } else {
+                    val maxSockets = report.sockets.take(150)
+                    val visibleSockets = if (showAllPorts) maxSockets else maxSockets.take(8)
+                    DsGroupedCard(containerColor = cardBg) {
+                        visibleSockets.forEachIndexed { idx, socket ->
+                            if (idx > 0) DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
+                            DsSettingsRow(
+                                title = socket.protocol.uppercase() + " · " + (socket.family ?: stringResource(R.string.agclio_linux_panel_unknown)) + " · " + socket.address + ":" + socket.port,
+                                subtitle = linuxBindingLabel(socket.binding) + " · " + (socket.ownerObservation ?: stringResource(R.string.agclio_linux_panel_port_owner_unknown))
+                            )
+                        }
+                        if (maxSockets.size > 8) {
+                            DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
+                            DsButton(
+                                text = if (showAllPorts) stringResource(R.string.agclio_status_collapse) else stringResource(R.string.agclio_execution_show_more_records, maxSockets.size - 8),
+                                onClick = { showAllPorts = !showAllPorts },
+                                kind = DsButtonKind.TEXT,
+                                size = DsButtonSize.COMPACT,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = AgclioDesign.spacing.xs)
+                            )
+                        }
+                    }
                 }
-                val phaseText = if (!connected && entry.phase.active) stringResource(R.string.agclio_linux_panel_state_unknown) else linuxPhaseLabel(entry.phase.name)
-                Text("$kindLabel · $phaseText · ${DateFormat.getDateTimeInstance().format(Date(entry.startedAt))}",
-                    style = AgclioDesign.typography.rowSubtitle)
+                if (report.sockets.size > 150) DsSectionFooter(stringResource(R.string.agclio_linux_panel_port_limit, report.sockets.size))
+                if (report.diagnostics.isNotBlank()) DsSectionFooter(report.diagnostics)
             }
-            tabs.filter { tab -> tab.runtime?.let { RuntimeEnvironments.independentDistro(it) } == distro && !tab.serviceOwned }.forEach { tab ->
-                val exited by tab.isExited.collectAsStateWithLifecycle()
-                Text(stringResource(R.string.agclio_linux_panel_terminal_label, stringResource(if (exited) R.string.agclio_linux_panel_terminal_exited else R.string.agclio_linux_panel_phase_running)), style = AgclioDesign.typography.rowSubtitle)
+            val distroSessions = snapshot?.sessions.orEmpty().filter { it.environment == distro.container }.take(24)
+            val distroTabs = tabs.filter { tab -> tab.runtime?.let { RuntimeEnvironments.independentDistro(it) } == distro && !tab.serviceOwned }
+            val localSlice = local.take(24)
+            if (localSlice.isNotEmpty() || distroSessions.isNotEmpty() || distroTabs.isNotEmpty()) {
+                DsSectionHeader(stringResource(R.string.runtime_local_executions_title))
+                DsGroupedCard(containerColor = cardBg) {
+                    var rowCount = 0
+                    localSlice.forEach { entry ->
+                        if (rowCount++ > 0) DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
+                        val title = listOfNotNull(linuxRoleLabel(entry.owner.role.name), entry.owner.agent?.name).joinToString(" · ")
+                        val sub = listOfNotNull(
+                            linuxPhaseLabel(entry.phase.name),
+                            entry.exitCode?.let { stringResource(R.string.agclio_linux_panel_exit_code_short, it) }
+                        ).joinToString(" · ")
+                        DsSettingsRow(title = title, subtitle = sub)
+                    }
+                    distroSessions.forEach { entry ->
+                        if (rowCount++ > 0) DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
+                        val kindLabel = when (entry.kind.name.uppercase()) {
+                            "COMMAND" -> stringResource(R.string.agclio_linux_panel_background_command)
+                            "PTY" -> stringResource(R.string.agclio_linux_panel_persistent_terminal)
+                            else -> entry.kind.name
+                        }
+                        val phaseText = if (!connected && entry.phase.active) stringResource(R.string.agclio_linux_panel_state_unknown) else linuxPhaseLabel(entry.phase.name)
+                        DsSettingsRow(
+                            title = kindLabel,
+                            subtitle = "$phaseText · ${DateFormat.getDateTimeInstance().format(Date(entry.startedAt))}"
+                        )
+                    }
+                    distroTabs.forEach { tab ->
+                        if (rowCount++ > 0) DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
+                        val exited by tab.isExited.collectAsStateWithLifecycle()
+                        DsSettingsRow(
+                            title = stringResource(R.string.agclio_linux_panel_terminal_label, stringResource(if (exited) R.string.agclio_linux_panel_terminal_exited else R.string.agclio_linux_panel_phase_running))
+                        )
+                    }
+                }
             }
         }
         SystemSection.STORAGE -> {
@@ -301,13 +343,19 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                     val summary = stringResource(R.string.linux_system_storage_partial)
                     DsHintBanner(text = (listOf(summary) + report.warnings).joinToString("\n"), tone = DsStatusTone.WARNING)
                 }
-                Text(stringResource(R.string.linux_system_storage_boundary), style = AgclioDesign.typography.rowSubtitle)
-                report.usage.forEach { (category, usage) ->
-                    Text(storageLabel(category), style = AgclioDesign.typography.rowTitle)
-                    Text(stringResource(R.string.linux_system_storage_usage,
-                        Formatter.formatFileSize(context, usage.logicalBytes), Formatter.formatFileSize(context, usage.allocatedBytes)),
-                        style = AgclioDesign.typography.rowSubtitle)
+                if (report.usage.isNotEmpty()) {
+                    DsGroupedCard(containerColor = cardBg) {
+                        report.usage.entries.forEachIndexed { idx, (category, usage) ->
+                            if (idx > 0) DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
+                            DsSettingsRow(
+                                title = storageLabel(category),
+                                subtitle = stringResource(R.string.linux_system_storage_usage,
+                                    Formatter.formatFileSize(context, usage.logicalBytes), Formatter.formatFileSize(context, usage.allocatedBytes))
+                            )
+                        }
+                    }
                 }
+                DsSectionFooter(stringResource(R.string.linux_system_storage_boundary))
                 Text(stringResource(R.string.linux_system_available, Formatter.formatFileSize(context, report.availableBytes)), style = AgclioDesign.typography.rowSubtitle)
                 Text(DateFormat.getDateTimeInstance().format(Date(report.scannedAt)), style = AgclioDesign.typography.rowSubtitle)
             }
