@@ -77,14 +77,7 @@ internal fun FileExplorerProjectsPage(
     var newProjectTemplate by remember(showNewProjectCard) { mutableStateOf("python") }
     var creatingProject by remember(showNewProjectCard) { mutableStateOf(false) }
     var createProjectError by remember(showNewProjectCard) { mutableStateOf<String?>(null) }
-    val projectTemplates = listOf(
-        "python" to "Python",
-        "node" to "Node.js",
-        "web" to "Web",
-        "kotlin" to "Kotlin",
-        "cpp" to "C++",
-        "blank" to stringResource(R.string.agclio_file_ui_blank_project)
-    )
+    val projectTemplates = workspaceProjectTemplates()
 
     LaunchedEffect(listState) {
         snapshotFlow { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 }
@@ -170,7 +163,7 @@ internal fun FileExplorerProjectsPage(
                                     }
                                 },
                                 secondaryEnabled = !creatingProject,
-                                primaryEnabled = newProjectName.isNotBlank() && !creatingProject && !newProjectName.contains('/'),
+                                primaryEnabled = isValidWorkspaceProjectName(newProjectName) && !creatingProject,
                                 primaryLoading = creatingProject
                             )
                         }

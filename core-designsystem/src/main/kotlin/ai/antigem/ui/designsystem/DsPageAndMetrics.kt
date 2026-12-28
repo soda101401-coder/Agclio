@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.rememberScrollState
@@ -159,32 +160,70 @@ fun DsPageFrame(
 
 /** One data tile; caller supplies formatted, localized value and provenance. */
 @Composable
-fun DsMetricTile(label: String, value: String, modifier: Modifier = Modifier, detail: String? = null) {
-    Surface(modifier = modifier, color = dsGroupedCanvasColor(),
-        shape = RoundedCornerShape(AgclioDesign.radii.md)) {
-        Column(Modifier.padding(AgclioDesign.spacing.md),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
+fun DsMetricTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    detail: String? = null,
+    containerColor: Color = dsGroupedCanvasColor(),
+    tone: DsStatusTone = DsStatusTone.NEUTRAL,
+    valueStyle: TextStyle = MaterialTheme.typography.titleLarge,
+    rollingValue: Boolean = false,
+) {
+    val readableOnSurface = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface)
+    val readableMuted = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurfaceVariant)
+    val valueColor = if (tone == DsStatusTone.NEUTRAL) {
+        readableOnSurface
+    } else {
+        dsReadableForeground(containerColor, dsStatusContentColor(tone), 3f)
+    }
+    val resolvedValueStyle = valueStyle.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.SemiBold)
+    Surface(
+        modifier = modifier,
+        color = containerColor,
+        contentColor = readableOnSurface,
+        shape = RoundedCornerShape(AgclioDesign.radii.md),
+        border = null,
+        tonalElevation = AgclioDesign.elevation.flat,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(AgclioDesign.spacing.md),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+        ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = readableMuted,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.SemiBold),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (rollingValue) {
+                DsRollingText(
+                    text = value,
+                    style = resolvedValueStyle,
+                    color = valueColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else {
+                Text(
+                    text = value,
+                    style = resolvedValueStyle,
+                    color = valueColor,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             if (!detail.isNullOrBlank()) {
                 Text(
                     text = detail,
                     style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = readableMuted,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

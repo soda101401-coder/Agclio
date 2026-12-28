@@ -32,6 +32,19 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 
+@Composable
+internal fun workspaceProjectTemplates(): List<Pair<String, String>> = listOf(
+    "python" to "Python",
+    "node" to "Node.js",
+    "web" to "Web",
+    "kotlin" to "Kotlin",
+    "cpp" to "C++",
+    "blank" to stringResource(R.string.agclio_file_ui_blank_project),
+)
+
+internal fun isValidWorkspaceProjectName(name: String): Boolean =
+    name.isNotBlank() && '/' !in name
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NewProjectSheet(
@@ -46,11 +59,8 @@ internal fun NewProjectSheet(
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
-    val templates = listOf(
-        "python" to "Python", "node" to "Node.js", "web" to "Web", "kotlin" to "Kotlin", "cpp" to "C++",
-        "blank" to stringResource(R.string.agclio_file_ui_blank_project),
-    )
-    val canCreate = name.isNotBlank() && '/' !in name && !busy
+    val templates = workspaceProjectTemplates()
+    val canCreate = isValidWorkspaceProjectName(name) && !busy
     DsBottomSheet(onDismiss = { if (!busy) onDismiss() }, imePadding = true, dismissible = !busy) {
         BackHandler(enabled = choosingTemplate) { choosingTemplate = false }
         DsMorphingContent(

@@ -6,7 +6,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,9 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,9 +39,8 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsMetricBar
-import ai.antigem.ui.designsystem.DsCard
+import ai.antigem.ui.designsystem.DsMetricTile
 import ai.antigem.ui.designsystem.DsRollingText
-import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsStatusTone
 import java.util.Locale
@@ -114,52 +110,6 @@ internal fun CleanStatRow(
 }
 
 @Composable
-private fun RollingMetricTile(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-    detail: String? = null,
-) {
-    DsCard(
-        modifier = modifier,
-        containerColor = dsGroupedCanvasColor(),
-        borderColor = Color.Transparent,
-        cornerRadius = AgclioDesign.radii.md,
-        contentPadding = PaddingValues(AgclioDesign.spacing.md),
-        flat = true,
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            DsRollingText(
-                text = value,
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontFeatureSettings = "tnum",
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (!detail.isNullOrBlank()) {
-                Text(
-                    text = detail,
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun ReplyConsumptionRows(usage: TokenUsage?) {
     if (usage == null) return
     replyConsumptionLabel(usage)?.let { value ->
@@ -182,16 +132,18 @@ internal fun UsageTokenPair(input: Long?, output: Long?, cumulative: Boolean = f
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
     ) {
-        RollingMetricTile(
+        DsMetricTile(
             label = if (cumulative) "累计输入" else stringResource(R.string.reply_usage_input),
             value = input?.let(::formatMetricTileCount) ?: "—",
             detail = "tokens",
+            rollingValue = true,
             modifier = Modifier.weight(1f)
         )
-        RollingMetricTile(
+        DsMetricTile(
             label = if (cumulative) "累计输出" else stringResource(R.string.reply_usage_output),
             value = output?.let(::formatMetricTileCount) ?: "—",
             detail = "tokens",
+            rollingValue = true,
             modifier = Modifier.weight(1f)
         )
     }

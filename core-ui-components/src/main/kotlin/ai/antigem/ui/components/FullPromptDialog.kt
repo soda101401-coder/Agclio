@@ -1,48 +1,15 @@
 package ai.antigem.ui.components
 
-import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.core.resources.R
-import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.designsystem.DsBottomSheet
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import androidx.compose.ui.res.stringResource
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material3.ExperimentalMaterial3Api
+import ai.antigem.domain.model.ChatMessage
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import ai.antigem.domain.model.ChatMessage
 
 /**
  * The prompt a user message actually sent: a voice request's full prompt, else the text before the chat collapsed its
@@ -57,12 +24,9 @@ private val HIDDEN_TAG = Regex("</?(antigem-expansion|attached-files)\\b[^>]*>")
  * A user message exactly as it went to the agent, nothing hidden: the app's hidden parts (global context, Agent memory,
  * slash-command and plugin expansions, the attached-files list) are shown with their tags highlighted. For debugging.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FullPromptDialog(prompt: String, attachmentCount: Int = 0, onDismiss: () -> Unit) {
-    val context = LocalContext.current
     val accent = MaterialTheme.colorScheme.primary
-    val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
     val styled = remember(prompt, accent) {
         buildAnnotatedString {
             var last = 0
@@ -81,49 +45,19 @@ fun FullPromptDialog(prompt: String, attachmentCount: Int = 0, onDismiss: () -> 
         if (prompt.contains("<attached-files>")) append(" · file list")
     }
 
-    DsBottomSheet(
-        onDismiss = onDismiss,
+    DsTextInspectionSheet(
         title = stringResource(R.string.full_prompt_dialog_full_prompt),
         subtitle = stats,
-        skipPartiallyExpanded = true
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.85f)
-                .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
-                .padding(bottom = AgclioDesign.spacing.md)
-        ) {
-            Text(
-                if (attachmentCount > 0) stringResource(R.string.full_prompt_dialog_description_with_attachments, attachmentCount)
-                else stringResource(R.string.full_prompt_dialog_description),
-                style = AgclioDesign.typography.rowSubtitle, color = muted,
-            )
-            Spacer(Modifier.height(AgclioDesign.spacing.sm))
-            DsInsetBlock(
-                radius = AgclioDesign.radii.md,
-                modifier = Modifier.fillMaxWidth().weight(1f)
-            ) {
-                SelectionContainer {
-                    Text(
-                        styled,
-                        style = AgclioDesign.typography.codeBlock,
-                        modifier = Modifier.verticalScroll(rememberScrollState()).padding(AgclioDesign.spacing.md)
-                    )
-                }
-            }
-            DsButton(
-                text = stringResource(R.string.full_prompt_dialog_copy_all),
-                onClick = {
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("Full prompt", prompt))
-                    AppToastHelper.showToast(context.getString(R.string.full_prompt_dialog_copied), ChatToastType.SUCCESS)
-                },
-                kind = DsButtonKind.PRIMARY,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = AgclioDesign.spacing.sm)
-            )
-        }
-    }
+        description = if (attachmentCount > 0) {
+            stringResource(R.string.full_prompt_dialog_description_with_attachments, attachmentCount)
+        } else {
+            stringResource(R.string.full_prompt_dialog_description)
+        },
+        text = styled,
+        copyText = prompt,
+        clipLabel = "Full prompt",
+        copyLabel = stringResource(R.string.full_prompt_dialog_copy_all),
+        copiedMessage = stringResource(R.string.full_prompt_dialog_copied),
+        onDismiss = onDismiss,
+    )
 }

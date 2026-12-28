@@ -36,6 +36,66 @@ private enum class McpEditMode(val label: String) {
     RAW("JSON")
 }
 
+private fun parseLenientHeaderLines(text: String): Map<String, String> = buildMap {
+    text.lines().forEach { line ->
+        val trimmed = line.trim()
+        if (trimmed.isNotBlank()) {
+            val delimiter = if (trimmed.contains(':')) ':' else if (trimmed.contains('=')) '=' else null
+            if (delimiter != null) {
+                val parts = trimmed.split(delimiter, limit = 2)
+                val k = parts[0].trim()
+                val v = parts[1].trim()
+                if (k.isNotBlank()) put(k, v)
+            }
+        }
+    }
+}
+
+private fun parseLenientEnvLines(text: String): Map<String, String> = buildMap {
+    text.lines().forEach { line ->
+        val parts = line.split("=", limit = 2)
+        if (parts.size == 2 && parts[0].trim().isNotBlank()) {
+            put(parts[0].trim(), parts[1].trim())
+        }
+    }
+}
+
+private fun serializeMcpServerJson(
+    isRemote: Boolean,
+    serverUrl: String,
+    headers: Map<String, String>,
+    command: String,
+    args: List<String>,
+    cwd: String,
+    env: Map<String, String>,
+    disabled: Boolean,
+): String {
+    val obj = org.json.JSONObject()
+    if (isRemote) {
+        obj.put("serverUrl", serverUrl)
+        if (headers.isNotEmpty()) {
+            val hObj = org.json.JSONObject()
+            headers.forEach { (k, v) -> hObj.put(k, v) }
+            obj.put("headers", hObj)
+        }
+    } else {
+        obj.put("command", command)
+        if (args.isNotEmpty()) {
+            val arr = org.json.JSONArray()
+            args.forEach { arr.put(it) }
+            obj.put("args", arr)
+        }
+        if (cwd.isNotBlank()) obj.put("cwd", cwd)
+        if (env.isNotEmpty()) {
+            val envObj = org.json.JSONObject()
+            env.forEach { (k, v) -> envObj.put(k, v) }
+            obj.put("env", envObj)
+        }
+    }
+    if (disabled) obj.put("disabled", true)
+    return obj.toString(2)
+}
+
 @Composable
 internal fun AddEditMcpServerDialog(
     initialSpec: ai.antigem.domain.model.McpServerSpec?,
@@ -58,57 +118,16 @@ internal fun AddEditMcpServerDialog(
     var envText by remember { mutableStateOf(initialSpec?.env?.map { "${it.key}=${it.value}" }?.joinToString("\n") ?: "") }
     var validationError by remember { mutableStateOf<String?>(null) }
 
-    fun buildJsonFromFields(): String {
-        val obj = org.json.JSONObject()
-        if (mode == McpEditMode.SSE || serverUrl.isNotBlank()) {
-            obj.put("serverUrl", serverUrl.trim())
-            val headersMap = mutableMapOf<String, String>()
-            headersText.lines().forEach { line ->
-                val trimmed = line.trim()
-                if (trimmed.isNotBlank()) {
-                    val delimiter = if (trimmed.contains(':')) ':' else if (trimmed.contains('=')) '=' else null
-                    if (delimiter != null) {
-                        val parts = trimmed.split(delimiter, limit = 2)
-                        val k = parts[0].trim()
-                        val v = parts[1].trim()
-                        if (k.isNotBlank()) headersMap[k] = v
-                    }
-                }
-            }
-            if (headersMap.isNotEmpty()) {
-                val hObj = org.json.JSONObject()
-                headersMap.forEach { (k, v) -> hObj.put(k, v) }
-                obj.put("headers", hObj)
-            }
-        } else {
-            obj.put("command", command.trim())
-            val argsList = splitMcpCommand(argsText)
-            if (argsList.isNotEmpty()) {
-                val arr = org.json.JSONArray()
-                argsList.forEach { arr.put(it) }
-                obj.put("args", arr)
-            }
-            if (cwdText.trim().isNotBlank()) {
-                obj.put("cwd", cwdText.trim())
-            }
-            val envMap = mutableMapOf<String, String>()
-            envText.lines().forEach { line ->
-                val parts = line.split("=", limit = 2)
-                if (parts.size == 2 && parts[0].trim().isNotBlank()) {
-                    envMap[parts[0].trim()] = parts[1].trim()
-                }
-            }
-            if (envMap.isNotEmpty()) {
-                val envObj = org.json.JSONObject()
-                envMap.forEach { (k, v) -> envObj.put(k, v) }
-                obj.put("env", envObj)
-            }
-        }
-        if (initialSpec?.disabled == true) {
-            obj.put("disabled", true)
-        }
-        return obj.toString(2)
-    }
+    fun buildJsonFromFields(): String = serializeMcpServerJson(
+        isRemote = mode == McpEditMode.SSE || serverUrl.isNotBlank(),
+        serverUrl = serverUrl.trim(),
+        headers = parseLenientHeaderLines(headersText),
+        command = command.trim(),
+        args = splitMcpCommand(argsText),
+        cwd = cwdText.trim(),
+        env = parseLenientEnvLines(envText),
+        disabled = initialSpec?.disabled == true,
+    )
 
     fun parseFieldsFromJson(rawJson: String) {
         try {
@@ -156,30 +175,16 @@ internal fun AddEditMcpServerDialog(
     var rawJsonText by remember {
         mutableStateOf(
             if (initialSpec != null) {
-                val obj = org.json.JSONObject()
-                if (initialSpec.serverUrl.isNotBlank()) {
-                    obj.put("serverUrl", initialSpec.serverUrl)
-                    if (initialSpec.headers.isNotEmpty()) {
-                        val h = org.json.JSONObject()
-                        initialSpec.headers.forEach { (k, v) -> h.put(k, v) }
-                        obj.put("headers", h)
-                    }
-                } else {
-                    obj.put("command", initialSpec.command)
-                    if (initialSpec.args.isNotEmpty()) {
-                        val arr = org.json.JSONArray()
-                        initialSpec.args.forEach { arr.put(it) }
-                        obj.put("args", arr)
-                    }
-                    if (initialSpec.cwd.isNotBlank()) obj.put("cwd", initialSpec.cwd)
-                    if (initialSpec.env.isNotEmpty()) {
-                        val envObj = org.json.JSONObject()
-                        initialSpec.env.forEach { (k, v) -> envObj.put(k, v) }
-                        obj.put("env", envObj)
-                    }
-                }
-                if (initialSpec.disabled) obj.put("disabled", true)
-                obj.toString(2)
+                serializeMcpServerJson(
+                    isRemote = initialSpec.serverUrl.isNotBlank(),
+                    serverUrl = initialSpec.serverUrl,
+                    headers = initialSpec.headers,
+                    command = initialSpec.command,
+                    args = initialSpec.args,
+                    cwd = initialSpec.cwd,
+                    env = initialSpec.env,
+                    disabled = initialSpec.disabled,
+                )
             } else {
                 """{
   "command": "npx",
@@ -245,13 +250,7 @@ internal fun AddEditMcpServerDialog(
                     return@SettingsEditor
                 }
                 val argsList = splitMcpCommand(argsText)
-                val envMap = mutableMapOf<String, String>()
-                envText.lines().forEach { line ->
-                    val parts = line.split("=", limit = 2)
-                    if (parts.size == 2 && parts[0].trim().isNotBlank()) {
-                        envMap[parts[0].trim()] = parts[1].trim()
-                    }
-                }
+                val envMap = parseLenientEnvLines(envText)
                 val spec = ai.antigem.domain.model.McpServerSpec(
                     serverName = cleanName,
                     command = cleanCmd,
@@ -267,19 +266,7 @@ internal fun AddEditMcpServerDialog(
                     validationError = context.getString(R.string.review_ui_mcp_url_required)
                     return@SettingsEditor
                 }
-                val headersMap = mutableMapOf<String, String>()
-                headersText.lines().forEach { line ->
-                    val trimmed = line.trim()
-                    if (trimmed.isNotBlank()) {
-                        val delimiter = if (trimmed.contains(':')) ':' else if (trimmed.contains('=')) '=' else null
-                        if (delimiter != null) {
-                            val parts = trimmed.split(delimiter, limit = 2)
-                            val k = parts[0].trim()
-                            val v = parts[1].trim()
-                            if (k.isNotBlank()) headersMap[k] = v
-                        }
-                    }
-                }
+                val headersMap = parseLenientHeaderLines(headersText)
                 val spec = ai.antigem.domain.model.McpServerSpec(
                     serverName = cleanName,
                     serverUrl = cleanUrl,

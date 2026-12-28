@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -159,9 +158,13 @@ fun DsMetricTileRow(
                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
             ) {
                 rowItems.forEach { item ->
-                    DsDashboardMetricTile(
-                        item = item,
+                    DsMetricTile(
+                        label = item.label,
+                        value = item.value,
+                        detail = item.caption,
                         containerColor = containerColor,
+                        tone = item.tone,
+                        valueStyle = MaterialTheme.typography.titleMedium,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
@@ -170,64 +173,6 @@ fun DsMetricTileRow(
                 if (rowItems.size == 1) {
                     Spacer(modifier = Modifier.weight(1f))
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DsDashboardMetricTile(
-    item: DsMetricTileData,
-    containerColor: Color,
-    modifier: Modifier = Modifier
-) {
-    val readableOnSurface = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface)
-    val readableMuted = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurfaceVariant)
-    val valueColor = if (item.tone == DsStatusTone.NEUTRAL) {
-        readableOnSurface
-    } else {
-        dsReadableForeground(containerColor, dsStatusContentColor(item.tone), 3f)
-    }
-    Surface(
-        modifier = modifier,
-        color = containerColor,
-        contentColor = readableOnSurface,
-        shape = RoundedCornerShape(AgclioDesign.radii.md),
-        border = null,
-        tonalElevation = AgclioDesign.elevation.flat
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(AgclioDesign.spacing.md),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-        ) {
-            Text(
-                text = item.label,
-                style = MaterialTheme.typography.labelMedium,
-                color = readableMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = item.value,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontFeatureSettings = "tnum",
-                    fontWeight = FontWeight.SemiBold
-                ),
-                color = valueColor,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (!item.caption.isNullOrBlank()) {
-                Text(
-                    text = item.caption,
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = readableMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
         }
     }

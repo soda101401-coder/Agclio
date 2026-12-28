@@ -55,6 +55,25 @@ internal data class McpDraft(
 
 private enum class McpInput { REMOTE, LOCAL }
 
+private val MCP_NAME_REGEX = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+
+private fun isValidMcpName(name: String): Boolean = MCP_NAME_REGEX.matches(name.trim())
+
+private fun McpDraft.toValidatedCandidate(): McpDraft? = takeIf {
+    isValidMcpName(it.name) && if (it.remote) {
+        val trimmedUrl = it.url.trim()
+        trimmedUrl.startsWith("http://") || trimmedUrl.startsWith("https://")
+    } else {
+        !splitMcpCommand(it.command).firstOrNull().isNullOrBlank()
+    }
+}
+
+@Composable
+private fun mcpInputOptions(): List<DsSegmentOption<McpInput>> = listOf(
+    DsSegmentOption(McpInput.REMOTE, stringResource(R.string.codex_mcp_page_remote_http)),
+    DsSegmentOption(McpInput.LOCAL, stringResource(R.string.codex_mcp_page_local_command)),
+)
+
 @Composable
 internal fun AgentMcpServerEditor(
     initial: McpDraft,
@@ -65,9 +84,9 @@ internal fun AgentMcpServerEditor(
     var d by remember { mutableStateOf(initial) }
     var saving by remember { mutableStateOf(false) }
     var mode by remember { mutableStateOf(if (initial.remote) McpInput.REMOTE else McpInput.LOCAL) }
-    val nameOk=Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,63}").matches(d.name.trim())
-    val candidate=d.takeIf{nameOk&&(if(it.remote)it.url.trim().startsWith("http://")||it.url.trim().startsWith("https://") else !splitMcpCommand(it.command).firstOrNull().isNullOrBlank())}
-    val modeOptions=listOf(DsSegmentOption(McpInput.REMOTE,stringResource(R.string.codex_mcp_page_remote_http)),DsSegmentOption(McpInput.LOCAL,stringResource(R.string.codex_mcp_page_local_command)))
+    val nameOk = isValidMcpName(d.name)
+    val candidate = d.toValidatedCandidate()
+    val modeOptions = mcpInputOptions()
     SettingsEditor(
         title = if (initial.isNew) stringResource(R.string.codex_mcp_page_add_an_mcp_server) else stringResource(R.string.claude_providers_page_edit, initial.name.toString()),
         canSave = candidate != null && !saving,
@@ -108,18 +127,9 @@ internal fun AgentMcpAddSheet(
     var draft by remember(initial) { mutableStateOf(initial) }
     var saving by remember(initial) { mutableStateOf(false) }
     var mode by remember(initial) { mutableStateOf(if (initial.remote) McpInput.REMOTE else McpInput.LOCAL) }
-    val nameOk = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,63}").matches(draft.name.trim())
-    val candidate = draft.takeIf {
-        nameOk && if (it.remote) {
-            it.url.trim().startsWith("http://") || it.url.trim().startsWith("https://")
-        } else {
-            !splitMcpCommand(it.command).firstOrNull().isNullOrBlank()
-        }
-    }
-    val modeOptions = listOf(
-        DsSegmentOption(McpInput.REMOTE, stringResource(R.string.codex_mcp_page_remote_http)),
-        DsSegmentOption(McpInput.LOCAL, stringResource(R.string.codex_mcp_page_local_command))
-    )
+    val nameOk = isValidMcpName(draft.name)
+    val candidate = draft.toValidatedCandidate()
+    val modeOptions = mcpInputOptions()
     SettingsSheet(
         title = stringResource(R.string.codex_mcp_page_add_an_mcp_server),
         subtitle = subtitle,
@@ -286,7 +296,7 @@ internal fun SharedMcpAddContent(manager:SharedMcpManager,initial:McpDraft=McpDr
     var showArgs by remember{mutableStateOf(false)};var busy by remember{mutableStateOf(false)}
     var result by remember{mutableStateOf<SharedMcpImportResult?>(null)}
     var failed by remember{mutableStateOf(false)}
-    val nameOk=Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,63}").matches(d.name.trim())
+    val nameOk = isValidMcpName(d.name)
     val parsed=remember(raw){parseSharedMcpImport(raw)}
     val manualEntry=remember(d){runCatching{
         require(nameOk)
@@ -305,7 +315,7 @@ internal fun SharedMcpAddContent(manager:SharedMcpManager,initial:McpDraft=McpDr
         DsButton(text=stringResource(R.string.browser_screen_dismiss),onClick=onDismiss,kind=DsButtonKind.PRIMARY);return
     }
     if(manual){
-        val modes=listOf(DsSegmentOption(McpInput.REMOTE,stringResource(R.string.codex_mcp_page_remote_http)),DsSegmentOption(McpInput.LOCAL,stringResource(R.string.codex_mcp_page_local_command)))
+        val modes = mcpInputOptions()
         AgentMcpServerFormFields(d,{if(!busy)d=it},if(d.remote)McpInput.REMOTE else McpInput.LOCAL,{if(!busy)d=d.copy(remote=it==McpInput.REMOTE)},modes,nameOk,true,busy,stringResource(R.string.shared_mcp_scope))
     }else{
         DsTextField(value=raw,onValueChange={if(!busy){raw=it.take(MCP_IMPORT_LIMIT+1);failed=false}},singleLine=false,minLines=3,maxLines=6,enabled=!busy,

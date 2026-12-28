@@ -1,31 +1,16 @@
 package ai.antigem.ui.components
 
-import ai.antigem.theme.AgclioDesign
-import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
-import ai.antigem.ui.designsystem.DsBottomSheet
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsPresetChip
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.WrapText
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.AnnotatedString
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -33,13 +18,11 @@ import org.json.JSONObject
 
 private const val MAX_PRETTY_PRINT_LENGTH = 256 * 1024
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RawPayloadDialog(
     payloadJson: String,
     onDismiss: () -> Unit
 ) {
-    val context = LocalContext.current
     var wrapLines by remember { mutableStateOf(true) }
 
     val prettyJson by produceState(initialValue = payloadJson, payloadJson) {
@@ -57,19 +40,22 @@ fun RawPayloadDialog(
                 } else {
                     payloadJson
                 }
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 payloadJson
             }
         }
     }
 
-    val verticalScroll = rememberScrollState()
-    val horizontalScroll = rememberScrollState()
-
-    DsBottomSheet(
-        onDismiss = onDismiss,
+    DsTextInspectionSheet(
         title = stringResource(R.string.raw_payload_dialog_raw_request_payload),
         subtitle = stringResource(R.string.raw_payload_dialog_formatted_json_payload),
+        text = AnnotatedString(prettyJson),
+        copyText = prettyJson,
+        clipLabel = "Raw Payload JSON",
+        copyLabel = stringResource(R.string.raw_payload_dialog_copy_json),
+        copiedMessage = stringResource(R.string.raw_payload_dialog_copied),
+        onDismiss = onDismiss,
+        wrapLines = wrapLines,
         headerActions = {
             DsPresetChip(
                 label = if (wrapLines) stringResource(R.string.raw_payload_dialog_wrap_on) else stringResource(R.string.raw_payload_dialog_wrap_off),
@@ -78,60 +64,5 @@ fun RawPayloadDialog(
                 leadingIcon = DsRoundedIcons.WrapText
             )
         },
-        skipPartiallyExpanded = true
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.85f)
-                .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
-                .padding(bottom = AgclioDesign.spacing.md)
-        ) {
-
-            // JSON Content Box
-            Surface(
-                shape = RoundedCornerShape(AgclioDesign.radii.md),
-                color = AppColors.codeBg,
-                border = BorderStroke(AgclioDesign.borders.hairline, AppColors.codeText.copy(alpha = AgclioDesign.alpha.hairlineBorder)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-            ) {
-                val boxModifier = if (wrapLines) {
-                    Modifier
-                        .fillMaxSize()
-                        .padding(AgclioDesign.spacing.md)
-                        .verticalScroll(verticalScroll)
-                } else {
-                    Modifier
-                        .fillMaxSize()
-                        .padding(AgclioDesign.spacing.md)
-                        .verticalScroll(verticalScroll)
-                        .horizontalScroll(horizontalScroll)
-                }
-
-                Box(modifier = boxModifier) {
-                    Text(
-                        text = prettyJson,
-                        style = AgclioDesign.typography.codeBlock,
-                        color = AppColors.codeText,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(AgclioDesign.spacing.md))
-
-            DsButton(
-                text = stringResource(R.string.raw_payload_dialog_copy_json),
-                onClick = {
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("Raw Payload JSON", prettyJson))
-                    AppToastHelper.showToast(context.getString(R.string.raw_payload_dialog_copied), ChatToastType.SUCCESS)
-                },
-                kind = DsButtonKind.PRIMARY,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-    }
+    )
 }
