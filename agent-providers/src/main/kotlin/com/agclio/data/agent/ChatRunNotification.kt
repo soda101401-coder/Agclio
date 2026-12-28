@@ -179,7 +179,7 @@ class ChatRunNotification(private val app: Application) {
 
         internal fun bindConversation(intent: Intent, id: String) {
             intent.action = OPEN_ACTION
-            intent.data = Uri.Builder().scheme("antigem").authority("live-run").appendPath(id).build()
+            intent.data = Uri.Builder().scheme("agclio").authority("live-run").appendPath(id).build()
             intent.putExtra(EXTRA_CONVERSATION, id)
         }
     }

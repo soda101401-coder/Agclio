@@ -132,7 +132,7 @@ fn verify_keystore_cert(
     }
     let actual = sha256_bytes(&output.stdout);
     if actual != expected_cert_sha256 {
-        return Err("Release keystore certificate does not match the AntiGem CN signing certificate.".to_string());
+        return Err("Release keystore certificate does not match the Agclio signing certificate.".to_string());
     }
     Ok(())
 }
@@ -516,7 +516,7 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
             .map(|s| s.trim().to_lowercase())
             .ok_or("Failed to parse Signer #1 certificate SHA-256 digest")?;
         if actual_cert != expected_cert {
-            return Err("Built APK certificate does not match the AntiGem CN signing certificate.".to_string());
+            return Err("Built APK certificate does not match the Agclio signing certificate.".to_string());
         }
     }
 

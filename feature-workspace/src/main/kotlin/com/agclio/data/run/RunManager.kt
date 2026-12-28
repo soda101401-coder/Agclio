@@ -66,7 +66,7 @@ data class RunEntry(
  */
 object RunManager {
     private const val TAG = "RunManager"
-    private val EXIT_MARKER = Regex("""\[antigem-run exit (\d+)\]""")
+    private val EXIT_MARKER = Regex("""\[agclio-run exit (\d+)\]""")
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val _runs = MutableStateFlow<List<RunEntry>>(emptyList())
@@ -280,10 +280,10 @@ object RunManager {
         val header = "printf '\\033[1;32m▶ %s\\033[0m\\n' ${shellQuote(command)}"
         if (sshSettings != null) {
             val (host, port, user, pass) = sshSettings
-            val tmux = "antigem-run-" + id.take(8)
+            val tmux = "agclio-run-" + id.take(8)
             val cd = if (dir != null) "cd ${shellQuote(dir)} || exit 1; " else ""
             // Typed into the session's shell: the exit marker carries the code, then the shell (and the tmux session) ends
-            val typed = "$cd$header; $command\n__rc=\$?; printf '\\n[antigem-run exit %d]\\n' \$__rc; exit \$__rc"
+            val typed = "$cd$header; $command\n__rc=\$?; printf '\\n[agclio-run exit %d]\\n' \$__rc; exit \$__rc"
             Log.d(TAG, "remote run $name in $dir (tmux $tmux)")
             val session = LocalPtySession(
                 id = "run_$id",

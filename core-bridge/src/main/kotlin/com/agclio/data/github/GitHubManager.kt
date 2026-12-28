@@ -42,7 +42,7 @@ object GitHubManager {
     private const val HOST = "github.com"
     /** Extra scopes on top of gh's defaults (repo, read:org, gist): workflow lets git push .github/workflows files. */
     private const val EXTRA_SCOPES = "workflow"
-    private const val LOGIN_PID_FILE = "\"\${TMPDIR:-/tmp}/antigem-gh-login.pid\""
+    private const val LOGIN_PID_FILE = "\"\${TMPDIR:-/tmp}/agclio-gh-login.pid\""
     const val TOKEN_URL = "https://github.com/settings/tokens/new?scopes=repo,read:org,gist,workflow&description=Agclio"
     const val INSTALL_DOCS_URL = "https://github.com/cli/cli#installation"
 
@@ -263,7 +263,7 @@ object GitHubManager {
                 var stdinFile: File? = null
                 try {
                     val redirect = if (stdin != null) {
-                        val file = File.createTempFile("antigem-gh-", ".in", File(runtime.temporaryPath))
+                        val file = File.createTempFile("agclio-gh-", ".in", File(runtime.temporaryPath))
                         stdinFile = file
                         check(file.setReadable(false, false) && file.setReadable(true, true))
                         check(file.setWritable(false, false) && file.setWritable(true, true))

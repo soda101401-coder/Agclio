@@ -62,7 +62,7 @@ fun IdeExecutionRunnerSheet(
     // Remote mode: the command runs on the server, in its own tmux session reached over SSH (a PC in use only when it
     // allows a shell for this phone; otherwise here)
     val remoteRun = remember(sessionKey) { com.agclio.data.preferences.AuthPreferences.remoteShell }
-    val runSessionName = remember(sessionKey) { "antigem-run-" + UUID.randomUUID().toString().take(8) }
+    val runSessionName = remember(sessionKey) { "agclio-run-" + UUID.randomUUID().toString().take(8) }
 
     val sessionState = remember(sessionKey) { mutableStateOf<LocalPtySession?>(null) }
     LaunchedEffect(sessionKey) {

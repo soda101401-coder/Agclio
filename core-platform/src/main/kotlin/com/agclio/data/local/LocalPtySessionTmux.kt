@@ -234,15 +234,15 @@ internal fun LocalPtySession.createTmuxParser(): TmuxControlParser = TmuxControl
             }
         } else if (data.isNotEmpty()) {
             val str = String(data, Charsets.UTF_8)
-            if (str.contains("ANTIGEM_INFO:")) {
+            if (str.contains("AGCLIO_INFO:")) {
                 val line =
-                    str.lines().find { it.contains("ANTIGEM_INFO:") }?.substringAfter("ANTIGEM_INFO:")?.trim()
+                    str.lines().find { it.contains("AGCLIO_INFO:") }?.substringAfter("AGCLIO_INFO:")?.trim()
                 if (!line.isNullOrEmpty()) {
-                    handleAntigemInfo(line)
+                    handleAgclioInfo(line)
                 }
-            } else if (str.contains("ANTIGEM_PANE_ID:")) {
+            } else if (str.contains("AGCLIO_PANE_ID:")) {
                 val extracted =
-                    str.lines().find { it.contains("ANTIGEM_PANE_ID:") }?.substringAfter("ANTIGEM_PANE_ID:")?.trim()
+                    str.lines().find { it.contains("AGCLIO_PANE_ID:") }?.substringAfter("AGCLIO_PANE_ID:")?.trim()
                 if (!extracted.isNullOrEmpty()) {
                     assignedPaneId = extracted
                     Log.d(TAG, "[$id] Bound session to pane $assignedPaneId from command response")
@@ -273,13 +273,13 @@ internal fun LocalPtySession.createTmuxParser(): TmuxControlParser = TmuxControl
         }
     },
     onUnhandledEvent = { event ->
-        if (event.contains("ANTIGEM_INFO:")) {
-            val line = event.substringAfter("ANTIGEM_INFO:").trim()
+        if (event.contains("AGCLIO_INFO:")) {
+            val line = event.substringAfter("AGCLIO_INFO:").trim()
             if (line.isNotEmpty()) {
-                handleAntigemInfo(line)
+                handleAgclioInfo(line)
             }
-        } else if (event.contains("ANTIGEM_PANE_ID:")) {
-            val extracted = event.substringAfter("ANTIGEM_PANE_ID:").trim()
+        } else if (event.contains("AGCLIO_PANE_ID:")) {
+            val extracted = event.substringAfter("AGCLIO_PANE_ID:").trim()
             if (extracted.isNotEmpty()) {
                 assignedPaneId = extracted
                 Log.d(TAG, "[$id] Bound session to pane $assignedPaneId from unhandled event")
@@ -288,7 +288,7 @@ internal fun LocalPtySession.createTmuxParser(): TmuxControlParser = TmuxControl
     }
 )
 
-private fun LocalPtySession.handleAntigemInfo(infoStr: String) {
+private fun LocalPtySession.handleAgclioInfo(infoStr: String) {
     val parts = infoStr.split("|")
     val winIdx = parts.getOrNull(0)?.toIntOrNull() ?: tmuxWindowIndex ?: 1
     val winName = parts.getOrNull(1) ?: ""
@@ -377,7 +377,7 @@ internal fun LocalPtySession.requestInfoUpdateImpl() {
                 val target = assignedPaneId ?: (tmuxWindowIndex?.let { "$tmuxSessionName:$it" } ?: "")
                 val targetArg = if (target.isNotEmpty()) "-t $target " else ""
                 val cmd =
-                    "display-message ${targetArg}-p \"ANTIGEM_INFO:#{window_index}|#{window_name}|#{pane_current_path}|#{pane_id}|#{alternate_on}|#{mouse_any_flag}|#{mouse_sgr_flag}|#{window_id}\"\n"
+                    "display-message ${targetArg}-p \"AGCLIO_INFO:#{window_index}|#{window_name}|#{pane_current_path}|#{pane_id}|#{alternate_on}|#{mouse_any_flag}|#{mouse_sgr_flag}|#{window_id}\"\n"
                 sshOut?.write(cmd.toByteArray(Charsets.UTF_8))
                 sshOut?.flush()
             } catch (_: Exception) {

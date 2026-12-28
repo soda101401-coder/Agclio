@@ -79,7 +79,7 @@ internal class InteractiveWebPageView(
         outlineProvider = previewOutline
         isVerticalScrollBarEnabled = false
         isHorizontalScrollBarEnabled = false
-        addJavascriptInterface(bridge, "antiGemini")
+        addJavascriptInterface(bridge, "agclioUi")
     }
 
     fun setPresentation(fill: Boolean, radius: Float) {

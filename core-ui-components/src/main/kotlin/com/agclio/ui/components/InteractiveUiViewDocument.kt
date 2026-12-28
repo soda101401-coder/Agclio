@@ -275,9 +275,9 @@ internal fun buildInteractiveDocument(
           function reportMeasuredHeight(){
             try {
               var h = measure();
-              if (h > 0 && Math.abs(h - lastH) >= 1 && window.antiGemini && window.antiGemini.onDocumentHeight) {
+              if (h > 0 && Math.abs(h - lastH) >= 1 && window.agclioUi && window.agclioUi.onDocumentHeight) {
                 lastH = h;
-                window.antiGemini.onDocumentHeight(agclioDocumentLease, h);
+                window.agclioUi.onDocumentHeight(agclioDocumentLease, h);
               }
             } catch(_) {}
           }
@@ -287,13 +287,13 @@ internal fun buildInteractiveDocument(
             if (active) { lastH = 0; report(); }
           };
           window.addEventListener('error', function(ev){
-            try { if (window.antiGemini && window.antiGemini.onDocumentError) window.antiGemini.onDocumentError(agclioDocumentLease, ev.message || 'Script error'); } catch(_) {}
+            try { if (window.agclioUi && window.agclioUi.onDocumentError) window.agclioUi.onDocumentError(agclioDocumentLease, ev.message || 'Script error'); } catch(_) {}
           });
           window.addEventListener('unhandledrejection', function(ev){
             try {
               var r = ev.reason;
               var msg = (r && r.message) ? r.message : String(r || 'Promise rejection');
-              if (window.antiGemini && window.antiGemini.onDocumentError) window.antiGemini.onDocumentError(agclioDocumentLease, msg);
+              if (window.agclioUi && window.agclioUi.onDocumentError) window.agclioUi.onDocumentError(agclioDocumentLease, msg);
             } catch(_) {}
           });
           window.addEventListener('load', function(){ report(); setTimeout(report, 120); setTimeout(report, 400); });

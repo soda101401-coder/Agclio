@@ -288,7 +288,7 @@ fn write(path: &Path, value: &Value) -> io::Result<()> {
     let _ = read(path)?;
     let bytes = serde_json::to_vec(value).map_err(|_| invalid())?;
     if bytes.len() as u64 > MAX_FILE { return Err(invalid()); }
-    let temp = parent.join(format!(".antigem-rust-{}-{}.tmp", std::process::id(), NEXT_TEMP.fetch_add(1, Ordering::Relaxed)));
+    let temp = parent.join(format!(".agclio-rust-{}-{}.tmp", std::process::id(), NEXT_TEMP.fetch_add(1, Ordering::Relaxed)));
     let mut file = OpenOptions::new().create_new(true).write(true).mode(0o600)
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(&temp)?;
     let result = (|| {

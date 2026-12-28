@@ -4,9 +4,9 @@
 
 Android 只允许在 **applicationId 相同且签名证书相同** 时原地升级。所以：
 
-- 正式版使用独立包名 `ai.antigcn`（桌面名称 Agclio），与官方 `ai.antigem` 并存；这是新应用安装，不会自动继承旧版数据，须备份迁移。
+- 正式版使用独立包名 `com.agclio`（桌面名称 Agclio），与官方 `ai.antigem` 并存；这是新应用安装，不会自动继承旧版数据，须备份迁移。
 
-- 包名必须是 `ai.antigcn`（debug 变体是 `ai.antidev`，与正式包互不覆盖）
+- 包名必须是 `com.agclio`（debug 变体是 `ai.antidev`，与正式包互不覆盖）
 - 所有 APK 必须用**同一把 keystore** 签名
 
 任何一次"本地随手 `keytool` 生成一把"，都会导致已安装用户必须卸载重装。
@@ -57,6 +57,6 @@ export RELEASE_KEYSTORE_PASSWORD='口令'
 
 | 变体 | applicationId | 可否升级正式包 |
 | --- | --- | --- |
-| release | `ai.antigcn` | 是（证书一致时） |
+| release | `com.agclio` | 是（证书一致时） |
 | debug | `ai.antidev` | 否，需卸载 |
 | isolatedRuntimePreview debug | `ai.antexec` | 否，独立沙盒预览变体 |

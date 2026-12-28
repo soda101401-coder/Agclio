@@ -48,8 +48,8 @@ class InteractiveUiSpecTest {
         assertTrue(full.contains("requestAnimationFrame"))
         assertTrue(full.contains("var agclioDocumentLease = 'document-one'"))
         assertTrue(full.contains("onDocumentHeight(agclioDocumentLease, h)"))
-        assertTrue(full.contains("antiGemini.onDocumentHeight"))
-        assertTrue(full.contains("antiGemini.onDocumentError"))
+        assertTrue(full.contains("agclioUi.onDocumentHeight"))
+        assertTrue(full.contains("agclioUi.onDocumentError"))
 
         val frag = buildInteractiveDocument("<div>hello</div>", isDark = true)
         assertTrue(frag.contains("<!DOCTYPE html>"))

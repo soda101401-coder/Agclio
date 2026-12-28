@@ -73,7 +73,7 @@ import kotlinx.coroutines.runBlocking
 import java.util.Locale
 
 /** The address the preview page is served from; nothing goes to the internet for it (every request is intercepted). */
-private const val PREVIEW_HOST = "preview.cloud.antigem"
+private const val PREVIEW_HOST = "preview.cloud.agclio"
 private val LOCAL_HOSTS = setOf("localhost", "127.0.0.1", "0.0.0.0")
 
 /** Cloud preview and inspection surfaces that display an inline paused-environment notice + one-click resume. */

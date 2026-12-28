@@ -60,7 +60,7 @@ cargo xtask apk --mode release-fast \
 
 | 模式 | 用途 |
 | --- | --- |
-| `release-fast` / CI `signed-fast` | 私有覆盖安装：`ai.antigcn`，原正式签名，不开 R8。 |
+| `release-fast` / CI `signed-fast` | 私有覆盖安装：`com.agclio`，原正式签名，不开 R8。 |
 | `release` / CI `signed-release` | 正式发布候选：同包名、开启 R8，保留 mapping 和原生审计产物；独立宿主加 `--audit-ndk "$ANDROID_NDK_HOME"`。 |
 | `debug` / `isolated-preview` | 独立测试：`ai.antidev` / `ai.antexec`，不覆盖正式包。 |
 
@@ -82,4 +82,4 @@ cargo xtask apk --mode release-fast \
 
 ### 私测 Dev APK
 
-`private-dev` 复用 `signed-fast` 的 ARM64 Release 构建、同一份版本元数据和现有证书 (`ai.antigcn`)，显示名为 `Agclio Dev`，固定 `publish=false`。运行时只传接收端一次性的 X.509 **公有证书**。工作流用系统 OpenSSL 生成标准 CMS 密文，APK 仅上传 `.apk.cms`，Rust 符号另按上述私有工件流程留存。私钥留在接收端，解密后复核签名及应用信息。已有授权但无法手动 dispatch 时，可通过 `main` 的 `.github/private-dev-apk/request.json` 显式触发一次，文件只含公开证书与一次性请求编号。
+`private-dev` 复用 `signed-fast` 的 ARM64 Release 构建、同一份版本元数据和现有证书 (`com.agclio`)，显示名为 `Agclio Dev`，固定 `publish=false`。运行时只传接收端一次性的 X.509 **公有证书**。工作流用系统 OpenSSL 生成标准 CMS 密文，APK 仅上传 `.apk.cms`，Rust 符号另按上述私有工件流程留存。私钥留在接收端，解密后复核签名及应用信息。已有授权但无法手动 dispatch 时，可通过 `main` 的 `.github/private-dev-apk/request.json` 显式触发一次，文件只含公开证书与一次性请求编号。

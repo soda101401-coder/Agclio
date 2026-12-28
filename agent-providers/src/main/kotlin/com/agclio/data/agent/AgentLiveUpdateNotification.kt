@@ -206,7 +206,7 @@ internal object AgentLiveUpdateNotification {
             if (previousCount == count && summaryKey == lastSummaryKey) return
             val token = generation ?: return
             val dismissIntent = Intent(app, AgentLiveUpdateDismissReceiver::class.java).apply {
-                data = Uri.parse("antigem://agent-live-update/$token")
+                data = Uri.parse("agclio://agent-live-update/$token")
                 putExtra(EXTRA_GENERATION, token)
             }
             val deleteIntent = PendingIntent.getBroadcast(
