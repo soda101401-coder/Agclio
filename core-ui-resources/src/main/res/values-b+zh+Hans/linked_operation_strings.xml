@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="linked_operation_open_session">打开操作会话</string>
+    <string name="linked_operation_open_artifact">在操作会话中打开</string>
+    <string name="linked_operation_cancel">取消操作</string>
+    <string name="linked_operation_unavailable">当前连接已无法读取此操作。</string>
+    <string name="linked_operation_cancelling">正在取消</string>
+    <string name="linked_operation_unconfirmed">未确认</string>
+</resources>

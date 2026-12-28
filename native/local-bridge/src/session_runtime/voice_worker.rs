@@ -9,7 +9,7 @@ use super::{
     transport_context,
     turn_submission::{self, SendIntent},
     types::{ProviderId, SessionDelta, SessionKey, SessionSnapshot},
-    voice_worker_source,
+    voice_worker_source, voice_worker_link,
 };
 use axum::{
     Json,
@@ -139,10 +139,14 @@ fn resolved_source(
             // Retain the actual source owner independently from the worker's provider.
             // Source turn itself is a read filter, not a worker identity.
             let identity = json!({"key":s.key,"runtimeId":s.canonical_meta.runtime_id});
-            Ok((
-                identity,
-                voice_worker_source::project(s, source.turn_id.as_deref()),
-            ))
+            let mut projection=voice_worker_source::project(s,source.turn_id.as_deref());
+            projection["ownerGeneration"]=match s.key.provider {
+                ProviderId::Codex=>s.native_ext["codexOwner"]["generation"].clone(),
+                ProviderId::Claude=>s.native_ext["claudeOwner"]["generation"].clone(),
+                ProviderId::Agy=>s.native_ext["agyHub"]["generation"].clone(),
+                _=>Value::Null,
+            };
+            Ok((identity,projection))
         })
         .ok_or_else(|| {
             DriverError::conflict(
@@ -430,6 +434,8 @@ async fn send_inner(
             source["text"] = json!(&text[..end]);
         }
     }
+    let source_account=source["runtimeId"].as_str().map(|runtime|rt.store.voice_worker_accounts.get(&ctx.profile,runtime)).unwrap_or(0);
+    let link=voice_worker_link::OperationLink::new(b,&source,&req.input,&req.client_txn_id,source_account);
     let input = if source.is_null() {
         req.input
     } else {
@@ -438,9 +444,9 @@ async fn send_inner(
             req.input, source
         )
     };
-    turn_submission::submit(rt,headers,ctx,SendIntent{provider:ProviderId::Codex,conversation_id:key.conversation_id,
+    turn_submission::submit_linked(rt,headers,ctx,SendIntent{provider:ProviderId::Codex,conversation_id:key.conversation_id,
    input:json!(input),attachments:vec![],params:json!({"model":b["model"],"effort":b["effort"],"agclioVoiceTxn":req.client_txn_id}),
-   timeout_ms:None,client_txn_id:Some(req.client_txn_id),delivery_mode:None}).await
+   timeout_ms:None,client_txn_id:Some(req.client_txn_id),delivery_mode:None},link).await
 }
 pub(super) async fn send(
     State(rt): State<SessionRuntime>,

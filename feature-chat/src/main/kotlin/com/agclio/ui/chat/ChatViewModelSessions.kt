@@ -402,6 +402,10 @@ private fun ChatViewModel.selectResolvedHistory(target: Conversation) {
     val id = target.id
     if (dotIsolatedRegistry.isIsolated(target)) return
     val owner = backendRegistry.rustBackendFor(target) ?: return
+    selectOwnedHistory(id, owner)
+}
+
+private fun ChatViewModel.selectOwnedHistory(id: String, owner: com.agclio.data.session.RustAgentChatBackend) {
     val current = store.currentConversation.value
     val switching = current?.id != id || backendRegistry.rustBackendFor(current) !== owner
     if (switching) saveCurrentAttachments()
@@ -411,6 +415,14 @@ private fun ChatViewModel.selectResolvedHistory(target: Conversation) {
         restoreAttachmentsFor(id)
         clearPendingThreadContexts()
     }
+}
+
+/** The directory has already confirmed the exact worker key; never look up its ID across providers. */
+internal fun ChatViewModel.openLinkedVoiceOperation(operation: com.agclio.data.session.LinkedVoiceOperation): Boolean {
+    if (!linkedOperationCurrent(operation)) return false
+    pendingColdHistoryOpen?.cancel()
+    selectOwnedHistory(operation.worker.conversationId, backendRegistry.rustBackend(ProviderId.CODEX))
+    return true
 }
 
 internal fun ChatViewModel.startPersistentStreamImpl(conversationId: String) {

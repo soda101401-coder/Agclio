@@ -57,44 +57,13 @@ fn append_bounded(out: &mut String, text: &str, limit: usize) {
     }
     out.push_str(&text[..end]);
 }
-pub(crate) fn project(snapshot: &SessionSnapshot, requested_turn: Option<&str>) -> Value {
-    let current = snapshot.run_state.active_turn_id.as_deref();
-    let running = active(snapshot.run_state.phase);
-    let most_recent = snapshot
-        .messages
-        .iter()
-        .rev()
-        .find(|m| m.role == "user" || m.role == "assistant");
-    let turn = requested_turn.or(current).or_else(|| {
-        (!running)
-            .then(|| most_recent.and_then(|m| m.turn_id.as_deref()))
-            .flatten()
-    });
-    let is_current = (turn.is_some() && turn == current)
-        || (running && requested_turn.is_none() && current.is_none());
-    let terminal = turn.and_then(|t| native_terminal(snapshot, t));
-    let phase = if running && is_current {
-        match snapshot.run_state.phase {
-            RunPhase::Starting => "starting",
-            RunPhase::WaitingApproval => "waitingApproval",
-            RunPhase::Cancelling => "cancelling",
-            _ => "running",
-        }
-    } else {
-        terminal.unwrap_or("unconfirmed")
-    };
-    // Only this exact turn's published assistant text. If the native turn ID is
-    // absent, do not guess from older history or read another thread.
-    let mut text = String::new();
+pub(super) fn artifacts_for_turn(snapshot: &SessionSnapshot, turn: Option<&str>) -> Vec<Value> {
     let mut artifacts = Vec::new();
     for m in snapshot
         .messages
         .iter()
         .filter(|m| m.role == "assistant" && turn.is_some() && m.turn_id.as_deref() == turn)
     {
-        if m.meta["phase"] != "commentary" {
-            append_bounded(&mut text, &m.text, 6000);
-        }
         if m.streaming {
             continue;
         }
@@ -141,6 +110,57 @@ pub(crate) fn project(snapshot: &SessionSnapshot, requested_turn: Option<&str>) 
             }
         }
     }
+    artifacts
+}
+
+pub(super) fn visible_text_for_turn(
+    snapshot: &SessionSnapshot,
+    turn: Option<&str>,
+    limit: usize,
+) -> String {
+    let mut text = String::new();
+    for m in snapshot
+        .messages
+        .iter()
+        .filter(|m| m.role == "assistant" && turn.is_some() && m.turn_id.as_deref() == turn)
+    {
+        if m.meta["phase"] != "commentary" {
+            append_bounded(&mut text, &m.text, limit);
+        }
+    }
+    text
+}
+
+pub(crate) fn project(snapshot: &SessionSnapshot, requested_turn: Option<&str>) -> Value {
+    let current = snapshot.run_state.active_turn_id.as_deref();
+    let running = active(snapshot.run_state.phase);
+    let most_recent = snapshot
+        .messages
+        .iter()
+        .rev()
+        .find(|m| m.role == "user" || m.role == "assistant");
+    let turn = requested_turn.or(current).or_else(|| {
+        (!running)
+            .then(|| most_recent.and_then(|m| m.turn_id.as_deref()))
+            .flatten()
+    });
+    let is_current = (turn.is_some() && turn == current)
+        || (running && requested_turn.is_none() && current.is_none());
+    let terminal = turn.and_then(|t| native_terminal(snapshot, t));
+    let phase = if running && is_current {
+        match snapshot.run_state.phase {
+            RunPhase::Starting => "starting",
+            RunPhase::WaitingApproval => "waitingApproval",
+            RunPhase::Cancelling => "cancelling",
+            _ => "running",
+        }
+    } else {
+        terminal.unwrap_or("unconfirmed")
+    };
+    // Only this exact turn's published assistant text. If the native turn ID is
+    // absent, do not guess from older history or read another thread.
+    let text = visible_text_for_turn(snapshot, turn, 6000);
+    let artifacts = artifacts_for_turn(snapshot, turn);
     json!({"key":snapshot.key,"runtimeId":snapshot.canonical_meta.runtime_id,"cwd":snapshot.canonical_meta.cwd,"bridgeEpoch":snapshot.bridge_epoch,"revision":snapshot.revision,"turnId":turn,"phase":phase,"terminalConfirmed":terminal.is_some()&&!(running&&is_current),"text":text,"partial":!(terminal.is_some()&&!(running&&is_current)),"statusText":if running&&is_current{snapshot.run_state.status_text.as_ref()}else{None},"artifacts":artifacts})
 }
 

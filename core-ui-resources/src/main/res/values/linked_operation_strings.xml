@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="linked_operation_open_session">Open operation conversation</string>
+    <string name="linked_operation_open_artifact">Open in operation conversation</string>
+    <string name="linked_operation_cancel">Cancel operation</string>
+    <string name="linked_operation_unavailable">The operation is no longer available on this connection.</string>
+    <string name="linked_operation_cancelling">Cancelling</string>
+    <string name="linked_operation_unconfirmed">Unconfirmed</string>
+</resources>

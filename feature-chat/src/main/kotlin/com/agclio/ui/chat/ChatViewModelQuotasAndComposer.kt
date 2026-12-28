@@ -10,6 +10,7 @@ import com.agclio.data.session.SessionRunDirectory
 import com.agclio.data.session.RustBridgeControlStore
 import com.agclio.data.session.toProviderId
 import com.agclio.data.session.toAgentRunSnapshot
+import com.agclio.data.session.toLinkedVoiceOperation
 import com.agclio.data.agent.AgentChatBackend
 import android.app.Application
 import androidx.lifecycle.viewModelScope
@@ -46,7 +47,7 @@ internal fun ChatViewModel.buildActiveRunStatesFlow(): StateFlow<SessionRunDirec
         else rustSessionHub.client.observeRunDirectory(profile).map { rows ->
             rows.map { row -> com.agclio.data.session.ScopedSessionRun(
                 com.agclio.data.session.SessionRunOwner(row.key, host),
-                row.toAgentRunSnapshot(), row.revision, row.bridgeEpoch) }
+                row.toAgentRunSnapshot(), row.revision, row.bridgeEpoch, row.toLinkedVoiceOperation()) }
         }.onStart { emit(emptyList()) }
     }
     val focused = combine(

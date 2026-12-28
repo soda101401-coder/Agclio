@@ -680,6 +680,16 @@ internal fun rememberChatVoiceBinding(
                 beforeTurn = null
                 dotCallConfig = null
                 workerRequest = request
+                // Reuse the same native preparation while the selected audio transport starts.
+                request?.let { workerRequest ->
+                    val purpose = when (engine) {
+                        VoiceModeEngine.CODEX_NATIVE -> LocalVoiceWorkerHost.Purpose.VOICE_TALK
+                        VoiceModeEngine.AGENT_CASCADED -> if (config.voiceCallDiscussOnly) LocalVoiceWorkerHost.Purpose.VOICE_TALK else LocalVoiceWorkerHost.Purpose.OPERATION
+                        VoiceModeEngine.OPENAI_REALTIME, VoiceModeEngine.GEMINI_LIVE -> LocalVoiceWorkerHost.Purpose.OPERATION.takeIf { config.liveAgentBridgeEnabled }
+                        else -> null
+                    }
+                    purpose?.let { worker.prewarm(workerRequest, it) }
+                }
                 controller.start(engineOverride = engine)
             }
         }

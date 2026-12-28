@@ -89,6 +89,7 @@ internal fun ChatTimeline(
     val chatFontScale by viewModel.chatFontScale.collectAsStateWithLifecycle(initialValue = 1.0f)
 
     val currentConv = state.currentConv
+    val linkedOperation = rememberLinkedVoiceOperation(viewModel, currentConv)
     val messages = state.messages
     val lastMessageId = messages.lastOrNull()?.id
     val feedItems = state.feedItems
@@ -176,14 +177,14 @@ internal fun ChatTimeline(
                     val acpStripHandlesError = currentConv?.acpProvider != null && !isReadOnlyChat
                     val loadError = conversationError?.takeIf { it.isNotBlank() && currentConv != null && !acpStripHandlesError }
 
-                    val historyPlaceholder = if (feedItems.isEmpty()) {
+                    val historyPlaceholder = if (feedItems.isEmpty() && linkedOperation == null) {
                         chatHistoryPlaceholder(currentConv, isExistingConversation, isLoadingConversation,
                             messages.any { it.role == MessageRole.USER }, engineStatus != null || loadError != null,
                             hasLocalAcpHistoryMessages = state.hasLocalAcpHistoryMessages)
                     } else ChatHistoryPlaceholder.DEFAULT
                     if (historyPlaceholder == ChatHistoryPlaceholder.SKELETON) {
                         com.agclio.ui.components.ConversationLoadingSkeleton(Modifier.padding(top = topOverlayPadding))
-                    } else if (feedItems.isEmpty() && historyPlaceholder != ChatHistoryPlaceholder.QUIET) {
+                    } else if (feedItems.isEmpty() && linkedOperation == null && historyPlaceholder != ChatHistoryPlaceholder.QUIET) {
                         BoxWithConstraints(
                             modifier = Modifier.fillMaxSize().padding(top = topOverlayPadding)
                         ) {
@@ -244,12 +245,12 @@ internal fun ChatTimeline(
                                 }
                             }
                         }
-                    } else if (feedItems.isNotEmpty()) {
+                    } else if (feedItems.isNotEmpty() || linkedOperation != null) {
                         val backgroundCount = state.backgroundTaskCount
                         val hasBackgroundTasks = backgroundCount != null && backgroundCount > 0
                         val showWorkingRow = showTailWorkingSpinner && workingSnapshot != null && !hasBackgroundTasks
                         val bottomIndex = feedItems.size + (if (showWorkingRow) 1 else 0) +
-                            (if (hasBackgroundTasks) 1 else 0)
+                            (if (hasBackgroundTasks) 1 else 0) + (if (linkedOperation != null) 1 else 0)
                         val tailAnchor = remember(listState) { ChatTailAnchorRequests() }
                         // One layout-time owner for initial open, send, streaming, footer replacement
                         // and composer/IME insets. Animations run purely visually without blocking scroll.
@@ -730,6 +731,13 @@ internal fun ChatTimeline(
                                         }
                                     }
 
+                                    linkedOperation?.let { operation ->
+                                        item(key = "linked-operation:${operation.worker.conversationId}:${operation.transactionId}",
+                                            contentType = "linked-operation") {
+                                            ChatLinkedOperationCard(viewModel, operation, Modifier.padding(horizontal = 16.dp))
+                                        }
+                                    }
+
                                     // Bottom spacer to ensure scrolling reaches comfortably above the input box
                                     item(key = "bottom_anchor") {
                                         Spacer(modifier = Modifier.height(8.dp))
@@ -738,31 +746,8 @@ internal fun ChatTimeline(
                         }
                     }
 
-                    if (feedItems.isNotEmpty()) {
-                        val feedIndexByKey = remember(feedItems) {
-                            HashMap<String, Int>(feedItems.size).apply {
-                                for (i in feedItems.indices) {
-                                    putIfAbsent(feedItems[i].key, i)
-                                }
-                            }
-                        }
-                        MessageAnchorScrubber(
-                            feedItems = feedItems, listState = listState,
-                            onJump = { key ->
-                                val index = feedIndexByKey[key] ?: -1
-                                if (index >= 0) {
-                                    callbacks.onPauseFollowTail()
-                                    scope.launch { listState.scrollToItem(index) }
-                                }
-                            },
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .padding(
-                                    top = topOverlayPadding + 8.dp,
-                                    bottom = bottomOverlayPadding + 52.dp
-                                )
-                        )
-                    }
+                    TimelineAnchorScrubber(feedItems, listState, topOverlayPadding, bottomOverlayPadding,
+                        onPauseFollowTail = callbacks.onPauseFollowTail, modifier = Modifier.align(Alignment.CenterEnd))
 
                     TimelineSlashSuggestions(
                         viewModel = viewModel,

@@ -112,6 +112,15 @@ impl CodexDriver {
         }
         if !snapshot.native_ext.is_object() { snapshot.native_ext = json!({}); }
         snapshot.native_ext["codexOwner"] = json!({"runtimeId":runtime,"generation":codex.generation()});
+        // Preserve source/operation history only on the proven original
+        // thread/runtime. The original epoch and generation remain unchanged;
+        // this never renews a prepared worker or its phone authorization.
+        if previous.native_ext["voiceWorker"].is_object() && known["runtimeId"].as_str()==Some(runtime.as_str()){
+            snapshot.native_ext["voiceWorker"]=previous.native_ext["voiceWorker"].clone();
+            if previous.native_ext["voiceOperation"].is_object(){
+                snapshot.native_ext["voiceOperation"]=previous.native_ext["voiceOperation"].clone();
+            }
+        }
         Ok(Some(previous.revision))
     }
     fn session_context(&self, ctx: &DriverContext, key: &SessionKey, recover: bool) -> Result<DriverContext, DriverError> {
@@ -188,7 +197,7 @@ impl CodexDriver {
                             let data = frame.get("data").unwrap_or(&frame["payload"]);
                             if data["method"] == "account/updated" {
                                 if let Some(capture) = metered_usage.as_mut() { capture.invalidate(); }
-                                if let Some(runtime)=runtime.as_deref(){store.voice_worker_accounts.invalidate(&profile,runtime);}
+                                if let Some(runtime)=runtime.as_deref(){store.invalidate_voice_worker_account(&profile,runtime);}
                             }
                             if hosted {
                                 let Some(thread) = data["params"]["threadId"].as_str().or_else(|| data["params"]["thread"]["id"].as_str()) else { continue; };
@@ -221,7 +230,7 @@ impl CodexDriver {
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
                         if let Some(capture) = metered_usage.as_mut() { capture.invalidate(); }
-                        if let Some(runtime)=runtime.as_deref(){store.voice_worker_accounts.invalidate(&profile,runtime);}
+                        if let Some(runtime)=runtime.as_deref(){store.invalidate_voice_worker_account(&profile,runtime);}
                         suppressed_lag_frames = suppressed_lag_frames.saturating_add(skipped);
                         if last_lag_warn.is_none_or(|t| t.elapsed() >= Duration::from_secs(30)) { eprintln!("[agclio:codex] event bridge lagged by {suppressed_lag_frames} frames (gen={key})"); suppressed_lag_frames = 0; last_lag_warn = Some(std::time::Instant::now()); }
                         continue;

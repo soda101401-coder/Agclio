@@ -35,6 +35,10 @@ pub(super) fn observation(source: &SessionSnapshot) -> SessionSnapshot {
                     obj.get(*field).map(|value| ((*field).to_owned(),value.clone()))).collect()));
             }
         }
+        if let Some((worker,operation))=super::voice_worker_link::observation(source) {
+            facts.insert("voiceWorker".into(),worker);
+            facts.insert("voiceOperation".into(),operation);
+        }
         row.native_ext=Value::Object(facts);
     }
     row
@@ -98,4 +102,43 @@ mod tests {
         assert_eq!(done.run_state.phase,RunPhase::Idle);
         assert!(done.messages.is_empty());
     }
+    #[test]
+    fn linked_worker_card_uses_directory_events_not_streaming_text_and_revokes_on_account_change(){
+        use crate::session_runtime::types::ToolRecord;
+        let store=SessionStore::new();
+        let key=SessionKey::validated("work",ProviderId::Codex,"operator").unwrap();
+        let main=SessionKey::validated("work",ProviderId::Codex,"main").unwrap();
+        let epoch=store.bridge_epoch();
+        let mut worker=SessionSnapshot::empty(key.clone());
+        worker.native_ext=json!({
+            "codexOwner":{"runtimeId":"rt","generation":2},
+            "voiceWorker":{"purpose":"operation","runtimeId":"rt","generation":2,"bridgeEpoch":epoch,"accountEpoch":0,"source":{"key":main,"runtimeId":"rt"}},
+            "voiceOperation":{"transactionId":"tx","operationName":"open file","sourceEpoch":epoch,"sourceGeneration":2,"sourceAccountEpoch":0,"sourceRevision":3,"workerTurnId":"turn","phase":"accepted","submittedAtMs":10}
+        });
+        worker.run_state=RunState{phase:RunPhase::Running,active_turn_id:Some("turn".into()),..Default::default()};
+        store.replace_snapshot(worker);
+        let mut changes=store.subscribe_run_changes();
+        let card=store.run_directory("work",Some("rt")).pop().unwrap();
+        assert_eq!(card.native_ext["voiceOperation"]["phase"],"running");
+        assert!(card.messages.is_empty());
+        store.apply_delta(&key,SessionDelta::MessageAppend{message_id:"reply".into(),role:"assistant".into(),turn_id:Some("turn".into()),delta:"streaming text".into()});
+        assert!(!changes.has_changed().unwrap());
+        store.apply_delta(&key,SessionDelta::ToolRecordUpsert{message_id:"reply".into(),turn_id:Some("turn".into()),tool:ToolRecord{id:"tool".into(),kind:"phone".into(),name:"android_tap".into(),status:"RUNNING".into(),command:None,output:String::new(),exit_code:None,meta:Value::Null}});
+        assert!(changes.has_changed().unwrap());changes.borrow_and_update();
+        let card=store.run_directory("work",Some("rt")).pop().unwrap();
+        assert_eq!(card.native_ext["voiceOperation"]["lastStep"]["name"],"android_tap");
+        assert!(card.native_ext["voiceOperation"]["result"].is_null());
+        store.apply_delta(&key,SessionDelta::NativeExtPatched{patch:json!({"teamTurnReceipt":{"turnId":"turn","status":"COMPLETED","runtimeId":"rt","generation":"2"}})});
+        assert!(changes.has_changed().unwrap());changes.borrow_and_update();
+        let current=store.snapshot(&key).unwrap();
+        assert_eq!(current.native_ext["voiceOperation"]["terminalReceipt"]["status"],"COMPLETED");
+        store.invalidate_voice_worker_account("work","rt");
+        assert!(changes.has_changed().unwrap());
+        let revoked=store.run_directory("work",Some("rt")).pop().unwrap();
+        assert!(revoked.native_ext["voiceOperation"].is_null());
+        assert!(revoked.native_ext["voiceWorker"].is_null());
+        assert!(store.snapshot(&key).unwrap().native_ext["voiceOperation"].is_object());
+        assert!(store.snapshot(&main).is_none());
+    }
+
 }

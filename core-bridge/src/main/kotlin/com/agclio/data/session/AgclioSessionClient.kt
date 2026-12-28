@@ -665,8 +665,12 @@ class AgclioSessionClient(
         awaitClose { socket.cancel() }
     }.conflate().retryWhen { error, attempt ->
         if (error is CancellationException || (error is RunDirectoryDisconnected && !error.retryable)) false
-        else { delay(computeFullJitterBackoffMs(attempt.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())); true }
-    }.catch { if (it is CancellationException) throw it }
+        else {
+            emit(emptyList()) // The old directory cannot attest a still-running operation after disconnect.
+            delay(computeFullJitterBackoffMs(attempt.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()))
+            true
+        }
+    }.catch { if (it is CancellationException) throw it else emit(emptyList()) }
 
     @Serializable
     private data class RunDirectoryFrame(val profile: String, val runs: List<SessionSnapshot>)

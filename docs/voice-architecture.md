@@ -81,3 +81,24 @@ work. Native voice protocols that automatically run tools must not submit the
 same transcript to a second worker. Actual Android performance and native
 provider compatibility remain device-acceptance evidence, not inferred from
 an HTTP fixture.
+
+### Main-window task projection
+
+An explicit operation worker linked to a main conversation publishes one
+compact task card through the existing profile-scoped run directory. Native
+admission transaction, actual source key/runtime/turn/revision and native
+worker turn receipt correlate the card; a voice-talk worker does not appear
+there. An accepted operation may report running, pending approval, cancellation,
+or a confirmed native terminal result. The native terminal receipt is retained
+with the operation in the same replayable snapshot patch when available. It
+is not replaced by an optimistic Idle inference.
+
+Only a stable tool name/status/result, explicit delivered file reference,
+phase or terminal response changes this observation: streaming text and tool
+chunks do not produce card updates or ordinary chat messages. The complete
+worker transcript stays in its native session; opening it uses the original
+scoped history and artifact verifier. Source/account/runtime/bridge generation
+mismatch removes a stale card from the current directory without destroying
+its historical association or reauthorizing an old worker. No worker steps or
+results are injected into the ordinary main model's context, and no model
+is invoked merely to render a card.

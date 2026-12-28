@@ -26,6 +26,7 @@ pub(crate) mod voice_turns;
 mod scheduled_turn;
 pub(crate) mod voice_worker;
 mod voice_worker_source;
+mod voice_worker_link;
 mod turn_receipts;
 mod turn_submission;
 mod memory_jobs;

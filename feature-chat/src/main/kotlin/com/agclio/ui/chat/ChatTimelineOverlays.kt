@@ -455,3 +455,28 @@ internal fun AgyTimelineConnectionBanners(
         )
     }
 }
+
+@Composable
+internal fun TimelineAnchorScrubber(
+    feedItems: List<ChatFeedItem>, listState: androidx.compose.foundation.lazy.LazyListState,
+    topOverlayPadding: Dp, bottomOverlayPadding: Dp, onPauseFollowTail: () -> Unit, modifier: Modifier,
+) {
+    if (feedItems.isEmpty()) return
+    val scope = rememberCoroutineScope()
+    val feedIndexByKey = remember(feedItems) {
+        HashMap<String, Int>(feedItems.size).apply {
+            for (i in feedItems.indices) putIfAbsent(feedItems[i].key, i)
+        }
+    }
+    MessageAnchorScrubber(
+        feedItems = feedItems, listState = listState,
+        onJump = { key ->
+            val index = feedIndexByKey[key] ?: -1
+            if (index >= 0) {
+                onPauseFollowTail()
+                scope.launch { listState.scrollToItem(index) }
+            }
+        },
+        modifier = modifier.padding(top = topOverlayPadding + 8.dp, bottom = bottomOverlayPadding + 52.dp),
+    )
+}

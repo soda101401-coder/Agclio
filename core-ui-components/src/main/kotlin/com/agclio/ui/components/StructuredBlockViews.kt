@@ -348,6 +348,7 @@ fun TurnExecutionSummaryCard(
     hasDetails: Boolean = false,
     showRecent: Boolean = false,
     recentContent: @Composable () -> Unit = {},
+    showRecentCount: Boolean = true,
     content: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     val categorySummary = formatCategoryCounts(categoryCounts)
@@ -397,9 +398,9 @@ fun TurnExecutionSummaryCard(
     }
     val secondaryCount = when {
         showRecent -> {
-            val calls = stringResource(R.string.agclio_execution_executed_calls, totalToolCalls)
+            val calls = if (showRecentCount) stringResource(R.string.agclio_execution_executed_calls, totalToolCalls) else null
             val details = if (isLiveExpanded) countsLabel.takeIf { it.isNotBlank() } else failureLabel
-            listOfNotNull(calls, details).joinToString(" · ")
+            listOfNotNull(calls, details).joinToString(" · ").takeIf { it.isNotBlank() }
         }
         isLiveExpanded -> null
         isRunning -> when {

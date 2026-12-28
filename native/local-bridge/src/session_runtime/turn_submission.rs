@@ -159,6 +159,15 @@ pub(super) async fn create(
 pub(super) async fn submit(
     runtime: &SessionRuntime, headers: &HeaderMap, ctx: DriverContext, intent: SendIntent,
 ) -> Result<SubmittedTurn, DriverError> {
+    submit_linked(runtime,headers,ctx,intent,None).await
+}
+
+/// The only linked operation caller is the host-authorized independent worker.
+/// Its UI association is recorded inside the original native admission lock.
+pub(super) async fn submit_linked(
+    runtime: &SessionRuntime, headers: &HeaderMap, ctx: DriverContext, intent: SendIntent,
+    link:Option<super::voice_worker_link::OperationLink>,
+) -> Result<SubmittedTurn, DriverError> {
     let SendIntent {
         provider, conversation_id, input, attachments, params, timeout_ms, client_txn_id, delivery_mode,
     } = intent;
@@ -204,7 +213,10 @@ pub(super) async fn submit(
         )?;
         match receipt {
             turn_receipts::Lookup::Missing => {},
-            turn_receipts::Lookup::Accepted(ack) => return Ok(SubmittedTurn::Recovered(ack)),
+            turn_receipts::Lookup::Accepted(ack) => {
+                if let Some(link)=link.as_ref(){link.accepted(&runtime.store,&key,&ack);}
+                return Ok(SubmittedTurn::Recovered(ack));
+            },
             turn_receipts::Lookup::Unconfirmed => return Err(turn_receipts::unconfirmed()),
             turn_receipts::Lookup::Mismatch => return Err(turn_receipts::mismatched()),
         }
@@ -280,6 +292,7 @@ pub(super) async fn submit(
             return Err(error);
         }
     }
+    if let Some(link)=link.as_ref(){link.admit(&runtime.store,&key);}
     let memory_job=if voice_txn.is_none(){if let (Some(config),Some(txn))=(extraction,txn_id.as_deref()){
         runtime.memory_jobs.reserve(runtime,&key,txn,config,&input).await
     }else{None}}else{None};
@@ -294,6 +307,7 @@ pub(super) async fn submit(
                 (Some(id),Some(f))=>runtime.turn_receipts.accept(&key,id,f,&result).is_ok(),
                 _=>true,
             };
+            if let Some(link)=link.as_ref(){link.accepted(&runtime.store,&key,&result);}
             if result["accepted"]==false || result["written"]==false {runtime.memory_jobs.rejected(memory_job,true);}
             else if durable {
                 runtime.memory_jobs.accept(memory_job,&result);
@@ -306,6 +320,7 @@ pub(super) async fn submit(
         }
         Err(e)=>{
             let not_dispatched=matches!(e.outcome,Some("notDispatched"|"notSupported"));
+            if let Some(link)=link.as_ref(){link.rejected(&runtime.store,&key,not_dispatched,&e.message);}
             runtime.memory_jobs.rejected(memory_job,not_dispatched);
             if not_dispatched {
                 if let (Some(id),Some(f))=(txn_id.as_deref(),fingerprint.as_deref()) {

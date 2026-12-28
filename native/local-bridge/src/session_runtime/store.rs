@@ -200,13 +200,28 @@ impl SessionStore {
         let mut rows: Vec<_> = guard.values().map(|slot| &slot.snapshot)
             .filter(|s| s.key.profile == profile && !s.canonical_meta.archived &&
                 runtime.is_none_or(|id| s.canonical_meta.runtime_id.as_deref() == Some(id)))
-            .map(super::run_directory::observation).collect();
+            .map(|s|{
+                let mut row=super::run_directory::observation(s);
+                if row.native_ext["voiceOperation"].is_object(){
+                    let worker=&s.native_ext["voiceWorker"];
+                    let worker_account=worker["runtimeId"].as_str().map(|r|self.voice_worker_accounts.get(profile,r)).unwrap_or(u64::MAX);
+                    let source_account=worker["source"]["runtimeId"].as_str().map(|r|self.voice_worker_accounts.get(profile,r)).unwrap_or(u64::MAX);
+                    if !super::voice_worker_link::current_scope(s,worker_account,source_account){
+                        if let Some(ext)=row.native_ext.as_object_mut(){ext.remove("voiceWorker");ext.remove("voiceOperation");}
+                    }
+                }
+                row
+            }).collect();
         rows.sort_by(|a,b| a.key.provider.as_str().cmp(b.key.provider.as_str())
             .then_with(|| a.key.conversation_id.cmp(&b.key.conversation_id)));
         rows
     }
 
     fn signal_run_change(&self) { self.run_changes.send_modify(|r| *r = r.wrapping_add(1)); }
+    pub(crate) fn invalidate_voice_worker_account(&self,profile:&str,runtime:&str){
+        self.voice_worker_accounts.invalidate(profile,runtime);
+        self.signal_run_change();
+    }
 
     pub fn bridge_epoch(&self) -> u64 {
         self.bridge_epoch
@@ -414,9 +429,10 @@ impl SessionStore {
                 None => SessionSlot::new(key.clone(), self.bridge_epoch),
             });
             let delta = prepare_wire_delta(&slot.snapshot, delta);
-            let track_run = self.run_changes.receiver_count()>0 && matches!(&delta, SessionDelta::RunStateChanged { .. } | SessionDelta::ApprovalAdded { .. } |
+            let track_run = self.run_changes.receiver_count()>0 && (matches!(&delta, SessionDelta::RunStateChanged { .. } | SessionDelta::ApprovalAdded { .. } |
                 SessionDelta::ApprovalResolved { .. } | SessionDelta::CanonicalMetaUpdated { .. } |
-                SessionDelta::ConfigUpdated { .. } | SessionDelta::NativeExtPatched { .. } | SessionDelta::SnapshotReplaced { .. });
+                SessionDelta::ConfigUpdated { .. } | SessionDelta::NativeExtPatched { .. } | SessionDelta::SnapshotReplaced { .. })
+                || super::voice_worker_link::affects_observation(&slot.snapshot,&delta));
             let old_run = track_run.then(|| super::run_directory::observation(&slot.snapshot));
             let ts = now_ms();
             let next_rev = slot.snapshot.revision.saturating_add(1);
@@ -858,6 +874,7 @@ fn truncate_tool_output(buf: &mut String) {
 // Keep replayed and live clients on the same revision and output as the stored snapshot.
 fn prepare_wire_delta(snapshot: &SessionSnapshot, mut delta: SessionDelta) -> SessionDelta {
     match &mut delta {
+        SessionDelta::NativeExtPatched { patch } => super::voice_worker_link::capture_terminal(snapshot,patch),
         SessionDelta::MessageUpsert { message } => {
             // Live/replay clients must receive exactly the same content order and
             // revision as a fresh snapshot, including native adapters' legacy empty blocks.
