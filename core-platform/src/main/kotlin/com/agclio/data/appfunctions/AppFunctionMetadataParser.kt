@@ -48,15 +48,18 @@ object AppFunctionMetadataParser {
             }.getOrDefault(emptyList())
         }
 
-        // Fallback: parse `packageName/functionId` or `package=<pkg> function=<id>` lines.
+        // Keep exact explicit function IDs and enabled flags; never reconstruct a
+        // class#method identifier from a partial substring in a diagnostic line.
         val parsed = mutableListOf<AppFunctionDescriptor>()
-        val pairRegex = Regex("""([a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)+)[/:]([a-zA-Z0-9_.:-]+)""")
+        val pkgPattern = Regex("""(?:^|\s)(?:packageName|package_name|package)=([^\s]+)""")
+        val fnPattern = Regex("""(?:^|\s)(?:functionId|functionIdentifier|function_id|function)=([^\s]+)""")
+        val enabledPattern = Regex("""(?:^|\s)enabled=(true|false)(?:\s|$)""")
         for (line in trimmed.lineSequence()) {
-            val match = pairRegex.find(line) ?: continue
-            val pkg = match.groupValues[1]
-            val fnId = match.groupValues[2]
+            val pkg = pkgPattern.find(line)?.groupValues?.get(1) ?: continue
+            val fnId = fnPattern.find(line)?.groupValues?.get(1) ?: continue
             if (isValidPackageName(pkg) && isValidFunctionId(fnId)) {
-                parsed += AppFunctionDescriptor(packageName = pkg, functionId = fnId)
+                parsed += AppFunctionDescriptor(packageName = pkg, functionId = fnId,
+                    enabled = enabledPattern.find(line)?.groupValues?.get(1) != "false")
             }
         }
         return parsed.distinctBy { "${it.packageName}#${it.functionId}" }
@@ -111,13 +114,12 @@ object AppFunctionMetadataParser {
                 )
             }
         }
-        val (clamped, truncated) = clampString(trimmed)
         return AppFunctionExecutionResult(
-            success = true,
+            success = false,
             packageName = packageName,
             functionId = functionId,
-            data = clamped,
-            truncated = truncated,
+            errorCode = "SHELL_RECEIPT_UNCONFIRMED",
+            errorMessage = sanitizeSingleLine(trimmed.ifEmpty { "Missing AppFunction result" }, 400) + " (outcome unconfirmed; do not replay)",
             transport = "shell"
         )
     }
@@ -240,7 +242,7 @@ object AppFunctionMetadataParser {
 
     private fun parseSingleDescriptor(obj: JSONObject): AppFunctionDescriptor? {
         val pkg = firstString(obj, "packageName", "package_name", "package") ?: return null
-        val fnId = firstString(obj, "functionId", "function_id", "id") ?: return null
+        val fnId = firstString(obj, "functionId", "functionIdentifier", "function_id", "id") ?: return null
         if (!isValidPackageName(pkg) || !isValidFunctionId(fnId)) return null
         val params = mutableListOf<AppFunctionParameterSpec>()
         val rawParams = obj.optJSONArray("parameters")

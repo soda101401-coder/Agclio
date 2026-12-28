@@ -34,11 +34,12 @@ internal object AutomationShell {
         previous?.close()
     }
 
-    suspend fun run(context: Context, command: String, seconds: Int = 30): Reply? {
+    suspend fun run(context: Context, command: String, seconds: Int = 30, admitted: (() -> Boolean)? = null): Reply? {
+        check(admitted?.invoke() != false) { "Tool authorization changed" }
         if (!ready()) {
             close()
             val device = AdbConnectManager.ensureConnected() ?: return null
-            check(AutomationControl.status.value.state == AutomationControl.State.READY)
+            check(AutomationControl.status.value.state == AutomationControl.State.READY && admitted?.invoke() != false)
             val result = AdbConnectManager.deviceShell(device, command, seconds)
             return Reply(result.exitCode, result.output)
         }
@@ -54,13 +55,14 @@ internal object AutomationShell {
                 "automation_shell",
             ).also { session = it }
             active.use { service ->
-                check(ready() && AutomationControl.status.value.state == AutomationControl.State.READY)
+                check(ready() && AutomationControl.status.value.state == AutomationControl.State.READY && admitted?.invoke() != false)
                 val output = ByteArrayOutputStream()
                 val callback = object : ShellCallback() {
                     @Synchronized override fun write(channel: Int, bytes: ByteArray) {
                         output.write(bytes, 0, minOf(bytes.size, 256 * 1024 - output.size()))
                     }
                 }
+                check(admitted?.invoke() != false) { "Tool authorization changed" }
                 val code = callback.run(service, script)
                 Reply(code, output.toString("UTF-8"))
             }

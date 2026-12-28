@@ -28,7 +28,8 @@ data class ExternalMcpAuditEntry(
     val tier: ExternalMcpTier,
     val decision: ExternalMcpDecision,
     val durationMs: Long,
-    val summary: String = ""
+    val summary: String = "",
+    val sequence: Long = 0
 )
 
 /**
@@ -68,13 +69,14 @@ object ExternalMcpPolicy {
 /** Bounded thread-safe ring buffer holding the most recent MCP calls (newest first). */
 class ExternalMcpAuditLog(private val capacity: Int = DEFAULT_CAPACITY) {
     private val entries = ArrayDeque<ExternalMcpAuditEntry>(capacity)
+    private var nextSequence = 0L
 
     @Synchronized
     fun record(entry: ExternalMcpAuditEntry) {
         if (entries.size >= capacity) {
             entries.removeFirst()
         }
-        entries.addLast(entry)
+        entries.addLast(entry.copy(sequence = ++nextSequence))
     }
 
     @Synchronized

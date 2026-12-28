@@ -32,14 +32,6 @@ object ExternalMcpExtensions {
     @Volatile
     var hostServiceController: ((Context, Boolean) -> Unit)? = null
 
-    private val phoneReadToolNames = setOf(
-        "android_get_ui_tree",
-        "android_screenshot",
-        "android_get_status",
-        "android_list_apps",
-        "android_wait_for"
-    )
-
     internal fun appendBuiltInTools(
         builder: JsonArrayBuilder,
         snapshot: ExternalMcpGateway.State,
@@ -144,7 +136,7 @@ object ExternalMcpExtensions {
             for (i in 0 until allPhoneTools.length()) {
                 val obj = allPhoneTools.optJSONObject(i) ?: continue
                 val name = obj.optString("name")
-                val isRead = name in phoneReadToolNames
+                val isRead = ExternalMcpPolicy.classifyTool(name) == ExternalMcpTier.PHONE_READ
                 if ((isRead && allowPhoneRead) || (!isRead && allowPhoneAct)) {
                     builder.add(orgJsonToKotlinx(obj))
                 }
@@ -164,7 +156,7 @@ object ExternalMcpExtensions {
         state: ExternalMcpGateway.State
     ): Boolean = when {
         toolName == "app_functions_list" || toolName == "app_functions_execute" -> state.allowAppFunctions
-        toolName in phoneReadToolNames -> state.allowPhoneRead
+        ExternalMcpPolicy.classifyTool(toolName) == ExternalMcpTier.PHONE_READ -> state.allowPhoneRead
         toolName.startsWith("android_") -> state.allowPhoneAct
         else -> false
     }
@@ -172,34 +164,27 @@ object ExternalMcpExtensions {
     internal fun callExtendedTool(
         context: Context,
         toolName: String,
-        args: JsonObject
-    ): Pair<String, Boolean> {
+        args: JsonObject,
+        admitted: () -> Boolean
+    ): JsonObject {
         val orgArgs = kotlinxToOrgJsonObject(args)
         val raw = runBlocking(Dispatchers.IO) {
+            check(admitted()) { "Tool authorization changed" }
             when {
                 toolName == "app_functions_list" || toolName == "app_functions_execute" ->
-                    AppFunctionsController.call(context, toolName, orgArgs)
+                    AppFunctionsController.call(context, toolName, orgArgs, admitted)
                 else ->
-                    AndroidAutomation.call(context, toolName, orgArgs)
+                    AndroidAutomation.call(context, toolName, orgArgs, admitted = admitted)
             }
         }
-        val isError = raw.optBoolean("isError", false)
-        val content = raw.optJSONArray("content")
-        val text = if (content != null && content.length() > 0) {
-            buildString {
-                for (i in 0 until content.length()) {
-                    val part = content.optJSONObject(i) ?: continue
-                    val chunk = part.optString("text")
-                    if (chunk.isNotEmpty()) {
-                        if (isNotEmpty()) append('\n')
-                        append(chunk)
-                    }
-                }
-            }.ifEmpty { raw.toString() }
-        } else {
-            raw.toString()
-        }
-        return text to isError
+        return nativeMcpResult(raw)
+    }
+
+    /** Preserve native MCP content blocks (including real screenshot image data), not a text fallback. */
+    internal fun nativeMcpResult(raw: JSONObject): JsonObject {
+        val result = orgJsonToKotlinx(raw) as JsonObject
+        require(result["content"] is JsonArray)
+        return result
     }
 
     internal fun readExact(input: InputStream, size: Int, withinDeadline: () -> Boolean): ByteArray {
@@ -229,7 +214,7 @@ object ExternalMcpExtensions {
                 while (readLine().isNotEmpty()) Unit
                 break
             }
-            if (out.size() + chunkSize > maxBodyBytes) return null
+            if (chunkSize > maxBodyBytes - out.size()) return null
             out.write(readExact(input, chunkSize, withinDeadline))
             require(withinDeadline() && input.read() == 13 && input.read() == 10)
         }

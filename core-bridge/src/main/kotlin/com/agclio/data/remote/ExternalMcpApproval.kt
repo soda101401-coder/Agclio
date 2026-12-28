@@ -30,7 +30,6 @@ internal object ExternalMcpApproval {
     const val ACTION_ALLOW = "com.agclio.action.EXTERNAL_MCP_ALLOW"
     const val ACTION_DENY = "com.agclio.action.EXTERNAL_MCP_DENY"
     const val ACTION_ALLOW_10M = "com.agclio.action.EXTERNAL_MCP_ALLOW_10M"
-    const val ACTION_STOP_GATEWAY = "com.agclio.action.EXTERNAL_MCP_STOP"
     const val EXTRA_REQUEST_ID = "request_id"
     const val EXTRA_TIER = "tier"
 
@@ -38,12 +37,16 @@ internal object ExternalMcpApproval {
         val id: String,
         val notificationId: Int,
         val tier: ExternalMcpTier,
+        val remoteIp: String,
+        val epoch: Long,
         val future: CompletableFuture<ExternalMcpDecision>
     )
 
     private val nextNotificationOffset = AtomicInteger(1)
     private val pending = ConcurrentHashMap<String, PendingRequest>()
-    private val tierGrantExpiryMs = ConcurrentHashMap<ExternalMcpTier, Long>()
+    private data class GrantKey(val tier: ExternalMcpTier, val remoteIp: String)
+    private val tierGrantExpiryMs = ConcurrentHashMap<GrantKey, Long>()
+    @Volatile private var epoch = 0L
 
     @Volatile internal var clockMs: () -> Long = {
         runCatching { SystemClock.elapsedRealtime() }.getOrElse { System.currentTimeMillis() }
@@ -51,15 +54,18 @@ internal object ExternalMcpApproval {
 
     @Volatile internal var testApprovalHandler: ((String, ExternalMcpTier, String) -> ExternalMcpDecision)? = null
 
-    fun hasActiveTierGrant(tier: ExternalMcpTier): Boolean {
-        val expiry = tierGrantExpiryMs[tier] ?: return false
+    @Synchronized
+    fun hasActiveTierGrant(tier: ExternalMcpTier, remoteIp: String = ""): Boolean {
+        val key = GrantKey(tier, remoteIp)
+        val expiry = tierGrantExpiryMs[key] ?: return false
         if (clockMs() <= expiry) return true
-        tierGrantExpiryMs.remove(tier, expiry)
+        tierGrantExpiryMs.remove(key, expiry)
         return false
     }
 
-    fun grantTierForTenMinutes(tier: ExternalMcpTier) {
-        tierGrantExpiryMs[tier] = clockMs() + TIER_GRANT_DURATION_MS
+    @Synchronized
+    fun grantTierForTenMinutes(tier: ExternalMcpTier, remoteIp: String = "") {
+        tierGrantExpiryMs[GrantKey(tier, remoteIp)] = clockMs() + TIER_GRANT_DURATION_MS
     }
 
     fun requestApproval(
@@ -67,13 +73,16 @@ internal object ExternalMcpApproval {
         toolName: String,
         tier: ExternalMcpTier,
         remoteIp: String,
-        timeoutMs: Long = APPROVAL_TIMEOUT_MS
+        timeoutMs: Long = APPROVAL_TIMEOUT_MS,
+        admitted: () -> Boolean = { true }
     ): ExternalMcpDecision {
-        if (hasActiveTierGrant(tier)) return ExternalMcpDecision.ALLOWED
+        val requestEpoch = epoch
+        if (!admitted()) return ExternalMcpDecision.DENIED
+        if (hasActiveTierGrant(tier, remoteIp)) return if (admitted()) ExternalMcpDecision.ALLOWED else ExternalMcpDecision.DENIED
 
         testApprovalHandler?.let { handler ->
             val decision = handler(toolName, tier, remoteIp)
-            return decision
+            return if (admitted()) decision else ExternalMcpDecision.DENIED
         }
 
         // Pure JVM unit tests without an Android context or explicit test handler skip notification blocking.
@@ -82,8 +91,15 @@ internal object ExternalMcpApproval {
         val requestId = UUID.randomUUID().toString()
         val notificationId = NOTIFICATION_BASE_ID + (nextNotificationOffset.getAndIncrement() and 0x3FF)
         val future = CompletableFuture<ExternalMcpDecision>()
-        val entry = PendingRequest(requestId, notificationId, tier, future)
-        pending[requestId] = entry
+        val entry = PendingRequest(requestId, notificationId, tier, remoteIp, requestEpoch, future)
+        synchronized(this) {
+            if (epoch != requestEpoch) return ExternalMcpDecision.DENIED
+            pending[requestId] = entry
+        }
+        if (!admitted()) {
+            pending.remove(requestId, entry)
+            return ExternalMcpDecision.DENIED
+        }
 
         if (!postNotification(appContext, entry, toolName, remoteIp)) {
             pending.remove(requestId)
@@ -91,7 +107,8 @@ internal object ExternalMcpApproval {
         }
 
         return try {
-            future.get(timeoutMs, TimeUnit.MILLISECONDS)
+            val decision = future.get(timeoutMs, TimeUnit.MILLISECONDS)
+            if (admitted()) decision else ExternalMcpDecision.DENIED
         } catch (_: TimeoutException) {
             ExternalMcpDecision.TIMEOUT
         } catch (_: Exception) {
@@ -102,18 +119,22 @@ internal object ExternalMcpApproval {
         }
     }
 
+    @Synchronized
     fun resolve(context: Context?, requestId: String, decision: ExternalMcpDecision, grantTier10m: Boolean = false) {
-        val entry = pending.remove(requestId)
-        if (grantTier10m && decision == ExternalMcpDecision.ALLOWED && entry != null) {
-            grantTierForTenMinutes(entry.tier)
+        val entry = pending.remove(requestId) ?: return
+        if (entry.epoch != epoch) return
+        if (grantTier10m && decision == ExternalMcpDecision.ALLOWED) {
+            grantTierForTenMinutes(entry.tier, entry.remoteIp)
         }
-        entry?.future?.complete(decision)
-        if (context != null && entry != null) {
+        entry.future.complete(decision)
+        if (context != null) {
             cancelNotification(context.applicationContext, entry.notificationId)
         }
     }
 
+    @Synchronized
     fun reset(context: Context? = null) {
+        epoch++
         tierGrantExpiryMs.clear()
         val snapshot = pending.values.toList()
         pending.clear()
@@ -121,6 +142,18 @@ internal object ExternalMcpApproval {
             entry.future.complete(ExternalMcpDecision.DENIED)
             if (context != null) {
                 cancelNotification(context.applicationContext, entry.notificationId)
+            }
+        }
+    }
+
+    @Synchronized
+    fun revokeTier(tier: ExternalMcpTier, context: Context?) {
+        tierGrantExpiryMs.keys.removeIf { it.tier == tier }
+        val revoked = pending.values.filter { it.tier == tier }
+        for (entry in revoked) {
+            if (pending.remove(entry.id, entry)) {
+                entry.future.complete(ExternalMcpDecision.DENIED)
+                context?.let { cancelNotification(it.applicationContext, entry.notificationId) }
             }
         }
     }
@@ -186,6 +219,9 @@ internal object ExternalMcpApproval {
 
 /** Handles notification actions for external MCP approvals and foreground host stop button. */
 class ExternalMcpActionReceiver : BroadcastReceiver() {
+    companion object {
+        const val ACTION_STOP_GATEWAY = "com.agclio.action.EXTERNAL_MCP_STOP"
+    }
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             ExternalMcpApproval.ACTION_ALLOW -> {
@@ -200,7 +236,7 @@ class ExternalMcpActionReceiver : BroadcastReceiver() {
                 val id = intent.getStringExtra(ExternalMcpApproval.EXTRA_REQUEST_ID) ?: return
                 ExternalMcpApproval.resolve(context, id, ExternalMcpDecision.DENIED, grantTier10m = false)
             }
-            ExternalMcpApproval.ACTION_STOP_GATEWAY -> {
+            ACTION_STOP_GATEWAY -> {
                 ExternalMcpGateway.stop(persistDisabled = true)
             }
         }

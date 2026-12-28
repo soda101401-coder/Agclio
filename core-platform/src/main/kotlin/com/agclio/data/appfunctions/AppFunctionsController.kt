@@ -62,19 +62,22 @@ object AppFunctionsController {
                 .put("annotations", JSONObject().put("readOnlyHint", false).put("destructiveHint", false))
         )
 
-    suspend fun call(context: Context, name: String, args: JSONObject): JSONObject = when (name) {
+    suspend fun call(context: Context, name: String, args: JSONObject, admitted: () -> Boolean = { true }): JSONObject = when (name) {
         "app_functions_list" -> {
             val pkg = args.optString("package_name").trim().ifBlank { null }
             val fnId = args.optString("function_id").trim().ifBlank { null }
             val query = args.optString("query").trim().ifBlank { null }
-            val result = list(context, pkg, fnId, query)
+            val result = list(context, pkg, fnId, query, admitted)
             wrapMcpText(result.toString(), isError = result.has("error_code"))
         }
         "app_functions_execute" -> {
             val pkg = args.optString("package_name").trim()
             val fnId = args.optString("function_id").trim()
-            val params = args.optJSONObject("arguments") ?: JSONObject()
-            val result = execute(context, pkg, fnId, params)
+            val rawParams = args.opt("arguments")
+            val params = rawParams as? JSONObject
+            val result = if (rawParams != null && rawParams != JSONObject.NULL && params == null) {
+                AppFunctionMetadataParser.formatExecuteJson(AppFunctionExecutionResult(false, pkg, fnId, errorCode = "INVALID_ARGUMENTS", errorMessage = "arguments must be an object"))
+            } else execute(context, pkg, fnId, params ?: JSONObject(), admitted)
             wrapMcpText(result.toString(), isError = !result.optBoolean("success", false))
         }
         else -> wrapMcpText("Unsupported AppFunctions tool: $name", isError = true)
@@ -84,8 +87,10 @@ object AppFunctionsController {
         context: Context,
         packageName: String? = null,
         functionId: String? = null,
-        query: String? = null
+        query: String? = null,
+        admitted: () -> Boolean = { true }
     ): JSONObject {
+        if (!admitted()) return errorJson("AUTHORIZATION_CHANGED", "Tool authorization changed")
         if (packageName != null && !AppFunctionMetadataParser.isValidPackageName(packageName)) {
             return errorJson("INVALID_PACKAGE", "Invalid package_name format")
         }
@@ -99,7 +104,7 @@ object AppFunctionsController {
                 append(" --package ").append(AppFunctionMetadataParser.shellSingleQuote(packageName))
             }
         }
-        val shellReply = runCatching { AutomationShell.run(context, cmd, seconds = 10) }.getOrNull()
+        val shellReply = runCatching { AutomationShell.run(context, cmd, seconds = 10, admitted = admitted) }.getOrNull()
         if (shellReply != null && shellReply.code == 0) {
             val descriptors = AppFunctionMetadataParser.parseShellListOutput(shellReply.output)
             return AppFunctionMetadataParser.formatListJson(descriptors, packageName, functionId, query)
@@ -107,6 +112,7 @@ object AppFunctionsController {
         }
 
         // Fall back to reporting installed AppFunctionService provider packages so the caller knows what exists.
+        if (!admitted()) return errorJson("AUTHORIZATION_CHANGED", "Tool authorization changed")
         val providers = AppFunctionNativeBridge.listInstalledProviderPackages(context)
         return JSONObject()
             .put("source_role", AppFunctionLimits.SOURCE_ROLE_METADATA)
@@ -125,8 +131,11 @@ object AppFunctionsController {
         context: Context,
         packageName: String,
         functionId: String,
-        arguments: JSONObject = JSONObject()
+        arguments: JSONObject = JSONObject(),
+        admitted: () -> Boolean = { true }
     ): JSONObject {
+        fun revoked() = AppFunctionMetadataParser.formatExecuteJson(AppFunctionExecutionResult(false, packageName, functionId, errorCode = "AUTHORIZATION_CHANGED", errorMessage = "Tool authorization changed. Do not replay."))
+        if (!admitted()) return revoked()
         if (!AppFunctionMetadataParser.isValidPackageName(packageName)) {
             return AppFunctionMetadataParser.formatExecuteJson(
                 AppFunctionExecutionResult(false, packageName, functionId, errorCode = "INVALID_PACKAGE", errorMessage = "Invalid package_name")
@@ -150,21 +159,20 @@ object AppFunctionsController {
         }
 
         // 1. Prefer native API 36+ AppFunctionManager when available.
-        when (val native = AppFunctionNativeBridge.executeNative(context, packageName, functionId, arguments)) {
+        when (val native = AppFunctionNativeBridge.executeNative(context, packageName, functionId, arguments, admitted)) {
             is AppFunctionNativeBridge.NativeExecOutcome.Dispatched -> {
                 return AppFunctionMetadataParser.formatExecuteJson(native.result)
             }
             AppFunctionNativeBridge.NativeExecOutcome.Unavailable -> Unit
         }
 
-        // 2. Fallback to rootless Shizuku / wireless ADB `cmd app_function execute-app-function`.
+        // 2. Fallback only before a native invocation, through the existing authorized shell.
+        if (!admitted()) return revoked()
         val cmd = buildString {
             append("cmd app_function execute-app-function")
             append(" --package ").append(AppFunctionMetadataParser.shellSingleQuote(packageName))
             append(" --function ").append(AppFunctionMetadataParser.shellSingleQuote(functionId))
-            if (arguments.length() > 0) {
-                append(" --parameters ").append(AppFunctionMetadataParser.shellSingleQuote(argsJson))
-            }
+            append(" --parameters ").append(AppFunctionMetadataParser.shellSingleQuote(argsJson))
             append(" --timeout-duration 25")
         }
         if (cmd.toByteArray(Charsets.UTF_8).size > AppFunctionLimits.MAX_SHELL_CMD_BYTES) {
@@ -173,14 +181,14 @@ object AppFunctionsController {
             )
         }
 
-        val reply = runCatching { AutomationShell.run(context, cmd, seconds = 30) }.getOrNull()
-            ?: return AppFunctionMetadataParser.formatExecuteJson(
+        val reply = runCatching { AutomationShell.run(context, cmd, seconds = 30, admitted = admitted) }.getOrNull()
+            ?: return if (!admitted()) revoked() else AppFunctionMetadataParser.formatExecuteJson(
                 AppFunctionExecutionResult(
                     success = false,
                     packageName = packageName,
                     functionId = functionId,
-                    errorCode = "TRANSPORT_UNAVAILABLE",
-                    errorMessage = "Native AppFunctionManager unavailable and Shizuku/ADB shell is not connected.",
+                    errorCode = "SHELL_RECEIPT_UNCONFIRMED",
+                    errorMessage = "Native AppFunctionManager unavailable; shell result not confirmed. Do not replay.",
                     transport = "shell"
                 )
             )

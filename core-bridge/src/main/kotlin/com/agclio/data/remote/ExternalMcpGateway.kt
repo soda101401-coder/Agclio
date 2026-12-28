@@ -11,12 +11,15 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.UUID
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.*
 
 /**
@@ -73,8 +76,6 @@ object ExternalMcpGateway {
     private var generation = 0L
     private var authorization = ""
     private var mcpSessionId = ""
-    private var boundLanEnabled = false
-    private var boundLanHosts: Set<String> = emptySet()
 
     @Volatile private var appContext: Context? = null
     @Volatile private var store: ExternalMcpStore = InMemoryExternalMcpStore()
@@ -150,7 +151,9 @@ object ExternalMcpGateway {
             allowAppFunctions = store.allowAppFunctions
         )
         val workerSeq = AtomicInteger(1)
-        val pool = Executors.newFixedThreadPool(MAX_WORKERS) { runnable ->
+        // Existing four workers are a bound on active connections, not an unbounded
+        // backlog of unauthenticated accepted sockets.
+        val pool = ThreadPoolExecutor(MAX_WORKERS, MAX_WORKERS, 0L, TimeUnit.MILLISECONDS, SynchronousQueue()) { runnable ->
             Thread(runnable, "Agclio-MCP-worker-${workerSeq.getAndIncrement()}").apply { isDaemon = true }
         }
         workers = pool
@@ -159,7 +162,8 @@ object ExternalMcpGateway {
             try {
                 openSocket(requestedPort, lanEnabled).use { socket ->
                     val boundPort = socket.localPort
-                    val lanIps = if (lanEnabled) ExternalMcpAccess.enumerateLanAddresses() else emptyList()
+                    // The actual listener is IPv4-only: never advertise unusable IPv6 URLs.
+                    val lanIps = if (lanEnabled) ExternalMcpAccess.enumerateLanAddresses().filter { ':' !in it } else emptyList()
                     val lanUrls = lanIps.map { ExternalMcpAccess.formatUrl(it, boundPort) }
                     val key = synchronized(this) {
                         if (ticket != generation) return@thread
@@ -168,8 +172,6 @@ object ExternalMcpGateway {
                         server = socket
                         authorization = resolved
                         mcpSessionId = UUID.randomUUID().toString()
-                        boundLanEnabled = lanEnabled
-                        boundLanHosts = lanIps.toSet()
                         current.value = current.value.copy(
                             url = "http://127.0.0.1:$boundPort/mcp",
                             lanUrls = lanUrls,
@@ -186,7 +188,9 @@ object ExternalMcpGateway {
                         )
                         resolved
                     }
-                    if (lanEnabled) appContext?.let { ExternalMcpExtensions.hostServiceController?.invoke(it, true) }
+                    synchronized(this) {
+                        if (ticket == generation && server === socket && lanEnabled) appContext?.let { ExternalMcpExtensions.hostServiceController?.invoke(it, true) }
+                    }
                     check(key.isNotEmpty())
                     while (!socket.isClosed) {
                         socket.soTimeout = 30_000
@@ -200,7 +204,7 @@ object ExternalMcpGateway {
                                 accepted.use { client ->
                                     try {
                                         client.soTimeout = HEADER_READ_TIMEOUT_MS
-                                        handle(client, boundPort, ticket, lanEnabled, boundLanHosts)
+                                        handle(client, boundPort, ticket, lanEnabled)
                                     } catch (_: IOException) {
                                         // Timed out or disconnected.
                                     } catch (_: RuntimeException) {
@@ -223,8 +227,6 @@ object ExternalMcpGateway {
                         workers = null
                         authorization = ""
                         mcpSessionId = ""
-                        boundLanEnabled = false
-                        boundLanHosts = emptySet()
                         current.value = current.value.copy(
                             url = null,
                             lanUrls = emptyList(),
@@ -233,9 +235,9 @@ object ExternalMcpGateway {
                             failed = true,
                             connected = false
                         )
+                        if (lanEnabled) appContext?.let { ExternalMcpExtensions.hostServiceController?.invoke(it, false) }
                     }
                 }
-                appContext?.let { ExternalMcpExtensions.hostServiceController?.invoke(it, false) }
             }
         }
     }
@@ -262,8 +264,6 @@ object ExternalMcpGateway {
         if (persistDisabled) store.enabled = false
         authorization = ""
         mcpSessionId = ""
-        boundLanEnabled = false
-        boundLanHosts = emptySet()
         ExternalMcpApproval.reset(appContext)
         runCatching { server?.close() }
         server = null
@@ -311,24 +311,28 @@ object ExternalMcpGateway {
     fun setAllowDriveAgent(value: Boolean) {
         store.allowDriveAgent = value
         current.value = current.value.copy(allowDriveAgent = value)
+        if (!value) ExternalMcpApproval.revokeTier(ExternalMcpTier.AGENT_DRIVE, appContext)
     }
 
     @Synchronized
     fun setAllowPhoneRead(value: Boolean) {
         store.allowPhoneRead = value
         current.value = current.value.copy(allowPhoneRead = value)
+        if (!value) ExternalMcpApproval.revokeTier(ExternalMcpTier.PHONE_READ, appContext)
     }
 
     @Synchronized
     fun setAllowPhoneAct(value: Boolean) {
         store.allowPhoneAct = value
         current.value = current.value.copy(allowPhoneAct = value)
+        if (!value) ExternalMcpApproval.revokeTier(ExternalMcpTier.PHONE_ACT, appContext)
     }
 
     @Synchronized
     fun setAllowAppFunctions(value: Boolean) {
         store.allowAppFunctions = value
         current.value = current.value.copy(allowAppFunctions = value)
+        if (!value) ExternalMcpApproval.revokeTier(ExternalMcpTier.APP_FUNCTIONS, appContext)
     }
 
     @Synchronized
@@ -358,7 +362,7 @@ object ExternalMcpGateway {
 
     fun clearAuditLog() {
         auditLog.clear()
-        current.value = current.value.copy(auditCount = 0)
+        current.update { it.copy(auditCount = 0) }
     }
 
     private fun recordAudit(
@@ -380,7 +384,7 @@ object ExternalMcpGateway {
                 summary = summary
             )
         )
-        current.value = current.value.copy(auditCount = auditLog.snapshot().size)
+        current.update { it.copy(auditCount = auditLog.snapshot().size) }
     }
 
     @Synchronized
@@ -407,8 +411,7 @@ object ExternalMcpGateway {
         client: Socket,
         boundPort: Int,
         ticket: Long,
-        lanEnabled: Boolean,
-        lanHosts: Set<String>
+        lanEnabled: Boolean
     ) {
         val remoteAddr = client.inetAddress
         val remoteIp = remoteAddr?.hostAddress?.substringBefore('%') ?: "unknown"
@@ -449,7 +452,8 @@ object ExternalMcpGateway {
         }
 
         val hostHeader = headers["host"].orEmpty()
-        if (!ExternalMcpAccess.isValidHostHeader(hostHeader, boundPort, lanEnabled, lanHosts) || "origin" in headers) {
+        val localAddress = setOfNotNull(client.localAddress?.hostAddress?.substringBefore('%'))
+        if (!ExternalMcpAccess.isValidHostHeader(hostHeader, boundPort, lanEnabled, localAddress) || "origin" in headers) {
             return ExternalMcpExtensions.respond(client, 403)
         }
 
@@ -565,10 +569,18 @@ object ExternalMcpGateway {
             return false
         }
 
-        fun checkApproval(): Boolean {
+        fun checkApproval(admitted: () -> Boolean): Boolean {
+            if (!admitted()) {
+                error(-32603, "Tool authorization changed")
+                return false
+            }
             if (!ExternalMcpPolicy.requiresRuntimeApproval(tier, isRemoteLan)) return true
-            val decision = ExternalMcpApproval.requestApproval(appContext, toolName, tier, remoteIp)
-            if (decision == ExternalMcpDecision.ALLOWED) return true
+            val decision = ExternalMcpApproval.requestApproval(appContext, toolName, tier, remoteIp, admitted = admitted)
+            if (decision == ExternalMcpDecision.ALLOWED) {
+                if (admitted()) return true
+                error(-32603, "Tool authorization changed")
+                return false
+            }
             recordAudit(remoteIp, toolName, tier, decision, System.currentTimeMillis() - callStartMs)
             val msg = if (decision == ExternalMcpDecision.TIMEOUT) "Approval timed out" else "Approval denied by user"
             error(-32001, msg)
@@ -582,7 +594,7 @@ object ExternalMcpGateway {
             fun allowed() = authorized(ticket, auth) &&
                 (if (drive) current.value.allowDriveAgent else current.value.allowReadSessions)
             if (bridge == null || !allowed()) return error(-32602, "Tool unavailable")
-            if (!checkApproval()) return
+            if (!checkApproval(::allowed)) return
             val result = runCatching { bridge.call(operation, payload, ::allowed) }
                 .getOrElse {
                     recordAudit(remoteIp, toolName, tier, ExternalMcpDecision.ERROR, System.currentTimeMillis() - callStartMs)
@@ -676,19 +688,24 @@ object ExternalMcpGateway {
                 }
                 if (ExternalMcpExtensions.isExtendedToolEnabled(toolName, snapshot)) {
                     val ctx = appContext ?: return error(-32603, "Android context unavailable")
-                    if (!authorized(ticket, auth)) return error(-32603, "Unauthorized")
-                    if (!checkApproval()) return
-                    val outcome = runCatching { ExternalMcpExtensions.callExtendedTool(ctx, toolName, args) }
-                    val (text, isErr) = outcome.getOrElse { ex ->
+                    fun allowed() = authorized(ticket, auth) && ExternalMcpExtensions.isExtendedToolEnabled(toolName, current.value)
+                    if (!checkApproval(::allowed)) return
+                    val outcome = runCatching { ExternalMcpExtensions.callExtendedTool(ctx, toolName, args, ::allowed) }
+                    val result = outcome.getOrElse {
                         recordAudit(remoteIp, toolName, tier, ExternalMcpDecision.ERROR, System.currentTimeMillis() - callStartMs)
-                        return error(-32603, ex.message ?: "Tool execution failed")
+                        return error(-32603, "Tool execution not confirmed; do not replay.")
                     }
+                    if (!allowed()) {
+                        recordAudit(remoteIp, toolName, tier, ExternalMcpDecision.DENIED, System.currentTimeMillis() - callStartMs)
+                        return error(-32603, "Tool authorization changed; outcome unconfirmed. Do not replay.")
+                    }
+                    val isErr = result["isError"] == JsonPrimitive(true)
                     recordAudit(
                         remoteIp, toolName, tier,
                         if (isErr) ExternalMcpDecision.ERROR else ExternalMcpDecision.ALLOWED,
                         System.currentTimeMillis() - callStartMs
                     )
-                    putResult(text, isError = isErr)
+                    put("result", result)
                     return
                 }
                 error(-32602, "Tool unavailable")

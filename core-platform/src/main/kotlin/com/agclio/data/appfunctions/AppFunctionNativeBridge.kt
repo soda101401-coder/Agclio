@@ -60,11 +60,20 @@ internal object AppFunctionNativeBridge {
         context: Context,
         packageName: String,
         functionId: String,
-        arguments: JSONObject
+        arguments: JSONObject,
+        admitted: () -> Boolean
     ): NativeExecOutcome {
         if (Build.VERSION.SDK_INT < 36) return NativeExecOutcome.Unavailable
-        return Api36.execute(context, packageName, functionId, arguments)
+        // Cross-app execution is a platform permission, not installation or API availability.
+        // Select the separately authorized shell before any native call if this caller lacks it.
+        if (packageName != context.packageName && !hasPlatformPermission(context)) return NativeExecOutcome.Unavailable
+        return Api36.execute(context, packageName, functionId, arguments, admitted)
     }
+
+    private fun hasPlatformPermission(context: Context): Boolean =
+        context.checkSelfPermission("android.permission.EXECUTE_APP_FUNCTIONS") == PackageManager.PERMISSION_GRANTED ||
+            context.checkSelfPermission("android.permission.EXECUTE_APP_FUNCTIONS_SYSTEM") == PackageManager.PERMISSION_GRANTED ||
+            context.checkSelfPermission("android.permission.EXECUTE_APP_FUNCTIONS_TRUSTED") == PackageManager.PERMISSION_GRANTED
 
     @RequiresApi(36)
     private object Api36 {
@@ -76,7 +85,8 @@ internal object AppFunctionNativeBridge {
             context: Context,
             packageName: String,
             functionId: String,
-            arguments: JSONObject
+            arguments: JSONObject,
+            admitted: () -> Boolean
         ): NativeExecOutcome {
             val manager = context.getSystemService(AppFunctionManager::class.java)
                 ?: return NativeExecOutcome.Unavailable
@@ -95,6 +105,7 @@ internal object AppFunctionNativeBridge {
                     val signal = CancellationSignal()
                     cont.invokeOnCancellation { signal.cancel() }
                     try {
+                        check(admitted()) { "Tool authorization changed" }
                         manager.executeAppFunction(
                             request,
                             executor,
@@ -126,7 +137,7 @@ internal object AppFunctionNativeBridge {
                                             packageName = packageName,
                                             functionId = functionId,
                                             errorCode = "APP_FUNCTION_${error.errorCode}",
-                                            errorMessage = AppFunctionMetadataParser.sanitizeSingleLine(error.errorMessage, 512),
+                                            errorMessage = AppFunctionMetadataParser.sanitizeSingleLine(error.message, 512),
                                             transport = "native_api36"
                                         )
                                     )
@@ -157,10 +168,8 @@ internal object AppFunctionNativeBridge {
                 transport = "native_api36"
             )
 
-            // Permission denial before dispatch is safe to retry via Shizuku/ADB shell.
-            if (!dispatched.success && dispatched.errorCode == "NATIVE_PERMISSION_DENIED") {
-                return NativeExecOutcome.Unavailable
-            }
+            // Once the manager was called, failure or timeout is a native result,
+            // not permission to perform the same operation through a second transport.
             return NativeExecOutcome.Dispatched(dispatched)
         }
     }

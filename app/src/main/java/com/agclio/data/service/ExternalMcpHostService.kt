@@ -12,7 +12,6 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.agclio.data.notification.AppNotificationChannels
 import com.agclio.data.remote.ExternalMcpActionReceiver
-import com.agclio.data.remote.ExternalMcpApproval
 import com.agclio.data.remote.ExternalMcpGateway
 
 /**
@@ -37,7 +36,7 @@ class ExternalMcpHostService : Service() {
         val stopLabel = if (isZh) "停止服务" else "Stop"
 
         val stopIntent = Intent(this, ExternalMcpActionReceiver::class.java)
-            .setAction(ExternalMcpApproval.ACTION_STOP_GATEWAY)
+            .setAction(ExternalMcpActionReceiver.ACTION_STOP_GATEWAY)
         val stopPending = PendingIntent.getBroadcast(
             this,
             NOTIFICATION_ID,

@@ -243,7 +243,7 @@ private fun ExternalMcpAuditSheet(
                 )
             } else {
                 LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
-                    items(entries, key = { "${it.timestampMs}_${it.tool}_${it.remoteIp}" }) { entry ->
+                    items(entries, key = { it.sequence }) { entry ->
                         AuditRow(entry = entry, timeLabel = formatter.format(Date(entry.timestampMs)))
                         DsInsetDivider()
                     }

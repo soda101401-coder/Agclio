@@ -30,8 +30,11 @@ class ExternalMcpAccessAndPolicyTest {
         assertTrue(ExternalMcpAccess.isValidHostHeader("localhost:18923", 18923, lanEnabled = false))
         assertFalse(ExternalMcpAccess.isValidHostHeader("192.168.1.10:18923", 18923, lanEnabled = false))
 
-        assertTrue(ExternalMcpAccess.isValidHostHeader("192.168.1.10:18923", 18923, lanEnabled = true))
-        assertTrue(ExternalMcpAccess.isValidHostHeader("[fd12::1]:18923", 18923, lanEnabled = true))
+        assertTrue(ExternalMcpAccess.isValidHostHeader("192.168.1.10:18923", 18923, lanEnabled = true, allowedLanHosts = setOf("192.168.1.10")))
+        assertFalse(ExternalMcpAccess.isValidHostHeader("192.168.1.11:18923", 18923, lanEnabled = true, allowedLanHosts = setOf("192.168.1.10")))
+        assertFalse(ExternalMcpAccess.isValidHostHeader("localhost:18923", 18923, lanEnabled = true, allowedLanHosts = setOf("192.168.1.10")))
+        assertTrue(ExternalMcpAccess.isValidHostHeader("[fd12::1]:18923", 18923, lanEnabled = true, allowedLanHosts = setOf("fd12:0:0:0:0:0:0:1")))
+        assertNull(ExternalMcpAccess.parseIpLiteralOrNull("256.1.2.3"))
         assertFalse(ExternalMcpAccess.isValidHostHeader("evil.example.com:18923", 18923, lanEnabled = true))
         assertFalse(ExternalMcpAccess.isValidHostHeader("8.8.8.8:18923", 18923, lanEnabled = true))
         assertFalse(ExternalMcpAccess.isValidHostHeader("192.168.1.10:9999", 18923, lanEnabled = true))
@@ -86,6 +89,10 @@ class ExternalMcpAccessAndPolicyTest {
         assertEquals(3, snapshot.size)
         assertEquals("tool_4", snapshot.first().tool)
         assertEquals("tool_2", snapshot.last().tool)
+        val repeated = snapshot.first()
+        log.record(repeated)
+        log.record(repeated)
+        assertEquals(3, log.snapshot().map { it.sequence }.distinct().size)
     }
 
     @Test
@@ -99,5 +106,35 @@ class ExternalMcpAccessAndPolicyTest {
         now += 10 * 60_000L + 1
         assertFalse(ExternalMcpApproval.hasActiveTierGrant(ExternalMcpTier.PHONE_ACT))
         ExternalMcpApproval.reset(null)
+    }
+
+    @Test
+    fun approvalGrantIsClientScopedAndRevocationAppliesBeforeDispatch() {
+        ExternalMcpApproval.reset()
+        try {
+            ExternalMcpApproval.grantTierForTenMinutes(ExternalMcpTier.PHONE_ACT, "192.168.1.2")
+            assertTrue(ExternalMcpApproval.hasActiveTierGrant(ExternalMcpTier.PHONE_ACT, "192.168.1.2"))
+            assertFalse(ExternalMcpApproval.hasActiveTierGrant(ExternalMcpTier.PHONE_ACT, "192.168.1.3"))
+            ExternalMcpApproval.revokeTier(ExternalMcpTier.PHONE_ACT, null)
+            assertFalse(ExternalMcpApproval.hasActiveTierGrant(ExternalMcpTier.PHONE_ACT, "192.168.1.2"))
+            var allowed = true
+            ExternalMcpApproval.testApprovalHandler = { _, _, _ ->
+                allowed = false
+                ExternalMcpDecision.ALLOWED
+            }
+            assertEquals(ExternalMcpDecision.DENIED, ExternalMcpApproval.requestApproval(null, "android_tap", ExternalMcpTier.PHONE_ACT, "192.168.1.2", admitted = { allowed }))
+        } finally {
+            ExternalMcpApproval.testApprovalHandler = null
+            ExternalMcpApproval.reset()
+        }
+    }
+    
+    @Test
+    fun nativeMcpReceiptPreservesImageAndText() {
+        val raw = org.json.JSONObject("""{"content":[{"type":"image","mimeType":"image/jpeg","data":"YWJj"},{"type":"text","text":"screen"}]}""")
+        val receipt = ExternalMcpExtensions.nativeMcpResult(raw)
+        val content = receipt["content"] as kotlinx.serialization.json.JsonArray
+        assertEquals(kotlinx.serialization.json.JsonPrimitive("image"), (content[0] as kotlinx.serialization.json.JsonObject)["type"])
+        assertEquals(kotlinx.serialization.json.JsonPrimitive("YWJj"), (content[0] as kotlinx.serialization.json.JsonObject)["data"])
     }
 }

@@ -78,7 +78,9 @@ internal object ExternalMcpAccess {
         val expectedSuffix = ":$boundPort"
         if (!raw.endsWith(expectedSuffix)) return false
         val hostOnly = raw.removeSuffix(expectedSuffix)
-        if (hostOnly == "127.0.0.1" || hostOnly == "localhost" || hostOnly == "[::1]") return true
+        if (hostOnly == "127.0.0.1" || hostOnly == "localhost" || hostOnly == "[::1]") {
+            return !lanEnabled || allowedLanHosts.any { parseIpLiteralOrNull(it)?.isLoopbackAddress == true }
+        }
         if (!lanEnabled) return false
 
         val unbracketed = if (hostOnly.startsWith("[") && hostOnly.endsWith("]")) {
@@ -86,9 +88,10 @@ internal object ExternalMcpAccess {
         } else {
             hostOnly
         }
-        if (unbracketed in allowedLanHosts) return true
         val parsed = parseIpLiteralOrNull(unbracketed) ?: return false
-        return isPrivateOrLanAddress(parsed)
+        return isPrivateOrLanAddress(parsed) && allowedLanHosts.any { allowed ->
+            parseIpLiteralOrNull(allowed) == parsed
+        }
     }
 
     /** Parses an IPv4 or IPv6 literal without triggering DNS resolution. */
@@ -96,7 +99,11 @@ internal object ExternalMcpAccess {
         if (host.isEmpty() || host.length > 64) return null
         val isIpv4Candidate = host.all { it in '0'..'9' || it == '.' } && host.count { it == '.' } == 3
         val isIpv6Candidate = ':' in host && host.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' }
-        if (!isIpv4Candidate && !isIpv6Candidate) return null
+        if (isIpv4Candidate) {
+            val octets = host.split('.').map { it.toIntOrNull()?.takeIf { n -> n in 0..255 } ?: return null }
+            return InetAddress.getByAddress(octets.map(Int::toByte).toByteArray())
+        }
+        if (!isIpv6Candidate) return null
         return runCatching { InetAddress.getByName(host) }.getOrNull()
     }
 
@@ -149,7 +156,7 @@ internal object ExternalMcpAccess {
     class AuthRateLimiter(
         private val maxFailures: Int = RATE_LIMIT_MAX_FAILURES,
         private val windowMs: Long = RATE_LIMIT_WINDOW_MS,
-        private val clockMs: () -> Long = System::currentTimeMillis
+        private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L }
     ) {
         private val failuresByIp = HashMap<String, ArrayDeque<Long>>()
 
@@ -191,7 +198,7 @@ internal object ExternalMcpAccess {
 
         private fun prune(queue: ArrayDeque<Long>, now: Long) {
             val cutoff = now - windowMs
-            while (queue.isNotEmpty() && queue.peekFirst() <= cutoff) {
+            while (queue.peekFirst()?.let { it <= cutoff } == true) {
                 queue.removeFirst()
             }
         }

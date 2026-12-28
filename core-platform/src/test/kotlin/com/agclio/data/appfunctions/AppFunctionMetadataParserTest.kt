@@ -14,7 +14,7 @@ class AppFunctionMetadataParserTest {
         assertTrue(AppFunctionMetadataParser.isValidFunctionId("com.example.notes/createNote"))
         assertTrue(AppFunctionMetadataParser.isValidFunctionId("notes.create_note-v1"))
         assertFalse(AppFunctionMetadataParser.isValidFunctionId("bad id with spaces"))
-        assertFalse(AppFunctionMetadataParser.isValidFunctionId("bad;id"))
+        assertFalse(AppFunctionMetadataParser.isValidFunctionId("bad\u0000id"))
     }
 
     @Test
@@ -27,10 +27,11 @@ class AppFunctionMetadataParserTest {
 
         val parsed = AppFunctionMetadataParser.parseShellListOutput(sample)
         assertEquals(3, parsed.size)
-        assertTrue(parsed[0].enabledByDefault)
-        assertFalse(parsed[1].enabledByDefault)
+        assertEquals("com.example.notes/createNote", parsed[0].functionId)
+        assertTrue(parsed[0].enabled)
+        assertFalse(parsed[1].enabled)
 
-        val formatted = AppFunctionMetadataParser.formatListJson(parsed, query = "alarm")
+        val formatted = AppFunctionMetadataParser.formatListJson(parsed, packageFilter = null, functionFilter = null, query = "alarm")
         assertEquals(1, formatted.getInt("count"))
         assertEquals(AppFunctionLimits.SOURCE_ROLE_METADATA, formatted.getString("source_role"))
     }
@@ -38,5 +39,12 @@ class AppFunctionMetadataParserTest {
     @Test
     fun shellSingleQuoteEscapesEmbeddedQuotesSafely() {
         assertEquals("'hello'\"'\"'world'", AppFunctionMetadataParser.shellSingleQuote("hello'world"))
+    }
+
+    @Test
+    fun zeroExitWithoutNativeJsonReceiptIsNotSuccess() {
+        val result = AppFunctionMetadataParser.parseShellExecuteOutput("com.example.app", "service#call", "Timed out", 0)
+        org.junit.Assert.assertFalse(result.success)
+        org.junit.Assert.assertEquals("SHELL_RECEIPT_UNCONFIRMED", result.errorCode)
     }
 }
