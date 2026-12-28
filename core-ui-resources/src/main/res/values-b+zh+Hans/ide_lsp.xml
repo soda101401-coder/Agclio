@@ -1,0 +1,10 @@
+<resources>
+    <string name="ide_lsp_title">语言服务</string>
+    <string name="ide_lsp_connecting">正在连接已安装的语言服务…</string>
+    <string name="ide_lsp_unavailable">语言服务当前不可用。</string>
+    <string name="ide_lsp_no_result">原生语言服务未返回可使用的结果。</string>
+    <string name="ide_lsp_completion">补全</string>
+    <string name="ide_lsp_hover">说明</string>
+    <string name="ide_lsp_definition">定义</string>
+    <string name="ide_lsp_problems">问题 %1$d</string>
+</resources>

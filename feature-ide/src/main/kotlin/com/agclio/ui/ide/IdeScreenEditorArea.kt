@@ -498,6 +498,7 @@ internal fun ColumnScope.IdeEditorContentArea(
             val latestCurrentEditorView by rememberUpdatedState(currentEditorView)
             val editorPool = remember { CodeEditorViewPool(maxSize = 3) }
 
+            Box(Modifier.fillMaxWidth().weight(1f)) {
             AndroidView<FrameLayout>(
                 factory = { ctx ->
                     FrameLayout(ctx).apply {
@@ -581,10 +582,11 @@ internal fun ColumnScope.IdeEditorContentArea(
                     editorPool.releaseAll()
                     latestOnEditorViewChange(null)
                 },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .weight(1f)
+                modifier = Modifier.fillMaxSize()
             )
+                IdeLspOverlay(activeTab, activeProject, currentEditorView, isVisible,
+                    modifier = Modifier.align(Alignment.BottomEnd))
+            }
         }
     } else {
         Box(

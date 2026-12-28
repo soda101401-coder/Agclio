@@ -1,0 +1,10 @@
+<resources>
+    <string name="ide_lsp_title">Language server</string>
+    <string name="ide_lsp_connecting">Connecting to the installed language server…</string>
+    <string name="ide_lsp_unavailable">Language server is unavailable.</string>
+    <string name="ide_lsp_no_result">No supported result from the language server.</string>
+    <string name="ide_lsp_completion">Complete</string>
+    <string name="ide_lsp_hover">Hover</string>
+    <string name="ide_lsp_definition">Definition</string>
+    <string name="ide_lsp_problems">Problems %1$d</string>
+</resources>

@@ -356,6 +356,7 @@ object RustPublicServices {
     /** Returns null only when the route is not owned by this service. */
     fun route(request: Request): Request? {
         validateEditorConnection(request)
+        request.tag(LocalLspHost.Connection::class.java)?.let { return it.route(request) }
         validateGitConnection(request)
         val ide = request.tag(IdeRequest::class.java) != null
         val git = request.tag(GitRequest::class.java) != null

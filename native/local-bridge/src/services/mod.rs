@@ -1,4 +1,6 @@
 pub mod fs;
+mod lsp_host;
+mod lsp_rpc;
 pub(crate) mod acp_discovery;
 pub(crate) mod acp_history;
 pub(crate) mod prompt_pipeline;
@@ -220,6 +222,7 @@ impl PublicServices {
         Router::new()
             .merge(projects_router)
             .merge(fs_router)
+            .merge(lsp_host::routes(self.projects_dir.clone(), self.host_requests.clone(), self.git_work.clone()))
             .merge(git_router)
             .merge(git_binding_router)
             .merge(shared_router)

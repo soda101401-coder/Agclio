@@ -10,6 +10,9 @@ import android.content.Context
 import android.graphics.Typeface
 import android.widget.FrameLayout
 import io.github.rosemoe.sora.event.ContentChangeEvent
+import io.github.rosemoe.sora.lang.diagnostic.DiagnosticProvider
+import io.github.rosemoe.sora.lang.diagnostic.DiagnosticRegion
+import io.github.rosemoe.sora.lang.diagnostic.DiagnosticsContainer
 import io.github.rosemoe.sora.widget.CodeEditor
 import io.github.rosemoe.sora.widget.component.EditorAutoCompletion
 import io.github.rosemoe.sora.widget.schemes.EditorColorScheme
@@ -62,6 +65,18 @@ class CodeEditorView(
         setPinLineNumber(true)
         isWordwrap = false
         isEditable = true
+    }
+
+    private var lspDiagnosticRegions: List<DiagnosticRegion> = emptyList()
+    private val lspDiagnosticProvider = object : DiagnosticProvider {
+        override fun provideDiagnostics(container: DiagnosticsContainer) {
+            lspDiagnosticRegions.forEach(container::addDiagnostic)
+        }
+    }
+
+    internal fun setLspDiagnostics(regions: List<DiagnosticRegion>) {
+        lspDiagnosticRegions=regions
+        editor.invalidateDiagnostics()
     }
 
     private var appliedTheme: EditorThemeColors = initialTheme
@@ -161,6 +176,7 @@ class CodeEditorView(
 
     init {
         addView(editor, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        editor.registerDiagnosticProvider(lspDiagnosticProvider)
 
         // Disable auto-completion popup hints
         editor.getComponent(EditorAutoCompletion::class.java).isEnabled = false
@@ -317,6 +333,7 @@ class CodeEditorView(
             flushPendingContent()
             currentFile = path
             stopSearch()
+            setLspDiagnostics(emptyList())
             val ext = fileName.substringAfterLast('.', "").lowercase()
             val lang = when (ext) {
                 "java" -> io.github.rosemoe.sora.langs.java.JavaLanguage()
@@ -338,6 +355,7 @@ class CodeEditorView(
     }
 
     fun release() {
+        editor.unregisterDiagnosticProvider(lspDiagnosticProvider)
         flushPendingContent()
         debounceHandler.removeCallbacks(debouncedContentSync)
         onFileContentChangeListener = null
