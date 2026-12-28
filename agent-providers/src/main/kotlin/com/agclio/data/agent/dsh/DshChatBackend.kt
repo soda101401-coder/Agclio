@@ -538,6 +538,9 @@ class DshChatBackend(
     suspend fun ensureNovelMemoryMcpAttached(): Result<Boolean> =
         service.ensureNovelMemoryMcpAttached()
 
+    suspend fun ensureVideoMcpAttached(): Result<Boolean> =
+        service.ensureVideoMcpAttached()
+
     suspend fun probeMcpServer(name: String): Result<DshMcpProbeResult> = service.probeMcpServer(name)
 
     suspend fun restartMcpServer(name: String): Result<Unit> = service.restartMcpServer(name)

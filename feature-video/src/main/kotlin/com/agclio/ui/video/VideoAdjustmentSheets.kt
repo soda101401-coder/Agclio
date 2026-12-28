@@ -6,6 +6,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -37,6 +39,7 @@ import com.agclio.core.video.CaptionPreset
 import com.agclio.core.video.EditRequest
 import com.agclio.core.video.EditStyle
 import com.agclio.core.video.Media3VideoEngine
+import com.agclio.core.video.Token
 import com.agclio.data.local.LocalVoiceInstallTarget
 import com.agclio.data.local.LocalVoiceModelPhase
 import com.agclio.data.local.LocalVoiceModelState
@@ -631,29 +634,133 @@ private fun SheetRowDivider() {
     DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
 }
 
+private enum class AiEditExecutionMode {
+    DIRECT,
+    PROPOSE,
+}
+
+private data class QuotedTokenSpan(
+    val startId: Int,
+    val endId: Int,
+    val tokenIds: List<Int>,
+    val previewText: String,
+)
+
+private fun groupQuotedTokens(tokens: List<Token>): List<QuotedTokenSpan> {
+    if (tokens.isEmpty()) return emptyList()
+    val sorted = tokens.sortedBy { it.id }
+    val spans = ArrayList<QuotedTokenSpan>()
+    var group = mutableListOf(sorted.first())
+    fun flush() {
+        val text = group.joinToString("") { it.text }.trim().take(28)
+        spans.add(
+            QuotedTokenSpan(
+                startId = group.first().id,
+                endId = group.last().id,
+                tokenIds = group.map { it.id },
+                previewText = text,
+            )
+        )
+    }
+    for (i in 1 until sorted.size) {
+        val tok = sorted[i]
+        if (tok.id == group.last().id + 1) {
+            group.add(tok)
+        } else {
+            flush()
+            group = mutableListOf(tok)
+        }
+    }
+    flush()
+    return spans
+}
+
+private fun buildVideoAgentPrompt(
+    planId: String,
+    fileName: String,
+    planVersion: Int,
+    aspectRatioLabel: String,
+    durationLabel: String,
+    quotedSpans: List<QuotedTokenSpan>,
+    mode: AiEditExecutionMode,
+    userTask: String,
+): String {
+    val mediaSummary = buildString {
+        append("planId=")
+        append(planId)
+        if (fileName.isNotBlank()) {
+            append(" · 文件「")
+            append(fileName)
+            append("」")
+        }
+        append(" · v")
+        append(planVersion)
+        append(" · ")
+        append(durationLabel)
+        append(" · ")
+        append(aspectRatioLabel)
+    }
+    val quoteBlock = if (quotedSpans.isNotEmpty()) {
+        val rendered = quotedSpans.joinToString("；") { span ->
+            val range = if (span.startId == span.endId) "#${span.startId}" else "#${span.startId}..#${span.endId}"
+            "$range「${span.previewText}」"
+        }
+        "
+重点引用片段：$rendered"
+    } else {
+        ""
+    }
+    val modeDirective = when (mode) {
+        AiEditExecutionMode.DIRECT -> "请通过 agclio-video 直接执行修改，完成后简洁汇报新版本号与前后时长/片段变化。"
+        AiEditExecutionMode.PROPOSE -> "请先读取当前状态与文稿并给出剪辑方案和预期改动，等我确认后再调用 video_plan 修改。"
+    }
+    return "请使用 video-edit 工作流处理当前视频工程（$mediaSummary）。$quoteBlock
+需求：$userTask
+$modeDirective"
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun VideoAiEditSheet(
+    planId: String,
+    fileName: String,
     planVersion: Int,
+    aspectRatioLabel: String,
     durationLabel: String,
     savedLabel: String,
+    hasTranscript: Boolean,
+    quotedTokens: List<Token>,
+    onRemoveQuotedToken: (Int) -> Unit,
+    onClearQuotedTokens: () -> Unit,
     onSubmitInstruction: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var instruction by remember { mutableStateOf("") }
-    val presets = remember {
-        listOf(
-            "紧凑口播 · 去口癖与长停顿" to "请使用 video-edit 工作流对当前视频做紧凑口播精剪：先查看 video_inspect 和 video_transcript，再应用 style=tight，去除口癖、重录废句和长停顿并开启轻推镜。",
-            "自然节奏 · 9:16 竖屏加粗字幕" to "请使用 video-edit 工作流对当前视频设置 natural 自然节奏，画幅改为 9:16，字幕切换为 bold_card 加粗卡片样式，并去除明显重录废句。",
-            "仅删重录废句 · 保留自然气口" to "请先读取 video_transcript，只帮我删除重录废句和明显卡壳，保留自然停顿气口，不要强行压缩节奏。",
-            "自动精剪并准备 1080p 导出" to "请按 video-edit 标准流程完成精剪（去口癖、重录、长停顿，开启清晰字幕），生成新版本后告诉我节省了多少时长，如无问题再帮我触发 1080p 导出。",
-        )
+    var mode by remember { mutableStateOf(AiEditExecutionMode.DIRECT) }
+    val quotedSpans = remember(quotedTokens) { groupQuotedTokens(quotedTokens) }
+    val presets = remember(hasTranscript) {
+        if (hasTranscript) {
+            listOf(
+                "紧凑口播 · 去口癖与长停顿" to "做紧凑口播精剪：先查看 video_inspect 和 video_transcript，再应用 style=tight，去除口癖、重录废句和长停顿并开启轻推镜。",
+                "自然节奏 · 9:16 竖屏加粗字幕" to "设置 natural 自然节奏，画幅改为 9:16，字幕切换为 bold_card 加粗卡片样式，并去除明显重录废句。",
+                "仅删重录废句 · 保留自然气口" to "先读取 video_transcript，只帮我删除重录废句和明显卡壳，保留自然停顿气口，不要强行压缩节奏。",
+                "自动精剪并准备 1080p 导出" to "按标准流程完成精剪（去口癖、重录、长停顿，开启清晰字幕），生成新版本后告诉我节省了多少时长，确认无误再触发 1080p 导出。",
+            )
+        } else {
+            listOf(
+                "切掉静音停顿 · 紧凑节奏" to "当前工程无逐词文稿，请查看 video_inspect 后应用 style=tight 并开启去停顿与轻推镜，尽量压缩静音空档。",
+                "9:16 竖屏 · 轻推镜" to "把画幅改为 9:16 竖屏，保持自然节奏并开启轻推镜，关闭字幕避免空占位。",
+                "16:9 横屏 · 自然节奏" to "把画幅改为 16:9 横屏，应用 natural 自然节奏并保留平滑过渡。",
+                "检查方案并准备 1080p 导出" to "检查当前剪辑方案与保留片段，汇报总时长与剪除静音占比，无问题再触发 1080p 导出。",
+            )
+        }
     }
-    val subtitleText = "当前版本 v$planVersion · $durationLabel" +
+    val subtitleText = "v$planVersion · $durationLabel · $aspectRatioLabel" +
         if (savedLabel.isNotBlank()) "（已省 $savedLabel）" else ""
 
     DsBottomSheet(
         onDismiss = onDismiss,
-        title = "AI 智能剪辑",
+        title = "智能剪辑",
         subtitle = subtitleText,
         skipPartiallyExpanded = true,
     ) {
@@ -666,13 +773,83 @@ internal fun VideoAiEditSheet(
             ),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
+            DsSlidingSelector(
+                options = listOf(
+                    DsSegmentOption(AiEditExecutionMode.DIRECT, "直接剪辑"),
+                    DsSegmentOption(AiEditExecutionMode.PROPOSE, "先给方案"),
+                ),
+                selected = mode,
+                onSelect = { mode = it },
+                size = DsSlidingSelectorSize.Slim,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            if (quotedSpans.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        DsSectionHeader("已引用片段（${quotedTokens.size} 词）")
+                        DsButton(
+                            text = "清空",
+                            onClick = onClearQuotedTokens,
+                            kind = DsButtonKind.TEXT,
+                            size = DsButtonSize.COMPACT,
+                        )
+                    }
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        quotedSpans.forEach { span ->
+                            val rangeLabel = if (span.startId == span.endId) {
+                                "#${span.startId}"
+                            } else {
+                                "#${span.startId}..#${span.endId}"
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(DsSquircleShape(AgclioDesign.radii.sm))
+                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f))
+                                    .clickable {
+                                        span.tokenIds.forEach(onRemoveQuotedToken)
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    text = "$rangeLabel 「${span.previewText}」 ×",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
                 DsSectionHeader("快捷指令")
                 DsSettingsGroup(count = presets.size) { index ->
-                    val (title, prompt) = presets[index]
+                    val (title, task) = presets[index]
                     DsSettingsRow(
                         title = title,
-                        onClick = { onSubmitInstruction(prompt) },
+                        onClick = {
+                            onSubmitInstruction(
+                                buildVideoAgentPrompt(
+                                    planId = planId,
+                                    fileName = fileName,
+                                    planVersion = planVersion,
+                                    aspectRatioLabel = aspectRatioLabel,
+                                    durationLabel = durationLabel,
+                                    quotedSpans = quotedSpans,
+                                    mode = mode,
+                                    userTask = task,
+                                )
+                            )
+                        },
                         showChevron = true,
                     )
                 }
@@ -682,7 +859,11 @@ internal fun VideoAiEditSheet(
                 value = instruction,
                 onValueChange = { instruction = it },
                 label = "自定义剪辑要求",
-                placeholder = "例如：删掉开头卡壳、把「阿克里奥」改成 Agclio、输出 9:16 竖屏…",
+                placeholder = if (quotedSpans.isNotEmpty()) {
+                    "例如：删掉上面引用的片段，或把这段里的口误替掉…"
+                } else {
+                    "例如：删掉开头卡壳、把「阿克里奥」改成 Agclio、输出 9:16 竖屏…"
+                },
                 singleLine = false,
                 minLines = 3,
                 maxLines = 5,
@@ -690,15 +871,22 @@ internal fun VideoAiEditSheet(
             )
 
             DsButton(
-                text = "交给 AI 智能体剪辑",
+                text = if (mode == AiEditExecutionMode.DIRECT) "交给智能体剪辑" else "让智能体先给方案",
                 onClick = {
                     val trimmed = instruction.trim()
-                    val finalPrompt = if (trimmed.isNotEmpty()) {
-                        "请使用 video-edit 工作流和 agclio-video 工具处理当前视频剪辑会话：$trimmed"
-                    } else {
-                        presets.first().second
-                    }
-                    onSubmitInstruction(finalPrompt)
+                    val task = trimmed.ifEmpty { presets.first().second }
+                    onSubmitInstruction(
+                        buildVideoAgentPrompt(
+                            planId = planId,
+                            fileName = fileName,
+                            planVersion = planVersion,
+                            aspectRatioLabel = aspectRatioLabel,
+                            durationLabel = durationLabel,
+                            quotedSpans = quotedSpans,
+                            mode = mode,
+                            userTask = task,
+                        )
+                    )
                 },
                 kind = DsButtonKind.PRIMARY,
                 size = DsButtonSize.STANDARD,

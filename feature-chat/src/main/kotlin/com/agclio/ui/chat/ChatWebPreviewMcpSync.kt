@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.viewModelScope
 import com.agclio.data.agent.extensions.SharedMcpManager
 import com.agclio.data.agent.extensions.syncNovelMemoryMcp
+import com.agclio.data.agent.extensions.syncVideoMcp
 import com.agclio.data.agent.extensions.syncWebPreviewMcp
 import com.agclio.data.preferences.AuthPreferences
 import com.agclio.data.remote.AndroidLocalBridgeServer
@@ -58,7 +59,8 @@ private suspend fun ChatViewModel.reconcileWebPreviewMcp(app: Application) {
             try {
                 val previewOk = dshBackend.ensureWebPreviewMcpAttached().isSuccess
                 val novelOk = dshBackend.ensureNovelMemoryMcpAttached().isSuccess
-                previewOk && novelOk
+                val videoOk = dshBackend.ensureVideoMcpAttached().isSuccess
+                previewOk && novelOk && videoOk
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -71,7 +73,8 @@ private suspend fun ChatViewModel.reconcileWebPreviewMcp(app: Application) {
         val sharedOk = try {
             val previewOk = manager.syncWebPreviewMcp(app, targets)
             val novelOk = manager.syncNovelMemoryMcp(app, targets)
-            previewOk && novelOk
+            val videoOk = manager.syncVideoMcp(app, targets)
+            previewOk && novelOk && videoOk
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

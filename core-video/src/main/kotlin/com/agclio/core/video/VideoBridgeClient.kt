@@ -67,6 +67,31 @@ class VideoBridgeClient(
         val error: String? = null,
     )
 
+    @Serializable
+    data class SessionSummary(
+        val planId: String,
+        val fileName: String = "",
+        val contentUri: String? = null,
+        val activeVersion: Int = 1,
+        val versionCount: Int = 1,
+        val sourceDurationMs: Long = 0L,
+        val outputDurationMs: Long = 0L,
+        val savedMs: Long = 0L,
+        val savedRatio: Float = 0f,
+        val segmentCount: Int = 0,
+        val style: EditStyle = EditStyle.NATURAL,
+        val aspectRatio: AspectRatio = AspectRatio.PORTRAIT_9X16,
+        val captionPreset: CaptionPreset = CaptionPreset.CLEAN,
+        val updatedAtMs: Long = 0L,
+    )
+
+    @Serializable
+    private data class SessionsEnvelope(
+        val success: Boolean = false,
+        val sessions: List<SessionSummary> = emptyList(),
+        val error: String? = null,
+    )
+
     data class SessionSnapshot(
         val activeVersion: Int,
         val versionCount: Int,
@@ -98,6 +123,15 @@ class VideoBridgeClient(
         )
         val env = postJson<PlanEnvelope>("$baseUrl/api/video/sessions", headers, payload)
         env.plan ?: throw IOException(env.error ?: "创建剪辑会话失败")
+    }
+
+    suspend fun listSessions(): List<SessionSummary> = withContext(Dispatchers.IO) {
+        val (baseUrl, headers) = resolveBase()
+        val env = getJson<SessionsEnvelope>("$baseUrl/api/video/sessions", headers)
+        if (!env.success && !env.error.isNullOrBlank()) {
+            throw IOException(env.error)
+        }
+        env.sessions
     }
 
     suspend fun getSession(planId: String): SessionSnapshot = withContext(Dispatchers.IO) {

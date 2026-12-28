@@ -49,9 +49,6 @@ class VideoStudioPipeline(
         val transcript = if (!probe.hasAudio) {
             skippedReason = "源视频无音轨，已跳过语音转写。"
             Transcript(language = language, tokens = emptyList())
-        } else if (asrTranscriber == null) {
-            skippedReason = "未安装离线语音模型且未配置云端转写，已创建无字幕基础工程。"
-            Transcript(language = language, tokens = emptyList())
         } else {
             onStage(IngestStage.ExtractingAudio)
             val tempWav = File(
@@ -70,7 +67,22 @@ class VideoStudioPipeline(
                     }
                     is AudioTrackExtractor.Result.Extracted -> {
                         onStage(IngestStage.Transcribing)
-                        asrTranscriber.transcribe(extracted.wavFile, language = language)
+                        if (asrTranscriber != null) {
+                            asrTranscriber.transcribe(extracted.wavFile, language = language)
+                        } else {
+                            val vadTranscript = LocalSilenceVadFallback.detectSpeechAndSilence(
+                                wavFile = extracted.wavFile,
+                                sampleRate = extracted.sampleRate,
+                                language = language,
+                            )
+                            val pauseCount = vadTranscript.tokens.count { it.kind == TokenKind.SILENCE }
+                            skippedReason = if (pauseCount > 0) {
+                                "未安装离线语音模型，已用本地音频能量 VAD 自动识别 $pauseCount 处静音停顿；安装离线模型或配置云端转写可解锁逐词文稿与字幕。"
+                            } else {
+                                "未安装离线语音模型且未配置云端转写，已创建无字幕基础工程。"
+                            }
+                            vadTranscript
+                        }
                     }
                 }
             } finally {
@@ -99,6 +111,9 @@ class VideoStudioPipeline(
 
     suspend fun selectVersion(planId: String, version: Int): EditPlan =
         bridgeClient.selectVersion(planId, version)
+
+    suspend fun listSessions(): List<VideoBridgeClient.SessionSummary> =
+        bridgeClient.listSessions()
 
     suspend fun export(
         sourceUri: Uri,

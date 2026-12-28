@@ -62,6 +62,9 @@ internal suspend fun CodexSessionFacade.createThread(
         ensureNovelMemoryMcpAttached(newSessionBinding).onFailure {
             Log.w("CodexSessionFacade", "Unable to attach novel memory MCP", it)
         }
+        ensureVideoMcpAttached(newSessionBinding).onFailure {
+            Log.w("CodexSessionFacade", "Unable to attach video studio MCP", it)
+        }
         null
     }
     val r = localTeam.start(conv, newSessionBinding, buildJsonObject {
@@ -160,6 +163,33 @@ internal suspend fun CodexSessionFacade.ensureNovelMemoryMcpAttached(binding: Ru
         onUpsert = { endpoint, replacing ->
             addRemoteMcp(
                 com.agclio.data.agent.extensions.AGCLIO_NOVEL_MEMORY_MCP_NAME,
+                endpoint.url,
+                endpoint.headers,
+                expectedTarget = mcpSettingsTarget(),
+                editing = replacing,
+            ).getOrThrow()
+        },
+    )
+}
+
+internal suspend fun CodexSessionFacade.ensureVideoMcpAttached(binding: RustCodexRuntime.Binding?): Result<Boolean> = runCatching {
+    if (com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint()) return@runCatching false
+    val configured = configuredMcpServers(binding).getOrThrow()
+    val existing = configured[com.agclio.data.agent.extensions.AGCLIO_VIDEO_MCP_NAME] as? kotlinx.serialization.json.JsonObject
+    com.agclio.data.agent.extensions.reconcileLocalVideoMcp(
+        context = application,
+        agent = com.agclio.domain.model.AgentKind.CODEX,
+        existingPresent = existing != null,
+        existingConfig = existing,
+        onRemove = {
+            removeMcp(
+                com.agclio.data.agent.extensions.AGCLIO_VIDEO_MCP_NAME,
+                expectedTarget = mcpSettingsTarget(),
+            ).getOrThrow()
+        },
+        onUpsert = { endpoint, replacing ->
+            addRemoteMcp(
+                com.agclio.data.agent.extensions.AGCLIO_VIDEO_MCP_NAME,
                 endpoint.url,
                 endpoint.headers,
                 expectedTarget = mcpSettingsTarget(),

@@ -39,6 +39,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.agclio.core.video.AspectRatio
+import com.agclio.core.video.TokenKind
+import com.agclio.core.video.VideoBridgeClient
 import com.agclio.core.video.VideoStudioPipeline
 import com.agclio.data.local.AppVoiceModels
 import com.agclio.data.local.LocalVoiceInstallTarget
@@ -50,6 +53,9 @@ import com.agclio.ui.designsystem.DsButtonSize
 import com.agclio.ui.designsystem.DsCard
 import com.agclio.ui.designsystem.DsEdge
 import com.agclio.ui.designsystem.DsLoadingState
+import com.agclio.ui.designsystem.DsSectionHeader
+import com.agclio.ui.designsystem.DsSettingsGroup
+import com.agclio.ui.designsystem.DsSettingsRow
 import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.DsTopBarIconButton
 import com.agclio.ui.designsystem.dsEdgeMaterial
@@ -84,8 +90,20 @@ fun VideoStudioScreen(
     }
 
     LaunchedEffect(isVisible, state.plan?.planId) {
-        if (isVisible && state.plan != null) {
-            controller.refreshActiveSession()
+        if (isVisible) {
+            if (state.plan != null) {
+                controller.refreshActiveSession()
+            } else {
+                controller.loadRecentSessions()
+            }
+        }
+    }
+
+    LaunchedEffect(state.syncBannerMessage) {
+        val msg = state.syncBannerMessage
+        if (!msg.isNullOrBlank()) {
+            AppToastHelper.showToast(msg, ChatToastType.SUCCESS)
+            controller.dismissSyncBanner()
         }
     }
 
@@ -159,7 +177,7 @@ fun VideoStudioScreen(
                     val stageLabel = when (state.ingestStage) {
                         VideoStudioPipeline.IngestStage.Probing -> "正在读取视频参数…"
                         VideoStudioPipeline.IngestStage.ExtractingAudio -> "正在提取 16 kHz 音轨…"
-                        VideoStudioPipeline.IngestStage.Transcribing -> "正在识别逐词时间轴…"
+                        VideoStudioPipeline.IngestStage.Transcribing -> "正在分析音轨与文稿…"
                         VideoStudioPipeline.IngestStage.Planning -> "正在生成剪辑方案…"
                         null -> "正在处理…"
                     }
@@ -175,6 +193,8 @@ fun VideoStudioScreen(
                     localAsrReady = localVoiceState.hasModel,
                     cloudAsrConfigured = state.hasCloudAsrConfig,
                     preferCloudAsr = state.preferCloudAsr,
+                    recentSessions = state.recentSessions,
+                    onResumeSession = controller::openSession,
                     onPickVideo = launchPicker,
                     onOpenLinkImport = { controller.openSheet(VideoStudioSheet.LINK_IMPORT) },
                     onOpenAsrConfig = { controller.openSheet(VideoStudioSheet.ASR_CONFIG) },
@@ -219,9 +239,13 @@ fun VideoStudioScreen(
                         filter = state.transcriptFilter,
                         currentSourceMs = state.currentSourceMs,
                         audioSkippedReason = state.audioSkippedReason,
+                        quotedTokenIds = state.quotedTokenIds,
                         onFilterChange = controller::setTranscriptFilter,
                         onTokenSeek = { seekRequestMs = it },
                         onToggleTokenCut = controller::toggleTokenCut,
+                        onToggleQuoteToken = controller::toggleQuoteToken,
+                        onClearQuotedTokens = controller::clearQuotedTokens,
+                        onAskAiWithQuotes = { controller.openSheet(VideoStudioSheet.AI_EDIT) },
                         onRestoreFillers = controller::restoreAllFillers,
                         onResetEdits = controller::resetEdits,
                         onOpenAsrConfig = { controller.openSheet(VideoStudioSheet.ASR_CONFIG) },
@@ -324,11 +348,29 @@ fun VideoStudioScreen(
             val activePlan = state.plan
             val durationSec = ((activePlan?.stats?.outputDurationMs ?: 0L) / 1000.0)
             val savedSec = ((activePlan?.stats?.savedMs ?: 0L) / 1000.0)
+            val aspectLabel = when (activePlan?.aspectRatio ?: state.request.aspectRatio) {
+                AspectRatio.PORTRAIT_9X16 -> "9:16"
+                AspectRatio.LANDSCAPE_16X9 -> "16:9"
+                AspectRatio.SQUARE_1X1 -> "1:1"
+                AspectRatio.ORIGINAL -> "原比例"
+            }
+            val hasTranscript = activePlan?.tokens?.any {
+                it.kind != TokenKind.SILENCE && it.text.isNotBlank()
+            } == true
+            val quotedTokens = activePlan?.tokens?.filter { it.id in state.quotedTokenIds }.orEmpty()
             VideoAiEditSheet(
+                planId = activePlan?.planId.orEmpty(),
+                fileName = activePlan?.probe?.fileName.orEmpty(),
                 planVersion = state.activeVersion.coerceAtLeast(activePlan?.version ?: 1),
+                aspectRatioLabel = aspectLabel,
                 durationLabel = String.format(Locale.US, "%.1fs", durationSec),
                 savedLabel = if (savedSec >= 0.1) String.format(Locale.US, "%.1fs", savedSec) else "",
+                hasTranscript = hasTranscript,
+                quotedTokens = quotedTokens,
+                onRemoveQuotedToken = controller::toggleQuoteToken,
+                onClearQuotedTokens = controller::clearQuotedTokens,
                 onSubmitInstruction = { prompt ->
+                    controller.clearQuotedTokens()
                     controller.dismissSheet()
                     onAskAiToEdit?.invoke(prompt)
                 },
@@ -421,17 +463,22 @@ private fun VideoEmptyImportStage(
     localAsrReady: Boolean,
     cloudAsrConfigured: Boolean,
     preferCloudAsr: Boolean,
+    recentSessions: List<VideoBridgeClient.SessionSummary>,
+    onResumeSession: (VideoBridgeClient.SessionSummary) -> Unit,
     onPickVideo: () -> Unit,
     onOpenLinkImport: () -> Unit,
     onOpenAsrConfig: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val resumable = remember(recentSessions) {
+        recentSessions.filter { !it.contentUri.isNullOrBlank() }.take(3)
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
             .navigationBarsPadding(),
-        verticalArrangement = Arrangement.Center,
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         DsCard(
@@ -483,6 +530,27 @@ private fun VideoEmptyImportStage(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+
+        if (resumable.isNotEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+            ) {
+                DsSectionHeader("继续上次工程")
+                DsSettingsGroup(count = resumable.size) { index ->
+                    val item = resumable[index]
+                    val title = item.fileName.ifBlank { "工程 ${item.planId.take(8)}" }
+                    val out = VideoStudioUiLogic.formatShortDuration(item.outputDurationMs)
+                    val subtitle = "v${item.activeVersion} · $out · ${item.segmentCount} 段"
+                    DsSettingsRow(
+                        title = title,
+                        subtitle = subtitle,
+                        onClick = { onResumeSession(item) },
+                        showChevron = true,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -509,7 +577,7 @@ private fun VideoStudioBottomDock(
     ) {
         DockActionItem(
             icon = DsRoundedIcons.Reasoning,
-            label = "AI 剪辑",
+            label = "智能剪辑",
             onClick = onOpenAiEdit,
             highlighted = true,
             modifier = Modifier.weight(1f),
@@ -528,7 +596,7 @@ private fun VideoStudioBottomDock(
         )
         DockActionItem(
             icon = DsRoundedIcons.Appearance,
-            label = "节奏声音",
+            label = "节奏",
             onClick = onOpenPacing,
             modifier = Modifier.weight(1f),
         )

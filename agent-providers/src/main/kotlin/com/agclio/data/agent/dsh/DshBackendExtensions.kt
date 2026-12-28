@@ -411,6 +411,40 @@ internal suspend fun DshBackendService.ensureNovelMemoryMcpAttachedImpl(): Resul
     }
 }
 
+/** Synchronizes the built-in local video studio MCP (`agclio-video`) in DSH's `mcp-manager` settings. */
+internal suspend fun DshBackendService.ensureVideoMcpAttachedImpl(): Result<Boolean> {
+    if (com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint() || DshLocalRuntime.usesRemoteEndpoint(context)) {
+        return Result.success(false)
+    }
+    val owner = settingsOwner(false) ?: return Result.failure(IllegalStateException("DSH 尚未连接"))
+    return owner.withSettingsOwner("extensions", false) { call ->
+        val ns = DshExtensionsProtocol.decodeSettingsNamespaces(call("settings_describe", buildJsonObject {}))
+            .firstOrNull { it.ns == MCP_MANAGER_NAMESPACE } ?: error("DSH MCP settings unavailable")
+        val name = com.agclio.data.agent.extensions.AGCLIO_VIDEO_MCP_NAME
+        val existing = (ns.value["servers"] as? JsonObject)?.get(name) as? JsonObject
+        suspend fun update(config: JsonObject) {
+            val receipt = call("mcp_upsert", buildJsonObject {
+                put("name", name)
+                put("config", config)
+                put("replaceExisting", existing != null)
+                put("expectedRevision", checkNotNull(ns.revision))
+            }) as? JsonObject
+            check((receipt?.get("confirmed") as? JsonPrimitive)?.booleanOrNull == true) { "DSH MCP settings readback unconfirmed" }
+        }
+        com.agclio.data.agent.extensions.reconcileLocalVideoMcp(
+            context = context,
+            agent = AgentKind.DSH,
+            existingPresent = existing != null,
+            existingConfig = existing,
+            isExistingEnabled = (existing?.get("enabled") as? JsonPrimitive)?.booleanOrNull ?: true,
+            onRemove = { current -> update(JsonObject(current + ("enabled" to JsonPrimitive(false)))) },
+            onUpsert = { endpoint, _ ->
+                update(JsonObject(com.agclio.data.agent.extensions.videoMcpConfig(endpoint, AgentKind.DSH) + ("enabled" to JsonPrimitive(true))))
+            },
+        )
+    }
+}
+
 internal suspend fun DshBackendService.probeMcpServerImpl(name: String): Result<DshMcpProbeResult> =
     settingsOwner(false)?.withSettingsOwner("extensions", false) { call ->
         if (name == com.agclio.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME &&

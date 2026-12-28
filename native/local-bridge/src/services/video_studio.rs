@@ -54,6 +54,8 @@ pub struct SessionRecord {
     pub versions: Vec<EditPlan>,
     #[serde(default)]
     pub parent_versions: Vec<Option<u32>>,
+    #[serde(default)]
+    pub updated_at_ms: i64,
 }
 
 impl SessionRecord {
@@ -325,6 +327,7 @@ async fn apply_patch_core(
     record.versions.push(plan.clone());
     record.parent_versions.push(parent);
     record.active_version = next_version;
+    record.updated_at_ms = chrono::Utc::now().timestamp_millis();
 
     save_session(state, &record)
         .await
@@ -350,7 +353,26 @@ async fn apply_patch_core(
 // REST Handlers
 // ---------------------------------------------------------------------------
 
-async fn list_sessions(State(state): State<VideoStudioState>) -> Response {
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionSummary {
+    plan_id: String,
+    file_name: String,
+    content_uri: Option<String>,
+    active_version: u32,
+    version_count: usize,
+    source_duration_ms: u64,
+    output_duration_ms: u64,
+    saved_ms: u64,
+    saved_ratio: f32,
+    segment_count: usize,
+    style: agclio_video_plan::EditStyle,
+    aspect_ratio: agclio_video_plan::AspectRatio,
+    caption_preset: agclio_video_plan::CaptionPreset,
+    updated_at_ms: i64,
+}
+
+async fn list_session_summaries(state: &VideoStudioState) -> Vec<SessionSummary> {
     let store_dir = state.store_dir.clone();
     let disk_ids = tokio::task::spawn_blocking(move || list_record_ids_blocking(&store_dir))
         .await
@@ -362,7 +384,112 @@ async fn list_sessions(State(state): State<VideoStudioState>) -> Response {
         let guard = state.sessions.lock().await;
         ids.extend(guard.keys().cloned());
     }
-    Json(json!({ "success": true, "planIds": ids.into_iter().collect::<Vec<_>>() })).into_response()
+
+    let mut summaries = Vec::with_capacity(ids.len());
+    for id in ids {
+        if let Ok(Some(rec)) = load_or_get_session(state, &id).await {
+            let active = rec.active_plan();
+            summaries.push(SessionSummary {
+                plan_id: rec.plan_id.clone(),
+                file_name: rec.probe.file_name.clone(),
+                content_uri: rec.probe.content_uri.clone(),
+                active_version: rec.active_version,
+                version_count: rec.versions.len(),
+                source_duration_ms: active
+                    .map(|p| p.stats.source_duration_ms)
+                    .unwrap_or(rec.probe.duration_ms),
+                output_duration_ms: active
+                    .map(|p| p.stats.output_duration_ms)
+                    .unwrap_or(rec.probe.duration_ms),
+                saved_ms: active.map(|p| p.stats.saved_ms).unwrap_or(0),
+                saved_ratio: active.map(|p| p.stats.saved_ratio).unwrap_or(0.0),
+                segment_count: active.map(|p| p.stats.segment_count).unwrap_or(0),
+                style: active
+                    .map(|p| p.style)
+                    .unwrap_or(agclio_video_plan::EditStyle::Natural),
+                aspect_ratio: active
+                    .map(|p| p.aspect_ratio)
+                    .unwrap_or(agclio_video_plan::AspectRatio::Portrait9x16),
+                caption_preset: active
+                    .map(|p| p.caption_preset)
+                    .unwrap_or(agclio_video_plan::CaptionPreset::Clean),
+                updated_at_ms: rec.updated_at_ms,
+            });
+        }
+    }
+    summaries.sort_by(|a, b| {
+        b.updated_at_ms
+            .cmp(&a.updated_at_ms)
+            .then_with(|| b.plan_id.cmp(&a.plan_id))
+    });
+    summaries
+}
+
+async fn resolve_target_plan_id(state: &VideoStudioState, args: &Value) -> Result<String, String> {
+    if let Some(raw) = args.get("planId").and_then(Value::as_str).map(str::trim) {
+        if !raw.is_empty() && raw != "latest" {
+            return Ok(raw.to_owned());
+        }
+    }
+    let summaries = list_session_summaries(state).await;
+    summaries
+        .into_iter()
+        .next()
+        .map(|s| s.plan_id)
+        .ok_or_else(|| "当前没有已创建的视频剪辑会话，请先在视频剪辑页导入视频。".to_owned())
+}
+
+fn compute_plan_diff(prev: Option<&EditPlan>, next: &EditPlan) -> Value {
+    let mut changes: Vec<String> = Vec::new();
+    let (from_version, prev_dur) = if let Some(p) = prev {
+        if p.style != next.style {
+            changes.push(format!("节奏 {:?} → {:?}", p.style, next.style));
+        }
+        if p.aspect_ratio != next.aspect_ratio {
+            changes.push(format!("画幅 {:?} → {:?}", p.aspect_ratio, next.aspect_ratio));
+        }
+        if p.caption_preset != next.caption_preset {
+            changes.push(format!("字幕 {:?} → {:?}", p.caption_preset, next.caption_preset));
+        }
+        let added_cuts = next.stats.manual_cuts.saturating_sub(p.stats.manual_cuts);
+        let restored = p.stats.manual_cuts.saturating_sub(next.stats.manual_cuts);
+        if added_cuts > 0 {
+            changes.push(format!("新增手动删词 {added_cuts} 个"));
+        }
+        if restored > 0 {
+            changes.push(format!("恢复删词 {restored} 个"));
+        }
+        if p.stats.filler_cuts != next.stats.filler_cuts {
+            changes.push(format!("口癖删除 {} → {}", p.stats.filler_cuts, next.stats.filler_cuts));
+        }
+        if p.stats.retake_cuts != next.stats.retake_cuts {
+            changes.push(format!("重录删除 {} → {}", p.stats.retake_cuts, next.stats.retake_cuts));
+        }
+        if p.stats.pause_cuts != next.stats.pause_cuts {
+            changes.push(format!("停顿压缩 {} → {}", p.stats.pause_cuts, next.stats.pause_cuts));
+        }
+        (p.version, p.stats.output_duration_ms)
+    } else {
+        (0, next.stats.source_duration_ms)
+    };
+    let delta_ms = next.stats.output_duration_ms as i64 - prev_dur as i64;
+    if changes.is_empty() && delta_ms != 0 {
+        changes.push(format!("成片时长变化 {:+.2}s", delta_ms as f64 / 1000.0));
+    }
+    json!({
+        "fromVersion": from_version,
+        "toVersion": next.version,
+        "prevDurationMs": prev_dur,
+        "newDurationMs": next.stats.output_duration_ms,
+        "deltaMs": delta_ms,
+        "changes": changes,
+    })
+}
+
+async fn list_sessions(State(state): State<VideoStudioState>) -> Response {
+    let sessions = list_session_summaries(&state).await;
+    let plan_ids: Vec<String> = sessions.iter().map(|s| s.plan_id.clone()).collect();
+    Json(json!({ "success": true, "planIds": plan_ids, "sessions": sessions })).into_response()
 }
 
 async fn create_session(
@@ -387,6 +514,7 @@ async fn create_session(
         requests: vec![body.request],
         versions: vec![plan.clone()],
         parent_versions: vec![None],
+        updated_at_ms: chrono::Utc::now().timestamp_millis(),
     };
 
     if let Err(err) = save_session(&state, &record).await {
@@ -479,6 +607,7 @@ async fn select_version(
     }
 
     record.active_version = version;
+    record.updated_at_ms = chrono::Utc::now().timestamp_millis();
     if let Err(err) = save_session(&state, &record).await {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -675,14 +804,26 @@ fn mcp_tool_text(id: Value, text: String, is_error: bool) -> Response {
 fn tool_definitions() -> Value {
     json!([
         {
-            "name": "video_inspect",
-            "description": "Inspect a video editing session's media probe, active EditPlan version, stats, and current EditRequest.",
+            "name": "video_session",
+            "description": "Discover saved video editing sessions (list/latest) or roll back / switch active plan version (undo/select_version).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "planId": { "type": "string", "description": "Video editing session plan ID." }
+                    "action": { "type": "string", "enum": ["list", "latest", "undo", "select_version"] },
+                    "planId": { "type": "string", "description": "Optional session plan ID (defaults to latest active session)." },
+                    "version": { "type": "integer", "description": "1-based version number to activate when action is select_version." }
                 },
-                "required": ["planId"]
+                "required": ["action"]
+            }
+        },
+        {
+            "name": "video_inspect",
+            "description": "Inspect a video editing session's media probe, active EditPlan version, stats, and current EditRequest. Defaults to the latest active session when planId is omitted.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "planId": { "type": "string", "description": "Optional video editing session plan ID (defaults to latest)." }
+                }
             }
         },
         {
@@ -691,19 +832,18 @@ fn tool_definitions() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "planId": { "type": "string", "description": "Video editing session plan ID." },
+                    "planId": { "type": "string", "description": "Optional video editing session plan ID (defaults to latest)." },
                     "silenceThresholdMs": { "type": "integer", "description": "Pause grouping threshold in ms (default 500)." }
-                },
-                "required": ["planId"]
+                }
             }
         },
         {
             "name": "video_plan",
-            "description": "Apply an incremental EditPatch onto the active EditPlan to create immutable version v(N+1) without losing prior edits.",
+            "description": "Apply an incremental EditPatch onto the active EditPlan to create immutable version v(N+1) and return a structured before/after diff.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "planId": { "type": "string", "description": "Video editing session plan ID." },
+                    "planId": { "type": "string", "description": "Optional video editing session plan ID (defaults to latest)." },
                     "style": { "type": "string", "enum": ["tight", "natural", "podcast"] },
                     "aspectRatio": { "type": "string", "enum": ["9:16", "16:9", "1:1", "original"] },
                     "captionPreset": { "type": "string", "enum": ["clean", "bold_card", "minimal", "off"] },
@@ -720,21 +860,7 @@ fn tool_definitions() -> Value {
                     "clearOverrideMinCutMs": { "type": "boolean" },
                     "overrideMaxCaptionChars": { "type": "integer" },
                     "clearOverrideMaxCaptionChars": { "type": "boolean" }
-                },
-                "required": ["planId"]
-            }
-        },
-        {
-            "name": "video_session",
-            "description": "List saved video editing sessions for restart recovery or switch active plan version (undo/redo).",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "action": { "type": "string", "enum": ["list", "select_version"] },
-                    "planId": { "type": "string", "description": "Required when action is select_version." },
-                    "version": { "type": "integer", "description": "1-based version number to activate when action is select_version." }
-                },
-                "required": ["action"]
+                }
             }
         },
         {
@@ -743,11 +869,10 @@ fn tool_definitions() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "planId": { "type": "string", "description": "Video editing session plan ID." },
+                    "planId": { "type": "string", "description": "Optional video editing session plan ID (defaults to latest)." },
                     "resolution": { "type": "string", "enum": ["1080p", "720p", "source"] },
                     "includeSrt": { "type": "boolean" }
-                },
-                "required": ["planId"]
+                }
             }
         }
     ])
@@ -797,27 +922,78 @@ async fn handle_mcp_tool(
         let action = args.get("action").and_then(Value::as_str).unwrap_or("list");
         return match action {
             "list" => {
-                let store_dir = state.store_dir.clone();
-                let disk_ids = tokio::task::spawn_blocking(move || list_record_ids_blocking(&store_dir))
-                    .await
-                    .unwrap_or_else(|_| Ok(Vec::new()))
-                    .unwrap_or_default();
-                let mut ids: std::collections::BTreeSet<String> = disk_ids.into_iter().collect();
-                {
-                    let guard = state.sessions.lock().await;
-                    ids.extend(guard.keys().cloned());
+                let sessions = list_session_summaries(state).await;
+                let plan_ids: Vec<String> = sessions.iter().map(|s| s.plan_id.clone()).collect();
+                let payload = json!({ "planIds": plan_ids, "sessions": sessions });
+                mcp_tool_text(id, serde_json::to_string_pretty(&payload).unwrap_or_default(), false)
+            }
+            "latest" => {
+                let sessions = list_session_summaries(state).await;
+                match sessions.into_iter().next() {
+                    Some(latest) => {
+                        mcp_tool_text(id, serde_json::to_string_pretty(&latest).unwrap_or_default(), false)
+                    }
+                    None => mcp_tool_text(
+                        id,
+                        "当前没有已创建的视频剪辑会话，请先在视频剪辑页导入视频。".to_owned(),
+                        true,
+                    ),
                 }
-                let payload = json!({ "planIds": ids.into_iter().collect::<Vec<_>>() });
+            }
+            "undo" => {
+                let plan_id = match resolve_target_plan_id(state, &args).await {
+                    Ok(pid) => pid,
+                    Err(err) => return mcp_tool_text(id, err, true),
+                };
+                let mut record = match load_or_get_session(state, &plan_id).await {
+                    Ok(Some(r)) => r,
+                    Ok(None) => return mcp_tool_text(id, format!("Session not found: {plan_id}"), true),
+                    Err(err) => return mcp_tool_text(id, err, true),
+                };
+                if record.active_version <= 1 {
+                    return mcp_tool_text(id, "当前已是初始版本 v1，无法继续撤回。".to_owned(), true);
+                }
+                let prev_version = record.active_version;
+                let target_version = record
+                    .parent_versions
+                    .get(prev_version.saturating_sub(1) as usize)
+                    .and_then(|v| *v)
+                    .unwrap_or_else(|| prev_version.saturating_sub(1))
+                    .max(1);
+                record.active_version = target_version;
+                record.updated_at_ms = chrono::Utc::now().timestamp_millis();
+                if let Err(err) = save_session(state, &record).await {
+                    return mcp_tool_text(id, err, true);
+                }
+                if let Some(p) = record.active_plan() {
+                    state.ws_hub.broadcast_v1(
+                        "default",
+                        "video.plan.updated",
+                        &json!({
+                            "planId": p.plan_id,
+                            "version": p.version,
+                            "stats": p.stats,
+                        }),
+                    );
+                }
+                let payload = json!({
+                    "planId": record.plan_id,
+                    "revertedFrom": prev_version,
+                    "activeVersion": record.active_version,
+                    "versionCount": record.versions.len(),
+                    "stats": record.active_plan().map(|p| &p.stats),
+                });
                 mcp_tool_text(id, serde_json::to_string_pretty(&payload).unwrap_or_default(), false)
             }
             "select_version" => {
-                let Some(plan_id) = args.get("planId").and_then(Value::as_str) else {
-                    return mcp_tool_text(id, "Missing required argument: planId".to_owned(), true);
+                let plan_id = match resolve_target_plan_id(state, &args).await {
+                    Ok(pid) => pid,
+                    Err(err) => return mcp_tool_text(id, err, true),
                 };
                 let Some(version) = args.get("version").and_then(Value::as_u64).map(|v| v as u32) else {
                     return mcp_tool_text(id, "Missing required argument: version".to_owned(), true);
                 };
-                let mut record = match load_or_get_session(state, plan_id).await {
+                let mut record = match load_or_get_session(state, &plan_id).await {
                     Ok(Some(r)) => r,
                     Ok(None) => return mcp_tool_text(id, format!("Session not found: {plan_id}"), true),
                     Err(err) => return mcp_tool_text(id, err, true),
@@ -826,6 +1002,7 @@ async fn handle_mcp_tool(
                     return mcp_tool_text(id, format!("Version out of range: {version}"), true);
                 }
                 record.active_version = version;
+                record.updated_at_ms = chrono::Utc::now().timestamp_millis();
                 if let Err(err) = save_session(state, &record).await {
                     return mcp_tool_text(id, err, true);
                 }
@@ -851,9 +1028,11 @@ async fn handle_mcp_tool(
         };
     }
 
-    let Some(plan_id) = args.get("planId").and_then(Value::as_str) else {
-        return mcp_tool_text(id, "Missing required argument: planId".to_owned(), true);
+    let plan_id = match resolve_target_plan_id(state, &args).await {
+        Ok(pid) => pid,
+        Err(err) => return mcp_tool_text(id, err, true),
     };
+    let plan_id = plan_id.as_str();
 
     match tool_name {
         "video_inspect" => match load_or_get_session(state, plan_id).await {
@@ -899,6 +1078,11 @@ async fn handle_mcp_tool(
             }
         }
         "video_plan" => {
+            let prev_plan = load_or_get_session(state, plan_id)
+                .await
+                .ok()
+                .flatten()
+                .and_then(|rec| rec.active_plan().cloned());
             let patch: EditPatch = match serde_json::from_value(args.clone()) {
                 Ok(p) => p,
                 Err(err) => {
@@ -907,6 +1091,7 @@ async fn handle_mcp_tool(
             };
             match apply_patch_core(state, plan_id, patch).await {
                 Ok(plan) => {
+                    let diff = compute_plan_diff(prev_plan.as_ref(), &plan);
                     let summary = json!({
                         "planId": plan.plan_id,
                         "version": plan.version,
@@ -915,6 +1100,7 @@ async fn handle_mcp_tool(
                         "captionPreset": plan.caption_preset,
                         "stats": plan.stats,
                         "captionCount": plan.captions.len(),
+                        "diff": diff,
                     });
                     mcp_tool_text(
                         id,
@@ -970,5 +1156,87 @@ async fn handle_mcp_tool(
             }
         }
         _ => mcp_tool_text(id, format!("Unknown video tool: {tool_name}"), true),
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use agclio_video_plan::{Token, TokenKind};
+
+    fn test_state(dir: &Path) -> VideoStudioState {
+        VideoStudioState {
+            home_dir: dir.to_path_buf(),
+            store_dir: dir.join(".agclio").join("video-studio"),
+            ws_hub: WsHub::new(),
+            sessions: Arc::new(Mutex::new(HashMap::new())),
+        }
+    }
+
+    #[tokio::test]
+    async fn mcp_auto_resolves_latest_returns_diff_and_supports_single_call_undo() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_state(dir.path());
+        let probe = MediaProbe {
+            duration_ms: 8000,
+            width: 1080,
+            height: 1920,
+            fps: 30.0,
+            has_audio: true,
+            is_hdr: false,
+            rotation_degrees: 0,
+            file_name: "demo_clip.mp4".to_owned(),
+            content_uri: Some("content://demo/1".to_owned()),
+        };
+        let transcript = Transcript {
+            language: "zh".to_owned(),
+            tokens: vec![
+                Token { id: 1, text: "大家好".to_owned(), start_ms: 100, end_ms: 800, kind: TokenKind::Word, deleted: false, confidence: None, reason: None },
+                Token { id: 2, text: "嗯".to_owned(), start_ms: 900, end_ms: 1200, kind: TokenKind::Filler, deleted: false, confidence: None, reason: None },
+                Token { id: 3, text: "今天聊聊剪辑".to_owned(), start_ms: 2500, end_ms: 4200, kind: TokenKind::Word, deleted: false, confidence: None, reason: None },
+            ],
+        };
+        let plan = build_plan("vp_test_latest".to_owned(), 1, &probe, &transcript, &EditRequest::default());
+        let record = SessionRecord {
+            plan_id: "vp_test_latest".to_owned(),
+            probe,
+            transcript,
+            active_version: 1,
+            requests: vec![EditRequest::default()],
+            versions: vec![plan],
+            parent_versions: vec![None],
+            updated_at_ms: 1_700_000_000_000,
+        };
+        save_session(&state, &record).await.unwrap();
+
+        let latest_resp = handle_mcp_tool(&state, json!(1), "video_session", json!({ "action": "latest" })).await;
+        let latest_bytes = axum::body::to_bytes(latest_resp.into_body(), 1024 * 1024).await.unwrap();
+        let latest_v: Value = serde_json::from_slice(&latest_bytes).unwrap();
+        let latest_text = latest_v["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(latest_text.contains("vp_test_latest"));
+        assert!(latest_text.contains("demo_clip.mp4"));
+
+        let plan_resp = handle_mcp_tool(
+            &state,
+            json!(2),
+            "video_plan",
+            json!({ "style": "tight", "captionPreset": "bold_card", "addCutTokenIds": [1] }),
+        )
+        .await;
+        let plan_bytes = axum::body::to_bytes(plan_resp.into_body(), 1024 * 1024).await.unwrap();
+        let plan_v: Value = serde_json::from_slice(&plan_bytes).unwrap();
+        let plan_payload: Value = serde_json::from_str(plan_v["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(plan_payload["version"].as_u64(), Some(2));
+        assert_eq!(plan_payload["diff"]["fromVersion"].as_u64(), Some(1));
+        assert_eq!(plan_payload["diff"]["toVersion"].as_u64(), Some(2));
+        assert!(!plan_payload["diff"]["changes"].as_array().unwrap().is_empty());
+
+        let undo_resp = handle_mcp_tool(&state, json!(3), "video_session", json!({ "action": "undo" })).await;
+        let undo_bytes = axum::body::to_bytes(undo_resp.into_body(), 1024 * 1024).await.unwrap();
+        let undo_v: Value = serde_json::from_slice(&undo_bytes).unwrap();
+        let undo_payload: Value = serde_json::from_str(undo_v["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(undo_payload["revertedFrom"].as_u64(), Some(2));
+        assert_eq!(undo_payload["activeVersion"].as_u64(), Some(1));
     }
 }

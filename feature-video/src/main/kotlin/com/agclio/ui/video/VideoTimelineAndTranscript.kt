@@ -18,8 +18,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.foundation.border
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -156,10 +160,10 @@ internal fun VideoCompactTimeline(
 }
 
 /**
- * Descript-style transcript-driven text editor:
+ * Transcript-driven text editor:
  * - Tap a kept word to seek playback to its exact timestamp
  * - Tap a deleted word/filler/retake chip to restore it (emits Rust `EditPatch`)
- * - Tap a kept word with long-press or toggle mode to cut it cleanly
+ * - Long-press a kept word to cut it cleanly, or enable quote mode to select spans for the agent
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -168,26 +172,34 @@ internal fun VideoTranscriptPanel(
     filter: TranscriptFilter,
     currentSourceMs: Long,
     audioSkippedReason: String?,
+    quotedTokenIds: Set<Int>,
     onFilterChange: (TranscriptFilter) -> Unit,
     onTokenSeek: (Long) -> Unit,
     onToggleTokenCut: (tokenId: Int, currentlyDeleted: Boolean) -> Unit,
+    onToggleQuoteToken: (Int) -> Unit,
+    onClearQuotedTokens: () -> Unit,
+    onAskAiWithQuotes: () -> Unit,
     onRestoreFillers: () -> Unit,
     onResetEdits: () -> Unit,
     onOpenAsrConfig: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var quoteMode by remember(plan.planId) { mutableStateOf(false) }
     val activeTokenId = remember(plan, currentSourceMs) {
         VideoStudioUiLogic.findActiveTokenId(plan, currentSourceMs)
     }
+    val hasReadableTokens = remember(plan.tokens) {
+        plan.tokens.any { it.kind != TokenKind.SILENCE && it.text.isNotBlank() }
+    }
     val deletedCount = remember(plan.tokens) {
-        plan.tokens.count { it.deleted && it.kind != TokenKind.SILENCE }
+        plan.tokens.count { it.deleted && it.kind != TokenKind.SILENCE && it.text.isNotBlank() }
     }
     val deletedFillerCount = remember(plan.tokens) {
-        plan.tokens.count { it.deleted && it.kind == TokenKind.FILLER }
+        plan.tokens.count { it.deleted && it.kind == TokenKind.FILLER && it.text.isNotBlank() }
     }
     val visibleTokens = remember(plan.tokens, filter) {
         plan.tokens.filter { token ->
-            if (token.kind == TokenKind.SILENCE) return@filter false
+            if (token.kind == TokenKind.SILENCE || token.text.isBlank()) return@filter false
             when (filter) {
                 TranscriptFilter.ALL -> true
                 TranscriptFilter.DELETED -> token.deleted
@@ -219,6 +231,14 @@ internal fun VideoTranscriptPanel(
                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (hasReadableTokens) {
+                    DsButton(
+                        text = if (quoteMode) "完成引用" else "引用",
+                        onClick = { quoteMode = !quoteMode },
+                        kind = if (quoteMode) DsButtonKind.SECONDARY else DsButtonKind.TEXT,
+                        size = DsButtonSize.COMPACT,
+                    )
+                }
                 if (deletedFillerCount > 0) {
                     DsButton(
                         text = "恢复口癖",
@@ -236,7 +256,7 @@ internal fun VideoTranscriptPanel(
             }
         }
 
-        if (plan.tokens.none { it.kind != TokenKind.SILENCE }) {
+        if (!hasReadableTokens) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -249,12 +269,12 @@ internal fun VideoTranscriptPanel(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = "仍可直接调整画幅、景别推近并硬件导出；配置云端转写后可按文稿精剪与生成字幕。",
+                    text = "仍可直接切静音、调整画幅与景别推近并硬件导出；安装离线模型或配置云端转写后可按文稿精剪与生成字幕。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                 )
                 DsButton(
-                    text = "配置云端转写",
+                    text = "配置语音转写",
                     onClick = onOpenAsrConfig,
                     kind = DsButtonKind.SECONDARY,
                     size = DsButtonSize.COMPACT,
@@ -274,6 +294,40 @@ internal fun VideoTranscriptPanel(
                 )
             }
         } else {
+            if (quotedTokenIds.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(DsSquircleShape(AgclioDesign.radii.sm))
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
+                        .padding(horizontal = AgclioDesign.spacing.sm, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "已引用 ${quotedTokenIds.size} 处词块",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        DsButton(
+                            text = "清空",
+                            onClick = onClearQuotedTokens,
+                            kind = DsButtonKind.TEXT,
+                            size = DsButtonSize.COMPACT,
+                        )
+                        DsButton(
+                            text = "交给智能体",
+                            onClick = onAskAiWithQuotes,
+                            kind = DsButtonKind.PRIMARY,
+                            size = DsButtonSize.COMPACT,
+                        )
+                    }
+                }
+            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -290,13 +344,20 @@ internal fun VideoTranscriptPanel(
                         TranscriptTokenChip(
                             token = token,
                             isActive = token.id == activeTokenId,
+                            isQuoted = token.id in quotedTokenIds,
+                            quoteMode = quoteMode,
                             onSeek = { onTokenSeek(token.startMs) },
                             onToggleCut = { onToggleTokenCut(token.id, token.deleted) },
+                            onToggleQuote = { onToggleQuoteToken(token.id) },
                         )
                     }
                 }
                 Text(
-                    text = "点按保留词跳转播放，点按已删词恢复，长按保留词可删剪。",
+                    text = if (quoteMode) {
+                        "引用模式：点按词块加入或取消引用，选好后交给智能体精准修改。"
+                    } else {
+                        "点按保留词跳转播放，点按已删词恢复，长按保留词可删剪。"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                 )
@@ -309,16 +370,22 @@ internal fun VideoTranscriptPanel(
 private fun TranscriptTokenChip(
     token: Token,
     isActive: Boolean,
+    isQuoted: Boolean,
+    quoteMode: Boolean,
     onSeek: () -> Unit,
     onToggleCut: () -> Unit,
+    onToggleQuote: () -> Unit,
 ) {
     val chipShape = DsSquircleShape(AgclioDesign.radii.sm)
     val bgColor = when {
+        isQuoted -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
         isActive -> dsSoftSelectedFill()
         token.deleted -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
         else -> Color.Transparent
     }
+    val borderColor = if (isQuoted) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else Color.Transparent
     val textColor = when {
+        isQuoted -> MaterialTheme.colorScheme.onPrimaryContainer
         token.deleted -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.56f)
         isActive -> MaterialTheme.colorScheme.onSurface
         else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
@@ -328,14 +395,19 @@ private fun TranscriptTokenChip(
         modifier = Modifier
             .clip(chipShape)
             .background(bgColor)
+            .border(width = if (isQuoted) 1.dp else 0.dp, color = borderColor, shape = chipShape)
             .dsOpacityPressFeedback()
-            .pointerInput(token.id, token.deleted) {
+            .pointerInput(token.id, token.deleted, quoteMode) {
                 detectTapGestures(
                     onTap = {
-                        if (token.deleted) onToggleCut() else onSeek()
+                        when {
+                            quoteMode -> onToggleQuote()
+                            token.deleted -> onToggleCut()
+                            else -> onSeek()
+                        }
                     },
                     onLongPress = {
-                        onToggleCut()
+                        if (quoteMode) onToggleQuote() else onToggleCut()
                     },
                 )
             }

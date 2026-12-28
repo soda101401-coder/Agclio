@@ -25,6 +25,7 @@ import com.agclio.core.video.EditStyle
 import com.agclio.core.video.KeptSegment
 import com.agclio.core.video.Media3VideoEngine
 import com.agclio.core.video.TokenKind
+import com.agclio.core.video.VideoBridgeClient
 import com.agclio.core.video.VideoStudioPipeline
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -75,6 +76,9 @@ data class VideoStudioUiState(
     val asrApiKey: String = "",
     val asrModel: String = "whisper-1",
     val preferCloudAsr: Boolean = false,
+    val quotedTokenIds: Set<Int> = emptySet(),
+    val recentSessions: List<VideoBridgeClient.SessionSummary> = emptyList(),
+    val syncBannerMessage: String? = null,
 ) {
     val isBusyIngesting: Boolean get() = ingestStage != null
     val isExporting: Boolean
@@ -175,6 +179,7 @@ class VideoStudioController(
             audioSkippedReason = null,
             exportState = null,
             savedToGalleryMessage = null,
+            quotedTokenIds = emptySet(),
             activeSheet = VideoStudioSheet.NONE,
         )
         activeJob = scope.launch {
@@ -273,18 +278,101 @@ class VideoStudioController(
             runCatching {
                 pipeline.getSession(planId)
             }.onSuccess { snapshot ->
-                if (snapshot.activeVersion != state.activeVersion ||
+                val versionChanged = snapshot.activeVersion != state.activeVersion
+                if (versionChanged ||
                     snapshot.versionCount != state.versionCount ||
                     snapshot.plan != state.plan
                 ) {
+                    val validTokenIds = snapshot.plan.tokens.mapTo(HashSet()) { it.id }
                     state = state.copy(
                         plan = snapshot.plan,
                         request = snapshot.request,
                         activeVersion = snapshot.activeVersion,
                         versionCount = snapshot.versionCount,
+                        quotedTokenIds = state.quotedTokenIds.filterTo(LinkedHashSet()) { it in validTokenIds },
+                        syncBannerMessage = if (versionChanged) {
+                            "已同步智能体修改 · v${snapshot.activeVersion}"
+                        } else {
+                            state.syncBannerMessage
+                        },
                     )
                 }
             }
+        }
+    }
+
+    fun loadRecentSessions() {
+        scope.launch {
+            runCatching {
+                pipeline.listSessions()
+            }.onSuccess { sessions ->
+                state = state.copy(recentSessions = sessions)
+            }
+        }
+    }
+
+    fun openSession(summary: VideoBridgeClient.SessionSummary) {
+        activeJob?.cancel()
+        exportJob?.cancel()
+        state = state.copy(
+            isApplyingPatch = true,
+            errorMessage = null,
+            exportState = null,
+            savedToGalleryMessage = null,
+            quotedTokenIds = emptySet(),
+        )
+        activeJob = scope.launch {
+            runCatching {
+                pipeline.getSession(summary.planId)
+            }.onSuccess { snapshot ->
+                val rawUri = summary.contentUri?.takeIf { it.isNotBlank() }
+                    ?: snapshot.plan.probe.contentUri?.takeIf { it.isNotBlank() }
+                val parsedUri = rawUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                if (parsedUri == null) {
+                    state = state.copy(
+                        isApplyingPatch = false,
+                        errorMessage = "该历史工程缺少源视频访问权限，请重新选择视频文件。",
+                    )
+                    return@onSuccess
+                }
+                val initialStartMs = snapshot.plan.keptSegments.firstOrNull()?.srcStartMs ?: 0L
+                state = state.copy(
+                    sourceUri = parsedUri,
+                    plan = snapshot.plan,
+                    request = snapshot.request,
+                    activeVersion = snapshot.activeVersion,
+                    versionCount = snapshot.versionCount,
+                    isApplyingPatch = false,
+                    currentSourceMs = initialStartMs,
+                    isPlaying = false,
+                    audioSkippedReason = null,
+                )
+            }.onFailure { err ->
+                state = state.copy(
+                    isApplyingPatch = false,
+                    errorMessage = err.message ?: "恢复剪辑工程失败",
+                )
+            }
+        }
+    }
+
+    fun toggleQuoteToken(tokenId: Int) {
+        val next = state.quotedTokenIds.toMutableSet()
+        if (!next.add(tokenId)) {
+            next.remove(tokenId)
+        }
+        state = state.copy(quotedTokenIds = next)
+    }
+
+    fun clearQuotedTokens() {
+        if (state.quotedTokenIds.isNotEmpty()) {
+            state = state.copy(quotedTokenIds = emptySet())
+        }
+    }
+
+    fun dismissSyncBanner() {
+        if (state.syncBannerMessage != null) {
+            state = state.copy(syncBannerMessage = null)
         }
     }
 
@@ -313,6 +401,7 @@ class VideoStudioController(
     }
 
     fun resetEdits() {
+        state = state.copy(quotedTokenIds = emptySet())
         val defaultReq = EditRequest()
         applyPatch(
             patch = EditPatch(
