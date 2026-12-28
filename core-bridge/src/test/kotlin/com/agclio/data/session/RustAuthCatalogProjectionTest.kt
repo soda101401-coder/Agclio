@@ -1,7 +1,5 @@
 package com.agclio.data.session
 
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -26,40 +24,19 @@ class RustAuthCatalogProjectionTest {
         assertEquals(generic, catalog(exact).visibleRow("scope", "local:g1", provider, profile, null))
     }
 
-    @Test fun quotaRetentionRequiresConfirmedUnchangedNativeAccountAndRejectsStaleReplies() {
-        fun account(id: String) = buildJsonObject { put("accountId", JsonPrimitive(id)) }
-        val previous = exact.copy(nativeExt = account("one"), updatedAtMs = 100,
-            quotas = listOf(QuotaWindow("5h", remainingPercent = 75.0)))
-        val next = previous.copy(quotas = emptyList(), updatedAtMs = 200)
-        assertEquals(previous.quotas, mergeAuthPreservingQuotas(previous, next).quotas)
-        assertEquals(emptyList<QuotaWindow>(), mergeAuthPreservingQuotas(previous, next.copy(nativeExt = account("two"))).quotas)
-        assertEquals(emptyList<QuotaWindow>(), mergeAuthPreservingQuotas(previous, next.copy(nativeExt = kotlinx.serialization.json.JsonNull)).quotas)
-        assertEquals(emptyList<QuotaWindow>(), mergeAuthPreservingQuotas(previous, next.copy(runtimeId = "runtime-b")).quotas)
-        assertEquals(previous, mergeAuthPreservingQuotas(previous, next.copy(updatedAtMs = 50)))
-        assertEquals(emptyList<QuotaWindow>(), mergeAuthPreservingQuotas(previous, next.copy(phase = AuthPhase.SIGNED_OUT)).quotas)
-    }
+    @Test fun rejectsStaleAuthRepliesAndParsesRustQuotaDeltaAndNormalizedBalance() {
+        val previous = exact.copy(updatedAtMs = 100, quotas = listOf(QuotaWindow("5h", remainingPercent = 75.0)))
+        assertEquals(previous, selectNewerAuthStatus(previous, previous.copy(updatedAtMs = 50, quotas = emptyList())))
+        val newer = previous.copy(updatedAtMs = 200, quotas = emptyList())
+        assertEquals(newer, selectNewerAuthStatus(previous, newer))
 
-    @Test fun parsesRustQuotaDeltaAndNormalizedDshBalance() {
         val raw = """
             {
               "provider": "dsh",
               "profile": "default",
               "phase": "signedIn",
-              "balance": {
-                "currency": "CNY",
-                "totalBalance": 4.3,
-                "lowThreshold": 5.0,
-                "isLow": true
-              },
-              "quotas": [
-                {
-                  "id": "codex:primary",
-                  "label": "5h",
-                  "usedPercent": 27.5,
-                  "remainingPercent": 72.5,
-                  "deltaUsedPercent": 7.5
-                }
-              ]
+              "balance": { "currency": "CNY", "totalBalance": 4.3, "lowThreshold": 5.0, "isLow": true },
+              "quotas": [{ "id": "codex:primary", "label": "5h", "usedPercent": 27.5, "remainingPercent": 72.5, "deltaUsedPercent": 7.5 }]
             }
         """.trimIndent()
         val parsed = SessionRuntimeJson.decodeFromString(ProviderAuthStatus.serializer(), raw)

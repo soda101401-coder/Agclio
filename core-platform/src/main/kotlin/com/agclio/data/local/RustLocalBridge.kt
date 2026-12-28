@@ -341,14 +341,10 @@ object RustLocalBridge {
                         mapOf("X-Agclio-Persistence-Environment" to profile))
             }
 
-        suspend fun pricingCatalog(refresh: Boolean = true, force: Boolean = false): String =
+        internal suspend fun pricingCatalog(refresh: Boolean = true, force: Boolean = false): String =
             kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) {
-                val query = buildList {
-                    if (refresh) add("refresh=true")
-                    if (force) add("force=true")
-                }.joinToString("&")
-                val path = if (query.isEmpty()) "/api/v2/pricing" else "/api/v2/pricing?$query"
-                call(path, body = null, timeoutSeconds = 20).toString()
+                val q = buildList { if (refresh) add("refresh=true"); if (force) add("force=true") }.joinToString("&")
+                call(if (q.isEmpty()) "/api/v2/pricing" else "/api/v2/pricing?$q", body = null, timeoutSeconds = 20).toString()
             }
 
         private fun hostControlHeaders() = mapOf("x-agclio-host-control" to checkNotNull(hostControlSecret))

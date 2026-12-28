@@ -325,37 +325,20 @@ internal fun ChatViewModel.observeNativeComposerBalanceImpl(backend: AgentChatOp
     if (backend !== dshBackend) return flowOf(null)
     return combine(dshBackend.accountState, RustBridgeControlStore.scopedAuthCatalog) { state, rustCatalog ->
         if (!state.signedIn) return@combine null
-        // The account page and composer use the same engine-provided links.
         val actions = ComposerBalanceUi(
             totalText = null,
             topUpUrl = state.links?.topUpUrl?.takeIf { it.isNotBlank() },
             usageUrl = state.links?.usageUrl?.takeIf { it.isNotBlank() }
         )
-        val rustNormalized = RustBridgeControlStore.currentAuthRows(rustCatalog)[ProviderId.DSH]
+        val bal = RustBridgeControlStore.currentAuthRows(rustCatalog)[ProviderId.DSH]
             ?.takeIf { it.profile == rustSessionHub.chatStorageProfile() && it.runtimeId == null }
-            ?.normalizedBalance
-        if (rustNormalized != null) {
-            val formatted = when (rustNormalized.currency.uppercase(java.util.Locale.US)) {
-                "CNY", "RMB" -> String.format(java.util.Locale.US, "¥%.2f", rustNormalized.totalBalance)
-                "USD" -> String.format(java.util.Locale.US, "$%.2f", rustNormalized.totalBalance)
-                else -> String.format(java.util.Locale.US, "%.2f %s", rustNormalized.totalBalance, rustNormalized.currency)
-            }
-            return@combine actions.copy(totalText = formatted, isLow = rustNormalized.isLow)
+            ?.normalizedBalance ?: return@combine actions
+        val formatted = when (bal.currency.uppercase(java.util.Locale.US)) {
+            "CNY", "RMB" -> String.format(java.util.Locale.US, "¥%.2f", bal.totalBalance)
+            "USD" -> String.format(java.util.Locale.US, "$%.2f", bal.totalBalance)
+            else -> String.format(java.util.Locale.US, "%.2f %s", bal.totalBalance, bal.currency)
         }
-        val balance = state.balance ?: return@combine actions
-        val all = balance.recharge + balance.bonus
-        if (all.isEmpty()) return@combine actions
-        val primaryCurrency = all.firstOrNull {
-            it.currency.equals("CNY", ignoreCase = true) || it.currency.equals("RMB", ignoreCase = true)
-        }?.currency?.uppercase(java.util.Locale.US) ?: all.first().currency.uppercase(java.util.Locale.US)
-        val total = all.filter { it.currency.equals(primaryCurrency, ignoreCase = true) }
-            .sumOf { it.balance.trim().toDoubleOrNull()?.takeIf(Double::isFinite) ?: return@combine actions }
-        val formatted = when (primaryCurrency) {
-            "CNY", "RMB" -> String.format(java.util.Locale.US, "¥%.2f", total)
-            "USD" -> String.format(java.util.Locale.US, "$%.2f", total)
-            else -> String.format(java.util.Locale.US, "%.2f %s", total, primaryCurrency)
-        }
-        actions.copy(totalText = formatted, isLow = total < 5.0)
+        actions.copy(totalText = formatted, isLow = bal.isLow)
     }
 }
 

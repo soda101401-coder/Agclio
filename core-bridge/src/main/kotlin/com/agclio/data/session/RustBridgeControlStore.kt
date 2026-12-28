@@ -603,8 +603,8 @@ object RustBridgeControlStore {
     private fun applyAuthList(resp: AuthStatusListResponse, scope: String, connection: String) {
         val previous = _scopedAuthCatalog.value.rowsFor(scope, connection)
         val map = EnumMap<ProviderId, ProviderAuthStatus>(ProviderId::class.java)
-        resp.statuses.forEach { map[it.provider] = mergeAuthPreservingQuotas(previous[it.provider], it) }
-        resp.status?.let { map[it.provider] = mergeAuthPreservingQuotas(previous[it.provider], it) }
+        resp.statuses.forEach { map[it.provider] = selectNewerAuthStatus(previous[it.provider], it) }
+        resp.status?.let { map[it.provider] = selectNewerAuthStatus(previous[it.provider], it) }
         publishAuthCatalog(ScopedRustAuthCatalog(scope, connection, map,
             _scopedAuthCatalog.value.runtimeRowsFor(scope, connection)))
     }
@@ -628,38 +628,26 @@ object RustBridgeControlStore {
         if (runtime != null) {
             val key = Triple(status.profile, status.provider, runtime)
             publishAuthCatalog(ScopedRustAuthCatalog(scope, connection, previous,
-                scopedRows + (key to mergeAuthPreservingQuotas(scopedRows[key], status))))
+                scopedRows + (key to selectNewerAuthStatus(scopedRows[key], status))))
             return
         }
         val next = EnumMap<ProviderId, ProviderAuthStatus>(ProviderId::class.java)
         next.putAll(previous)
-        next[status.provider] = mergeAuthPreservingQuotas(previous[status.provider], status)
+        next[status.provider] = selectNewerAuthStatus(previous[status.provider], status)
         publishAuthCatalog(ScopedRustAuthCatalog(scope, connection, next, scopedRows))
     }
 }
 
-internal fun mergeAuthPreservingQuotas(
+/** Rejects out-of-order stale HTTP replies; quota retention is owned by Rust `auth_catalog`. */
+internal fun selectNewerAuthStatus(
     previous: ProviderAuthStatus?,
     incoming: ProviderAuthStatus,
 ): ProviderAuthStatus {
-    if (previous == null || previous.profile != incoming.profile || previous.provider != incoming.provider ||
-        previous.runtimeId != incoming.runtimeId) return incoming
-    if (previous.updatedAtMs > 0 && incoming.updatedAtMs > 0 &&
+    if (previous != null && previous.profile == incoming.profile &&
+        previous.provider == incoming.provider && previous.runtimeId == incoming.runtimeId &&
+        previous.updatedAtMs > 0 && incoming.updatedAtMs > 0 &&
         incoming.updatedAtMs < previous.updatedAtMs) return previous
-    if (incoming.quotas.isNotEmpty() || previous.quotas.isEmpty()) return incoming
-    fun accountId(row: ProviderAuthStatus) =
-        ((row.nativeExt as? JsonObject)?.get("accountId") as? JsonPrimitive)?.contentOrNull
-            ?.takeIf { it.isNotBlank() }
-    // Only a confirmed unchanged native account may retain its last quota
-    // when a subsequent native observation omits quotas. Display names
-    // and an unknown account are not a stable account identity.
-    val priorAccount = accountId(previous)
-    val keepQuotas = incoming.phase == AuthPhase.SIGNED_IN &&
-        previous.phase == AuthPhase.SIGNED_IN &&
-        incoming.profile == previous.profile && incoming.provider == previous.provider &&
-        incoming.runtimeId == previous.runtimeId &&
-        priorAccount != null && accountId(incoming) == priorAccount
-    return if (keepQuotas) incoming.copy(quotas = previous.quotas) else incoming
+    return incoming
 }
 
 

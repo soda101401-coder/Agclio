@@ -787,8 +787,6 @@ class AgclioV2ServicesClient(
         }
     }
 
-    // ---- Public Model Pricing & FX (/api/v2/pricing) ----
-
     suspend fun getPricingCatalog(
         refresh: Boolean = false,
         force: Boolean = false,
@@ -798,12 +796,7 @@ class AgclioV2ServicesClient(
             val urlBuilder = "${baseUrl()}/api/v2/pricing".toHttpUrl().newBuilder()
             if (refresh) urlBuilder.addQueryParameter("refresh", "true")
             if (force) urlBuilder.addQueryParameter("force", "true")
-            val req = Request.Builder()
-                .url(urlBuilder.build())
-                .applyHeaders(extraHeaders = extraHeaders)
-                .get()
-                .build()
-            executeCheckedEnvelope(req)
+            executeCheckedEnvelope(Request.Builder().url(urlBuilder.build()).applyHeaders(extraHeaders = extraHeaders).get().build())
         }
     }
 
@@ -813,12 +806,7 @@ class AgclioV2ServicesClient(
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val body = "{\"force\":$force}".toRequestBody(JSON_MEDIA_TYPE)
-            val req = Request.Builder()
-                .url("${baseUrl()}/api/v2/pricing/refresh")
-                .applyHeaders(extraHeaders = extraHeaders)
-                .post(body)
-                .build()
-            executeCheckedEnvelope(req)
+            executeCheckedEnvelope(Request.Builder().url("${baseUrl()}/api/v2/pricing/refresh").applyHeaders(extraHeaders = extraHeaders).post(body).build())
         }
     }
 

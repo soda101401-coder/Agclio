@@ -176,9 +176,7 @@ private suspend fun loadPanel(
 ): UsagePanel {
     val client = DeviceTokenUsage.open(context)
     PublicModelPricingCatalog.init(context)
-    PublicModelPricingCatalog.setBridgePricingFetcher { force ->
-        DeviceTokenUsage.fetchPricingCatalog(force = force)
-    }
+    PublicModelPricingCatalog.setBridgePricingFetcher { force -> DeviceTokenUsage.fetchPricingCatalog(force) }
     PublicModelPricingCatalog.refreshIfStale()
     val privacy = client.privacy()
     val slice = if (!previous) {

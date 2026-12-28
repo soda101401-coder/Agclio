@@ -70,23 +70,14 @@ data class ProviderAuthStatus(
     val isSignInTimedOut: Boolean
         get() = phase == AuthPhase.ERROR && error.equals("Sign-in timed out", ignoreCase = true)
 
-    /** Normalized balance summary projected by Rust `auth_catalog` (e.g. DSH recharge + bonus). */
     val normalizedBalance: NormalizedBalanceSummary?
         get() {
             val obj = balance as? JsonObject ?: return null
-            val currency = (obj["currency"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-                ?: return null
-            val total = (obj["totalBalance"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }
-                ?: return null
-            val threshold = (obj["lowThreshold"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }
-                ?: 5.0
+            val currency = (obj["currency"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            val total = (obj["totalBalance"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() } ?: return null
+            val threshold = (obj["lowThreshold"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() } ?: 5.0
             val isLow = (obj["isLow"] as? JsonPrimitive)?.booleanOrNull ?: (total < threshold)
-            return NormalizedBalanceSummary(
-                currency = currency,
-                totalBalance = total,
-                lowThreshold = threshold,
-                isLow = isLow,
-            )
+            return NormalizedBalanceSummary(currency, total, threshold, isLow)
         }
 }
 
