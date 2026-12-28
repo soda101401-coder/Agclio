@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.agclio.core.video.PRIMARY_ASSET_ID
 import com.agclio.core.video.ShotCard
+import com.agclio.core.video.ShotKind
 import com.agclio.core.video.ShotScale
 import com.agclio.core.video.ShotEntryStatus
 import com.agclio.core.video.ShotSheet
@@ -499,7 +500,7 @@ internal fun VideoShotPickerSheet(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = card.summary?.takeIf { it.isNotBlank() } ?: card.shotId,
+                                    text = card.clipName?.takeIf { it.isNotBlank() } ?: card.summary?.takeIf { it.isNotBlank() } ?: card.shotId,
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
                                     ),
@@ -520,6 +521,15 @@ internal fun VideoShotPickerSheet(
                                     append(" · ")
                                 }
                                 append(if (card.assetId == PRIMARY_ASSET_ID) "主轨" else card.assetId)
+                                when (card.shotKind) {
+                                    ShotKind.ACTION -> append(" · 动作")
+                                    ShotKind.STATIC_HOLD -> {
+                                        val sec = (card.staticSpanMs ?: (card.endMs - card.startMs)) / 1000.0
+                                        append(String.format(java.util.Locale.US, " · 静景 %.1fs", sec))
+                                    }
+                                    ShotKind.DISCARD -> append(" · 废片")
+                                    null -> {}
+                                }
                                 card.shotScale?.takeIf { it != ShotScale.UNKNOWN }?.let { scale ->
                                     append(" · ")
                                     append(

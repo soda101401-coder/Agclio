@@ -104,6 +104,19 @@ pub enum ShotScale {
     Unknown,
 }
 
+/// Action-aware classification of a candidate shot segment produced by on-device indexing.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ShotKind {
+    /// Dynamic action clip bounded by motion/hand-velocity valleys (rendered as 3-frame start/peak/end row).
+    Action,
+    /// Low-motion static hold folded into a single representative cell with reusable `static_span_ms`.
+    #[default]
+    StaticHold,
+    /// Filtered waste (black frame, overexposed, blurry, or redundant take) hidden from contact sheets.
+    Discard,
+}
+
 /// Compact metadata card for one candidate shot in the footage pool.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -141,6 +154,20 @@ pub struct ShotCard {
     pub mood: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contact_sheet_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shot_kind: Option<ShotKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peak_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discard_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub static_span_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_for_export: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip_name: Option<String>,
 }
 
 fn default_grid_dim() -> u32 {
@@ -168,6 +195,9 @@ pub struct ContactSheetCell {
     pub sharpness_score: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub motion_score: Option<f32>,
+    /// Cell role in mixed 3x3 layout: `"start" | "peak" | "end"` for 3-frame action strips, or `"rep"` for static holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
 }
 
 /// Numbered 3x3 JPEG contact sheet generated on-device for low-token visual inspection.
@@ -555,5 +585,28 @@ mod tests {
         assert_eq!(card.shot_scale, None);
         assert_eq!(card.sharpness_score, None);
         assert_eq!(card.contact_sheet_label, None);
+        assert_eq!(card.shot_kind, None);
+        assert_eq!(card.keep_for_export, None);
+    }
+
+    #[test]
+    fn action_shot_card_wave3b_fields_roundtrip() {
+        let raw = serde_json::json!({
+            "shotId": "primary_a01",
+            "assetId": "primary",
+            "startMs": 1200,
+            "endMs": 4100,
+            "keyframeMs": 2600,
+            "shotKind": "action",
+            "peakMs": 2600,
+            "clusterId": "dup_01",
+            "keepForExport": true,
+            "clipName": "01_咖啡倒液特写"
+        });
+        let card: ShotCard = serde_json::from_value(raw).unwrap();
+        assert_eq!(card.shot_kind, Some(ShotKind::Action));
+        assert_eq!(card.peak_ms, Some(2600));
+        assert_eq!(card.keep_for_export, Some(true));
+        assert_eq!(card.clip_name.as_deref(), Some("01_咖啡倒液特写"));
     }
 }

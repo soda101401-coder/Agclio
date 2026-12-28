@@ -844,6 +844,18 @@ enum class ShotScale {
 }
 
 @Serializable
+enum class ShotKind {
+    @SerialName("action")
+    ACTION,
+
+    @SerialName("static_hold")
+    STATIC_HOLD,
+
+    @SerialName("discard")
+    DISCARD,
+}
+
+@Serializable
 data class ShotCard(
     val shotId: String,
     val assetId: String = PRIMARY_ASSET_ID,
@@ -863,6 +875,13 @@ data class ShotCard(
     val embeddedTextRegion: String? = null,
     val mood: String? = null,
     val contactSheetLabel: String? = null,
+    val shotKind: ShotKind? = null,
+    val peakMs: Long? = null,
+    val discardReason: String? = null,
+    val clusterId: String? = null,
+    val staticSpanMs: Long? = null,
+    val keepForExport: Boolean? = null,
+    val clipName: String? = null,
 )
 
 @Serializable
@@ -876,6 +895,7 @@ data class ContactSheetCell(
     val keyframeMs: Long = 0L,
     val sharpnessScore: Float? = null,
     val motionScore: Float? = null,
+    val phase: String? = null,
 )
 
 @Serializable

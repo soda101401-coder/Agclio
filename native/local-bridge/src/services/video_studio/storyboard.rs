@@ -5,7 +5,7 @@ use super::*;
 use agclio_video_plan::{
     compile_shot_sheet_to_patch, compute_auto_reframe, resolve_anchor_span, AspectRatio,
     ClipEditOp, ContactSheetArtifact, CropFitMode, ReframeConfig, ReframeResult, ShotCard,
-    ShotSheet, ShotSheetEntry, SubjectSample,
+    ShotKind, ShotSheet, ShotSheetEntry, SubjectSample,
 };
 
 #[derive(Debug, Deserialize)]
@@ -107,6 +107,27 @@ pub(super) async fn upsert_shots_core(
                 if card.mood.is_none() {
                     card.mood = existing.mood.clone();
                 }
+                if card.shot_kind.is_none() {
+                    card.shot_kind = existing.shot_kind;
+                }
+                if card.peak_ms.is_none() {
+                    card.peak_ms = existing.peak_ms;
+                }
+                if card.discard_reason.is_none() {
+                    card.discard_reason = existing.discard_reason.clone();
+                }
+                if card.cluster_id.is_none() {
+                    card.cluster_id = existing.cluster_id.clone();
+                }
+                if card.static_span_ms.is_none() {
+                    card.static_span_ms = existing.static_span_ms;
+                }
+                if card.keep_for_export.is_none() {
+                    card.keep_for_export = existing.keep_for_export;
+                }
+                if card.clip_name.is_none() {
+                    card.clip_name = existing.clip_name.clone();
+                }
                 *existing = card;
             } else {
                 record.shot_cards.push(card);
@@ -130,6 +151,7 @@ pub(super) async fn list_shots_core(
     plan_id: &str,
     asset_id: Option<&str>,
     tag: Option<&str>,
+    include_discarded: bool,
 ) -> Result<Vec<ShotCard>, EditError> {
     let record = required_record(state, plan_id).await?;
     let tag_lower = tag.map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty());
@@ -138,11 +160,16 @@ pub(super) async fn list_shots_core(
         .shot_cards
         .into_iter()
         .filter(|card| {
-            asset_filter.is_none_or(|id| card.asset_id == id)
+            (include_discarded || card.shot_kind != Some(ShotKind::Discard))
+                && asset_filter.is_none_or(|id| card.asset_id == id)
                 && tag_lower.as_ref().is_none_or(|needle| {
                     card.tags.iter().any(|t| t.to_lowercase().contains(needle))
                         || card
                             .summary
+                            .as_deref()
+                            .is_some_and(|s| s.to_lowercase().contains(needle))
+                        || card
+                            .clip_name
                             .as_deref()
                             .is_some_and(|s| s.to_lowercase().contains(needle))
                 })

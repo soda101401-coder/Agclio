@@ -42,8 +42,8 @@ description: Edit short-form vertical videos (talking-head, feed ads, script-to-
    - **花字与动态贴纸/贴图（`addOverlays` / `removeOverlayIds`）**：支持 `title` / `callout` / `lower_third` / `watermark` 以及本地 PNG 贴纸/图片（`kind: "sticker" | "image"`, `assetId`, `x`, `y`, `scale`, `rotationDegrees`, `opacity`, `entranceAnim: "none"|"pop"|"slide_up"|"fade"`, `mask`, `keyframes`）。
 5. **`video_storyboard`**（分镜卡片、可审分镜表与 16:9→9:16 自动追踪裁切）：
    - **3×3 编号拼图优先→沉淀文本镜头卡（低 Token 复盘）**：
-     - 优先调用 `video_storyboard(action="get_contact_sheets")` 拉取 Android 端按三档动态采样生成的 3×3 编号拼图（每格左上角印有 `S01 · 00:02.4 (3.1s)` 与本地清晰度/动感遥测）；若尚未生成，再回退调用 `video_inspect(assetId=..., sceneOverview=true)`。
-     - 看懂拼图后立即调用 `action="upsert_shots"` 批量回写语义字段（`summary`、`tags`、`shotScale`: `close_up|medium|wide|detail`、`mood`、`hasEmbeddedText`、`embeddedTextRegion`，本地物理遥测会被自动保留）；后续多轮改文案、调节奏只需查 `action="list_shots"`（纯文本检索，零重复看图开销），仅对关键落点抽单帧精查。
+     - 优先调用 `video_storyboard(action="get_contact_sheets")` 拉取 Android 端融合运动波谷、pHash 静态折叠与废片/NG 去重后生成的自适应 3×3 编号拼图（**动作段**占满一行 3 格 `A01-起 / A01-峰 / A01-止`，**静态段**折叠为 1 格 `S02 · 00:12.4 (静14.5s)`，黑帧/糊片与重复拍摄已自动过滤）；若尚未生成，再回退调用 `video_inspect(assetId=..., sceneOverview=true)`。
+     - 看懂拼图后立即调用 `action="upsert_shots"` 批量回写语义字段（`summary`、`tags`、`shotScale`、`mood`、`clipName` 如 `01_咖啡倒液特写`、`keepForExport: true|false`，本地动作峰值与物理遥测会被自动保留）；用户只需“切素材”时直接给每个有效切片定名与留/删决策，即可在客户端一键无损批量导出独立 `.mp4` 切片；后续多轮改文案只需查 `action="list_shots"`（默认自动隐藏废片）。
    - **先审分镜表，再编时间线**：用 `action="set_sheet"` 产出结构化 `ShotSheet`（每句文案对应的候选素材、`wordAnchor`、裁切与转场），允许用户用 `action="update_entry"` 局部审批、替换或跳过单条镜头，确认后调用 `action="compile_sheet"` 原子编译为一个新的 `EditPlan` 版本。
    - **16:9→9:16 主体/人脸平滑追踪裁切**：调用 `action="compute_reframe"` 传入主体采样框（`samples`），自动经死区+指数平滑生成防抖 `CropRect` 与 `TransformKeyframe`，可设 `applyToSegmentIndex` 或 `applyToAllSegments: true` 直接应用。
    - **词锚定（`wordAnchor`）**：给贴纸/花字（`addOverlays`）、画中画（`addPipTracks`）、音效（`addAudioTracks`）或分镜表条目附加 `wordAnchor: {startTokenId, endTokenId, phrase, startOffsetMs, endOffsetMs}`，即便后续删气口、改语速或换配音，系统也会自动重新对齐输出时码（关闭硬字幕时同样生效）。

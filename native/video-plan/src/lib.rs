@@ -45,7 +45,7 @@ pub use rules::StyleRules;
 pub use shots::{
     compile_shot_sheet_to_patch, compute_auto_reframe, compute_scan_interval_ms,
     ContactSheetArtifact, ContactSheetCell, ReframeConfig, ReframeResult, ShotCard,
-    ShotEntryStatus, ShotSamplingMode, ShotScale, ShotSheet, ShotSheetEntry, SubjectBox,
+    ShotEntryStatus, ShotKind, ShotSamplingMode, ShotScale, ShotSheet, ShotSheetEntry, SubjectBox,
     SubjectSample,
 };
 pub use timeline_ranges::{RangeAction, RangeTimeline, TimelineRangeEdit};

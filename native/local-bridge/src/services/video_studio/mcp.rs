@@ -167,7 +167,8 @@ fn tool_definitions() -> Value {
                         "enum": ["upsert_shots", "list_shots", "save_contact_sheets", "get_contact_sheets", "set_sheet", "get_sheet", "update_entry", "compile_sheet", "compute_reframe"]
                     },
                     "planId": { "type": "string", "description": "Optional video editing session plan ID (defaults to latest)." },
-                    "shots": { "type": "array", "items": { "type": "object" }, "description": "ShotCard entries for upsert_shots ({shotId, assetId, startMs, endMs, keyframeMs, summary, tags, subjectBox, shotScale, motionScore, sharpnessScore, hasEmbeddedText, embeddedTextRegion, mood, contactSheetLabel})." },
+                    "shots": { "type": "array", "items": { "type": "object" }, "description": "ShotCard entries for upsert_shots ({shotId, assetId, startMs, endMs, keyframeMs, summary, tags, subjectBox, shotScale, motionScore, sharpnessScore, hasEmbeddedText, embeddedTextRegion, mood, contactSheetLabel, shotKind, peakMs, discardReason, clusterId, staticSpanMs, keepForExport, clipName})." },
+                    "includeDiscarded": { "type": "boolean", "description": "When true in list_shots, includes locally filtered discard/waste shots (default false)." },
                     "contactSheets": { "type": "array", "items": { "type": "object" }, "description": "ContactSheetArtifact array for save_contact_sheets." },
                     "maxSheets": { "type": "integer", "description": "Maximum number of 3x3 contact sheets to return in get_contact_sheets (default 4, max 8)." },
                     "replaceAll": { "type": "boolean", "description": "When true in upsert_shots, replaces existing catalog." },
@@ -584,7 +585,8 @@ pub(super) async fn handle_mcp_tool(
                 "list_shots" => {
                     let asset_id = args.get("assetId").and_then(Value::as_str);
                     let tag = args.get("tag").and_then(Value::as_str);
-                    match storyboard::list_shots_core(state, plan_id, asset_id, tag).await {
+                    let include_discarded = args.get("includeDiscarded").and_then(Value::as_bool).unwrap_or(false);
+                    match storyboard::list_shots_core(state, plan_id, asset_id, tag, include_discarded).await {
                         Ok(shots) => mcp_tool_text(
                             id,
                             serde_json::to_string_pretty(&json!({ "planId": plan_id, "count": shots.len(), "shots": shots })).unwrap_or_default(),

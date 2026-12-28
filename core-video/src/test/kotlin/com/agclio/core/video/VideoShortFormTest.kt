@@ -324,11 +324,61 @@ class VideoShortFormTest {
         assertEquals(4_000L, shots[1].endMs)
         assertEquals(3_000L, shots[1].keyframeMs)
 
-        // Long static take (9s) splits into sub-shots in AUTO mode (> 4s threshold)
+        // Low-information 9s static take folds into 1 STATIC_HOLD cell with full staticSpanMs
         val staticSamples = (0L..8_000L step 1_000L).map { t ->
-            VideoShotIndexer.FrameSampleMetrics(t, dark, sharpnessScore = 0.7f)
+            VideoShotIndexer.FrameSampleMetrics(t, dark, sharpnessScore = 0.7f, dHash64 = 0x1122334455667788L)
         }
-        val splitShots = VideoShotIndexer.segmentShotsFromSamples(staticSamples, durationMs = 9_000L, mode = ShotSamplingMode.AUTO)
-        assertTrue("Expected 9s take to split into >= 3 sub-shots", splitShots.size >= 3)
+        val folded = VideoShotIndexer.segmentShotsFromSamples(staticSamples, durationMs = 9_000L, mode = ShotSamplingMode.AUTO)
+        assertEquals(1, folded.size)
+        assertEquals(ShotKind.STATIC_HOLD, folded[0].shotKind)
+        assertEquals(9_000L, folded[0].staticSpanMs)
+    }
+
+    @Test
+    fun actionValleySplittingWasteFilteringDedupAndLosslessNamingWork() {
+        val baseSig = FloatArray(16) { 0.4f }
+        // Single continuous take (no hard cut) with 2 hand-velocity peaks separated by a pause valley at 2500ms
+        val handSamples = listOf(
+            VideoShotIndexer.FrameSampleMetrics(0L, baseSig, 0.75f, dHash64 = 0x1010101010101010L, handVelocity = 0.05f),
+            VideoShotIndexer.FrameSampleMetrics(500L, baseSig, 0.80f, dHash64 = 0x1010101010101011L, handVelocity = 0.45f),
+            VideoShotIndexer.FrameSampleMetrics(1_000L, baseSig, 0.85f, dHash64 = 0x1010101010101012L, handVelocity = 0.85f),
+            VideoShotIndexer.FrameSampleMetrics(1_500L, baseSig, 0.82f, dHash64 = 0x1010101010101013L, handVelocity = 0.50f),
+            VideoShotIndexer.FrameSampleMetrics(2_000L, baseSig, 0.78f, dHash64 = 0x1010101010101014L, handVelocity = 0.12f),
+            VideoShotIndexer.FrameSampleMetrics(2_500L, baseSig, 0.76f, dHash64 = 0x1010101010101015L, handVelocity = 0.04f),
+            VideoShotIndexer.FrameSampleMetrics(3_000L, baseSig, 0.80f, dHash64 = 0x1010101010101016L, handVelocity = 0.55f),
+            VideoShotIndexer.FrameSampleMetrics(3_500L, baseSig, 0.90f, dHash64 = 0x1010101010101017L, handVelocity = 0.90f),
+            VideoShotIndexer.FrameSampleMetrics(4_000L, baseSig, 0.84f, dHash64 = 0x1010101010101018L, handVelocity = 0.40f),
+            VideoShotIndexer.FrameSampleMetrics(4_500L, baseSig, 0.79f, dHash64 = 0x1010101010101019L, handVelocity = 0.06f),
+        )
+        val actions = VideoShotIndexer.segmentShotsFromSamples(handSamples, durationMs = 5_000L, mode = ShotSamplingMode.FINE)
+        assertEquals(2, actions.size)
+        assertEquals(ShotKind.ACTION, actions[0].shotKind)
+        assertEquals(ShotKind.ACTION, actions[1].shotKind)
+        assertNotNull(actions[0].peakMs)
+        assertNotNull(actions[1].peakMs)
+        assertTrue(actions[0].peakMs!! < 2_500L)
+        assertTrue(actions[1].peakMs!! >= 2_500L)
+
+        // Waste classification + LosslessClipSlicer filtering & clean filename
+        assertEquals("black_frame", VideoShotIndexer.classifyWasteFrame(0.02f, 0.01f, 0.5f))
+        assertEquals("blurry", VideoShotIndexer.classifyWasteFrame(0.5f, 0.2f, 0.08f))
+        val keepCard = ShotCard(
+            shotId = "a01",
+            startMs = 1_000L,
+            endMs = 3_400L,
+            shotKind = ShotKind.ACTION,
+            keepForExport = true,
+            clipName = "咖啡/倒液 特写",
+        )
+        val wasteCard = ShotCard(
+            shotId = "d01",
+            startMs = 0L,
+            endMs = 900L,
+            shotKind = ShotKind.DISCARD,
+            keepForExport = false,
+        )
+        val selected = LosslessClipSlicer.selectExportableSlices(listOf(wasteCard, keepCard))
+        assertEquals(1, selected.size)
+        assertEquals("01_咖啡_倒液_特写_2.4s.mp4", LosslessClipSlicer.buildSliceFileName(1, keepCard))
     }
 }

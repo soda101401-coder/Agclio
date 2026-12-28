@@ -258,6 +258,12 @@ class VideoStudioPipeline(
         )
     }
 
+    suspend fun exportLosslessSlices(
+        plan: EditPlan,
+        shotCards: List<ShotCard>,
+    ): LosslessClipSlicer.BatchSliceResult =
+        LosslessClipSlicer.exportSlicesToGallery(appContext, plan, shotCards)
+
     suspend fun setShotSheet(
         planId: String,
         sheet: ShotSheet,

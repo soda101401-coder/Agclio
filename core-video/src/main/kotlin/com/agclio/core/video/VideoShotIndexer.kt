@@ -26,21 +26,24 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
 /**
- * Adaptive on-device footage indexer & 3x3 numbered contact-sheet generator.
+ * Unified action-aware on-device footage indexer & adaptive 3x3 contact-sheet generator.
  *
- * Designed for decoupled voiceover + footage-pool workflows:
- * 1. Scans each video asset at a duration-scaled interval controlled by [ShotSamplingMode].
- * 2. Segments hard cuts, merges sub-800ms flashes, splits long single takes, and picks the
- *    sharpest (Laplacian variance) frame per shot while computing local motion + subjectBox.
- * 3. Renders adaptive-aspect 3x3 JPEG contact sheets (960x1706 portrait / 1280x720 landscape)
- *    with crisp `S01 · 00:02.4 (3.1s)` badges so multimodal models read visuals in ~1 image per
- *    9 shots with zero hallucinated timestamps.
+ * Cascading pipeline (zero LLM cost before semantic naming):
+ * 1. Adaptive 3-tier scanning (`ECO` / `AUTO` / `FINE`) computing luma signatures, 64-bit dHash,
+ *    Laplacian sharpness, luminance/contrast stats, and optional [HandMotionTracker] velocity.
+ * 2. Fused motion-energy + hand-velocity curve smoothed to detect action valleys inside continuous
+ *    takes, while folding low-information static holds into 1 cell (recording `staticSpanMs`) and
+ *    filtering waste frames (`black_frame`, `overexposed`, `blurry`) + sliding-window NG duplicates.
+ * 3. Adaptive mixed 3x3 JPEG contact sheets:
+ *    - `ACTION` clips occupy 1 full horizontal row of 3 cells (`A01-起 / A01-峰 / A01-止`).
+ *    - `STATIC_HOLD` clips occupy 1 single cell (`S02 · 00:12.4 (静14.5s)`).
  */
 object VideoShotIndexer {
     private const val GRID_COLS = 3
@@ -53,22 +56,38 @@ object VideoShotIndexer {
     private const val JPEG_QUALITY = 82
     private const val MAX_SCAN_SAMPLES_PER_ASSET = 96
     private const val MIN_SHOT_MS = 800L
+    private const val MIN_ACTION_VALLEY_GAP_MS = 1_200L
     private const val SIG_W = 16
     private const val SIG_H = 9
+    private const val DEDUP_LOOKBACK = 5
+    private const val DEDUP_HAMMING_THRESHOLD = 6
 
     data class FrameSampleMetrics(
         val timeMs: Long,
         val signature: FloatArray,
         val sharpnessScore: Float,
+        val dHash64: Long = 0L,
+        val meanLuma: Float = 0.5f,
+        val lumaStdDev: Float = 0.2f,
+        val handVelocity: Float? = null,
     )
 
     data class SegmentedShot(
         val startMs: Long,
         val endMs: Long,
         val keyframeMs: Long,
+        val peakMs: Long?,
         val sharpnessScore: Float,
         val motionScore: Float,
+        val startIndex: Int,
+        val peakIndex: Int,
+        val endIndex: Int,
         val representativeIndex: Int,
+        val shotKind: ShotKind,
+        val discardReason: String? = null,
+        val clusterId: String? = null,
+        val staticSpanMs: Long? = null,
+        val keepForExport: Boolean = true,
     )
 
     data class AssetIndexResult(
@@ -108,9 +127,50 @@ object VideoShotIndexer {
         return (sum / len.toFloat()).coerceIn(0f, 1f)
     }
 
+    /** Hamming distance between two 64-bit perceptual hashes (`0..64`). */
+    fun hammingDistance64(a: Long, b: Long): Int = java.lang.Long.bitCount(a xor b)
+
+    /** Classifies unrecoverable waste frames (`black_frame`, `overexposed`, `blurry`), or `null` if usable. */
+    fun classifyWasteFrame(meanLuma: Float, lumaStdDev: Float, sharpnessScore: Float): String? = when {
+        meanLuma < 0.06f && lumaStdDev < 0.04f -> "black_frame"
+        meanLuma > 0.95f && lumaStdDev < 0.04f -> "overexposed"
+        sharpnessScore < 0.12f -> "blurry"
+        else -> null
+    }
+
     /**
-     * Pure-Kotlin shot boundary segmentation, flash-cut merging, long-take splitting,
-     * and sharpest-keyframe selection.
+     * Computes a 3-point smoothed fused activity curve combining pixel motion delta with
+     * optional hand-velocity signals (`0.7 * hand + 0.3 * pixel` when hand is present).
+     */
+    fun computeFusedActivity(ordered: List<FrameSampleMetrics>): FloatArray {
+        val n = ordered.size
+        if (n == 0) return FloatArray(0)
+        val raw = FloatArray(n)
+        for (i in 0 until n) {
+            val pixelMotion = if (i == 0) 0f else signatureDelta(ordered[i - 1].signature, ordered[i].signature)
+            val handVel = ordered[i].handVelocity
+            raw[i] = if (handVel != null) {
+                (0.7f * handVel.coerceIn(0f, 1f) + 0.3f * (pixelMotion * 2.5f).coerceIn(0f, 1f)).coerceIn(0f, 1f)
+            } else {
+                pixelMotion
+            }
+        }
+        if (n < 3) return raw
+        val smoothed = FloatArray(n)
+        smoothed[0] = raw[0]
+        smoothed[n - 1] = raw[n - 1]
+        for (i in 1 until n - 1) {
+            smoothed[i] = 0.25f * raw[i - 1] + 0.50f * raw[i] + 0.25f * raw[i + 1]
+        }
+        return smoothed
+    }
+
+    /**
+     * Pure-Kotlin unified shot & action segmentation:
+     * - Detects hard cuts via luma signature + dHash jumps.
+     * - Inside continuous takes: folds low-motion static holds into 1 shot (`STATIC_HOLD` + `staticSpanMs`);
+     *   splits dynamic takes at fused-activity valleys into individual `ACTION` clips (`start`/`peak`/`end`).
+     * - Marks black/overexposed/blurry segments as `DISCARD` and deduplicates repeated takes via sliding-window pHash.
      */
     fun segmentShotsFromSamples(
         samples: List<FrameSampleMetrics>,
@@ -121,130 +181,290 @@ object VideoShotIndexer {
         val ordered = samples.sortedBy { it.timeMs }
         if (ordered.size == 1) {
             val s = ordered[0]
+            val waste = classifyWasteFrame(s.meanLuma, s.lumaStdDev, s.sharpnessScore)
             return listOf(
                 SegmentedShot(
                     startMs = 0L,
                     endMs = durationMs,
                     keyframeMs = s.timeMs.coerceIn(0L, durationMs),
+                    peakMs = null,
                     sharpnessScore = s.sharpnessScore.coerceIn(0f, 1f),
                     motionScore = 0f,
+                    startIndex = 0,
+                    peakIndex = 0,
+                    endIndex = 0,
                     representativeIndex = 0,
+                    shotKind = if (waste != null) ShotKind.DISCARD else ShotKind.STATIC_HOLD,
+                    discardReason = waste,
+                    staticSpanMs = if (waste == null) durationMs else null,
+                    keepForExport = waste == null,
                 ),
             )
         }
 
+        val activity = computeFusedActivity(ordered)
         val cutThreshold = when (mode) {
             ShotSamplingMode.ECO -> 0.26f
             ShotSamplingMode.AUTO -> 0.22f
             ShotSamplingMode.FINE -> 0.20f
         }
-        val maxTakeMs = when (mode) {
-            ShotSamplingMode.ECO -> 6_000L
-            ShotSamplingMode.AUTO -> 4_000L
-            ShotSamplingMode.FINE -> 2_500L
+        val maxConstantMotionTakeMs = when (mode) {
+            ShotSamplingMode.ECO -> 8_000L
+            ShotSamplingMode.AUTO -> 6_000L
+            ShotSamplingMode.FINE -> 4_000L
         }
 
-        // 1. Find raw cut indices where consecutive frames jump sharply.
-        val cutIndices = mutableListOf(0)
+        // 1. Find hard-cut boundaries first.
+        val hardCutIndices = mutableListOf(0)
         for (i in 1 until ordered.size) {
             val diff = signatureDelta(ordered[i - 1].signature, ordered[i].signature)
-            if (diff >= cutThreshold) {
-                cutIndices.add(i)
+            val hasHash = ordered[i - 1].dHash64 != 0L && ordered[i].dHash64 != 0L
+            val hashJump = hasHash && hammingDistance64(ordered[i - 1].dHash64, ordered[i].dHash64) >= 20
+            if (diff >= cutThreshold || hashJump) {
+                hardCutIndices.add(i)
             }
         }
 
-        data class RawRange(val startIdx: Int, val endIdxExclusive: Int, val startMs: Long, val endMs: Long)
+        data class RawRange(
+            val startIdx: Int,
+            val endIdxExclusive: Int,
+            val startMs: Long,
+            val endMs: Long,
+            val isActionCandidate: Boolean,
+        )
 
-        val rawRanges = mutableListOf<RawRange>()
-        for (c in cutIndices.indices) {
-            val sIdx = cutIndices[c]
-            val eIdx = if (c + 1 < cutIndices.size) cutIndices[c + 1] else ordered.size
+        val cutRanges = mutableListOf<RawRange>()
+        for (c in hardCutIndices.indices) {
+            val sIdx = hardCutIndices[c]
+            val eIdx = if (c + 1 < hardCutIndices.size) hardCutIndices[c + 1] else ordered.size
             val sMs = if (c == 0) 0L else ordered[sIdx].timeMs
-            val eMs = if (c + 1 < cutIndices.size) ordered[eIdx].timeMs else durationMs
+            val eMs = if (c + 1 < hardCutIndices.size) ordered[eIdx].timeMs else durationMs
             if (eMs > sMs) {
-                rawRanges.add(RawRange(sIdx, eIdx, sMs, eMs))
+                cutRanges.add(RawRange(sIdx, eIdx, sMs, eMs, isActionCandidate = false))
             }
         }
 
-        // 2. Merge sub-800ms flash cuts into adjacent shot.
-        val merged = mutableListOf<RawRange>()
-        for (range in rawRanges) {
-            if (merged.isNotEmpty() && (range.endMs - range.startMs) < MIN_SHOT_MS) {
-                val prev = merged.removeAt(merged.lastIndex)
-                merged.add(
-                    RawRange(
-                        startIdx = prev.startIdx,
-                        endIdxExclusive = range.endIdxExclusive,
-                        startMs = prev.startMs,
-                        endMs = range.endMs,
-                    ),
+        // 2. Merge sub-800ms flash cuts into adjacent take.
+        val mergedTakes = mutableListOf<RawRange>()
+        for (range in cutRanges) {
+            if (mergedTakes.isNotEmpty() && (range.endMs - range.startMs) < MIN_SHOT_MS) {
+                val prev = mergedTakes.removeAt(mergedTakes.lastIndex)
+                mergedTakes.add(
+                    RawRange(prev.startIdx, range.endIdxExclusive, prev.startMs, range.endMs, false),
                 )
             } else {
-                merged.add(range)
+                mergedTakes.add(range)
             }
         }
 
-        // 3. Split long single takes (> maxTakeMs) into balanced sub-shots so visual beats stay visible.
-        val finalRanges = mutableListOf<RawRange>()
-        for (range in merged) {
-            val span = range.endMs - range.startMs
-            val count = max(1, ceil(span.toDouble() / maxTakeMs.toDouble()).toInt())
-            if (count == 1) {
-                finalRanges.add(range)
+        // 3. Inside each continuous take: fold low-info static holds OR split at motion/hand valleys.
+        val refinedRanges = mutableListOf<RawRange>()
+        for (take in mergedTakes) {
+            val lo = take.startIdx.coerceIn(0, ordered.lastIndex)
+            val hi = take.endIdxExclusive.coerceIn(lo + 1, ordered.size)
+            val takeLen = hi - lo
+
+            var actSum = 0f
+            var actMax = 0f
+            var maxHashDrift = 0
+            val firstHash = ordered[lo].dHash64
+            for (i in lo until hi) {
+                val a = if (i == lo) 0f else activity[i]
+                actSum += a
+                if (a > actMax) actMax = a
+                if (firstHash != 0L && ordered[i].dHash64 != 0L) {
+                    maxHashDrift = max(maxHashDrift, hammingDistance64(firstHash, ordered[i].dHash64))
+                }
+            }
+            val avgAct = if (takeLen > 1) actSum / (takeLen - 1).toFloat() else 0f
+            val isStaticHold = avgAct < 0.055f && actMax < 0.085f && maxHashDrift <= 8
+
+            if (isStaticHold) {
+                // Fold low-information static hold into 1 single segment (never force-split!).
+                refinedRanges.add(take.copy(isActionCandidate = false))
+                continue
+            }
+
+            // Dynamic continuous take: search for motion/hand-velocity valleys to separate distinct actions.
+            val valleys = mutableListOf<Int>()
+            var lastValleyMs = take.startMs
+            for (i in (lo + 1) until (hi - 1)) {
+                val cur = activity[i]
+                val isLocalMin = cur <= activity[i - 1] && cur <= activity[i + 1]
+                if (!isLocalMin) continue
+                val tMs = ordered[i].timeMs
+                if ((tMs - lastValleyMs) < MIN_ACTION_VALLEY_GAP_MS) continue
+                if ((take.endMs - tMs) < MIN_SHOT_MS) continue
+
+                // Verify meaningful peaks exist on both sides of this valley.
+                val leftStart = valleys.lastOrNull() ?: lo
+                var leftPeak = 0f
+                for (k in leftStart..i) leftPeak = max(leftPeak, activity[k])
+                var rightPeak = 0f
+                for (k in i until hi) rightPeak = max(rightPeak, activity[k])
+
+                if (leftPeak >= 0.065f && rightPeak >= 0.065f && cur <= min(leftPeak, rightPeak) * 0.65f) {
+                    valleys.add(i)
+                    lastValleyMs = tMs
+                }
+            }
+
+            if (valleys.isNotEmpty()) {
+                val bounds = listOf(lo) + valleys + listOf(hi)
+                for (b in 0 until bounds.size - 1) {
+                    val bLo = bounds[b]
+                    val bHi = bounds[b + 1]
+                    val bStartMs = if (b == 0) take.startMs else ordered[bLo].timeMs
+                    val bEndMs = if (b == bounds.size - 2) take.endMs else ordered[bHi].timeMs
+                    if (bEndMs > bStartMs) {
+                        refinedRanges.add(RawRange(bLo, bHi, bStartMs, bEndMs, isActionCandidate = true))
+                    }
+                }
             } else {
-                val stepMs = span / count
-                for (k in 0 until count) {
-                    val subStart = range.startMs + k * stepMs
-                    val subEnd = if (k == count - 1) range.endMs else range.startMs + (k + 1) * stepMs
-                    val subStartIdx = (range.startIdx until range.endIdxExclusive)
-                        .firstOrNull { ordered[it].timeMs >= subStart }
-                        ?: range.startIdx
-                    val subEndIdx = (subStartIdx until range.endIdxExclusive)
-                        .lastOrNull { ordered[it].timeMs < subEnd }
-                        ?.plus(1)
-                        ?: (subStartIdx + 1).coerceAtMost(range.endIdxExclusive)
-                    finalRanges.add(RawRange(subStartIdx, subEndIdx.coerceAtLeast(subStartIdx + 1), subStart, subEnd))
+                // Continuous motion with no valleys (e.g., long steady pan): split gently if > maxConstantMotionTakeMs.
+                val span = take.endMs - take.startMs
+                val count = max(1, ceil(span.toDouble() / maxConstantMotionTakeMs.toDouble()).toInt())
+                if (count == 1) {
+                    refinedRanges.add(take.copy(isActionCandidate = true))
+                } else {
+                    val stepMs = span / count
+                    for (k in 0 until count) {
+                        val subStart = take.startMs + k * stepMs
+                        val subEnd = if (k == count - 1) take.endMs else take.startMs + (k + 1) * stepMs
+                        val subLo = (lo until hi).firstOrNull { ordered[it].timeMs >= subStart } ?: lo
+                        val subHi = ((subLo until hi).lastOrNull { ordered[it].timeMs < subEnd }?.plus(1))
+                            ?: (subLo + 1).coerceAtMost(hi)
+                        refinedRanges.add(
+                            RawRange(subLo, subHi.coerceAtLeast(subLo + 1), subStart, subEnd, isActionCandidate = true),
+                        )
+                    }
                 }
             }
         }
 
-        // 4. For each shot, pick the sharpest sampled frame and compute normalized motion score.
-        return finalRanges.map { r ->
+        // 4. Build initial SegmentedShots with sharpest keyframe, peak action index, and waste detection.
+        val built = refinedRanges.map { r ->
             val lo = r.startIdx.coerceIn(0, ordered.lastIndex)
             val hi = r.endIdxExclusive.coerceIn(lo + 1, ordered.size)
-            var bestIdx = lo
+            var bestSharpIdx = lo
             var bestSharp = ordered[lo].sharpnessScore
+            var peakIdx = lo
+            var peakAct = -1f
             var motionSum = 0f
             var motionPairs = 0
+            var lumaSum = 0f
+            var stdSum = 0f
+
             for (i in lo until hi) {
-                if (ordered[i].sharpnessScore > bestSharp) {
-                    bestSharp = ordered[i].sharpnessScore
-                    bestIdx = i
+                val sample = ordered[i]
+                lumaSum += sample.meanLuma
+                stdSum += sample.lumaStdDev
+                if (sample.sharpnessScore > bestSharp) {
+                    bestSharp = sample.sharpnessScore
+                    bestSharpIdx = i
+                }
+                val a = if (i == lo && hi - lo > 1) activity[lo + 1] else activity[i]
+                if (a > peakAct) {
+                    peakAct = a
+                    peakIdx = i
                 }
                 if (i > lo) {
-                    motionSum += signatureDelta(ordered[i - 1].signature, ordered[i].signature)
+                    motionSum += activity[i]
                     motionPairs += 1
                 }
             }
+            val count = (hi - lo).coerceAtLeast(1)
+            val avgLuma = lumaSum / count.toFloat()
+            val avgStd = stdSum / count.toFloat()
             val motionScore = if (motionPairs > 0) {
-                ((motionSum / motionPairs.toFloat()) * 3.2f).coerceIn(0f, 1f)
+                ((motionSum / motionPairs.toFloat()) * 3.0f).coerceIn(0f, 1f)
             } else {
                 0f
+            }
+
+            val wasteReason = classifyWasteFrame(avgLuma, avgStd, bestSharp)
+            val kind = when {
+                wasteReason != null -> ShotKind.DISCARD
+                r.isActionCandidate && (hi - lo) >= 2 && motionScore >= 0.16f -> ShotKind.ACTION
+                else -> ShotKind.STATIC_HOLD
+            }
+            val endIdx = (hi - 1).coerceAtLeast(lo)
+            val peakMs = if (kind == ShotKind.ACTION) {
+                ordered[peakIdx].timeMs.coerceIn(r.startMs, r.endMs)
+            } else {
+                null
             }
             SegmentedShot(
                 startMs = r.startMs,
                 endMs = r.endMs,
-                keyframeMs = ordered[bestIdx].timeMs.coerceIn(r.startMs, r.endMs),
+                keyframeMs = ordered[bestSharpIdx].timeMs.coerceIn(r.startMs, r.endMs),
+                peakMs = peakMs,
                 sharpnessScore = bestSharp.coerceIn(0f, 1f),
                 motionScore = motionScore,
-                representativeIndex = bestIdx,
+                startIndex = lo,
+                peakIndex = peakIdx,
+                endIndex = endIdx,
+                representativeIndex = bestSharpIdx,
+                shotKind = kind,
+                discardReason = wasteReason,
+                staticSpanMs = if (kind == ShotKind.STATIC_HOLD) (r.endMs - r.startMs) else null,
+                keepForExport = kind != ShotKind.DISCARD,
             )
+        }.toMutableList()
+
+        // 5. Sliding-window NG duplicate clustering on surviving shots via 64-bit dHash.
+        var nextClusterNum = 1
+        val survivingIndices = mutableListOf<Int>()
+        for (i in built.indices) {
+            val cur = built[i]
+            if (cur.shotKind == ShotKind.DISCARD) continue
+            val curHash = ordered[cur.representativeIndex].dHash64
+            if (curHash == 0L) {
+                survivingIndices.add(i)
+                continue
+            }
+
+            val windowStart = max(0, survivingIndices.size - DEDUP_LOOKBACK)
+            var matchedPrevIdx: Int? = null
+            for (w in windowStart until survivingIndices.size) {
+                val prevIdx = survivingIndices[w]
+                val prev = built[prevIdx]
+                if (prev.shotKind != cur.shotKind) continue
+                val prevHash = ordered[prev.representativeIndex].dHash64
+                if (prevHash != 0L && hammingDistance64(curHash, prevHash) <= DEDUP_HAMMING_THRESHOLD) {
+                    matchedPrevIdx = prevIdx
+                    break
+                }
+            }
+
+            if (matchedPrevIdx != null) {
+                val prev = built[matchedPrevIdx]
+                val cid = prev.clusterId ?: String.format(Locale.US, "dup_%02d", nextClusterNum++)
+                if (cur.sharpnessScore > prev.sharpnessScore) {
+                    built[matchedPrevIdx] = prev.copy(
+                        clusterId = cid,
+                        keepForExport = false,
+                        discardReason = "redundant_take",
+                    )
+                    built[i] = cur.copy(clusterId = cid, keepForExport = true)
+                } else {
+                    built[matchedPrevIdx] = prev.copy(clusterId = cid)
+                    built[i] = cur.copy(
+                        clusterId = cid,
+                        keepForExport = false,
+                        discardReason = "redundant_take",
+                    )
+                }
+            }
+            survivingIndices.add(i)
         }
+
+        return built
     }
 
     /**
-     * Scans a single video asset on-device, extracts physical telemetry + sharpest keyframes,
-     * and builds numbered 3x3 JPEG contact sheets.
+     * Scans a single video asset on-device, computes fused pixel + optional hand motion signals,
+     * folds static takes, filters waste/duplicates, and renders adaptive mixed 3x3 contact sheets.
      */
     @OptIn(UnstableApi::class)
     suspend fun indexAsset(
@@ -275,6 +495,8 @@ object VideoShotIndexer {
 
         val bitmaps = mutableListOf<Bitmap>()
         val metrics = mutableListOf<FrameSampleMetrics>()
+        val handTracker = HandMotionTrackerRegistry.provider
+        handTracker?.reset()
         var extractor: FrameExtractor? = null
         try {
             val opened = withContext(Dispatchers.Main.immediate) {
@@ -298,22 +520,41 @@ object VideoShotIndexer {
                     opened.getFrame(t).await()
                 }
                 val bmp = frame.bitmap
-                val (sig, sharp) = computeLumaSignatureAndSharpness(bmp)
+                val stats = analyzeFrameBitmap(bmp)
+                val handSignal = runCatching { handTracker?.detectHandMotion(bmp, t) }.getOrNull()
                 bitmaps.add(bmp)
-                metrics.add(FrameSampleMetrics(timeMs = t, signature = sig, sharpnessScore = sharp))
+                metrics.add(
+                    FrameSampleMetrics(
+                        timeMs = t,
+                        signature = stats.signature,
+                        sharpnessScore = stats.sharpnessScore,
+                        dHash64 = stats.dHash64,
+                        meanLuma = stats.meanLuma,
+                        lumaStdDev = stats.lumaStdDev,
+                        handVelocity = handSignal?.takeIf { it.handPresent }?.velocity,
+                    ),
+                )
             }
 
             val segmented = segmentShotsFromSamples(metrics, probe.durationMs, mode)
             val shots = mutableListOf<ShotCard>()
-            val repBitmaps = mutableListOf<Bitmap>()
             var nextLabel = labelStartIndex
 
             for (seg in segmented) {
-                val label = String.format(Locale.US, "S%02d", nextLabel)
-                val shotId = "${assetId}_s${String.format(Locale.US, "%02d", nextLabel)}"
-                nextLabel += 1
+                val includeInSheet = seg.shotKind != ShotKind.DISCARD && seg.keepForExport
+                val prefix = if (seg.shotKind == ShotKind.ACTION) "A" else "S"
+                val label = if (includeInSheet) {
+                    String.format(Locale.US, "%s%02d", prefix, nextLabel).also { nextLabel += 1 }
+                } else {
+                    null
+                }
+                val shotId = "${assetId}_${prefix.lowercase(Locale.US)}${String.format(Locale.US, "%02d", shots.size + 1)}"
                 val repBmp = bitmaps[seg.representativeIndex.coerceIn(0, bitmaps.lastIndex)]
-                val subjectBox = runCatching { VideoAutoReframer.detectPrimarySubject(repBmp) }.getOrNull()
+                val subjectBox = if (includeInSheet) {
+                    runCatching { VideoAutoReframer.detectPrimarySubject(repBmp) }.getOrNull()
+                } else {
+                    null
+                }
                 shots.add(
                     ShotCard(
                         shotId = shotId,
@@ -328,16 +569,22 @@ object VideoShotIndexer {
                         motionScore = seg.motionScore,
                         sharpnessScore = seg.sharpnessScore,
                         contactSheetLabel = label,
+                        shotKind = seg.shotKind,
+                        peakMs = seg.peakMs,
+                        discardReason = seg.discardReason,
+                        clusterId = seg.clusterId,
+                        staticSpanMs = seg.staticSpanMs,
+                        keepForExport = seg.keepForExport,
                     ),
                 )
-                repBitmaps.add(repBmp)
             }
 
-            val sheets = renderContactSheets(
+            val sheets = renderMixedContactSheets(
                 assetId = assetId,
                 mode = mode,
                 shots = shots,
-                keyframes = repBitmaps,
+                segments = segmented,
+                allFrames = bitmaps,
                 cellW = cellW,
                 cellH = cellH,
             )
@@ -354,19 +601,56 @@ object VideoShotIndexer {
         }
     }
 
-    private fun computeLumaSignatureAndSharpness(bitmap: Bitmap): Pair<FloatArray, Float> {
+    private data class FrameBitmapStats(
+        val signature: FloatArray,
+        val sharpnessScore: Float,
+        val dHash64: Long,
+        val meanLuma: Float,
+        val lumaStdDev: Float,
+    )
+
+    private fun analyzeFrameBitmap(bitmap: Bitmap): FrameBitmapStats {
         val w = bitmap.width
         val h = bitmap.height
         val sig = FloatArray(SIG_W * SIG_H)
-        if (w <= 2 || h <= 2) return sig to 0.5f
+        if (w <= 2 || h <= 2) {
+            return FrameBitmapStats(sig, 0.5f, 0L, 0.5f, 0.2f)
+        }
 
         val stepX = max(1, w / SIG_W)
         val stepY = max(1, h / SIG_H)
+        var lumaSum = 0.0
+        var lumaSqSum = 0.0
         for (gy in 0 until SIG_H) {
             val py = min(h - 1, gy * stepY + stepY / 2)
             for (gx in 0 until SIG_W) {
                 val px = min(w - 1, gx * stepX + stepX / 2)
-                sig[gy * SIG_W + gx] = luma(bitmap.getPixel(px, py)) / 255f
+                val v = luma(bitmap.getPixel(px, py)) / 255f
+                sig[gy * SIG_W + gx] = v
+                lumaSum += v
+                lumaSqSum += v * v
+            }
+        }
+        val sigN = (SIG_W * SIG_H).toDouble()
+        val meanLuma = (lumaSum / sigN).toFloat().coerceIn(0f, 1f)
+        val lumaStdDev = sqrt(max(0.0, (lumaSqSum / sigN) - (lumaSum / sigN) * (lumaSum / sigN)))
+            .toFloat()
+            .coerceIn(0f, 1f)
+
+        // 64-bit horizontal gradient dHash (9x8 luma grid)
+        var dHash = 0L
+        var bit = 0
+        for (row in 0 until 8) {
+            val py = min(h - 1, ((row + 0.5f) * h / 8f).toInt())
+            var prev = luma(bitmap.getPixel(min(w - 1, (0.5f * w / 9f).toInt()), py))
+            for (col in 1 until 9) {
+                val px = min(w - 1, ((col + 0.5f) * w / 9f).toInt())
+                val cur = luma(bitmap.getPixel(px, py))
+                if (cur > prev) {
+                    dHash = dHash or (1L shl bit)
+                }
+                prev = cur
+                bit += 1
             }
         }
 
@@ -403,7 +687,13 @@ object VideoShotIndexer {
             0.0
         }
         val sharpness = (variance / 1800.0).toFloat().coerceIn(0f, 1f)
-        return sig to sharpness
+        return FrameBitmapStats(
+            signature = sig,
+            sharpnessScore = sharpness,
+            dHash64 = dHash,
+            meanLuma = meanLuma,
+            lumaStdDev = lumaStdDev,
+        )
     }
 
     private fun luma(pixel: Int): Float {
@@ -413,15 +703,133 @@ object VideoShotIndexer {
         return 0.299f * r + 0.587f * g + 0.114f * b
     }
 
-    private fun renderContactSheets(
+    private data class PlannedCell(
+        val slotIndex: Int,
+        val bitmap: Bitmap,
+        val caption: String,
+        val cell: ContactSheetCell,
+    )
+
+    /**
+     * Renders adaptive mixed 3x3 JPEG contact sheets:
+     * - `ACTION` shots always occupy 1 full horizontal row of 3 cells (`起 / 峰 / 止`).
+     * - `STATIC_HOLD` shots occupy 1 single cell (`S02 · 00:12.4 (静14.5s)`).
+     * - `DISCARD` and duplicate takes (`keepForExport == false`) are excluded.
+     */
+    private fun renderMixedContactSheets(
         assetId: String,
         mode: ShotSamplingMode,
         shots: List<ShotCard>,
-        keyframes: List<Bitmap>,
+        segments: List<SegmentedShot>,
+        allFrames: List<Bitmap>,
         cellW: Int,
         cellH: Int,
     ): List<ContactSheetArtifact> {
-        if (shots.isEmpty()) return emptyList()
+        if (shots.isEmpty() || allFrames.isEmpty()) return emptyList()
+
+        val pages = mutableListOf<MutableList<PlannedCell>>()
+        var currentPage = mutableListOf<PlannedCell>()
+        var cursor = 0
+
+        fun flushPageIfNeeded() {
+            if (currentPage.isNotEmpty()) {
+                pages.add(currentPage)
+                currentPage = mutableListOf()
+            }
+            cursor = 0
+        }
+
+        for (i in shots.indices) {
+            val shot = shots[i]
+            val seg = segments[i]
+            if (shot.shotKind == ShotKind.DISCARD || shot.keepForExport == false) continue
+            val label = shot.contactSheetLabel ?: continue
+
+            if (shot.shotKind == ShotKind.ACTION) {
+                // Ensure the 3-frame action strip sits side-by-side in one complete horizontal row.
+                if (cursor % GRID_COLS != 0) {
+                    cursor = ((cursor / GRID_COLS) + 1) * GRID_COLS
+                }
+                if (cursor + GRID_COLS > CELLS_PER_SHEET) {
+                    flushPageIfNeeded()
+                }
+                val startBmp = allFrames[seg.startIndex.coerceIn(0, allFrames.lastIndex)]
+                val peakBmp = allFrames[seg.peakIndex.coerceIn(0, allFrames.lastIndex)]
+                val endBmp = allFrames[seg.endIndex.coerceIn(0, allFrames.lastIndex)]
+                val peakMs = shot.peakMs ?: shot.keyframeMs
+                val triples = listOf(
+                    Triple(startBmp, "$label-起 · ${formatBadgeTime(shot.startMs)}", "start" to shot.startMs),
+                    Triple(peakBmp, "$label-峰 · ${formatBadgeTime(peakMs)}", "peak" to peakMs),
+                    Triple(endBmp, "$label-止 · ${formatBadgeTime(shot.endMs)}", "end" to shot.endMs),
+                )
+                for ((bmp, cap, phasePair) in triples) {
+                    currentPage.add(
+                        PlannedCell(
+                            slotIndex = cursor,
+                            bitmap = bmp,
+                            caption = cap,
+                            cell = ContactSheetCell(
+                                cellIndex = cursor,
+                                label = label,
+                                shotId = shot.shotId,
+                                assetId = shot.assetId,
+                                startMs = shot.startMs,
+                                endMs = shot.endMs,
+                                keyframeMs = phasePair.second,
+                                sharpnessScore = shot.sharpnessScore,
+                                motionScore = shot.motionScore,
+                                phase = phasePair.first,
+                            ),
+                        ),
+                    )
+                    cursor += 1
+                }
+                if (cursor >= CELLS_PER_SHEET) {
+                    flushPageIfNeeded()
+                }
+            } else {
+                if (cursor >= CELLS_PER_SHEET) {
+                    flushPageIfNeeded()
+                }
+                val repBmp = allFrames[seg.representativeIndex.coerceIn(0, allFrames.lastIndex)]
+                val spanSec = ((shot.staticSpanMs ?: (shot.endMs - shot.startMs)).coerceAtLeast(0L)) / 1000.0
+                val caption = String.format(
+                    Locale.US,
+                    "%s · %s (静%.1fs)",
+                    label,
+                    formatBadgeTime(shot.keyframeMs),
+                    spanSec,
+                )
+                currentPage.add(
+                    PlannedCell(
+                        slotIndex = cursor,
+                        bitmap = repBmp,
+                        caption = caption,
+                        cell = ContactSheetCell(
+                            cellIndex = cursor,
+                            label = label,
+                            shotId = shot.shotId,
+                            assetId = shot.assetId,
+                            startMs = shot.startMs,
+                            endMs = shot.endMs,
+                            keyframeMs = shot.keyframeMs,
+                            sharpnessScore = shot.sharpnessScore,
+                            motionScore = shot.motionScore,
+                            phase = "rep",
+                        ),
+                    ),
+                )
+                cursor += 1
+                if (cursor >= CELLS_PER_SHEET) {
+                    flushPageIfNeeded()
+                }
+            }
+        }
+        if (currentPage.isNotEmpty()) {
+            pages.add(currentPage)
+        }
+        if (pages.isEmpty()) return emptyList()
+
         val sheetW = cellW * GRID_COLS
         val sheetH = cellH * GRID_ROWS
         val nowMs = System.currentTimeMillis()
@@ -433,7 +841,7 @@ object VideoShotIndexer {
         }
         val badgeText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = if (cellW >= 400) 20f else 18f
+            textSize = if (cellW >= 400) 19f else 17f
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         }
         val dividerPaint = Paint().apply {
@@ -442,71 +850,40 @@ object VideoShotIndexer {
         }
         val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
-        val totalSheets = ceil(shots.size.toDouble() / CELLS_PER_SHEET.toDouble()).toInt()
-        for (sheetIdx in 0 until totalSheets) {
-            val from = sheetIdx * CELLS_PER_SHEET
-            val to = min(shots.size, from + CELLS_PER_SHEET)
+        pages.forEachIndexed { pageIdx, plannedCells ->
             val canvasBmp = Bitmap.createBitmap(sheetW, sheetH, Bitmap.Config.ARGB_8888)
-            val cells = mutableListOf<ContactSheetCell>()
             try {
                 val canvas = Canvas(canvasBmp)
                 canvas.drawColor(Color.rgb(12, 14, 18))
 
-                for (i in from until to) {
-                    val localIdx = i - from
-                    val col = localIdx % GRID_COLS
-                    val row = localIdx / GRID_COLS
+                for (item in plannedCells) {
+                    val col = item.slotIndex % GRID_COLS
+                    val row = item.slotIndex / GRID_COLS
                     val left = col * cellW
                     val top = row * cellH
                     val dest = Rect(left, top, left + cellW, top + cellH)
-                    val shot = shots[i]
-                    val frameBmp = keyframes[i]
-                    if (!frameBmp.isRecycled) {
-                        canvas.drawBitmap(frameBmp, null, dest, bmpPaint)
+                    if (!item.bitmap.isRecycled) {
+                        canvas.drawBitmap(item.bitmap, null, dest, bmpPaint)
                     }
 
-                    val label = shot.contactSheetLabel ?: String.format(Locale.US, "S%02d", i + 1)
-                    val durSec = ((shot.endMs - shot.startMs).coerceAtLeast(0L)) / 1000.0
-                    val caption = String.format(
-                        Locale.US,
-                        "%s · %s (%.1fs)",
-                        label,
-                        formatBadgeTime(shot.keyframeMs),
-                        durSec,
-                    )
-                    val textW = badgeText.measureText(caption)
-                    val padH = 10f
+                    val textW = badgeText.measureText(item.caption)
+                    val padH = 9f
                     val padV = 6f
                     val pillRect = RectF(
                         left + 8f,
                         top + 8f,
-                        left + 8f + textW + padH * 2f,
+                        (left + 8f + textW + padH * 2f).coerceAtMost(left + cellW - 6f),
                         top + 8f + badgeText.textSize + padV * 2f,
                     )
                     canvas.drawRoundRect(pillRect, 8f, 8f, badgeBg)
                     canvas.drawText(
-                        caption,
+                        item.caption,
                         pillRect.left + padH,
                         pillRect.bottom - padV - 2f,
                         badgeText,
                     )
-
-                    cells.add(
-                        ContactSheetCell(
-                            cellIndex = localIdx,
-                            label = label,
-                            shotId = shot.shotId,
-                            assetId = shot.assetId,
-                            startMs = shot.startMs,
-                            endMs = shot.endMs,
-                            keyframeMs = shot.keyframeMs,
-                            sharpnessScore = shot.sharpnessScore,
-                            motionScore = shot.motionScore,
-                        ),
-                    )
                 }
 
-                // Crisp grid dividers so multimodal models never bleed across adjacent cells.
                 for (c in 1 until GRID_COLS) {
                     val x = (c * cellW).toFloat()
                     canvas.drawLine(x, 0f, x, sheetH.toFloat(), dividerPaint)
@@ -521,7 +898,7 @@ object VideoShotIndexer {
                 val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
                 out.add(
                     ContactSheetArtifact(
-                        sheetId = "${assetId}_grid_${sheetIdx + 1}",
+                        sheetId = "${assetId}_grid_${pageIdx + 1}",
                         assetId = assetId,
                         samplingMode = mode,
                         cols = GRID_COLS,
@@ -530,7 +907,7 @@ object VideoShotIndexer {
                         height = sheetH,
                         mimeType = "image/jpeg",
                         jpegBase64 = b64,
-                        cells = cells,
+                        cells = plannedCells.map { it.cell },
                         createdAtMs = nowMs,
                     ),
                 )

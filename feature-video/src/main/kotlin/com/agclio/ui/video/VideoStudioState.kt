@@ -122,6 +122,7 @@ data class VideoStudioUiState(
     val shotSamplingMode: ShotSamplingMode = ShotSamplingMode.AUTO,
     val isIndexingShots: Boolean = false,
     val contactSheetCount: Int = 0,
+    val isSlicingExport: Boolean = false,
     val importedFonts: List<ImportedFont> = emptyList(),
     val isImportingFont: Boolean = false,
 ) {
@@ -928,6 +929,40 @@ class VideoStudioController(
                     state = state.copy(
                         isIndexingShots = false,
                         errorMessage = failure.message ?: "素材镜头扫描失败",
+                    )
+                }
+            }
+        }
+    }
+
+    fun batchExportLosslessSlices() {
+        val plan = state.plan ?: return
+        if (state.isSlicingExport) return
+        val cards = state.shotCards
+        if (cards.isEmpty()) return
+        state = state.copy(isSlicingExport = true, errorMessage = null)
+        scope.launch {
+            try {
+                val res = pipeline.exportLosslessSlices(plan, cards)
+                if (state.plan?.planId == plan.planId) {
+                    val destHint = if (res.savedToGallery) "已存入相册 Movies/AgclioSlices" else "已保存到本地缓存"
+                    val msg = if (res.exportedCount > 0) {
+                        "无损切出 ${res.exportedCount} 个独立素材 · $destHint"
+                    } else {
+                        "暂无可导出的保留切片，请先扫描素材"
+                    }
+                    state = state.copy(
+                        isSlicingExport = false,
+                        syncBannerMessage = msg,
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (state.plan?.planId == plan.planId) {
+                    state = state.copy(
+                        isSlicingExport = false,
+                        errorMessage = failure.message ?: "批量无损切素材失败",
                     )
                 }
             }

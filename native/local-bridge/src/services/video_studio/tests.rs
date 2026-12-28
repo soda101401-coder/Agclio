@@ -349,7 +349,7 @@ async fn mcp_video_storyboard_shot_cards_sheet_compile_and_reframe() {
     ).await;
     assert_eq!(upsert.status(), StatusCode::OK);
 
-    let shots = storyboard::list_shots_core(&state, "vp_sb_1", None, Some("product")).await.unwrap();
+    let shots = storyboard::list_shots_core(&state, "vp_sb_1", None, Some("product"), false).await.unwrap();
     assert_eq!(shots.len(), 1);
     assert_eq!(shots[0].shot_id, "s1");
 
@@ -444,6 +444,13 @@ async fn contact_sheet_persistence_and_mcp_image_blocks_roundtrip() {
             embedded_text_region: None,
             mood: None,
             contact_sheet_label: Some("S01".to_owned()),
+            shot_kind: Some(agclio_video_plan::ShotKind::Action),
+            peak_ms: Some(1500),
+            discard_reason: None,
+            cluster_id: None,
+            static_span_ms: None,
+            keep_for_export: Some(true),
+            clip_name: None,
         }],
         true,
     )
@@ -474,6 +481,7 @@ async fn contact_sheet_persistence_and_mcp_image_blocks_roundtrip() {
                 keyframe_ms: 1500,
                 sharpness_score: Some(0.84),
                 motion_score: Some(0.32),
+                phase: Some("peak".to_owned()),
             }],
             created_at_ms: 1_700_000_000_000,
         }],
@@ -528,7 +536,7 @@ async fn contact_sheet_persistence_and_mcp_image_blocks_roundtrip() {
     )
     .await;
     assert_eq!(upsert.status(), StatusCode::OK);
-    let shots = storyboard::list_shots_core(&state, "vp_cs_1", None, None).await.unwrap();
+    let shots = storyboard::list_shots_core(&state, "vp_cs_1", None, None, false).await.unwrap();
     assert_eq!(shots.len(), 1);
     assert_eq!(shots[0].summary.as_deref(), Some("主播手持产品特写展示"));
     assert_eq!(shots[0].shot_scale, Some(agclio_video_plan::ShotScale::CloseUp));
@@ -536,4 +544,111 @@ async fn contact_sheet_persistence_and_mcp_image_blocks_roundtrip() {
     assert_eq!(shots[0].motion_score, Some(0.32));
     assert_eq!(shots[0].contact_sheet_label.as_deref(), Some("S01"));
 
+}
+
+#[tokio::test]
+async fn list_shots_filters_discarded_by_default_and_preserves_clip_name_and_action_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = test_state(dir.path());
+    seed(&state, "vp_w3b").await;
+
+    storyboard::upsert_shots_core(
+        &state,
+        "vp_w3b",
+        vec![
+            agclio_video_plan::ShotCard {
+                shot_id: "a01".to_owned(),
+                asset_id: "primary".to_owned(),
+                start_ms: 1000,
+                end_ms: 3600,
+                keyframe_ms: 2200,
+                width: 1080,
+                height: 1920,
+                has_audio: false,
+                summary: None,
+                tags: Vec::new(),
+                subject_box: None,
+                shot_scale: None,
+                motion_score: Some(0.44),
+                sharpness_score: Some(0.82),
+                has_embedded_text: None,
+                embedded_text_region: None,
+                mood: None,
+                contact_sheet_label: Some("A01".to_owned()),
+                shot_kind: Some(agclio_video_plan::ShotKind::Action),
+                peak_ms: Some(2200),
+                discard_reason: None,
+                cluster_id: None,
+                static_span_ms: None,
+                keep_for_export: Some(true),
+                clip_name: None,
+            },
+            agclio_video_plan::ShotCard {
+                shot_id: "d01".to_owned(),
+                asset_id: "primary".to_owned(),
+                start_ms: 0,
+                end_ms: 900,
+                keyframe_ms: 400,
+                width: 1080,
+                height: 1920,
+                has_audio: false,
+                summary: None,
+                tags: Vec::new(),
+                subject_box: None,
+                shot_scale: None,
+                motion_score: Some(0.02),
+                sharpness_score: Some(0.05),
+                has_embedded_text: None,
+                embedded_text_region: None,
+                mood: None,
+                contact_sheet_label: None,
+                shot_kind: Some(agclio_video_plan::ShotKind::Discard),
+                peak_ms: None,
+                discard_reason: Some("black_frame".to_owned()),
+                cluster_id: None,
+                static_span_ms: None,
+                keep_for_export: Some(false),
+                clip_name: None,
+            },
+        ],
+        true,
+    )
+    .await
+    .unwrap();
+
+    // Default list hides discarded waste clips
+    let active = storyboard::list_shots_core(&state, "vp_w3b", None, None, false).await.unwrap();
+    assert_eq!(active.len(), 1);
+    assert_eq!(active[0].shot_id, "a01");
+
+    let all = storyboard::list_shots_core(&state, "vp_w3b", None, None, true).await.unwrap();
+    assert_eq!(all.len(), 2);
+
+    // Agent names clip & updates semantic summary without losing peak_ms or shot_kind
+    let resp = mcp::handle_mcp_tool(
+        &state,
+        json!(99),
+        "video_storyboard",
+        json!({
+            "action": "upsert_shots",
+            "planId": "vp_w3b",
+            "shots": [{
+                "shotId": "a01",
+                "assetId": "primary",
+                "startMs": 1000,
+                "endMs": 3600,
+                "summary": "撕开封口膜并拿起瓶身",
+                "clipName": "01_撕膜拿起",
+                "keepForExport": true
+            }]
+        }),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let matched = storyboard::list_shots_core(&state, "vp_w3b", None, Some("撕膜"), false).await.unwrap();
+    assert_eq!(matched.len(), 1);
+    assert_eq!(matched[0].shot_kind, Some(agclio_video_plan::ShotKind::Action));
+    assert_eq!(matched[0].peak_ms, Some(2200));
+    assert_eq!(matched[0].clip_name.as_deref(), Some("01_撕膜拿起"));
 }

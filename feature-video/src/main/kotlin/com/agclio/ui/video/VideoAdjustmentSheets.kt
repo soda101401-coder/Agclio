@@ -44,6 +44,8 @@ import com.agclio.core.video.EditStyle
 import com.agclio.core.video.Media3VideoEngine
 import com.agclio.core.video.PRIMARY_ASSET_ID
 import com.agclio.core.video.ShortFormPreset
+import com.agclio.core.video.ShotCard
+import com.agclio.core.video.ShotKind
 import com.agclio.core.video.ShotSamplingMode
 import com.agclio.core.video.Token
 import com.agclio.ui.designsystem.DsBlockScanIndicator
@@ -315,11 +317,13 @@ internal fun VideoAssetsSheet(
     isAddingAsset: Boolean,
     shotSamplingMode: ShotSamplingMode,
     isIndexingShots: Boolean,
-    shotCount: Int,
+    isSlicingExport: Boolean,
+    shotCards: List<ShotCard>,
     contactSheetCount: Int,
     onSelectSamplingMode: (ShotSamplingMode) -> Unit,
     onIndexAssetPool: () -> Unit,
     onImportVoiceover: () -> Unit = {},
+    onExportLosslessSlices: () -> Unit,
     onAddVideoAsset: () -> Unit,
     onAddAudioAsset: () -> Unit,
     onAddImageAsset: () -> Unit,
@@ -466,9 +470,14 @@ internal fun VideoAssetsSheet(
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                             color = MaterialTheme.colorScheme.onSurface,
                         )
+                        val keepCount = remember(shotCards) {
+                            shotCards.count { it.shotKind != ShotKind.DISCARD && it.keepForExport != false }
+                        }
+                        val filteredCount = (shotCards.size - keepCount).coerceAtLeast(0)
                         Text(
-                            text = if (shotCount > 0 || contactSheetCount > 0) {
-                                "已索引 $shotCount 个镜头 · $contactSheetCount 张拼图 · $modeDesc"
+                            text = if (shotCards.isNotEmpty() || contactSheetCount > 0) {
+                                val filterNote = if (filteredCount > 0) "（过滤 $filteredCount 段废片/重复）" else ""
+                                "有效切片 $keepCount 个$filterNote · $contactSheetCount 张 3×3 拼图"
                             } else {
                                 modeDesc
                             },
@@ -487,6 +496,54 @@ internal fun VideoAssetsSheet(
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.primary,
                         )
+                    }
+                }
+                val exportableCount = remember(shotCards) {
+                    shotCards.count { it.shotKind != ShotKind.DISCARD && it.keepForExport != false }
+                }
+                if (exportableCount > 0) {
+                    SheetRowDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .dsRowPressHighlight()
+                            .clickable(
+                                enabled = !isSlicingExport && !isIndexingShots,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onExportLosslessSlices,
+                            )
+                            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = if (isSlicingExport) "正在零重编码切出素材…" else "无损批量切出独立素材",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "零画质损失导出 $exportableCount 个有效切片至相册 Movies/AgclioSlices",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (isSlicingExport) {
+                            DsBlockScanIndicator(
+                                color = MaterialTheme.colorScheme.primary,
+                                blockCount = 4,
+                            )
+                        } else {
+                            Text(
+                                text = "切出",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     }
                 }
             }
