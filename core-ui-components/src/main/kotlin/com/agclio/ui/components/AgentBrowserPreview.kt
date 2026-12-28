@@ -459,7 +459,8 @@ private fun AgentBrowserTakeoverSheet(
                 }
 
                 // True floating bottom capsule over scrolling WebView content.
-                if (state.handoff != null) {
+                val handoff = state.handoff
+                if (handoff != null) {
                     Row(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -476,7 +477,7 @@ private fun AgentBrowserTakeoverSheet(
                                     backdropBase = scheme.surfaceContainerHigh.copy(alpha = 0.88f),
                                 )
                                 .clickable(role = Role.Button) {
-                                    WebPreviewBridge.completeHandoff(resume = false)
+                                    WebPreviewBridge.completeHandoff(resume = false, expectedId = handoff.id)
                                 }
                                 .padding(horizontal = 16.dp, vertical = 11.dp),
                             contentAlignment = Alignment.Center,
@@ -494,8 +495,7 @@ private fun AgentBrowserTakeoverSheet(
                                 .clip(CircleShape)
                                 .background(scheme.primary)
                                 .clickable(role = Role.Button) {
-                                    WebPreviewBridge.completeHandoff(resume = true)
-                                    dismissSheet()
+                                    if (WebPreviewBridge.completeHandoff(resume = true, expectedId = handoff.id)) dismissSheet()
                                 }
                                 .padding(horizontal = 20.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,

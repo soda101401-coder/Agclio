@@ -41,19 +41,18 @@ private suspend fun ChatViewModel.reconcileWebPreviewMcp(app: Application) {
     val bridge = AndroidLocalBridgeServer.instance
     bridge.start(app)
 
-    val targets = enabledAgents.value
-    val manager = SharedMcpManager(
-        app,
-        mcpManager,
-        claudeConfig,
-        codexBackend,
-        openCodeBackend,
-        AgentKind.entries.toSet(),
-        dshBackend,
-    )
-
     repeat(WEB_PREVIEW_SYNC_ATTEMPTS) { attempt ->
         if (AuthPreferences.isRemoteEndpoint() || AuthPreferences.currentRemoteMode) return
+        val targets = enabledAgents.value
+        val manager = SharedMcpManager(
+            app,
+            mcpManager,
+            claudeConfig,
+            codexBackend,
+            openCodeBackend,
+            targets,
+            dshBackend,
+        )
         val dshOk = if (AgentKind.DSH in targets && dshBackend.connected.value) {
             try {
                 dshBackend.ensureWebPreviewMcpAttached().isSuccess

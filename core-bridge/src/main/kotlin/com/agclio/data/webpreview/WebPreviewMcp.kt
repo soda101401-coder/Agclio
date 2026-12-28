@@ -171,7 +171,14 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
     override fun canHandleTool(toolName: String): Boolean = toolName.startsWith("web_preview_")
 
     override suspend fun callTool(context: Context, toolName: String, args: JSONObject): JSONObject {
-        val result = when (toolName) {
+        val state = WebPreviewBridge.state.value
+        val mutating = when (toolName) {
+            "web_preview_navigate", "web_preview_viewport", "web_preview_eval", "web_preview_act" -> true
+            "web_preview_tabs" -> args.optString("action") != "list"
+            else -> false
+        }
+        val paused = (state.handoff != null && toolName != "web_preview_status") || (state.agentPaused && mutating)
+        val result = if (paused) JSONObject().put("ok", false).put("error", "Browser automation is paused for human interaction. Resume before continuing.") else when (toolName) {
             "web_preview_status" -> WebPreviewBridge.statusJson()
             "web_preview_navigate" -> WebPreviewBridge.navigate(
                 url = args.optString("url"),
@@ -196,27 +203,33 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
                 val includeSnapshot = args.optBoolean("include_snapshot", true)
                 val maxElements = args.optInt("max_elements", 80).coerceIn(10, 250)
                 val rawSteps = args.optJSONArray("steps")
-                if (rawSteps != null && rawSteps.length() > 0) {
-                    val steps = buildList {
-                        for (i in 0 until rawSteps.length()) {
-                            val item = rawSteps.optJSONObject(i) ?: continue
-                            add(
-                                WebPreviewActionStep(
-                                    action = item.optString("action"),
-                                    ref = item.optString("ref").ifBlank { null },
-                                    value = if (item.has("value")) item.optString("value") else null,
-                                    deltaY = if (item.has("delta_y")) item.optInt("delta_y") else null,
-                                    settle = if (item.has("settle")) item.optBoolean("settle", true) else null,
-                                    timeoutMs = item.optInt("timeout_ms", 3000),
+                if (args.has("steps")) {
+                    if (rawSteps == null || rawSteps.length() == 0 || (0 until rawSteps.length()).any {
+                            rawSteps.optJSONObject(it)?.optString("action").isNullOrBlank()
+                        }) {
+                        JSONObject().put("ok", false).put("error", "Each batch step must have an action")
+                    } else {
+                        val steps = buildList {
+                            for (i in 0 until rawSteps.length()) {
+                                val item = rawSteps.getJSONObject(i)
+                                add(
+                                    WebPreviewActionStep(
+                                        action = item.optString("action"),
+                                        ref = item.optString("ref").ifBlank { null },
+                                        value = if (item.has("value")) item.optString("value") else null,
+                                        deltaY = if (item.has("delta_y")) item.optInt("delta_y") else null,
+                                        settle = if (item.has("settle")) item.optBoolean("settle", true) else null,
+                                        timeoutMs = item.optInt("timeout_ms", 3000),
+                                    )
                                 )
-                            )
+                            }
                         }
+                        WebPreviewBridge.actBatch(
+                            steps = steps,
+                            includeSnapshot = includeSnapshot,
+                            maxElements = maxElements,
+                        )
                     }
-                    WebPreviewBridge.actBatch(
-                        steps = steps,
-                        includeSnapshot = includeSnapshot,
-                        maxElements = maxElements,
-                    )
                 } else {
                     WebPreviewBridge.act(
                         op = args.optString("action"),

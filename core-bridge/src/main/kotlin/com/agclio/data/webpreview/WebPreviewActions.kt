@@ -21,22 +21,25 @@ data class WebPreviewActionStep(
 private fun WebPreviewActionStep?.isExplicitWait() =
     this?.action == "wait_idle" || this?.action == "wait_text" || this?.action == "wait_selector"
 
-internal suspend fun runPreviewSteps(steps: List<WebPreviewActionStep>, maxElements: Int): JSONObject {
+fun previewOwnerChanged(): JSONObject =
+    JSONObject().put("ok", false).put("error", "Browser tab or document changed. Inspect the current page before continuing.")
+
+internal data class PreviewActionOwner(val host: WebPreviewHost, val tabId: String, val documentEpoch: Int) {
+    fun current(document: Boolean = false): Boolean = WebPreviewBridge.isActiveHost(host) &&
+        WebPreviewBridge.state.value.activeTabId == tabId &&
+        (!document || WebPreviewBridge.currentDocumentEpoch() == documentEpoch)
+}
+
+internal suspend fun runPreviewSteps(
+    steps: List<WebPreviewActionStep>,
+    execute: suspend (WebPreviewActionStep, Boolean) -> JSONObject,
+): JSONObject {
     val results = JSONArray()
     var completed = 0
     var failedAt = -1
     var failureError: String? = null
     for ((index, step) in steps.withIndex()) {
-        val stepRes = WebPreviewBridge.act(
-            op = step.action,
-            ref = step.ref,
-            value = step.value,
-            deltaY = step.deltaY,
-            settle = step.settle ?: !steps.getOrNull(index + 1).isExplicitWait(),
-            timeoutMs = step.timeoutMs,
-            includeSnapshot = false,
-            maxElements = maxElements,
-        )
+        val stepRes = execute(step, step.settle ?: !steps.getOrNull(index + 1).isExplicitWait())
         stepRes.put("stepIndex", index)
         stepRes.put("action", step.action)
         results.put(stepRes)
@@ -59,9 +62,12 @@ internal suspend fun runPreviewSteps(steps: List<WebPreviewActionStep>, maxEleme
     }
 }
 
-internal suspend fun WebPreviewBridge.attachAutoSnapshot(target: JSONObject, maxElements: Int) {
+internal suspend fun WebPreviewBridge.attachAutoSnapshot(
+    target: JSONObject, maxElements: Int, owner: PreviewActionOwner,
+) {
+    if (!owner.current() || state.value.handoff != null) return
     val snap = try {
-        snapshot(
+        snapshotForOwner(owner.copy(documentEpoch = currentDocumentEpoch()),
             inViewportOnly = false,
             maxElements = maxElements.coerceIn(10, 250),
             diff = true,
@@ -83,7 +89,8 @@ internal object WebPreviewWait {
         changes.update { it + 1 }
     }
 
-    suspend fun await(host: WebPreviewHost, kind: String, target: String?, timeoutMs: Int): JSONObject {
+    suspend fun await(host: WebPreviewHost, kind: String, target: String?, timeoutMs: Int,
+                      isCurrent: () -> Boolean = { true }): JSONObject {
         val idle = kind == "wait_idle"
         val arg = target?.let { JSONObject.quote(it) } ?: "null"
         val script = "JSON.stringify(window.__agclioPreview?window.__agclioPreview.checkWait(${JSONObject.quote(kind)},$arg)" +
@@ -95,7 +102,7 @@ internal object WebPreviewWait {
             while (true) {
                 // Record the sequence before evaluating so an event during the WebView callback counts.
                 val seen = changes.value
-                last = host.evaluateJson(script)
+                last = host.evaluateJson(script, isCurrent)
                 if (!last.optBoolean("ok") || last.optBoolean(if (idle) "settled" else "matched")) break
 
                 // Silence itself has no event. Recheck at the quiet boundary, with a fallback
@@ -110,4 +117,44 @@ internal object WebPreviewWait {
         return (result ?: last.put("ok", false).put("timedOut", true)
             .put("error", "$kind timed out after ${timeoutMs}ms")).put("waitedMs", elapsed())
     }
+}
+
+internal suspend fun performPreviewAction(
+    target: PreviewActionOwner, op: String, ref: String?, value: String?, deltaY: Int?,
+    settle: Boolean, timeoutMs: Int, beforeAction: () -> Unit,
+): JSONObject {
+    val host = target.host
+    if (!target.current(document = ref != null)) return previewOwnerChanged()
+    if (WebPreviewBridge.state.value.handoff != null) return JSONObject().put("ok", false).put("error", "Browser is in human handoff.")
+    if (WebPreviewBridge.state.value.agentPaused && !WebPreviewActionStep(op).isExplicitWait()) {
+        return JSONObject().put("ok", false).put("error", "Web Preview automation is paused by the user. Ask the user to tap Resume before retrying.")
+    }
+    val res = when (op) {
+        "reload" -> host.reload { target.current() && !WebPreviewBridge.state.value.agentPaused }
+        "wait_idle", "wait_text", "wait_selector" ->
+            WebPreviewWait.await(host, op, value, timeoutMs.coerceIn(200, 8000)) { target.current() && WebPreviewBridge.state.value.handoff == null }
+        else -> {
+            val boundedTimeout = timeoutMs.coerceIn(200, 8000)
+            if (op == "click" || op == "type") {
+                beforeAction()
+            }
+            val refArg = if (ref == null) "null" else JSONObject.quote(ref)
+            val valArg = if (value == null) "null" else JSONObject.quote(value)
+            val dyArg = deltaY?.toString() ?: "null"
+            val execRes = host.evaluateJson(
+                "JSON.stringify(window.__agclioPreview?window.__agclioPreview.act(${JSONObject.quote(op)},$refArg,$valArg,$dyArg):{ok:false,error:'Probe not injected'})"
+            ) { target.current(document = ref != null) && !WebPreviewBridge.state.value.agentPaused }
+            if (settle && execRes.optBoolean("ok", false) && (op == "click" || op == "type")) {
+                val settleRes = WebPreviewWait.await(host, "wait_idle", null, boundedTimeout.coerceAtMost(2000)) { target.current() && WebPreviewBridge.state.value.handoff == null }
+                execRes.put("settled", settleRes.optBoolean("settled", false))
+                execRes.put("waitedMs", settleRes.optLong("waitedMs", 0L))
+                if (settleRes.optBoolean("timedOut")) execRes.put("settleTimedOut", true)
+                if (settleRes.has("pending")) execRes.put("pending", settleRes.optJSONArray("pending"))
+                execRes.put("consoleErrors", settleRes.optInt("consoleErrors", WebPreviewBridge.state.value.consoleErrors))
+                execRes.put("networkErrors", settleRes.optInt("networkErrors", WebPreviewBridge.state.value.networkErrors))
+            }
+            execRes
+        }
+    }
+    return res
 }

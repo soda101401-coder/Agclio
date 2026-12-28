@@ -35,10 +35,10 @@ internal suspend fun resolveLocalWebPreviewMcpEndpoint(context: Context): WebPre
     var port = bridge.listeningPort()
     if (port == null) {
         bridge.start(context)
-        repeat(30) {
+        for (attempt in 0 until 30) {
             delay(50)
             port = bridge.listeningPort()
-            if (port != null) return@repeat
+            if (port != null) break
         }
     }
     val livePort = port ?: return null

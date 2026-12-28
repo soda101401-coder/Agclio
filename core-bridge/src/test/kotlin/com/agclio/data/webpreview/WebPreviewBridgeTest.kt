@@ -230,6 +230,14 @@ class WebPreviewBridgeTest {
 
     @Test
     fun requestHandoff_suspendsUntilCompleteHandoffAndHandlesTimeout() = runBlocking {
+        val host = object : WebPreviewHost {
+            override suspend fun navigate(url: String) = JSONObject()
+            override suspend fun reload() = JSONObject()
+            override suspend fun captureScreenshot(savePath: String?) = JSONObject()
+            override suspend fun setViewport(viewport: WebPreviewViewport) = JSONObject()
+            override suspend fun evaluateJson(script: String) = JSONObject()
+        }
+        WebPreviewBridge.attachHost(host)
         try {
             val job = async {
                 WebPreviewBridge.requestHandoff(reason = "Complete 2FA login", timeoutMs = 5_000L)
@@ -242,7 +250,10 @@ class WebPreviewBridgeTest {
             assertTrue(WebPreviewBridge.state.value.takeoverSheetOpen)
             assertTrue(WebPreviewBridge.statusJson().optBoolean("handoffPending"))
 
-            assertTrue(WebPreviewBridge.completeHandoff(resume = true))
+            assertFalse(WebPreviewBridge.completeHandoff(resume = true, expectedId = "stale"))
+            WebPreviewBridge.setAgentPaused(false)
+            assertTrue(WebPreviewBridge.state.value.agentPaused)
+            assertTrue(WebPreviewBridge.completeHandoff(resume = true, expectedId = pending!!.id))
             val result = job.await()
             assertTrue(result.optBoolean("ok"))
             assertEquals("completed", result.optString("status"))
@@ -253,7 +264,13 @@ class WebPreviewBridgeTest {
             assertFalse(timedOut.optBoolean("ok"))
             assertEquals("timed_out", timedOut.optString("status"))
             assertNull(WebPreviewBridge.state.value.handoff)
+
+            val detached = async { WebPreviewBridge.requestHandoff("Detached host", 5_000L) }
+            delay(60)
+            WebPreviewBridge.detachHost(host)
+            assertEquals("cancelled", detached.await().optString("status"))
         } finally {
+            WebPreviewBridge.detachHost(host)
             WebPreviewBridge.dismissLivePreview()
         }
     }
@@ -383,6 +400,54 @@ class WebPreviewBridgeTest {
         } finally {
             WebPreviewBridge.registerBackgroundHostProvider(null)
             WebPreviewBridge.detachHost(fakeHost)
+            WebPreviewBridge.dismissLivePreview()
+        }
+    }
+
+    @Test
+    fun failedNavigationAndTabSwitchNeverReturnOldSnapshotOrRunSecondAction() = runBlocking {
+        var shots = 0
+        var clicks = 0
+        val tab1 = WebPreviewTabSummary("tab-1", "https://a.example", "", false, true)
+        val tab2 = WebPreviewTabSummary("tab-2", "https://b.example", "", false, true)
+        val host = object : WebPreviewHost {
+            override suspend fun navigate(url: String) = JSONObject().put("ok", false).put("loaded", false)
+            override suspend fun reload() = JSONObject()
+            override suspend fun captureScreenshot(savePath: String?) = JSONObject()
+            override suspend fun setViewport(viewport: WebPreviewViewport) = JSONObject()
+            override suspend fun evaluateJson(script: String): JSONObject {
+                if (".snapshot(" in script) {
+                    shots++
+                    return JSONObject().put("ok", true).put("elements", "@e1 button")
+                }
+                if (".act(" in script) {
+                    clicks++
+                    WebPreviewBridge.updateTabs(listOf(tab1.copy(active = false), tab2), tab2.id)
+                }
+                return JSONObject().put("ok", true)
+            }
+        }
+        WebPreviewBridge.attachHost(host)
+        try {
+            WebPreviewBridge.updateTabs(listOf(tab1), tab1.id)
+            val initial = WebPreviewBridge.snapshot(false, 80)
+            assertEquals("full", initial.optString("mode"))
+            val failed = WebPreviewBridge.navigate("https://failed.example")
+            assertFalse(failed.optBoolean("ok"))
+            assertFalse(failed.has("snapshot"))
+            assertEquals(1, shots)
+            val click = WebPreviewActionStep("click", ref = "@e1", settle = false)
+            val batch = WebPreviewBridge.actBatch(listOf(click, click))
+            assertFalse(batch.optBoolean("ok"))
+            assertEquals(1, batch.optInt("completedSteps"))
+            assertEquals(1, batch.optInt("failedAtIndex"))
+            assertEquals(1, clicks)
+            assertFalse(batch.has("snapshot"))
+            val next = WebPreviewBridge.snapshot(false, 80, true)
+            assertEquals("full", next.optString("mode"))
+            assertEquals(2, shots)
+        } finally {
+            WebPreviewBridge.detachHost(host)
             WebPreviewBridge.dismissLivePreview()
         }
     }

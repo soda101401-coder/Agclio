@@ -2,6 +2,7 @@ package com.agclio.ui.run
 
 import com.agclio.data.webpreview.WebPreviewHost
 import com.agclio.data.webpreview.WebPreviewViewport
+import com.agclio.data.webpreview.previewOwnerChanged
 import com.agclio.ui.components.PreviewWebView
 import com.agclio.ui.components.capturePreviewBitmap
 import android.content.Context
@@ -62,10 +63,13 @@ internal fun createDevPreviewHost(
 ): WebPreviewHost = object : WebPreviewHost {
     override suspend fun navigate(url: String): JSONObject = withPage {
         loadTarget(url)
-        JSONObject().put("ok", true).put("url", url)
+        JSONObject().put("ok", true).put("url", url).put("loaded", false).put("note", "Navigation requested; wait for the page before taking a snapshot.")
     }
 
-    override suspend fun reload(): JSONObject = withPage { view ->
+    override suspend fun reload(): JSONObject = reload { true }
+
+    override suspend fun reload(isCurrent: () -> Boolean): JSONObject = withPage { view ->
+        if (!isCurrent()) return@withPage previewOwnerChanged()
         if (view.reloadPreview()) JSONObject().put("ok", true).put("op", "reload")
         else previewError("No page to reload")
     }
@@ -75,7 +79,10 @@ internal fun createDevPreviewHost(
         JSONObject().put("ok", true).put("viewport", viewport.name.lowercase())
     }
 
-    override suspend fun evaluateJson(script: String): JSONObject = withPage { view ->
+    override suspend fun evaluateJson(script: String): JSONObject = evaluateJson(script) { true }
+
+    override suspend fun evaluateJson(script: String, isCurrent: () -> Boolean): JSONObject = withPage { view ->
+        if (!isCurrent()) return@withPage previewOwnerChanged()
         val raw = withTimeoutOrNull(8_000L) {
             suspendCancellableCoroutine<String?> { cont ->
                 view.evaluateJavascript(script) { value ->
@@ -83,6 +90,7 @@ internal fun createDevPreviewHost(
                 }
             }
         }
+        if (!isCurrent() || activeView() !== view) return@withPage previewOwnerChanged()
         if (raw == null) previewError("JavaScript evaluation timed out") else parseWebViewEvalJson(raw)
     }
 

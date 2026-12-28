@@ -126,6 +126,11 @@ interface WebPreviewHost {
     suspend fun navigate(url: String): JSONObject
     suspend fun reload(): JSONObject
     suspend fun evaluateJson(script: String): JSONObject
+    suspend fun evaluateJson(script: String, isCurrent: () -> Boolean): JSONObject =
+        if (isCurrent()) evaluateJson(script) else previewOwnerChanged()
+    suspend fun reload(isCurrent: () -> Boolean): JSONObject =
+        if (isCurrent()) reload() else previewOwnerChanged()
+    suspend fun onActivated() = Unit
     suspend fun captureScreenshot(savePath: String?): JSONObject
     suspend fun setViewport(viewport: WebPreviewViewport): JSONObject
 
