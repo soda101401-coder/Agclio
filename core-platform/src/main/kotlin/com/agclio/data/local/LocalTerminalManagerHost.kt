@@ -231,7 +231,9 @@ private fun LocalTerminalManager.openLinuxHostTerminal(
                 )
                 LinuxExecutorSelector.policy(checkNotNull(selection.executor) { selection.reason })
             }
-            check(LinuxEnvironmentManager.canExecute(app, selectedPolicy)) { "当前 Linux 执行器不可用" }
+            if (policy != null) {
+                check(LinuxEnvironmentManager.canExecute(app, policy)) { "当前 Linux 执行器不可用" }
+            }
             check(!persistent || RustProcessRuntime.packaged(app)) { "Rust 持久终端运行组件不可用" }
             openHostTerminalNow(
                 app, HostTerminalTarget.Linux(distro, policy = selectedPolicy),

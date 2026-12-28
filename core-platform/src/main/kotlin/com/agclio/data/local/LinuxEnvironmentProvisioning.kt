@@ -101,7 +101,7 @@ internal suspend fun LinuxEnvironmentManager.provision(context: Context, distro:
     }
     fun registries(sources: List<RegistrySource>) = sources.map { source ->
         LinuxImageRoute(source.label) {
-            val image = resolveRegistry(context, repo, distro, source)
+            val image = resolveRegistry(repo, distro, source)
             suspend { installRegistry(context, distro, stage, image) to null }
         }
     }
@@ -165,7 +165,7 @@ private data class RegistryImage(
 )
 
 private suspend fun LinuxEnvironmentManager.resolveRegistry(
-    context: Context, repo: String, distro: LinuxTerminalRuntime, source: RegistrySource,
+    repo: String, distro: LinuxTerminalRuntime, source: RegistrySource,
 ): RegistryImage {
     val digest = distro.image.substringAfter('@')
     require(repo.matches(Regex("library/[a-z]+")) && validDigest(digest))
@@ -190,21 +190,7 @@ private suspend fun LinuxEnvironmentManager.resolveRegistry(
         }
     }
     val (sha, size) = imageStage("manifest") { singleGzipLayer(manifest) }
-    val layerUrl = "$registry/blobs/$sha"
-    // If a complete or partial layer is cached, let downloadVerified check or resume it.
-    // Otherwise prove the redirect/CDN is serving bytes, not just that metadata is available.
-    val cache = File(context.cacheDir, "linux-image-cache-v1/${distro.container}")
-    val archive = File(cache, sha.substringAfter(':') + ".blob")
-    val partial = File(cache, archive.name + ".partial")
-    if (!Files.isRegularFile(archive.toPath(), NOFOLLOW_LINKS) &&
-        !Files.isRegularFile(partial.toPath(), NOFOLLOW_LINKS)) {
-        imageStage("layer probe") {
-            probeImageBytes(layerUrl, token) { LinuxImageSources.gzipHeader(it) }.also {
-                require(it == size) { "Layer probe size mismatch" }
-            }
-        }
-    }
-    return RegistryImage(source.label, layerUrl, token, sha, size)
+    return RegistryImage(source.label, "$registry/blobs/$sha", token, sha, size)
 }
 
 private suspend fun LinuxEnvironmentManager.installRegistry(
@@ -221,6 +207,10 @@ private suspend fun LinuxEnvironmentManager.installRegistry(
     require(stage.toFile().usableSpace >= MAX_EXPANDED + headroom + (if (sameDevice) remaining else 0L) &&
         cache.usableSpace >= remaining + headroom) { "Insufficient storage for verified layer and bounded extraction" }
     receiveImage(distro, image.label, image.layerUrl, image.token, image.digest, image.size, archive)
+    val gzip = Files.newInputStream(archive.toPath(), NOFOLLOW_LINKS).use { input ->
+        LinuxImageSources.gzipHeader(input.readNBytes(3))
+    }
+    require(gzip) { "Unexpected image archive header" }
     update(distro, LinuxInstallStatus(LinuxInstallPhase.EXTRACTING))
     val root = Files.createDirectory(stage.resolve("rootfs"))
     extract(archive, root)
@@ -320,7 +310,7 @@ private suspend fun LinuxEnvironmentManager.resolveArchive(source: LinuxImageSou
             }
             val url = path + source.filename
             val size = imageStage("archive probe") {
-                probeImageBytes(url, null) { LinuxImageSources.archiveHeader(source, it) }
+                probeArchiveBytes(url) { LinuxImageSources.archiveHeader(source, it) }
             }
             return LinuxImageSources.Candidate(source, url, sha, size)
         } catch (cancelled: CancellationException) {
@@ -333,10 +323,10 @@ private suspend fun LinuxEnvironmentManager.resolveArchive(source: LinuxImageSou
     throw last ?: IOException("No ARM64 archive snapshot")
 }
 
-private suspend fun LinuxEnvironmentManager.probeImageBytes(
-    url: String, token: String?, looksLikeArchive: (ByteArray) -> Boolean,
+private suspend fun LinuxEnvironmentManager.probeArchiveBytes(
+    url: String, looksLikeArchive: (ByteArray) -> Boolean,
 ): Long {
-    val req = request(url, token).newBuilder().header("Range", "bytes=0-31").build()
+    val req = request(url, null).newBuilder().header("Range", "bytes=0-31").build()
     return withRegistryResponse(req, metadata = true) { response ->
         val body = response.body ?: throw IOException("Missing image body")
         val size = when (response.code) {
