@@ -159,7 +159,7 @@ internal fun ComposerPanelSnapshot.withPrevious(
     return copy(
         model = visibleModel,
         persistent = visiblePersistent,
-        groups = if (visiblePersistent) merged.filterNot { it.category == AgentControlCategory.REASONING } else merged,
+        groups = if (pendingChoices["effort"] == "persistent") merged.filterNot { it.id == "effort" } else merged,
         quotas = if (showQuota) mergePanelQuotas(prior?.quotas.orEmpty(), quotas) else emptyList(),
         balanceDeadline = if (balance == null && prior != null) prior.balanceDeadline else balanceDeadline,
         balance = if (showQuota) balance ?: prior?.balance else null,

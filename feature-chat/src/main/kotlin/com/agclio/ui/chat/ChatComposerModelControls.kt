@@ -20,7 +20,6 @@ import com.agclio.data.session.toProviderId
 import com.agclio.data.agent.AgentChatOptionsBackend
 import com.agclio.data.agent.AgentConnection
 import com.agclio.data.agent.AgentControl
-import com.agclio.data.agent.AgentControlCategory
 import com.agclio.data.agent.AgentQuotaStatus
 import com.agclio.ui.components.AgentControlText
 import com.agclio.domain.model.AgentKind
@@ -250,7 +249,7 @@ private fun readComposerPanel(
         mergeComposerSlots(quick(draftControls.groups), quick(sections.controlGroups), persistent = false,
             pendingChoices = draftControls.pendingChoices)
     } else quick(all)
-    val visibleGroups = if (persistent) groups.filterNot { it.category == AgentControlCategory.REASONING } else groups
+    val visibleGroups = if (pendingEffort == "persistent") groups.filterNot { it.id == "effort" } else groups
     val quotas = sections.quotaSections.ifEmpty {
         if (sections.quotaWindows.isEmpty()) emptyList() else listOf("" to sections.quotaWindows)
     }

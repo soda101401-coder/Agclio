@@ -142,6 +142,13 @@ class ComposerPanelSnapshotTest {
         assertEquals("default", incoming.withPrevious(previous, true).model.id)
     }
 
+    @Test fun persistentEffortDoesNotHideADistinctNativeThinkingSwitch() {
+        val live = empty.copy(groups = listOf(toggle), persistent = true)
+        val result = live.withPrevious(cached, true, mapOf("effort" to "persistent"))
+        assertEquals("thinking", result.groups.single().id)
+        assertTrue(result.groups.single().enabled)
+    }
+
     @Test fun partialQuotaRefreshPreservesOrderAndDoesNotExtendMissingDeadline() {
         val first = QuotaWindowUi("5h", .75f)
         val second = QuotaWindowUi("7d", .5f)
