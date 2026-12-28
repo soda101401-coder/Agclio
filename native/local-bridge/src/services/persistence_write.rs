@@ -289,9 +289,7 @@ fn memory_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value> {
     let (project,dir)=if scope=="project"{
         let project=project_path(state,need(body,"project")?)?;
         if project.contains('\n') || project.contains('\r') {return Err(input("invalid project path"));}
-        let base=slug(Path::new(&project).file_name().and_then(|s|s.to_str()).unwrap_or(""),40);
-        let hash=hex::encode(Sha1::digest(project.as_bytes()));
-        let dir=format!("{}-{}",if base.is_empty(){"project"}else{&base},&hash[..8]);
+        let dir=memory_project_dir(&project);
         (project,dir)
     }else{(String::new(),String::new())};
     let new_id=if scope=="project"{format!("projects/{dir}/{file}")}else{format!("global/{file}")};
