@@ -5,6 +5,7 @@ use super::*;
 
 const ALIAS: &str = "acpNativeDraftAlias";
 const DRAFT: &str = "acpDraftLifecycle";
+const OPTIONS: &str = "acpOptionsPreview";
 const RELEASE_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub(super) struct AcpDraftRequest {
@@ -51,6 +52,21 @@ impl AcpDraftRequest {
 }
 
 impl AcpDriver {
+    pub(super) async fn preview_native_options(&self,ctx:&DriverContext,draft:&AcpDraftRequest,cwd:&str,execution:&str)->Result<SessionSnapshot,DriverError>{
+        let host=self.require_host()?;
+        let (actual,response)=host.rpc_request(&ctx.profile,None,Some(execution),"session/options",json!({"cwd":cwd}),Duration::from_secs(12)).await.map_err(Self::map_io_err)?;
+        if actual!=execution {return Err(DriverError::conflict("ACP options owner changed"));}
+        host.verify_native_owner(&ctx.profile,&draft.runtime_id,&draft.provider_id,cwd,execution).map_err(Self::map_io_err)?;
+        validate_session_options_response(&response).map_err(|e|DriverError::internal(e.to_string()))?;
+        // A scoped projection keyed by the Android draft, not an ACP session ID.
+        let mut snapshot=SessionSnapshot::empty(draft.alias.clone());
+        snapshot.native_ext=json!({"cwd":cwd,"runtimeId":draft.runtime_id,"acpProvider":draft.provider_id,"executionId":execution,
+            (OPTIONS):{"cwd":draft.requested_cwd},"modes":response["modes"],"models":response["models"]});
+        snapshot.config_options=super::config_projection::parse_config_options(response["configOptions"].as_array().map(Vec::as_slice).unwrap_or_default());
+        snapshot.config_options=acp_catalog(&snapshot).config_options;
+        Ok(self.store.replace_snapshot(snapshot))
+    }
+
     pub(super) fn record_native_draft(&self, scope: &AcpDraftRequest, key: &SessionKey, execution: &str) {
         let mut alias = SessionSnapshot::empty(scope.alias.clone());
         alias.native_ext = json!({ (ALIAS): {
@@ -62,7 +78,7 @@ impl AcpDriver {
 
     pub(super) fn hide_acp_draft(&self, key: &SessionKey) -> bool {
         self.store.inspect_snapshot(key, |snapshot| {
-            snapshot.native_ext[ALIAS].is_object()
+            snapshot.native_ext[ALIAS].is_object() || snapshot.native_ext[OPTIONS].is_object()
                 || snapshot.native_ext[DRAFT]["state"].as_str().is_some_and(|state| state != "sent")
         }) == Some(true)
     }
@@ -84,7 +100,7 @@ impl AcpDriver {
 
     pub(super) fn require_adopted_draft_before_prompt(&self, ctx: &DriverContext, key: &SessionKey, execution_hint: Option<&str>) -> Result<(), DriverError> {
         let Some(snapshot) = self.store.snapshot(key) else { return Ok(()); };
-        if snapshot.native_ext[ALIAS].is_object() {
+        if snapshot.native_ext[ALIAS].is_object() || snapshot.native_ext[OPTIONS].is_object() {
             return Err(DriverError::conflict("ACP draft alias cannot receive a prompt"));
         }
         if let Some(state) = snapshot.native_ext[DRAFT]["state"].as_str() {
@@ -118,6 +134,19 @@ impl AcpDriver {
             if draft.discard { return Err(DriverError::conflict("ACP draft is already absent")); }
             return Ok(None);
         };
+        if alias.native_ext[OPTIONS].is_object() {
+            let ext=&alias.native_ext;
+            if ext["runtimeId"]!=draft.runtime_id || ext["acpProvider"]!=draft.provider_id || ext[OPTIONS]["cwd"]!=draft.requested_cwd {
+                return Err(DriverError::conflict("ACP options preview belongs to a different provider, runtime or workspace"));
+            }
+            if draft.discard {return Ok(Some(alias));} // no native session exists to close
+            if draft.preview {
+                let live=ext["executionId"].as_str().zip(ext["cwd"].as_str()).is_some_and(|(execution,cwd)|
+                    self.require_host().is_ok_and(|host|host.verify_native_owner(&ctx.profile,&draft.runtime_id,&draft.provider_id,cwd,execution).is_ok()));
+                if live {return Ok(Some(alias));}
+            }
+            return Ok(None); // actual first send performs native session/new
+        }
         let alias = &alias.native_ext[ALIAS];
         if alias["runtimeId"] != draft.runtime_id || alias["providerId"] != draft.provider_id
             || alias["cwd"] != draft.requested_cwd {

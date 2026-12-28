@@ -31,6 +31,11 @@ pub(crate) fn acp_catalog_options(snapshot: &SessionSnapshot) -> Vec<ConfigOptio
 
 pub(crate) fn acp_catalog_snapshot(store:&SessionStore,key:&SessionKey,runtime:Option<&str>,provider:Option<&str>,cwd:Option<&str>)->Option<SessionSnapshot>{
     let snapshot=store.snapshot(key)?;
+    let preview=&snapshot.native_ext["acpOptionsPreview"];
+    if preview.is_object() {
+        if runtime!=snapshot.native_ext["runtimeId"].as_str() || provider!=snapshot.native_ext["acpProvider"].as_str() || cwd!=preview["cwd"].as_str(){return None}
+        return Some(snapshot);
+    }
     let alias=&snapshot.native_ext["acpNativeDraftAlias"];
     if alias.is_object() {
         let owner_runtime=alias["runtimeId"].as_str()?;
@@ -65,7 +70,7 @@ pub(crate) fn acp_defaults_scope(store:&SessionStore,snapshot:&SessionSnapshot)-
         let owner=&alias.native_ext["acpNativeDraftAlias"];
         if owner["nativeId"]!=snapshot.key.conversation_id || owner["runtimeId"]!=runtime || owner["providerId"]!=agent{return None}
         owner["cwd"].as_str()?.to_owned()
-    }else{ ext["cwd"].as_str()?.to_owned() };
+    }else{ ext["acpOptionsPreview"]["cwd"].as_str().or_else(||ext["cwd"].as_str())?.to_owned() };
     let material=serde_json::to_vec(&(agent,runtime,cwd,draft.unwrap_or(&snapshot.key.conversation_id))).ok()?;
     use sha2::{Digest,Sha256};
     Some(format!("acp-owned:{}",hex::encode(Sha256::digest(material))))
@@ -157,4 +162,25 @@ mod tests {
         assert_eq!(projected.iter().filter(|o|o.category=="model").count(),1);
         assert!(projected.iter().any(|o|o.id=="native-model"));
     }
+    #[test]
+    fn readonly_options_preview_scope_is_exact_and_matches_future_draft_scope() {
+        let store=SessionStore::new();
+        let alias=key("draft-modern");
+        let mut snapshot=SessionSnapshot::empty(alias.clone());
+        snapshot.native_ext=json!({"runtimeId":"runtime","acpProvider":"agent","cwd":"/mapped","executionId":"owner","acpOptionsPreview":{"cwd":"/requested"}});
+        store.replace_snapshot(snapshot.clone());
+        let preview=acp_catalog_snapshot(&store,&alias,Some("runtime"),Some("agent"),Some("/requested")).unwrap();
+        let scope=acp_defaults_scope(&store,&preview).unwrap();
+        assert!(acp_catalog_snapshot(&store,&alias,Some("runtime"),Some("other"),Some("/requested")).is_none());
+        assert!(acp_catalog_snapshot(&store,&alias,Some("runtime"),Some("agent"),Some("/mapped")).is_none());
+        let native=key("created");
+        let mut actual=SessionSnapshot::empty(native.clone());
+        actual.native_ext=json!({"runtimeId":"runtime","acpProvider":"agent","cwd":"/mapped","executionId":"owner","acpDraftLifecycle":{"draftId":alias.conversation_id,"state":"prepared"}});
+        let mut binding=SessionSnapshot::empty(alias.clone());
+        binding.native_ext=json!({"acpNativeDraftAlias":{"nativeId":"created","runtimeId":"runtime","providerId":"agent","cwd":"/requested","executionId":"owner"}});
+        store.replace_snapshot(binding);
+        store.replace_snapshot(actual.clone());
+        assert_eq!(acp_defaults_scope(&store,&actual).unwrap(),scope);
+    }
+
 }

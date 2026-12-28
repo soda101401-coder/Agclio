@@ -411,8 +411,21 @@ impl AcpDriver {
             } else if process.is_none() {
                 return Err(DriverError::bad_request("ACP create requires providerId or an explicit execution"));
             }
-            if params.get("agclioAcpInitialControls").is_some() && !host.channel_capabilities(&ctx.profile,None,process)
-                .is_some_and(|caps|caps.native_actions.iter().any(|action|action=="session_options")) { initial_config.clear(); }
+            let options_supported=host.channel_capabilities(&ctx.profile,None,process)
+                .is_some_and(|caps|caps.native_actions.iter().any(|action|action=="session_options"));
+            if let Some(draft)=draft.as_ref() {
+                if draft.preview && options_supported {
+                    let process=process.ok_or_else(||DriverError::unavailable("ACP provider has not been initialized"))?;
+                    return self.preview_native_options(ctx,draft,cwd,process).await;
+                }
+                if options_supported && !draft.preview {
+                    if let Some(preview)=self.store.snapshot(&draft.alias).filter(|s|s.native_ext["acpOptionsPreview"].is_object()) {
+                        let ordered=acp_catalog(&preview).config_options;
+                        initial_config.sort_by_key(|v|ordered.iter().position(|o|o.id==v.config_id).unwrap_or(usize::MAX));
+                    }
+                }
+            }
+            if !options_supported && params.get("agclioAcpInitialControls").is_some() { initial_config.clear(); }
             let mut mcp_servers = self.shared_mcp_servers(ctx,&params,provider_id,runtime_id,None,process).await?;
             let phone = self.prepare_phone_setup(ctx, runtime_id, None, process, &mut mcp_servers);
             let frame = encode_session_setup(1, "session/new", cwd, mcp_servers, None, metadata, &initial_config)
@@ -1292,11 +1305,17 @@ impl ProviderDriver for AcpDriver {
                 "session_options" => {
                     let cwd = params["cwd"].as_str().filter(|s| s.starts_with('/'))
                         .ok_or_else(|| DriverError::bad_request("session_options requires absolute cwd"))?;
+                    let host=self.require_host()?;
+                    if !host.channel_capabilities(&ctx.profile,Some(&key.conversation_id),exec_hint)
+                        .is_some_and(|caps|caps.native_actions.iter().any(|name|name=="session_options")) {
+                        return Err(DriverError::not_implemented("ACP agent did not negotiate session/options"));
+                    }
                     let mut body = json!({ "cwd": cwd });
                     if let Some(sid) = params["sessionId"].as_str().filter(|s| !s.is_empty()) {
+                        if sid!=key.conversation_id {return Err(DriverError::conflict("ACP options session changed"));}
                         body["sessionId"] = Value::String(sid.to_owned());
                     }
-                    let (_, res) = self.require_host()?
+                    let (_, res) = host
                         .rpc_request(&ctx.profile, Some(&key.conversation_id), exec_hint, "session/options", body, Duration::from_secs(12))
                         .await.map_err(Self::map_io_err)?;
                     validate_session_options_response(&res).map_err(|e| DriverError::internal(e.to_string()))?;

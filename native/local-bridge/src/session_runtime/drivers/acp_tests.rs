@@ -981,9 +981,9 @@ async fn native_acp_draft_preview_reuses_one_hidden_session_and_applies_controls
     let (_tx, rx) = watch::channel(false);
     let host = acp_host::Host::new(PathBuf::from("runtime-core"), rx);
     host.attach_session_store(store.clone());
-    let mut stdin = host.attach_test_native_channel(
-        "draft-owner", "work", None, crate::session_runtime::provider_capabilities::acp(),
-    );
+    let mut legacy_caps=crate::session_runtime::provider_capabilities::acp();
+    legacy_caps.native_actions.retain(|a|a!="session_options");
+    let mut stdin = host.attach_test_native_channel("draft-owner", "work", None, legacy_caps);
     let mut foreign = host.attach_test_native_channel(
         "foreign-owner", "other", None, crate::session_runtime::provider_capabilities::acp(),
     );
@@ -1083,4 +1083,45 @@ async fn native_acp_draft_preview_reuses_one_hidden_session_and_applies_controls
     assert!(option < prompt);
     assert_eq!(calls[prompt].1, prepared.key.conversation_id);
     responder.abort();
+}
+
+#[tokio::test]
+async fn modern_acp_options_preview_does_not_create_native_session() {
+    let store=SessionStore::new();
+    let (_tx,rx)=watch::channel(false);
+    let host=acp_host::Host::new(PathBuf::from("runtime-core"),rx);
+    host.attach_session_store(store.clone());
+    let mut stdin=host.attach_test_native_channel("draft-owner","work",None,crate::session_runtime::provider_capabilities::acp());
+    let driver=AcpDriver::with_host(host.clone(),store.clone());
+    let ctx=DriverContext{profile:"work".into(),runtime_id:Some("test-runtime".into()),..Default::default()};
+    let id="acp-new-11111111-1111-1111-1111-111111111111";
+    let preview_params=json!({"cwd":"/repo","providerId":"test-acp","agclioAcpDraft":{"id":id,"preview":true}});
+    let (preview,())=tokio::join!(driver.create_session(&ctx,preview_params.clone()), async {
+        let line=stdin.recv().await.unwrap();let rpc:Value=serde_json::from_str(&line).unwrap();
+        assert_eq!(rpc["method"],"session/options");
+        assert_eq!(rpc["params"],json!({"cwd":"/repo"})); // no mcpServers / sessionId
+        assert!(host.inject_stdout_for_test("draft-owner","work",&json!({"jsonrpc":"2.0","id":rpc["id"],"result":{
+            "configOptions":[{"id":"reasoning","category":"thought_level","name":"Thinking","type":"boolean","currentValue":true}]
+        }}).to_string()));
+    });
+    let preview=preview.unwrap();assert_eq!(preview.key.conversation_id,id);
+    assert!(preview.native_ext["acpOptionsPreview"].is_object());
+    assert_eq!(preview.config_options[0].value,true);
+    assert!(stdin.try_recv().is_err());
+    assert!(driver.send_turn(&ctx,&preview.key,json!("not a native session"),vec![],json!({}),Some(500)).await.is_err());
+    assert!(stdin.try_recv().is_err());
+    let mut params=preview_params;params["agclioAcpDraft"]["preview"]=json!(false);
+    params["configOptions"]=json!([{"configId":"reasoning","value":false}]);
+    params["agclioAcpInitialControls"]=json!({"reasoning":false});
+    let (created,())=tokio::join!(driver.create_session(&ctx,params),async {
+        let line=stdin.recv().await.unwrap();let rpc:Value=serde_json::from_str(&line).unwrap();
+        assert_eq!(rpc["method"],"session/new");
+        assert_eq!(rpc["params"]["configOptions"][0]["configId"],"reasoning");
+        assert_eq!(rpc["params"]["configOptions"][0]["value"],false);
+        assert!(host.inject_stdout_for_test("draft-owner","work",&json!({"jsonrpc":"2.0","id":rpc["id"],"result":{
+            "sessionId":"created-session","configOptions":[{"id":"reasoning","category":"thought_level","name":"Thinking","type":"boolean","currentValue":false}]
+        }}).to_string()));
+    });
+    assert_eq!(created.unwrap().key.conversation_id,"created-session");
+    assert!(stdin.try_recv().is_err()); // native accepted at setup, no extra set_config_option
 }

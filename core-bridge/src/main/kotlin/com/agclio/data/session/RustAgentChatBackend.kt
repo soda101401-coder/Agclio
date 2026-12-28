@@ -409,7 +409,7 @@ class RustAgentChatBackend(
         val initialTerminal: com.agclio.domain.model.AgentNativeTerminalReceipt?,
     )
     @Volatile private var draftPanelPromotion: DraftPanelPromotion? = null
-    private data class AcpPreview(val owner: DraftControlOwner, val catalog: ProviderControlCatalog)
+    private data class AcpPreview(val owner: DraftControlOwner, val catalog: ProviderControlCatalog, val needsRelease: Boolean)
     private var acpPreview: AcpPreview? = null
 
     /** Read-only seam while the same draft is being bound to its known native owner. */
@@ -491,7 +491,9 @@ class RustAgentChatBackend(
     }
 
     private fun releaseAbandonedAcpPreview() {
-        val owner = acpPreview?.owner ?: return
+        val preview = acpPreview ?: return
+        val owner = preview.owner
+        if (!preview.needsRelease) { acpPreview = null; return }
         val route = currentRoute()
         val draft = currentConversation.value?.takeIf { it.id == owner.conversationId } ?: return
         acpPreview = null
@@ -507,7 +509,7 @@ class RustAgentChatBackend(
         }
     }
 
-    /** ACP options are negotiated by real session/new without dispatching a prompt. */
+    /** Native ACP options preview uses session/options when negotiated; older agents need a real session/new. */
     suspend fun previewDraftControls(owner: DraftControlOwner): Result<ProviderControlCatalog> = runCatching {
         check(draftControlOwner(owner.conversationId) == owner) { "Draft control owner changed" }
         if (policy.previewDraftViaCreateSession) {
@@ -531,7 +533,7 @@ class RustAgentChatBackend(
                     (created.nativeExt as? JsonObject)?.get("runtimeId") == JsonPrimitive(owner.runtimeId)) { "Draft control owner changed" }
                 ProviderControlCatalog(provider, created.configOptions).also { catalog ->
                     val exactOwner = draftControlOwner(owner.conversationId)
-                    if (exactOwner != null) acpPreview = AcpPreview(exactOwner, catalog)
+                    if (exactOwner != null) acpPreview = AcpPreview(exactOwner, catalog, (created.nativeExt as? JsonObject)?.get("acpOptionsPreview") !is JsonObject)
                 }
             }
         } else {
