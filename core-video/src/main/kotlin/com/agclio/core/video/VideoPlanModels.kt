@@ -769,6 +769,36 @@ data class SubjectBox(
 }
 
 @Serializable
+enum class ShotSamplingMode {
+    @SerialName("eco")
+    ECO,
+
+    @SerialName("auto")
+    AUTO,
+
+    @SerialName("fine")
+    FINE,
+}
+
+@Serializable
+enum class ShotScale {
+    @SerialName("close_up")
+    CLOSE_UP,
+
+    @SerialName("medium")
+    MEDIUM,
+
+    @SerialName("wide")
+    WIDE,
+
+    @SerialName("detail")
+    DETAIL,
+
+    @SerialName("unknown")
+    UNKNOWN,
+}
+
+@Serializable
 data class ShotCard(
     val shotId: String,
     val assetId: String = PRIMARY_ASSET_ID,
@@ -781,6 +811,41 @@ data class ShotCard(
     val summary: String? = null,
     val tags: List<String> = emptyList(),
     val subjectBox: SubjectBox? = null,
+    val shotScale: ShotScale? = null,
+    val motionScore: Float? = null,
+    val sharpnessScore: Float? = null,
+    val hasEmbeddedText: Boolean? = null,
+    val embeddedTextRegion: String? = null,
+    val mood: String? = null,
+    val contactSheetLabel: String? = null,
+)
+
+@Serializable
+data class ContactSheetCell(
+    val cellIndex: Int,
+    val label: String,
+    val shotId: String,
+    val assetId: String = PRIMARY_ASSET_ID,
+    val startMs: Long,
+    val endMs: Long,
+    val keyframeMs: Long = 0L,
+    val sharpnessScore: Float? = null,
+    val motionScore: Float? = null,
+)
+
+@Serializable
+data class ContactSheetArtifact(
+    val sheetId: String,
+    val assetId: String? = null,
+    val samplingMode: ShotSamplingMode = ShotSamplingMode.AUTO,
+    val cols: Int = 3,
+    val rows: Int = 3,
+    val width: Int = 0,
+    val height: Int = 0,
+    val mimeType: String = "image/jpeg",
+    val jpegBase64: String,
+    val cells: List<ContactSheetCell> = emptyList(),
+    val createdAtMs: Long = 0L,
 )
 
 @Serializable

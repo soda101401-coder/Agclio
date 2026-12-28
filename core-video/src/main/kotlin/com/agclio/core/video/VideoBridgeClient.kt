@@ -159,6 +159,7 @@ class VideoBridgeClient(
         val activeVersion: Int = 1,
         val shotCards: List<ShotCard> = emptyList(),
         val shotSheet: ShotSheet? = null,
+        val contactSheetCount: Int = 0,
     )
 
     @Serializable
@@ -172,6 +173,20 @@ class VideoBridgeClient(
         val planId: String = "",
         val activeVersion: Int = 1,
         val shotCount: Int = 0,
+        val error: String? = null,
+    )
+
+    @Serializable
+    private data class SaveContactSheetsPayload(
+        val contactSheets: List<ContactSheetArtifact>,
+        val replaceAll: Boolean = false,
+    )
+
+    @Serializable
+    private data class SaveContactSheetsEnvelope(
+        val planId: String = "",
+        val activeVersion: Int = 1,
+        val contactSheetCount: Int = 0,
         val error: String? = null,
     )
 
@@ -390,6 +405,21 @@ class VideoBridgeClient(
         )
         if (!env.error.isNullOrBlank()) throw IOException(env.error)
         env.shotCount
+    }
+
+    suspend fun saveContactSheets(
+        planId: String,
+        contactSheets: List<ContactSheetArtifact>,
+        replaceAll: Boolean = false,
+        scope: Scope? = null,
+    ): Int = scoped(scope) { captured ->
+        val env = postJson<SaveContactSheetsEnvelope>(
+            "${captured.baseUrl}/api/video/sessions/$planId/storyboard/contact-sheets",
+            captured.headers,
+            json.encodeToString(SaveContactSheetsPayload(contactSheets, replaceAll)),
+        )
+        if (!env.error.isNullOrBlank()) throw IOException(env.error)
+        env.contactSheetCount
     }
 
     suspend fun setShotSheet(

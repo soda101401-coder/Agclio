@@ -43,8 +43,10 @@ pub use pack::{pack_transcript, PackedTranscript};
 pub use planner::{build_plan, build_plan_with_assets};
 pub use rules::StyleRules;
 pub use shots::{
-    compile_shot_sheet_to_patch, compute_auto_reframe, ReframeConfig, ReframeResult, ShotCard,
-    ShotEntryStatus, ShotSheet, ShotSheetEntry, SubjectBox, SubjectSample,
+    compile_shot_sheet_to_patch, compute_auto_reframe, compute_scan_interval_ms,
+    ContactSheetArtifact, ContactSheetCell, ReframeConfig, ReframeResult, ShotCard,
+    ShotEntryStatus, ShotSamplingMode, ShotScale, ShotSheet, ShotSheetEntry, SubjectBox,
+    SubjectSample,
 };
 pub use timeline_ranges::{RangeAction, RangeTimeline, TimelineRangeEdit};
 

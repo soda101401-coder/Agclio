@@ -48,6 +48,62 @@ impl SubjectBox {
     }
 }
 
+/// User-selectable adaptive sampling tier for local footage scanning.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ShotSamplingMode {
+    /// Lower frame density for long footage pools or minimal Token budgets.
+    Eco,
+    /// Dynamic duration-scaled scanning with cut detection and long-take splitting.
+    #[default]
+    Auto,
+    /// High-density 0.5s scanning for fast-cut ads and fine motion choreography.
+    Fine,
+}
+
+/// Computes the deterministic local frame scan interval (ms) for a clip of `duration_ms`.
+pub fn compute_scan_interval_ms(duration_ms: u64, mode: ShotSamplingMode) -> u64 {
+    match mode {
+        ShotSamplingMode::Eco => {
+            if duration_ms <= 30_000 {
+                1_500
+            } else if duration_ms <= 180_000 {
+                2_200
+            } else {
+                3_000
+            }
+        }
+        ShotSamplingMode::Auto => {
+            if duration_ms <= 30_000 {
+                1_000
+            } else if duration_ms <= 180_000 {
+                1_500
+            } else {
+                2_500
+            }
+        }
+        ShotSamplingMode::Fine => {
+            if duration_ms <= 300_000 {
+                500
+            } else {
+                1_000
+            }
+        }
+    }
+}
+
+/// Coarse framing / shot scale descriptor attached during visual indexing.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ShotScale {
+    CloseUp,
+    Medium,
+    Wide,
+    Detail,
+    #[default]
+    Unknown,
+}
+
 /// Compact metadata card for one candidate shot in the footage pool.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -71,6 +127,73 @@ pub struct ShotCard {
     pub tags: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subject_box: Option<SubjectBox>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shot_scale: Option<ShotScale>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion_score: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sharpness_score: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub has_embedded_text: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub embedded_text_region: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mood: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_sheet_label: Option<String>,
+}
+
+fn default_grid_dim() -> u32 {
+    3
+}
+
+fn default_jpeg_mime() -> String {
+    "image/jpeg".to_owned()
+}
+
+/// Physical metadata for one numbered cell inside a 3x3 contact sheet.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ContactSheetCell {
+    pub cell_index: usize,
+    pub label: String,
+    pub shot_id: String,
+    #[serde(default = "default_primary_asset")]
+    pub asset_id: String,
+    pub start_ms: u64,
+    pub end_ms: u64,
+    #[serde(default)]
+    pub keyframe_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sharpness_score: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion_score: Option<f32>,
+}
+
+/// Numbered 3x3 JPEG contact sheet generated on-device for low-token visual inspection.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ContactSheetArtifact {
+    pub sheet_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_id: Option<String>,
+    #[serde(default)]
+    pub sampling_mode: ShotSamplingMode,
+    #[serde(default = "default_grid_dim")]
+    pub cols: u32,
+    #[serde(default = "default_grid_dim")]
+    pub rows: u32,
+    #[serde(default)]
+    pub width: u32,
+    #[serde(default)]
+    pub height: u32,
+    #[serde(default = "default_jpeg_mime")]
+    pub mime_type: String,
+    pub jpeg_base64: String,
+    #[serde(default)]
+    pub cells: Vec<ContactSheetCell>,
+    #[serde(default)]
+    pub created_at_ms: i64,
 }
 
 /// Review state for a single row in the human-in-the-loop `ShotSheet`.
@@ -398,5 +521,39 @@ pub fn compute_auto_reframe(
         keyframes,
         detected_sample_count: detected_count,
         total_sample_count: ordered.len(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adaptive_scan_intervals_match_three_tier_policy() {
+        assert_eq!(compute_scan_interval_ms(12_000, ShotSamplingMode::Eco), 1_500);
+        assert_eq!(compute_scan_interval_ms(90_000, ShotSamplingMode::Eco), 2_200);
+        assert_eq!(compute_scan_interval_ms(240_000, ShotSamplingMode::Eco), 3_000);
+
+        assert_eq!(compute_scan_interval_ms(15_000, ShotSamplingMode::Auto), 1_000);
+        assert_eq!(compute_scan_interval_ms(60_000, ShotSamplingMode::Auto), 1_500);
+        assert_eq!(compute_scan_interval_ms(300_000, ShotSamplingMode::Auto), 2_500);
+
+        assert_eq!(compute_scan_interval_ms(120_000, ShotSamplingMode::Fine), 500);
+        assert_eq!(compute_scan_interval_ms(400_000, ShotSamplingMode::Fine), 1_000);
+    }
+
+    #[test]
+    fn shot_card_deserializes_legacy_payload_without_wave3a_fields() {
+        let legacy = serde_json::json!({
+            "shotId": "s1",
+            "assetId": "broll_1",
+            "startMs": 0,
+            "endMs": 2400
+        });
+        let card: ShotCard = serde_json::from_value(legacy).unwrap();
+        assert_eq!(card.shot_id, "s1");
+        assert_eq!(card.shot_scale, None);
+        assert_eq!(card.sharpness_score, None);
+        assert_eq!(card.contact_sheet_label, None);
     }
 }

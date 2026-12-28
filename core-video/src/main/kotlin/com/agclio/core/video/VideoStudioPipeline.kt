@@ -143,10 +143,74 @@ class VideoStudioPipeline(
         )
     }
 
+    data class FootageIndexSummary(
+        val shotCount: Int,
+        val contactSheetCount: Int,
+        val storyboard: VideoBridgeClient.StoryboardSnapshot,
+    )
+
     suspend fun getStoryboard(
         planId: String,
         scope: VideoBridgeClient.Scope? = null,
     ): VideoBridgeClient.StoryboardSnapshot = bridgeClient.getStoryboard(planId, scope)
+
+    /**
+     * Scans all video assets (primary + auxiliary video clips) in [plan] on-device using
+     * [mode], uploads physical [ShotCard]s + 3x3 numbered [ContactSheetArtifact]s to Rust
+     * `local-bridge`, and returns the updated [VideoBridgeClient.StoryboardSnapshot].
+     */
+    suspend fun indexAssetShots(
+        plan: EditPlan,
+        mode: ShotSamplingMode = ShotSamplingMode.AUTO,
+        onlyAssetId: String? = null,
+        scope: VideoBridgeClient.Scope? = null,
+    ): FootageIndexSummary {
+        val captured = scope ?: bridgeClient.captureScope()
+        val targets = buildList {
+            if (onlyAssetId == null || onlyAssetId == PRIMARY_ASSET_ID) {
+                add(PRIMARY_ASSET_ID to plan.probe)
+            }
+            for (asset in plan.assets) {
+                if (asset.kind != AssetKind.VIDEO) continue
+                if (onlyAssetId != null && asset.assetId != onlyAssetId) continue
+                if (asset.assetId != PRIMARY_ASSET_ID) {
+                    add(asset.assetId to asset.probe)
+                }
+            }
+        }
+        val allShots = mutableListOf<ShotCard>()
+        val allSheets = mutableListOf<ContactSheetArtifact>()
+        var nextLabel = 1
+        for ((assetId, probe) in targets) {
+            val res = VideoShotIndexer.indexAsset(
+                context = appContext,
+                assetId = assetId,
+                probe = probe,
+                mode = mode,
+                labelStartIndex = nextLabel,
+            )
+            allShots.addAll(res.shots)
+            allSheets.addAll(res.contactSheets)
+            nextLabel = res.nextLabelIndex
+        }
+        val replaceAll = onlyAssetId == null
+        val shotCount = if (allShots.isNotEmpty() || replaceAll) {
+            bridgeClient.upsertShots(plan.planId, allShots, replaceAll = replaceAll, scope = captured)
+        } else {
+            0
+        }
+        val sheetCount = if (allSheets.isNotEmpty() || replaceAll) {
+            bridgeClient.saveContactSheets(plan.planId, allSheets, replaceAll = replaceAll, scope = captured)
+        } else {
+            0
+        }
+        val refreshed = bridgeClient.getStoryboard(plan.planId, scope = captured)
+        return FootageIndexSummary(
+            shotCount = shotCount,
+            contactSheetCount = sheetCount,
+            storyboard = refreshed,
+        )
+    }
 
     suspend fun setShotSheet(
         planId: String,

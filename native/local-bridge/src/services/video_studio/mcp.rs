@@ -137,10 +137,12 @@ fn tool_definitions() -> Value {
                 "properties": {
                     "action": {
                         "type": "string",
-                        "enum": ["upsert_shots", "list_shots", "set_sheet", "get_sheet", "update_entry", "compile_sheet", "compute_reframe"]
+                        "enum": ["upsert_shots", "list_shots", "save_contact_sheets", "get_contact_sheets", "set_sheet", "get_sheet", "update_entry", "compile_sheet", "compute_reframe"]
                     },
                     "planId": { "type": "string", "description": "Optional video editing session plan ID (defaults to latest)." },
-                    "shots": { "type": "array", "items": { "type": "object" }, "description": "ShotCard entries for upsert_shots ({shotId, assetId, startMs, endMs, keyframeMs, summary, tags, subjectBox})." },
+                    "shots": { "type": "array", "items": { "type": "object" }, "description": "ShotCard entries for upsert_shots ({shotId, assetId, startMs, endMs, keyframeMs, summary, tags, subjectBox, shotScale, motionScore, sharpnessScore, hasEmbeddedText, embeddedTextRegion, mood, contactSheetLabel})." },
+                    "contactSheets": { "type": "array", "items": { "type": "object" }, "description": "ContactSheetArtifact array for save_contact_sheets." },
+                    "maxSheets": { "type": "integer", "description": "Maximum number of 3x3 contact sheets to return in get_contact_sheets (default 4, max 8)." },
                     "replaceAll": { "type": "boolean", "description": "When true in upsert_shots, replaces existing catalog." },
                     "assetId": { "type": "string", "description": "Optional filter in list_shots or source asset in compute_reframe." },
                     "tag": { "type": "string", "description": "Optional keyword/tag filter in list_shots." },
@@ -453,6 +455,81 @@ pub(super) async fn handle_mcp_tool(
                             json!({ "planId": snap.plan_id, "activeVersion": snap.active_version, "shotCount": count }).to_string(),
                             false,
                         ),
+                        Err((_, err)) => mcp_tool_text(id, err, true),
+                    }
+                }
+                "save_contact_sheets" => {
+                    let sheets: Vec<agclio_video_plan::ContactSheetArtifact> = match args.get("contactSheets").cloned() {
+                        Some(v) => match serde_json::from_value(v) {
+                            Ok(s) => s,
+                            Err(err) => return mcp_tool_text(id, format!("Invalid contactSheets payload: {err}"), true),
+                        },
+                        None => return mcp_tool_text(id, "Missing contactSheets array".to_owned(), true),
+                    };
+                    let replace_all = args.get("replaceAll").and_then(Value::as_bool).unwrap_or(false);
+                    match storyboard::save_contact_sheets_core(state, plan_id, sheets, replace_all).await {
+                        Ok((snap, count)) => mcp_tool_text(
+                            id,
+                            json!({ "planId": snap.plan_id, "activeVersion": snap.active_version, "contactSheetCount": count }).to_string(),
+                            false,
+                        ),
+                        Err((_, err)) => mcp_tool_text(id, err, true),
+                    }
+                }
+                "get_contact_sheets" => {
+                    let asset_id = args.get("assetId").and_then(Value::as_str);
+                    let max_sheets = args
+                        .get("maxSheets")
+                        .and_then(Value::as_u64)
+                        .map(|n| n as usize)
+                        .unwrap_or(4);
+                    match storyboard::list_contact_sheets_core(state, plan_id, asset_id, Some(max_sheets)).await {
+                        Ok((sheets, total, shot_count)) => {
+                            if sheets.is_empty() {
+                                return mcp_tool_text(
+                                    id,
+                                    serde_json::to_string_pretty(&json!({
+                                        "planId": plan_id,
+                                        "totalSheetCount": total,
+                                        "returnedSheetCount": 0,
+                                        "shotCount": shot_count,
+                                        "hint": "No 3x3 contact sheets indexed yet. Ask the user to run footage scanning in Studio or fall back to video_inspect(sceneOverview=true)."
+                                    })).unwrap_or_default(),
+                                    false,
+                                );
+                            }
+                            let manifest: Vec<Value> = sheets
+                                .iter()
+                                .map(|s| {
+                                    json!({
+                                        "sheetId": s.sheet_id,
+                                        "assetId": s.asset_id,
+                                        "samplingMode": s.sampling_mode,
+                                        "grid": format!("{}x{}", s.cols, s.rows),
+                                        "width": s.width,
+                                        "height": s.height,
+                                        "cells": s.cells,
+                                    })
+                                })
+                                .collect();
+                            let summary = serde_json::to_string_pretty(&json!({
+                                "planId": plan_id,
+                                "totalSheetCount": total,
+                                "returnedSheetCount": sheets.len(),
+                                "shotCount": shot_count,
+                                "sheets": manifest,
+                            }))
+                            .unwrap_or_default();
+                            let mut content: Vec<Value> = vec![json!({"type": "text", "text": summary})];
+                            for sheet in sheets {
+                                content.push(json!({
+                                    "type": "image",
+                                    "data": sheet.jpeg_base64,
+                                    "mimeType": sheet.mime_type,
+                                }));
+                            }
+                            mcp_ok(id, json!({ "isError": false, "content": content }))
+                        }
                         Err((_, err)) => mcp_tool_text(id, err, true),
                     }
                 }

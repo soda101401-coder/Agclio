@@ -47,6 +47,7 @@ pub(super) async fn seed(state: &VideoStudioState, plan_id: &str) {
         parent_versions: vec![None],
         shot_cards: Vec::new(),
         shot_sheet: None,
+        contact_sheets: Vec::new(),
         updated_at_ms: 1_700_000_000_000,
     };
     save_session(state,record).await.unwrap();
@@ -411,4 +412,127 @@ async fn mcp_video_storyboard_shot_cards_sheet_compile_and_reframe() {
     ).await.unwrap();
     assert!(reframe.keyframes.len() >= 2);
     assert_eq!(applied.unwrap().plan.version, 3);
+}
+
+#[tokio::test]
+async fn contact_sheet_persistence_and_mcp_image_blocks_roundtrip() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = test_state(dir.path());
+    seed(&state, "vp_cs_1").await;
+
+    // 1. Upload initial local physical ShotCard + 3x3 contact sheet
+    let (_, shot_count) = storyboard::upsert_shots_core(
+        &state,
+        "vp_cs_1",
+        vec![agclio_video_plan::ShotCard {
+            shot_id: "shot_01".to_owned(),
+            asset_id: "primary".to_owned(),
+            start_ms: 0,
+            end_ms: 3200,
+            keyframe_ms: 1500,
+            width: 1080,
+            height: 1920,
+            has_audio: true,
+            summary: None,
+            tags: Vec::new(),
+            subject_box: None,
+            shot_scale: None,
+            motion_score: Some(0.32),
+            sharpness_score: Some(0.84),
+            has_embedded_text: None,
+            embedded_text_region: None,
+            mood: None,
+            contact_sheet_label: Some("S01".to_owned()),
+        }],
+        true,
+    )
+    .await
+    .unwrap();
+    assert_eq!(shot_count, 1);
+
+    let (_, sheet_count) = storyboard::save_contact_sheets_core(
+        &state,
+        "vp_cs_1",
+        vec![agclio_video_plan::ContactSheetArtifact {
+            sheet_id: "sheet_01".to_owned(),
+            asset_id: Some("primary".to_owned()),
+            sampling_mode: agclio_video_plan::ShotSamplingMode::Auto,
+            cols: 3,
+            rows: 3,
+            width: 960,
+            height: 1706,
+            mime_type: "image/jpeg".to_owned(),
+            jpeg_base64: "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA==".to_owned(),
+            cells: vec![agclio_video_plan::ContactSheetCell {
+                cell_index: 0,
+                label: "S01".to_owned(),
+                shot_id: "shot_01".to_owned(),
+                asset_id: "primary".to_owned(),
+                start_ms: 0,
+                end_ms: 3200,
+                keyframe_ms: 1500,
+                sharpness_score: Some(0.84),
+                motion_score: Some(0.32),
+            }],
+            created_at_ms: 1_700_000_000_000,
+        }],
+        true,
+    )
+    .await
+    .unwrap();
+    assert_eq!(sheet_count, 1);
+
+    // 2. MCP get_contact_sheets returns text manifest + image block
+    let resp = mcp::handle_mcp_tool(
+        &state,
+        json!(11),
+        "video_storyboard",
+        json!({
+            "action": "get_contact_sheets",
+            "planId": "vp_cs_1",
+            "maxSheets": 2
+        }),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(resp.into_body(), 64 * 1024).await.unwrap();
+    let payload: Value = serde_json::from_slice(&body).unwrap();
+    let content = payload["result"]["content"].as_array().unwrap();
+    assert_eq!(content.len(), 2);
+    assert_eq!(content[0]["type"], "text");
+    assert!(!content[0]["text"].as_str().unwrap().contains("/9j/4AAQ"));
+    assert_eq!(content[1]["type"], "image");
+    assert_eq!(content[1]["mimeType"], "image/jpeg");
+    assert_eq!(content[1]["data"], "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA==");
+
+    // 3. Semantic upsert preserves local physical telemetry
+    let upsert = mcp::handle_mcp_tool(
+        &state,
+        json!(12),
+        "video_storyboard",
+        json!({
+            "action": "upsert_shots",
+            "planId": "vp_cs_1",
+            "shots": [{
+                "shotId": "shot_01",
+                "assetId": "primary",
+                "startMs": 0,
+                "endMs": 3200,
+                "summary": "主播手持产品特写展示",
+                "tags": ["产品", "特写"],
+                "shotScale": "close_up",
+                "mood": "高能"
+            }]
+        }),
+    )
+    .await;
+    assert_eq!(upsert.status(), StatusCode::OK);
+    let shots = storyboard::list_shots_core(&state, "vp_cs_1", None, None).await.unwrap();
+    assert_eq!(shots.len(), 1);
+    assert_eq!(shots[0].summary.as_deref(), Some("主播手持产品特写展示"));
+    assert_eq!(shots[0].shot_scale, Some(agclio_video_plan::ShotScale::CloseUp));
+    assert_eq!(shots[0].sharpness_score, Some(0.84));
+    assert_eq!(shots[0].motion_score, Some(0.32));
+    assert_eq!(shots[0].contact_sheet_label.as_deref(), Some("S01"));
+
 }

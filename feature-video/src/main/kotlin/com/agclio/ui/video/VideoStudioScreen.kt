@@ -307,7 +307,10 @@ fun VideoStudioScreen(
                             VideoStoryboardPanel(
                                 shotSheet = state.shotSheet,
                                 shotCards = state.shotCards,
+                                contactSheetCount = state.contactSheetCount,
                                 isApplying = state.isApplyingPatch,
+                                isIndexingShots = state.isIndexingShots,
+                                onIndexAssetPool = { controller.indexAssetPool() },
                                 onApproveEntry = { id -> controller.updateShotEntryStatus(id, ShotEntryStatus.APPROVED) },
                                 onSkipEntry = { id -> controller.updateShotEntryStatus(id, ShotEntryStatus.SKIPPED) },
                                 onReplaceEntry = controller::openShotPickerForEntry,
@@ -383,6 +386,12 @@ fun VideoStudioScreen(
                 VideoAssetsSheet(
                     plan = activePlan,
                     isAddingAsset = state.isAddingAsset,
+                    shotSamplingMode = state.shotSamplingMode,
+                    isIndexingShots = state.isIndexingShots,
+                    shotCount = state.shotCards.size,
+                    contactSheetCount = state.contactSheetCount,
+                    onSelectSamplingMode = controller::setShotSamplingMode,
+                    onIndexAssetPool = { controller.indexAssetPool() },
                     onAddVideoAsset = { addVideoAssetLauncher.launch(arrayOf("video/*")) },
                     onAddAudioAsset = { addAudioAssetLauncher.launch(arrayOf("audio/*")) },
                     onAddImageAsset = { addImageAssetLauncher.launch(arrayOf("image/*")) },

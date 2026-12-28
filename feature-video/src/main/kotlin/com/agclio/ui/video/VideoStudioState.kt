@@ -22,6 +22,7 @@ import com.agclio.core.video.PRIMARY_ASSET_ID
 import com.agclio.core.video.PipTrackItem
 import com.agclio.core.video.ShortFormPreset
 import com.agclio.core.video.ShotCard
+import com.agclio.core.video.ShotSamplingMode
 import com.agclio.core.video.ShotEntryStatus
 import com.agclio.core.video.ShotSheet
 import com.agclio.core.video.WordAnchor
@@ -115,6 +116,9 @@ data class VideoStudioUiState(
     val replacingEntryId: String? = null,
     val isAutoReframing: Boolean = false,
     val isAddingAsset: Boolean = false,
+    val shotSamplingMode: ShotSamplingMode = ShotSamplingMode.AUTO,
+    val isIndexingShots: Boolean = false,
+    val contactSheetCount: Int = 0,
 ) {
     val isBusyIngesting: Boolean get() = ingestStage != null
     val isExporting: Boolean
@@ -321,6 +325,7 @@ class VideoStudioController(
                     state = state.copy(
                         shotCards = sb.shotCards,
                         shotSheet = sb.shotSheet,
+                        contactSheetCount = sb.contactSheetCount,
                     )
                 }
             } catch (cancelled: CancellationException) {
@@ -768,6 +773,9 @@ class VideoStudioController(
                     replaceSource = false,
                     syncNotice = "已加入素材池 · ${added.asset.label ?: added.asset.assetId}",
                 )
+                if (kind == AssetKind.VIDEO) {
+                    indexAssetPool(onlyAssetId = added.asset.assetId)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -791,6 +799,47 @@ class VideoStudioController(
 
     fun clearAudioTracks() {
         applyPatch(EditPatch(clearAudioTracks = true))
+    }
+
+    fun setShotSamplingMode(mode: ShotSamplingMode) {
+        state = state.copy(shotSamplingMode = mode)
+    }
+
+    fun indexAssetPool(onlyAssetId: String? = null) {
+        val plan = state.plan ?: return
+        val previous = sessionScope ?: return
+        if (state.isIndexingShots) return
+        val mode = state.shotSamplingMode
+        state = state.copy(isIndexingShots = true, errorMessage = null)
+        scope.launch {
+            try {
+                val owner = selectedScope(previous)
+                val summary = pipeline.indexAssetShots(
+                    plan = plan,
+                    mode = mode,
+                    onlyAssetId = onlyAssetId,
+                    scope = owner,
+                )
+                if (state.plan?.planId == plan.planId && pipeline.isCurrentScope(owner)) {
+                    state = state.copy(
+                        isIndexingShots = false,
+                        shotCards = summary.storyboard.shotCards,
+                        shotSheet = summary.storyboard.shotSheet,
+                        contactSheetCount = summary.storyboard.contactSheetCount,
+                        syncBannerMessage = "已索引 ${summary.shotCount} 个镜头 · 生成 ${summary.contactSheetCount} 张 3×3 拼图",
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (state.plan?.planId == plan.planId) {
+                    state = state.copy(
+                        isIndexingShots = false,
+                        errorMessage = failure.message ?: "素材镜头扫描失败",
+                    )
+                }
+            }
+        }
     }
 
     fun openShotPickerForEntry(entryId: String) {

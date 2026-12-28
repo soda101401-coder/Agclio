@@ -31,8 +31,9 @@ use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
 use agclio_video_plan::{
-    build_plan_with_assets, pack_transcript, render_srt, AssetKind, EditPatch, EditPlan,
-    EditRequest, MediaAsset, MediaProbe, ShotCard, ShotSheet, Transcript, PRIMARY_ASSET_ID,
+    build_plan_with_assets, pack_transcript, render_srt, AssetKind, ContactSheetArtifact,
+    EditPatch, EditPlan, EditRequest, MediaAsset, MediaProbe, ShotCard, ShotSheet, Transcript,
+    PRIMARY_ASSET_ID,
 };
 
 use super::mcp_protocol::negotiate_mcp_protocol_version;
@@ -72,6 +73,8 @@ pub struct SessionRecord {
     pub shot_cards: Vec<ShotCard>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shot_sheet: Option<ShotSheet>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contact_sheets: Vec<ContactSheetArtifact>,
     #[serde(default)]
     pub updated_at_ms: i64,
 }
@@ -213,6 +216,12 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf, ws_hub
         .route(
             "/api/video/sessions/{plan_id}/storyboard/compile",
             post(storyboard::compile_sheet_http),
+        )
+        .route(
+            "/api/video/sessions/{plan_id}/storyboard/contact-sheets",
+            get(storyboard::get_contact_sheets_http)
+                .post(storyboard::save_contact_sheets_http)
+                .layer(DefaultBodyLimit::max(MAX_SESSION_BODY_BYTES)),
         )
         .route(
             "/api/video/sessions/{plan_id}/export",
@@ -725,6 +734,7 @@ async fn create_session(State(state): State<VideoStudioState>, Json(mut body): J
             requests: vec![body.request], versions: vec![plan], parent_versions: vec![None],
             shot_cards: Vec::new(),
             shot_sheet: None,
+            contact_sheets: Vec::new(),
             updated_at_ms: chrono::Utc::now().timestamp_millis(),
         };
         let snap = snapshot(&record, 1)?;

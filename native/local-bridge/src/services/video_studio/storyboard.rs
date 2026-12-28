@@ -4,14 +4,22 @@
 use super::*;
 use agclio_video_plan::{
     compile_shot_sheet_to_patch, compute_auto_reframe, resolve_anchor_span, AspectRatio,
-    ClipEditOp, CropFitMode, ReframeConfig, ReframeResult, ShotCard, ShotSheet, ShotSheetEntry,
-    SubjectSample,
+    ClipEditOp, ContactSheetArtifact, CropFitMode, ReframeConfig, ReframeResult, ShotCard,
+    ShotSheet, ShotSheetEntry, SubjectSample,
 };
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct UpsertShotsBody {
     pub shots: Vec<ShotCard>,
+    #[serde(default)]
+    pub replace_all: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct SaveContactSheetsBody {
+    pub contact_sheets: Vec<ContactSheetArtifact>,
     #[serde(default)]
     pub replace_all: bool,
 }
@@ -65,6 +73,40 @@ pub(super) async fn upsert_shots_core(
                 .iter_mut()
                 .find(|s| s.shot_id == card.shot_id)
             {
+                // Preserve on-device physical telemetry when semantic updates omit them.
+                if card.width == 0 {
+                    card.width = existing.width;
+                }
+                if card.height == 0 {
+                    card.height = existing.height;
+                }
+                if card.keyframe_ms == 0 && existing.keyframe_ms > 0 {
+                    card.keyframe_ms = existing.keyframe_ms;
+                }
+                if card.subject_box.is_none() {
+                    card.subject_box = existing.subject_box;
+                }
+                if card.motion_score.is_none() {
+                    card.motion_score = existing.motion_score;
+                }
+                if card.sharpness_score.is_none() {
+                    card.sharpness_score = existing.sharpness_score;
+                }
+                if card.contact_sheet_label.is_none() {
+                    card.contact_sheet_label = existing.contact_sheet_label.clone();
+                }
+                if card.shot_scale.is_none() {
+                    card.shot_scale = existing.shot_scale;
+                }
+                if card.has_embedded_text.is_none() {
+                    card.has_embedded_text = existing.has_embedded_text;
+                }
+                if card.embedded_text_region.is_none() {
+                    card.embedded_text_region = existing.embedded_text_region.clone();
+                }
+                if card.mood.is_none() {
+                    card.mood = existing.mood.clone();
+                }
                 *existing = card;
             } else {
                 record.shot_cards.push(card);
@@ -257,6 +299,7 @@ pub(super) async fn get_storyboard_http(
             "activeVersion": record.active_version,
             "shotCards": record.shot_cards,
             "shotSheet": record.shot_sheet,
+            "contactSheetCount": record.contact_sheets.len(),
         }))
         .into_response(),
         Err(err) => edit_error_response(err),
@@ -310,6 +353,109 @@ pub(super) async fn compile_sheet_http(
             }))
             .into_response()
         }
+        Err(err) => edit_error_response(err),
+    }
+}
+
+pub(super) async fn save_contact_sheets_core(
+    state: &VideoStudioState,
+    plan_id: &str,
+    sheets: Vec<ContactSheetArtifact>,
+    replace_all: bool,
+) -> Result<(PlanSnapshot, usize), EditError> {
+    transact(state, plan_id, move |loaded| {
+        let mut record =
+            loaded.ok_or_else(|| edit_error(StatusCode::NOT_FOUND, "Session not found"))?;
+        if replace_all {
+            record.contact_sheets.clear();
+        }
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        for mut sheet in sheets {
+            if sheet.jpeg_base64.trim().is_empty() {
+                continue;
+            }
+            sheet.sheet_id = sheet.sheet_id.trim().to_owned();
+            if sheet.sheet_id.is_empty() {
+                sheet.sheet_id = format!("sheet_{}", record.contact_sheets.len() + 1);
+            }
+            if sheet.mime_type.trim().is_empty() {
+                sheet.mime_type = "image/jpeg".to_owned();
+            }
+            if sheet.created_at_ms == 0 {
+                sheet.created_at_ms = now_ms;
+            }
+            if let Some(existing) = record
+                .contact_sheets
+                .iter_mut()
+                .find(|s| s.sheet_id == sheet.sheet_id)
+            {
+                *existing = sheet;
+            } else {
+                record.contact_sheets.push(sheet);
+            }
+        }
+        record.updated_at_ms = now_ms;
+        let count = record.contact_sheets.len();
+        let snap = snapshot(&record, record.active_version)?;
+        Ok((record, snap, count))
+    })
+    .await
+}
+
+pub(super) async fn list_contact_sheets_core(
+    state: &VideoStudioState,
+    plan_id: &str,
+    asset_id: Option<&str>,
+    limit: Option<usize>,
+) -> Result<(Vec<ContactSheetArtifact>, usize, usize), EditError> {
+    let record = required_record(state, plan_id).await?;
+    let total = record.contact_sheets.len();
+    let shots_count = record.shot_cards.len();
+    let asset_filter = asset_id.map(str::trim).filter(|s| !s.is_empty());
+    let mut matched: Vec<ContactSheetArtifact> = record
+        .contact_sheets
+        .into_iter()
+        .filter(|sheet| {
+            asset_filter.is_none_or(|aid| {
+                sheet.asset_id.as_deref() == Some(aid)
+                    || sheet.cells.iter().any(|c| c.asset_id == aid)
+            })
+        })
+        .collect();
+    if let Some(cap) = limit {
+        matched.truncate(cap.clamp(1, 8));
+    }
+    Ok((matched, total, shots_count))
+}
+
+pub(super) async fn save_contact_sheets_http(
+    State(state): State<VideoStudioState>,
+    AxumPath(plan_id): AxumPath<String>,
+    Json(body): Json<SaveContactSheetsBody>,
+) -> Response {
+    match save_contact_sheets_core(&state, &plan_id, body.contact_sheets, body.replace_all).await {
+        Ok((snap, count)) => Json(json!({
+            "planId": snap.plan_id,
+            "activeVersion": snap.active_version,
+            "contactSheetCount": count,
+        }))
+        .into_response(),
+        Err(err) => edit_error_response(err),
+    }
+}
+
+pub(super) async fn get_contact_sheets_http(
+    State(state): State<VideoStudioState>,
+    AxumPath(plan_id): AxumPath<String>,
+) -> Response {
+    match list_contact_sheets_core(&state, &plan_id, None, None).await {
+        Ok((sheets, total, shot_count)) => Json(json!({
+            "planId": plan_id,
+            "totalSheetCount": total,
+            "shotCount": shot_count,
+            "contactSheets": sheets,
+        }))
+        .into_response(),
         Err(err) => edit_error_response(err),
     }
 }

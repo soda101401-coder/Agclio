@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.agclio.core.video.PRIMARY_ASSET_ID
 import com.agclio.core.video.ShotCard
+import com.agclio.core.video.ShotScale
 import com.agclio.core.video.ShotEntryStatus
 import com.agclio.core.video.ShotSheet
 import com.agclio.core.video.ShotSheetEntry
@@ -58,7 +59,10 @@ import com.agclio.ui.designsystem.dsSoftSelectedFill
 internal fun VideoStoryboardPanel(
     shotSheet: ShotSheet?,
     shotCards: List<ShotCard>,
+    contactSheetCount: Int = 0,
     isApplying: Boolean,
+    isIndexingShots: Boolean = false,
+    onIndexAssetPool: () -> Unit = {},
     onApproveEntry: (String) -> Unit,
     onSkipEntry: (String) -> Unit,
     onReplaceEntry: (String) -> Unit,
@@ -93,12 +97,40 @@ internal fun VideoStoryboardPanel(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                DsButton(
-                    text = "让智能体生成分镜表",
-                    onClick = onAskAiForStoryboard,
-                    kind = DsButtonKind.SECONDARY,
-                    size = DsButtonSize.COMPACT,
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (isIndexingShots) {
+                        DsBlockScanIndicator(
+                            color = MaterialTheme.colorScheme.primary,
+                            blockCount = 4,
+                        )
+                        Text(
+                            text = "正在扫描素材镜头…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        DsButton(
+                            text = if (shotCards.isEmpty()) "扫描素材建镜头卡" else "重新扫描镜头",
+                            onClick = onIndexAssetPool,
+                            kind = DsButtonKind.SECONDARY,
+                            size = DsButtonSize.COMPACT,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                        )
+                        DsButton(
+                            text = "让智能体生成分镜表",
+                            onClick = onAskAiForStoryboard,
+                            kind = DsButtonKind.PRIMARY,
+                            size = DsButtonSize.COMPACT,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                        )
+                    }
+                }
             }
         } else {
             val activeCount = remember(shotSheet.entries) {
@@ -118,7 +150,7 @@ internal fun VideoStoryboardPanel(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "生效 $activeCount / ${shotSheet.entries.size} 条 · 素材镜头 ${shotCards.size} 个",
+                        text = if (contactSheetCount > 0) "生效 $activeCount / ${shotSheet.entries.size} 条 · 镜头 ${shotCards.size} · 拼图 ${contactSheetCount} 张" else "生效 $activeCount / ${shotSheet.entries.size} 条 · 素材镜头 ${shotCards.size} 个",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -483,7 +515,29 @@ internal fun VideoShotPickerSheet(
                                 )
                             }
                             val meta = buildString {
+                                card.contactSheetLabel?.takeIf { it.isNotBlank() }?.let {
+                                    append(it)
+                                    append(" · ")
+                                }
                                 append(if (card.assetId == PRIMARY_ASSET_ID) "主轨" else card.assetId)
+                                card.shotScale?.takeIf { it != ShotScale.UNKNOWN }?.let { scale ->
+                                    append(" · ")
+                                    append(
+                                        when (scale) {
+                                            ShotScale.CLOSE_UP -> "特写"
+                                            ShotScale.MEDIUM -> "中景"
+                                            ShotScale.WIDE -> "全景"
+                                            ShotScale.DETAIL -> "细节"
+                                            ShotScale.UNKNOWN -> ""
+                                        },
+                                    )
+                                }
+                                if (card.hasEmbeddedText == true) {
+                                    append(" · 含字")
+                                }
+                                if (card.sharpnessScore != null && card.sharpnessScore < 0.25f) {
+                                    append(" · 偏糊")
+                                }
                                 if (card.tags.isNotEmpty()) {
                                     append(" · ")
                                     append(card.tags.take(4).joinToString(" / "))

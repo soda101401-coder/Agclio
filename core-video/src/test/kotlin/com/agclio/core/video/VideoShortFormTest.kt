@@ -291,4 +291,44 @@ class VideoShortFormTest {
         assertEquals(0L, result.keyframes.first().timeMs)
         assertTrue(result.keyframes.none { it.timeMs == 500L })
     }
+
+    @Test
+    fun shotIndexerAdaptiveIntervalsAndSegmentationWorkDeterministically() {
+        assertEquals(1_500L, VideoShotIndexer.computeScanIntervalMs(15_000L, ShotSamplingMode.ECO))
+        assertEquals(2_200L, VideoShotIndexer.computeScanIntervalMs(90_000L, ShotSamplingMode.ECO))
+        assertEquals(3_000L, VideoShotIndexer.computeScanIntervalMs(240_000L, ShotSamplingMode.ECO))
+
+        assertEquals(1_000L, VideoShotIndexer.computeScanIntervalMs(20_000L, ShotSamplingMode.AUTO))
+        assertEquals(1_500L, VideoShotIndexer.computeScanIntervalMs(120_000L, ShotSamplingMode.AUTO))
+        assertEquals(2_500L, VideoShotIndexer.computeScanIntervalMs(200_000L, ShotSamplingMode.AUTO))
+
+        assertEquals(500L, VideoShotIndexer.computeScanIntervalMs(60_000L, ShotSamplingMode.FINE))
+        assertEquals(1_000L, VideoShotIndexer.computeScanIntervalMs(360_000L, ShotSamplingMode.FINE))
+
+        // Hard cut at 2000ms + sharpest frame selection inside each shot
+        val dark = FloatArray(16) { 0.1f }
+        val bright = FloatArray(16) { 0.85f }
+        val samples = listOf(
+            VideoShotIndexer.FrameSampleMetrics(0L, dark, sharpnessScore = 0.45f),
+            VideoShotIndexer.FrameSampleMetrics(1_000L, dark, sharpnessScore = 0.92f),
+            VideoShotIndexer.FrameSampleMetrics(2_000L, bright, sharpnessScore = 0.50f),
+            VideoShotIndexer.FrameSampleMetrics(3_000L, bright, sharpnessScore = 0.88f),
+        )
+        val shots = VideoShotIndexer.segmentShotsFromSamples(samples, durationMs = 4_000L, mode = ShotSamplingMode.AUTO)
+        assertEquals(2, shots.size)
+        assertEquals(0L, shots[0].startMs)
+        assertEquals(2_000L, shots[0].endMs)
+        assertEquals(1_000L, shots[0].keyframeMs)
+        assertEquals(0.92f, shots[0].sharpnessScore, 1e-4f)
+        assertEquals(2_000L, shots[1].startMs)
+        assertEquals(4_000L, shots[1].endMs)
+        assertEquals(3_000L, shots[1].keyframeMs)
+
+        // Long static take (9s) splits into sub-shots in AUTO mode (> 4s threshold)
+        val staticSamples = (0L..8_000L step 1_000L).map { t ->
+            VideoShotIndexer.FrameSampleMetrics(t, dark, sharpnessScore = 0.7f)
+        }
+        val splitShots = VideoShotIndexer.segmentShotsFromSamples(staticSamples, durationMs = 9_000L, mode = ShotSamplingMode.AUTO)
+        assertTrue("Expected 9s take to split into >= 3 sub-shots", splitShots.size >= 3)
+    }
 }

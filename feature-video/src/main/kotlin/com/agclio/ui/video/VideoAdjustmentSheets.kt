@@ -44,6 +44,7 @@ import com.agclio.core.video.EditStyle
 import com.agclio.core.video.Media3VideoEngine
 import com.agclio.core.video.PRIMARY_ASSET_ID
 import com.agclio.core.video.ShortFormPreset
+import com.agclio.core.video.ShotSamplingMode
 import com.agclio.core.video.Token
 import com.agclio.ui.designsystem.DsBlockScanIndicator
 import com.agclio.data.local.LocalVoiceInstallTarget
@@ -304,6 +305,12 @@ internal fun VideoPackagingSheet(
 internal fun VideoAssetsSheet(
     plan: EditPlan,
     isAddingAsset: Boolean,
+    shotSamplingMode: ShotSamplingMode,
+    isIndexingShots: Boolean,
+    shotCount: Int,
+    contactSheetCount: Int,
+    onSelectSamplingMode: (ShotSamplingMode) -> Unit,
+    onIndexAssetPool: () -> Unit,
     onAddVideoAsset: () -> Unit,
     onAddAudioAsset: () -> Unit,
     onAddImageAsset: () -> Unit,
@@ -395,6 +402,76 @@ internal fun VideoAssetsSheet(
                         onClick = {},
                         showChevron = false,
                     )
+                }
+            }
+
+            DsSectionHeader("镜头识别与 3×3 拼图索引")
+            DsSlidingSelector(
+                options = listOf(
+                    DsSegmentOption(ShotSamplingMode.ECO, "省流"),
+                    DsSegmentOption(ShotSamplingMode.AUTO, "自动"),
+                    DsSegmentOption(ShotSamplingMode.FINE, "精细"),
+                ),
+                selected = shotSamplingMode,
+                onSelect = onSelectSamplingMode,
+                modifier = Modifier.fillMaxWidth(),
+                equalWidth = true,
+                size = DsSlidingSelectorSize.Slim,
+            )
+            val modeDesc = when (shotSamplingMode) {
+                ShotSamplingMode.ECO -> "长素材优先，降低抽帧密度，节省视觉 Token"
+                ShotSamplingMode.AUTO -> "按时长动态抽帧，自动切分长镜头并剔除模糊帧"
+                ShotSamplingMode.FINE -> "0.5 秒高密扫描，适合快切广告与动作卡点"
+            }
+            DsCard(
+                containerColor = dsGroupedCardColor(),
+                contentPadding = PaddingValues(0.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .dsRowPressHighlight()
+                        .clickable(
+                            enabled = !isIndexingShots,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onIndexAssetPool,
+                        )
+                        .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = if (isIndexingShots) "正在扫描镜头并合成拼图…" else "扫描并生成 3×3 镜头拼图",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = if (shotCount > 0 || contactSheetCount > 0) {
+                                "已索引 $shotCount 个镜头 · $contactSheetCount 张拼图 · $modeDesc"
+                            } else {
+                                modeDesc
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (isIndexingShots) {
+                        DsBlockScanIndicator(
+                            color = MaterialTheme.colorScheme.primary,
+                            blockCount = 4,
+                        )
+                    } else {
+                        Text(
+                            text = "扫描",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
             }
 
