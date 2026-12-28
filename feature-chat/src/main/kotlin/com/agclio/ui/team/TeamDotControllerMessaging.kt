@@ -73,8 +73,8 @@ internal fun TeamDotController.addAttachmentsFromUris(uris: List<Uri>) {
         val attId = "dot-att-${UUID.randomUUID()}"
         val job = scope.launch {
             try {
-                val staged = withContext(Dispatchers.IO) { stageAttachmentFromUri(attId, uri) }
-                if (staged == null) {
+                val stagedList = withContext(Dispatchers.IO) { stageAttachmentFromUri(attId, uri) }
+                if (stagedList.isEmpty()) {
                     AppToastHelper.showToast(
                         appContext.getString(com.agclio.core.resources.R.string.team_dot_attach_read_failed),
                         ChatToastType.ERROR,
@@ -82,11 +82,17 @@ internal fun TeamDotController.addAttachmentsFromUris(uris: List<Uri>) {
                     return@launch
                 }
                 if (convStore.activeThreadId.value != originThreadId) {
-                    withContext(Dispatchers.IO) { AttachedFiles.discardLocal(appContext, staged.payload) }
+                    withContext(Dispatchers.IO) {
+                        stagedList.forEach { AttachedFiles.discardLocal(appContext, it.payload) }
+                    }
                     return@launch
                 }
-                pendingPayloads[attId] = staged.payload
-                pendingAttachments.update { list -> list.filterNot { it.id == attId } + staged.ui }
+                val newIds = hashSetOf(attId)
+                stagedList.forEach { staged ->
+                    pendingPayloads[staged.ui.id] = staged.payload
+                    newIds.add(staged.ui.id)
+                }
+                pendingAttachments.update { list -> list.filterNot { it.id in newIds } + stagedList.map { it.ui } }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -134,7 +140,7 @@ private data class StagedDotAttachment(
     val payload: ChatAttachment,
 )
 
-private suspend fun TeamDotController.stageAttachmentFromUri(attId: String, uri: Uri): StagedDotAttachment? {
+private suspend fun TeamDotController.stageAttachmentFromUri(attId: String, uri: Uri): List<StagedDotAttachment> {
     val resolver = appContext.contentResolver
     var fileName = "attachment_${System.currentTimeMillis()}"
     var fileSize = -1L
@@ -158,35 +164,43 @@ private suspend fun TeamDotController.stageAttachmentFromUri(attId: String, uri:
     }
 
     if (mimeType.startsWith("image/")) {
-        val shrunk = ImageShrinker.fromUri(appContext, uri, mimeType, fileSize)
-        if (shrunk != null) {
-            val shrunkName = ImageShrinker.nameFor(fileName, shrunk)
-            val base = ChatAttachment(
-                id = attId,
-                name = shrunkName,
-                path = "",
-                isImage = true,
-                localUri = uri.toString(),
-                size = shrunk.bytes.size.toLong(),
-                mimeType = shrunk.mimeType,
-                base64 = Base64.encodeToString(shrunk.bytes, Base64.NO_WRAP),
-            )
-            val saved = resolver.openInputStream(uri)?.use { stream ->
-                AttachedFiles.saveLocal(appContext, base, stream, originalName = shrunkName, maxBytes = MAX_ATTACHMENT_BYTES)
-            } ?: AttachedFiles.saveLocal(appContext, base, shrunk.bytes.inputStream(), originalName = shrunkName, maxBytes = MAX_ATTACHMENT_BYTES)
-            return StagedDotAttachment(
-                ui = TeamDotAttachment(
-                    id = saved.id,
-                    name = saved.name,
-                    path = saved.path,
+        val shrunkList = ImageShrinker.fromUriBatch(appContext, uri, mimeType, fileSize)
+        if (shrunkList.isNotEmpty()) {
+            val tiled = shrunkList.size > 1
+            return shrunkList.mapIndexed { idx, shrunk ->
+                val itemId = if (idx == 0) attId else "dot-att-${UUID.randomUUID()}"
+                val shrunkName = ImageShrinker.nameForTile(fileName, shrunk, idx, shrunkList.size)
+                val base = ChatAttachment(
+                    id = itemId,
+                    name = shrunkName,
+                    path = "",
                     isImage = true,
-                    localUri = saved.localUri,
-                    size = saved.size,
-                    mimeType = saved.mimeType,
-                    reference = saved.reference,
-                ),
-                payload = saved,
-            )
+                    localUri = if (tiled) null else uri.toString(),
+                    size = shrunk.bytes.size.toLong(),
+                    mimeType = shrunk.mimeType,
+                    base64 = Base64.encodeToString(shrunk.bytes, Base64.NO_WRAP),
+                )
+                val saved = if (tiled) {
+                    AttachedFiles.saveLocal(appContext, base, shrunk.bytes.inputStream(), originalName = shrunkName, maxBytes = MAX_ATTACHMENT_BYTES)
+                } else {
+                    resolver.openInputStream(uri)?.use { stream ->
+                        AttachedFiles.saveLocal(appContext, base, stream, originalName = shrunkName, maxBytes = MAX_ATTACHMENT_BYTES)
+                    } ?: AttachedFiles.saveLocal(appContext, base, shrunk.bytes.inputStream(), originalName = shrunkName, maxBytes = MAX_ATTACHMENT_BYTES)
+                }
+                StagedDotAttachment(
+                    ui = TeamDotAttachment(
+                        id = saved.id,
+                        name = saved.name,
+                        path = saved.path,
+                        isImage = true,
+                        localUri = saved.localUri,
+                        size = saved.size,
+                        mimeType = saved.mimeType,
+                        reference = saved.reference,
+                    ),
+                    payload = saved,
+                )
+            }
         }
     }
 
@@ -204,18 +218,20 @@ private suspend fun TeamDotController.stageAttachmentFromUri(attId: String, uri:
                 base64 = Base64.encodeToString(inlineBytes, Base64.NO_WRAP),
             )
             val saved = AttachedFiles.saveLocal(appContext, base, inlineBytes.inputStream(), originalName = fileName, maxBytes = MAX_ATTACHMENT_BYTES)
-            return StagedDotAttachment(
-                ui = TeamDotAttachment(
-                    id = saved.id,
-                    name = saved.name,
-                    path = saved.path,
-                    isImage = false,
-                    localUri = saved.localUri,
-                    size = saved.size,
-                    mimeType = saved.mimeType,
-                    reference = false,
-                ),
-                payload = saved,
+            return listOf(
+                StagedDotAttachment(
+                    ui = TeamDotAttachment(
+                        id = saved.id,
+                        name = saved.name,
+                        path = saved.path,
+                        isImage = false,
+                        localUri = saved.localUri,
+                        size = saved.size,
+                        mimeType = saved.mimeType,
+                        reference = false,
+                    ),
+                    payload = saved,
+                )
             )
         }
     }
@@ -245,7 +261,7 @@ private suspend fun TeamDotController.stageAttachmentFromUri(attId: String, uri:
     )
     val savedLocal = resolver.openInputStream(uri)?.use { stream ->
         AttachedFiles.saveLocal(appContext, localBase, stream, originalName = fileName, maxBytes = MAX_ATTACHMENT_BYTES)
-    } ?: return null
+    } ?: return emptyList()
 
     var uploadedPath = ""
     val runtime = RuntimeEnvironments.current(appContext)
@@ -282,20 +298,22 @@ private suspend fun TeamDotController.stageAttachmentFromUri(attId: String, uri:
         path = uploadedPath,
         reference = uploadedPath.isNotBlank(),
     )
-    return StagedDotAttachment(
-        ui = TeamDotAttachment(
-            id = finalPayload.id,
-            name = finalPayload.name,
-            path = finalPayload.path,
-            isImage = false,
-            localUri = finalPayload.localUri,
-            size = finalPayload.size,
-            mimeType = finalPayload.mimeType,
-            reference = finalPayload.reference,
-            isUploading = false,
-            progress = 1f,
-        ),
-        payload = finalPayload,
+    return listOf(
+        StagedDotAttachment(
+            ui = TeamDotAttachment(
+                id = finalPayload.id,
+                name = finalPayload.name,
+                path = finalPayload.path,
+                isImage = false,
+                localUri = finalPayload.localUri,
+                size = finalPayload.size,
+                mimeType = finalPayload.mimeType,
+                reference = finalPayload.reference,
+                isUploading = false,
+                progress = 1f,
+            ),
+            payload = finalPayload,
+        )
     )
 }
 

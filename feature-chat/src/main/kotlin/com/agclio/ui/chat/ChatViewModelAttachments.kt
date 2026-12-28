@@ -209,40 +209,63 @@ internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: and
         if (attachmentFocus() != focus || !sameDestination()) return
 
         if (mimeType.startsWith("image/")) {
-            val shrunk = withContext(Dispatchers.IO) { com.agclio.data.files.ImageShrinker.fromUri(context, uri, mimeType, fileSize) }
+            val shrunkList = withContext(Dispatchers.IO) {
+                com.agclio.data.files.ImageShrinker.fromUriBatch(context, uri, mimeType, fileSize)
+            }
             if (attachmentFocus() != focus || !sameDestination()) return
-            if (shrunk != null) {
+            if (shrunkList.isNotEmpty()) {
                 // Use negotiated native image input; stage only when capability is unavailable.
                 if (isAcpActive && focus.first == null) {
-                    val imageBase64 = withContext(Dispatchers.IO) {
-                        android.util.Base64.encodeToString(shrunk.bytes, android.util.Base64.NO_WRAP)
+                    val encodedList = withContext(Dispatchers.IO) {
+                        shrunkList.map { android.util.Base64.encodeToString(it.bytes, android.util.Base64.NO_WRAP) }
                     }
                     if (attachmentFocus() != focus || !sameDestination()) return
-                    startCopy(uri, context, fileName, fileSize, mimeType, shrunk, imageBase64)
+                    val tiled = shrunkList.size > 1
+                    shrunkList.forEachIndexed { idx, shrunk ->
+                        val itemName = com.agclio.data.files.ImageShrinker.nameForTile(fileName, shrunk, idx, shrunkList.size)
+                        val itemSize = if (tiled) shrunk.bytes.size.toLong() else fileSize
+                        startCopy(
+                            uri = uri,
+                            context = context,
+                            fileName = itemName,
+                            fileSize = itemSize,
+                            mimeType = shrunk.mimeType,
+                            image = shrunk,
+                            imageBase64 = encodedList[idx],
+                            bytesOverride = if (tiled) shrunk.bytes else null,
+                        )
+                    }
                     return
                 }
-                val saved = withContext(Dispatchers.IO) {
-                    val attachment = ChatAttachment(
-                        id = newAttachmentId(),
-                        name = com.agclio.data.files.ImageShrinker.nameFor(fileName, shrunk),
-                        path = "",
-                        isImage = true,
-                        localUri = uri.toString(),
-                        size = shrunk.bytes.size.toLong(),
-                        mimeType = shrunk.mimeType,
-                        base64 = android.util.Base64.encodeToString(shrunk.bytes, android.util.Base64.NO_WRAP)
-                    )
-                    com.agclio.data.files.AttachedFiles.saveLocal(context, attachment,
-                        contentResolver.openInputStream(uri) ?: error("无法读取原始图片。"), fileName)
+                val savedList = withContext(Dispatchers.IO) {
+                    val tiled = shrunkList.size > 1
+                    shrunkList.mapIndexed { idx, shrunk ->
+                        val itemName = com.agclio.data.files.ImageShrinker.nameForTile(fileName, shrunk, idx, shrunkList.size)
+                        val attachment = ChatAttachment(
+                            id = newAttachmentId(),
+                            name = itemName,
+                            path = "",
+                            isImage = true,
+                            localUri = if (tiled) null else uri.toString(),
+                            size = shrunk.bytes.size.toLong(),
+                            mimeType = shrunk.mimeType,
+                            base64 = android.util.Base64.encodeToString(shrunk.bytes, android.util.Base64.NO_WRAP)
+                        )
+                        val stream = if (tiled) shrunk.bytes.inputStream()
+                            else contentResolver.openInputStream(uri) ?: error("无法读取原始图片。")
+                        com.agclio.data.files.AttachedFiles.saveLocal(context, attachment, stream, if (tiled) itemName else fileName)
+                    }
                 }
                 if (attachmentFocus() == focus && sameDestination()) {
-                    if (pendingBatch != null) pendingBatch.add(saved) else _attachments.update { it + saved }
+                    if (pendingBatch != null) pendingBatch.addAll(savedList) else _attachments.update { it + savedList }
                 } else {
-                    withContext(Dispatchers.IO) { com.agclio.data.files.AttachedFiles.discardLocal(context, saved) }
+                    withContext(Dispatchers.IO) {
+                        savedList.forEach { com.agclio.data.files.AttachedFiles.discardLocal(context, it) }
+                    }
                 }
                 return
             }
-            // an image Android cannot decode (e.g. TIFF) goes to the agent as a file
+            // an image Android cannot decode (e.g. multi-page TIFF) goes to the agent as a file
         }
         val isDshActive = !isAcpActive &&
             (store.currentConversation.value?.agent ?: newChatAgent.value) == AgentKind.DSH
@@ -311,7 +334,8 @@ internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: and
 
 internal fun ChatViewModel.startCopy(uri: android.net.Uri, context: android.content.Context, fileName: String, fileSize: Long, mimeType: String,
     image: com.agclio.data.files.ImageShrinker.Shrunk? = null,
-    imageBase64: String? = null) {
+    imageBase64: String? = null,
+    bytesOverride: ByteArray? = null) {
     val id = newAttachmentId()
     val connection = com.agclio.data.local.RustPublicServices.editorConnectionScope()
     val folder = com.agclio.data.files.AttachedFiles.newUploadFolder(
@@ -325,7 +349,7 @@ internal fun ChatViewModel.startCopy(uri: android.net.Uri, context: android.cont
         id = id,
         name = fileName,
         path = "",
-        localUri = uri.toString(),
+        localUri = if (bytesOverride != null) null else uri.toString(),
         size = fileSize,
         mimeType = image?.mimeType ?: mimeType,
         isImage = image != null,
@@ -354,7 +378,7 @@ internal fun ChatViewModel.startCopy(uri: android.net.Uri, context: android.cont
             var sentTotal = 0L
             var lastPercent = -1
             val result = com.agclio.data.files.FileExplorerApi.uploadScoped(
-                input = { context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("无法读取该文件") },
+                input = { bytesOverride?.inputStream() ?: context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("无法读取该文件") },
                 length = -1,
                 targetPath = "$folder/$safeName",
                 conflict = if (sharedUpload) "fail" else "rename",
@@ -423,18 +447,53 @@ internal fun ChatViewModel.addExplorerFilesImpl(entries: List<com.agclio.data.fi
                     reference = true
                 )
                 if (mime.startsWith("image/")) {
-                    val shrunk = try {
-                        shrinkBridgeImage(e, mime)
+                    val shrunkList = try {
+                        shrinkBridgeImageBatch(e, mime)
                     } catch (t: Throwable) {
                         if (t is kotlinx.coroutines.CancellationException) throw t
                         Log.w("ChatViewModel", "Could not prepare ${e.path} as an image: ${t.message}")
-                        null
+                        emptyList()
                     }
-                    if (shrunk != null) {
+                    if (shrunkList.size == 1) {
+                        val shrunk = shrunkList[0]
                         val encoded = withContext(Dispatchers.IO) {
                             android.util.Base64.encodeToString(shrunk.bytes, android.util.Base64.NO_WRAP)
                         }
                         att = att.copy(isImage = true, mimeType = shrunk.mimeType, base64 = encoded)
+                    } else if (shrunkList.size > 1) {
+                        val encodedList = withContext(Dispatchers.IO) {
+                            shrunkList.map { android.util.Base64.encodeToString(it.bytes, android.util.Base64.NO_WRAP) }
+                        }
+                        if (attachmentFocus() != focus) break
+                        shrunkList.forEachIndexed { idx, tile ->
+                            val tileName = com.agclio.data.files.ImageShrinker.nameForTile(e.name, tile, idx, shrunkList.size)
+                            if (idx == 0) {
+                                // Keep a single bridge-file reference with its original size; clear rawUrl so preview shows this tile.
+                                batch.add(
+                                    att.copy(
+                                        name = tileName,
+                                        url = null,
+                                        isImage = true,
+                                        mimeType = tile.mimeType,
+                                        base64 = encodedList[idx],
+                                    )
+                                )
+                            } else {
+                                batch.add(
+                                    ChatAttachment(
+                                        id = newAttachmentId(),
+                                        name = tileName,
+                                        path = "",
+                                        isImage = true,
+                                        size = tile.bytes.size.toLong(),
+                                        mimeType = tile.mimeType,
+                                        base64 = encodedList[idx],
+                                        reference = false,
+                                    )
+                                )
+                            }
+                        }
+                        continue
                     }
                 }
                 if (attachmentFocus() != focus) break
@@ -450,15 +509,15 @@ internal fun ChatViewModel.addExplorerFilesImpl(entries: List<com.agclio.data.fi
 
 
 /** The shrunk copy of an image on the bridge machine: read in place when this phone can, else downloaded (streamed) first. */
-internal suspend fun ChatViewModel.shrinkBridgeImage(e: com.agclio.data.files.ExplorerEntry, mime: String): com.agclio.data.files.ImageShrinker.Shrunk? =
+internal suspend fun ChatViewModel.shrinkBridgeImageBatch(e: com.agclio.data.files.ExplorerEntry, mime: String): List<com.agclio.data.files.ImageShrinker.Shrunk> =
     withContext(Dispatchers.IO) {
         val api = com.agclio.data.files.FileExplorerApi
-        if (api.isLocallyReadable(e.path)) return@withContext com.agclio.data.files.ImageShrinker.fromFile(java.io.File(e.path), mime)
-        if (e.size > ChatViewModel.MAX_IMAGE_DOWNLOAD_BYTES) return@withContext null
+        if (api.isLocallyReadable(e.path)) return@withContext com.agclio.data.files.ImageShrinker.fromFileBatch(java.io.File(e.path), mime)
+        if (e.size > ChatViewModel.MAX_IMAGE_DOWNLOAD_BYTES) return@withContext emptyList()
         val dir = java.io.File(getApplication<Application>().cacheDir, "attach-images").apply { mkdirs() }
         val tmp = java.io.File(dir, UUID.randomUUID().toString())
         try {
-            if (!api.download(e.path, tmp).ok) null else com.agclio.data.files.ImageShrinker.fromFile(tmp, mime)
+            if (!api.download(e.path, tmp).ok) emptyList() else com.agclio.data.files.ImageShrinker.fromFileBatch(tmp, mime)
         } finally {
             tmp.delete()
         }
