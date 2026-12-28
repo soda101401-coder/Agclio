@@ -33,7 +33,7 @@ import com.agclio.data.remote.ExternalMcpDecision
 import com.agclio.data.remote.ExternalMcpGateway
 import com.agclio.data.remote.ExternalMcpGateway.Check
 import com.agclio.ui.components.copyPlainTextToClipboard
-import com.agclio.ui.designsystem.AgclioDesign
+import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsInsetDivider
