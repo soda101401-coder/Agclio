@@ -80,6 +80,8 @@ object AcpRegistry {
         }
     }
 
+    fun catalogSnapshot(): List<AcpCatalogEntry>? = cachedCatalog
+
     fun loadCachedCatalog(context: Context): List<AcpCatalogEntry>? {
         cachedCatalog?.let { return it }
         val file = File(context.cacheDir, CACHE_FILE_NAME)

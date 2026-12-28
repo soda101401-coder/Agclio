@@ -203,9 +203,10 @@ internal fun AcpAccountDialog(
     var terminal by remember(provider.id) { mutableStateOf<LocalPtySession?>(null) }
     var nativeAccount by remember(provider.id, runtime.identity) { mutableStateOf<AcpNativeAccountReceipt?>(null) }
     var nativeLoading by remember(provider.id, runtime.identity) { mutableStateOf(false) }
+    var returnedFromTerminal by remember(provider.id, runtime.identity) { mutableStateOf(false) }
 
     val canNative = runtime.isInstalled && runtime.supportsStdio && !AuthPreferences.currentRemoteMode
-    fun nativeSignIn(method: AcpNativeSignInMethod? = null) {
+    fun nativeSignIn(method: AcpNativeSignInMethod? = null, checkOnly: Boolean = false) {
         if (busy || !canNative) return
         error = null
         busy = true
@@ -219,7 +220,7 @@ internal fun AcpAccountDialog(
                     val discovered = backend.discoverNativeSignIn(provider)
                     nativeAccount = discovered
                     // This is the user's explicit sign-in click, never a screen-open side effect.
-                    if (discovered.state !in setOf("authenticated", "not_required")) {
+                    if (!checkOnly && discovered.state !in setOf("authenticated", "not_required")) {
                         discovered.methods.singleOrNull()?.let { nativeAccount = backend.signInNative(discovered, it) }
                     }
                 }
@@ -350,6 +351,13 @@ internal fun AcpAccountDialog(
                         ))
                     }
                 }
+                if (!busy && canNative && (returnedFromTerminal || native?.accepted == true)) {
+                    add(AcpRowAction(
+                        title = context.getString(R.string.agclio_acp_dialog_refresh),
+                        icon = DsRoundedIcons.Refresh,
+                        onClick = { nativeSignIn(checkOnly = true) },
+                    ))
+                }
                 if (!busy && canTerminal) {
                     add(
                         AcpRowAction(
@@ -391,6 +399,7 @@ internal fun AcpAccountDialog(
             session.close()
             terminal = null
             nativeAccount = null
+            returnedFromTerminal = true
             backend.onTerminalLoginFinished()
         }
         AcpTerminalLoginDialog(

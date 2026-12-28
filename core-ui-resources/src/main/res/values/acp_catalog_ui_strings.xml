@@ -6,6 +6,11 @@
     <string name="agclio_acp_catalog_package">npx / uvx</string>
     <string name="agclio_acp_catalog_local_cli">Local CLI</string>
     <string name="agclio_acp_catalog_arm64_unavailable">No ARM64 package</string>
+    <string name="agclio_acp_catalog_title">Official ACP catalog</string>
+    <string name="agclio_acp_catalog_refresh">Refresh ACP catalog</string>
+    <string name="agclio_acp_catalog_filter">Filter</string>
+    <string name="agclio_acp_catalog_empty">The official ACP catalog is empty.</string>
+    <string name="agclio_acp_catalog_cached">Could not refresh. Showing the last loaded ACP catalog.</string>
     <string name="agclio_acp_catalog_catalog_count">Official ACP catalog (%1$d)</string>
     <string name="agclio_acp_catalog_loading">Loading catalog…</string>
     <string name="agclio_acp_catalog_registry_failed">Could not load the catalog. Check your connection, then refresh.</string>
@@ -15,5 +20,5 @@
     <string name="agclio_acp_catalog_node">Requires Node.js</string>
     <string name="agclio_acp_catalog_uv">Requires uv</string>
     <string name="agclio_acp_catalog_unavailable">Unavailable</string>
-    <string name="agclio_acp_catalog_account">Account</string>
+    <string name="agclio_acp_catalog_account">Account &amp; sign-in</string>
 </resources>

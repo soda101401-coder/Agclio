@@ -75,7 +75,6 @@ internal fun AcpBuiltInModesCard(
     runtime: RuntimeEnvironment,
     executables: Map<String, String>?,
     discovered: List<AcpProvider>,
-    registryLoaded: Boolean,
     checking: Boolean,
 ) {
     val context = LocalContext.current
@@ -126,7 +125,7 @@ internal fun AcpBuiltInModesCard(
                         val builtInCmdLabel = builtIn?.command?.joinToString(" ").orEmpty()
                         val detectionLabel = stringResource(when {
                             detectedBuiltIn != null || builtInInstalled == true -> R.string.agclio_acp_providers_detected
-                            !registryLoaded || checking || builtInInstalled == null -> R.string.agclio_acp_providers_checking
+                            checking || builtInInstalled == null -> R.string.agclio_acp_providers_checking
                             else -> R.string.agclio_acp_providers_not_detected
                         })
                         Spacer(Modifier.width(10.dp))
@@ -187,11 +186,7 @@ internal fun AcpInstalledProvidersSection(
     catalogById: Map<String, AcpCatalogEntry>,
     installStates: Map<String, AcpInstallState>,
     runningSessionsByProvider: Map<String, Int>,
-    executables: Map<String, String>?,
-    preferences: AcpPreferences,
     backend: AcpSessionFacade,
-    checking: Boolean,
-    onRunAction: (suspend () -> String) -> Unit,
     onOpenDetail: (AcpProvider) -> Unit,
     onOpenAccount: (AcpProvider) -> Unit,
     onEdit: (AcpProvider) -> Unit,

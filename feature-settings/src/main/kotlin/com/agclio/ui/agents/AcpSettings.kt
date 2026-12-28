@@ -27,7 +27,6 @@ import com.agclio.ui.designsystem.DsSettingsGroup
 import com.agclio.ui.designsystem.DsSettingsRow
 import com.agclio.ui.designsystem.DsStatusTone
 import com.agclio.ui.settings.ComponentTransferProgress
-import com.agclio.ui.settings.SettingsContentCard
 import com.agclio.ui.settings.SettingsSectionFooter
 import com.agclio.ui.settings.SettingsSwitch
 import androidx.compose.foundation.background
@@ -47,10 +46,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,9 +61,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
 import com.agclio.ui.designsystem.DsExpandableContent
 
 internal data class AcpRowAction(
@@ -216,86 +212,40 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     val isMusl = currentRuntime.capabilities.libc == RuntimeLibc.MUSL
     val runtimeLabel = RuntimeEnvironments.independentDistro(currentRuntime)?.title
         ?: currentRuntime.id.substringAfterLast(':')
-    val scope = rememberCoroutineScope()
 
-    var detailProviderId by remember { mutableStateOf<String?>(null) }
-    var editing by remember { mutableStateOf<AcpProvider?>(null) }
-    var editingExpandAdvanced by remember { mutableStateOf(false) }
-    var accountTarget by remember { mutableStateOf<AcpProvider?>(null) }
-    var deleting by remember { mutableStateOf<AcpProvider?>(null) }
-    val initialCatalog = remember { backend.cachedCatalog().orEmpty() }
-    var discovered by remember(currentRuntime.id) {
-        mutableStateOf(emptyList<AcpProvider>())
-    }
-    var catalog by remember { mutableStateOf(initialCatalog) }
-    var registryLoaded by remember { mutableStateOf(initialCatalog.isNotEmpty()) }
-    var registryAvailable by remember { mutableStateOf(true) }
-    var status by remember { mutableStateOf<String?>(null) }
-    var checking by remember { mutableStateOf(false) }
+    var detailProviderId by remember(installSelection) { mutableStateOf<String?>(null) }
+    var editing by remember(installSelection) { mutableStateOf<AcpProvider?>(null) }
+    var editingExpandAdvanced by remember(installSelection) { mutableStateOf(false) }
+    var accountProviderId by remember(installSelection) { mutableStateOf<String?>(null) }
+    var deleting by remember(installSelection) { mutableStateOf<AcpProvider?>(null) }
+    var discovered by remember(installSelection) { mutableStateOf(emptyList<AcpProvider>()) }
+    var catalog by remember(backend) { mutableStateOf(backend.catalogSnapshot().orEmpty()) }
+    var catalogLoading by remember { mutableStateOf(true) }
+    var catalogAvailable by remember { mutableStateOf(true) }
+    var catalogRefresh by remember { mutableIntStateOf(0) }
+    var checking by remember(installSelection) { mutableStateOf(true) }
 
-    fun runAction(action: suspend () -> String) {
-        checking = true
-        status = null
-        scope.launch {
-            try {
-                status = action()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                status = failure.message ?: context.getString(R.string.agclio_acp_overview_probe_failed)
-            } finally {
-                checking = false
-            }
-        }
-    }
-
-    suspend fun syncCatalogAndLocal(forceRefresh: Boolean): String = coroutineScope {
-        val initialKnownCatalog = catalog
-        val catalogDeferred = async {
-            val result = backend.fetchCatalog(forceRefresh = forceRefresh)
+    LaunchedEffect(backend, catalogRefresh) {
+        catalogLoading = true
+        try {
+            if (catalog.isEmpty()) backend.loadCachedCatalog()?.let { catalog = it }
+            val result = backend.fetchCatalog(forceRefresh = catalogRefresh != 0)
             catalog = result.catalog
-            registryAvailable = result.registryAvailable
-            registryLoaded = true
-            result
+            catalogAvailable = result.registryAvailable
+        } finally {
+            catalogLoading = false
         }
-        suspend fun runLocalScan(entries: List<AcpCatalogEntry>): Result<List<AcpProvider>> = try {
-            val found = backend.scanLocalProviders(entries)
-            discovered = found
-            Result.success(found)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            Result.failure(failure)
-        }
-        val localDeferred = async { runLocalScan(initialKnownCatalog) }
-        val catalogResult = catalogDeferred.await()
-        val initialLocalResult = localDeferred.await()
-        val finalLocalResult = if (catalogResult.catalog != initialKnownCatalog && initialLocalResult.isSuccess) {
-            runLocalScan(catalogResult.catalog)
-        } else {
-            initialLocalResult
-        }
-        val source = if (catalogResult.registryAvailable) {
-            context.getString(R.string.agclio_acp_overview_registry_count, catalogResult.catalog.size)
-        } else context.getString(R.string.agclio_acp_overview_offline_catalog)
-        val localSummary = finalLocalResult.fold(
-            onSuccess = { context.getString(R.string.agclio_acp_overview_local_count, it.size) },
-            onFailure = { context.getString(R.string.agclio_acp_overview_local_unavailable) },
-        )
-        context.getString(R.string.agclio_acp_overview_refreshed, localSummary, source)
     }
 
-    LaunchedEffect(currentRuntime.id, currentRuntime.isInstalled, envCheckRevision, resumeRevision) {
+    LaunchedEffect(installSelection, currentRuntime.isInstalled, envCheckRevision, resumeRevision) {
         checking = true
         try {
-            syncCatalogAndLocal(forceRefresh = false)
+            discovered = backend.scanLocalProviders(installSelection)
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (failure: Exception) {
-            if (catalog.isEmpty()) registryAvailable = false
-            status = failure.message
+        } catch (_: Exception) {
+            // Registered providers remain on the most recent Rust projection for this selection.
         } finally {
-            registryLoaded = true
             checking = false
         }
     }
@@ -320,7 +270,6 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             runtime = currentRuntime,
             executables = executables,
             discovered = discovered,
-            registryLoaded = registryLoaded,
             checking = checking,
         )
     }
@@ -331,10 +280,6 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     )
     if (!runtimeReady) {
         DsHintBanner(text = stringResource(R.string.agclio_acp_overview_install_linux), tone = DsStatusTone.WARNING)
-    }
-
-    status?.let { msg ->
-        DsHintBanner(text = msg, tone = DsStatusTone.NEUTRAL)
     }
 
     val addProviderLabel = stringResource(R.string.agclio_acp_overview_add)
@@ -481,13 +426,9 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             catalogById = catalogById,
             installStates = installStates,
             runningSessionsByProvider = runningSessionsByProvider,
-            executables = executables,
-            preferences = preferences,
             backend = backend,
-            checking = checking,
-            onRunAction = ::runAction,
             onOpenDetail = { detailProviderId = it.id },
-            onOpenAccount = { accountTarget = it },
+            onOpenAccount = { accountProviderId = it.id },
             onEdit = { editing = it },
             onDelete = { deleting = it },
         )
@@ -498,13 +439,13 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
         catalog = catalog,
         providersByRegistryId = providersByRegistryId,
         installStates = installStates,
-        registryLoaded = registryLoaded,
-        registryAvailable = registryAvailable,
-        checking = checking,
+        loading = catalogLoading,
+        registryAvailable = catalogAvailable,
+        onRefresh = { catalogRefresh++ },
         isMusl = isMusl,
         hasNode = hasNode,
         hasUv = hasUv,
-        onOpenAccount = { accountTarget = it },
+        onOpenAccount = { accountProviderId = it.id },
         onDelete = { deleting = it },
     )
 
@@ -522,19 +463,19 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             preferences = preferences,
             backend = backend,
             onBack = { detailProviderId = null },
-            onOpenAccount = { accountTarget = it },
+            onOpenAccount = { accountProviderId = it.id },
             onEdit = { editing = it },
             onDelete = { deleting = it },
         )
     }
 
-    accountTarget?.let { target ->
+    providers.firstOrNull { it.id == accountProviderId }?.let { target ->
         AcpAccountDialog(
             provider = target,
             backend = backend,
-            onDismiss = { accountTarget = null },
+            onDismiss = { accountProviderId = null },
             onConfigureEnv = {
-                accountTarget = null
+                accountProviderId = null
                 editingExpandAdvanced = true
                 editing = target
             },

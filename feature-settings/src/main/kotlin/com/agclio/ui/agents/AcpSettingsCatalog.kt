@@ -12,7 +12,8 @@ import com.agclio.theme.AppColors
 import com.agclio.theme.QuotaGreen
 import com.agclio.ui.components.AcpAgentIcon
 import com.agclio.ui.designsystem.DsActionItem
-import com.agclio.ui.designsystem.DsAdaptiveSlidingSelector
+import com.agclio.ui.designsystem.DsEmptyState
+import com.agclio.ui.designsystem.DsEmptyStateKind
 import com.agclio.ui.designsystem.DsAnchoredPopup
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
@@ -21,14 +22,13 @@ import com.agclio.ui.designsystem.DsHairlineDivider
 import com.agclio.ui.designsystem.DsHintBanner
 import com.agclio.ui.designsystem.DsIconButton
 import com.agclio.ui.designsystem.DsLoadingRow
+import com.agclio.ui.designsystem.DsOptionRow
 import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.DsSectionHeader
 import com.agclio.ui.designsystem.DsSegmentOption
 import com.agclio.ui.designsystem.DsSettingsGroup
-import com.agclio.ui.designsystem.DsSlidingSelectorStyle
 import com.agclio.ui.designsystem.DsStatusTone
 import com.agclio.ui.designsystem.DsSearchField
-import com.agclio.ui.settings.SettingsContentCard
 import com.agclio.ui.settings.SettingsDesign
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -79,9 +79,9 @@ internal fun AcpOfficialCatalogSection(
     catalog: List<AcpCatalogEntry>,
     providersByRegistryId: Map<String, AcpProvider>,
     installStates: Map<String, AcpInstallState>,
-    registryLoaded: Boolean,
+    loading: Boolean,
     registryAvailable: Boolean,
-    checking: Boolean,
+    onRefresh: () -> Unit,
     isMusl: Boolean,
     hasNode: Boolean,
     hasUv: Boolean,
@@ -93,16 +93,39 @@ internal fun AcpOfficialCatalogSection(
     var searchQuery by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(AcpCatalogFilter.ALL) }
 
-    if (registryLoaded && registryAvailable && catalog.isEmpty()) return
-    DsSectionHeader(stringResource(R.string.agclio_acp_catalog_catalog_count, catalog.size))
-    if (!registryLoaded && checking) {
+    DsSectionHeader(
+        title = if (catalog.isEmpty()) stringResource(R.string.agclio_acp_catalog_title)
+            else stringResource(R.string.agclio_acp_catalog_catalog_count, catalog.size),
+        trailingAction = {
+            DsIconButton(
+                icon = DsRoundedIcons.Refresh,
+                label = stringResource(R.string.agclio_acp_catalog_refresh),
+                loading = loading && catalog.isNotEmpty(),
+                enabled = !loading,
+                onClick = onRefresh,
+            )
+        },
+    )
+    if (loading && catalog.isEmpty()) {
         DsLoadingRow(stringResource(R.string.agclio_acp_catalog_loading))
-    } else if (!registryAvailable && catalog.isEmpty()) {
+    }
+    if (!registryAvailable && !loading) {
         DsHintBanner(
-            text = stringResource(R.string.agclio_acp_catalog_registry_failed),
+            text = stringResource(if (catalog.isEmpty()) R.string.agclio_acp_catalog_registry_failed
+                else R.string.agclio_acp_catalog_cached),
             tone = DsStatusTone.WARNING,
+            actionLabel = stringResource(R.string.shared_tools_retry),
+            onAction = onRefresh,
         )
-    } else if (catalog.isNotEmpty()) {
+    }
+    if (catalog.isEmpty() && registryAvailable && !loading) {
+        DsEmptyState(
+            icon = DsRoundedIcons.Download,
+            title = stringResource(R.string.agclio_acp_catalog_empty),
+            kind = DsEmptyStateKind.INLINE,
+        )
+    }
+    if (catalog.isNotEmpty()) {
         val visibleCatalog = remember(catalog, providersByRegistryId, searchQuery, filter) {
             val q = searchQuery.trim().lowercase()
             catalog
@@ -135,23 +158,21 @@ internal fun AcpOfficialCatalogSection(
                 clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
                 modifier = Modifier.fillMaxWidth(),
             )
-            DsAdaptiveSlidingSelector(
-                options = AcpCatalogFilter.entries.map { DsSegmentOption(it.name, stringResource(it.labelRes)) },
-                selected = filter.name,
-                onSelect = { name ->
-                    AcpCatalogFilter.entries.firstOrNull { it.name == name }?.let { filter = it }
-                },
-                style = DsSlidingSelectorStyle.HighContrast,
-            )
+            DsSettingsGroup(1) {
+                DsOptionRow(
+                    title = stringResource(R.string.agclio_acp_catalog_filter),
+                    options = AcpCatalogFilter.entries.map { DsSegmentOption(it, stringResource(it.labelRes)) },
+                    selected = filter,
+                    onSelect = { filter = it },
+                )
+            }
 
             if (visibleCatalog.isEmpty()) {
-                SettingsContentCard {
-                    Text(
-                        text = stringResource(R.string.agclio_acp_catalog_no_results),
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                DsEmptyState(
+                    icon = DsRoundedIcons.Search,
+                    title = stringResource(R.string.agclio_acp_catalog_no_results),
+                    kind = DsEmptyStateKind.SEARCH,
+                )
             } else {
                 DsSettingsGroup(visibleCatalog.size, itemKey = { visibleCatalog[it].id }) { index ->
                     val entry = visibleCatalog[index]
@@ -227,26 +248,25 @@ internal fun AcpOfficialCatalogSection(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
+                                val installAvailable = entry.supportedOnArm64 && !needsGlibcOnly
+                                val account = installedProvider?.takeIf { !installAvailable || (!retry && !hasUpdate) }
                                 val actionLabel = when {
                                     busy -> stringResource(R.string.shared_tools_working)
-                                    !entry.supportedOnArm64 || needsGlibcOnly -> stringResource(R.string.agclio_acp_catalog_unavailable)
+                                    account != null -> stringResource(R.string.agclio_acp_catalog_account)
+                                    !installAvailable -> stringResource(R.string.agclio_acp_catalog_unavailable)
                                     retry -> stringResource(R.string.shared_tools_retry)
-                                    installedProvider == null -> stringResource(R.string.shared_tools_install)
                                     hasUpdate -> stringResource(R.string.agclio_acp_providers_update)
-                                    else -> stringResource(R.string.agclio_acp_catalog_account)
+                                    else -> stringResource(R.string.shared_tools_install)
                                 }
                                 val actionKind = when {
                                     busy -> DsButtonKind.SECONDARY
-                                    !entry.supportedOnArm64 || needsGlibcOnly -> DsButtonKind.TEXT
-                                    retry || installedProvider == null || hasUpdate -> DsButtonKind.PRIMARY
-                                    else -> DsButtonKind.TEXT
+                                    account != null || !installAvailable -> DsButtonKind.TEXT
+                                    else -> DsButtonKind.PRIMARY
                                 }
-                                val actionEnabled = !busy && entry.supportedOnArm64 && !needsGlibcOnly
-                                val actionClick: () -> Unit = when {
-                                    busy -> { {} }
-                                    !entry.supportedOnArm64 || needsGlibcOnly -> { {} }
-                                    retry || installedProvider == null || hasUpdate -> { { AcpAgentInstaller.install(context, entry) } }
-                                    else -> { { onOpenAccount(installedProvider) } }
+                                val actionEnabled = !busy && (account != null || installAvailable)
+                                val actionClick: () -> Unit = {
+                                    if (account != null) onOpenAccount(account)
+                                    else if (installAvailable) AcpAgentInstaller.install(context, entry)
                                 }
                                 DsButton(
                                     text = actionLabel,
@@ -282,16 +302,24 @@ internal fun AcpOfficialCatalogSection(
                                                     }
                                                 )
                                             }
-                                            if (installedProvider != null && entry.supportedOnArm64) {
-                                                DsActionItem(
+                                            if (installedProvider != null) {
+                                                if (account == null) DsActionItem(
+                                                    text = { Text(stringResource(R.string.agclio_acp_catalog_account)) },
+                                                    leadingIcon = { Icon(DsRoundedIcons.Key, null) },
+                                                    onClick = {
+                                                        menuOpen = false
+                                                        onOpenAccount(installedProvider)
+                                                    },
+                                                )
+                                                if (installAvailable) DsActionItem(
                                                     text = { Text(stringResource(R.string.agclio_acp_providers_reinstall)) },
                                                     leadingIcon = { Icon(DsRoundedIcons.Download, null) },
                                                     onClick = {
                                                         menuOpen = false
                                                         AcpAgentInstaller.install(context, entry)
-                                                    }
+                                                    },
                                                 )
-                                                DsHairlineDivider()
+                                                if (account == null || installAvailable || entry.website != null) DsHairlineDivider()
                                                 DsActionItem(
                                                     text = { Text(stringResource(R.string.agclio_acp_providers_uninstall_remove), color = AppColors.danger) },
                                                     leadingIcon = { Icon(DsRoundedIcons.Delete, null, tint = AppColors.danger) },

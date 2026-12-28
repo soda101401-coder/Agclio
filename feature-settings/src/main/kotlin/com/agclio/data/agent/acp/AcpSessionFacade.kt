@@ -109,42 +109,25 @@ class AcpSessionFacade private constructor(
     val backgroundReadinessChanges: StateFlow<Long> = _backgroundReadinessChanges.asStateFlow()
 
 
-    private var catalogCache: List<AcpCatalogEntry>? = null
+    // The official install catalog is not the Rust registry of installed/configured providers.
+    fun catalogSnapshot(): List<AcpCatalogEntry>? = AcpRegistry.catalogSnapshot()
 
-    // ---- Registry & discovery (delegated to Rust /api/v2/acp) ----
-
-    fun cachedCatalog(): List<AcpCatalogEntry>? = catalogCache ?: AcpRegistry.loadCachedCatalog(app)
-
-    suspend fun fetchCatalog(forceRefresh: Boolean = false): AcpCatalogResult {
-        if (!forceRefresh) {
-            cachedCatalog()?.let { return AcpCatalogResult(it, registryAvailable = true) }
-        }
-        if (!RustPublicServices.hasSharedBridgeCapability(AgclioSessionClient.CAPABILITY)) {
-            return AcpCatalogResult(cachedCatalog().orEmpty(), registryAvailable = false)
-        }
-        return v2Services.getAcpRegistry().fold(
-            onSuccess = { resp ->
-                val mapped = resp.providers.map { dto ->
-                    AcpCatalogEntry(
-                        id = dto.registryId ?: dto.id,
-                        name = dto.name,
-                        version = dto.version.orEmpty(),
-                        description = "",
-                        iconUrl = dto.iconUrl,
-                    )
-                }
-                catalogCache = mapped
-                AcpCatalogResult(mapped, registryAvailable = true)
-            },
-            onFailure = {
-                AcpCatalogResult(cachedCatalog().orEmpty(), registryAvailable = false)
-            },
-        )
+    suspend fun loadCachedCatalog(): List<AcpCatalogEntry>? = withContext(Dispatchers.IO) {
+        AcpRegistry.loadCachedCatalog(app)
     }
 
-    suspend fun scanLocalProviders(
-        @Suppress("UNUSED_PARAMETER") entries: List<AcpCatalogEntry> = emptyList(),
-    ): List<AcpProvider> = AcpPreferences.get(app).refreshRegistry(discover = true)
+    suspend fun fetchCatalog(forceRefresh: Boolean = false): AcpCatalogResult = withContext(Dispatchers.IO) {
+        try {
+            AcpCatalogResult(AcpRegistry.fetchCatalog(app, forceRefresh), registryAvailable = true)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            AcpCatalogResult(AcpRegistry.loadCachedCatalog(app).orEmpty(), registryAvailable = false)
+        }
+    }
+
+    suspend fun scanLocalProviders(selection: AcpPreferences.RegistrySelection): List<AcpProvider> =
+        AcpPreferences.get(app).refreshRegistry(discover = true, selection = selection)
 
     fun saveRegistryProvider(provider: AcpProvider, onSaved: () -> Unit = {}) {
         val preferences = AcpPreferences.get(app)

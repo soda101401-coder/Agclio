@@ -54,6 +54,13 @@ class AcpRegistryTest {
                 }
               },
               {
+                "id":"uvx-agent",
+                "name":"UVX Agent",
+                "distribution":{
+                  "uvx":{"package":"example-acp==1.0.0","args":["--acp"]}
+                }
+              },
+              {
                 "id":"x64-only",
                 "name":"X64 Only",
                 "version":"1.0.0",
@@ -66,7 +73,7 @@ class AcpRegistryTest {
             ]}
         """.trimIndent())
 
-        assertEquals(3, catalog.size)
+        assertEquals(4, catalog.size)
         val amp = catalog[0]
         assertTrue(amp.supportedOnArm64)
         assertTrue(amp.hasDownloadableBinary)
@@ -79,7 +86,12 @@ class AcpRegistryTest {
         assertEquals("@augmentcode/auggie@0.37.0", auggie.npx?.packageSpec)
         assertEquals(mapOf("AUGMENT_DISABLE_AUTO_UPDATE" to "1"), auggie.npx?.env)
 
-        val x64 = catalog[2]
+        val uvx = catalog[2]
+        assertTrue(uvx.supportedOnArm64)
+        assertEquals("example-acp==1.0.0", uvx.uvx?.packageSpec)
+        assertEquals(listOf("--acp"), uvx.uvx?.args)
+
+        val x64 = catalog[3]
         assertFalse(x64.supportedOnArm64)
         assertEquals("仅 x86_64", x64.primaryDistributionLabel)
     }
