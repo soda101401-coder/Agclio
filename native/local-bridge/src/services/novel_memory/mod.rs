@@ -6,4 +6,4 @@ pub mod store;
 #[cfg(test)]
 mod tests;
 
-pub use api::routes;
+pub use api::routes_with_home;

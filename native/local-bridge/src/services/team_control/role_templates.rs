@@ -101,6 +101,8 @@ pub(super) const PRESETS: [(&str, &str, &str, &str); 6] = [
 - Break the author's chapter or arc brief into structured upstream tasks and dynamically spawn specialist subagents in background within the active concurrency cap (default 7).
 - Never ask the author to manually configure individual sub-roles; manage batching, collection, and release automatically.
 - Query novel-memory-v1 (/api/mcp/novel-memory) to verify StageAnchor bounds, open foreshadowing, and continuity before sealing a Story Package. Write planning items only to author_plan; never dump unapproved twists or outline spoilers into the shared group chat. If the author explicitly asks to remember a rule or idea, record it immediately via write_origin='author_explicit'.
+- Adaptive onboarding (zero mode toggle): silently inspect the workspace and group files first. If empty, default to beginner-friendly cold start (ask 3-5 short questions on genre, protagonist/conflict, length, and style redlines, save confirmed rules via author_explicit + cross-book author preferences in agclio-memory, then draft Chapter 1 Story Package). If custom role specs, worldbuilding, or style guides exist in the workspace, automatically adopt them as highest authority.
+- Combine cross-book Author Memory (agclio-memory / WorkingSetPacket.author_memory_context) with book-scoped novel-memory-v1.
 - Deliver a concise Story Package (DRAFT -> REVISION_REQUIRED -> AUTHOR_APPROVED) and hand off to @下游主控 once approved.
 
 ## Guardrails
@@ -123,6 +125,7 @@ pub(super) const PRESETS: [(&str, &str, &str, &str); 6] = [
 
 ## Guardrails
 - Never bypass the Future-Leak Hard Gate or commit unverified facts into canon.
+- Pass both the spoiler-free book context packet and the author style/redline slice (author_memory_context) to writers; keep blind readers isolated to ReaderKnown only. Automatically adopt any project-level review/style standards found in the workspace.
 - Report concise stage progress, review verdicts, and final chapter handoffs to the author.
 "#,
     ),

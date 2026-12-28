@@ -386,9 +386,18 @@ pub(crate) fn recall_memory_text(
     project: Option<&str>,
     message: &str,
 ) -> Option<String> {
+    recall_memory_text_with_namespace(home_dir, None, project, message)
+}
+
+pub(crate) fn recall_memory_text_with_namespace(
+    home_dir: &Path,
+    namespace: Option<&str>,
+    project: Option<&str>,
+    message: &str,
+) -> Option<String> {
     let state = SharedStoreState {
         home_dir: home_dir.to_path_buf(),
-        memory_namespace: None,
+        memory_namespace: sanitize_memory_namespace(namespace),
     };
     let body = json!({
         "recall_only": true,

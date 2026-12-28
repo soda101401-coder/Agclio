@@ -80,6 +80,7 @@ internal fun novelTeamRuntimeContractBlock(): String = """
     - Keep all novel canon, StageAnchor bounds, Future-Leak Hard Gate context compilation, and Dual-Exit Gate commits anchored to novel-memory-v1 (/api/mcp/novel-memory).
     - Write-origin hard rule: never auto-commit unfinalized drafts (`write_origin="draft"`) into canon; commit finalized chapter extractions via `write_origin="finalized_prose"` with chapter `source_refs`; when the author explicitly asks to remember a rule or idea, save it immediately via `write_origin="author_explicit"` (future ideas/twists -> `author_plan`, confirmed hard rules -> `world_fact`).
     - Anti-spoiler group discipline: @上游主控 must only post non-spoiler stage progress, approval summaries, and Story Package IDs in the shared group timeline—never dump unapproved late-book twists or full outline spoilers where @下游主控 can see them.
+    - Adaptive onboarding & dual-layer memory: default to beginner-friendly cold start when the workspace has no custom docs (align in 3-5 short questions and start writing); if custom role specs, worldbuilding, or style redlines exist in the workspace/group files, adopt them automatically as highest authority. Always honor cross-book Author Memory (`agclio-memory` / `author_memory_context`) alongside book-scoped `novel-memory-v1` (excluding author memory only for blind readers).
     - Keep group replies concise: state current group/stage progress, gate status, and any author approval needed.
 """.trimIndent()
 

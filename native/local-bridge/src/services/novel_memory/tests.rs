@@ -975,3 +975,126 @@ async fn mcp_role_header_locks_epistemic_view_against_spoofed_role() {
     assert!(!packet_ids.contains(&"plan_locked_twist"));
     assert_eq!(payload["manifest"]["cue"]["role"].as_str(), Some("writer"));
 }
+
+#[tokio::test]
+async fn author_memory_is_merged_into_leads_and_writers_but_hidden_from_blind_reader() {
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+
+    // Seed cross-book author writing preferences in both default and dot namespaces of Agclio's unified memory store
+    let global_mem_dir = home.path().join(".antigem").join("memory").join("global");
+    std::fs::create_dir_all(&global_mem_dir).unwrap();
+    std::fs::write(
+        global_mem_dir.join("author-style.md"),
+        "---\ndescription: 作者跨书文风偏好与红线\nmode: always\n---\n拒绝翻译腔与说教，保持冷静克制的硬科幻叙事节奏。\n",
+    )
+    .unwrap();
+    let dot_mem_dir = home.path().join(".antigem").join("memory-dot").join("global");
+    std::fs::create_dir_all(&dot_mem_dir).unwrap();
+    std::fs::write(
+        dot_mem_dir.join("dot-author-habit.md"),
+        "---\ndescription: 作者在 dot 中沉淀的协作习惯\nmode: always\n---\n每章结尾留一个可验证的物理或信息钩子。\n",
+    )
+    .unwrap();
+
+    let store = JsonlGraphStore::open(project.path()).unwrap();
+    let mut fact = make_node(
+        "fact_author_bridge",
+        NodeKind::WorldChange,
+        "轨道站编号",
+        "前哨站编号为L2-09",
+        1,
+        EpistemicLayer::WorldFact,
+        vec![],
+    );
+    fact.source_refs.clear();
+    let mut twist = make_node(
+        "plan_author_bridge",
+        NodeKind::OpenThread,
+        "隐藏反转",
+        "站长是克隆体",
+        1,
+        EpistemicLayer::AuthorPlan,
+        vec![],
+    );
+    twist.source_refs.clear();
+    let cand = store
+        .propose_delta(StateDeltaProposal {
+            title: "作者与作品双层记忆测试".to_owned(),
+            proposer_role: "novel-upstream-lead".to_owned(),
+            story_seq: 1,
+            write_origin: WriteOrigin::AuthorExplicit,
+            author_instruction_excerpt: Some("记一下轨道站编号和后期反转".to_owned()),
+            nodes_to_add: vec![fact, twist],
+            edges_to_add: Vec::new(),
+            node_ids_to_resolve: Vec::new(),
+        })
+        .unwrap();
+    store.commit_candidate(&cand.id, None).unwrap();
+
+    let state = NovelMemoryState::with_home(project.path().to_path_buf(), home.path().to_path_buf());
+
+    // 1. Writer gets cross-book author_memory_context AND WorldFact, but NOT AuthorPlan
+    let writer_resp = novel_memory_mcp(
+        axum::extract::State(state.clone()),
+        axum::http::HeaderMap::new(),
+        axum::Json(serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 101,
+            "method": "tools/call",
+            "params": {
+                "name": "novel_memory_compile",
+                "arguments": {
+                    "project_path": project.path().to_string_lossy(),
+                    "role": "writer",
+                    "story_seq": 5,
+                    "scene_goal": "轨道站与叙事节奏",
+                    "char_budget": 8000
+                }
+            }
+        })),
+    )
+    .await;
+    let writer_body = axum::body::to_bytes(writer_resp.into_body(), 1024 * 1024).await.unwrap();
+    let writer_v: serde_json::Value = serde_json::from_slice(&writer_body).unwrap();
+    let writer_payload: serde_json::Value =
+        serde_json::from_str(writer_v["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    let author_ctx = writer_payload["packet"]["author_memory_context"].as_str().unwrap_or("");
+    assert!(author_ctx.contains("拒绝翻译腔与说教"), "expected default author memory in writer packet, got: {author_ctx}");
+    assert!(author_ctx.contains("物理或信息钩子"), "expected dot author memory in writer packet, got: {author_ctx}");
+    let writer_ids: Vec<&str> = writer_payload["packet"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|i| i["node_id"].as_str())
+        .collect();
+    assert!(writer_ids.contains(&"fact_author_bridge"));
+    assert!(!writer_ids.contains(&"plan_author_bridge"));
+
+    // 2. Blind reader gets NO author_memory_context (pure blind reading)
+    let reader_resp = novel_memory_mcp(
+        axum::extract::State(state),
+        axum::http::HeaderMap::new(),
+        axum::Json(serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 102,
+            "method": "tools/call",
+            "params": {
+                "name": "novel_memory_compile",
+                "arguments": {
+                    "project_path": project.path().to_string_lossy(),
+                    "role": "blind_reader",
+                    "story_seq": 5,
+                    "scene_goal": "轨道站",
+                    "char_budget": 8000
+                }
+            }
+        })),
+    )
+    .await;
+    let reader_body = axum::body::to_bytes(reader_resp.into_body(), 1024 * 1024).await.unwrap();
+    let reader_v: serde_json::Value = serde_json::from_slice(&reader_body).unwrap();
+    let reader_payload: serde_json::Value =
+        serde_json::from_str(reader_v["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert!(reader_payload["packet"].get("author_memory_context").is_none());
+}

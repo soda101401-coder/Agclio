@@ -390,6 +390,8 @@ pub struct WorkingSetPacket {
     pub role: String,
     pub story_seq: u64,
     pub scene_goal: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub author_memory_context: String,
     pub items: Vec<WorkingSetItem>,
     pub edges: Vec<WorkingSetEdge>,
     pub total_chars: usize,

@@ -1,4 +1,4 @@
-use super::compiler::compile_working_memory;
+use super::compiler::{compile_working_memory, role_allows_author_memory};
 use super::model::*;
 use super::store::{JsonlGraphStore, MemoryStore};
 use crate::services::mcp_protocol::negotiate_mcp_protocol_version;
@@ -18,6 +18,7 @@ use std::sync::{Arc, RwLock};
 #[derive(Clone)]
 pub struct NovelMemoryState {
     pub projects_dir: PathBuf,
+    pub home_dir: Option<PathBuf>,
     stores: Arc<RwLock<HashMap<PathBuf, Arc<JsonlGraphStore>>>>,
 }
 
@@ -25,7 +26,50 @@ impl NovelMemoryState {
     pub fn new(projects_dir: PathBuf) -> Self {
         Self {
             projects_dir,
+            home_dir: None,
             stores: Arc::new(RwLock::new(HashMap::new())),
+        }
+    }
+
+    pub fn with_home(projects_dir: PathBuf, home_dir: PathBuf) -> Self {
+        Self {
+            projects_dir,
+            home_dir: Some(home_dir),
+            stores: Arc::new(RwLock::new(HashMap::new())),
+        }
+    }
+
+    pub fn recall_author_memory(&self, project_root: &Path, cue: &CompileCue) -> String {
+        if !role_allows_author_memory(&cue.role) {
+            return String::new();
+        }
+        let Some(home) = self.home_dir.as_deref() else {
+            return String::new();
+        };
+        let query = if cue.scene_goal.trim().is_empty() {
+            cue.focus_entities.join(" ")
+        } else {
+            cue.scene_goal.clone()
+        };
+        let project_str = project_root.to_string_lossy();
+        let mut blocks: Vec<String> = Vec::new();
+        for ns in [Some("dot"), None] {
+            if let Some(raw) = crate::services::mcp_memory::recall_memory_text_with_namespace(
+                home,
+                ns,
+                Some(&project_str),
+                &query,
+            ) {
+                let t = raw.trim();
+                if !t.is_empty() && !blocks.iter().any(|existing| existing == t) {
+                    blocks.push(t.to_owned());
+                }
+            }
+        }
+        if blocks.is_empty() {
+            String::new()
+        } else {
+            blocks.join("\n\n").chars().take(1200).collect()
         }
     }
 
@@ -84,11 +128,23 @@ impl NovelMemoryState {
     }
 }
 
+#[allow(dead_code)]
 pub fn routes<S>(projects_dir: PathBuf) -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
 {
     let state = NovelMemoryState::new(projects_dir);
+    Router::new()
+        .route("/api/mcp/novel-memory", post(novel_memory_mcp))
+        .route("/api/novel-memory/{*route}", any(novel_memory_http))
+        .with_state(state)
+}
+
+pub fn routes_with_home<S>(projects_dir: PathBuf, home_dir: PathBuf) -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+{
+    let state = NovelMemoryState::with_home(projects_dir, home_dir);
     Router::new()
         .route("/api/mcp/novel-memory", post(novel_memory_mcp))
         .route("/api/novel-memory/{*route}", any(novel_memory_http))
@@ -381,7 +437,10 @@ fn execute_mcp_tool(
             if let Some(role) = locked_role {
                 cue.role = role.to_owned();
             }
-            let res = compile_working_memory(store.as_ref(), cue)?;
+            let project_root = state.resolve_project_root(project_path, project)?;
+            let author_mem = state.recall_author_memory(&project_root, &cue);
+            let mut res = compile_working_memory(store.as_ref(), cue)?;
+            res.packet.author_memory_context = author_mem;
             serde_json::to_value(res).map_err(|e| e.to_string())
         }
         "novel_memory_propose_delta" => {

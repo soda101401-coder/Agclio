@@ -339,6 +339,7 @@ pub fn compile_working_memory(
         role: cue.role.clone(),
         story_seq: cue.story_seq,
         scene_goal: cue.scene_goal.clone(),
+        author_memory_context: String::new(),
         items: included_items,
         edges: included_edges,
         total_chars: used_chars,
@@ -508,4 +509,13 @@ fn lexical_overlap_score(node: &MemoryNode, goal_tokens: &HashSet<String>) -> us
     }
     let node_tokens = tokenize_mixed(&haystack);
     goal_tokens.intersection(&node_tokens).count()
+}
+
+/// Blind readers evaluate text strictly from `ReaderKnown` book canon without cross-book author memory.
+/// Leads, planners, editors, continuity reviewers, and writers receive cross-book author preferences.
+pub fn role_allows_author_memory(role: &str) -> bool {
+    !matches!(
+        role.trim().to_lowercase().as_str(),
+        "reader" | "blind_reader" | "beta_reader"
+    )
 }
