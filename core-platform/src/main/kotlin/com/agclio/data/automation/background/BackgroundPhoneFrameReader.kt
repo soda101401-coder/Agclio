@@ -2,51 +2,85 @@ package com.agclio.data.automation.background
 
 import android.graphics.Bitmap
 import android.media.Image
+import android.media.ImageReader
+import android.os.Handler
+import android.os.HandlerThread
 import java.nio.ByteBuffer
 
-/** Convert only the actual display Surface output; never read the physical/default display. */
-internal object BackgroundPhoneFrameReader {
+/** Each display run owns its scratch. Only independent immutable copies escape to the preview. */
+internal class BackgroundPhoneFrameReader {
+    private val pixels = BackgroundPhonePixels()
+    private var working: Bitmap? = null
+
     fun copy(image: Image, width: Int, height: Int): Bitmap? {
         val plane = image.planes.singleOrNull() ?: return null
         if (image.width != width || image.height != height || plane.pixelStride != 4) return null
-        val rowBytes = width * 4
-        if (plane.rowStride < rowBytes) return null
-        val source = plane.buffer.duplicate()
-        val required = (height - 1) * plane.rowStride.toLong() + rowBytes
-        if (source.remaining().toLong() < required) return null
-        val pixels = if (plane.rowStride == rowBytes) {
-            source
-        } else {
-            // ImageReader may pad each row. Copy only the valid pixels into a tightly packed buffer.
-            val start = source.position()
-            ByteBuffer.allocateDirect(rowBytes * height).also { packed ->
-                for (row in 0 until height) {
-                    val offset = start + row * plane.rowStride
-                    source.limit(offset + rowBytes)
-                    source.position(offset)
-                    packed.put(source)
-                }
-                packed.flip()
-            }
+        val packed = pixels.pack(plane.buffer, width * 4, plane.rowStride, height) ?: return null
+        val mutable = working?.takeIf { it.width == width && it.height == height } ?: run {
+            working?.recycle()
+            working = null
+            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { working = it }
         }
-        val mutable = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        return try {
-            mutable.copyPixelsFromBuffer(pixels)
-            mutable.copy(Bitmap.Config.ARGB_8888, false)
-        } finally {
-            mutable.recycle()
-        }
+        mutable.copyPixelsFromBuffer(packed)
+        return mutable.copy(Bitmap.Config.ARGB_8888, false)
     }
 
-    /** First frame must contain our real presentation content, not a blank initial buffer. */
-    fun hasPresentationContent(bitmap: Bitmap): Boolean {
-        val base = bitmap.getPixel(0, 0)
-        for (y in bitmap.height / 4 until bitmap.height * 3 / 4 step 4) {
-            for (x in bitmap.width / 8 until bitmap.width * 7 / 8 step 4) {
-                val pixel = bitmap.getPixel(x, y)
-                if (pixel != base) return true
+    /** The listener is detached first. Finish an in-flight Image read before closing its storage. */
+    fun closeOnWorker(reader: ImageReader, worker: HandlerThread) {
+        val close = Runnable {
+            try {
+                runCatching { reader.close() }
+            } finally {
+                working?.recycle()
+                working = null
+                pixels.clear()
             }
         }
-        return false
+        if (worker.looper?.let { Handler(it).post(close) } != true) close.run()
+        worker.quitSafely()
     }
+
+    companion object {
+        /** First frame must contain real presentation content, not a blank initial buffer. */
+        fun hasPresentationContent(bitmap: Bitmap): Boolean {
+            val base = bitmap.getPixel(0, 0)
+            for (y in bitmap.height / 4 until bitmap.height * 3 / 4 step 4) {
+                for (x in bitmap.width / 8 until bitmap.width * 7 / 8 step 4) {
+                    val pixel = bitmap.getPixel(x, y)
+                    if (pixel != base) return true
+                }
+            }
+            return false
+        }
+    }
+}
+
+/** Keep the CPU copy path's existing layout/color interpretation, reusing only private storage. */
+internal class BackgroundPhonePixels {
+    private var scratch: ByteBuffer? = null
+
+    fun pack(buffer: ByteBuffer, rowBytes: Int, rowStride: Int, height: Int): ByteBuffer? {
+        if (rowStride < rowBytes) return null
+        val source = buffer.duplicate()
+        val required = (height - 1) * rowStride.toLong() + rowBytes
+        if (source.remaining().toLong() < required) return null
+        if (rowStride == rowBytes) return source
+
+        val size = rowBytes * height
+        val packed = scratch?.takeIf { it.capacity() >= size }
+            ?: ByteBuffer.allocateDirect(size).also { scratch = it }
+        packed.clear()
+        val start = source.position()
+        // ImageReader may pad rows or omit the last row's padding. Copy only valid pixels.
+        for (row in 0 until height) {
+            val offset = start + row * rowStride
+            source.limit(offset + rowBytes)
+            source.position(offset)
+            packed.put(source)
+        }
+        packed.flip()
+        return packed
+    }
+
+    fun clear() { scratch = null }
 }

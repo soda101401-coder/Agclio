@@ -98,6 +98,7 @@ object BackgroundPhoneSession {
     ) {
         val firstFrame = CompletableDeferred<Scope>()
         val frames = BackgroundDisplayFrames()
+        val frameReader = BackgroundPhoneFrameReader()
     }
 
     // Creation and window operations are confined to the app's main thread.
@@ -166,7 +167,7 @@ object BackgroundPhoneSession {
             reader.acquireLatestImage()?.use { image ->
                 val now = SystemClock.elapsedRealtime()
                 if (!run.frames.wantsFrame(now)) return
-                val bitmap = BackgroundPhoneFrameReader.copy(image, run.scope.width, run.scope.height) ?: return
+                val bitmap = run.frameReader.copy(image, run.scope.width, run.scope.height) ?: return
                 if (!run.firstFrame.isCompleted && !BackgroundPhoneFrameReader.hasPresentationContent(bitmap)) {
                     bitmap.recycle()
                     return
@@ -212,8 +213,7 @@ object BackgroundPhoneSession {
         runCatching { run.presentation.dismiss() }
         runCatching { run.reader.setOnImageAvailableListener(null, null) }
         runCatching { run.display.release() }
-        runCatching { run.reader.close() }
-        run.worker.quitSafely()
+        run.frameReader.closeOnWorker(run.reader, run.worker)
     }
 
     private fun errorMessage(failure: Throwable): String =

@@ -80,6 +80,7 @@ object ExperimentalPhoneSession {
     ) {
         val closed = AtomicBoolean()
         val frames = BackgroundDisplayFrames()
+        val frameReader = BackgroundPhoneFrameReader()
         val firstFrame = CompletableDeferred<Unit>()
         val displayRemoved = CompletableDeferred<Unit>()
         val released = CompletableDeferred<Unit>()
@@ -326,7 +327,7 @@ object ExperimentalPhoneSession {
                     lose(run.generation, "Phone screen locked or turned off.")
                     return
                 }
-                val bitmap = BackgroundPhoneFrameReader.copy(image, scope.width, scope.height) ?: return
+                val bitmap = run.frameReader.copy(image, scope.width, scope.height) ?: return
                 if (!run.firstFrame.isCompleted && !BackgroundPhoneFrameReader.hasPresentationContent(bitmap)) {
                     bitmap.recycle()
                     return
@@ -375,8 +376,7 @@ object ExperimentalPhoneSession {
                     }
                 }
                 run.displayListener?.let { runCatching { run.manager.unregisterDisplayListener(it) } }
-                runCatching { run.reader.close() }
-                run.worker.quitSafely()
+                run.frameReader.closeOnWorker(run.reader, run.worker)
             }
         } finally {
             run.released.complete(Unit)
