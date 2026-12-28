@@ -8,6 +8,7 @@ package com.agclio.ui.chat
 import com.agclio.core.resources.R
 import com.agclio.data.agent.AgentChatControls
 import com.agclio.data.agent.AgentConnection
+import com.agclio.data.agent.acp.AcpPreferences
 import com.agclio.domain.model.AgentKind
 import com.agclio.domain.model.AgentRunPhase
 import com.agclio.domain.model.Conversation
@@ -162,15 +163,19 @@ internal fun ChatComposerAgentBanners(
             else -> null
         }
         if (effectiveConnection != null) {
-            val isCustomAcp = currentConv?.acpProvider?.let {
-                it.isNotBlank() && it !in setOf("agy", "codex", "claude", "opencode")
-            } == true
+            val builtInAcpId = remember(currentConv?.agent) {
+                currentConv?.agent?.let { AcpPreferences.builtIn(it)?.id }
+            }
+            val customAcpName = currentConv?.let { conversation ->
+                val provider = conversation.acpProvider?.takeIf { it.isNotBlank() }
+                conversation.acpProviderName?.takeIf { provider != null && provider != builtInAcpId }
+            }
             AgentConnectionStrip(
                 agent = currentConv?.agent ?: state.draftAgent,
                 connection = effectiveConnection,
                 connectionError = convError,
                 onConnect = if (state.canWakeLocalCli) null else viewModel::reconnectChatControls,
-                acpProviderName = currentConv?.acpProviderName?.takeIf { isCustomAcp },
+                acpProviderName = customAcpName,
                 onOpenAcpSettings = if (currentConv?.acpProvider != null) callbacks.onOpenAcpSettings else null,
             )
         } else if (hasAcpError && convError != null) {

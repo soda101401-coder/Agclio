@@ -87,16 +87,18 @@ internal suspend fun remoteComponentJob(agent: String, action: String? = null,
     expectedId: String? = null, expectedEndpoint: String? = null,
     expectedHeader: String? = null, expectedEdge: Pair<String, String>? = null): AgentCliJob? =
     withContext(Dispatchers.IO) {
-        require(agent in setOf("codex", "claude", "opencode", "agy"))
+        // Keep this a single route segment; the remote component service owns the catalog.
+        require(agent.isNotBlank() && agent != "." && agent != ".." &&
+            agent.none { it == '/' || it == '\\' || it.isISOControl() })
         require(action == null || action in setOf("install", "update"))
         check(AuthPreferences.isRemoteEndpoint())
         val endpoint = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
         check(expectedEndpoint == null || endpoint == expectedEndpoint) { "远程组件任务所属连接已切换" }
         val header = AuthPreferences.currentFramedHeader
         check(expectedHeader == null || header == expectedHeader) { "远程组件任务所属连接已切换" }
-        val base = "$endpoint/api/components"
+        val base = "$endpoint/api/components".toHttpUrl()
         val request = if (action == null) {
-            val url = "$base/jobs/$agent".toHttpUrl().newBuilder().apply {
+            val url = base.newBuilder().addPathSegment("jobs").addPathSegment(agent).apply {
                 if (expectedId != null) {
                     addQueryParameter("wait_ms", "20000")
                     addQueryParameter("id", expectedId)
@@ -105,7 +107,7 @@ internal suspend fun remoteComponentJob(agent: String, action: String? = null,
             Request.Builder().url(url).get().build()
         } else {
             val body = JSONObject().put("tool", agent).put("action", action).toString()
-            Request.Builder().url("$base/install")
+            Request.Builder().url(base.newBuilder().addPathSegment("install").build())
                 .post(body.toRequestBody("application/json".toMediaType())).build()
         }
         val edge = AuthPreferences.edgeHeader()
@@ -142,7 +144,6 @@ internal suspend fun remoteComponentJob(agent: String, action: String? = null,
 
 /** Read publisher metadata on the selected server; never start a component job. */
 suspend fun remoteLatestCliVersion(agent: String): String = withContext(Dispatchers.IO) {
-    require(agent in setOf("codex", "claude", "opencode", "agy"))
     check(AuthPreferences.isRemoteEndpoint())
     val endpoint = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
     val header = AuthPreferences.currentFramedHeader

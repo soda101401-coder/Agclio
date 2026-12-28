@@ -68,10 +68,8 @@ private fun ChatViewModel.appSkillTarget(context: Context): AppSkillTarget? {
     val runtime = RuntimeEnvironments.current(context)
     if (origin.cloud || origin.localRuntimeId != runtime.id || !runtime.isInstalled) return null
     val agent = origin.agent ?: newChatAgent.value
-    val attachable = if (isAcpActive) {
-        origin.conversationId != null
-    } else agent in setOf(AgentKind.CLAUDE, AgentKind.CODEX, AgentKind.OPENCODE, AgentKind.AGY)
-    if (!attachable) return null
+    // Native providers share the same attachment-backed send path. ACP still needs its session.
+    if (isAcpActive && origin.conversationId == null) return null
     return AppSkillTarget(origin, agent, runtime.identity, attachmentFocus())
 }
 

@@ -261,10 +261,11 @@ internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: and
             return
         }
         val origin = currentSendOrigin()
+        // DSH staged copies are handled above; the other native routes accept small text.
         val directText = !origin.cloud &&
             com.agclio.data.files.AttachedFiles.isInlineTextMime(mimeType) &&
             if (isAcpActive) origin.conversationId != null
-            else origin.agent in setOf(AgentKind.AGY, AgentKind.CODEX, AgentKind.OPENCODE, AgentKind.CLAUDE)
+            else origin.agent != null
         if (directText && fileSize <= com.agclio.data.files.AttachedFiles.INLINE_TEXT_BYTES) {
             val bytes = withContext(Dispatchers.IO) {
                 contentResolver.openInputStream(uri)?.use { com.agclio.data.files.AttachedFiles.readInlineText(it) }
