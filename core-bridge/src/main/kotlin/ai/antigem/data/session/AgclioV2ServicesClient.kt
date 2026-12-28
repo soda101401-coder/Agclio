@@ -355,18 +355,6 @@ class AgclioV2ServicesClient(
         extraHeaders = extraHeaders,
     )
 
-    suspend fun replaceGlobalContexts(
-        entries: List<GlobalContextEntryDto>,
-        profile: String = "default",
-        extraHeaders: Map<String, String> = emptyMap(),
-    ): Result<GlobalContextsResponse> = postContextMutation(
-        payload = buildJsonObject {
-            put("entries", SessionRuntimeJson.encodeToJsonElement(entries))
-        },
-        profile = profile,
-        extraHeaders = extraHeaders,
-    )
-
     suspend fun deleteGlobalContext(
         id: String,
         profile: String = "default",
