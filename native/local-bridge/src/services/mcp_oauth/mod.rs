@@ -1,4 +1,6 @@
+mod callback;
 mod protocol;
+mod security;
 
 use axum::{
     extract::State,
@@ -10,9 +12,10 @@ use axum::{
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use protocol::{
     build_authorization_url, csprng_bytes, discover_metadata, generate_pkce_pair,
-    post_token_form, register_dynamic_client, spawn_loopback_callback_listener,
-    validate_oauth_url,
+    post_token_form, register_dynamic_client, revoke_token,
 };
+use callback::spawn_loopback_callback_listener;
+use security::validate_oauth_url;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
@@ -39,6 +42,7 @@ struct McpOAuthState {
 
 struct PendingSession {
     token_endpoint: String,
+    revocation_endpoint: Option<String>,
     client_id: String,
     client_secret: Option<String>,
     redirect_uri: String,
@@ -100,6 +104,18 @@ struct RefreshRequest {
     scope: Option<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RevokeRequest {
+    revocation_endpoint: String,
+    token: String,
+    #[serde(default)]
+    token_type_hint: Option<String>,
+    client_id: String,
+    #[serde(default)]
+    client_secret: Option<String>,
+}
+
 impl McpOAuthState {
     fn new() -> Self {
         let http = reqwest::Client::builder()
@@ -154,6 +170,7 @@ where
         .route("/api/local/mcp-oauth/await", post(await_handler))
         .route("/api/local/mcp-oauth/cancel", post(cancel_handler))
         .route("/api/local/mcp-oauth/refresh", post(refresh_handler))
+        .route("/api/local/mcp-oauth/revoke", post(revoke_handler))
         .with_state(state)
 }
 
@@ -186,8 +203,10 @@ async fn discover_handler(
                 "authorizationEndpoint": meta.authorization_endpoint,
                 "tokenEndpoint": meta.token_endpoint,
                 "registrationEndpoint": meta.registration_endpoint,
+                "revocationEndpoint": meta.revocation_endpoint,
                 "scopesSupported": meta.scopes_supported,
                 "supportsS256": meta.supports_s256,
+                "requireIssParam": meta.require_iss_param,
             }),
         ),
         Err(err) => err_response(StatusCode::BAD_REQUEST, err),
@@ -234,10 +253,17 @@ async fn start_handler(
     };
     let redirect_uri = format!("http://127.0.0.1:{port}/oauth/callback");
 
-    let (client_id, client_secret) = match req.client_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let (client_id, client_secret) = match req
+        .client_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(existing) => (
             existing.to_owned(),
-            req.client_secret.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
+            req.client_secret
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty()),
         ),
         None => match meta.registration_endpoint.as_deref() {
             Some(reg_url) => {
@@ -307,12 +333,14 @@ async fn start_handler(
         listener,
         oauth_state,
         Some(meta.issuer.clone()),
+        meta.require_iss_param,
         result_tx,
         cancel_rx,
     );
 
     let session = PendingSession {
         token_endpoint: meta.token_endpoint.clone(),
+        revocation_endpoint: meta.revocation_endpoint.clone(),
         client_id: client_id.clone(),
         client_secret: client_secret.clone(),
         redirect_uri: redirect_uri.clone(),
@@ -324,7 +352,11 @@ async fn start_handler(
         callback_rx: Some(result_rx),
         cancel_tx: Some(cancel_tx),
     };
-    state.sessions.lock().await.insert(session_id.clone(), session);
+    state
+        .sessions
+        .lock()
+        .await
+        .insert(session_id.clone(), session);
 
     json_no_store(
         StatusCode::OK,
@@ -337,6 +369,7 @@ async fn start_handler(
             "clientSecret": client_secret,
             "issuer": meta.issuer,
             "tokenEndpoint": meta.token_endpoint,
+            "revocationEndpoint": meta.revocation_endpoint,
             "resource": meta.resource,
             "scope": scope,
         }),
@@ -396,6 +429,7 @@ async fn await_handler(
                 "clientId": session.client_id,
                 "clientSecret": session.client_secret,
                 "tokenEndpoint": session.token_endpoint,
+                "revocationEndpoint": session.revocation_endpoint,
                 "issuer": session.issuer,
                 "resource": session.resource,
             }),
@@ -476,3 +510,24 @@ async fn refresh_handler(
     }
 }
 
+async fn revoke_handler(
+    State(state): State<McpOAuthState>,
+    Json(req): Json<RevokeRequest>,
+) -> Response {
+    if req.token.trim().is_empty() || req.client_id.trim().is_empty() {
+        return err_response(StatusCode::BAD_REQUEST, "token and clientId are required");
+    }
+    match revoke_token(
+        &state.http,
+        &req.revocation_endpoint,
+        req.token.trim(),
+        req.token_type_hint.as_deref(),
+        req.client_id.trim(),
+        req.client_secret.as_deref(),
+    )
+    .await
+    {
+        Ok(()) => json_no_store(StatusCode::OK, json!({ "ok": true })),
+        Err(err) => err_response(StatusCode::BAD_GATEWAY, err),
+    }
+}

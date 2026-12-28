@@ -19,6 +19,7 @@ class SharedMcpOAuthStoreTest {
             clientId = "client_abc",
             clientSecret = "secret_xyz",
             tokenEndpoint = "https://auth.example.com/oauth/token",
+            revocationEndpoint = "https://auth.example.com/oauth/revoke",
             issuer = "https://auth.example.com",
             resource = "https://mcp.example.com/v1",
             updatedAtEpochSec = 1_799_996_400L

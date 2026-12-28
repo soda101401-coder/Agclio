@@ -2,15 +2,13 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::{io::Read, time::Duration};
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpListener,
-    sync::oneshot,
-};
+use std::io::Read;
 use url::Url;
 
-use super::{MAX_HTTP_BODY_BYTES, SESSION_TTL};
+use super::{
+    security::{canonical_origin, ensure_url_network_safe, validate_oauth_url},
+    MAX_HTTP_BODY_BYTES,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -20,8 +18,10 @@ pub(super) struct DiscoveredOAuthMetadata {
     pub(super) authorization_endpoint: String,
     pub(super) token_endpoint: String,
     pub(super) registration_endpoint: Option<String>,
+    pub(super) revocation_endpoint: Option<String>,
     pub(super) scopes_supported: Vec<String>,
     pub(super) supports_s256: bool,
+    pub(super) require_iss_param: bool,
 }
 
 #[derive(Deserialize)]
@@ -45,9 +45,13 @@ struct AuthorizationServerMetadataDoc {
     #[serde(default)]
     registration_endpoint: Option<String>,
     #[serde(default)]
+    revocation_endpoint: Option<String>,
+    #[serde(default)]
     scopes_supported: Vec<String>,
     #[serde(default)]
     code_challenge_methods_supported: Option<Vec<String>>,
+    #[serde(default)]
+    authorization_response_iss_parameter_supported: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -68,44 +72,6 @@ pub(super) struct TokenEndpointResponse {
     pub(super) expires_in: Option<u64>,
     #[serde(default)]
     pub(super) scope: Option<String>,
-}
-
-fn is_loopback_host(host: &str) -> bool {
-    matches!(host, "127.0.0.1" | "localhost" | "::1" | "[::1]")
-}
-
-pub(super) fn validate_oauth_url(raw: &str, label: &str) -> Result<Url, String> {
-    let trimmed = raw.trim();
-    let parsed = Url::parse(trimmed).map_err(|_| format!("Invalid {label} URL"))?;
-    if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err(format!("{label} URL must not contain embedded credentials"));
-    }
-    if parsed.fragment().is_some() {
-        return Err(format!("{label} URL must not contain a fragment"));
-    }
-    let host = parsed
-        .host_str()
-        .ok_or_else(|| format!("{label} URL is missing a host"))?;
-    match parsed.scheme() {
-        "https" => Ok(parsed),
-        "http" if is_loopback_host(host) => Ok(parsed),
-        _ => Err(format!(
-            "{label} URL must use HTTPS (or loopback HTTP for local development)"
-        )),
-    }
-}
-
-fn canonical_origin(url: &Url) -> Result<String, String> {
-    let host = url.host_str().ok_or_else(|| "URL missing host".to_owned())?;
-    let host_part = if host.contains(':') && !host.starts_with('[') {
-        format!("[{host}]")
-    } else {
-        host.to_owned()
-    };
-    match url.port() {
-        Some(port) => Ok(format!("{}://{}:{port}", url.scheme(), host_part)),
-        None => Ok(format!("{}://{}", url.scheme(), host_part)),
-    }
 }
 
 fn parse_www_authenticate_resource_metadata(header_value: &str) -> Option<String> {
@@ -179,15 +145,18 @@ async fn read_limited_text(response: reqwest::Response) -> Result<String, String
     if bytes.len() > MAX_HTTP_BODY_BYTES {
         return Err("OAuth server response exceeded size limit".to_owned());
     }
-    String::from_utf8(bytes.to_vec()).map_err(|_| "OAuth server returned non-UTF-8 response".to_owned())
+    String::from_utf8(bytes.to_vec())
+        .map_err(|_| "OAuth server returned non-UTF-8 response".to_owned())
 }
 
 async fn fetch_json<T: for<'de> Deserialize<'de>>(
     client: &reqwest::Client,
-    url: &str,
+    url_raw: &str,
 ) -> Option<T> {
+    let parsed = validate_oauth_url(url_raw, "OAuth metadata").ok()?;
+    ensure_url_network_safe(&parsed, "OAuth metadata").await.ok()?;
     let resp = client
-        .get(url)
+        .get(parsed.as_str())
         .header(reqwest::header::ACCEPT, "application/json")
         .send()
         .await
@@ -204,6 +173,7 @@ pub(super) async fn discover_metadata(
     server_url_raw: &str,
 ) -> Result<DiscoveredOAuthMetadata, String> {
     let server_url = validate_oauth_url(server_url_raw, "MCP server")?;
+    ensure_url_network_safe(&server_url, "MCP server").await?;
     let mut hinted_prm: Option<String> = None;
 
     if let Ok(probe) = client
@@ -280,6 +250,12 @@ pub(super) async fn discover_metadata(
         }
         _ => None,
     };
+    let revocation_endpoint = match doc.revocation_endpoint.as_deref() {
+        Some(raw) if !raw.trim().is_empty() => {
+            Some(validate_oauth_url(raw, "revocation_endpoint")?.to_string())
+        }
+        _ => None,
+    };
 
     let resolved_issuer = match doc.issuer.as_deref() {
         Some(raw) if !raw.trim().is_empty() => validate_oauth_url(raw, "issuer")?.to_string(),
@@ -306,8 +282,12 @@ pub(super) async fn discover_metadata(
         authorization_endpoint: auth_endpoint.to_string(),
         token_endpoint: token_endpoint.to_string(),
         registration_endpoint,
+        revocation_endpoint,
         scopes_supported,
         supports_s256,
+        require_iss_param: doc
+            .authorization_response_iss_parameter_supported
+            .unwrap_or(false),
     })
 }
 
@@ -329,19 +309,6 @@ pub(super) fn generate_pkce_pair() -> Result<(String, String), String> {
 fn compute_s256_challenge(verifier: &str) -> String {
     let digest = Sha256::digest(verifier.as_bytes());
     URL_SAFE_NO_PAD.encode(digest)
-}
-
-fn constant_time_eq(a: &str, b: &str) -> bool {
-    let ab = a.as_bytes();
-    let bb = b.as_bytes();
-    if ab.len() != bb.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (x, y) in ab.iter().zip(bb.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
 }
 
 pub(super) fn build_authorization_url(
@@ -376,6 +343,8 @@ pub(super) async fn register_dynamic_client(
     redirect_uri: &str,
     client_name: &str,
 ) -> Result<DynamicRegistrationResponse, String> {
+    let reg_url = validate_oauth_url(registration_endpoint, "registration_endpoint")?;
+    ensure_url_network_safe(&reg_url, "registration_endpoint").await?;
     let payload = json!({
         "client_name": client_name,
         "redirect_uris": [redirect_uri],
@@ -386,7 +355,7 @@ pub(super) async fn register_dynamic_client(
     let body = serde_json::to_string(&payload)
         .map_err(|e| format!("Failed serializing DCR request: {e}"))?;
     let resp = client
-        .post(registration_endpoint)
+        .post(reg_url.as_str())
         .header(reqwest::header::CONTENT_TYPE, "application/json")
         .header(reqwest::header::ACCEPT, "application/json")
         .body(body)
@@ -436,171 +405,12 @@ fn extract_oauth_error(body: &str) -> String {
     }
 }
 
-fn escape_html(input: &str) -> String {
-    input
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&#39;")
-}
-
-fn render_callback_html(ok: bool, detail: &str) -> String {
-    let title = if ok {
-        "Authorization Complete"
-    } else {
-        "Authorization Failed"
-    };
-    let heading = if ok {
-        "MCP Authorization Complete"
-    } else {
-        "MCP Authorization Failed"
-    };
-    let body = if ok {
-        "You can close this tab and return to Agclio.".to_owned()
-    } else {
-        escape_html(detail)
-    };
-    format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title}</title><style>body{{font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#f7f8fa;color:#111827;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px}}main{{max-width:420px;background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:24px;box-shadow:0 8px 24px rgba(0,0,0,.06)}}h1{{font-size:18px;margin:0 0 8px}}p{{font-size:14px;line-height:1.5;color:#4b5563;margin:0}}</style></head><body><main><h1>{heading}</h1><p>{body}</p></main></body></html>"
-    )
-}
-
-fn parse_callback_query(
-    request_target: &str,
-    expected_state: &str,
-    expected_issuer: Option<&str>,
-) -> Option<Result<String, String>> {
-    let dummy = Url::parse(&format!("http://127.0.0.1{request_target}")).ok()?;
-    if dummy.path() != "/oauth/callback" {
-        return None;
+fn encode_form_body(params: &[(&str, &str)]) -> String {
+    let mut encoder = url::form_urlencoded::Serializer::new(String::new());
+    for (k, v) in params {
+        encoder.append_pair(k, v);
     }
-    let mut code: Option<String> = None;
-    let mut state: Option<String> = None;
-    let mut error: Option<String> = None;
-    let mut error_description: Option<String> = None;
-    let mut iss: Option<String> = None;
-    for (k, v) in dummy.query_pairs() {
-        match k.as_ref() {
-            "code" => code = Some(v.into_owned()),
-            "state" => state = Some(v.into_owned()),
-            "error" => error = Some(v.into_owned()),
-            "error_description" => error_description = Some(v.into_owned()),
-            "iss" => iss = Some(v.into_owned()),
-            _ => {}
-        }
-    }
-
-    if let Some(err_code) = error {
-        let msg = match error_description {
-            Some(desc) if !desc.trim().is_empty() => format!("{err_code}: {desc}"),
-            _ => err_code,
-        };
-        return Some(Err(msg));
-    }
-
-    match state {
-        Some(actual) if constant_time_eq(&actual, expected_state) => {}
-        _ => return Some(Err("OAuth state mismatch".to_owned())),
-    }
-
-    if let (Some(actual_iss), Some(expected)) = (iss.as_deref(), expected_issuer) {
-        let norm_actual = actual_iss.trim().trim_end_matches('/');
-        let norm_expected = expected.trim().trim_end_matches('/');
-        if !norm_actual.is_empty() && !norm_expected.is_empty() && norm_actual != norm_expected {
-            return Some(Err("OAuth issuer (iss) mismatch".to_owned()));
-        }
-    }
-
-    match code.filter(|c| !c.trim().is_empty()) {
-        Some(c) => Some(Ok(c)),
-        None => Some(Err("Authorization callback missing code parameter".to_owned())),
-    }
-}
-
-async fn write_http_response(
-    stream: &mut tokio::net::TcpStream,
-    status_line: &str,
-    content_type: &str,
-    body: &str,
-) {
-    let payload = format!(
-        "HTTP/1.1 {status_line}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    let _ = stream.write_all(payload.as_bytes()).await;
-    let _ = stream.shutdown().await;
-}
-
-pub(super) fn spawn_loopback_callback_listener(
-    listener: TcpListener,
-    expected_state: String,
-    expected_issuer: Option<String>,
-    result_tx: oneshot::Sender<Result<String, String>>,
-    mut cancel_rx: oneshot::Receiver<()>,
-) {
-    tokio::spawn(async move {
-        let deadline = tokio::time::Instant::now() + SESSION_TTL;
-        let mut result_tx = Some(result_tx);
-        loop {
-            let accept_res = tokio::select! {
-                _ = &mut cancel_rx => {
-                    if let Some(tx) = result_tx.take() {
-                        let _ = tx.send(Err("Authorization cancelled".to_owned()));
-                    }
-                    break;
-                }
-                _ = tokio::time::sleep_until(deadline) => {
-                    if let Some(tx) = result_tx.take() {
-                        let _ = tx.send(Err("Authorization timed out waiting for callback".to_owned()));
-                    }
-                    break;
-                }
-                accepted = listener.accept() => accepted,
-            };
-
-            let Ok((mut stream, _)) = accept_res else {
-                break;
-            };
-
-            let mut buf = [0u8; 8192];
-            let read_len = match tokio::time::timeout(Duration::from_secs(5), stream.read(&mut buf)).await {
-                Ok(Ok(n)) if n > 0 => n,
-                _ => continue,
-            };
-            let req_text = String::from_utf8_lossy(&buf[..read_len]);
-            let first_line = req_text.lines().next().unwrap_or("");
-            let mut parts = first_line.split_whitespace();
-            let method = parts.next().unwrap_or("");
-            let target = parts.next().unwrap_or("");
-
-            if method != "GET" {
-                write_http_response(&mut stream, "405 Method Not Allowed", "text/plain; charset=utf-8", "Method Not Allowed").await;
-                continue;
-            }
-
-            let Some(outcome) = parse_callback_query(target, &expected_state, expected_issuer.as_deref()) else {
-                write_http_response(&mut stream, "404 Not Found", "text/plain; charset=utf-8", "Not Found").await;
-                continue;
-            };
-
-            match &outcome {
-                Ok(_) => {
-                    let html = render_callback_html(true, "");
-                    write_http_response(&mut stream, "200 OK", "text/html; charset=utf-8", &html).await;
-                }
-                Err(err) => {
-                    let html = render_callback_html(false, err);
-                    write_http_response(&mut stream, "400 Bad Request", "text/html; charset=utf-8", &html).await;
-                }
-            }
-
-            if let Some(tx) = result_tx.take() {
-                let _ = tx.send(outcome);
-            }
-            break;
-        }
-    });
+    encoder.finish()
 }
 
 pub(super) async fn post_token_form(
@@ -608,19 +418,16 @@ pub(super) async fn post_token_form(
     token_endpoint: &str,
     params: &[(&str, &str)],
 ) -> Result<TokenEndpointResponse, String> {
-    let mut encoder = url::form_urlencoded::Serializer::new(String::new());
-    for (k, v) in params {
-        encoder.append_pair(k, v);
-    }
-    let body = encoder.finish();
+    let token_url = validate_oauth_url(token_endpoint, "token_endpoint")?;
+    ensure_url_network_safe(&token_url, "token_endpoint").await?;
     let resp = client
-        .post(token_endpoint)
+        .post(token_url.as_str())
         .header(
             reqwest::header::CONTENT_TYPE,
             "application/x-www-form-urlencoded",
         )
         .header(reqwest::header::ACCEPT, "application/json")
-        .body(body)
+        .body(encode_form_body(params))
         .send()
         .await
         .map_err(|e| format!("Token request failed: {e}"))?;
@@ -640,20 +447,49 @@ pub(super) async fn post_token_form(
     Ok(parsed)
 }
 
+/// RFC 7009 OAuth 2.0 Token Revocation.
+pub(super) async fn revoke_token(
+    client: &reqwest::Client,
+    revocation_endpoint: &str,
+    token: &str,
+    token_type_hint: Option<&str>,
+    client_id: &str,
+    client_secret: Option<&str>,
+) -> Result<(), String> {
+    let revoke_url = validate_oauth_url(revocation_endpoint, "revocation_endpoint")?;
+    ensure_url_network_safe(&revoke_url, "revocation_endpoint").await?;
+    let mut params: Vec<(&str, &str)> = vec![("token", token), ("client_id", client_id)];
+    if let Some(hint) = token_type_hint.map(str::trim).filter(|s| !s.is_empty()) {
+        params.push(("token_type_hint", hint));
+    }
+    if let Some(secret) = client_secret.map(str::trim).filter(|s| !s.is_empty()) {
+        params.push(("client_secret", secret));
+    }
+    let resp = client
+        .post(revoke_url.as_str())
+        .header(
+            reqwest::header::CONTENT_TYPE,
+            "application/x-www-form-urlencoded",
+        )
+        .body(encode_form_body(&params))
+        .send()
+        .await
+        .map_err(|e| format!("Token revocation request failed: {e}"))?;
+    if resp.status().is_success() {
+        Ok(())
+    } else {
+        let status = resp.status();
+        let text = read_limited_text(resp).await.unwrap_or_default();
+        Err(format!(
+            "Token revocation rejected ({status}): {}",
+            extract_oauth_error(&text)
+        ))
+    }
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn validates_https_and_loopback_urls_only() {
-        assert!(validate_oauth_url("https://mcp.example.com/v1", "server").is_ok());
-        assert!(validate_oauth_url("http://127.0.0.1:8787/mcp", "server").is_ok());
-        assert!(validate_oauth_url("http://localhost:3000/mcp", "server").is_ok());
-        assert!(validate_oauth_url("http://mcp.example.com/v1", "server").is_err());
-        assert!(validate_oauth_url("https://user:pass@mcp.example.com/v1", "server").is_err());
-        assert!(validate_oauth_url("https://mcp.example.com/v1#frag", "server").is_err());
-    }
 
     #[test]
     fn parses_rfc9728_www_authenticate_resource_metadata() {
@@ -697,29 +533,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn validates_callback_state_and_issuer() {
-        let ok = parse_callback_query(
-            "/oauth/callback?code=abc123&state=st99&iss=https%3A%2F%2Fauth.example.com",
-            "st99",
-            Some("https://auth.example.com/"),
-        );
-        assert_eq!(ok, Some(Ok("abc123".to_owned())));
-
-        let bad_state = parse_callback_query(
-            "/oauth/callback?code=abc123&state=wrong",
-            "st99",
-            Some("https://auth.example.com"),
-        );
-        assert!(matches!(bad_state, Some(Err(_))));
-
-        let bad_iss = parse_callback_query(
-            "/oauth/callback?code=abc123&state=st99&iss=https%3A%2F%2Fevil.example.com",
-            "st99",
-            Some("https://auth.example.com"),
-        );
-        assert!(matches!(bad_iss, Some(Err(_))));
-
-        assert!(parse_callback_query("/favicon.ico", "st99", None).is_none());
-    }
 }

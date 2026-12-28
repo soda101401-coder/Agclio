@@ -31,6 +31,7 @@ data class SharedMcpOAuthRecord(
     val clientId: String,
     val clientSecret: String? = null,
     val tokenEndpoint: String,
+    val revocationEndpoint: String? = null,
     val issuer: String? = null,
     val resource: String? = null,
     val updatedAtEpochSec: Long = 0L
@@ -96,6 +97,7 @@ object SharedMcpOAuthStore {
         put("clientId", record.clientId)
         if (!record.clientSecret.isNullOrBlank()) put("clientSecret", record.clientSecret)
         put("tokenEndpoint", record.tokenEndpoint)
+        if (!record.revocationEndpoint.isNullOrBlank()) put("revocationEndpoint", record.revocationEndpoint)
         if (!record.issuer.isNullOrBlank()) put("issuer", record.issuer)
         if (!record.resource.isNullOrBlank()) put("resource", record.resource)
         put("updatedAtEpochSec", record.updatedAtEpochSec)
@@ -128,6 +130,7 @@ object SharedMcpOAuthStore {
             clientId = clientId,
             clientSecret = obj.optString("clientSecret").takeIf { !obj.isNull("clientSecret") && it.isNotBlank() },
             tokenEndpoint = tokenEndpoint,
+            revocationEndpoint = obj.optString("revocationEndpoint").takeIf { !obj.isNull("revocationEndpoint") && it.isNotBlank() },
             issuer = obj.optString("issuer").takeIf { !obj.isNull("issuer") && it.isNotBlank() },
             resource = obj.optString("resource").takeIf { !obj.isNull("resource") && it.isNotBlank() },
             updatedAtEpochSec = obj.optLong("updatedAtEpochSec", 0L)

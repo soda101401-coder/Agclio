@@ -17,6 +17,7 @@ data class SharedMcpOAuthSession(
     val clientSecret: String?,
     val issuer: String?,
     val tokenEndpoint: String,
+    val revocationEndpoint: String? = null,
     val resource: String,
     val scope: String?
 )
@@ -52,6 +53,7 @@ object SharedMcpOAuthClient {
             clientSecret = result.optString("clientSecret").takeIf { !result.isNull("clientSecret") && it.isNotBlank() },
             issuer = result.optString("issuer").takeIf { !result.isNull("issuer") && it.isNotBlank() },
             tokenEndpoint = result.getString("tokenEndpoint"),
+            revocationEndpoint = result.optString("revocationEndpoint").takeIf { !result.isNull("revocationEndpoint") && it.isNotBlank() },
             resource = result.getString("resource"),
             scope = result.optString("scope").takeIf { !result.isNull("scope") && it.isNotBlank() }
         )
@@ -93,6 +95,7 @@ object SharedMcpOAuthClient {
             clientSecret = result.optString("clientSecret").takeIf { !result.isNull("clientSecret") && it.isNotBlank() }
                 ?: session.clientSecret,
             tokenEndpoint = result.optString("tokenEndpoint").ifBlank { session.tokenEndpoint },
+            revocationEndpoint = result.optString("revocationEndpoint").takeIf { !result.isNull("revocationEndpoint") && it.isNotBlank() } ?: session.revocationEndpoint,
             issuer = result.optString("issuer").takeIf { !result.isNull("issuer") && it.isNotBlank() } ?: session.issuer,
             resource = result.optString("resource").takeIf { !result.isNull("resource") && it.isNotBlank() } ?: session.resource,
             updatedAtEpochSec = nowSec
@@ -168,5 +171,49 @@ object SharedMcpOAuthClient {
             }
         }
         context.startActivity(intent)
+    }
+
+    suspend fun revokeBestEffort(context: Context, record: SharedMcpOAuthRecord) = withContext(Dispatchers.IO) {
+        val endpoint = record.revocationEndpoint?.trim()?.takeIf { it.isNotEmpty() } ?: return@withContext
+        val binding = runCatching { PublicServiceBinding.acquire(context.applicationContext, CAPABILITY) }.getOrNull()
+            ?: return@withContext
+        val tokensToRevoke = buildList {
+            record.refreshToken?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it to "refresh_token") }
+            record.accessToken.trim().takeIf { it.isNotEmpty() }?.let { add(it to "access_token") }
+        }
+        for ((token, hint) in tokensToRevoke) {
+            runCatching {
+                val payload = JSONObject()
+                    .put("revocationEndpoint", endpoint)
+                    .put("token", token)
+                    .put("tokenTypeHint", hint)
+                    .put("clientId", record.clientId)
+                if (!record.clientSecret.isNullOrBlank()) payload.put("clientSecret", record.clientSecret)
+                binding.call("/api/local/mcp-oauth/revoke", payload, timeoutSeconds = 10L)
+            }
+        }
+    }
+
+    suspend fun refreshExpiringTokens(
+        context: Context,
+        remoteServers: List<Pair<String, String>>,
+        refreshSkewSec: Long = 300L
+    ): Map<String, SharedMcpOAuthRecord> = withContext(Dispatchers.IO) {
+        if (remoteServers.isEmpty()) return@withContext emptyMap()
+        val stored = runCatching { SharedMcpOAuthStore.readAll(context) }.getOrDefault(emptyMap())
+        val nowSec = System.currentTimeMillis() / 1000L
+        buildMap {
+            for ((mcpId, rawUrl) in remoteServers) {
+                val url = rawUrl.trim()
+                val record = stored[mcpId]?.takeIf { it.serverUrl == url } ?: continue
+                if (record.refreshToken.isNullOrBlank()) continue
+                val status = record.statusAt(nowSec, refreshSkewSec)
+                if (status == SharedMcpOAuthStatus.EXPIRING_SOON || status == SharedMcpOAuthStatus.EXPIRED) {
+                    runCatching { refreshAndSave(context, mcpId, url) }.getOrNull()?.let { refreshed ->
+                        put(mcpId, refreshed)
+                    }
+                }
+            }
+        }
     }
 }
