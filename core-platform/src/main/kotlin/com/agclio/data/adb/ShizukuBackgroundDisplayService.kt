@@ -154,8 +154,7 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
         }
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             .setComponent(target)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
-                Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
+            .addFlags(INDEPENDENT_TASK_FLAGS)
         val canRequireNewTask = Build.VERSION.SDK_INT >= 37 &&
             context.checkSelfPermission("android.permission.REPOSITION_SELF_WINDOWS") == PackageManager.PERMISSION_GRANTED
         if (!canRequireNewTask) {
@@ -216,6 +215,8 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
         private val taskDisplayId by lazy {
             runCatching { ActivityManager.RunningTaskInfo::class.java.getField("displayId") }.getOrNull()
         }
+        internal const val INDEPENDENT_TASK_FLAGS = Intent.FLAG_ACTIVITY_NEW_TASK or
+            Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
         const val DESCRIPTOR = "com.agclio.data.adb.ShizukuBackgroundDisplayService"
         const val CREATE = IBinder.FIRST_CALL_TRANSACTION
         const val LAUNCH = CREATE + 1

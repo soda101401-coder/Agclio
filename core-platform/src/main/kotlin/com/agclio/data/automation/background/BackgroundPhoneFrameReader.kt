@@ -12,6 +12,25 @@ internal class BackgroundPhoneFrameReader {
     private val pixels = BackgroundPhonePixels()
     private var working: Bitmap? = null
 
+    // Owned exclusively by the ImageReader worker, including the final close.
+    private var pending: Image? = null
+    private var owner: ExperimentalPhoneSession.Scope? = null
+
+    fun drain(reader: ImageReader, scope: ExperimentalPhoneSession.Scope) {
+        val latest = reader.acquireLatestImage() ?: return
+        pending?.close()
+        pending = latest
+        owner = scope
+    }
+
+    fun take(scope: ExperimentalPhoneSession.Scope): Image? {
+        val image = pending ?: return null
+        pending = null
+        if (owner === scope) return image
+        image.close()
+        return null
+    }
+
     fun copy(image: Image, width: Int, height: Int): Bitmap? {
         val plane = image.planes.singleOrNull() ?: return null
         if (image.width != width || image.height != height || plane.pixelStride != 4) return null
@@ -29,6 +48,8 @@ internal class BackgroundPhoneFrameReader {
     fun closeOnWorker(reader: ImageReader, worker: HandlerThread) {
         val close = Runnable {
             try {
+                pending?.close()
+                pending = null
                 runCatching { reader.close() }
             } finally {
                 working?.recycle()

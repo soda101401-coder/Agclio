@@ -14,6 +14,7 @@ import com.agclio.data.automation.AutomationAccessibilityService
 import com.agclio.data.automation.AutomationControl
 import com.agclio.data.automation.AutomationEditor
 import com.agclio.data.automation.awaitGuiCondition
+import com.agclio.data.automation.resolveDisplayPage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONArray
@@ -83,20 +84,27 @@ internal object ExperimentalPhoneAutomation {
                     checkActive()
                     return result
                 }
-                if (name == "android_launch_app") {
-                    val component = resolveLaunch(context, args) ?: return@execute error("No launchable app matches the request.")
-                    if (scope.targetPackage == component.packageName &&
+                if (name == "android_launch_app" || name == "android_open_intent") {
+                    val page = if (name == "android_open_intent") resolveDisplayPage(context.packageManager, args) else null
+                    val component = if (page != null) requireNotNull(page.component) else
+                        resolveLaunch(context, args) ?: return@execute error("No launchable app matches the request.")
+                    if (page == null && scope.targetPackage == component.packageName &&
                         ExperimentalPhoneWindows.hasTarget(service, scope.displayId, component.packageName)) {
                         return@execute finish(text("${component.packageName} is active on independent display #${scope.displayId}."))
                     }
                     checkActive()
-                    val launched = ExperimentalPhoneSession.launch(scope, component).getOrThrow()
+                    cache = null
+                    val launched = ExperimentalPhoneSession.launch(scope, component, page).getOrThrow()
                     check(launched.displayId == scope.displayId && launched.generation == scope.generation &&
                         launched.independent) { "Independent display changed during launch; do not replay." }
                     scope = launched
-                    cache = null
-                    val result = text("Opened ${component.packageName} on independent display #${scope.displayId}.")
-                    return@execute finish(result)
+                    val active = "${component.packageName} is active on independent display #${scope.displayId}."
+                    val message = when {
+                        page == null -> active
+                        args.optString("expected_text").isNotBlank() -> "$active Expected text observed."
+                        else -> "$active Page request dispatched. Verify the destination from the current view."
+                    }
+                    return@execute finish(text(message))
                 }
                 if (scope.targetPackage.isBlank()) return@execute error("The independent display is empty. Open an app first.")
                 val elements = currentElements()

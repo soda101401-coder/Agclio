@@ -4,6 +4,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BackgroundDisplayFramesTest {
+    @Test fun onlyStartupCopiesWithoutAViewerAndReopeningAllowsImmediateRefresh() {
+        val frames = BackgroundDisplayFrames()
+        assertTrue(frames.wantsFrame(0L, visible = false))
+        assertEquals(1L, frames.publish(0L))
+        assertFalse(frames.wantsFrame(1L, visible = true))
+        frames.resetThrottle()
+        assertFalse(frames.wantsFrame(1L, visible = false))
+        assertTrue(frames.wantsFrame(1L, visible = true))
+        assertEquals(2L, frames.publish(1L))
+        assertFalse(frames.wantsFrame(500L, visible = false))
+        frames.close()
+        frames.resetThrottle()
+        assertFalse(frames.wantsFrame(501L, visible = true))
+    }
+
     @Test fun firstRealFrameIsImmediateAndSubsequentFramesAreEventThrottled() {
         val frames = BackgroundDisplayFrames()
         assertTrue(frames.wantsFrame(10L))

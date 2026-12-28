@@ -6,13 +6,17 @@ internal class BackgroundDisplayFrames {
     private var publishedAt: Long? = null
     private var closed = false
 
-    @Synchronized fun wantsFrame(nowMs: Long): Boolean =
-        !closed && (publishedAt?.let { nowMs - it >= MIN_FRAME_INTERVAL_MS } ?: true)
+    @Synchronized fun wantsFrame(nowMs: Long, visible: Boolean = true): Boolean =
+        !closed && (sequence == 0L || visible) && (publishedAt?.let { nowMs - it >= MIN_FRAME_INTERVAL_MS } ?: true)
 
     @Synchronized fun publish(nowMs: Long): Long? {
         if (!wantsFrame(nowMs)) return null
         publishedAt = nowMs
         return ++sequence
+    }
+
+    @Synchronized fun resetThrottle() {
+        publishedAt = null
     }
 
     @Synchronized fun isClosed(): Boolean = closed

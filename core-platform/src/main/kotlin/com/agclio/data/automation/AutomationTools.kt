@@ -127,7 +127,7 @@ internal object AutomationTools {
             "package" to prop("string", "Package name, e.g. com.android.settings"),
             "name" to prop("string", "App label as shown in the launcher, e.g. Settings")
         ))
-        put(tool("android_open_intent", "On the main screen start an activity with an intent: open a link or deep link (https:, tel:, geo:, market:…) or a settings page (action android.settings.WIFI_SETTINGS).",
+        put(tool("android_open_intent", "Open a known link or settings action directly on the selected display. Specify package to choose a handler and expected_text to verify the destination.",
             emptyList(),
             "action" to prop("string", "Intent action (default android.intent.action.VIEW)"),
             "uri" to prop("string", "Data URI"),

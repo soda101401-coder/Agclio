@@ -1,5 +1,6 @@
 package com.agclio.data.automation.background
 
+import android.app.ActivityOptions
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -20,6 +21,7 @@ import androidx.core.content.ContextCompat
 import com.agclio.data.adb.ShizukuAutomation
 import com.agclio.data.adb.ShizukuBackgroundDisplayClient
 import com.agclio.data.adb.ShizukuBackgroundDisplayService
+import com.agclio.data.automation.AutomationAccessibilityService
 import com.agclio.data.automation.AutomationControl
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -94,21 +96,24 @@ object ExperimentalPhoneSession {
         var shizukuDeath: Shizuku.OnBinderDeadListener? = null
         var shizukuPermission: Shizuku.OnRequestPermissionResultListener? = null
         var accessibilityJob: Job? = null
+        var previewJob: Job? = null
+        val frameHandler = Handler(worker.looper)
     }
 
     fun current(): Scope? {
         val scope = (state.value as? State.Ready)?.scope ?: return null
         val run = active ?: return null
         if (!enabled || run.scope != scope || run.closed.get()) return null
-        if (!run.bridge.isAlive() || run.display?.isValid != true ||
-            !ShizukuBackgroundDisplayService.isUnlocked(run.context) ||
-            !runCatching { Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED }.getOrDefault(false)
-        ) {
+        if (!authorized(run)) {
             lose(run.generation, "Independent display or its authorization ended.")
             return null
         }
         return scope
     }
+
+    private fun authorized(run: Run) = run.bridge.isAlive() && run.display?.isValid == true &&
+        ShizukuBackgroundDisplayService.isUnlocked(run.context) &&
+        runCatching { Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED }.getOrDefault(false)
 
     fun isCurrent(scope: Scope): Boolean = current() == scope
 
@@ -141,7 +146,8 @@ object ExperimentalPhoneSession {
             val worker = HandlerThread("Agclio-independent-display").apply { start() }
             try {
                 val manager = requireNotNull(app.getSystemService(DisplayManager::class.java))
-                val reader = ImageReader.newInstance(WIDTH, HEIGHT, PixelFormat.RGBA_8888, 2)
+                // One pending preview buffer plus two free slots for acquireLatestImage.
+                val reader = ImageReader.newInstance(WIDTH, HEIGHT, PixelFormat.RGBA_8888, 3)
                 val bridge = ShizukuBackgroundDisplayClient(app) { lose(id, "Independent display service disconnected.") }
                 Run(app, id, worker, reader, bridge, manager)
             } catch (failure: Exception) {
@@ -166,7 +172,12 @@ object ExperimentalPhoneSession {
             run.display = display
             run.scope = initial
             run.captureScope = initial
-            run.reader.setOnImageAvailableListener({ readFrame(run, it) }, Handler(run.worker.looper))
+            run.reader.setOnImageAvailableListener({ readFrame(run) }, run.frameHandler)
+            run.previewJob = lifecycle.launch {
+                mutablePreview.subscriptionCount.collect { count ->
+                    if (count > 0) requestPreview(run)
+                }
+            }
             // Draw our real non-focusable presentation until an actual Agent launch request.
             val presentation = BackgroundPhonePresentation(app, display, displayId)
             run.presentation = presentation
@@ -190,36 +201,13 @@ object ExperimentalPhoneSession {
     }
 
     /** One dispatch per request. Both restored and new tasks require a live target window. */
-    suspend fun launch(scope: Scope, target: ComponentName): Result<Scope> = withContext(Dispatchers.Main.immediate) {
+    internal suspend fun launch(
+        scope: Scope, target: ComponentName, page: Intent?,
+    ): Result<Scope> = withContext(Dispatchers.Main.immediate) {
         if (!isCurrent(scope)) return@withContext interrupted()
         val run = active ?: return@withContext interrupted()
         try {
-            ensureActive(run)
-            synchronized(publication) {
-                run.captureScope = null
-                mutablePreview.value = null
-                mutableState.value = State.Starting
-            }
-            run.presentation?.dismiss()
-            run.presentation = null
-            val start = SystemClock.elapsedRealtime()
-            run.bridge.launch(scope.displayId, target)
-            val dispatched = SystemClock.elapsedRealtime()
-            val confirmedWindow = withContext(Dispatchers.IO) {
-                ExperimentalPhoneWindows.awaitTarget(scope.displayId, target.packageName)
-            }
-            Log.d("AndroidPhoneHost", "display=${scope.displayId} dispatchMs=${dispatched - start} " +
-                "windowMs=${SystemClock.elapsedRealtime() - dispatched} confirmed=$confirmedWindow")
-            check(confirmedWindow) { "Android did not confirm the target app on the independent display." }
-            ensureActive(run)
-            val confirmed = scope.copy(targetPackage = target.packageName)
-            synchronized(publication) {
-                ensureActive(run)
-                run.scope = confirmed
-                run.captureScope = confirmed
-                mutableState.value = State.Ready(confirmed)
-            }
-            Result.success(confirmed)
+            dispatchLaunch(run, scope, target, page)
         } catch (cancelled: CancellationException) {
             if (active === run) {
                 epoch.incrementAndGet()
@@ -227,9 +215,76 @@ object ExperimentalPhoneSession {
             }
             release(run)
             throw cancelled
-        } catch (failure: Exception) {
-            fail(run, failure)
         }
+    }
+
+    private suspend fun dispatchLaunch(run: Run, scope: Scope, target: ComponentName, page: Intent?): Result<Scope> =
+        try {
+            ensureActive(run)
+            val confirmed = scope.copy(targetPackage = target.packageName)
+            synchronized(publication) {
+                run.captureScope = confirmed
+                mutablePreview.value = null
+                mutableState.value = State.Starting
+            }
+            run.presentation?.dismiss()
+            run.presentation = null
+            val start = SystemClock.elapsedRealtime()
+            if (page == null) {
+                run.bridge.launch(scope.displayId, target)
+            } else {
+                // Keep the caller's ordinary app permissions for links and settings actions.
+                val options = ActivityOptions.makeBasic().setLaunchDisplayId(scope.displayId)
+                run.context.startActivity(page.addFlags(ShizukuBackgroundDisplayService.INDEPENDENT_TASK_FLAGS), options.toBundle())
+            }
+            val dispatched = SystemClock.elapsedRealtime()
+            val confirmedWindow = withContext(Dispatchers.IO) {
+                ExperimentalPhoneWindows.awaitTarget(scope.displayId, target.packageName)
+            }
+            Log.d("AndroidPhoneHost", "display=${scope.displayId} dispatchMs=${dispatched - start} " +
+                "windowMs=${SystemClock.elapsedRealtime() - dispatched} confirmed=$confirmedWindow")
+            check(confirmedWindow) { "Android did not confirm the target app on the independent display." }
+            publishReady(run, confirmed)
+            Result.success(confirmed)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            recoverLaunch(run, scope, failure)
+        }
+
+    private fun publishReady(run: Run, scope: Scope) {
+        synchronized(publication) {
+            ensureActive(run)
+            run.scope = scope
+            run.captureScope = scope
+            mutableState.value = State.Ready(scope)
+        }
+        requestPreview(run)
+    }
+
+    private suspend fun recoverLaunch(run: Run, previous: Scope, failure: Exception): Result<Scope> {
+        if (active !== run || !authorized(run) || !AutomationControl.accessibilityRunning.value) return fail(run, failure)
+        val stillHere = previous.targetPackage.isNotBlank() && withContext(Dispatchers.IO) {
+            val service = AutomationAccessibilityService.instance
+            service != null && runCatching {
+                ExperimentalPhoneWindows.hasTarget(service, previous.displayId, previous.targetPackage)
+            }.getOrDefault(false)
+        }
+        if (active !== run || !authorized(run) || !AutomationControl.accessibilityRunning.value) return fail(run, failure)
+        // Keep the display and its tasks. A missing target requires a new explicit launch.
+        val restored = previous.copy(targetPackage = if (stillHere) previous.targetPackage else "")
+        try {
+            run.captureScope = restored
+            if (!stillHere) {
+                val presentation = BackgroundPhonePresentation(run.context, requireNotNull(run.display), previous.displayId)
+                run.presentation = presentation
+                presentation.show()
+            }
+            publishReady(run, restored)
+        } catch (lost: Exception) {
+            return fail(run, lost)
+        }
+        return Result.failure(failure)
     }
 
     suspend fun stop() = withContext(Dispatchers.Main.immediate) {
@@ -321,12 +376,24 @@ object ExperimentalPhoneSession {
         }
     }
 
-    private fun readFrame(run: Run, reader: ImageReader) {
+    private fun requestPreview(run: Run) {
+        run.frameHandler.post {
+            if (!run.closed.get() && mutablePreview.subscriptionCount.value > 0) {
+                run.frames.resetThrottle()
+                readFrame(run)
+            }
+        }
+    }
+
+    private fun readFrame(run: Run) {
         try {
-            reader.acquireLatestImage()?.use { image ->
-                val scope = run.captureScope ?: return
-                val now = SystemClock.elapsedRealtime()
-                if (!run.frames.wantsFrame(now)) return
+            if (run.closed.get()) return
+            val scope = run.captureScope ?: return
+            run.frameReader.drain(run.reader, scope)
+            val now = SystemClock.elapsedRealtime()
+            val visible = run.scope === scope && mutablePreview.subscriptionCount.value > 0
+            if (!run.frames.wantsFrame(now, visible)) return
+            run.frameReader.take(scope)?.use { image ->
                 if (!ShizukuBackgroundDisplayService.isUnlocked(run.context)) {
                     lose(run.generation, "Phone screen locked or turned off.")
                     return
@@ -337,7 +404,7 @@ object ExperimentalPhoneSession {
                     return
                 }
                 synchronized(publication) {
-                    if (active !== run || run.closed.get() || run.captureScope != scope) {
+                    if (active !== run || run.closed.get() || run.captureScope !== scope) {
                         bitmap.recycle()
                         return
                     }
@@ -364,6 +431,7 @@ object ExperimentalPhoneSession {
             releaseFence.withLock {
                 run.frames.close()
                 run.firstFrame.completeExceptionally(CancellationException("Independent display stopped."))
+                run.previewJob?.cancel()
                 run.accessibilityJob?.cancel()
                 runCatching { run.presentation?.dismiss() }
                 runCatching { run.reader.setOnImageAvailableListener(null, null) }

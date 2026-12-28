@@ -722,10 +722,9 @@ object AndroidAutomation {
     }
 
     private suspend fun openIntent(svc: AutomationAccessibilityService, args: JSONObject): JSONObject {
-        val intent = Intent(args.optString("action").ifBlank { Intent.ACTION_VIEW })
-        args.optString("uri").ifBlank { null }?.let { intent.data = Uri.parse(it) }
-        args.optString("package").ifBlank { null }?.let { intent.setPackage(it) }
-        if (intent.action == Intent.ACTION_VIEW && intent.data == null) return error("ACTION_VIEW needs a uri.")
+        val intent = try { phoneActivityIntent(args) } catch (e: IllegalArgumentException) {
+            return error(e.message.orEmpty())
+        }
         return try {
             svc.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             svc.awaitIdle(500, 4_000)
