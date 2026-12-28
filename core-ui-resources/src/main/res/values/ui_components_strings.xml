@@ -356,6 +356,7 @@
     <string name="queued_messages_card_send_early">Send early</string>
     <string name="queued_messages_card_interrupt_and_send">Interrupt and send</string>
     <string name="queued_messages_card_pending">Pending</string>
+    <string name="queued_messages_card_recall">Move back to composer</string>
     <string name="agclio_reader_formatted">Formatted</string>
     <string name="agclio_reader_read">Read</string>
     <string name="agclio_reader_source">Source</string>

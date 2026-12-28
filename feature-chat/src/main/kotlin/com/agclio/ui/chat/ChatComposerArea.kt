@@ -711,6 +711,19 @@ internal fun ChatComposerArea(
         queuedMessages = allQueuedMessages,
         onSendQueuedNow = { viewModel.sendQueuedNow(currentConv?.id, it) },
         onDeleteQueued = { viewModel.deleteQueued(currentConv?.id, it) },
+        onRecallQueued = { msg ->
+            val recalled = com.agclio.data.remote.PromptExpansion.collapse(msg.text).trim()
+            if (msg.canDelete && recalled.isNotEmpty()) {
+                viewModel.deleteQueued(currentConv?.id, msg.id)
+                val existing = inputState.text.toString()
+                val merged = if (existing.isBlank()) recalled else "$existing\n$recalled"
+                inputState.edit {
+                    replace(0, length, merged)
+                    selection = androidx.compose.ui.text.TextRange(merged.length)
+                }
+                runCatching { chatInputFocusRequester.requestFocus() }
+            }
+        },
         isDictating = state.isDictating,
         onToggleDictation = callbacks.onToggleDictation,
         onStartVoiceMode = callbacks.onStartVoiceMode.takeIf { availability.isOnline && availability.isAuth }

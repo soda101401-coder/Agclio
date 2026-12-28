@@ -27,6 +27,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -137,6 +138,7 @@ fun ChatInputBar(
     queuedMessages: List<com.agclio.domain.model.QueuedMessage> = emptyList(),
     onSendQueuedNow: (String) -> Unit = {},
     onDeleteQueued: (String) -> Unit = {},
+    onRecallQueued: ((com.agclio.domain.model.QueuedMessage) -> Unit)? = null,
     showModelSelector: Boolean = true,
     modelAgent: com.agclio.domain.model.AgentKind = com.agclio.domain.model.AgentKind.AGY,
     isAttachmentMenuOpen: Boolean = false,
@@ -221,10 +223,29 @@ fun ChatInputBar(
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 4.dp)
             ) {
+            val recallPulseScale = remember { Animatable(1f) }
+            var recallPulseToken by remember { mutableIntStateOf(0) }
+            val recallReducedMotion = AgclioDesign.reducedMotion
+            LaunchedEffect(recallPulseToken, recallReducedMotion) {
+                if (recallPulseToken == 0) return@LaunchedEffect
+                if (recallReducedMotion) {
+                    recallPulseScale.snapTo(1f)
+                    return@LaunchedEffect
+                }
+                recallPulseScale.snapTo(1.012f)
+                recallPulseScale.animateTo(1f, Ios27Motion.popupOpenSpring(reducedMotion = false))
+            }
+
             QueuedMessagesCard(
                 messages = queuedMessages,
                 onSendNow = onSendQueuedNow,
                 onDelete = onDeleteQueued,
+                onRecall = onRecallQueued?.let { recall ->
+                    { msg ->
+                        recall(msg)
+                        recallPulseToken++
+                    }
+                },
                 bottomSpacing = 4.dp
             )
 
@@ -319,6 +340,13 @@ fun ChatInputBar(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .graphicsLayer {
+                        val pulse = recallPulseScale.value
+                        if (pulse != 1f) {
+                            scaleX = pulse
+                            scaleY = pulse
+                        }
+                    }
                     .composerLowerHeightCollapse(
                         progress = { composerCollapseYState.value },
                         collapsedHeightDp = 48.dp
