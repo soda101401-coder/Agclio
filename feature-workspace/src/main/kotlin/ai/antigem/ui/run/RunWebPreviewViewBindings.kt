@@ -90,7 +90,7 @@ internal suspend fun sendOwnedWebPreviewPageToChat(
         } else {
             "Preview changed or no longer belongs to this conversation"
         }
-        AppToastHelper.showToast(message, ChatToastType.WARNING)
+        AppToastHelper.showToast(message, ChatToastType.ERROR)
         return false
     }
     return onSendToChat(text, path, ::stillRendered)
