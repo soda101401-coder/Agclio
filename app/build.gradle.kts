@@ -298,27 +298,6 @@ val deleteLegacyPackagedAssets = tasks.register<Delete>("deleteLegacyPackagedAss
   )
 }
 
-abstract class PackagedAssetsTask : Sync() {
-  @get:OutputDirectory
-  abstract val assetDirectory: DirectoryProperty
-
-  init {
-    into(assetDirectory)
-  }
-}
-
-
-val packagedAssets = tasks.register<PackagedAssetsTask>("packageSharedGeneratedAssets") {
-    dependsOn(deleteLegacyPackagedAssets)
-    assetDirectory.set(layout.buildDirectory.dir("generated/shared-packaged-assets"))
-    from(rootProject.layout.projectDirectory.dir("scripts")) {
-        include(
-        )
-        rename { it.removeSuffix(".sh") }
-        into("bin")
-    }
-}
-
 abstract class CompileRootUbuntuDriver : DefaultTask() {
     @get:InputFile abstract val driverSource: RegularFileProperty
     @get:InputFile abstract val compiler: RegularFileProperty
@@ -349,8 +328,10 @@ androidComponents {
         }
     }
     onVariants { variant ->
-        variant.sources.assets?.addGeneratedSourceDirectory(packagedAssets, PackagedAssetsTask::assetDirectory)
         val target = variant.name.replaceFirstChar { it.uppercaseChar() }
+        tasks.configureEach {
+            if (name == "merge${target}Assets") dependsOn(deleteLegacyPackagedAssets)
+        }
         val driver = tasks.register<CompileRootUbuntuDriver>("compile${target}RootUbuntuDriver") {
             driverSource.set(layout.projectDirectory.file("src/main/c/root_ubuntu.c"))
             compiler.set(arm64Clang)
