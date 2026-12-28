@@ -151,16 +151,17 @@ internal fun projectTeamDotExecutionStatus(
 private fun TeamControlNodeStatus.sortRank(): Int = when (this) {
     TeamControlNodeStatus.WAITING_APPROVAL, TeamControlNodeStatus.WAITING_INPUT -> 0
     TeamControlNodeStatus.RUNNING, TeamControlNodeStatus.CANCEL_REQUESTED -> 1
-    TeamControlNodeStatus.PENDING, TeamControlNodeStatus.IDLE -> 2
-    TeamControlNodeStatus.INTERRUPTED -> 3
-    TeamControlNodeStatus.FAILED -> 4
-    TeamControlNodeStatus.COMPLETED, TeamControlNodeStatus.CANCELLED -> 5
+    TeamControlNodeStatus.PENDING -> 2
+    TeamControlNodeStatus.IDLE -> 3
+    TeamControlNodeStatus.INTERRUPTED -> 4
+    TeamControlNodeStatus.FAILED -> 5
+    TeamControlNodeStatus.COMPLETED, TeamControlNodeStatus.CANCELLED -> 6
 }
 
 private fun TeamControlNodeStatus.toExecutionState(): ExecutionState = when (this) {
     TeamControlNodeStatus.PENDING -> ExecutionState.QUEUED
     TeamControlNodeStatus.RUNNING, TeamControlNodeStatus.CANCEL_REQUESTED -> ExecutionState.RUNNING
-    TeamControlNodeStatus.IDLE -> ExecutionState.QUEUED
+    TeamControlNodeStatus.IDLE -> ExecutionState.UNKNOWN
     TeamControlNodeStatus.WAITING_APPROVAL -> ExecutionState.WAITING_APPROVAL
     TeamControlNodeStatus.WAITING_INPUT -> ExecutionState.WAITING_INPUT
     TeamControlNodeStatus.COMPLETED -> ExecutionState.SUCCESS

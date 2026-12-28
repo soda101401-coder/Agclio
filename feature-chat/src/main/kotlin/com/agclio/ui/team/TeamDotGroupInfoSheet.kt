@@ -370,7 +370,9 @@ internal fun TeamDotGroupInfoSheet(
                     selected = currentPreset == TeamDotGroupPreset.NOVEL_TEAM,
                     onClick = {
                         showPresetPicker = false
-                        onApplyGroupPreset(TeamDotGroupPreset.NOVEL_TEAM)
+                        if (currentPreset != TeamDotGroupPreset.NOVEL_TEAM) {
+                            onApplyGroupPreset(TeamDotGroupPreset.NOVEL_TEAM)
+                        }
                     },
                 )
                 DsInsetDivider(startIndent = AgclioDesign.spacing.md)
@@ -380,7 +382,9 @@ internal fun TeamDotGroupInfoSheet(
                     selected = currentPreset == TeamDotGroupPreset.GENERAL,
                     onClick = {
                         showPresetPicker = false
-                        onApplyGroupPreset(TeamDotGroupPreset.GENERAL)
+                        if (currentPreset != TeamDotGroupPreset.GENERAL) {
+                            onApplyGroupPreset(TeamDotGroupPreset.GENERAL)
+                        }
                     },
                 )
             }

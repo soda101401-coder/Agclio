@@ -158,7 +158,7 @@ internal class TeamDotGroupActions(
         availableOptions: List<TeamDotModelOption>,
     ) {
         val roomId = currentGroupRoom() ?: return
-        val previousMembers = prefs.config.value.groupMembers
+        if (TeamDotGroupPreset.fromId(prefs.config.value.groupPresetId) == preset) return
         when (preset) {
             TeamDotGroupPreset.NOVEL_TEAM -> {
                 val leads = buildNovelTeamPresetMembers(availableOptions)
@@ -169,10 +169,7 @@ internal class TeamDotGroupActions(
                     )
                     return
                 }
-                group.pause()
-                previousMembers.forEach { old ->
-                    viewModel.teamRuntime.dotGroup.closeMember(roomId, old.memberId)
-                }
+                group.onTopicReset(roomId)
                 prefs.applyGroupPreset(preset, leads)
                 val cfg = prefs.config.value
                 val targetName = cfg.groupName.trim().ifBlank { NOVEL_TEAM_DEFAULT_GROUP_NAME }
@@ -221,6 +218,7 @@ internal class TeamDotGroupActions(
                 }
             }
             TeamDotGroupPreset.GENERAL -> {
+                group.onTopicReset(roomId)
                 prefs.applyGroupPreset(preset)
                 if (roomId.isNotBlank()) {
                     appendNotice(
