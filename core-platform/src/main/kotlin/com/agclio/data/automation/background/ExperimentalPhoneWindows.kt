@@ -10,17 +10,19 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** Never read default-display or unrelated app content when the independent display is selected. */
 internal object ExperimentalPhoneWindows {
+    fun hasTarget(service: AutomationAccessibilityService, displayId: Int, targetPackage: String): Boolean {
+        val target = root(service, displayId, targetPackage, prefetch = 0) ?: return false
+        @Suppress("DEPRECATION")
+        target.recycle()
+        return true
+    }
+
     suspend fun awaitTarget(displayId: Int, targetPackage: String): Boolean {
         val service = AutomationAccessibilityService.instance ?: return false
         return withTimeoutOrNull(4_000L) {
             service.uiChanges.first {
                 if (AutomationAccessibilityService.instance !== service) return@first true
-                val root = root(service, displayId, targetPackage, 0)
-                if (root == null) false else {
-                    @Suppress("DEPRECATION")
-                    root.recycle()
-                    true
-                }
+                hasTarget(service, displayId, targetPackage)
             }
             AutomationAccessibilityService.instance === service
         } ?: false

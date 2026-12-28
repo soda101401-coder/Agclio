@@ -142,18 +142,14 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
         check(current.display.display.isValid) { "Android removed the independent display." }
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             .setComponent(target)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
         val canRequireNewTask = Build.VERSION.SDK_INT >= 37 &&
             context.checkSelfPermission("android.permission.REPOSITION_SELF_WINDOWS") == PackageManager.PERMISSION_GRANTED
-        val freshDocument = if (canRequireNewTask) false else {
+        if (!canRequireNewTask) {
             val info = context.packageManager.getActivityInfo(target, 0)
-            permitsNewDocumentTask(info.launchMode, info.documentLaunchMode)
-        }
-        // The documented document/multiple-task flags guarantee a new root for a standard
-        // activity unless the app's own manifest disables that behavior. API 37 can enforce
-        // a new task through its public option when the actual caller already holds permission.
-        check(freshDocument || canRequireNewTask) {
-            "Android cannot guarantee a fresh task for this activity without moving an existing task."
+            check(!mayReuseOtherTask(info.launchMode, info.documentLaunchMode)) {
+                "Android may reuse an existing task for this activity. Independent launch unavailable."
+            }
         }
         val id = current.display.display.displayId
         val options = ActivityOptions.makeBasic().setLaunchDisplayId(id)
@@ -236,8 +232,13 @@ private class IndependentDisplayPolicy private constructor(
     }
 }
 
-/** The public NEW_DOCUMENT + MULTIPLE_TASK contract applies to standard launch modes only. */
-internal fun permitsNewDocumentTask(launchMode: Int, documentLaunchMode: Int): Boolean =
-    launchMode == ActivityInfo.LAUNCH_MULTIPLE &&
-        (documentLaunchMode == ActivityInfo.DOCUMENT_LAUNCH_NONE ||
-            documentLaunchMode == ActivityInfo.DOCUMENT_LAUNCH_ALWAYS)
+/**
+ * Mirrors ActivityStarter.resolveReusableTask and adjustLaunchFlagsToDocumentMode.
+ * NEW_TASK | MULTIPLE_TASK skips existing tasks except for singleton activities.
+ * With documentLaunchMode=never, Android strips MULTIPLE_TASK except for
+ * singleInstancePerTask when NEW_DOCUMENT is absent.
+ */
+internal fun mayReuseOtherTask(launchMode: Int, documentLaunchMode: Int): Boolean =
+    launchMode == ActivityInfo.LAUNCH_SINGLE_TASK || launchMode == ActivityInfo.LAUNCH_SINGLE_INSTANCE ||
+        (documentLaunchMode == ActivityInfo.DOCUMENT_LAUNCH_NEVER &&
+            launchMode != ActivityInfo.LAUNCH_SINGLE_INSTANCE_PER_TASK)

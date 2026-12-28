@@ -86,6 +86,11 @@ internal object ExperimentalPhoneAutomation {
                 }
                 if (name == "android_launch_app") {
                     val component = resolveLaunch(context, args) ?: return@execute error("No launchable app matches the request.")
+                    if (scope.targetPackage == component.packageName &&
+                        ExperimentalPhoneWindows.hasTarget(service, scope.displayId, component.packageName)) {
+                        return@execute finish(text("${component.packageName} is active on independent display #${scope.displayId}."))
+                    }
+                    checkActive()
                     val launched = ExperimentalPhoneSession.launch(scope, component).getOrThrow()
                     check(launched.displayId == scope.displayId && launched.generation == scope.generation &&
                         launched.independent) { "Independent display changed during launch; do not replay." }
