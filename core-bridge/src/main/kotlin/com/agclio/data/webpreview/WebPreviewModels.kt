@@ -105,6 +105,7 @@ data class WebPreviewState(
     val viteOverlay: ViteErrorOverlayInfo? = null,
     val agentAction: AgentActionVisual? = null,
     val agentPaused: Boolean = false,
+    internal val agentControlEpoch: Long = 0,
     val hmrStatus: String = "",
     val hmrPulseTs: Long = 0L,
     val recentRoutes: List<String> = emptyList(),
@@ -148,6 +149,10 @@ interface WebPreviewHost {
 }
 
 internal fun previewStatusJson(s: WebPreviewState, docEpoch: Int): JSONObject {
+    if (s.agentPaused) return JSONObject()
+        .put("attached", s.attached)
+        .put("agentPaused", true)
+        .put("handoffPending", s.handoff != null)
     val tabsArray = JSONArray().apply {
         s.tabs.forEach { tab ->
             put(JSONObject().apply {

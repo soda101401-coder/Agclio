@@ -172,7 +172,7 @@ fun AgentBrowserInlinePreviewHost(
             AgentBrowserInlinePreviewCard(
                 state = state,
                 host = host,
-                onOpenTakeover = { WebPreviewBridge.openTakeoverSheet() },
+                onOpenTakeover = { WebPreviewBridge.openTakeoverSheet(host, state.activeTabId) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 6.dp),

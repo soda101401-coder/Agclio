@@ -27,7 +27,7 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
     override suspend fun tools(context: Context): JSONArray = JSONArray().apply {
         put(tool(
             name = "web_preview_status",
-            description = "Get current in-app Web Dev Preview status: attached state, URL, title, viewport mode, console/network error counts, Vite overlay flag, and pinned element count.",
+            description = "Get the current browser status. During human control, only attachment and takeover status are returned.",
             properties = JSONObject(),
         ))
         put(tool(
@@ -171,15 +171,30 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
     override fun canHandleTool(toolName: String): Boolean = toolName.startsWith("web_preview_")
 
     override suspend fun callTool(context: Context, toolName: String, args: JSONObject): JSONObject {
-        val state = WebPreviewBridge.state.value
-        val mutating = when (toolName) {
-            "web_preview_navigate", "web_preview_viewport", "web_preview_eval", "web_preview_act" -> true
-            "web_preview_tabs" -> args.optString("action") != "list"
-            else -> false
+        val result = dispatchBrowserTool(toolName, args)
+        val isError = result.has("ok") && !result.optBoolean("ok", true)
+        return JSONObject().apply {
+            if (isError) put("isError", true)
+            put("content", JSONArray().apply {
+                put(JSONObject().apply {
+                    put("type", "text")
+                    put("text", result.toString())
+                })
+            })
         }
-        val paused = (state.handoff != null && toolName != "web_preview_status") || (state.agentPaused && mutating)
-        val result = if (paused) JSONObject().put("ok", false).put("error", "Browser automation is paused for human interaction. Resume before continuing.") else when (toolName) {
-            "web_preview_status" -> WebPreviewBridge.statusJson()
+    }
+
+    internal suspend fun dispatchBrowserTool(toolName: String, args: JSONObject): JSONObject = when (toolName) {
+        "web_preview_status" -> WebPreviewBridge.statusJson()
+        "web_preview_handoff" -> WebPreviewBridge.requestHandoff(
+            reason = args.optString("reason"),
+            timeoutMs = args.optLong("timeout_ms", 300_000L).coerceIn(10_000L, 600_000L),
+        )
+        else -> WebPreviewBridge.whileAgentHasControl { callBrowserTool(toolName, args) }
+    }
+
+    private suspend fun callBrowserTool(toolName: String, args: JSONObject): JSONObject {
+        return when (toolName) {
             "web_preview_navigate" -> WebPreviewBridge.navigate(
                 url = args.optString("url"),
                 includeSnapshot = args.optBoolean("include_snapshot", true),
@@ -252,21 +267,7 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
                 url = args.optString("url").ifBlank { null },
                 tabId = args.optString("tab_id").ifBlank { null },
             )
-            "web_preview_handoff" -> WebPreviewBridge.requestHandoff(
-                reason = args.optString("reason"),
-                timeoutMs = args.optLong("timeout_ms", 300_000L).coerceIn(10_000L, 600_000L),
-            )
             else -> JSONObject().put("ok", false).put("error", "Unknown tool: $toolName")
-        }
-        val isError = result.has("ok") && !result.optBoolean("ok", true)
-        return JSONObject().apply {
-            if (isError) put("isError", true)
-            put("content", JSONArray().apply {
-                put(JSONObject().apply {
-                    put("type", "text")
-                    put("text", result.toString())
-                })
-            })
         }
     }
 

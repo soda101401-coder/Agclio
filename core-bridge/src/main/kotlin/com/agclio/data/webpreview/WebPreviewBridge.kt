@@ -129,10 +129,12 @@ object WebPreviewBridge {
 
     fun attachHost(host: WebPreviewHost) {
         if (activeHost !== host) {
+            val replacesHost = activeHost != null
             completeHandoff(resume = false)
             activeHost = host
             onPageStarted()
-            _state.update { it.copy(tabs = emptyList(), activeTabId = "") }
+            _state.update { it.copy(tabs = emptyList(), activeTabId = "", agentPaused = false,
+                agentControlEpoch = it.agentControlEpoch + if (replacesHost) 1 else 0, takeoverSheetOpen = false) }
         }
         _state.update { it.copy(attached = true) }
     }
@@ -145,6 +147,9 @@ object WebPreviewBridge {
             _state.update {
                 it.copy(
                     attached = false,
+                    agentPaused = false,
+                    agentControlEpoch = it.agentControlEpoch + 1,
+                    takeoverSheetOpen = false,
                     loading = false,
                     pickerActive = false,
                     agentAction = null,
@@ -171,8 +176,17 @@ object WebPreviewBridge {
         _state.update { it.copy(agentDriving = true, lastAgentActivityTs = now) }
     }
 
-    fun openTakeoverSheet() {
-        _state.update { it.copy(takeoverSheetOpen = true) }
+    fun openTakeoverSheet(host: WebPreviewHost, tabId: String) {
+        if (!isActiveHost(host)) return
+        _state.update {
+            if (it.activeTabId != tabId) it else it.copy(
+                takeoverSheetOpen = true,
+                agentPaused = true,
+                agentControlEpoch = it.agentControlEpoch + 1,
+                agentAction = null,
+            )
+        }
+        WebPreviewWait.signal()
     }
 
     fun closeTakeoverSheet() {
@@ -184,7 +198,6 @@ object WebPreviewBridge {
         _state.update {
             it.copy(
                 agentDriving = false,
-                agentPaused = false,
                 agentAction = null,
                 takeoverSheetOpen = false,
             )
@@ -230,7 +243,14 @@ object WebPreviewBridge {
     }
 
     fun setAgentPaused(paused: Boolean) {
-        _state.update { if (it.handoff == null) it.copy(agentPaused = paused) else it }
+        _state.update {
+            if (it.handoff != null || it.agentPaused == paused) it else it.copy(
+                agentPaused = paused,
+                agentControlEpoch = it.agentControlEpoch + 1,
+                agentAction = if (paused) null else it.agentAction,
+            )
+        }
+        WebPreviewWait.signal()
     }
 
     fun updateLastPinAnnotation(note: String, intent: String?) {
@@ -453,17 +473,21 @@ object WebPreviewBridge {
     ): JSONObject {
         val cleanReason = reason.trim().ifBlank { "Manual interaction required in browser." }
         val boundedTimeout = timeoutMs.coerceIn(200L, 600_000L)
-        ensureHost() ?: return notAttachedJson()
+        if (_state.value.agentPaused) return browserUnderHumanControl()
+        val host = ensureHost() ?: return notAttachedJson()
         val handoffId = UUID.randomUUID().toString()
         val deferred = CompletableDeferred<WebPreviewHandoffOutcome>()
         synchronized(handoffLock) {
-            if (activeHandoffDeferred != null) return errorJson("A human browser handoff is already pending.")
+            if (!isActiveHost(host)) return previewOwnerChanged()
+            if (_state.value.agentPaused || activeHandoffDeferred != null) return browserUnderHumanControl()
             activeHandoffDeferred = handoffId to deferred
             val currentUrl = _state.value.url
             _state.update {
                 it.copy(
                     agentDriving = true,
                     agentPaused = true,
+                    agentControlEpoch = it.agentControlEpoch + 1,
+                    agentAction = null,
                     takeoverSheetOpen = true,
                     lastAgentActivityTs = System.currentTimeMillis(),
                     handoff = WebPreviewHandoffState(
@@ -474,6 +498,7 @@ object WebPreviewBridge {
                 )
             }
         }
+        WebPreviewWait.signal()
         val outcome = try {
             withTimeoutOrNull(boundedTimeout) { deferred.await() } ?: WebPreviewHandoffOutcome.TIMED_OUT
         } catch (cancelled: CancellationException) {
@@ -482,11 +507,11 @@ object WebPreviewBridge {
             synchronized(handoffLock) {
                 if (activeHandoffDeferred?.first == handoffId) activeHandoffDeferred = null
                 _state.update { cur ->
-                    if (cur.handoff?.id == handoffId) cur.copy(handoff = null, agentPaused = false) else cur
+                    // Timeout/cancellation is not consent. The user keeps control.
+                    if (cur.handoff?.id == handoffId) cur.copy(handoff = null) else cur
                 }
             }
         }
-        val current = _state.value
         val statusStr = when (outcome) {
             WebPreviewHandoffOutcome.COMPLETED -> "completed"
             WebPreviewHandoffOutcome.CANCELLED -> "cancelled"
@@ -496,9 +521,6 @@ object WebPreviewBridge {
             put("ok", outcome == WebPreviewHandoffOutcome.COMPLETED)
             put("status", statusStr)
             put("reason", cleanReason)
-            put("url", current.url)
-            put("title", current.title)
-            put("activeTabId", current.activeTabId)
             if (outcome != WebPreviewHandoffOutcome.COMPLETED) {
                 put("error", "Human handoff did not complete (status=$statusStr).")
             }
@@ -510,12 +532,12 @@ object WebPreviewBridge {
         if (expectedId != null && current.first != expectedId) return@synchronized false
         activeHandoffDeferred = null
         val outcome = if (resume) WebPreviewHandoffOutcome.COMPLETED else WebPreviewHandoffOutcome.CANCELLED
-        current.second.complete(outcome)
         _state.update { cur ->
             if (cur.handoff?.id == current.first) {
-                cur.copy(handoff = null, agentPaused = false)
+                cur.copy(handoff = null, agentPaused = !resume)
             } else cur
         }
+        current.second.complete(outcome)
         true
     }
 
@@ -555,11 +577,11 @@ object WebPreviewBridge {
     private fun owner(host: WebPreviewHost) = PreviewActionOwner(host, _state.value.activeTabId, docEpoch)
 
     internal suspend fun snapshotForOwner(owner: PreviewActionOwner, inViewportOnly: Boolean, maxElements: Int, diff: Boolean): JSONObject {
-        if (_state.value.handoff != null) return errorJson("Browser is in human handoff.")
+        if (_state.value.agentPaused) return browserUnderHumanControl()
         val res = owner.host.evaluateJson(
             "JSON.stringify(window.__agclioPreview?window.__agclioPreview.snapshot({inViewportOnly:$inViewportOnly,maxElements:$maxElements}):{ok:false,error:'Probe not injected'})"
-        ) { owner.current(document = true) && _state.value.handoff == null }
-        if (!owner.current(document = true) || _state.value.handoff != null) return previewOwnerChanged()
+        ) { owner.current(document = true) && !_state.value.agentPaused }
+        if (!owner.current(document = true) || _state.value.agentPaused) return previewOwnerChanged()
         if (!res.optBoolean("ok", false)) return res
         val rawElements = res.optString("elements")
         val currLines = if (rawElements.isBlank()) emptyList() else rawElements.split('\n')

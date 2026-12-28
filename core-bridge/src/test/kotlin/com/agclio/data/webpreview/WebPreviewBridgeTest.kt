@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -265,6 +266,10 @@ class WebPreviewBridgeTest {
             assertEquals("timed_out", timedOut.optString("status"))
             assertNull(WebPreviewBridge.state.value.handoff)
 
+            assertTrue(WebPreviewBridge.state.value.agentPaused)
+            assertFalse(timedOut.has("url"))
+            WebPreviewBridge.setAgentPaused(false)
+
             val detached = async { WebPreviewBridge.requestHandoff("Detached host", 5_000L) }
             delay(60)
             WebPreviewBridge.detachHost(host)
@@ -450,5 +455,82 @@ class WebPreviewBridgeTest {
             WebPreviewBridge.detachHost(host)
             WebPreviewBridge.dismissLivePreview()
         }
+    }
+
+    @Test
+    fun openTakeoverPausesAutomationAndRedactsThePageUntilExplicitResume() = runBlocking {
+        val browser = TestHandoffHost()
+        WebPreviewBridge.attachHost(browser)
+        try {
+            WebPreviewBridge.updateTabs(listOf(
+                WebPreviewTabSummary("tab-1", "https://test.invalid/login?code=private", "Manual login", false, true),
+            ), "tab-1")
+            WebPreviewBridge.openTakeoverSheet(browser, "stale-tab")
+            assertFalse(WebPreviewBridge.state.value.takeoverSheetOpen)
+            assertFalse(WebPreviewBridge.state.value.agentPaused)
+            WebPreviewBridge.openTakeoverSheet(browser, "tab-1")
+            assertTrue(WebPreviewBridge.state.value.takeoverSheetOpen)
+            assertTrue(WebPreviewBridge.state.value.agentPaused)
+            assertFalse(WebPreviewBridge.statusJson().has("url"))
+            assertFalse(WebPreviewBridge.statusJson().has("tabs"))
+            assertFalse(WebPreviewBridge.snapshot(false, 80).optBoolean("ok"))
+            for (tool in listOf("console", "network", "storage", "audit", "eval", "screenshot", "snapshot", "act", "navigate", "tabs", "handoff")) {
+                val result = WebPreviewMcp.dispatchBrowserTool("web_preview_$tool", JSONObject())
+                assertFalse(tool, result.optBoolean("ok", true))
+            }
+            assertTrue(WebPreviewMcp.dispatchBrowserTool("web_preview_status", JSONObject()).optBoolean("agentPaused"))
+            assertEquals(0, browser.evaluations)
+
+            WebPreviewBridge.closeTakeoverSheet()
+            assertTrue(WebPreviewBridge.state.value.agentPaused)
+            WebPreviewBridge.setAgentPaused(false)
+            assertEquals("Manual login", WebPreviewBridge.statusJson().optString("title"))
+            Unit
+        } finally {
+            WebPreviewBridge.detachHost(browser)
+            WebPreviewBridge.setAgentPaused(false)
+        }
+    }
+
+    @Test
+    fun takeoverRevokesInFlightAgentCallsAndDoesNotReplayAfterResume() = runBlocking {
+        val browser = TestHandoffHost()
+        try {
+            val coldOpen = WebPreviewBridge.whileAgentHasControl {
+                WebPreviewBridge.attachHost(browser)
+                JSONObject().put("ok", true)
+            }
+            assertTrue(coldOpen.optBoolean("ok"))
+            val started = CompletableDeferred<Unit>()
+            val response = CompletableDeferred<JSONObject>()
+            val request = async {
+                WebPreviewBridge.whileAgentHasControl {
+                    started.complete(Unit)
+                    response.await()
+                }
+            }
+            started.await()
+            WebPreviewBridge.openTakeoverSheet(browser, "")
+            WebPreviewBridge.setAgentPaused(false)
+            response.complete(JSONObject().put("ok", true).put("secret", "must-not-return"))
+            assertFalse(request.await().has("secret"))
+            assertFalse(request.await().optBoolean("ok"))
+            Unit
+        } finally {
+            WebPreviewBridge.detachHost(browser)
+            WebPreviewBridge.setAgentPaused(false)
+        }
+    }
+
+    private class TestHandoffHost : WebPreviewHost {
+        var evaluations = 0
+        override suspend fun navigate(url: String) = JSONObject().put("ok", true)
+        override suspend fun reload() = JSONObject().put("ok", true)
+        override suspend fun evaluateJson(script: String): JSONObject {
+            evaluations++
+            return JSONObject().put("ok", true)
+        }
+        override suspend fun captureScreenshot(savePath: String?) = JSONObject().put("ok", true)
+        override suspend fun setViewport(viewport: WebPreviewViewport) = JSONObject().put("ok", true)
     }
 }

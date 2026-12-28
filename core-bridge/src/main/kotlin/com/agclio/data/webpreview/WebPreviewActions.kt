@@ -1,6 +1,12 @@
 package com.agclio.data.webpreview
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -24,10 +30,41 @@ private fun WebPreviewActionStep?.isExplicitWait() =
 fun previewOwnerChanged(): JSONObject =
     JSONObject().put("ok", false).put("error", "Browser tab or document changed. Inspect the current page before continuing.")
 
-internal data class PreviewActionOwner(val host: WebPreviewHost, val tabId: String, val documentEpoch: Int) {
-    fun current(document: Boolean = false): Boolean = WebPreviewBridge.isActiveHost(host) &&
-        WebPreviewBridge.state.value.activeTabId == tabId &&
-        (!document || WebPreviewBridge.currentDocumentEpoch() == documentEpoch)
+internal fun browserUnderHumanControl() = JSONObject()
+    .put("ok", false).put("error", "Browser is under human control. Wait for the user to resume.")
+
+internal suspend fun WebPreviewBridge.whileAgentHasControl(call: suspend () -> JSONObject): JSONObject = coroutineScope {
+    val start = state.value
+    if (start.agentPaused) return@coroutineScope browserUnderHumanControl()
+    val reply = async(start = CoroutineStart.LAZY) { call() }
+    fun revoked() = state.value.let { it.agentPaused || it.agentControlEpoch != start.agentControlEpoch }
+    val watch = launch(start = CoroutineStart.UNDISPATCHED) {
+        state.first { it.agentPaused || it.agentControlEpoch != start.agentControlEpoch }
+        reply.cancel()
+    }
+    try {
+        val result = reply.await()
+        if (revoked()) browserUnderHumanControl() else result
+    } catch (cancelled: CancellationException) {
+        currentCoroutineContext().ensureActive()
+        if (revoked()) browserUnderHumanControl() else throw cancelled
+    } finally {
+        watch.cancel()
+    }
+}
+
+internal data class PreviewActionOwner(
+    val host: WebPreviewHost,
+    val tabId: String,
+    val documentEpoch: Int,
+    val controlEpoch: Long = WebPreviewBridge.state.value.agentControlEpoch,
+) {
+    fun current(document: Boolean = false): Boolean {
+        val state = WebPreviewBridge.state.value
+        return WebPreviewBridge.isActiveHost(host) && state.activeTabId == tabId &&
+            !state.agentPaused && state.agentControlEpoch == controlEpoch &&
+            (!document || WebPreviewBridge.currentDocumentEpoch() == documentEpoch)
+    }
 }
 
 internal suspend fun runPreviewSteps(
@@ -65,7 +102,7 @@ internal suspend fun runPreviewSteps(
 internal suspend fun WebPreviewBridge.attachAutoSnapshot(
     target: JSONObject, maxElements: Int, owner: PreviewActionOwner,
 ) {
-    if (!owner.current() || state.value.handoff != null) return
+    if (!owner.current()) return
     val snap = try {
         snapshotForOwner(owner.copy(documentEpoch = currentDocumentEpoch()),
             inViewportOnly = false,
@@ -124,15 +161,12 @@ internal suspend fun performPreviewAction(
     settle: Boolean, timeoutMs: Int, beforeAction: () -> Unit,
 ): JSONObject {
     val host = target.host
+    if (WebPreviewBridge.state.value.agentPaused) return browserUnderHumanControl()
     if (!target.current(document = ref != null)) return previewOwnerChanged()
-    if (WebPreviewBridge.state.value.handoff != null) return JSONObject().put("ok", false).put("error", "Browser is in human handoff.")
-    if (WebPreviewBridge.state.value.agentPaused && !WebPreviewActionStep(op).isExplicitWait()) {
-        return JSONObject().put("ok", false).put("error", "Web Preview automation is paused by the user. Ask the user to tap Resume before retrying.")
-    }
     val res = when (op) {
-        "reload" -> host.reload { target.current() && !WebPreviewBridge.state.value.agentPaused }
+        "reload" -> host.reload { target.current() }
         "wait_idle", "wait_text", "wait_selector" ->
-            WebPreviewWait.await(host, op, value, timeoutMs.coerceIn(200, 8000)) { target.current() && WebPreviewBridge.state.value.handoff == null }
+            WebPreviewWait.await(host, op, value, timeoutMs.coerceIn(200, 8000)) { target.current() }
         else -> {
             val boundedTimeout = timeoutMs.coerceIn(200, 8000)
             if (op == "click" || op == "type") {
@@ -143,9 +177,9 @@ internal suspend fun performPreviewAction(
             val dyArg = deltaY?.toString() ?: "null"
             val execRes = host.evaluateJson(
                 "JSON.stringify(window.__agclioPreview?window.__agclioPreview.act(${JSONObject.quote(op)},$refArg,$valArg,$dyArg):{ok:false,error:'Probe not injected'})"
-            ) { target.current(document = ref != null) && !WebPreviewBridge.state.value.agentPaused }
+            ) { target.current(document = ref != null) }
             if (settle && execRes.optBoolean("ok", false) && (op == "click" || op == "type")) {
-                val settleRes = WebPreviewWait.await(host, "wait_idle", null, boundedTimeout.coerceAtMost(2000)) { target.current() && WebPreviewBridge.state.value.handoff == null }
+                val settleRes = WebPreviewWait.await(host, "wait_idle", null, boundedTimeout.coerceAtMost(2000)) { target.current() }
                 execRes.put("settled", settleRes.optBoolean("settled", false))
                 execRes.put("waitedMs", settleRes.optLong("waitedMs", 0L))
                 if (settleRes.optBoolean("timedOut")) execRes.put("settleTimedOut", true)
