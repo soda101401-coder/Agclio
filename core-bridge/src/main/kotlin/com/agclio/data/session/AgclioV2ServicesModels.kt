@@ -310,9 +310,6 @@ data class AgyCloudProjectsV2Response(
 data class CodexCloudWorkspaceV2(
     val id: String,
     val label: String,
-    val threadId: String? = null,
-    val modelId: String? = null,
-    val updatedAtMs: Long = 0L,
 )
 
 @Serializable
@@ -320,10 +317,6 @@ data class CodexCloudWorkspaceMutationV2Request(
     val action: String = "upsert",
     val id: String? = null,
     val label: String? = null,
-    val threadId: String? = null,
-    val modelId: String? = null,
-    val workspaces: List<CodexCloudWorkspaceV2>? = null,
-    val prompt: String? = null,
 )
 
 @Serializable
@@ -331,7 +324,6 @@ data class CodexCloudWorkspacesV2Response(
     val success: Boolean,
     val profile: String,
     val workspaces: List<CodexCloudWorkspaceV2>,
-    val argv: List<String>? = null,
 )
 
 @Serializable

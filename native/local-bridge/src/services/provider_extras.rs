@@ -110,8 +110,6 @@ pub struct CodexCloudWorkspaceMutationRequest {
     pub model_id: Option<String>,
     #[serde(default)]
     pub workspaces: Option<Vec<CodexCloudWorkspaceDto>>,
-    #[serde(default)]
-    pub prompt: Option<String>,
 }
 
 fn default_upsert_action() -> String {
@@ -124,38 +122,6 @@ fn validate_env_id(raw: &str) -> io::Result<String> {
         return Err(invalid_input("invalid Codex cloud workspace id"));
     }
     Ok(clean.to_owned())
-}
-
-pub fn build_cloud_exec_argv(
-    prompt: &str,
-    env_id: Option<&str>,
-    model_id: Option<&str>,
-    resume_thread_id: Option<&str>,
-) -> Vec<String> {
-    let mut argv = vec!["codex".to_owned(), "exec".to_owned()];
-    if let Some(tid) = resume_thread_id.map(str::trim).filter(|s| !s.is_empty()) {
-        argv.push("resume".to_owned());
-        argv.push(tid.to_owned());
-    }
-    argv.push("--cloud".to_owned());
-    if let Some(env) = env_id
-        .map(str::trim)
-        .filter(|s| !s.is_empty() && !s.starts_with('-'))
-    {
-        argv.push("--env".to_owned());
-        argv.push(env.to_owned());
-    }
-    if let Some(model) = model_id
-        .map(str::trim)
-        .filter(|s| !s.is_empty() && !s.starts_with('-'))
-    {
-        argv.push("--model".to_owned());
-        argv.push(model.to_owned());
-    }
-    argv.push("--json".to_owned());
-    argv.push("--".to_owned());
-    argv.push(prompt.to_owned());
-    argv
 }
 
 const CODEX_CLOUD_ORIGIN: &str = "https://codex-cloud-backend.chatgpt.com";
@@ -381,7 +347,6 @@ async fn mutate_codex_cloud_workspaces(
         Err(err) => return reply_err(err),
     };
     let ts = now_ms();
-    let mut preview_argv: Option<Vec<String>> = None;
 
     match action.as_str() {
         "upsert" | "create" => {
@@ -421,14 +386,6 @@ async fn mutate_codex_cloud_workspaces(
             store.workspaces.retain(|w| w.id != id);
             if store.workspaces.len() >= MAX_WORKSPACES {
                 return reply_err(invalid_input("too many cached Codex cloud workspaces"));
-            }
-            if let Some(prompt) = req.prompt.as_deref().filter(|s| !s.trim().is_empty()) {
-                preview_argv = Some(build_cloud_exec_argv(
-                    prompt,
-                    Some(&entry.id),
-                    entry.model_id.as_deref(),
-                    entry.thread_id.as_deref(),
-                ));
             }
             store.workspaces.push(entry);
         }
@@ -470,18 +427,6 @@ async fn mutate_codex_cloud_workspaces(
             };
             store.workspaces.retain(|w| w.id != id);
         }
-        "argv" => {
-            let prompt = match req.prompt.as_deref().filter(|s| !s.trim().is_empty()) {
-                Some(p) => p,
-                None => return reply_err(invalid_input("missing prompt for argv preview")),
-            };
-            preview_argv = Some(build_cloud_exec_argv(
-                prompt,
-                req.id.as_deref(),
-                req.model_id.as_deref(),
-                req.thread_id.as_deref(),
-            ));
-        }
         _ => {
             return reply_err(invalid_input(format!(
                 "unsupported workspace action: {action}"
@@ -489,10 +434,8 @@ async fn mutate_codex_cloud_workspaces(
         }
     }
 
-    if action != "argv" {
-        if let Err(err) = write_json_atomic(&path, &store) {
-            return reply_err(err);
-        }
+    if let Err(err) = write_json_atomic(&path, &store) {
+        return reply_err(err);
     }
 
     (
@@ -501,7 +444,6 @@ async fn mutate_codex_cloud_workspaces(
             "success": true,
             "profile": profile,
             "workspaces": store.workspaces,
-            "argv": preview_argv,
         })),
     )
         .into_response()
@@ -511,16 +453,23 @@ async fn mutate_codex_cloud_workspaces(
 mod tests {
     use super::*;
 
-    #[test]
-    fn builds_cloud_argv() {
-        let argv = build_cloud_exec_argv("fix bug", Some("env-1"), Some("gpt-5.4"), Some("th-1"));
-        assert_eq!(
-            argv,
-            vec![
-                "codex", "exec", "resume", "th-1", "--cloud", "--env", "env-1", "--model",
-                "gpt-5.4", "--json", "--", "fix bug"
-            ]
-        );
+    #[tokio::test]
+    async fn favorites_are_written_without_a_cloud_execution_preview() {
+        let home = tempfile::tempdir().unwrap();
+        let state = ExtrasState { home_dir: home.path().to_path_buf(), locks: ProfileLocks::new() };
+        let headers = HeaderMap::new();
+        let request = serde_json::from_value(json!({"action":"upsert","id":"env-1","label":"Favorite"})).unwrap();
+        let response = mutate_codex_cloud_workspaces(State(state.clone()), headers.clone(), Json(request)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        let payload: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(payload["workspaces"][0]["label"], "Favorite");
+        assert!(payload.get("argv").is_none());
+        let saved = fs::read(state.store_path("default")).unwrap();
+        let retired = serde_json::from_value(json!({"action":"argv","prompt":"no preview"})).unwrap();
+        let receipt = mutate_codex_cloud_workspaces(State(state.clone()), headers, Json(retired)).await;
+        assert_eq!(receipt.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(fs::read(state.store_path("default")).unwrap(), saved);
     }
 
     #[test]
