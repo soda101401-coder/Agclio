@@ -40,11 +40,17 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "video_inspect",
-            "description": "Inspect a video editing session's media probe, active EditPlan version, stats, and current EditRequest. Defaults to the latest active session when planId is omitted.",
+            "description": "Read fixed-version output timeline ranges with source/output times and segment IDs; request optional actual source-frame contact sheet in the same call. Defaults to the currently selected version.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "planId": { "type": "string", "description": "Optional video editing session plan ID (defaults to latest)." }
+                    "planId": { "type": "string", "description": "Optional video editing session plan ID (defaults to latest)." },
+                    "version": { "type": "integer", "description": "Immutable plan version (defaults to active at request)." },
+                    "startMs": { "type": "integer", "description": "Output timeline range start." },
+                    "endMs": { "type": "integer", "description": "Exclusive output range end." },
+                    "maxSegments": { "type": "integer", "description": "Page size (default 32, max 256). Follow nextStartMs." },
+                    "frameTimesMs": { "type": "array", "items":{"type":"integer"}, "description":"Optional 1–12 output times for one actual source-frame contact sheet; omitted means no decoding." },
+                    "sampling": { "type": "string", "enum":["sync","nearest"], "description":"Source frame seek strategy, defaults to sync for quick overview." }
                 }
             }
         },
@@ -55,13 +61,16 @@ fn tool_definitions() -> Value {
                 "type": "object",
                 "properties": {
                     "planId": { "type": "string", "description": "Optional video editing session plan ID (defaults to latest)." },
-                    "silenceThresholdMs": { "type": "integer", "description": "Pause grouping threshold in ms (default 500)." }
+                    "silenceThresholdMs": { "type": "integer", "description": "Pause grouping threshold in ms (default 500)." },
+                    "version": { "type": "integer", "description": "Read an immutable plan version." },
+                    "startMs": { "type":"integer", "description":"Source transcript range start." },
+                    "endMs": { "type":"integer", "description":"Exclusive source transcript range end." }
                 }
             }
         },
         {
             "name": "video_plan",
-            "description": "Apply an incremental EditPatch onto the active EditPlan to create immutable version v(N+1) and return a structured before/after diff.",
+            "description": "Apply an incremental EditPatch or ordered patches as ONE native edit transaction and return the new immutable version and diff.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -81,7 +90,8 @@ fn tool_definitions() -> Value {
                     "overrideMinCutMs": { "type": "integer" },
                     "clearOverrideMinCutMs": { "type": "boolean" },
                     "overrideMaxCaptionChars": { "type": "integer" },
-                    "clearOverrideMaxCaptionChars": { "type": "boolean" }
+                    "clearOverrideMaxCaptionChars": { "type": "boolean" },
+                    "patches": { "type":"array","items":{"type":"object"},"description":"Optional ordered EditPatch objects applied together after any top-level patch, creating only one new version." }
                 }
             }
         },
@@ -209,27 +219,39 @@ pub(super) async fn handle_mcp_tool(
     let plan_id = plan_id.as_str();
 
     match tool_name {
-        "video_inspect" => match load_or_get_session(state, plan_id).await {
-            Ok(Some(rec)) => {
-                let summary = json!({
-                    "planId": rec.plan_id,
-                    "activeVersion": rec.active_version,
-                    "versionCount": rec.versions.len(),
-                    "probe": rec.probe,
-                    "request": rec.active_request(),
-                    "stats": rec.active_plan().map(|p| &p.stats),
-                    "captionCount": rec.active_plan().map(|p| p.captions.len()).unwrap_or(0),
-                    "segmentCount": rec.active_plan().map(|p| p.kept_segments.len()).unwrap_or(0),
-                });
-                mcp_tool_text(
-                    id,
-                    serde_json::to_string_pretty(&summary).unwrap_or_default(),
-                    false,
-                )
+        "video_inspect" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all="camelCase")]
+            struct Inspect {
+                version:Option<u32>,start_ms:Option<u64>,end_ms:Option<u64>,max_segments:Option<usize>,
+                frame_times_ms:Option<Vec<u64>>,#[serde(default)] sampling:timeline::Sampling,
             }
-            Ok(None) => mcp_tool_text(id, format!("Session not found: {plan_id}"), true),
-            Err(err) => mcp_tool_text(id, err, true),
-        },
+            let req=match serde_json::from_value::<Inspect>(args.clone()){
+                Ok(value)=>value,Err(err)=>return mcp_tool_text(id,format!("Invalid inspection arguments: {err}"),true),
+            };
+            let record=match required_record(state,plan_id).await{
+                Ok(record)=>record,Err((_,err))=>return mcp_tool_text(id,err,true),
+            };
+            let snap=match snapshot(&record,req.version.unwrap_or(record.active_version)){
+                Ok(snap)=>snap,Err((_,err))=>return mcp_tool_text(id,err,true),
+            };
+            let page=match timeline::page(&snap.plan,req.start_ms,req.end_ms,req.max_segments){
+                Ok(page)=>page,Err((_,err))=>return mcp_tool_text(id,err,true),
+            };
+            let mut summary=json!({"planId":snap.plan_id,"activeVersion":record.active_version,"version":snap.plan.version,
+                "versionCount":snap.version_count,"probe":snap.plan.probe,"request":snap.request,
+                "stats":snap.plan.stats,"captionCount":snap.plan.captions.len(),"segmentCount":snap.plan.kept_segments.len(),
+                "timeline":page});
+            if let Some(times)=req.frame_times_ms{
+                match jobs::read_frames(state,snap.plan,times,req.sampling).await{
+                    Ok(visual)=>{
+                        let (image,metadata)=visual.into_mcp_parts();summary["visual"]=metadata;
+                        mcp_ok(id,json!({"isError":false,"content":[{"type":"text","text":summary.to_string()},image]}))
+                    }
+                    Err((_,err))=>{summary["visualError"]=Value::String(err);mcp_tool_text(id,summary.to_string(),true)}
+                }
+            }else{mcp_tool_text(id,summary.to_string(),false)}
+        }
         "video_transcript" => {
             let threshold = args
                 .get("silenceThresholdMs")
@@ -237,15 +259,15 @@ pub(super) async fn handle_mcp_tool(
                 .unwrap_or(500);
             match load_or_get_session(state, plan_id).await {
                 Ok(Some(rec)) => {
-                    let active_transcript = rec
-                        .active_plan()
-                        .map(|p| Transcript {
-                            language: rec.transcript.language.clone(),
-                            tokens: p.tokens.clone(),
-                        })
-                        .unwrap_or(rec.transcript);
-                    let packed = pack_transcript(&active_transcript, threshold);
-                    mcp_tool_text(id, packed.markdown, false)
+                    let version=args.get("version").and_then(Value::as_u64).and_then(|v|u32::try_from(v).ok()).unwrap_or(rec.active_version);
+                    let Some(plan)=rec.plan(version)else{return mcp_tool_text(id,"Version not found".into(),true)};
+                    let start=args.get("startMs").and_then(Value::as_u64).unwrap_or(0);
+                    let end=args.get("endMs").and_then(Value::as_u64).unwrap_or(plan.probe.duration_ms);
+                    if start>end||end>plan.probe.duration_ms{return mcp_tool_text(id,"Invalid source transcript range".into(),true);}
+                    let active_transcript=Transcript{language:rec.transcript.language.clone(),tokens:plan.tokens.iter()
+                        .filter(|t|start<end&&t.end_ms>start&&t.start_ms<end).cloned().collect()};
+                    let packed=pack_transcript(&active_transcript,threshold);
+                    mcp_tool_text(id,format!("Plan {} v{} · source {}–{}ms\n{}",plan.plan_id,version,start,end,packed.markdown),false)
                 }
                 Ok(None) => mcp_tool_text(id, format!("Session not found: {plan_id}"), true),
                 Err(err) => mcp_tool_text(id, err, true),
@@ -258,7 +280,14 @@ pub(super) async fn handle_mcp_tool(
                     return mcp_tool_text(id, format!("Invalid EditPatch arguments: {err}"), true);
                 }
             };
-            match apply_patch_core(state, plan_id, patch).await {
+            let mut patches=vec![patch];
+            if let Some(raw)=args.get("patches"){
+                match serde_json::from_value::<Vec<EditPatch>>(raw.clone()){
+                    Ok(additional)=>patches.extend(additional),
+                    Err(err)=>return mcp_tool_text(id,format!("Invalid batch patches: {err}"),true),
+                }
+            }
+            match apply_patches_core(state, plan_id, patches).await {
                 Ok((snap,prev_plan)) => {
                     let plan = snap.plan;
                     let diff = compute_plan_diff(prev_plan.as_ref(), &plan);

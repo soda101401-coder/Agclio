@@ -1,0 +1,78 @@
+use super::*;
+use agclio_video_plan::KeptSegment;
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all="snake_case")]
+pub(super) enum Sampling { #[default] Sync, Nearest }
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all="camelCase")]
+pub(super) struct Sample {
+    pub index:usize,
+    pub requested_output_ms:u64,
+    pub requested_source_ms:u64,
+    pub source_start_ms:u64,
+    pub source_end_ms:u64,
+    pub output_start_ms:u64,
+}
+
+fn segment_at(plan:&EditPlan,out_ms:u64)->Option<&KeptSegment>{
+    let i=plan.kept_segments.partition_point(|s| s.out_end_ms<=out_ms);
+    plan.kept_segments.get(i).filter(|s|s.out_start_ms<=out_ms&&out_ms<s.out_end_ms)
+}
+
+pub(super) fn samples(plan:&EditPlan,times:&[u64])->Result<Vec<Sample>,EditError>{
+    if times.is_empty() || times.len()>12 {
+        return Err(edit_error(StatusCode::BAD_REQUEST,"Give 1–12 output-timeline frame times per contact sheet"));
+    }
+    times.iter().enumerate().map(|(index,&output)|{
+        let s=segment_at(plan,output).ok_or_else(||edit_error(StatusCode::BAD_REQUEST,format!("Output time {output}ms is outside a kept segment")))?;
+        let source=s.src_start_ms+(output-s.out_start_ms);
+        if source>=s.src_end_ms { return Err(edit_error(StatusCode::INTERNAL_SERVER_ERROR,"Inconsistent source timeline")); }
+        Ok(Sample{index,requested_output_ms:output,requested_source_ms:source,source_start_ms:s.src_start_ms,source_end_ms:s.src_end_ms,output_start_ms:s.out_start_ms})
+    }).collect()
+}
+
+/// Compact ranged rows on the immutable output timeline. Column names are sent once.
+pub(super) fn page(plan:&EditPlan,start:Option<u64>,end:Option<u64>,limit:Option<usize>)->Result<Value,EditError>{
+    let duration=plan.stats.output_duration_ms;
+    let start=start.unwrap_or(0);
+    let end=end.unwrap_or(duration);
+    if start>end||end>duration{return Err(edit_error(StatusCode::BAD_REQUEST,
+        format!("Output timeline range must be within 0–{duration}ms")));}
+    let limit=limit.unwrap_or(32).clamp(1,256);
+    let from=plan.kept_segments.partition_point(|s|s.out_end_ms<=start);
+    let matching=plan.kept_segments[from..].iter().take_while(|s|s.out_start_ms<end);
+    let mut rows=Vec::new();let mut next=None;
+    if start!=end {
+        for seg in matching {
+            if rows.len()==limit {next=Some(seg.out_start_ms);break;}
+            rows.push(json!([seg.index,seg.src_start_ms,seg.src_end_ms,seg.out_start_ms,seg.out_end_ms,
+                seg.scale,seg.focus_x,seg.focus_y,seg.audio_fade_ms]));
+        }
+    }
+    Ok(json!({"version":plan.version,"timeUnit":"ms","rangeType":"output","startMs":start,"endMs":end,
+        "segmentCount":plan.kept_segments.len(),"columns":["id","sourceStartMs","sourceEndMs","outputStartMs","outputEndMs","scale","focusX","focusY","audioFadeMs"],
+        "rows":rows,"nextStartMs":next}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn timeline_reads_real_segments_and_maps_boundaries_without_reloading_version(){
+        let dir=tempfile::tempdir().unwrap();
+        let state=crate::services::video_studio::tests::test_state(dir.path());
+        crate::services::video_studio::tests::seed(&state,"p").await;
+        let record=required_record(&state,"p").await.unwrap();
+        let plan=record.plan(1).unwrap();
+        let seg=&plan.kept_segments[0];
+        let s=samples(plan,&[seg.out_start_ms,seg.out_end_ms-1]).unwrap();
+        assert_eq!(s[0].requested_source_ms,seg.src_start_ms);
+        assert_eq!(s[1].requested_source_ms,seg.src_end_ms-1);
+        assert!(samples(plan,&[plan.stats.output_duration_ms]).is_err());
+        let page=page(plan,None,None,Some(1)).unwrap();
+        assert_eq!(page["rows"].as_array().unwrap().len(),1);
+        if plan.kept_segments.len()>1{assert_eq!(page["nextStartMs"],plan.kept_segments[1].out_start_ms);}
+    }
+}

@@ -39,6 +39,7 @@ use super::mcp_protocol::negotiate_mcp_protocol_version;
 use crate::session_runtime::host_requests::HostRequests;
 mod mcp;
 mod jobs;
+mod timeline;
 #[cfg(test)]
 mod tests;
 use mcp::video_mcp;
@@ -403,11 +404,17 @@ async fn transact<T: Send + 'static>(
 async fn apply_patch_core(
     state: &VideoStudioState, plan_id: &str, patch: EditPatch,
 ) -> Result<(PlanSnapshot, Option<EditPlan>), EditError> {
+    apply_patches_core(state,plan_id,vec![patch]).await
+}
+
+async fn apply_patches_core(
+    state:&VideoStudioState, plan_id:&str, patches:Vec<EditPatch>,
+)->Result<(PlanSnapshot,Option<EditPlan>),EditError>{
     transact(state, plan_id, move |loaded| {
         let mut record = loaded.ok_or_else(|| edit_error(StatusCode::NOT_FOUND,"Session not found"))?;
         let previous = record.active_plan().cloned();
         let mut next_req = record.active_request();
-        next_req.apply_patch(patch);
+        for patch in patches { next_req.apply_patch(patch); }
         let next_version = record.versions.len() as u32 + 1;
         let plan = build_plan(record.plan_id.clone(), next_version, &record.probe, &record.transcript, &next_req);
         let parent = Some(record.active_version);

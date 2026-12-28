@@ -12,7 +12,7 @@ description: Edit talking-head and mobile videos through Agclio's local video st
 
 1. **绝不直接拼长串 FFmpeg 命令**：所有剪辑决策都通过内置 `agclio-video` MCP（5 个工具）生成不可变版本化的 `EditPlan v1..vN`，由 Android 端 Media3 实时预览并硬件导出。
 2. **自动发现会话，不逼用户背 `planId`**：如果用户没有提供 `planId`，直接调用 `video_session(action="latest")` 或 `video_session(action="list")` 找到最近激活的视频工程；`video_inspect` / `video_transcript` / `video_plan` / `video_export` 省略 `planId` 时也会自动落到最近活跃会话。
-3. **先读高密度转写稿，再做增量修改**：永远先调用 `video_transcript` 获取压缩后的口播稿（带 `[#id..#id | 起止时间]`），不要臆造时间戳或词编号；用户若以 `[#id..#id "文本"]` 形式引用了特定句子，优先精确操作对应词 ID。
+3. **按需读取高密度信息**：口播编辑调用 `video_transcript` 获取带词 ID、源时间的压缩稿；`~` 表示估计或未核实的词时码，VAD 仅为音频能量区间而非文字。视觉编辑优先 `video_inspect` 获取固定版本时间轴，确需看画面时才传 `frameTimesMs`（输出时间，1–12 个点），一次返回真实源帧联系表和实际 PTS；不把源帧当作渲染滤镜结果。不臆造时码或词编号。
 4. **每次修改都是增量 Patch，改完给清晰前后对比**：`video_plan` 会自动在当前激活版本基础上增量合并，并返回结构化 `diff`（版本变化、成片时长变化与改动清单）。回复用户时用 2–3 句讲清「改了什么、省了多少时长、当前版本号」，并提醒用户可随时切回视频剪辑页试播或直接说「撤回这一轮」。
 5. **大改前先确认策略**：当用户需求宽泛（例如「帮我剪好看一点」）或会删掉超过 45% 原片时长时，先用自然语言简明列出剪辑策略并等用户确认后再动手；当用户已明确下达具体指令（例如「去口癖并改成 9:16」）时直接执行。
 
@@ -23,9 +23,9 @@ description: Edit talking-head and mobile videos through Agclio's local video st
    - `action="list"`：列出全部已保存会话供多项目切换或重启恢复。
    - `action="undo"`：一键撤回当前轮次改动（回退到上一版本）。
    - `action="select_version"`：切换到指定 `version`（支持任意版本回滚或重做）。
-2. **`video_inspect`**：读取当前会话的源视频信息（分辨率、时长、帧率）、当前激活版本、已节省时长和当前剪辑参数。
-3. **`video_transcript`**：读取压缩口播稿。每行带有 `[#start..#end | 00.00-02.15]` 标记；已被自动标删的词会用 `~~删除线~~` 标出。
-4. **`video_plan`**：根据用户意图提交增量参数：
+2. **`video_inspect`**：读取固定 `version`、源视频信息及真实时间轴。可传输出 `startMs/endMs`、`maxSegments`；结果列头一次，行对应稳定片段 ID 和源/输出时间，按 `nextStartMs` 续读。可选 `frameTimesMs` + `sampling`（`sync` 快速关键帧概览或 `nearest` 近帧），一次接收带标注真实源帧 JPEG、实际源 PTS 及可映射的输出时码，不需要为每帧发一次工具请求。
+3. **`video_transcript`**：按固定 `version` 和可选源 `startMs/endMs` 读取压缩口播稿。每行带有 `[#start..#end | 00.00-02.15]` 标记；已被自动标删的词会用 `~~删除线~~` 标出。
+4. **`video_plan`**：根据用户意图提交增量参数；可一次传有序 `patches` 数组，所有修改同一原生事务生成一个版本：
    - 节奏预设：`style` 支持 `"tight"`（紧凑口播，停顿 >300ms 压缩、1.15x 推镜）、`"natural"`（自然节奏，停顿 >500ms 压缩、1.10x 推镜）、`"podcast"`（播客长谈，停顿 >800ms 压缩、不推镜）。
    - 画幅与字幕：`aspectRatio`（`"9:16"` / `"16:9"` / `"1:1"` / `"original"`），`captionPreset`（`"clean"` / `"bold_card"` / `"minimal"` / `"off"`）。
    - 开关项：`removeFillers`、`removeRetakes`、`removePauses`、`punchIn`。

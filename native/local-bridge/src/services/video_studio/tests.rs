@@ -124,3 +124,17 @@ async fn failed_persistence_does_not_publish_uncommitted_version() {
     fs::write(&file,bytes).unwrap();
     assert_eq!(apply_patch_core(&state,"p",EditPatch::default()).await.unwrap().0.active_version,2);
 }
+
+#[tokio::test]
+async fn ordered_batch_builds_only_one_version_and_applies_in_order(){
+    let dir=tempfile::tempdir().unwrap();let state=test_state(dir.path());seed(&state,"p").await;
+    let (snap,_)=apply_patches_core(&state,"p",vec![
+        EditPatch{add_cut_token_ids:vec![1],..Default::default()},
+        EditPatch{add_restore_token_ids:vec![1],caption_preset:Some(agclio_video_plan::CaptionPreset::BoldCard),..Default::default()},
+    ]).await.unwrap();
+    assert_eq!(snap.version_count,2);
+    assert_eq!(snap.active_version,2);
+    assert!(!snap.request.cut_token_ids.contains(&1));
+    assert!(snap.request.restore_token_ids.contains(&1));
+    assert_eq!(snap.request.caption_preset,agclio_video_plan::CaptionPreset::BoldCard);
+}

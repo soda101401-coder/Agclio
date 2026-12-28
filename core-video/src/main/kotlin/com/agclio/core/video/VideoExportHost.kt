@@ -1,10 +1,6 @@
 package com.agclio.core.video
 
 import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Process
 import android.util.Log
 import androidx.core.content.FileProvider
 import com.agclio.data.local.RustLocalBridge
@@ -14,7 +10,7 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
@@ -24,6 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -60,7 +57,7 @@ internal data class ClaimedVideoJob(
 
 /** Lives in the same Android owner as the Rust host, even when no editing screen is mounted. */
 object VideoExportHost {
-    private data class Active(val id: String, val task: Deferred<Artifact>)
+    private data class Active(val id: String, val task: Job)
     private data class Output(val video: File, val subtitles: File) {
         fun remove() { video.delete(); subtitles.delete() }
     }
@@ -70,8 +67,8 @@ object VideoExportHost {
             subtitles?.delete()
         }
     }
-
-    suspend fun serve(context: Context, host: RustLocalBridge.Session): Unit = coroutineScope {
+    private data class Outcome(val artifact: Artifact? = null, val visual: JSONObject? = null)
+    private class Lane(val kind: String) {
         val workerId = UUID.randomUUID().toString()
         val wake = Channel<Unit>(Channel.CONFLATED)
         val active = AtomicReference<Active?>(null)
@@ -79,9 +76,19 @@ object VideoExportHost {
 
         fun cancel(id: String) {
             cancelling.set(id)
-            active.get()?.takeIf { it.id == id }?.task?.cancel(CancellationException("Video export cancelled"))
+            active.get()?.takeIf { it.id == id }?.task?.cancel(CancellationException("Video job cancelled"))
         }
 
+        fun close() {
+            active.getAndSet(null)?.task?.cancel()
+            wake.close()
+        }
+    }
+
+    suspend fun serve(context: Context, host: RustLocalBridge.Session): Unit = coroutineScope {
+        val export = Lane("export")
+        val frames = Lane("frames")
+        val lanes = listOf(export, frames)
         val events = launch {
             try {
                 while (host.isAlive) {
@@ -89,19 +96,23 @@ object VideoExportHost {
                         host.videoJobEvents().collect { event ->
                             when (event.optString("type")) {
                                 "connected", "WsResyncRequired" -> {
-                                    // Only after reconnect/resync: recover canonical cancellation state.
-                                    active.get()?.let { running ->
-                                        val status = host.videoJobStatus(running.id).optString("status")
-                                        if (status == "cancelling" || status == "cancelled") cancel(running.id)
+                                    for (lane in lanes) {
+                                        // Only after reconnect/resync: recover canonical cancellation state.
+                                        lane.active.get()?.let { running ->
+                                            val status = host.videoJobStatus(running.id).optString("status")
+                                            if (status == "cancelling" || status == "cancelled") lane.cancel(running.id)
+                                        }
+                                        lane.wake.trySend(Unit)
                                     }
-                                    wake.trySend(Unit)
                                 }
-                                "video.export.requested" -> wake.trySend(Unit)
-                                "video.export.cancelled" -> {
+                                "video.export.requested" -> export.wake.trySend(Unit)
+                                "video.frames.requested" -> frames.wake.trySend(Unit)
+                                "video.export.cancelled", "video.frames.cancelled" -> {
+                                    val lane = if (event.optString("type") == "video.frames.cancelled") frames else export
                                     val payload = event.optJSONObject("payload") ?: return@collect
                                     val id = payload.optString("jobId")
                                     if (id.isNotBlank() &&
-                                        (payload.optString("status") == "cancelling" || active.get()?.id == id)) cancel(id)
+                                        (payload.optString("status") == "cancelling" || lane.active.get()?.id == id)) lane.cancel(id)
                                 }
                             }
                         }
@@ -110,72 +121,85 @@ object VideoExportHost {
                     } catch (failure: Exception) {
                         Log.w(TAG, "Video event connection ended", failure)
                     }
-                    if (host.isAlive) delay(500L) // reconnect on actual disconnect, not a job polling loop
+                    if (host.isAlive) delay(500L) // reconnect after disconnect, never poll jobs
                 }
             } finally {
-                active.get()?.task?.cancel()
-                wake.close()
+                lanes.forEach(Lane::close)
             }
         }
 
+        // A short read never queues behind a long Media3 encode; each lane claims serially.
+        val workers = lanes.map { lane -> launch { runLane(context.applicationContext, host, lane) } }
         try {
-            for (signal in wake) {
-                while (host.isAlive) {
-                    val claimed = try {
-                        try { host.claimVideoJob(workerId) }
-                        catch (cancelled: CancellationException) { throw cancelled }
-                        catch (_: Exception) {
-                            // Retry the same claim identity once after an unconfirmed transport result.
-                            delay(350L)
-                            host.claimVideoJob(workerId)
-                        }
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (failure: Exception) {
-                        Log.w(TAG, "Video claim not confirmed", failure)
-                        // A disconnected request may have claimed one job; never execute an unconfirmed payload.
-                        break
-                    } ?: break
-                    val id = claimed.getString("jobId")
-                    var artifact: Artifact? = null
-                    val ownedOutput = AtomicReference<Output?>(null)
-                    val result = JSONObject().put("workerId", workerId)
-                    // supervisorScope isolates a cancelled or failed export from the owner listener.
-                    kotlinx.coroutines.supervisorScope {
-                        val task = async(start = CoroutineStart.LAZY) {
-                            val spec = VideoBridgeClient.json.decodeFromString<ClaimedVideoJob>(claimed.toString()).validate()
-                            render(context.applicationContext, spec, ownedOutput)
-                        }
-                        val running = Active(id, task)
-                        active.set(running)
-                        if (claimed.optString("status") == "cancelling" || cancelling.get() == id) task.cancel(CancellationException("Video export cancelled"))
-                        try {
-                            artifact = task.await()
-                            result.put("status", "completed").put("artifact", artifact.receipt)
-                        } catch (cancelled: CancellationException) {
-                            ownedOutput.get()?.remove()
-                            currentCoroutineContext().ensureActive()
-                            result.put("status", "cancelled").put("error", "Video export cancelled")
-                        } catch (failure: Exception) {
-                            ownedOutput.get()?.remove()
-                            result.put("status", "failed").put("error", failure.message ?: failure.javaClass.simpleName)
-                        } finally {
-                            active.compareAndSet(running, null)
-                        }
-                    }
-                    if (cancelling.compareAndSet(id, null) && result.optString("status") == "completed") {
-                        artifact?.remove()
-                        artifact = null
-                        result.remove("artifact")
-                        result.put("status", "cancelled").put("error", "Video export cancelled")
-                    }
-                    finish(host, id, result, artifact)
-                }
-            }
+            workers.joinAll()
         } finally {
             events.cancel()
-            active.getAndSet(null)?.task?.cancel()
-            wake.close()
+            lanes.forEach(Lane::close)
+        }
+    }
+
+    private suspend fun runLane(context: Context, host: RustLocalBridge.Session, lane: Lane) {
+        for (signal in lane.wake) {
+            while (host.isAlive) {
+                val claimed = try {
+                    try { host.claimVideoJob(lane.workerId, lane.kind) }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) {
+                        // Retry the same claim identity once after an unconfirmed transport result.
+                        delay(350L)
+                        host.claimVideoJob(lane.workerId, lane.kind)
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Log.w(TAG, "Video claim not confirmed", failure)
+                    break
+                } ?: break
+                val id = claimed.getString("jobId")
+                var artifact: Artifact? = null
+                val ownedOutput = AtomicReference<Output?>(null)
+                val result = JSONObject().put("workerId", lane.workerId)
+                // Isolate cancellation/failure from the event collector and other lane.
+                kotlinx.coroutines.supervisorScope {
+                    val task = async(start = CoroutineStart.LAZY) {
+                        check(claimed.optString("kind", "export") == lane.kind) { "Video job kind changed" }
+                        if (lane.kind == "export") {
+                            val spec = VideoBridgeClient.json.decodeFromString<ClaimedVideoJob>(claimed.toString()).validate()
+                            Outcome(artifact = render(context, spec, ownedOutput))
+                        } else {
+                            val spec = VideoBridgeClient.json.decodeFromString<ClaimedFrameJob>(claimed.toString()).validate()
+                            Outcome(visual = VideoFrameReader.read(context, spec))
+                        }
+                    }
+                    val running = Active(id, task)
+                    lane.active.set(running)
+                    if (claimed.optString("status") == "cancelling" || lane.cancelling.get() == id) task.cancel()
+                    try {
+                        val outcome = task.await()
+                        artifact = outcome.artifact
+                        result.put("status", "completed")
+                        outcome.artifact?.let { result.put("artifact", it.receipt) }
+                        outcome.visual?.let { result.put("visual", it) }
+                    } catch (cancelled: CancellationException) {
+                        ownedOutput.get()?.remove()
+                        currentCoroutineContext().ensureActive()
+                        result.put("status", "cancelled").put("error", "Video job cancelled")
+                    } catch (failure: Exception) {
+                        ownedOutput.get()?.remove()
+                        result.put("status", "failed").put("error", failure.message ?: failure.javaClass.simpleName)
+                    } finally {
+                        lane.active.compareAndSet(running, null)
+                    }
+                }
+                if (lane.cancelling.compareAndSet(id, null) && result.optString("status") == "completed") {
+                    artifact?.remove()
+                    artifact = null
+                    result.remove("artifact")
+                    result.remove("visual")
+                    result.put("status", "cancelled").put("error", "Video job cancelled")
+                }
+                finish(host, id, result, artifact)
+            }
         }
     }
 
@@ -210,7 +234,7 @@ object VideoExportHost {
     }
 
     private suspend fun render(context: Context, spec: ClaimedVideoJob, owned: AtomicReference<Output?>): Artifact = withContext(Dispatchers.IO) {
-        val sourceUri = authorizedSource(context, spec.plan.probe.contentUri)
+        val sourceUri = VideoSourceAccess.authorized(context, spec.plan.probe.contentUri)
         val dir = File(context.filesDir, "video_exports").apply { mkdirs() }
         val output = File.createTempFile("agclio_export_", ".mp4", dir)
         val srtFile = File(dir, output.nameWithoutExtension + ".srt")
@@ -241,28 +265,6 @@ object VideoExportHost {
                 srtFile.delete()
             }
         }
-    }
-
-    private fun authorizedSource(context: Context, raw: String?): Uri {
-        val uri = Uri.parse(requireNotNull(raw) { "视频工程没有源文件 URI" })
-        when (uri.scheme) {
-            "content" -> {
-                val granted = context.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission } ||
-                    context.checkUriPermission(uri, Process.myPid(), Process.myUid(), Intent.FLAG_GRANT_READ_URI_PERMISSION) ==
-                    PackageManager.PERMISSION_GRANTED
-                check(granted) { "源视频访问授权已失效，请重新选择源文件" }
-            }
-            "file" -> {
-                val file = File(requireNotNull(uri.path)).canonicalFile
-                val imports = listOf(File(context.filesDir, "video_imports"), File(context.cacheDir, "video_imports"))
-                check(imports.any { file.toPath().startsWith(it.canonicalFile.toPath()) } && file.isFile) {
-                    "源视频不是已导入的本地文件或已不存在"
-                }
-                return Uri.fromFile(file)
-            }
-            else -> error("视频工程必须引用已授权的本地源文件")
-        }
-        return uri
     }
 
     private const val TAG = "VideoExportHost"

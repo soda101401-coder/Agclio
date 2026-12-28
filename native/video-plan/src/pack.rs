@@ -27,6 +27,9 @@ pub fn pack_transcript(transcript: &Transcript, silence_threshold_ms: u64) -> Pa
         "Grouped on pauses >= {:.2}s. Reference token IDs (`#id`) in `addCutTokenIds` / `addRestoreTokenIds`.",
         silence_threshold_ms as f64 / 1000.0
     ));
+    if transcript.tokens.iter().any(|t| t.timing_accuracy.as_deref()!=Some("observed_word")) {
+        lines.push("~ = timing estimated or unverified; VAD = energy-derived intervals, not recognized words.".to_owned());
+    }
     lines.push(String::new());
 
     let mut bucket: Vec<&Token> = Vec::new();
@@ -45,8 +48,9 @@ pub fn pack_transcript(transcript: &Transcript, silence_threshold_ms: u64) -> Pa
         } else {
             format!("#{}..#{}", first.id, last.id)
         };
+        let estimated=if bucket.iter().any(|t|t.timing_accuracy.as_deref()!=Some("observed_word")){"~"}else{""};
         lines.push(format!(
-            "  [{id_tag} | {}-{}] {text}",
+            "  [{id_tag} | {estimated}{}-{}] {text}",
             fmt_sec(first.start_ms),
             fmt_sec(last.end_ms)
         ));
@@ -55,17 +59,17 @@ pub fn pack_transcript(transcript: &Transcript, silence_threshold_ms: u64) -> Pa
     };
 
     for tok in &transcript.tokens {
-        if tok.kind == TokenKind::Silence {
-            if tok.end_ms.saturating_sub(tok.start_ms) >= silence_threshold_ms {
-                flush(&mut lines, &mut bucket, &mut phrase_lines);
-            }
-            continue;
-        }
-
         let trimmed = tok.text.trim();
-        if trimmed.is_empty() {
+        if tok.kind==TokenKind::Silence || (trimmed.is_empty()&&tok.timing_accuracy.as_deref()==Some("vad")) {
+            flush(&mut lines,&mut bucket,&mut phrase_lines);
+            let label=if tok.kind==TokenKind::Silence {"VAD silence"}else{"VAD audio activity"};
+            let flag=if tok.deleted{" (cut)"}else{""};
+            lines.push(format!("  [#{} | {}-{}] {label}{flag}",tok.id,fmt_sec(tok.start_ms),fmt_sec(tok.end_ms)));
+            phrase_lines+=1;
+            prev_end=Some(tok.end_ms);
             continue;
         }
+        if trimmed.is_empty(){continue;}
 
         let gap_exceeded = prev_end
             .map(|p| tok.start_ms.saturating_sub(p) >= silence_threshold_ms)
@@ -114,4 +118,21 @@ fn join_smart(tokens: &[&Token]) -> String {
         last_raw_char = part.chars().last();
     }
     out
+}
+
+#[cfg(test)]
+mod evidence_tests{
+    use super::*;
+    #[test]
+    fn packed_vad_intervals_are_visible_and_approximate_text_is_marked(){
+        let make=|id,text:&str,kind,timing:&str| Token{id,text:text.into(),start_ms:id as u64*1000,end_ms:(id as u64+1)*1000,
+            kind,deleted:kind==TokenKind::Silence,confidence:None,reason:None,timing_accuracy:Some(timing.into())};
+        let transcript=Transcript{language:"zh".into(),tokens:vec![
+            make(0,"",TokenKind::Word,"vad"),make(1,"",TokenKind::Silence,"vad"),
+            make(2,"估计",TokenKind::Word,"estimated")]};
+        let packed=pack_transcript(&transcript,500);
+        assert!(packed.markdown.contains("[#0 | 000.00-001.00] VAD audio activity"));
+        assert!(packed.markdown.contains("[#1 | 001.00-002.00] VAD silence (cut)"));
+        assert!(packed.markdown.contains("[#2 | ~002.00-003.00] 估计"));
+    }
 }

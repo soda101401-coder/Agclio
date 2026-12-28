@@ -17,7 +17,8 @@ fun RustLocalBridge.Session.videoJobEvents() = callbackFlow {
         override fun onMessage(webSocket: WebSocket, text: String) {
             val event = runCatching { JSONObject(text) }.getOrNull() ?: return
             when (event.optString("type")) {
-                "connected", "WsResyncRequired", "video.export.requested", "video.export.cancelled" ->
+                "connected", "WsResyncRequired", "video.export.requested", "video.export.cancelled",
+                "video.frames.requested", "video.frames.cancelled" ->
                     if (!trySend(event).isSuccess) close(IllegalStateException("Video event consumer unavailable"))
             }
         }

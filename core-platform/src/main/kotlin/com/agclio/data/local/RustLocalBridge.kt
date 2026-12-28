@@ -270,9 +270,9 @@ object RustLocalBridge {
             else call("/api/local/phone/ticket", JSONObject().put("profile", profile), 5, hostControlHeaders())
 
         /** Only the private platform owner can claim or finish a native video export. */
-        suspend fun claimVideoJob(workerId: String): JSONObject? =
+        suspend fun claimVideoJob(workerId: String, kind: String = "export"): JSONObject? =
             kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) {
-                call("/api/video/jobs/claim", JSONObject().put("workerId", workerId), 15, hostControlHeaders())
+                call("/api/video/jobs/claim", JSONObject().put("workerId", workerId).put("kind", kind), 15, hostControlHeaders())
                     .optJSONObject("job")
             }
 
