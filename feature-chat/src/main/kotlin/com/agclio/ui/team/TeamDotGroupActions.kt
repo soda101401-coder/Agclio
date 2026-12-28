@@ -423,7 +423,7 @@ internal class TeamDotGroupActions(
                                 groupStatus = GroupBubbleStatus.COMPLETED,
                             ),
                         )
-                        groupFileRequests.withLock {
+                        val pin = groupFileRequests.withLock {
                             groupFileRequest(
                                 threadId,
                                 JSONObject()
@@ -433,11 +433,13 @@ internal class TeamDotGroupActions(
                                     .put("content", summaryText),
                             )
                         }
-                        appendNotice(
-                            appContext.getString(R.string.team_dot_notice_summary_pinned),
-                            SystemNoticeKind.PIN,
-                            threadId,
-                        )
+                        if (pin?.pinned == true) {
+                            appendNotice(
+                                appContext.getString(R.string.team_dot_notice_summary_pinned),
+                                SystemNoticeKind.PIN,
+                                threadId,
+                            )
+                        }
                     }
                 }
             } finally {

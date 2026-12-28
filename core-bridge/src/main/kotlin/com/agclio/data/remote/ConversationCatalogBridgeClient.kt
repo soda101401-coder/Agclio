@@ -132,26 +132,42 @@ object ConversationCatalogBridgeClient {
         pinned: Boolean,
         scope: String = storageScope(),
         allowColdStart: Boolean = false,
-    ): Result<ConversationCatalogSnapshotDto> = withContext(Dispatchers.IO) {
-        runCatching {
-            val payload = buildJsonObject {
-                put("id", id)
-                if (!provider.isNullOrBlank()) put("provider", provider)
-                put("op", "pin")
-                put("pinned", pinned)
-            }
-            val req = Request.Builder()
-                .url("${SharedBridgeJsonClient.baseUrl()}/api/catalog/conversations/mutate")
-                .tag(
-                    RustPublicServices.ConversationCatalogRequest::class.java,
-                    RustPublicServices.ConversationCatalogRequest(scope, allowColdStart),
-                )
-                .post(payload.toString().toRequestBody(SharedBridgeJsonClient.jsonMediaType))
-                .build()
-            SharedBridgeJsonClient.executeJson(req, scope, "conversation-catalog-v1") { obj ->
-                val el = obj["snapshot"] ?: error("Missing conversation catalog snapshot")
-                SharedBridgeJsonClient.json.decodeFromJsonElement<ConversationCatalogSnapshotDto>(el)
-            }
-        }.onFailure { if (it is CancellationException) throw it }
+        missingRow: ConversationCatalogRowDto? = null,
+    ): Result<ConversationCatalogSnapshotDto> {
+        val mutation = withContext(Dispatchers.IO) {
+            runCatching {
+                val payload = buildJsonObject {
+                    put("id", id)
+                    if (!provider.isNullOrBlank()) put("provider", provider)
+                    put("op", "pin")
+                    put("pinned", pinned)
+                }
+                val req = Request.Builder()
+                    .url("${SharedBridgeJsonClient.baseUrl()}/api/catalog/conversations/mutate")
+                    .tag(
+                        RustPublicServices.ConversationCatalogRequest::class.java,
+                        RustPublicServices.ConversationCatalogRequest(scope, allowColdStart),
+                    )
+                    .post(payload.toString().toRequestBody(SharedBridgeJsonClient.jsonMediaType))
+                    .build()
+                SharedBridgeJsonClient.executeJson(req, scope, "conversation-catalog-v1") { obj ->
+                    val el = obj["snapshot"] ?: error("Missing conversation catalog snapshot")
+                    SharedBridgeJsonClient.json.decodeFromJsonElement<ConversationCatalogSnapshotDto>(el)
+                }
+            }.onFailure { if (it is CancellationException) throw it }
+        }
+        val failure = mutation.exceptionOrNull() as? SharedBridgeHttpFailure
+        // Only a definitive missing catalog row permits creating it. Unknown
+        // acknowledgements, connection/scope errors and other rejections never write again.
+        if (pinned && missingRow != null && failure?.statusCode == 404 &&
+            failure.message == "conversation not found"
+        ) {
+            return upsert(
+                rows = listOf(missingRow.copy(pinned = true)),
+                scope = scope,
+                allowColdStart = allowColdStart,
+            )
+        }
+        return mutation
     }
 }

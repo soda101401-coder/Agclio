@@ -15,6 +15,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
+internal class SharedBridgeHttpFailure(val statusCode: Int, message: String) : IllegalStateException(message)
+
 /** Shared JSON/HTTP transport for thin Rust-owned catalog bridge clients. */
 internal object SharedBridgeJsonClient {
     val json = Json {
@@ -55,7 +57,7 @@ internal object SharedBridgeJsonClient {
             if (!resp.isSuccessful || !ok || obj == null) {
                 val msg = obj?.get("error")?.jsonPrimitive?.contentOrNull
                     ?: "HTTP ${resp.code}"
-                error(msg)
+                throw SharedBridgeHttpFailure(resp.code, msg)
             }
             return parse(obj)
         }

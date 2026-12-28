@@ -1058,6 +1058,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
     internal fun activeAgyHubUrl(conversationId: String) = agyBackend.activeHubUrl(conversationId)
     internal fun setConversationPinned(conversation: Conversation, pinned: Boolean) {
         val owner = localHistoryOwner.value
+        if (com.agclio.data.local.currentLocalHistoryCatalogOwner(getApplication()) != owner) return
+        val catalog = com.agclio.data.remote.ConversationCatalogBridgeClient
+        val scope = catalog.storageScope()
         val key = conversation.toProviderId() to conversation.id
         catalogPinnedOverrides.update { (currentOwner, map) ->
             val base = if (currentOwner == owner) map else emptyMap()
@@ -1067,22 +1070,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
             agyBackend.setPinned(conversation.id, pinned)
         }
         viewModelScope.launch {
-            val providerWire = conversation.toProviderId().wire
-            val mutated = com.agclio.data.remote.ConversationCatalogBridgeClient.mutatePin(
+            catalog.mutatePin(
                 id = conversation.id,
-                provider = providerWire,
+                provider = key.first.wire,
                 pinned = pinned,
+                scope = scope,
+                missingRow = if (pinned) {
+                    com.agclio.data.remote.ConversationCatalogRowDto.fromConversation(conversation)
+                } else null,
             )
-            if (mutated.isFailure) {
-                com.agclio.data.remote.ConversationCatalogBridgeClient.upsert(
-                    rows = listOf(
-                        com.agclio.data.remote.ConversationCatalogRowDto.fromConversation(
-                            conversation.copy(pinned = pinned),
-                        ),
-                    ),
-                    source = "native",
-                )
-            }
         }
     }
     internal fun cancelAgyLogin() = agyBackend.cancelAgyLogin()
