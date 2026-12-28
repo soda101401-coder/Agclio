@@ -732,7 +732,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
                 workingDirectory == other.workingDirectory
     }
 
-    internal val recallSendGate = Mutex()
+    internal val remoteRecallSendGate = Mutex()
     internal val pendingAcpUploads = mutableSetOf<String>()
     enum class ChatContextMode { STANDARD, DOT_IM }
 

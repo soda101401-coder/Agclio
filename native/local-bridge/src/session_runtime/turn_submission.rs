@@ -219,14 +219,15 @@ pub(super) async fn submit(
     let voice_txn=match voice_turns::take_tracked(&mut params,runtime.host_requests.as_ref().is_some_and(|h|h.authorized(headers))){Ok(v)=>v,Err(e)=>return Err(e)};
     if voice_txn.as_deref().is_some_and(|id|runtime.voice.turns.is_scheduled(&ctx.profile,id))&&!runtime.host_requests.as_ref().is_some_and(|h|h.authorized(headers)){return Err(DriverError::bad_request("Scheduled transaction requires host control"));}
     if voice_txn.as_deref().is_some_and(|id|txn_id.as_deref()!=Some(id)){return Err(DriverError::bad_request("Voice transaction must match send idempotency ID"));}
-    let input = if params.get("agclioComposer").is_some() {
+    let (input, recall) = if params.get("agclioComposer").is_some() {
         let Some(text) = input.as_str() else { return Err(DriverError::bad_request("Composer input must be text")); };
-        match prepare_interactive_composer(runtime, &key, &mut params, text, true).await {
-            Ok(Some(prepared)) => json!(prepared),
-            Ok(None) => input,
+        let allow_recall = voice_txn.is_none() && delivery_mode != Some(DeliveryMode::Steer);
+        match prepare_interactive_composer(runtime, &key, &mut params, text, true, allow_recall).await {
+            Ok((Some(prepared), receipt)) => (json!(prepared), receipt),
+            Ok((None, _)) => (input, None),
             Err(e) => return Err(e),
         }
-    } else { input };
+    } else { (input, None) };
     // Optional Rust-owned lexical memory recall when requested or enabled on params.
     if txn_id.is_some() || delivery_mode.is_some() {
         if params.is_null() {
@@ -294,7 +295,10 @@ pub(super) async fn submit(
                 _=>true,
             };
             if result["accepted"]==false || result["written"]==false {runtime.memory_jobs.rejected(memory_job,true);}
-            else if durable{runtime.memory_jobs.accept(memory_job,&result);}else{runtime.memory_jobs.rejected(memory_job,false);}
+            else if durable {
+                runtime.memory_jobs.accept(memory_job,&result);
+                if let Some(receipt) = recall { runtime.memory_recall.accept(receipt); }
+            } else { runtime.memory_jobs.rejected(memory_job,false); }
             let after=runtime.store.snapshot(&key);
             let committed=resources::finish_native(home,resource,&key,after.as_ref().or(resource_snapshot.as_ref())).await;
             if runtime.voice.turns.accept(&runtime.store,voice_txn.as_deref(),&key,&result){if let Some(id)=voice_txn.as_deref(){runtime.voice.turns.cancel_exact(runtime,&key,id).await;}}

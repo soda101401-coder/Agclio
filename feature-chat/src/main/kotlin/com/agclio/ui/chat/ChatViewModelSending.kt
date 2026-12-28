@@ -437,6 +437,7 @@ internal fun ChatViewModel.sendNow(
         nativeName: String?,
         recoveryId: String = origin.conversationId.orEmpty(),
         deferredRejection: Boolean = queueOffline,
+        memoryRecall: kotlinx.serialization.json.JsonObject? = null,
         onAccepted: (String) -> Unit,
     ): Boolean = turnBackend.sendMessageWithAttachments(
         content = prompt,
@@ -450,6 +451,7 @@ internal fun ChatViewModel.sendNow(
         queueDisplayText = draftStore.pendingOriginal(pendingSubmissionId) ?: content,
         onQueued = ::queuedLocally,
         memoryExtraction = rustMemoryExtraction,
+        memoryRecall = memoryRecall,
         onNativeDispatch = { draftStore.markDispatching(pendingSubmissionId, batchAttachments) },
         onNativeBound = ::nativeBound,
         onNativeAccepted = ::nativeAccepted,
@@ -543,6 +545,18 @@ internal fun ChatViewModel.sendNow(
             includeMemoryWrite = allowMemoryWrite,
         )
     val prompt = withTurnContext(basePrompt, nativeSlash, append = com.agclio.data.agent.ProviderUiPolicy.forAgent(origin.agent).appendTurnContext)
+    val localRecall = !queueOffline && !nativeSlash && !AuthPreferences.isRemoteEndpoint() &&
+        !isCurrentChatActivelyRunning.value && deliveryMode != "steer" &&
+        content.isNotBlank() && memoryScope != null &&
+        (memoryScope.startsWith("shared-local:") || memoryScope.startsWith("session:local:"))
+    // Only local native turns use the scoped Rust recall transaction. Official
+    // cloud and old independent remote services retain their own wire contracts.
+    val nativeRecall = if (localRecall && !origin.cloud) {
+        com.agclio.data.memory.AgentMemory.nativeRecallIntent(
+            memoryAgent, memoryScope!!, memoryNamespace, if (isDotMode) null else ctxWorkspace,
+            content, com.agclio.data.agent.ProviderUiPolicy.forAgent(memoryAgent).appendTurnContext,
+        )
+    } else null
     fun submitNativeChat(prompt: String, onAccepted: (String) -> Unit): Boolean {
         if (isDotMode) {
             store.currentConversation.value?.let { conversation ->
@@ -553,99 +567,53 @@ internal fun ChatViewModel.sendNow(
             }
         }
         if(!queueOffline) markExplicitNativeUse(origin, memoryAgent)
-        return submitRustTurn(prompt, nativeName, chatId ?: origin.conversationId.orEmpty(), onAccepted = onAccepted)
+        return submitRustTurn(prompt, nativeName, chatId ?: origin.conversationId.orEmpty(),
+            memoryRecall = nativeRecall, onAccepted = onAccepted)
     }
     if (!nativeSlash && !queueOffline) consumeStagedThreadContexts()
-    val localRecall = !queueOffline && !nativeSlash && !AuthPreferences.isRemoteEndpoint() && !isCurrentChatActivelyRunning.value &&
-        content.isNotBlank() && memoryScope != null &&
-        (memoryScope.startsWith("shared-local:") || memoryScope.startsWith("session:local:"))
-    if (localRecall && memoryScope != null) {
-        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            recallSendGate.withLock {
-                // Recall must never retarget an already composed message or delay native steering.
-                fun sameDestination() = origin.matchesSendOwner(currentSendOrigin())
-                if (!sameDestination()) {
-                    recoverUnsent(chatId.orEmpty())
-                    return@withLock
-                }
-                val recall = if (!isCurrentChatActivelyRunning.value &&
-                    com.agclio.data.memory.AgentMemory.canRecall(memoryAgent)) {
-                    kotlinx.coroutines.withContext(Dispatchers.IO) {
-                        kotlinx.coroutines.withTimeoutOrNull(2_000L) {
-                            com.agclio.data.memory.MemoryBridgeClient.recall(
-                                project = if (isDotMode) null else ctxWorkspace,
-                                message = content,
-                                scope = memoryScope,
-                                limit = com.agclio.data.memory.AgentMemory.listLimit.value,
-                                namespace = memoryNamespace,
-                            )
-                        }
-                    }
-                } else null
-                if (!sameDestination()) {
-                    recoverUnsent(chatId.orEmpty())
-                    return@withLock
-                }
-                if (hasPendingControlSecurity(sendBackend, origin.conversationId)) {
-                    recoverUnsent(chatId.orEmpty())
-                    return@withLock
-                }
-                val scopedRecallStorage = com.agclio.data.memory.AgentMemory.scopedKey(memoryScope, memoryNamespace)
-                val memText = com.agclio.data.memory.AgentMemory.recallText(chatId, scopedRecallStorage, recall)
-                    .takeIf { !isCurrentChatActivelyRunning.value && com.agclio.data.memory.AgentMemory.canRecall(memoryAgent) }
-                val finalPrompt = if (memText != null) {
-                    val hidden = PromptExpansion.hidden(memText)
-                    if (com.agclio.data.agent.ProviderUiPolicy.forAgent(memoryAgent).appendTurnContext) "$prompt\n\n$hidden" else "$hidden\n\n$prompt"
-                } else prompt
-                val ok = runCatching {
-                    submitNativeChat(finalPrompt) { acceptedId ->
-                        armMemory(acceptedId)
-                        if (fp != null && currentSendOrigin().hostKey == origin.hostKey)
-                            gc.markAccepted(acceptedId, fp, includeBuiltIn = localFacts, facts = facts,
-                                agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace,
-                                includeMemoryWrite = allowMemoryWrite)
-                        com.agclio.data.memory.AgentMemory.markRecall(acceptedId, scopedRecallStorage, memText)
-                    }
-                }.getOrDefault(false)
-                if (!ok) recoverUnsent(chatId.orEmpty())
-            }
-        }
-        return SendMessageResult.SUBMITTED
-    }
+    val legacyCloudRecall = localRecall && origin.cloud && memoryScope != null
     val scopedSentChatId = chatId?.let { com.agclio.data.memory.AgentMemory.scopedKey(it, memoryNamespace) }
     val wantsMemory = voiceTurn == null && AuthPreferences.isRemoteEndpoint() && !nativeSlash && origin.agent != null &&
         com.agclio.data.memory.AgentMemory.wants(scopedSentChatId, origin.agent)
-    if (wantsMemory) {
-        val agent = origin.agent!!
+    // Cloud/native remote services retain the previous optional context contract.
+    if (legacyCloudRecall || wantsMemory) {
+        val agent = origin.agent ?: memoryAgent
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            recallSendGate.withLock {
+            remoteRecallSendGate.withLock {
                 fun sameDestination() = origin.matchesSendOwner(currentSendOrigin())
                 if (!sameDestination()) {
                     recoverUnsent(chatId.orEmpty())
                     return@withLock
                 }
-                val memText = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                val recallStorage = if (legacyCloudRecall && memoryScope != null)
+                    com.agclio.data.memory.AgentMemory.scopedKey(memoryScope, memoryNamespace) else null
+                val recalled = kotlinx.coroutines.withContext(Dispatchers.IO) {
                     kotlinx.coroutines.withTimeoutOrNull(2_000L) {
-                        com.agclio.data.memory.MemoryBridgeClient.context(
+                        if (legacyCloudRecall && memoryScope != null) {
+                            if (isCurrentChatActivelyRunning.value || !com.agclio.data.memory.AgentMemory.canRecall(agent)) null
+                            else com.agclio.data.memory.MemoryBridgeClient.recall(
+                                project = if (isDotMode) null else ctxWorkspace,
+                                message = content, scope = memoryScope,
+                                limit = com.agclio.data.memory.AgentMemory.listLimit.value, namespace = memoryNamespace,
+                            )
+                        } else com.agclio.data.memory.MemoryBridgeClient.context(
                             project = if (isDotMode) null else ctxWorkspace,
-                            agent = agent.name.lowercase(),
-                            message = content,
-                            limit = com.agclio.data.memory.AgentMemory.listLimit.value,
-                            namespace = memoryNamespace,
+                            agent = agent.name.lowercase(), message = content,
+                            limit = com.agclio.data.memory.AgentMemory.listLimit.value, namespace = memoryNamespace,
                         ).getOrNull()?.text?.takeIf { it.isNotBlank() }
                     }
                 }
-                if (!sameDestination()) {
+                if (!sameDestination() || hasPendingControlSecurity(sendBackend, origin.conversationId)) {
                     recoverUnsent(chatId.orEmpty())
                     return@withLock
                 }
-                if (hasPendingControlSecurity(sendBackend, origin.conversationId)) {
-                    recoverUnsent(chatId.orEmpty())
-                    return@withLock
-                }
+                val memText = if (recallStorage != null) {
+                    com.agclio.data.memory.AgentMemory.recallText(chatId, recallStorage, recalled)
+                        .takeIf { !isCurrentChatActivelyRunning.value && com.agclio.data.memory.AgentMemory.canRecall(agent) }
+                } else recalled
                 val finalPrompt = if (memText != null) {
-                    val hiddenMem = PromptExpansion.hidden(memText)
-                    if (com.agclio.data.agent.ProviderUiPolicy.forAgent(agent).appendTurnContext) "$prompt\n\n$hiddenMem" else "$hiddenMem\n\n$prompt"
+                    val hidden = PromptExpansion.hidden(memText)
+                    if (com.agclio.data.agent.ProviderUiPolicy.forAgent(agent).appendTurnContext) "$prompt\n\n$hidden" else "$hidden\n\n$prompt"
                 } else prompt
                 val ok = runCatching {
                     submitNativeChat(finalPrompt) { acceptedId ->
@@ -656,7 +624,9 @@ internal fun ChatViewModel.sendNow(
                                 agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace,
                                 includeMemoryWrite = allowMemoryWrite,
                             )
-                        if (memText != null) {
+                        if (recallStorage != null) {
+                            com.agclio.data.memory.AgentMemory.markRecall(acceptedId, recallStorage, memText)
+                        } else if (memText != null) {
                             com.agclio.data.memory.AgentMemory.markSent(
                                 com.agclio.data.memory.AgentMemory.scopedKey(acceptedId, memoryNamespace)
                             )
@@ -685,11 +655,12 @@ internal fun ChatViewModel.sendNow(
         if (err is kotlinx.coroutines.CancellationException) throw err
         agentUiHooks.onErrorMessage(err.message?.takeIf { it.isNotBlank() } ?: "消息发送失败，请重试。")
     }.getOrDefault(false)
-    // Ordinary submissions preserve click order behind an already-started recall.
-    // Native commands, explicit steering and the durable offline path keep their own semantics.
-    if (!nativeSlash && !queueOffline && deliveryMode != "steer" && recallSendGate.isLocked) {
+    // Old remote/cloud recall retains its own ordering. Local native submissions
+    // are ordered by SessionRuntime; unrelated conversations never wait on this UI mutex.
+    if ((origin.cloud || AuthPreferences.isRemoteEndpoint()) &&
+        !nativeSlash && !queueOffline && deliveryMode != "steer" && remoteRecallSendGate.isLocked) {
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            recallSendGate.withLock {
+            remoteRecallSendGate.withLock {
                 if (checkSendOrigin(origin) != null || !dispatchPreparedNative()) recoverUnsent(chatId.orEmpty())
             }
         }

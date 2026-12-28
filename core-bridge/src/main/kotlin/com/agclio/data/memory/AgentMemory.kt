@@ -148,7 +148,10 @@ object AgentMemory {
     }
 
     fun setEnabled(on: Boolean) {
-        if (_enabled.value != on) synchronized(recalled) { recalled.clear() }
+        if (_enabled.value != on) {
+            synchronized(recalled) { recalled.clear() }
+            recallPolicyRevision.incrementAndGet()
+        }
         _enabled.value = on
         sp?.edit()?.putBoolean("enabled", on)?.apply()
     }
@@ -157,6 +160,26 @@ object AgentMemory {
 
     private data class RecallKey(val chatId: String, val storage: String)
     private val recalled = LinkedHashMap<RecallKey, String>()
+    private val recallPolicyEpoch = java.util.UUID.randomUUID().toString()
+    private val recallPolicyRevision = java.util.concurrent.atomic.AtomicLong()
+
+    /** Freeze user settings, not retrieved content, in the existing native send intention. */
+    fun nativeRecallIntent(
+        agent: AgentKind, scope: String, namespace: String, project: String?,
+        message: String, append: Boolean,
+    ): kotlinx.serialization.json.JsonObject? {
+        if (!canRecall(agent) || !isLocalRecallScope(scope) || message.isBlank()) return null
+        return kotlinx.serialization.json.buildJsonObject {
+            put("namespace", kotlinx.serialization.json.JsonPrimitive(MemoryBridgeClient.normalizeNamespace(namespace)))
+            put("project", kotlinx.serialization.json.JsonPrimitive(project.orEmpty()))
+            put("query", kotlinx.serialization.json.JsonPrimitive(message.take(4000)))
+            put("limit", kotlinx.serialization.json.JsonPrimitive(listLimit.value.coerceIn(0, 3)))
+            put("append", kotlinx.serialization.json.JsonPrimitive(append))
+            put("policyRevision", kotlinx.serialization.json.JsonPrimitive("$recallPolicyEpoch:${recallPolicyRevision.get()}"))
+            if (scope.startsWith("shared-local:"))
+                put("profile", kotlinx.serialization.json.JsonPrimitive(scope.substringAfterLast(':')))
+        }
+    }
 
     /** Qualify cache keys by memory namespace so default dev memory and Dot chat memory never collide. */
     fun scopedKey(base: String, namespace: String): String {
@@ -212,6 +235,7 @@ object AgentMemory {
 
     fun setAgentPermission(agent: AgentKind, permission: Permission) {
         synchronized(recalled) { recalled.clear() }
+        recallPolicyRevision.incrementAndGet()
         val curRead = if (permission == Permission.OFF) _agents.value - agent else _agents.value + agent
         val curWrite = if (permission == Permission.READ_WRITE) _writeAgents.value + agent else _writeAgents.value - agent
         // Revoke write access before exposing a newly enabled read-only agent to observers.

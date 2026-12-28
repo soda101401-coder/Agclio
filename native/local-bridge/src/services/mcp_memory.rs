@@ -405,6 +405,10 @@ pub(crate) fn recall_memory_text(
     }
 }
 
+#[path = "memory_turn_recall.rs"]
+mod memory_turn_recall;
+pub(crate) use memory_turn_recall::recall_scoped_memory_text;
+
 pub async fn skills_dispatch(
     State(state): State<SharedStoreState>,
     method: Method,

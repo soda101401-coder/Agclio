@@ -1019,6 +1019,7 @@ class RustAgentChatBackend(
         onUnconfirmed: (String) -> Unit = {},
         nativeSlashName: String? = null,
         memoryExtraction: JsonObject? = null,
+        memoryRecall: JsonObject? = null,
         queueOffline: Boolean = false,
         onQueued: (String) -> Boolean = { false },
         queueDisplayText:String = "",
@@ -1235,6 +1236,7 @@ class RustAgentChatBackend(
                 val composer = buildJsonObject {
                     put("firstTurn", firstTurn)
                     nativeSlashName?.let { put("nativeName", it) }
+                    memoryRecall?.takeIf { voiceTxnId == null && nativeSlashName == null }?.let { put("memoryRecall", it) }
                     if (policy.attachComposerWorkspaceFields) {
                         focused?.workspaceUri?.takeIf(String::isNotBlank)?.let { put("workspaceUri", it) }
                         focused?.cloudProjectId?.takeIf(String::isNotBlank)?.let { put("projectId", it) }

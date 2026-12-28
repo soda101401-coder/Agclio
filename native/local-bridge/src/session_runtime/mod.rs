@@ -27,6 +27,7 @@ mod scheduled_turn;
 mod turn_receipts;
 mod turn_submission;
 mod memory_jobs;
+mod memory_recall;
 mod github_ci;
 pub(crate) mod question_intent;
 #[cfg(test)]
@@ -130,6 +131,7 @@ pub struct SessionRuntime {
     session_locks: Arc<Vec<tokio::sync::Mutex<()>>>,
     turn_receipts: Arc<turn_receipts::TurnReceiptStore>,
     memory_jobs: memory_jobs::MemoryJobs,
+    memory_recall: memory_recall::RecallTracker,
     active_commands:Arc<std::sync::atomic::AtomicUsize>,
     idle_admission: Arc<std::sync::Mutex<()>>,
     voice: crate::voice_service::VoiceService,
@@ -400,6 +402,7 @@ impl SessionRuntimeBuilder {
             session_locks: new_session_locks(),
             turn_receipts: Arc::new(receipts),
             memory_jobs,
+            memory_recall: memory_recall::RecallTracker::default(),
             active_commands:self.active_commands,
             idle_admission:Arc::new(std::sync::Mutex::new(())),
             voice: crate::voice_service::VoiceService::default(),
@@ -1158,9 +1161,9 @@ async fn get_snapshot(
 /// Compose at the native admission point, not in a separate UI round trip.
 async fn prepare_interactive_composer(
     runtime: &SessionRuntime, key: &SessionKey, params: &mut serde_json::Value, text: &str,
-    infer_native: bool,
-) -> Result<Option<String>, DriverError> {
-    let Some(intent) = params.as_object_mut().and_then(|map| map.remove("agclioComposer")) else { return Ok(None); };
+    infer_native: bool, allow_recall: bool,
+) -> Result<(Option<String>, Option<memory_recall::Receipt>), DriverError> {
+    let Some(intent) = params.as_object_mut().and_then(|map| map.remove("agclioComposer")) else { return Ok((None, None)); };
     if !intent.is_object() { return Err(DriverError::bad_request("Invalid composer intent")); }
     let explicit = match intent.get("nativeName") {
         None => None,
@@ -1195,7 +1198,16 @@ async fn prepare_interactive_composer(
             }
         }
     }
-    Ok(Some(result))
+    let (result, recall) = if native.is_none() && allow_recall && intent.get("memoryRecall").is_some() {
+        // The typed policy is consumed here, never passed as a native CLI option.
+        // Explicit product recall takes precedence over the legacy injectMemory hint.
+        if let Some(map) = params.as_object_mut() {
+            map.remove("injectMemory");
+            map.remove("recalledMemory");
+        }
+        memory_recall::prepare(runtime, key, &intent["memoryRecall"], result).await
+    } else { (result, None) };
+    Ok((Some(result), recall))
 }
 
 /// Comparison keeps its own reservation/owner checks, then uses native admission.
@@ -1495,7 +1507,12 @@ async fn dispatch_command(
             };
             let _session_guard = runtime.lock_session(&key).await;
             match driver.compact_session(&ctx, &key, params).await {
-                Ok(reply) => Json(json!({ "success": true, "result": reply })).into_response(),
+                Ok(reply) => {
+                    if reply["accepted"] != false && reply["success"] != false {
+                        runtime.memory_recall.forget(&key);
+                    }
+                    Json(json!({ "success": true, "result": reply })).into_response()
+                },
                 Err(e) => err_response(e),
             }
         }
@@ -1514,7 +1531,12 @@ async fn dispatch_command(
             };
             let _session_guard = runtime.lock_session(&key).await;
             match driver.revert_session(&ctx, &key, params).await {
-                Ok(reply) => Json(json!({ "success": true, "result": reply })).into_response(),
+                Ok(reply) => {
+                    if reply["accepted"] != false && reply["success"] != false {
+                        runtime.memory_recall.forget(&key);
+                    }
+                    Json(json!({ "success": true, "result": reply })).into_response()
+                },
                 Err(e) => err_response(e),
             }
         }
