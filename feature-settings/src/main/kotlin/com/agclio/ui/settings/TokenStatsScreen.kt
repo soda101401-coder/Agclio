@@ -81,7 +81,6 @@ internal fun TokenStatsScreen(
 ) {
     val context = LocalContext.current
     remember(context) { PublicModelPricingCatalog.init(context) }
-    val pricing by PublicModelPricingCatalog.snapshot.collectAsStateWithLifecycle()
     val fxRate by PublicModelPricingCatalog.fxRate.collectAsStateWithLifecycle()
     val displayCurrency by PublicModelPricingCatalog.displayCurrency.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -89,7 +88,7 @@ internal fun TokenStatsScreen(
     var changing by remember { mutableStateOf(false) }
     var privacyFailed by remember { mutableStateOf(false) }
     var cleanupPending by remember { mutableStateOf(false) }
-    val panel = rememberUsagePanel(period, offset, previous, pricing, reload)
+    val panel = rememberUsagePanel(period, offset, previous, reload)
     val slice = panel.slice
     val collectionStart = panel.privacy?.collectingSinceMs
     fun change(action: DeviceTokenUsage.ConsentAction) {
@@ -133,7 +132,6 @@ internal fun TokenStatsScreen(
             metric = target.metric,
             period = period,
             offset = offset,
-            pricing = pricing,
             parentSlice = slice,
             displayCurrency = displayCurrency,
             usdToCnyRate = fxRate.usdToCny,

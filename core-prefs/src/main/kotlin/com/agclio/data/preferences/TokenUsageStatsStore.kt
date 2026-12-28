@@ -14,7 +14,6 @@ object TokenUsageStatsStore {
         period: TokenStatsPeriod,
         offset: Int,
         today: LocalDate = LocalDate.now(),
-        pricing: ModelPricingSnapshot = PublicModelPricingCatalog.snapshot.value,
     ): TokenPeriodSlice {
         val safeOffset = offset.coerceAtLeast(0)
         val startDate: LocalDate
@@ -48,7 +47,6 @@ object TokenUsageStatsStore {
         val slotAcc = Array(slotCount) { MutableAcc() }
         val slotByDay = if (period == TokenStatsPeriod.DAY) null else HashMap<String, Int>(slotCount)
         val totalAcc = MutableAcc()
-        val ratesByEngine = HashMap<String, MutableMap<String, ModelTokenRates?>>()
         val byModel = LinkedHashMap<String, MutableBreakdown>()
         val byEngine = LinkedHashMap<String, MutableBreakdown>()
 
@@ -64,16 +62,7 @@ object TokenUsageStatsStore {
             }
             if (slotIndex < 0) continue
 
-            val effectiveCostUsd = if (b.costUsd > 0.0) {
-                b.costUsd
-            } else if (b.totalTokens <= 0L || pricing.isEmpty) {
-                0.0
-            } else {
-                val modelRates = ratesByEngine.getOrPut(b.engineId) { HashMap() }
-                val rates = modelRates[b.modelId] ?: if (modelRates.containsKey(b.modelId)) null
-                    else pricing.resolve(b.engineId, b.modelId).also { modelRates[b.modelId] = it }
-                rates?.estimateCostUsd(b) ?: 0.0
-            }
+            val effectiveCostUsd = if (b.costUsd.isFinite() && b.costUsd > 0.0) b.costUsd else 0.0
 
             slotAcc[slotIndex].add(b, effectiveCostUsd)
             totalAcc.add(b, effectiveCostUsd)
@@ -128,19 +117,19 @@ object TokenUsageStatsStore {
         return "$num $unit"
     }
 
-    /** Formats a positive USD cost in either USD or CNY, returning `null` when zero/unknown. */
+    /** Formats a positive USD cost in either USD or CNY, returning `null` when zero/unknown or FX rate unavailable. */
     fun formatCost(
         costUsd: Double,
         currency: CostDisplayCurrency = CostDisplayCurrency.USD,
-        usdToCnyRate: Double = FxRateSnapshot.DEFAULT_USD_TO_CNY,
+        usdToCnyRate: Double = 0.0,
     ): String? {
         if (!costUsd.isFinite() || costUsd <= 0.0) return null
-        val safeRate = if (usdToCnyRate.isFinite() && usdToCnyRate > 0.0) {
-            usdToCnyRate
+        val amount = if (currency == CostDisplayCurrency.CNY) {
+            if (!usdToCnyRate.isFinite() || usdToCnyRate <= 0.0) return null
+            costUsd * usdToCnyRate
         } else {
-            FxRateSnapshot.DEFAULT_USD_TO_CNY
+            costUsd
         }
-        val amount = if (currency == CostDisplayCurrency.CNY) costUsd * safeRate else costUsd
         val sym = currency.symbol
         return when {
             amount >= 0.01 -> String.format(Locale.US, "%s%.2f", sym, amount)

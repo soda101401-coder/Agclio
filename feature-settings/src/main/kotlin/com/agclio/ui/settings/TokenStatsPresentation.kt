@@ -2,7 +2,6 @@ package com.agclio.ui.settings
 
 import com.agclio.data.local.DeviceTokenUsage
 import com.agclio.data.local.AgentPersistentStorage
-import com.agclio.data.preferences.ModelPricingSnapshot
 import com.agclio.data.preferences.PublicModelPricingCatalog
 import com.agclio.data.preferences.TokenBreakdownRow
 import com.agclio.data.preferences.TokenNativeCost
@@ -146,7 +145,7 @@ internal data class UsagePanel(
 
 @Composable
 internal fun rememberUsagePanel(
-    period: TokenStatsPeriod, offset: Int, previous: Boolean, pricing: ModelPricingSnapshot,
+    period: TokenStatsPeriod, offset: Int, previous: Boolean,
     reload: Long = 0, selection: DeviceTokenUsage.Selection? = null,
 ): UsagePanel {
     val context = LocalContext.current
@@ -157,10 +156,10 @@ internal fun rememberUsagePanel(
     var state by remember(context, window, previous, selection, profile) { mutableStateOf(UsagePanel(window.empty(previous))) }
     var resumeRevision by remember { mutableStateOf(0L) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumeRevision++ }
-    LaunchedEffect(context, window, previous, selection, reload, profile, resumeRevision, pricing.takeIf { previous }) {
+    LaunchedEffect(context, window, previous, selection, reload, profile, resumeRevision) {
         if (profile == null) return@LaunchedEffect
         try {
-            state = loadPanel(context.applicationContext, window, previous, pricing, selection)
+            state = loadPanel(context.applicationContext, window, previous, selection)
         } catch (failure: CancellationException) {
             throw failure
         } catch (_: Exception) {
@@ -171,7 +170,7 @@ internal fun rememberUsagePanel(
 }
 
 private suspend fun loadPanel(
-    context: Context, window: UsageWindow, previous: Boolean, pricing: ModelPricingSnapshot,
+    context: Context, window: UsageWindow, previous: Boolean,
     selection: DeviceTokenUsage.Selection?,
 ): UsagePanel {
     val client = DeviceTokenUsage.open(context)
@@ -194,7 +193,7 @@ private suspend fun loadPanel(
         }
         // These earlier wall-clock buckets do not get reassigned to the
         // present zone/profile or included in native totals.
-        TokenUsageStatsStore.aggregatePeriod(buckets, window.period, window.offset, window.today, pricing)
+        TokenUsageStatsStore.aggregatePeriod(buckets, window.period, window.offset, window.today)
             .copy(previousDevice = true)
     }
     return UsagePanel(slice, privacy, client, privacy.legacyAvailable, loading = false)

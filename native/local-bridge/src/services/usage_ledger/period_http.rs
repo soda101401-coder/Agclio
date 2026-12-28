@@ -231,6 +231,11 @@ fn run(
                 .collect::<Vec<_>>();
             let next_offset = (buckets.len() > LIMIT).then(|| offset.saturating_add(LIMIT));
             buckets.truncate(LIMIT);
+            if let Some(catalog) = pricing.as_ref().filter(|p| !p.is_empty()) {
+                for bucket in &mut buckets {
+                    bucket.apply_pricing(catalog);
+                }
+            }
             Ok(
                 json!({"success":true,"legacy":{"scope":"previous-device","buckets":buckets,"nextOffset":next_offset}}),
             )
@@ -343,5 +348,60 @@ mod tests {
             .0,
             422
         );
+    }
+
+    #[test]
+    fn legacy_history_applies_pricing_when_bucket_cost_missing() {
+        use crate::services::pricing_catalog::{ModelPricingSnapshot, ModelTokenRates};
+        use std::collections::BTreeMap;
+
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = json!({
+            "version": 2,
+            "buckets": [
+                {"d":"2026-04-01","h":10,"e":"claude","m":"claude-sonnet-4-5","i":1000000,"o":1000000,"r":0,"cr":0,"cw":0,"n":1,"c":0.0},
+                {"d":"2026-04-01","h":11,"e":"claude","m":"claude-sonnet-4-5","i":1000000,"o":0,"r":0,"cr":0,"cw":0,"n":1,"c":9.99}
+            ]
+        });
+        std::fs::write(
+            dir.path().join("token_usage_stats_v2.json"),
+            serde_json::to_vec(&legacy).unwrap(),
+        )
+        .unwrap();
+
+        let mut bare = BTreeMap::new();
+        bare.insert(
+            "claude-sonnet-4-5".to_string(),
+            ModelTokenRates {
+                input_per_million: 3.0,
+                output_per_million: 15.0,
+                cache_read_per_million: None,
+                cache_write_per_million: None,
+                reasoning_per_million: None,
+            },
+        );
+        let pricing = ModelPricingSnapshot {
+            scoped_rates: BTreeMap::new(),
+            bare_rates: bare,
+            updated_at_ms: 1,
+            source: "test".to_string(),
+            etag: None,
+        };
+
+        let res = run(
+            dir.path().to_path_buf(),
+            "p1".to_string(),
+            Command::LegacyHistory {
+                first_day: "2026-04-01".to_string(),
+                last_day: "2026-04-01".to_string(),
+                offset: 0,
+            },
+            Some(pricing),
+        )
+        .unwrap();
+        let buckets = res["legacy"]["buckets"].as_array().unwrap();
+        assert_eq!(buckets.len(), 2);
+        assert!((buckets[0]["c"].as_f64().unwrap() - 18.0).abs() < 1e-6);
+        assert!((buckets[1]["c"].as_f64().unwrap() - 9.99).abs() < 1e-6);
     }
 }

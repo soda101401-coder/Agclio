@@ -7,7 +7,6 @@ import com.agclio.ui.designsystem.DsSheetHeader
 import com.agclio.core.resources.R
 import com.agclio.data.preferences.CostDisplayCurrency
 import com.agclio.data.preferences.PublicModelPricingCatalog
-import com.agclio.data.preferences.ModelPricingSnapshot
 import com.agclio.data.preferences.TokenBreakdownRow
 import com.agclio.data.preferences.TokenPeriodSlice
 import com.agclio.data.preferences.TokenStatsPeriod
@@ -69,7 +68,6 @@ internal fun TokenBreakdownDetailSheet(
     metric: TokenStatsMetric,
     period: TokenStatsPeriod,
     offset: Int,
-    pricing: ModelPricingSnapshot,
     parentSlice: TokenPeriodSlice,
     displayCurrency: CostDisplayCurrency,
     usdToCnyRate: Double,
@@ -87,7 +85,7 @@ internal fun TokenBreakdownDetailSheet(
         modelId = row.modelId.takeIf { groupBy == TokenGroupBy.MODEL },
         unidentifiedModel = groupBy == TokenGroupBy.MODEL && row.modelId == null,
     )
-    val panel = rememberUsagePanel(period, offset, parentSlice.previousDevice, pricing, selection = filter)
+    val panel = rememberUsagePanel(period, offset, parentSlice.previousDevice, selection = filter)
     val itemSlice = panel.slice
 
     var selectedSlot by remember(row.id, period, offset) { mutableStateOf<Int?>(null) }

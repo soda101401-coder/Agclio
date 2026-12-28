@@ -61,14 +61,28 @@ internal class TeamDotGroupActions(
         ownerNickname: String,
         ownerAvatarEmoji: String,
     ) {
+        val roomId = currentGroupRoom() ?: return
         val prevName = prefs.config.value.groupName.trim()
-        prefs.updateGroupProfile(groupName, groupAvatarEmoji, ownerNickname, ownerAvatarEmoji)
-        val nextName = groupName.trim()
-        if (nextName.isNotEmpty() && nextName != prevName) {
-            appendNotice(
-                appContext.getString(R.string.team_dot_notice_group_renamed, nextName),
-                SystemNoticeKind.RENAME,
-            )
+        scope.launch {
+            groupFileRequests.withLock {
+                val saved = groupFileRequest(
+                    roomId,
+                    JSONObject()
+                        .put("action", "set_profile")
+                        .put("group_name", groupName)
+                        .put("group_avatar_emoji", groupAvatarEmoji)
+                        .put("owner_nickname", ownerNickname)
+                        .put("owner_avatar_emoji", ownerAvatarEmoji),
+                ) ?: return@withLock
+                val nextName = saved.groupName.trim()
+                if (nextName.isNotEmpty() && nextName != prevName) {
+                    appendNotice(
+                        appContext.getString(R.string.team_dot_notice_group_renamed, nextName),
+                        SystemNoticeKind.RENAME,
+                        roomId,
+                    )
+                }
+            }
         }
     }
 
@@ -140,23 +154,38 @@ internal class TeamDotGroupActions(
     }
 
     fun togglePinMessage(target: TeamDotMessageMenuTarget) {
-        val pinned = prefs.togglePinMessage(
-            sourceMessageId = target.messageId,
-            senderName = target.senderName,
-            content = target.text,
-        )
-        val snippet = target.text.replace('\n', ' ').trim().take(36)
-        appendNotice(
-            appContext.getString(
-                if (pinned) R.string.team_dot_notice_message_pinned else R.string.team_dot_notice_message_unpinned,
-                snippet,
-            ),
-            SystemNoticeKind.PIN,
-        )
+        val roomId = currentGroupRoom() ?: return
+        scope.launch {
+            groupFileRequests.withLock {
+                val result = groupFileRequest(
+                    roomId,
+                    JSONObject()
+                        .put("action", "toggle_pin")
+                        .put("source_message_id", target.messageId)
+                        .put("sender_name", target.senderName)
+                        .put("content", target.text),
+                ) ?: return@withLock
+                val pinned = result.pinned ?: return@withLock
+                val snippet = target.text.replace('\n', ' ').trim().take(36)
+                appendNotice(
+                    appContext.getString(
+                        if (pinned) R.string.team_dot_notice_message_pinned else R.string.team_dot_notice_message_unpinned,
+                        snippet,
+                    ),
+                    SystemNoticeKind.PIN,
+                    roomId,
+                )
+            }
+        }
     }
 
     fun unpinMessage(pinId: String) {
-        prefs.unpinMessage(pinId)
+        val roomId = currentGroupRoom() ?: return
+        scope.launch {
+            groupFileRequests.withLock {
+                groupFileRequest(roomId, JSONObject().put("action", "unpin").put("id", pinId))
+            }
+        }
     }
 
     suspend fun refreshGroupData(roomId: String, base: TeamDotConfig): TeamDotConfig =
@@ -166,6 +195,11 @@ internal class TeamDotGroupActions(
                 groupFiles = data.files,
                 groupAnnouncement = data.announcement,
                 groupAnnouncementUpdatedAtMs = data.announcementUpdatedAtMs,
+                groupName = data.groupName,
+                groupAvatarEmoji = data.groupAvatarEmoji,
+                ownerNickname = data.ownerNickname,
+                ownerAvatarEmoji = data.ownerAvatarEmoji,
+                pinnedMessages = data.pinnedMessages,
             )
         }
 
@@ -203,7 +237,13 @@ internal class TeamDotGroupActions(
         val files: List<TeamDotGroupFile>,
         val announcement: String,
         val announcementUpdatedAtMs: Long,
+        val groupName: String,
+        val groupAvatarEmoji: String,
+        val ownerNickname: String,
+        val ownerAvatarEmoji: String,
+        val pinnedMessages: List<TeamDotPinnedMessage>,
         val created: TeamDotGroupFile?,
+        val pinned: Boolean?,
     )
 
     private suspend fun groupFileRequest(roomId: String, request: JSONObject): GroupData? {
@@ -215,13 +255,58 @@ internal class TeamDotGroupActions(
         // change a different room. Android keeps a projection, not a second store.
         val announcement = response.optString("announcement")
         val updatedAtMs = response.optLong("announcementUpdatedAtMs")
-        if (currentGroupRoom() == roomId) prefs.projectGroupData(files, announcement, updatedAtMs)
-        return GroupData(files, announcement, updatedAtMs, response.optJSONObject("created")?.toGroupFile())
+        val groupName = response.optString("groupName")
+        val groupAvatarEmoji = response.optString("groupAvatarEmoji")
+        val ownerNickname = response.optString("ownerNickname")
+        val ownerAvatarEmoji = response.optString("ownerAvatarEmoji")
+        val rawPins = response.optJSONArray("pinnedMessages")
+        val pinnedMessages = if (rawPins != null) {
+            (0 until rawPins.length()).mapNotNull { i -> rawPins.optJSONObject(i)?.toPinnedMessage() }
+        } else {
+            emptyList()
+        }
+        val pinned = if (response.has("pinned") && !response.isNull("pinned")) response.optBoolean("pinned") else null
+        if (currentGroupRoom() == roomId) {
+            prefs.projectGroupData(
+                files = files,
+                announcement = announcement,
+                updatedAtMs = updatedAtMs,
+                groupName = groupName,
+                groupAvatarEmoji = groupAvatarEmoji,
+                ownerNickname = ownerNickname,
+                ownerAvatarEmoji = ownerAvatarEmoji,
+                pinnedMessages = pinnedMessages,
+            )
+        }
+        return GroupData(
+            files = files,
+            announcement = announcement,
+            announcementUpdatedAtMs = updatedAtMs,
+            groupName = groupName,
+            groupAvatarEmoji = groupAvatarEmoji,
+            ownerNickname = ownerNickname,
+            ownerAvatarEmoji = ownerAvatarEmoji,
+            pinnedMessages = pinnedMessages,
+            created = response.optJSONObject("created")?.toGroupFile(),
+            pinned = pinned,
+        )
     }
 
     private fun JSONObject.toGroupFile(): TeamDotGroupFile? {
         val id = optString("id").takeIf(String::isNotBlank) ?: return null
         return TeamDotGroupFile(id, optString("title"), optString("content"), optLong("updatedAtMs"))
+    }
+
+    private fun JSONObject.toPinnedMessage(): TeamDotPinnedMessage? {
+        val id = optString("id").takeIf(String::isNotBlank) ?: return null
+        val sourceMessageId = optString("sourceMessageId").takeIf(String::isNotBlank) ?: return null
+        return TeamDotPinnedMessage(
+            id = id,
+            sourceMessageId = sourceMessageId,
+            senderName = optString("senderName").ifBlank { "Dot" },
+            content = optString("content"),
+            pinnedAtMs = optLong("pinnedAtMs"),
+        )
     }
 
     private fun currentGroupRoom(): String? =
@@ -338,14 +423,20 @@ internal class TeamDotGroupActions(
                                 groupStatus = GroupBubbleStatus.COMPLETED,
                             ),
                         )
-                        prefs.togglePinMessage(
-                            sourceMessageId = bubbleId,
-                            senderName = senderLabel,
-                            content = summaryText,
-                        )
+                        groupFileRequests.withLock {
+                            groupFileRequest(
+                                threadId,
+                                JSONObject()
+                                    .put("action", "toggle_pin")
+                                    .put("source_message_id", bubbleId)
+                                    .put("sender_name", senderLabel)
+                                    .put("content", summaryText),
+                            )
+                        }
                         appendNotice(
                             appContext.getString(R.string.team_dot_notice_summary_pinned),
                             SystemNoticeKind.PIN,
+                            threadId,
                         )
                     }
                 }

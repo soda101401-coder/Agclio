@@ -2,7 +2,6 @@ package com.agclio.ui.settings
 
 import com.agclio.core.resources.R
 import com.agclio.data.preferences.CostDisplayCurrency
-import com.agclio.data.preferences.FxRateSnapshot
 import com.agclio.data.preferences.TokenBreakdownRow
 import com.agclio.data.preferences.TokenPeriodSlice
 import com.agclio.data.preferences.TokenStatsPeriod
@@ -195,7 +194,7 @@ internal fun TokenBreakdownItemRow(
     fallbackBarColor: Color,
     insetBg: Color,
     displayCurrency: CostDisplayCurrency = CostDisplayCurrency.USD,
-    usdToCnyRate: Double = FxRateSnapshot.DEFAULT_USD_TO_CNY,
+    usdToCnyRate: Double = 0.0,
     metric: TokenStatsMetric = TokenStatsMetric.TOKENS,
     onClick: () -> Unit,
 ) {

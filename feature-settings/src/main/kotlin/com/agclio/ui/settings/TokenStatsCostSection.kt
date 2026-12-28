@@ -101,14 +101,16 @@ internal fun TokenStatsCostSection(
     Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         DsSectionHeader(
             title = stringResource(R.string.token_stats_cost_section_title),
-            trailingAction = {
-                Text(
-                    text = stringResource(R.string.token_stats_cost_fx_rate, usdToCnyRate),
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            },
+            trailingAction = if (usdToCnyRate.isFinite() && usdToCnyRate > 0.0) {
+                {
+                    Text(
+                        text = stringResource(R.string.token_stats_cost_fx_rate, usdToCnyRate),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            } else null,
         )
 
         // Standalone Estimated Cost Overview Card

@@ -65,7 +65,6 @@ internal fun TokenStatsFullListScreen(
         PublicModelPricingCatalog.init(context)
     }
 
-    val pricing by PublicModelPricingCatalog.snapshot.collectAsStateWithLifecycle()
     val fxRate by PublicModelPricingCatalog.fxRate.collectAsStateWithLifecycle()
     val displayCurrency by PublicModelPricingCatalog.displayCurrency.collectAsStateWithLifecycle()
 
@@ -78,7 +77,7 @@ internal fun TokenStatsFullListScreen(
     var metric by rememberSaveable(initialMetric) { mutableStateOf(initialMetric) }
     var detailRow by remember { mutableStateOf<com.agclio.data.preferences.TokenBreakdownRow?>(null) }
 
-    val panel = rememberUsagePanel(period, offset, previous, pricing)
+    val panel = rememberUsagePanel(period, offset, previous)
     val slice = panel.slice
 
     val baseRows = if (groupBy == TokenGroupBy.MODEL) slice.modelRows else slice.engineRows
@@ -97,7 +96,6 @@ internal fun TokenStatsFullListScreen(
             metric = metric,
             period = period,
             offset = offset,
-            pricing = pricing,
             parentSlice = slice,
             displayCurrency = displayCurrency,
             usdToCnyRate = fxRate.usdToCny,

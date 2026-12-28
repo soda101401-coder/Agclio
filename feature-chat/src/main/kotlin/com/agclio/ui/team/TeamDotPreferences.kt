@@ -119,61 +119,25 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
         update { prev -> prev.copy(dotCustomInstructions = bounded) }
     }
 
-    fun updateGroupProfile(
+    fun projectGroupData(
+        files: List<TeamDotGroupFile>,
+        announcement: String,
+        updatedAtMs: Long,
         groupName: String,
         groupAvatarEmoji: String,
         ownerNickname: String,
         ownerAvatarEmoji: String,
+        pinnedMessages: List<TeamDotPinnedMessage>,
     ) {
-        update { prev ->
-            prev.copy(
-                groupName = groupName.trim().take(MAX_GROUP_NAME_CHARS),
-                groupAvatarEmoji = groupAvatarEmoji.trim().take(MAX_AVATAR_EMOJI_CHARS),
-                ownerNickname = ownerNickname.trim().take(MAX_OWNER_NICKNAME_CHARS),
-                ownerAvatarEmoji = ownerAvatarEmoji.trim().take(MAX_AVATAR_EMOJI_CHARS),
-            )
-        }
-    }
-
-    fun togglePinMessage(
-        sourceMessageId: String,
-        senderName: String,
-        content: String,
-        nowMs: Long = System.currentTimeMillis(),
-    ): Boolean {
-        var nowPinned = false
-        update { prev ->
-            val existing = prev.pinnedMessages.firstOrNull { it.sourceMessageId == sourceMessageId }
-            val next = if (existing != null) {
-                nowPinned = false
-                prev.pinnedMessages.filterNot { it.sourceMessageId == sourceMessageId }
-            } else {
-                nowPinned = true
-                val pin = TeamDotPinnedMessage(
-                    id = "pin-${UUID.randomUUID().toString().take(8)}",
-                    sourceMessageId = sourceMessageId,
-                    senderName = senderName.trim().ifBlank { "Dot" },
-                    content = content.trim().take(MAX_PINNED_CONTENT_CHARS),
-                    pinnedAtMs = nowMs,
-                )
-                (listOf(pin) + prev.pinnedMessages).take(MAX_PINNED_MESSAGES)
-            }
-            prev.copy(pinnedMessages = next)
-        }
-        return nowPinned
-    }
-
-    fun unpinMessage(pinId: String) {
-        update { prev ->
-            prev.copy(pinnedMessages = prev.pinnedMessages.filterNot { it.id == pinId || it.sourceMessageId == pinId })
-        }
-    }
-
-    fun projectGroupData(files: List<TeamDotGroupFile>, announcement: String, updatedAtMs: Long) {
         _config.value = _config.value.copy(
             groupFiles = files,
             groupAnnouncement = announcement,
             groupAnnouncementUpdatedAtMs = updatedAtMs,
+            groupName = groupName,
+            groupAvatarEmoji = groupAvatarEmoji,
+            ownerNickname = ownerNickname,
+            ownerAvatarEmoji = ownerAvatarEmoji,
+            pinnedMessages = pinnedMessages,
         )
     }
 
@@ -411,23 +375,6 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                 put("voiceAutoFastModel", cfg.voiceAutoFastModel)
                 put("voiceAgent", cfg.voiceAgent?.name ?: "")
                 put("voiceModelId", cfg.voiceModelId)
-                put("groupName", cfg.groupName.take(MAX_GROUP_NAME_CHARS))
-                put("groupAvatarEmoji", cfg.groupAvatarEmoji.take(MAX_AVATAR_EMOJI_CHARS))
-                put("ownerNickname", cfg.ownerNickname.take(MAX_OWNER_NICKNAME_CHARS))
-                put("ownerAvatarEmoji", cfg.ownerAvatarEmoji.take(MAX_AVATAR_EMOJI_CHARS))
-                val pinnedMsgsArr = JSONArray()
-                cfg.pinnedMessages.take(MAX_PINNED_MESSAGES).forEach { p ->
-                    pinnedMsgsArr.put(
-                        JSONObject().apply {
-                            put("id", p.id)
-                            put("sourceMessageId", p.sourceMessageId)
-                            put("senderName", p.senderName)
-                            put("content", p.content.take(MAX_PINNED_CONTENT_CHARS))
-                            put("pinnedAtMs", p.pinnedAtMs)
-                        },
-                    )
-                }
-                put("pinnedMessages", pinnedMsgsArr)
                 put("groupRoutingPolicy", cfg.groupRoutingPolicy.name)
                 put("maxRelayRounds", cfg.maxRelayRounds.coerceIn(3, 5))
                 put("autonomousChatPace", cfg.autonomousChatPace.name)

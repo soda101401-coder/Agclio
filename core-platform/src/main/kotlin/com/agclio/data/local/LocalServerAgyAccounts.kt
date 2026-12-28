@@ -22,6 +22,11 @@ private const val CLOUD_CASCADE = "cloud"
 private fun LocalServerManager.cascadeOwners() = checkNotNull(agyHubContext) { "Hub context unavailable" }
     .getSharedPreferences("agy_hub_cascade_owners_v1", Context.MODE_PRIVATE)
 
+private fun cascadeOwnerKey(context: Context, cascadeId: String): String {
+    val profile = AgentPersistentStorage.activeProfileOrNull(context)?.trim().orEmpty()
+    return if (profile.isEmpty()) cascadeId else "$profile::$cascadeId"
+}
+
 internal fun LocalServerManager.currentAgyHubRpcBindingImpl(runtimeId: String? = null): AgyHubRpcBinding? {
     val instance = if (runtimeId == null) foregroundHub else hubInstances[runtimeId] ?: return null
     val rpc = instance.rpc ?: return null
@@ -42,36 +47,40 @@ internal fun LocalServerManager.isCurrentAgyHubRpcBindingImpl(value: AgyHubRpcBi
 
 internal fun LocalServerManager.agyHubCascadeRuntimeIdImpl(context: Context, cascadeId: String): String? =
     context.applicationContext.getSharedPreferences("agy_hub_cascade_owners_v1", Context.MODE_PRIVATE)
-        .getString(cascadeId, null)?.takeUnless { it == CLOUD_CASCADE }
+        .getString(cascadeOwnerKey(context, cascadeId), null)?.takeUnless { it == CLOUD_CASCADE }
 
 internal fun LocalServerManager.observeAgyHubCascadeImpl(rpc: AgyHubRpcBinding, cascadeId: String, cloud: Boolean): Boolean {
     check(isCurrentAgyHubRpcBinding(rpc)) { "Hub binding changed" }
     require(cascadeId.isNotBlank())
     val owner = if (cloud) CLOUD_CASCADE else rpc.runtimeId
+    val context = checkNotNull(agyHubContext) { "Hub context unavailable" }
+    val key = cascadeOwnerKey(context, cascadeId)
     val prefs = cascadeOwners()
-    val prior = prefs.getString(cascadeId, null)
+    val prior = prefs.getString(key, null)
     if (prior != null) {
         if (prior == owner) return true
         if (!cloud && prior != CLOUD_CASCADE &&
             AgentPersistentStorage.canAdoptHistoricalSession(prior, owner)) {
-            prefs.edit().putString(cascadeId, owner).apply()
+            prefs.edit().putString(key, owner).apply()
             return true
         }
         return false
     }
-    prefs.edit().putString(cascadeId, owner).apply()
+    prefs.edit().putString(key, owner).apply()
     return true
 }
 
 internal fun LocalServerManager.requireAgyHubCascadeImpl(rpc: AgyHubRpcBinding, cascadeId: String, createCloud: Boolean? = null) {
     check(isCurrentAgyHubRpcBinding(rpc)) { "Hub binding changed" }
     require(cascadeId.isNotBlank())
+    val context = checkNotNull(agyHubContext) { "Hub context unavailable" }
+    val key = cascadeOwnerKey(context, cascadeId)
     val prefs = cascadeOwners()
-    val prior = prefs.getString(cascadeId, null)
+    val prior = prefs.getString(key, null)
     if (createCloud == null) {
         if (prior != null && prior != CLOUD_CASCADE && prior != rpc.runtimeId &&
             AgentPersistentStorage.canAdoptHistoricalSession(prior, rpc.runtimeId)) {
-            prefs.edit().putString(cascadeId, rpc.runtimeId).apply()
+            prefs.edit().putString(key, rpc.runtimeId).apply()
         } else {
             check(prior == rpc.runtimeId || prior == CLOUD_CASCADE) {
                 "AGY 会话所属运行环境无法确认或未连接，请切回原环境并刷新会话。"
@@ -81,7 +90,7 @@ internal fun LocalServerManager.requireAgyHubCascadeImpl(rpc: AgyHubRpcBinding, 
         val owner = if (createCloud) CLOUD_CASCADE else rpc.runtimeId
         check(prior == null || prior == owner) { "AGY 会话属于其他运行环境。" }
         if (prior == null) {
-            check(prefs.edit().putString(cascadeId, owner).commit()) { "无法保存 AGY 会话运行环境。" }
+            check(prefs.edit().putString(key, owner).commit()) { "无法保存 AGY 会话运行环境。" }
         }
     }
 }
@@ -89,9 +98,12 @@ internal fun LocalServerManager.requireAgyHubCascadeImpl(rpc: AgyHubRpcBinding, 
 internal fun LocalServerManager.inheritAgyHubCascadeImpl(rpc: AgyHubRpcBinding, sourceId: String, newId: String) {
     requireAgyHubCascade(rpc, sourceId)
     require(newId.isNotBlank())
+    val context = checkNotNull(agyHubContext) { "Hub context unavailable" }
+    val sourceKey = cascadeOwnerKey(context, sourceId)
+    val newKey = cascadeOwnerKey(context, newId)
     val prefs = cascadeOwners()
-    val owner = checkNotNull(prefs.getString(sourceId, null))
-    check(prefs.getString(newId, owner) == owner && prefs.edit().putString(newId, owner).commit()) {
+    val owner = checkNotNull(prefs.getString(sourceKey, null))
+    check(prefs.getString(newKey, owner) == owner && prefs.edit().putString(newKey, owner).commit()) {
         "无法确认分叉会话所属运行环境。"
     }
 }

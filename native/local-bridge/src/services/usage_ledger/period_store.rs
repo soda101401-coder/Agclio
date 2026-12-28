@@ -407,6 +407,24 @@ impl LegacyBucket {
     pub(crate) fn day(&self) -> &str {
         &self.d
     }
+
+    pub(crate) fn apply_pricing(
+        &mut self,
+        pricing: &crate::services::pricing_catalog::ModelPricingSnapshot,
+    ) {
+        if self.c > 0.0
+            || (self.i == 0 && self.o == 0 && self.r == 0 && self.cr == 0 && self.cw == 0)
+        {
+            return;
+        }
+        if let Some(est) = pricing.estimate_cost_usd(
+            &self.e, Some(self.m.as_str()), self.i, self.o, self.r, self.cr, self.cw,
+        ) {
+            if est.is_finite() && est > 0.0 {
+                self.c = est;
+            }
+        }
+    }
 }
 
 #[derive(Deserialize)]
