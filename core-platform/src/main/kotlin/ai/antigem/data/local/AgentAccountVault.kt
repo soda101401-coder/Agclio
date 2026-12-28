@@ -1,5 +1,6 @@
 package ai.antigem.data.local
 
+import ai.antigem.domain.util.toHexString
 import android.content.Context
 import android.system.Os
 import android.util.Base64
@@ -162,7 +163,7 @@ object AgentAccountVault {
             md.update(c)
             md.update(0.toByte())
         }
-        return md.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        return md.digest().toHexString()
     }
 
     private fun extractAvatarUrlFromJwt(jwt: String?): String? {

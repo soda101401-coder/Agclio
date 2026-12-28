@@ -2,6 +2,8 @@ package ai.antigem.data.local
 
 import ai.antigem.data.local.AgentPersistentStorage.AgentScope
 import ai.antigem.data.local.AgentPersistentStorage.MigrationReceipt
+import ai.antigem.domain.util.sha256Hex as computeSha256Hex
+import ai.antigem.domain.util.toHexString
 import android.content.Context
 import android.util.Log
 import java.io.File
@@ -406,7 +408,7 @@ private fun copyWithSha256(src: Path, dst: Path): String {
             }
         }
     }
-    return md.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+    return md.digest().toHexString()
 }
 
 private fun fileSha256(file: Path): String {
@@ -419,9 +421,7 @@ private fun fileSha256(file: Path): String {
             md.update(buffer, 0, read)
         }
     }
-    return md.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+    return md.digest().toHexString()
 }
 
-internal fun AgentPersistentStorage.sha256Hex(value: String): String =
-    MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
-        .joinToString("") { "%02x".format(it.toInt() and 255) }
+internal fun AgentPersistentStorage.sha256Hex(value: String): String = computeSha256Hex(value)

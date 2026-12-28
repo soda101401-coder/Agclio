@@ -1,6 +1,7 @@
 package ai.antigem.data.local
 
 import ai.antigem.data.local.SharedTools.Mount
+import ai.antigem.domain.util.toHexString
 import android.content.Context
 import java.io.File
 import java.nio.file.Files
@@ -272,7 +273,7 @@ private fun SharedTools.packageDigest(bundle: File): String {
             }
         }
     }
-    return md.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    return md.digest().toHexString()
 }
 
 internal fun SharedTools.capturePortableReleaseImpl(store: File, tool: SharedTool, source: File): String {

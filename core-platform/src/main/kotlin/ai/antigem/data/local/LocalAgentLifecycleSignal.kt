@@ -2,13 +2,13 @@ package ai.antigem.data.local
 
 import ai.antigem.data.preferences.AppRuntimeStrategyPreferences as Prefs
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.util.sha256Hex
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import android.os.Bundle
 import android.os.SystemClock
-import java.security.MessageDigest
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -97,20 +97,11 @@ object LocalAgentLifecycleSignal {
     }
 
     private val keyCache = java.util.concurrent.ConcurrentHashMap<Triple<String, String, AgentKind>, String>()
-    private val HEX_CHARS = "0123456789abcdef".toCharArray()
 
     /** Scope recency and stop intent to the owning profile and local environment, never store credentials. */
     fun key(profile: String, runtimeId: String, agent: AgentKind): String =
         keyCache.computeIfAbsent(Triple(profile, runtimeId, agent)) { (p, r, a) ->
-            val raw = "$p\u0000$r\u0000${a.name}"
-            val bytes = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())
-            val chars = CharArray(bytes.size * 2)
-            for (i in bytes.indices) {
-                val v = bytes[i].toInt() and 0xff
-                chars[i * 2] = HEX_CHARS[v ushr 4]
-                chars[i * 2 + 1] = HEX_CHARS[v and 0x0f]
-            }
-            String(chars)
+            sha256Hex("$p\u0000$r\u0000${a.name}")
         }
 
     fun select(context: Context, agent: AgentKind?, runtimeId: String, conversation: String?, remote: Boolean) {

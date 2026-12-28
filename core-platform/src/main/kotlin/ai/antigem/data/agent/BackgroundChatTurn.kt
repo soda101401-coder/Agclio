@@ -6,6 +6,7 @@ import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.LinuxMaintenanceTransaction
 import ai.antigem.data.local.RustPublicServices
+import ai.antigem.domain.util.toHexString
 import android.system.Os
 import android.system.OsConstants
 import java.security.MessageDigest
@@ -136,7 +137,7 @@ object BackgroundChatTurn {
             digest.update(':'.code.toByte())
             digest.update(bytes)
         }
-        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+        return digest.digest().toHexString()
     }
 
     /** Stable registered project/install identity, deliberately independent of bridge generation. */

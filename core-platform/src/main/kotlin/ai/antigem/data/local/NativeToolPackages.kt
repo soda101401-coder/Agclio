@@ -1,5 +1,6 @@
 package ai.antigem.data.local
 
+import ai.antigem.domain.util.toHexString
 import android.content.Context
 import android.os.Build
 import android.system.Os
@@ -363,7 +364,7 @@ internal object NativeToolPackages {
                 digest.update(buffer, 0, size)
             }
         }
-        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        return digest.digest().toHexString()
     }
 
     /**

@@ -7,6 +7,7 @@ import ai.antigem.data.local.RuntimePromptFacts
 import ai.antigem.data.local.promptFacts
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.PromptExpansion
+import ai.antigem.domain.util.sha256Hex
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
@@ -213,24 +214,14 @@ object GlobalContext {
         return entries.takeIf { it.isNotEmpty() }?.let { "## User instructions\n" + entriesBlock(it) }
     }
 
-    private val HEX_CHARS = "0123456789abcdef".toCharArray()
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val persistScope = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO.limitedParallelism(1)
     )
 
     /** Changes whenever the first-message context changes. */
-    private fun digest(body: String?): String {
-        val bytes = java.security.MessageDigest.getInstance("SHA-256")
-            .digest((GlobalContextCatalog.deliveryIdentity().orEmpty() + "\u0000" + body.orEmpty()).toByteArray(Charsets.UTF_8))
-        val chars = CharArray(bytes.size * 2)
-        for (i in bytes.indices) {
-            val v = bytes[i].toInt() and 0xff
-            chars[i * 2] = HEX_CHARS[v ushr 4]
-            chars[i * 2 + 1] = HEX_CHARS[v and 0x0f]
-        }
-        return String(chars)
-    }
+    private fun digest(body: String?): String =
+        sha256Hex(GlobalContextCatalog.deliveryIdentity().orEmpty() + "\u0000" + body.orEmpty())
 
     fun fingerprint(includeBuiltIn: Boolean = true): String = digest(firstMessageBody(includeBuiltIn))
 

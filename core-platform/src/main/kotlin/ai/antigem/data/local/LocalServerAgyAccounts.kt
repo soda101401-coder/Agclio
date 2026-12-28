@@ -3,6 +3,7 @@ package ai.antigem.data.local
 import ai.antigem.data.local.LocalServerManager.AgyHubPreviewPhase
 import ai.antigem.data.local.LocalServerManager.AgyHubRpcBinding
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.domain.util.sha256Hex
 import android.content.Context
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -163,9 +164,7 @@ internal suspend fun <T> LocalServerManager.withStoppedAgyHubStoreImpl(
     }
 
 private fun sha256Email(email: String): String =
-    java.security.MessageDigest.getInstance("SHA-256")
-        .digest(email.trim().lowercase(java.util.Locale.ROOT).toByteArray())
-        .joinToString("") { "%02x".format(it.toInt() and 255) }
+    sha256Hex(email.trim().lowercase(java.util.Locale.ROOT))
 
 internal suspend fun LocalServerManager.agyHubAccountsImpl(
     action: String,

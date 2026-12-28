@@ -1,5 +1,6 @@
 package ai.antigem.data.local
 
+import ai.antigem.domain.util.sha256Hex
 import android.content.Context
 import android.os.Build
 import android.util.Log
@@ -311,8 +312,7 @@ internal object LinuxCompatibility {
         return File(root, "${distro?.container ?: "host"}-$kind")
     }
 
-    private fun resultKey(key: Any): String = java.security.MessageDigest.getInstance("SHA-256")
-        .digest(("result-v2:" + key).toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
+    private fun resultKey(key: Any): String = sha256Hex("result-v2:" + key)
 
     private fun readResult(context: Context, distro: LinuxTerminalRuntime?, kind: String, key: Any): String? =
         runCatching {

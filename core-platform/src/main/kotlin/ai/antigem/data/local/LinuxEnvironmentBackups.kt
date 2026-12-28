@@ -1,5 +1,6 @@
 package ai.antigem.data.local
 
+import ai.antigem.domain.util.toHexString
 import android.content.Context
 import android.net.Uri
 import android.system.Os
@@ -61,7 +62,7 @@ object LinuxEnvironmentBackups {
     }
 
     private fun sha() = MessageDigest.getInstance("SHA-256")
-    private fun hex(value: ByteArray) = value.joinToString("") { "%02x".format(it.toInt() and 255) }
+    private fun hex(value: ByteArray) = value.toHexString()
     private fun digest(value: ByteArray) = sha().digest(value)
 
     private fun parse(f: File, id: String): Manifest {

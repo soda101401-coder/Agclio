@@ -4,6 +4,8 @@ import ai.antigem.data.notification.AppNotificationChannels
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.domain.util.sha256Hex
+import ai.antigem.domain.util.toHexString
 import org.json.JSONObject
 import android.Manifest
 import android.annotation.SuppressLint
@@ -303,8 +305,7 @@ object LocalAutomationScheduler {
                 RuntimeEnvironments.current(app).identity!=runtime.identity) emptyList() else choices
         }
 
-    private fun identity(value:String):String =
-        MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
+    private fun identity(value:String):String = sha256Hex(value)
 
     private fun targetsFor(host:ai.antigem.data.local.RustLocalBridge.Session,profile:String,runtimeId:String,
         engine:AutomationEngine):List<NativeTarget> {
@@ -652,7 +653,7 @@ object LocalAutomationScheduler {
                 }
             }
         }
-        digest.digest().joinToString("") { "%02x".format(it) }
+        digest.digest().toHexString()
     }.getOrNull()
 
     private fun isOnWifi(context: Context): Boolean {

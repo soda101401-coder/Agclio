@@ -1,5 +1,7 @@
 package ai.antigem.data.local
 
+import ai.antigem.domain.util.sha256Hex
+import ai.antigem.domain.util.toHexString
 import android.content.Context
 import android.system.Os
 import java.io.File
@@ -472,8 +474,7 @@ private fun LinuxEnvironmentManager.imageCache(context: Context, distro: LinuxTe
 }
 
 internal fun LinuxEnvironmentManager.validDigest(value: String) = value.matches(Regex("sha256:[0-9a-f]{64}"))
-private fun LinuxEnvironmentManager.digest(bytes: ByteArray) = "sha256:" + MessageDigest.getInstance("SHA-256")
-    .digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) }
+private fun LinuxEnvironmentManager.digest(bytes: ByteArray) = "sha256:" + sha256Hex(bytes)
 
 private fun LinuxEnvironmentManager.request(url: String, token: String? = null, manifest: Boolean = false): Request =
     Request.Builder().url(url).apply {
@@ -528,7 +529,7 @@ private suspend fun LinuxEnvironmentManager.verifiedFile(file: File, expected: S
             hash.update(buffer, 0, n)
         }
     }
-    return "sha256:" + hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) } == expected
+    return "sha256:" + hash.digest().toHexString() == expected
 }
 
 internal suspend fun LinuxEnvironmentManager.downloadVerified(

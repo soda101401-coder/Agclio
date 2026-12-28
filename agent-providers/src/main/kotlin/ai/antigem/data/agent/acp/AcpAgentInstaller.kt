@@ -9,6 +9,7 @@ import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.SharedTools
 import ai.antigem.data.local.ComponentTasks
+import ai.antigem.domain.util.toHexString
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -451,7 +452,7 @@ object AcpAgentInstaller {
             }
 
             if (!expectedSha256.isNullOrBlank()) {
-                val actual = digest.digest().joinToString("") { "%02x".format(it) }
+                val actual = digest.digest().toHexString()
                 if (!actual.equals(expectedSha256, ignoreCase = true)) {
                     target.delete()
                     throw IOException("文件 SHA-256 校验失败，请重试下载。")

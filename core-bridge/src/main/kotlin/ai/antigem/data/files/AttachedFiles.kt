@@ -3,11 +3,12 @@ package ai.antigem.data.files
 import android.content.Context
 import ai.antigem.data.remote.PromptExpansion
 import ai.antigem.domain.model.ChatAttachment
+import ai.antigem.domain.util.sha256Hex
+import ai.antigem.domain.util.toHexString
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.DigestOutputStream
-import java.security.MessageDigest
 import java.util.Base64
 
 /**
@@ -128,7 +129,7 @@ object AttachedFiles {
                     output.flush()
                 }
             }
-            val hex = digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+            val hex = digest.digest().toHexString()
             val ext = safeExtension(originalName)
             val blobName = if (ext.isNotEmpty()) "$hex.$ext" else hex
             val target = File(blobsDir, blobName)
@@ -205,10 +206,7 @@ object AttachedFiles {
         return null
     }
 
-    private fun digest(value: String): String =
-        MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8)).digestHex()
-
-    private fun ByteArray.digestHex(): String = toHexString()
+    private fun digest(value: String): String = sha256Hex(value)
 
     private val messageSerializer = kotlinx.serialization.builtins.ListSerializer(MessageCopy.serializer())
 

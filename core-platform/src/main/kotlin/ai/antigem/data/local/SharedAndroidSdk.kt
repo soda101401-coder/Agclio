@@ -1,12 +1,12 @@
 package ai.antigem.data.local
 
+import ai.antigem.domain.util.sha256Hex
 import android.content.Context
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
-import java.security.MessageDigest
 import java.util.Comparator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -132,8 +132,7 @@ object SharedAndroidSdk {
         require(Files.isDirectory(store.toPath(), NOFOLLOW_LINKS) && store.canonicalFile == store.absoluteFile)
         val identity = releases.entries.sortedBy { it.key.id }
             .joinToString("\n", prefix = "sdk-layout-v2\n") { (tool, release) -> "${tool.id}:${release.name}" }
-        val key = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val key = sha256Hex(identity)
         val parent = File(store, ".sdk-views")
         Files.createDirectories(parent.toPath())
         require(parent.canonicalFile == parent.absoluteFile && Files.isDirectory(parent.toPath(), NOFOLLOW_LINKS))

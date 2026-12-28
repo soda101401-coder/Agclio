@@ -17,10 +17,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -262,9 +260,7 @@ object RunManager {
         val header = "printf '\\033[1;32m▶ %s\\033[0m\\n' ${shellQuote(command)}"
         if (AuthPreferences.remoteShell) {
             val prefs = AuthPreferences.getInstance(context)
-            val (host, port, user, pass) = runBlocking(Dispatchers.IO) {
-                prefs.sshSettings.first()
-            }
+            val (host, port, user, pass) = prefs.getSshSettingsSync()
             val tmux = "antigem-run-" + id.take(8)
             val cd = if (dir != null) "cd ${shellQuote(dir)} || exit 1; " else ""
             // Typed into the session's shell: the exit marker carries the code, then the shell (and the tmux session) ends

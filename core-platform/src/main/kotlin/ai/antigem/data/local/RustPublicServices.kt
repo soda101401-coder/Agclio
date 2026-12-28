@@ -1,6 +1,7 @@
 package ai.antigem.data.local
 
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.domain.util.sha256Hex
 import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -337,8 +338,7 @@ object RustPublicServices {
         val environment = if (AuthPreferences.isRemoteEndpoint()) "" else
             app?.let { AuthPreferences.getInstance(it).getEnvironmentTypeSync() }.orEmpty()
         val auth = AuthPreferences.currentFramedHeader + "\n" + AuthPreferences.edgeHeader().toString()
-        val fingerprint = java.security.MessageDigest.getInstance("SHA-256")
-            .digest(auth.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+        val fingerprint = sha256Hex(auth)
         return "$connection\n${AuthPreferences.currentHubUrl}\n$environment\n$fingerprint"
     }
 

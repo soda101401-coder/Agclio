@@ -1,11 +1,11 @@
 package ai.antigem.data.local
 
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.domain.util.sha256Hex
 import android.content.Context
 import android.system.Os
 import android.system.OsConstants
 import java.io.File
-import java.security.MessageDigest
 
 /** Bound to one registered local project (including linked worktree directories) and one runtime. */
 data class LocalEditorWorkspace private constructor(val root: String, val key: String, val runtimeId: String) {
@@ -39,8 +39,7 @@ data class LocalEditorWorkspace private constructor(val root: String, val key: S
             val profile = AgentPersistentStorage.configuredProfile(context)
             val identity = listOf(runtime.id, generation, profile, root, stat.st_dev, stat.st_ino)
                 .joinToString("\u0000")
-            val key = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray())
-                .joinToString("") { "%02x".format(it.toInt() and 255) }
+            val key = sha256Hex(identity)
             LocalEditorWorkspace(root, key, runtime.id)
         }.getOrNull()
     }

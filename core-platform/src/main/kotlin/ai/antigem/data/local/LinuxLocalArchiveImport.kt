@@ -1,5 +1,6 @@
 package ai.antigem.data.local
 
+import ai.antigem.domain.util.toHexString
 import android.content.Context
 import android.net.Uri
 import android.system.Os
@@ -61,7 +62,7 @@ private suspend fun copyUriWithSha256(context: Context, uri: Uri, target: File):
         }
     }
     require(bytes > 0) { "Selected archive file is empty" }
-    return "sha256:" + md.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+    return "sha256:" + md.digest().toHexString()
 }
 
 /** Count every byte consumed by tar metadata, padding and skipped entries as well as payload. */

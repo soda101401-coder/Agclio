@@ -1,5 +1,6 @@
 package ai.antigem.data.local
 
+import ai.antigem.domain.util.sha256Hex
 import android.content.Context
 import org.json.JSONObject
 import java.nio.ByteBuffer
@@ -12,7 +13,6 @@ import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.nio.file.StandardOpenOption.CREATE_NEW
 import java.nio.file.StandardOpenOption.WRITE
-import java.security.MessageDigest
 import java.util.UUID
 
 /** Same-UID app-private receipt consumed by Rust on its next read.
@@ -49,8 +49,7 @@ object ProviderInventoryReceipt {
 
     internal fun receiptName(provider: String, profile: String?, runtimeId: String?): String {
         val key = "$provider\u0000${profile.orEmpty()}\u0000${runtimeId.orEmpty()}"
-        val digest = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it.toInt() and 0xff) } + ".json"
+        return sha256Hex(key) + ".json"
     }
 
     internal fun publish(home: Path, provider: String, profile: String?, runtimeId: String?) {

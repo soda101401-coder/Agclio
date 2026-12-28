@@ -43,6 +43,9 @@ class AuthPreferences(context: Context) {
         @Volatile
         private var cachedThemeMode: String? = null
         private val themeModeHydrated = java.util.concurrent.atomic.AtomicBoolean(false)
+        @Volatile
+        private var cachedSshSettings: SshConnectionSettings? = null
+        private val sshSettingsHydrated = java.util.concurrent.atomic.AtomicBoolean(false)
 
         /**
          * Returns the process-wide [AuthPreferences] singleton backed by applicationContext so all
@@ -323,8 +326,10 @@ class AuthPreferences(context: Context) {
             currentEdgeHeaderName = syncPrefs.getString("edge_header_name", null)?.takeIf { it.isNotBlank() } ?: DEFAULT_EDGE_HEADER_NAME
             currentEdgeHeaderValue = syncPrefs.getString("edge_header_value", "") ?: ""
             cachedThemeMode = syncPrefs.getString("app_theme_mode", null)
+            cachedSshSettings = readSshSettingsFromSyncPrefs()
         }
         ensureThemeModeHydrated()
+        ensureSshSettingsHydrated()
     }
 
     private fun ensureThemeModeHydrated() {
@@ -346,6 +351,51 @@ class AuthPreferences(context: Context) {
         }
     }
 
+    private fun readSshSettingsFromSyncPrefs(): SshConnectionSettings? {
+        val hasAny = syncPrefs.contains("termux_ssh_host") ||
+            syncPrefs.contains("termux_ssh_port") ||
+            syncPrefs.contains("termux_ssh_user") ||
+            syncPrefs.contains("termux_ssh_pass") ||
+            syncPrefs.contains("use_ssh_terminal")
+        if (!hasAny) return null
+        return SshConnectionSettings(
+            host = syncPrefs.getString("termux_ssh_host", null) ?: "127.0.0.1",
+            port = syncPrefs.getString("termux_ssh_port", null)?.toIntOrNull() ?: 8022,
+            user = syncPrefs.getString("termux_ssh_user", null) ?: "root",
+            password = syncPrefs.getString("termux_ssh_pass", null) ?: "root",
+            useSshTerminal = syncPrefs.getBoolean("use_ssh_terminal", false)
+        )
+    }
+
+    private fun writeSshSettingsToSyncPrefs(settings: SshConnectionSettings) {
+        syncPrefs.edit()
+            .putString("termux_ssh_host", settings.host)
+            .putString("termux_ssh_port", settings.port.toString())
+            .putString("termux_ssh_user", settings.user)
+            .putString("termux_ssh_pass", settings.password)
+            .putBoolean("use_ssh_terminal", settings.useSshTerminal)
+            .apply()
+    }
+
+    private fun cacheAndMirrorSshSettings(settings: SshConnectionSettings) {
+        cachedSshSettings = settings
+        if (readSshSettingsFromSyncPrefs() != settings) {
+            writeSshSettingsToSyncPrefs(settings)
+        }
+    }
+
+    private fun ensureSshSettingsHydrated() {
+        if (!sshSettingsHydrated.compareAndSet(false, true)) return
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching {
+                val persisted = decodeSshSettings(context.dataStore.data.first())
+                cacheAndMirrorSshSettings(persisted)
+            }.onFailure {
+                sshSettingsHydrated.set(false)
+            }
+        }
+    }
+
     fun getEdgeHeaderSync(): Pair<String, String> = currentEdgeHeaderName to currentEdgeHeaderValue
 
     fun saveEdgeHeaderSync(name: String, value: String) {
@@ -361,7 +411,9 @@ class AuthPreferences(context: Context) {
     val preferredModelId: Flow<String?> = context.dataStore.data.map { it[PREFERRED_MODEL_ID] }
     val preferredModelKey: Flow<String?> = context.dataStore.data.map { it[PREFERRED_MODEL_KEY] }
     val preferredModelName: Flow<String?> = context.dataStore.data.map { it[PREFERRED_MODEL_NAME] }
-    val sshSettings: Flow<SshConnectionSettings> = context.dataStore.data.map(::decodeSshSettings)
+    val sshSettings: Flow<SshConnectionSettings> = context.dataStore.data.map { prefs ->
+        decodeSshSettings(prefs).also { cachedSshSettings = it }
+    }
     val useSshTerminal: Flow<Boolean> = sshSettings.map { it.useSshTerminal }
     val agyBridgeHttpUrl: Flow<String> = context.dataStore.data.map {
         val url = it[AGY_BRIDGE_HTTP_URL] ?: DEFAULT_BRIDGE_HTTP_URL
@@ -380,6 +432,17 @@ class AuthPreferences(context: Context) {
         cachedThemeMode?.let { return it }
         ensureThemeModeHydrated()
         return "DARK"
+    }
+
+    fun getSshSettingsSync(): SshConnectionSettings {
+        cachedSshSettings?.let { return it }
+        readSshSettingsFromSyncPrefs()?.let {
+            cachedSshSettings = it
+            ensureSshSettingsHydrated()
+            return it
+        }
+        ensureSshSettingsHydrated()
+        return SshConnectionSettings("127.0.0.1", 8022, "root", "root", false)
     }
 
     val enabledModelIds: Flow<Set<String>?> = context.dataStore.data.map { it[ENABLED_MODELS] }
@@ -405,9 +468,12 @@ class AuthPreferences(context: Context) {
 
 
     suspend fun setUseSshTerminal(enabled: Boolean) {
+        var updated: SshConnectionSettings? = null
         context.dataStore.edit { prefs ->
             prefs[USE_SSH_TERMINAL] = enabled
+            updated = decodeSshSettings(prefs)
         }
+        updated?.let { cacheAndMirrorSshSettings(it) }
     }
 
     private fun MutablePreferences.setSshTarget(host: String, port: Int, user: String, pass: String) {
@@ -418,9 +484,12 @@ class AuthPreferences(context: Context) {
     }
 
     suspend fun saveSshSettings(host: String, port: Int, user: String, pass: String) {
+        var updated: SshConnectionSettings? = null
         context.dataStore.edit { prefs ->
             prefs.setSshTarget(host, port, user, pass)
+            updated = decodeSshSettings(prefs)
         }
+        updated?.let { cacheAndMirrorSshSettings(it) }
     }
 
     suspend fun saveChatFontScale(scale: Float) {
