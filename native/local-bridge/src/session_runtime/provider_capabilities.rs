@@ -53,6 +53,7 @@ pub(super) fn opencode() -> ProviderCapabilities {
             "commands".to_owned(),
             "command_run".to_owned(),
             "context".to_owned(),
+            "revert_status".to_owned(),
             "export".to_owned(),
             "move_session".to_owned(),
             "skills".to_owned(),

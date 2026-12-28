@@ -1,4 +1,7 @@
 use super::*;
+
+#[path = "opencode_context.rs"]
+mod context;
 use super::super::opencode_approvals::{legacy_location, session_directory};
 
 fn native_interaction_reply(pending: &crate::session_runtime::types::ApprovalItem, result: Option<&Value>, error: Option<&Value>) -> Result<Option<(&'static str, Value)>, DriverError> {
@@ -1021,59 +1024,7 @@ let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|Conf
         params: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            let prepared=self.resolved_context_with_host(ctx,Some(key)).await?;
-            let (base,password,client)=self.upstream(&prepared,Some(key))?;
-            let sid = encode_seg(&key.conversation_id);
-            let prefer_summarize = params.get("providerID").is_some()
-                || params.get("modelID").is_some()
-                || params.get("useSummarize").and_then(Value::as_bool) == Some(true);
-
-            let (status, body) = if prefer_summarize {
-                let payload = if params.is_object() { params } else { json!({}) };
-                Self::request_json(
-                    &client,
-                    Method::POST,
-                    format!("{base}/session/{sid}/summarize"),
-                    &password,
-                    Some(&payload),
-                    Duration::from_secs(60),
-                )
-                .await?
-            } else {
-                let compact_payload = json!({
-                    "id": params["id"].as_str().map(str::to_owned).unwrap_or_else(|| format!("cmp_{}", now_ms())),
-                    "delivery": params["delivery"].as_str().unwrap_or("steer"),
-                });
-                let (st, bd) = Self::request_json(
-                    &client,
-                    Method::POST,
-                    format!("{base}/session/{sid}/compact"),
-                    &password,
-                    Some(&compact_payload),
-                    Duration::from_secs(60),
-                )
-                .await?;
-                if st == StatusCode::NOT_FOUND {
-                    let fallback = if params.is_object() { params } else { json!({}) };
-                    Self::request_json(
-                        &client,
-                        Method::POST,
-                        format!("{base}/session/{sid}/summarize"),
-                        &password,
-                        Some(&fallback),
-                        Duration::from_secs(60),
-                    )
-                    .await?
-                } else {
-                    (st, bd)
-                }
-            };
-            ensure_ok(status, &body, "compact session")?;
-            Ok(if body.is_null() {
-                json!({ "compacted": true })
-            } else {
-                body
-            })
+            self.compact_native_session(ctx, key, params).await
         })
     }
 
@@ -1094,16 +1045,7 @@ let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|Conf
             let commit = params["commitOnly"].as_bool() == Some(true) || action == "commit";
             let session_url = format!("{base}/session/{sid}");
             let read_session = || async {
-                let (status, body) = Self::request_json(
-                    &client, Method::GET, session_url.clone(), &password, None, Duration::from_secs(30),
-                )
-                .await?;
-                ensure_ok(status, &body, "read revert state")?;
-                let session = unwrap_data(&body);
-                if session["id"].as_str() != Some(key.conversation_id.as_str()) {
-                    return Err(DriverError::conflict("OpenCode session changed during revert"));
-                }
-                Ok(session["revert"].clone())
+                self.read_native_session(&client, &password, &session_url, key).await.map(|session| session["revert"].clone())
             };
             let current = read_session().await?;
 
@@ -1171,6 +1113,9 @@ let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|Conf
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             if matches!(action,"team_scope_probe"|"team_scope_attach"|"team_scope_release"){return self.native_team_scope(ctx,key,action,&params)}
+            if matches!(action, "context" | "session.context" | "revert_status") {
+                return self.read_context_action(ctx, key, action).await;
+            }
             let prepared=self.resolved_context_with_host(ctx,Some(key)).await?;
             let (base,password,client)=self.upstream(&prepared,Some(key))?;
             let sid = encode_seg(&key.conversation_id);
@@ -1395,9 +1340,6 @@ let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|Conf
                 }
                 "unshare" | "session.unshare" => {
                     dispatch_simple(&client, Method::DELETE, format!("{base}/session/{sid}/share"), &password, None, "unshare session").await
-                }
-                "context" | "session.context" => {
-                    dispatch_simple(&client, Method::GET, format!("{base}/session/{sid}/context"), &password, None, "session context").await
                 }
                 "active" | "session.active" => {
                     dispatch_simple(&client, Method::GET, format!("{base}/session/active"), &password, None, "active sessions").await

@@ -14,6 +14,8 @@ import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.hasSharedBridgeCapability
 import ai.antigem.data.local.sharedBridgeScope
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.session.readFocusedOpenCodeContext
+import ai.antigem.data.session.requestFocusedOpenCodeCompaction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -29,7 +31,7 @@ internal suspend fun OpenCodeSessionFacade.readNativeContextImpl(id: String): Re
     runCatching {
         check(isCurrentNativeSession(id)) { "当前会话尚未建立或已切换。" }
         val location = locationForNativeSession(id)
-        val data = client.get("/session/$id/context", location).getOrThrow().obj().a("data")
+        val data = readOwnedContext(id, location).obj().a("data")
             ?: error("OpenCode 未返回原生上下文列表。")
         client.verifyLocation(location)
         check(isCurrentNativeSession(id)) { "会话已切换。" }
@@ -55,37 +57,17 @@ internal suspend fun OpenCodeSessionFacade.readNativeContextImpl(id: String): Re
 internal fun OpenCodeSessionFacade.requestNativeCompactionImpl(snapshot: NativeContextSnapshot) {
     scope.launch(Dispatchers.IO) {
         val id = snapshot.sessionId
-        if (!snapshot.canCompact || !isCurrentNativeSession(id) || _nativeCompactionRequest.value != null) return@launch
-        _nativeCompactionRequest.value = id
+        if (!snapshot.canCompact || !isCurrentNativeSession(id) || isStreaming.value ||
+            !_nativeCompactionRequest.compareAndSet(null, id)) return@launch
         try {
             val location = snapshot.location
+            val bridge = RustPublicServices.sharedBridgeScope()
             client.verifyLocation(location)
-            val active = client.get("/session/active", location).getOrThrow().obj().o("data")
-                ?: error("无法确认原生任务状态。")
-            val inbox = client.get("/session/$id/inbox", location).getOrThrow().obj().a("data")
-                ?: error("无法确认原生待处理任务。")
-            val session = client.get("/session/$id", location).getOrThrow().obj().o("data")
-                ?: error("无法确认原生会话状态。")
-            check(
-                session.str("id") == id &&
-                    (session["revert"] == null || session["revert"] == JsonNull) &&
-                    isCurrentNativeSession(id) &&
-                    !isStreaming.value &&
-                    !active.containsKey(id) &&
-                    inbox.isEmpty(),
-            ) { "会话忙碌或有待处理回退/任务，请稍后再试。" }
-            val requestId = OpenCodeSessionFacade.newId("msg", descending = false)
-            val response = client.post(
-                "/session/$id/compact",
-                buildJsonObject {
-                    put("id", requestId)
-                    put("delivery", "steer")
-                },
-                location,
-            ).getOrThrow().obj().o("data")
-            check(response.str("id") == requestId && response.str("type") == "compaction") {
-                "压缩请求结果未确认，请检查原生待处理任务。"
-            }
+            rustBackend.requestFocusedOpenCodeCompaction(id, location.runtimeId, location.connection?.generation,
+                OpenCodeSessionFacade.newId("msg", descending = false)) {
+                isCurrentNativeSession(id) && !isStreaming.value && RustPublicServices.sharedBridgeScope() == bridge
+            }.getOrThrow()
+            client.verifyLocation(location)
             _toasts.tryEmit("OpenCode 已接收压缩任务，等待原生执行。")
         } catch (failure: Exception) {
             if (failure is CancellationException) throw failure
@@ -126,8 +108,27 @@ private fun OpenCodeSessionFacade.publishNativeRevert(id: String, scope: OpenCod
     )
 }
 
+private suspend fun OpenCodeSessionFacade.readOwnedContext(
+    id: String, location: OpenCodeBridgeClient.McpLocation, revert: Boolean = false,
+): JsonElement {
+    client.verifyLocation(location)
+    val owner = RustPublicServices.sharedBridgeScope()
+    val action = if (revert) "revert_status" else "context"
+    // Older external servers retain the same read-only view; local commands
+    // and modern peers consume the unified Rust session interface.
+    if (!location.isNative && rustBackend.currentCapabilities(id)?.supportsNativeAction(action) != true) {
+        val path = if (revert) "/session/$id" else "/session/$id/context"
+        val response = client.get(path, location).getOrThrow()
+        return if (revert) response.obj().o("data") ?: JsonNull else response
+    }
+    return rustBackend.readFocusedOpenCodeContext(id, location.runtimeId, location.connection?.generation, revert) {
+        isCurrentNativeSession(id) && RustPublicServices.sharedBridgeScope() == owner
+    }.getOrThrow()
+}
+
 internal suspend fun OpenCodeSessionFacade.refreshNativeRevert(id: String, scope: OpenCodeBridgeClient.McpLocation) {
-    val info = client.get("/session/$id", scope).getOrNull().obj().o("data")
+    val info = runCatching { readOwnedContext(id, scope, revert = true) }
+        .onFailure { if (it is CancellationException) throw it }.getOrNull().obj()
     client.verifyLocation(scope)
     publishNativeRevert(id, scope, info)
 }

@@ -22,7 +22,7 @@ async fn spawn_mock_opencode() -> (OpenCodeDriver, Arc<Mutex<Vec<(String, String
                 .await
                 .unwrap_or_default();
             let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-            rec.lock().unwrap().push((method.clone(), path.clone(), body));
+            rec.lock().unwrap().push((method.clone(), path.clone(), body.clone()));
             if method == "GET" && path.starts_with("/api/session/paged/message?") {
                 let second = path.contains("cursor=second");
                 let id = if second { "m2" } else { "m1" };
@@ -57,6 +57,19 @@ async fn spawn_mock_opencode() -> (OpenCodeDriver, Arc<Mutex<Vec<(String, String
                     "id": "msg-native", "sessionID": "ses-1",
                     "type": "user", "delivery": "steer", "payload": {"text":"Check image"}
                 } })));
+            }
+            if method == "GET" && path == "/api/session/ses-1/context" {
+                return (StatusCode::OK, Json(json!({"data": [{"type":"message","text":"context excerpt"}]})));
+            }
+            if method == "GET" && path == "/api/session/ses-1/inbox" {
+                return (StatusCode::OK, Json(json!({"data": []})));
+            }
+            if method == "POST" && path == "/api/session/ses-1/compact" {
+                if body["id"] == "msg_missing" {
+                    return (StatusCode::NOT_FOUND, Json(json!({})));
+                }
+                let echoed = if body["id"] == "msg_wrong" { json!("another-id") } else { body["id"].clone() };
+                return (StatusCode::OK, Json(json!({"data":{"id":echoed,"type":"compaction"}})));
             }
             if path.ends_with("/event") {
                 return (StatusCode::OK, Json(json!({})));
@@ -417,4 +430,41 @@ fn native_slash_catalog_lists_use_typed_data_arrays_and_reject_invalid_shapes() 
             assert!(native_catalog_entries(&bad, kind).is_err(), "{kind}: {bad}");
         }
     }
+}
+
+#[tokio::test]
+async fn compact_requires_native_admission_and_does_not_try_another_write_on_404() {
+    let (driver, recorded) = spawn_mock_opencode().await;
+    let ctx = DriverContext {
+        profile: "default".into(), opencode_generation: Some("gen-1".into()), ..Default::default()
+    };
+    let key = SessionKey::validated("default", ProviderId::Opencode, "ses-1").unwrap();
+    let good = driver.compact_session(&ctx, &key, json!({"id":"msg_confirmed","requireIdle":true})).await.unwrap();
+    assert_eq!(good["data"]["id"], "msg_confirmed");
+    assert!(driver.compact_session(&ctx, &key, json!({"id":"msg_wrong"})).await.is_err());
+    assert!(driver.compact_session(&ctx, &key, json!({"id":"msg_missing"})).await.is_err());
+    let calls = recorded.lock().unwrap();
+    assert!(calls.iter().any(|(m,p,_)| m == "GET" && p == "/api/session/ses-1/inbox"));
+    assert!(!calls.iter().any(|(_,p,_)| p.ends_with("/summarize")));
+}
+
+#[tokio::test]
+async fn context_and_revert_inspection_share_native_owner_and_keep_review_blocks() {
+    let (driver, calls) = spawn_mock_opencode().await;
+    let ctx = DriverContext {
+        profile: "default".into(), opencode_generation: Some("gen-1".into()), ..Default::default()
+    };
+    let key = SessionKey::validated("default", ProviderId::Opencode, "ses-1").unwrap();
+    let context = driver.native_action(&ctx, &key, "context", json!({})).await.unwrap();
+    assert_eq!(context["data"][0]["type"], "message");
+    let before = driver.native_action(&ctx, &key, "revert_status", json!({})).await.unwrap();
+    assert_eq!(before, json!({"id":"ses-1","revert":null}));
+    driver.revert_session(&ctx, &key, json!({"action":"stage","messageID":"m1"})).await.unwrap();
+    let reviewed = driver.native_action(&ctx, &key, "revert_status", json!({})).await.unwrap();
+    assert_eq!(reviewed["revert"]["messageID"], "m1");
+    assert_eq!(driver.compact_session(&ctx, &key, json!({"id":"msg_blocked","requireIdle":true}))
+        .await.unwrap_err().status, StatusCode::CONFLICT);
+    let stale = DriverContext {opencode_generation:Some("gen-previous".into()),..ctx};
+    assert!(driver.native_action(&stale, &key, "revert_status", json!({})).await.is_err());
+    assert!(!calls.lock().unwrap().iter().any(|(m,p,_)| m == "POST" && p.ends_with("/compact")));
 }

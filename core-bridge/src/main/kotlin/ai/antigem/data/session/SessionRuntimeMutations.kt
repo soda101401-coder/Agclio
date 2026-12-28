@@ -211,22 +211,48 @@ suspend fun RustAgentChatBackend.editFocusedCodexUserMessage(id: String, message
     text
 }.onFailure { if (it is CancellationException) throw it }
 
-internal suspend fun RustAgentChatBackend.revertFocusedOpenCodeNative(
-    id: String, params: JsonElement, runtimeId: String?, generation: String?, mayDispatch: () -> Boolean,
+private suspend fun RustAgentChatBackend.withOpenCodeNativeOwner(
+    id: String, runtimeId: String?, generation: String?, mayDispatch: () -> Boolean,
+    keepFocus: Boolean = false,
+    request: suspend (SessionKey, Map<String, String>, () -> Boolean) -> Result<JsonElement>,
 ): Result<JsonElement> = runCatching {
-    val owner = focus?.takeIf { provider == ProviderId.OPENCODE && it.key.conversationId == id && isCurrentFocus(it) }
-        ?: error("OpenCode 会话已切换。")
-    ProviderCapabilityGuard.unsupportedReason(provider, currentCapabilities(),
-        ProviderCapabilityGuard.LifecycleOperation.REVERT)?.let { error(it) }
+    check(provider == ProviderId.OPENCODE)
+    val route = currentRoute()
+    val owner = if (keepFocus) focus?.takeIf { it.key.conversationId == id && isCurrentFocus(it) }
+        ?: error("OpenCode 会话已切换。") else null
+    val key = owner?.key ?: SessionKey(route.profile, provider, id)
     val headers = sessionCommandHeaders(id, start = false) +
         (generation?.let { mapOf("x-agclio-opencode-generation" to it) }.orEmpty())
-    fun current() = isCurrentFocus(owner) && mayDispatch() &&
-        (runtimeId == null || sessionRuntimeId(id) == runtimeId)
+    // Opening the view need not wait for the async chat stream to bind.
+    fun current() = isCurrentRoute(route) && currentConversation.value?.id == id && mayDispatch() &&
+        (owner == null || isCurrentFocus(owner)) && (runtimeId == null || sessionRuntimeId(id) == runtimeId)
     check(current()) { "OpenCode 会话已切换。" }
-    val response = client.revertSession(owner.key, params, headers, ::current, runtimeId).getOrThrow()
+    val response = request(key, headers, ::current).getOrThrow()
     check(current()) { "OpenCode 会话已切换。" }
     response
 }.onFailure { if (it is CancellationException) throw it }
+
+internal suspend fun RustAgentChatBackend.revertFocusedOpenCodeNative(
+    id: String, params: JsonElement, runtimeId: String?, generation: String?, mayDispatch: () -> Boolean,
+): Result<JsonElement> = withOpenCodeNativeOwner(id, runtimeId, generation, mayDispatch, keepFocus = true) { key, headers, current ->
+    ProviderCapabilityGuard.unsupportedReason(provider, currentCapabilities(),
+        ProviderCapabilityGuard.LifecycleOperation.REVERT)?.let { error(it) }
+    client.revertSession(key, params, headers, current, runtimeId)
+}
+
+suspend fun RustAgentChatBackend.readFocusedOpenCodeContext(
+    id: String, runtimeId: String?, generation: String?, revert: Boolean, mayDispatch: () -> Boolean,
+): Result<JsonElement> = withOpenCodeNativeOwner(id, runtimeId, generation, mayDispatch) { key, headers, current ->
+    client.nativeAction(key, if (revert) "revert_status" else "context", extraHeaders = headers,
+        mayDispatch = current, runtimeId = runtimeId, prepareHostTransport = false)
+}
+
+suspend fun RustAgentChatBackend.requestFocusedOpenCodeCompaction(
+    id: String, runtimeId: String?, generation: String?, requestId: String, mayDispatch: () -> Boolean,
+): Result<JsonElement> = withOpenCodeNativeOwner(id, runtimeId, generation, mayDispatch) { key, headers, current ->
+    client.compactSession(key, buildJsonObject { put("id", requestId); put("requireIdle", true) },
+        headers, current, runtimeId)
+}
 
 internal suspend fun RustAgentChatBackend.readNativeOpenCodeHistory(id: String): Result<List<ChatMessage>> = runCatching {
     check(provider == ProviderId.OPENCODE)

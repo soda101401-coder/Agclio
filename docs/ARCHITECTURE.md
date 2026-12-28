@@ -52,6 +52,7 @@ Rust CLI 核心不扩展为 Android 系统服务；APP 控制系统进程与设�
 - DSH 沿用现有连接的父会话 `subagentCatalog` 与子会话 `subagentTiming` 更新公共执行胶囊。目录只确定归属，子回合的活动和结束回执决定状态，普通工具记录与原生任务清单独立保留。
 - AGY 的 `invokeSubagent`、`browserSubagent` 与后台步骤按原生启动步骤索引和批内位置更新 `SessionSubagent`，子会话 ID 到达后补齐。异步派发回执不代表子任务完成。任务清单从原生任务制品快照、检查点和已确认的完整写入投影到 `SessionPlan`，缺少清单时可显示当前 `taskBoundary`。聊天页沿用公共执行胶囊，普通命令不生成任务。
 - AGY 原生文件编辑按同一工具步骤投影实时与历史；保留原生操作、位置、增删计数及前后代码（缺失计数保留未知）。累计原生会话审阅仍只是独立只读前后内容预览，不替代逐步骤变更。
+- OpenCode 上下文与暂存回退视图复用 Rust 的原生会话读接口，不为查看唤醒 CLI；压缩通过同一原生入口，详情面板沿用真实会话忙闲、待办及回退检查，只有同请求 ID 的原生 compaction 回执才算已接收，不自动改走 summarize。
 - AGY 聊天原生终端由 Rust 按当前真实会话的 Hub 绑定读取；关闭使用已观察到的终端 ID、PID 与创建时间核对原生列表，再提交实际关闭并回读，不另依赖 Kotlin 会话归属表。
 - AGY 原生 notifyUser 明确的 reviewAbsoluteUris 接统一交付卡，仅显示通过当前宿主共享工作区读文件验证的实际文件；未绑定到通知的可变 artifactSnapshotsUpdate 不伪装成回合交付凭证。
 - 本地跨对话候选由 Rust 合并统一历史和同 profile 的原生会话快照，按 Provider 与原生会话 ID 区分。引用和跨模型续聊复用同一上下文接口。统一历史缺失时按需读取 Rust 快照，生成有界文本，无需唤醒源 CLI 或额外写入历史。DSH 原生引用保留原入口。
