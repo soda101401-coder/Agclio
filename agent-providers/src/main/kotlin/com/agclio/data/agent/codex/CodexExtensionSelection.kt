@@ -28,28 +28,6 @@ object CodexExtensionSelection {
         return if (item.type in setOf("skill", "plugin") && item.argumentHint.isNotBlank()) "$link ${item.argumentHint}" else link
     }
 
-    /** Old app plugin identifiers are not interchangeable with Codex native plugin IDs. */
-    fun promptBinding(command: com.agclio.data.remote.CustomSlashCommand, items: List<SlashCommandItem>): String {
-        val plugin = command.pluginId.trim()
-        val skill = command.skill.trim()
-        val links = mutableListOf<String>()
-        if (plugin.isNotBlank()) {
-            require(validPluginId(plugin)) { "提示词 /${command.name} 的旧插件 ID 不属于 Codex，请在提示词设置中改为原生插件 ID。" }
-            links += "[\$" + plugin.substringBefore('@').replace('.', '-') + "](plugin://$plugin)"
-        }
-        if (skill.isNotBlank()) {
-            val matching = items.filter { it.type == "skill" && (it.name == skill || it.path == skill) &&
-                (plugin.isBlank() || it.pluginName == plugin) }
-            val item = matching.singleOrNull()
-            if (item != null) links += requireNotNull(selection(item.copy(argumentHint = "")))
-            else {
-                require(validSkillPath(skill)) { "提示词 /${command.name} 的 Skill 无法唯一匹配，请选择原生 Skill 路径。" }
-                links += "[\$skill](skill://$skill)"
-            }
-        }
-        return links.joinToString(" ")
-    }
-
     fun inputs(text: String): List<JsonObject> = linkPattern.findAll(text).mapNotNull { match ->
         val name = match.groupValues[1]
         val path = match.groupValues[2]

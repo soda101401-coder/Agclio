@@ -17,7 +17,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.viewModelScope
 import com.agclio.data.preferences.AuthPreferences
-import com.agclio.data.remote.CustomSlashCommands
 import com.agclio.data.remote.PromptExpansion
 import com.agclio.domain.model.AgentKind
 import com.agclio.domain.model.ChatMessage
@@ -194,38 +193,6 @@ private fun ChatViewModel.submitPreparedMessage(
     requestOfflineQueue: Boolean = false,
 ): SendMessageResult {
     val acpId = origin.conversationId?.takeIf { origin.acpProvider != null }
-    // Pace only the first custom shortcut lookup. Existing app/native task
-    // routes do not use the Kotlin catalogue and must not depend on its readiness.
-    val needsShortcutCatalog = PromptExpansion.needsCatalog(content) && run {
-        val leading = content.trimStart().takeWhile { !it.isWhitespace() }
-        val nativeShortcut = (origin.acpProvider == null && origin.agent == AgentKind.AGY && content.trim().equals("/compact", true)) || leading.startsWith("/") && (
-            UnifiedSlashCommands.nativeName(content, nativeCommandsForOrigin(origin)) != null ||
-                com.agclio.data.agent.ProviderUiPolicy.forAgent(origin.agent).matchesNativeSlashAlias(leading)
-            )
-        !nativeShortcut
-    }
-    if (needsShortcutCatalog) {
-        checkSendOrigin(origin)?.let { result -> return result.also { onOutcome?.invoke(it) } }
-        viewModelScope.launch {
-            val result = CustomSlashCommands.syncFromRust()
-            val rejection = checkSendOrigin(origin)
-            if (rejection != null) {
-                onOutcome?.invoke(rejection)
-            } else if (result.isFailure || CustomSlashCommands.catalog == null) {
-                sendNow(
-                    content, origin, onUndelivered,
-                    deliveryMode = deliveryMode,
-                    onDeferredOutcome = onOutcome.takeIf { acpId != null || requestOfflineQueue },
-                    contextMode = contextMode, dotSystemContext = dotSystemContext, dotDisableTools = dotDisableTools,
-                    pendingSubmissionId = pendingSubmissionId, requestOfflineQueue = requestOfflineQueue,
-                ).also { onOutcome?.invoke(it) }
-            } else {
-                submitPreparedMessage(content, deliveryMode, origin, onUndelivered, onOutcome,
-                    contextMode, dotSystemContext, dotDisableTools, pendingSubmissionId, requestOfflineQueue)
-            }
-        }
-        return SendMessageResult.QUEUED_FOR_CONNECTION
-    }
     return sendNow(
         content, origin, onUndelivered,
         deliveryMode = deliveryMode,
@@ -472,7 +439,7 @@ internal fun ChatViewModel.sendNow(
         }
         val nativeCommand = UnifiedSlashCommands.nativeName(content, nativeCommandsForOrigin(origin))
         val isCommand = nativeCommand != null || content.trimStart().startsWith("/")
-        val basePrompt = if (nativeCommand != null || origin.acpProvider == "agy") content else PromptExpansion.expand(content, emptyList())
+        val basePrompt = content
         val prompt = withTurnContext(basePrompt, nativeCommand = isCommand)
         val dispatched = runCatching {
             submitRustTurn(prompt, nativeCommand, id, deferredRejection = true) { acceptedId ->
@@ -505,26 +472,8 @@ internal fun ChatViewModel.sendNow(
     // The native command catalog owns its argument text. App-defined
     // prompt shortcuts are expanded only outside this native namespace.
     val nativeItems = nativeCommandsForOrigin(origin)
-    val explicitlyNative = UnifiedSlashCommands.nativeName(content, nativeItems)
-    val nativeCommands = nativeItems.map { it.command }
-    val typed = runCatching {
-        if (explicitlyNative != null) content
-        else if (origin.agent == AgentKind.CODEX)
-            PromptExpansion.expand(content, nativeCommands) { command ->
-                com.agclio.data.agent.codex.CodexExtensionSelection.promptBinding(command, codexBackend.slashCommands.value)
-            }
-        else if (origin.agent == AgentKind.AGY)
-            com.agclio.data.agent.agy.AgyPromptExpansion.expand(content, nativeItems)
-        else PromptExpansion.expand(content, nativeCommands)
-    }.getOrElse {
-        com.agclio.ui.components.AppToastHelper.showNotice(
-            message = getApplication<Application>().getString(R.string.chat_send_expand),
-            type = com.agclio.ui.components.ChatToastType.ERROR,
-            detail = it.message
-        )
-        return SendMessageResult.REJECTED
-    }
-    val nativeName = UnifiedSlashCommands.nativeName(typed, nativeItems)
+    val nativeName = UnifiedSlashCommands.nativeName(content, nativeItems)
+    val typed = content
     val expanded = if (wireRefs.isEmpty() || nativeName != null) typed
         else listOf(typed, com.agclio.data.files.AttachedFiles.block(wireRefs)).filter { it.isNotBlank() }.joinToString("\n\n")
     if (expanded.isBlank() && batchAttachments.isEmpty()) return SendMessageResult.REJECTED

@@ -1,6 +1,5 @@
 package com.agclio.data.agent.codex
 
-import com.agclio.data.remote.CustomSlashCommand
 import com.agclio.data.remote.SlashCommandItem
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -27,12 +26,4 @@ class CodexExtensionSelectionTest {
             CodexExtensionSelection.inputs(text).map { it["path"] })
     }
 
-    @Test fun legacyBindingIsNotSilentlyMapped() {
-        assertTrue(runCatching {
-            CodexExtensionSelection.promptBinding(CustomSlashCommand("test", pluginId = "legacy"), emptyList())
-        }.isFailure)
-        val text = CodexExtensionSelection.promptBinding(
-            CustomSlashCommand("test", pluginId = "greet@market", skill = "/one/SKILL.md"), emptyList())
-        assertEquals(2, CodexExtensionSelection.inputs(text).size)
-    }
 }

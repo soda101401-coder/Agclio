@@ -15,6 +15,9 @@ use std::{
 
 #[path = "skills_archive.rs"]
 mod archive;
+#[path = "skills_remote.rs"]
+mod remote;
+pub(super) use remote::{remote_root_dispatch, remote_subroute_dispatch};
 
 const AGENTS: [&str; 5] = ["claude", "codex", "agy", "opencode", "agents"];
 const SHARED: &str = ".agclio/skills";
@@ -118,6 +121,17 @@ struct Layout {
     agent_dirs: std::collections::BTreeMap<String, PathBuf>,
 }
 impl Layout {
+    fn standalone(home: &Path) -> io::Result<Self> {
+        let home = fs::canonicalize(home)?;
+        let shared = home.join(SHARED);
+        Ok(Self {
+            visible_home: home.clone(),
+            visible_shared: shared.clone(),
+            home,
+            shared,
+            agent_dirs: Default::default(),
+        })
+    }
     fn independent(home: &Path) -> Self {
         Self { home: home.to_path_buf(), shared: home.join(SHARED),
             visible_home: PathBuf::from("/root"), visible_shared: Path::new("/root").join(SHARED),

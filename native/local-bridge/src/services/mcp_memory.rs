@@ -409,38 +409,6 @@ pub(crate) fn recall_memory_text(
 mod memory_turn_recall;
 pub(crate) use memory_turn_recall::recall_scoped_memory_text;
 
-pub async fn skills_dispatch(
-    State(state): State<SharedStoreState>,
-    method: Method,
-    AxumPath(route): AxumPath<String>,
-) -> Response {
-    let root = state.skills_root();
-    let route = route.trim_matches('/');
-    match (method.as_str(), route) {
-        ("GET", "" | "list") => {
-            let mut skills = Vec::new();
-            if let Ok(entries) = fs::read_dir(&root) {
-                for e in entries.flatten() {
-                    let p = e.path();
-                    if p.is_dir() && p.join("SKILL.md").is_file() {
-                        skills.push(json!({
-                            "name": e.file_name().to_string_lossy(),
-                            "path": p.to_string_lossy(),
-                        }));
-                    }
-                }
-            }
-            Json(json!({"success": true, "skills": skills})).into_response()
-        }
-        _ => (
-            StatusCode::NOT_FOUND,
-            Json(json!({"success": false, "error": format!("unknown agent-skills call: {route}")})),
-        )
-            .into_response(),
-    }
-}
-
-
 // ============================================================================
 // Built-in Local Memory MCP (/api/mcp/memory) — JSON-RPC 2.0 Streamable HTTP
 // Shared across all CLIs (Claude Code, Codex, OpenCode, Antigravity, ACP).

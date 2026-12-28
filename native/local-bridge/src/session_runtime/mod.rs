@@ -1175,21 +1175,24 @@ async fn prepare_interactive_composer(
         None => None,
         Some(v) => Some(v.as_str().ok_or_else(|| DriverError::bad_request("Invalid native slash name"))?),
     };
+    let native_commands: Vec<String> = runtime.store.inspect_snapshot(key, |snapshot| {
+        snapshot.slash_commands.iter().map(|cmd| cmd.name.clone()).collect()
+    }).unwrap_or_default();
     let detected = if infer_native && explicit.is_none() {
         crate::services::prompt_pipeline::leading_slash_name(text).filter(|name| {
-            runtime.store.inspect_snapshot(key, |snapshot| snapshot.slash_commands.iter().any(|cmd| {
-                cmd.name.trim_start_matches('/').eq_ignore_ascii_case(name)
-            })).unwrap_or(false)
+            native_commands.iter().any(|cmd| cmd.trim_start_matches('/').eq_ignore_ascii_case(name))
         })
     } else { None };
     let native = explicit.or(detected);
-    let result = crate::services::prompt_pipeline::prepare_composer_text(
+    let prepared = crate::services::prompt_pipeline::prepare_composer_text(
         runtime.store.sync().map(|sync| sync.home_dir().as_path()), &key.profile, key.provider.as_str(),
-        text, intent["firstTurn"].as_bool().unwrap_or(false), native,
+        text, intent["firstTurn"].as_bool().unwrap_or(false), native, &native_commands,
     ).await.map_err(|error| if error.kind() == std::io::ErrorKind::InvalidInput {
         DriverError::bad_request(error.to_string())
     } else { DriverError::unavailable("Cannot read the current profile's prompt catalog") })?;
-    if native.is_some() {
+    let is_native_slash = native.is_some() || prepared.agy_native_slash;
+    let result = prepared.text;
+    if is_native_slash {
         if let Some(map) = params.as_object_mut() {
             map.remove("injectMemory");
             map.remove("recalledMemory");
@@ -1204,7 +1207,7 @@ async fn prepare_interactive_composer(
             }
         }
     }
-    let (result, recall) = if native.is_none() && allow_recall && intent.get("memoryRecall").is_some() {
+    let (result, recall) = if !is_native_slash && allow_recall && intent.get("memoryRecall").is_some() {
         // The typed policy is consumed here, never passed as a native CLI option.
         // Explicit product recall takes precedence over the legacy injectMemory hint.
         if let Some(map) = params.as_object_mut() {

@@ -2,6 +2,7 @@ package com.agclio.data.memory
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.agclio.data.local.KeystoreSecretPrefs
 import com.agclio.domain.model.AgentKind
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -129,7 +130,13 @@ object AgentMemory {
         _extractIntervalTurns.value = p.getInt("extract_interval_turns", 1).coerceIn(1, 10)
         _extractFormat.value = p.getString("extract_format", "openai")?.takeIf { it in setOf("openai", "anthropic") } ?: "openai"
         _extractBaseUrl.value = p.getString("extract_base_url", "https://api.openai.com/v1").orEmpty().ifBlank { "https://api.openai.com/v1" }
-        _extractApiKey.value = p.getString("extract_api_key", "").orEmpty()
+        _extractApiKey.value = KeystoreSecretPrefs.getOrMigratePlaintext(
+            context.applicationContext,
+            legacyPrefs = p,
+            legacyKey = "extract_api_key",
+            namespace = "agent_memory",
+            key = "extract_api_key",
+        )
         _extractModel.value = p.getString("extract_model", "gpt-4o-mini").orEmpty().ifBlank { "gpt-4o-mini" }
 
         sp = p
@@ -292,7 +299,8 @@ object AgentMemory {
     fun setExtractApiKey(key: String) {
         val clean = key.trim()
         _extractApiKey.value = clean
-        sp?.edit()?.putString("extract_api_key", clean)?.apply()
+        appCtx?.let { KeystoreSecretPrefs.set(it, "agent_memory", "extract_api_key", clean) }
+        sp?.edit()?.remove("extract_api_key")?.apply()
     }
 
     fun setExtractModel(model: String) {

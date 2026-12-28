@@ -182,9 +182,11 @@ impl PublicServices {
             .route("/api/mcp/memory", post(mcp_memory::memory_mcp))
             .route("/api/memory/{*route}", any(mcp_memory::memory_dispatch)
                 .layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024)))
+            .route("/api/agent-skills", any(skills_catalog::remote_root_dispatch))
+            .route("/api/agent-skills/", any(skills_catalog::remote_root_dispatch))
             .route(
                 "/api/agent-skills/{*route}",
-                any(mcp_memory::skills_dispatch),
+                any(skills_catalog::remote_subroute_dispatch),
             )
             .with_state(shared_state);
 

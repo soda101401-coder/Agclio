@@ -27,24 +27,34 @@ pub(crate) fn leading_slash_name(text: &str) -> Option<&str> {
     (!name.is_empty() && !name.contains(['/', '\\']) && !name.chars().any(char::is_control)).then_some(name)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ComposerPrepared {
+    pub text: String,
+    pub agy_native_slash: bool,
+}
+
 /// Text explicitly composed in an interactive client. The selected native driver's validation still applies.
 pub(crate) async fn prepare_composer_text(
     home: Option<&Path>, profile: &str, provider: &str, text: &str, first_turn: bool,
-    native_name: Option<&str>,
-) -> io::Result<String> {
+    native_name: Option<&str>, native_commands: &[String],
+) -> io::Result<ComposerPrepared> {
     if let Some(name) = native_name {
         if !leading_slash_name(text).is_some_and(|token| token.eq_ignore_ascii_case(name)) {
             return Err(invalid_input("Native slash command does not match composed text"));
         }
-        return Ok(text.to_owned());
+        return Ok(ComposerPrepared { text: text.to_owned(), agy_native_slash: false });
     }
-    if text.is_empty() || text.contains("<antigem-expansion ") { return Ok(text.to_owned()); }
-    let Some(home) = home else { return Ok(text.to_owned()); };
-    let req = ExpandPromptRequest {
-        profile: None, provider: Some(provider.to_owned()), conversation_id: None,
-        raw_text: text.to_owned(), is_first_turn: first_turn, memory_snippets: Vec::new(),
-    };
-    Ok(PromptPipelineService::new(home.to_path_buf()).expand(profile, &req).await?.expanded_text)
+    if text.is_empty() { return Ok(ComposerPrepared { text: text.to_owned(), agy_native_slash: false }); }
+    let Some(home) = home else { return Ok(ComposerPrepared { text: text.to_owned(), agy_native_slash: false }); };
+    let svc = PromptPipelineService::new(home.to_path_buf());
+    let store = svc.read_store(profile).await?;
+    let expanded = expand_slash_command_for_provider(text, &store.slash_commands, Some(provider), native_commands)?;
+    if expanded.agy_native_slash {
+        return Ok(ComposerPrepared { text: expanded.text, agy_native_slash: true });
+    }
+    let (prefix, _) = build_context_block(&store.global_contexts, first_turn, &[]);
+    let final_text = match prefix { Some(p) => format!("{p}\n{}", expanded.text), None => expanded.text };
+    Ok(ComposerPrepared { text: final_text, agy_native_slash: false })
 }
 
 fn default_true() -> bool { true }
@@ -250,22 +260,19 @@ fn expansion_block(command: &str, body: &str) -> String {
     format!("<{EXPANSION_TAG} command=\"{attr}\">\n{safe_body}\n</{EXPANSION_TAG}>")
 }
 
-fn expand_slash_command(
-    raw_text: &str,
-    commands: &[SlashCommandEntry],
-    provider: Option<&str>,
-) -> (String, Option<String>) {
-    let trimmed = raw_text.trim_start();
-    if !trimmed.starts_with('/') { return (raw_text.to_owned(), None); }
-    let (token, args) = match trimmed.find(char::is_whitespace) {
-        Some(idx) => (&trimmed[..idx], trimmed[idx..].trim()),
-        None => (trimmed, ""),
-    };
-    let name = &token[1..];
-    if name.is_empty() { return (raw_text.to_owned(), None); }
+struct SlashExpansionResult {
+    text: String,
+    matched_slash: Option<String>,
+    agy_native_slash: bool,
+}
 
+fn find_slash_command<'a>(
+    commands: &'a [SlashCommandEntry],
+    name: &str,
+    provider: Option<&str>,
+) -> Option<&'a SlashCommandEntry> {
     // Prefer an explicit provider-scoped match over an unscoped fallback.
-    let matched = commands
+    commands
         .iter()
         .find(|c| {
             c.name.eq_ignore_ascii_case(name)
@@ -276,24 +283,242 @@ fn expand_slash_command(
             commands.iter().find(|c| {
                 c.name.eq_ignore_ascii_case(name) && normalize_scope(c.provider_scope.as_deref()).is_none()
             })
-        });
-    let Some(cmd) = matched else { return (raw_text.to_owned(), None); };
-    // Provider-native plugin/skill binding is not an executable generic text expansion.
-    if !cmd.plugin_id.is_empty() || !cmd.skill.is_empty() {
-        return (raw_text.to_owned(), None);
+        })
+}
+
+fn valid_codex_plugin_id(id: &str) -> bool {
+    let Some((left, right)) = id.split_once('@') else { return false; };
+    !left.is_empty()
+        && !right.is_empty()
+        && !right.contains('@')
+        && left.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+        && right.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+}
+
+fn valid_codex_skill_path(path: &str) -> bool {
+    path.starts_with('/') && path.ends_with("/SKILL.md") && !path.contains([')', '\r', '\n'])
+}
+
+fn codex_prompt_binding(cmd: &SlashCommandEntry) -> io::Result<String> {
+    let plugin = cmd.plugin_id.trim();
+    let skill = cmd.skill.trim();
+    let mut links = Vec::new();
+    if !plugin.is_empty() {
+        if !valid_codex_plugin_id(plugin) {
+            return Err(invalid_input(&format!(
+                "提示词 /{} 的旧插件 ID 不属于 Codex，请在提示词设置中改为原生插件 ID。",
+                cmd.name
+            )));
+        }
+        let prefix = plugin.split('@').next().unwrap_or(plugin).replace('.', "-");
+        links.push(format!("[${prefix}](plugin://{plugin})"));
+    }
+    if !skill.is_empty() {
+        if !valid_codex_skill_path(skill) {
+            return Err(invalid_input(&format!(
+                "提示词 /{} 的 Skill 无法唯一匹配，请选择原生 Skill 路径。",
+                cmd.name
+            )));
+        }
+        links.push(format!("[$skill](skill://{skill})"));
+    }
+    Ok(links.join(" "))
+}
+
+fn is_valid_slash_token_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 48
+        && name.as_bytes()[0].is_ascii_alphanumeric()
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// Split raw text into `(is_expansion_block, slice)` segments so hidden context/attachment
+/// blocks (`<antigem-expansion ...>...</antigem-expansion>`) are preserved verbatim and
+/// never interfere with expanding visible user slash commands.
+fn split_expansion_segments(raw_text: &str) -> Vec<(bool, &str)> {
+    let open_prefix = format!("<{EXPANSION_TAG} ");
+    let close_tag = format!("</{EXPANSION_TAG}>");
+    let mut segments = Vec::new();
+    let mut cursor = 0usize;
+    while cursor < raw_text.len() {
+        let Some(rel_start) = raw_text[cursor..].find(&open_prefix) else {
+            segments.push((false, &raw_text[cursor..]));
+            break;
+        };
+        let start = cursor + rel_start;
+        if start > cursor {
+            segments.push((false, &raw_text[cursor..start]));
+        }
+        let after_open = start + open_prefix.len();
+        let Some(rel_end) = raw_text[after_open..].find(&close_tag) else {
+            segments.push((false, &raw_text[start..]));
+            break;
+        };
+        let end = after_open + rel_end + close_tag.len();
+        segments.push((true, &raw_text[start..end]));
+        cursor = end;
+    }
+    segments
+}
+
+fn expand_slash_command_for_provider(
+    raw_text: &str,
+    commands: &[SlashCommandEntry],
+    provider: Option<&str>,
+    native_commands: &[String],
+) -> io::Result<SlashExpansionResult> {
+    if !raw_text.contains('/') {
+        return Ok(SlashExpansionResult { text: raw_text.to_owned(), matched_slash: None, agy_native_slash: false });
+    }
+    let is_agy = provider.is_some_and(|p| p.eq_ignore_ascii_case("agy"));
+    let is_codex = provider.is_some_and(|p| p.eq_ignore_ascii_case("codex"));
+    let segments = split_expansion_segments(raw_text);
+
+    // If the first non-whitespace visible segment starts with an advertised native command,
+    // that native command owns its entire argument string.
+    if let Some((_, first_visible)) = segments.iter().find(|(is_block, s)| !*is_block && !s.trim().is_empty()) {
+        if let Some(leading_name) = leading_slash_name(first_visible) {
+            if native_commands.iter().any(|n| n.trim_start_matches('/').eq_ignore_ascii_case(leading_name)) {
+                return Ok(SlashExpansionResult { text: raw_text.to_owned(), matched_slash: None, agy_native_slash: false });
+            }
+            // AGY explicitly invokes Skills by a leading native slash command without a synthetic wrapper.
+            if is_agy {
+                if let Some(cmd) = find_slash_command(commands, leading_name, provider) {
+                    if !cmd.skill.trim().is_empty() {
+                        let target = cmd.skill.trim().trim_start_matches('/');
+                        let matches: Vec<&String> = native_commands
+                            .iter()
+                            .filter(|item| item.trim_start_matches('/') == target)
+                            .collect();
+                        if matches.len() != 1 {
+                            return Err(invalid_input(&format!(
+                                "提示词 /{} 的 AGY Skill 未在当前会话唯一匹配。请核对原生 Skill 名称及插件，必要时重新连接。",
+                                cmd.name
+                            )));
+                        }
+                        let raw_native = matches[0].trim();
+                        let native_cmd = if raw_native.starts_with('/') {
+                            raw_native.to_owned()
+                        } else {
+                            format!("/{raw_native}")
+                        };
+                        if native_cmd.len() <= 1 || native_cmd[1..].chars().any(|c| c.is_whitespace() || c.is_control()) {
+                            return Err(invalid_input("AGY 未返回有效的原生命令。"));
+                        }
+                        let trimmed = first_visible.trim_start();
+                        let args = trimmed
+                            .find(char::is_whitespace)
+                            .map(|idx| trimmed[idx..].trim())
+                            .unwrap_or("");
+                        let body = if cmd.template.contains("$ARGUMENTS") || cmd.template.contains("{{args}}") {
+                            cmd.template.replace("$ARGUMENTS", args).replace("{{args}}", args)
+                        } else {
+                            [cmd.template.trim(), args]
+                                .into_iter()
+                                .filter(|part| !part.is_empty())
+                                .collect::<Vec<_>>()
+                                .join("\n")
+                        };
+                        let promoted = if body.is_empty() {
+                            native_cmd
+                        } else {
+                            format!("{native_cmd} {body}")
+                        };
+                        return Ok(SlashExpansionResult {
+                            text: promoted,
+                            matched_slash: Some(cmd.name.clone()),
+                            agy_native_slash: true,
+                        });
+                    }
+                }
+            }
+        }
     }
 
-    let has_placeholder = cmd.template.contains("$ARGUMENTS") || cmd.template.contains("{{args}}");
-    let expanded = if has_placeholder {
-        let body = cmd.template.replace("$ARGUMENTS", args).replace("{{args}}", args);
-        let label = if args.is_empty() { token.to_owned() } else { format!("{token} {args}") };
-        expansion_block(&label, &body)
-    } else if args.is_empty() {
-        expansion_block(token, &cmd.template)
-    } else {
-        format!("{} {args}", expansion_block(token, &cmd.template))
-    };
-    (expanded, Some(cmd.name.clone()))
+    let mut out = String::with_capacity(raw_text.len());
+    let mut first_matched: Option<String> = None;
+    let mut changed = false;
+
+    for (is_block, seg) in segments {
+        if is_block || !seg.contains('/') {
+            out.push_str(seg);
+            continue;
+        }
+        let bytes = seg.as_bytes();
+        let mut cursor = 0usize;
+        let mut i = 0usize;
+        while i < bytes.len() {
+            if bytes[i] == b'/' {
+                let prev_ok = i == 0 || seg[..i].chars().next_back().is_some_and(char::is_whitespace);
+                if prev_ok {
+                    let mut end = i + 1;
+                    while end < bytes.len() && !seg[end..].chars().next().is_some_and(char::is_whitespace) {
+                        end += seg[end..].chars().next().map_or(1, char::len_utf8);
+                    }
+                    let token = &seg[i..end];
+                    let name = &token[1..];
+                    if is_valid_slash_token_name(name) {
+                        if let Some(cmd) = find_slash_command(commands, name, provider) {
+                            let has_binding = !cmd.plugin_id.trim().is_empty() || !cmd.skill.trim().is_empty();
+                            let extension = if is_codex && has_binding {
+                                codex_prompt_binding(cmd)?
+                            } else if is_agy && has_binding {
+                                return Err(invalid_input(&format!(
+                                    "提示词 /{} 绑定了 AGY 插件或 Skill，请从消息开头使用并绑定真实的 Skill。插件本身没有通用调用命令。",
+                                    cmd.name
+                                )));
+                            } else if has_binding {
+                                // Provider-native plugin/skill binding is not an executable generic text expansion.
+                                i = end;
+                                continue;
+                            } else {
+                                String::new()
+                            };
+                            let expansion = [extension.as_str(), cmd.template.as_str()]
+                                .into_iter()
+                                .filter(|part| !part.trim().is_empty())
+                                .collect::<Vec<_>>()
+                                .join("\n");
+                            if expansion.is_empty() {
+                                i = end;
+                                continue;
+                            }
+                            out.push_str(&seg[cursor..i]);
+                            if first_matched.is_none() {
+                                first_matched = Some(cmd.name.clone());
+                            }
+                            changed = true;
+                            if expansion.contains("$ARGUMENTS") || expansion.contains("{{args}}") {
+                                let args = seg[end..].trim();
+                                let body = expansion.replace("$ARGUMENTS", args).replace("{{args}}", args);
+                                let label = if args.is_empty() { token.to_owned() } else { format!("{token} {args}") };
+                                out.push_str(&expansion_block(&label, &body));
+                                cursor = seg.len();
+                                break;
+                            } else {
+                                out.push_str(&expansion_block(token, &expansion));
+                                cursor = end;
+                                i = end;
+                                continue;
+                            }
+                        }
+                    }
+                    i = end;
+                    continue;
+                }
+            }
+            i += seg[i..].chars().next().map_or(1, char::len_utf8);
+        }
+        if cursor < seg.len() {
+            out.push_str(&seg[cursor..]);
+        }
+    }
+
+    Ok(SlashExpansionResult {
+        text: if changed { out } else { raw_text.to_owned() },
+        matched_slash: first_matched,
+        agy_native_slash: false,
+    })
 }
 
 fn build_context_block(
@@ -530,12 +755,12 @@ impl PromptPipelineService {
 
     pub async fn expand(&self, profile: &str, req: &ExpandPromptRequest) -> io::Result<ExpandPromptResponse> {
         let store = self.read_store(profile).await?;
-        let (body, matched_slash) =
-            expand_slash_command(&req.raw_text, &store.slash_commands, req.provider.as_deref());
+        let expanded =
+            expand_slash_command_for_provider(&req.raw_text, &store.slash_commands, req.provider.as_deref(), &[])?;
         let (prefix, injected_context_ids) =
             build_context_block(&store.global_contexts, req.is_first_turn, &req.memory_snippets);
-        let expanded_text = match prefix { Some(p) => format!("{p}\n{body}"), None => body };
-        Ok(ExpandPromptResponse { expanded_text, matched_slash, injected_context_ids })
+        let expanded_text = match prefix { Some(p) => format!("{p}\n{}", expanded.text), None => expanded.text };
+        Ok(ExpandPromptResponse { expanded_text, matched_slash: expanded.matched_slash, injected_context_ids })
     }
 }
 
@@ -615,9 +840,9 @@ mod tests {
             "global", "", "do not prefix a native command", true, ContextFrequency::EveryTurn,
         ))).await.unwrap();
         let raw = "  /automation  line one\nline two  ";
-        let prepare = |text, name| prepare_composer_text(Some(dir.path()), "default", "acp", text, true, name);
-        assert_eq!(prepare(raw, Some("automation")).await.unwrap(), raw);
-        let ordinary = prepare(raw, None).await.unwrap();
+        let prepare = |text, name| prepare_composer_text(Some(dir.path()), "default", "acp", text, true, name, &[]);
+        assert_eq!(prepare(raw, Some("automation")).await.unwrap().text, raw);
+        let ordinary = prepare(raw, None).await.unwrap().text;
         assert!(ordinary.contains("do not prefix a native command"));
         assert_ne!(ordinary, raw);
         assert!(prepare(raw, Some("different")).await.is_err());
@@ -783,5 +1008,52 @@ mod tests {
         assert!(commands.iter().all(|entry| entry.name != "removed"));
         let entry = commands.iter().find(|entry| entry.name == "existing").unwrap();
         assert_eq!(serde_json::to_value(entry).unwrap()["plugin_id"], "local");
+    }
+
+    #[tokio::test]
+    async fn composer_expands_mid_sentence_commands_outside_hidden_blocks_and_binds_codex_and_agy() {
+        let dir = tempfile::tempdir().unwrap();
+        let svc = PromptPipelineService::new(dir.path().to_path_buf());
+        let mutation = |payload| serde_json::from_value::<SlashMutationRequest>(payload).unwrap();
+        svc.mutate_slash("default", mutation(json!({"commands": [
+            {"name": "fix", "template": "Fix this bug: $ARGUMENTS"},
+            {"name": "review", "template": "Review carefully."},
+            {"name": "codexbind", "template": "Run task", "plugin_id": "greet@market", "skill": "/one/SKILL.md"},
+            {"name": "codexbad", "template": "Run task", "plugin_id": "legacy"},
+            {"name": "mine", "template": "focus on $ARGUMENTS", "skill": "deploy"}
+        ]}))).await.unwrap();
+
+        // Hidden context + attachment blocks must not block visible slash expansion.
+        let wrapped = "<antigem-expansion command=\"\">\nctx\n</antigem-expansion>\nplease /fix login crash\n\n<antigem-expansion command=\"\">\n<attached-files>a.txt</attached-files>\n</antigem-expansion>";
+        let prepared = prepare_composer_text(Some(dir.path()), "default", "claude", wrapped, false, None, &[]).await.unwrap();
+        assert!(!prepared.agy_native_slash);
+        assert!(prepared.text.contains("<antigem-expansion command=\"/fix login crash\">\nFix this bug: login crash\n</antigem-expansion>"));
+        assert!(prepared.text.contains("<attached-files>a.txt</attached-files>"));
+
+        // Re-running prepare_composer_text on already-expanded output is idempotent.
+        let again = prepare_composer_text(Some(dir.path()), "default", "claude", &prepared.text, false, None, &[]).await.unwrap();
+        assert_eq!(again.text, prepared.text);
+
+        // Codex plugin + skill binding expands into structured markdown links.
+        let codex = prepare_composer_text(Some(dir.path()), "default", "codex", "/codexbind", false, None, &[]).await.unwrap();
+        assert!(codex.text.contains("[$greet](plugin://greet@market)"));
+        assert!(codex.text.contains("[$skill](skill:///one/SKILL.md)"));
+        assert!(codex.text.contains("Run task"));
+
+        // Legacy Codex plugin ID is rejected explicitly.
+        assert!(prepare_composer_text(Some(dir.path()), "default", "codex", "/codexbad", false, None, &[]).await.is_err());
+
+        // AGY skill-bound leading command promotes to a raw native slash command.
+        let agy = prepare_composer_text(
+            Some(dir.path()), "default", "agy", "/mine workspace", false, None, &["/deploy".to_owned()]
+        ).await.unwrap();
+        assert!(agy.agy_native_slash);
+        assert_eq!(agy.text, "/deploy focus on workspace");
+
+        // Advertised native command owns its arguments even when a custom command shares the name.
+        let native_keep = prepare_composer_text(
+            Some(dir.path()), "default", "claude", "/fix keep args", false, None, &["/fix".to_owned()]
+        ).await.unwrap();
+        assert_eq!(native_keep.text, "/fix keep args");
     }
 }

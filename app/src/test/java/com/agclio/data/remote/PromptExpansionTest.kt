@@ -5,23 +5,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PromptExpansionTest {
-    private val catalogue = mutableListOf<CustomSlashCommand>()
-    private fun expand(text: String, native: List<String> = emptyList()) =
-        PromptExpansion.expand(text, native, findCommand = { name -> catalogue.firstOrNull { it.name.equals(name, true) } })
-
-
-    @Test fun customCommandExpandsAndCollapsesBack() {
-        catalogue.add(CustomSlashCommand("review", expansion = "Review the diff carefully."))
-        val sent = expand("/review then summarize")
-        assertTrue(sent.contains("Review the diff carefully."))
-        assertEquals("/review then summarize", PromptExpansion.collapse(sent))
-    }
-
-    @Test fun argumentsAreConsumedAndShownWithTheCommand() {
-        catalogue.add(CustomSlashCommand("fix", expansion = "Fix this bug: \$ARGUMENTS"))
-        val sent = expand("please /fix the \"login\" <crash>")
-        assertTrue(sent.contains("Fix this bug: the \"login\" <crash>"))
-        assertEquals("please /fix the \"login\" <crash>", PromptExpansion.collapse(sent))
+    @Test fun rustExpandedBlocksCollapseAndCleanTitleBack() {
+        val sent = PromptExpansion.labeled("/fix the \"login\" <crash>", "Fix this bug: the \"login\" <crash>")
+        assertEquals("/fix the \"login\" <crash>", PromptExpansion.collapse(sent))
+        val titled = PromptExpansion.hidden("system context") + "\n" + sent
+        assertEquals("/fix the \"login\" <crash>", PromptExpansion.cleanTitle(titled))
     }
 
     @Test fun compactTemplateKeepsRuntimeAndFileFormats() {
@@ -103,20 +91,6 @@ class PromptExpansionTest {
             assertTrue(gc.nativeEntries().any { it.id == native.id })
             assertTrue(!gc.prepare("native-only-test", false, "hello", includeBuiltIn = false).first.contains(native.text))
         } finally { gc.delete(native.id) }
-    }
-
-    @Test fun unknownCommandsAndPathsAreLeftAlone() {
-        catalogue.add(CustomSlashCommand("usr", expansion = "x"))
-        listOf("/compact", "see /usr/bin", "a/usr").forEach { assertEquals(it, expand(it)) }
-    }
-    @Test fun advertisedNativeCommandKeepsOriginalArgumentsDespiteCustomCollision() {
-        catalogue.add(CustomSlashCommand("compact", expansion = "custom compact"))
-        catalogue.add(CustomSlashCommand("fix", expansion = "custom fix: \$ARGUMENTS"))
-        val text = "/compact /fix keep these arguments"
-        assertEquals(text, expand(text, listOf("compact")))
-        assertEquals(text, expand(text, listOf("/compact")))
-        assertEquals("/COMPACT /fix keep these arguments", expand("/COMPACT /fix keep these arguments", listOf("/compact")))
-        assertTrue(expand("/fix login", listOf("compact")).contains("custom fix: login"))
     }
 
 }
