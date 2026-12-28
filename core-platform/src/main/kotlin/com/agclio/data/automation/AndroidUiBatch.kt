@@ -2,8 +2,10 @@
 package com.agclio.data.automation
 
 import com.agclio.data.automation.background.ExperimentalPhoneElements
+import com.agclio.data.automation.background.ExperimentalPhoneSession
 import com.agclio.data.automation.background.ExperimentalPhoneWindows
 import android.graphics.Rect
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import org.json.JSONArray
@@ -129,12 +131,14 @@ internal class AndroidUiBatch(
                     a.only("key")
                     val keyName = text.trim()
                     val upper = keyName.uppercase().removePrefix("KEYCODE_")
-                    if (display != null) require(upper == "ENTER" || upper == "66") {
-                        "Use ENTER on the independent display's focused editor."
-                    }
                     require(Regex("^[A-Za-z0-9_+]+$").matches(keyName)) { "Invalid key in UI batch." }
                     require(upper !in setOf("HOME", "3", "APP_SWITCH", "187", "POWER", "26", "SLEEP", "223")) {
                         "Window-leaving system keys are not allowed in UI batch."
+                    }
+                    if (display != null) {
+                        require(AutomationEditor.resolveKeyCode(keyName) != KeyEvent.KEYCODE_UNKNOWN) {
+                            "Unknown key in UI batch."
+                        }
                     }
                 }
                 else -> throw GuiBatchStop("Unsupported operation in UI batch.")
@@ -167,7 +171,7 @@ internal class AndroidUiBatch(
             checkAccess()
             val normalizedKey = step.text.trim().replace(Regex("^KEYCODE_", RegexOption.IGNORE_CASE), "")
             var ok = display == null && AutomationEditor.sendKeyChord(service, normalizedKey, service.resolveSafeTarget(allowSelfPackage = false))
-            if (!ok && (display != null || normalizedKey.equals("enter", ignoreCase = true) || normalizedKey.equals("return", ignoreCase = true))) {
+            if (!ok && (normalizedKey.equals("enter", ignoreCase = true) || normalizedKey.equals("return", ignoreCase = true) || normalizedKey == "66")) {
                 val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
                 if (focused != null && focused.isEnabled && focused.isEditable &&
                     !focused.isPassword && !AutomationEditor.isSensitiveInputType(focused.inputType) &&
@@ -176,6 +180,13 @@ internal class AndroidUiBatch(
                 ) {
                     checkAccess()
                     ok = focused.performAction(AccessibilityAction.ACTION_IME_ENTER.id)
+                }
+            }
+            if (!ok && display != null) {
+                val keyCode = AutomationEditor.resolveKeyCode(step.text)
+                if (keyCode != KeyEvent.KEYCODE_UNKNOWN) {
+                    checkAccess()
+                    ok = ExperimentalPhoneSession.sendKey(display.scope, keyCode)
                 }
             }
             if (!ok) throw GuiBatchStop("Android did not accept the key action. Do not replay.")

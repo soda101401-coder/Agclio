@@ -285,6 +285,30 @@ object AutomationEditor {
         return true
     }
 
+    /** Resolves a key name (e.g. BACK, ENTER, KEYCODE_DEL) or numeric code to an Android KeyEvent keyCode. */
+    fun resolveKeyCode(raw: String): Int {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return KeyEvent.KEYCODE_UNKNOWN
+        trimmed.toIntOrNull()?.let { return if (it > KeyEvent.KEYCODE_UNKNOWN) it else KeyEvent.KEYCODE_UNKNOWN }
+        val normalized = trimmed.uppercase().removePrefix("KEYCODE_")
+        return when (normalized) {
+            "BACK" -> KeyEvent.KEYCODE_BACK
+            "ENTER", "RETURN" -> KeyEvent.KEYCODE_ENTER
+            "DEL", "BACKSPACE" -> KeyEvent.KEYCODE_DEL
+            "FORWARD_DEL", "DELETE", "FORWARD_DELETE" -> KeyEvent.KEYCODE_FORWARD_DEL
+            "TAB" -> KeyEvent.KEYCODE_TAB
+            "SPACE" -> KeyEvent.KEYCODE_SPACE
+            "ESC", "ESCAPE" -> KeyEvent.KEYCODE_ESCAPE
+            "LEFT", "DPAD_LEFT" -> KeyEvent.KEYCODE_DPAD_LEFT
+            "RIGHT", "DPAD_RIGHT" -> KeyEvent.KEYCODE_DPAD_RIGHT
+            "UP", "DPAD_UP" -> KeyEvent.KEYCODE_DPAD_UP
+            "DOWN", "DPAD_DOWN" -> KeyEvent.KEYCODE_DPAD_DOWN
+            "MOVE_HOME" -> KeyEvent.KEYCODE_MOVE_HOME
+            "END", "MOVE_END" -> KeyEvent.KEYCODE_MOVE_END
+            else -> KeyEvent.keyCodeFromString("KEYCODE_$normalized")
+        }
+    }
+
     private fun submitViaConnection(
         connection: android.accessibilityservice.InputMethod.AccessibilityInputConnection,
         info: EditorInfo,

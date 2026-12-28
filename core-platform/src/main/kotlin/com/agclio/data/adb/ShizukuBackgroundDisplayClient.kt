@@ -43,6 +43,24 @@ internal class ShizukuBackgroundDisplayClient(
         }) { Unit }
     }
 
+    suspend fun key(displayId: Int, keyCode: Int) = withContext(Dispatchers.IO) {
+        check(ShizukuAutomation.status() == ShizukuAutomation.Status.READY) { "Shizuku authorization ended." }
+        val binder = requireNotNull(remote?.takeIf { it.isBinderAlive }) { "Independent display service disconnected." }
+        call(binder, ShizukuBackgroundDisplayService.KEY, {
+            writeInt(displayId)
+            writeInt(keyCode)
+        }) { Unit }
+    }
+
+    suspend fun mute(displayId: Int, packageName: String) = withContext(Dispatchers.IO) {
+        if (ShizukuAutomation.status() != ShizukuAutomation.Status.READY) return@withContext
+        val binder = remote?.takeIf { it.isBinderAlive } ?: return@withContext
+        call(binder, ShizukuBackgroundDisplayService.MUTE, {
+            writeInt(displayId)
+            writeString(packageName)
+        }) { Unit }
+    }
+
     suspend fun close() = withContext(NonCancellable) {
         val binder = remote
         remote = null

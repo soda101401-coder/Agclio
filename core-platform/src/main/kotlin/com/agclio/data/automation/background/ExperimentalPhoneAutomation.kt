@@ -8,6 +8,7 @@ import android.content.ComponentName
 import android.graphics.Path
 import android.graphics.Rect
 import android.view.Display
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.agclio.data.automation.AndroidUiTreeRead
 import com.agclio.data.automation.AutomationAccessibilityService
@@ -137,16 +138,34 @@ internal object ExperimentalPhoneAutomation {
                     }
                     "android_scroll" -> scroll(service, scope, root, elements, args, ::checkActive)
                     "android_type_text" -> type(root, elements, args, ::checkActive)
+                    "android_global_action" -> {
+                        when (args.optString("action").lowercase()) {
+                            "back" -> {
+                                checkActive()
+                                if (ExperimentalPhoneSession.sendKey(scope, KeyEvent.KEYCODE_BACK)) text("Sent back to independent display.")
+                                else error("Independent display refused back.")
+                            }
+                            else -> error("This Android global action is only available on the main display.")
+                        }
+                    }
                     "android_press_key" -> {
-                        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-                        if (args.optString("key").uppercase().removePrefix("KEYCODE_") !in setOf("ENTER", "66") ||
-                            focused == null || sensitive(focused) || !focused.isEditable) {
-                            error("Only a target node's editor action is provided by the independent accessibility path.")
+                        val rawKey = args.optString("key").trim()
+                        val keyCode = AutomationEditor.resolveKeyCode(rawKey)
+                        if (keyCode == KeyEvent.KEYCODE_UNKNOWN) {
+                            error("Unknown key \"$rawKey\".")
                         } else {
-                            checkActive()
-                            check(ExperimentalPhoneWindows.owns(focused, scope.displayId)) { "The editor moved out of the independent display." }
-                            if (focused.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)) text("Editor action sent.")
-                            else error("The target editor refused Enter.")
+                            val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                            val handledByEditor = keyCode == KeyEvent.KEYCODE_ENTER &&
+                                focused != null && !sensitive(focused) && focused.isEditable &&
+                                ExperimentalPhoneWindows.owns(focused, scope.displayId) &&
+                                focused.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+                            if (handledByEditor) {
+                                text("Editor action sent.")
+                            } else {
+                                checkActive()
+                                if (ExperimentalPhoneSession.sendKey(scope, keyCode)) text("Pressed $rawKey on independent display.")
+                                else error("Independent display refused key $rawKey.")
+                            }
                         }
                     }
                     else -> error("This Android operation has no independent-display implementation. It was not sent to the user's screen.")
@@ -318,5 +337,5 @@ internal object ExperimentalPhoneAutomation {
 
     private fun text(message: String) = JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", message)))
     private fun error(message: String) = text(message).put("isError", true)
-    private val ACTIONS = setOf("android_tap", "android_swipe", "android_scroll", "android_type_text", "android_press_key")
+    private val ACTIONS = setOf("android_tap", "android_swipe", "android_scroll", "android_type_text", "android_press_key", "android_global_action")
 }

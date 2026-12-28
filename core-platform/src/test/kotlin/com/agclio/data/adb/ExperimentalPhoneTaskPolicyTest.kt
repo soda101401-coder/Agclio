@@ -1,33 +1,31 @@
 package com.agclio.data.adb
 
-import android.content.pm.ActivityInfo
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import android.view.KeyEvent
+import com.agclio.data.automation.AutomationEditor
+import com.agclio.data.automation.background.DisplaySpec
+import com.agclio.data.automation.background.independentDisplaySpec
+import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ExperimentalPhoneTaskPolicyTest {
     @Test
-    fun multipleTaskSkipsReuseForStandardSingleTopAndPerTaskActivities() {
-        for (mode in listOf(ActivityInfo.LAUNCH_MULTIPLE, ActivityInfo.LAUNCH_SINGLE_TOP,
-            ActivityInfo.LAUNCH_SINGLE_INSTANCE_PER_TASK)) {
-            assertFalse(mayReuseOtherTask(mode, ActivityInfo.DOCUMENT_LAUNCH_NONE))
-            assertFalse(mayReuseOtherTask(mode, ActivityInfo.DOCUMENT_LAUNCH_ALWAYS))
-            assertFalse(mayReuseOtherTask(mode, ActivityInfo.DOCUMENT_LAUNCH_INTO_EXISTING))
-        }
+    fun displaySpecMatchesMainAspectRatioAndLogicalDensity() {
+        assertEquals(DisplaySpec(720, 1566, 306), independentDisplaySpec(1220, 2656, 520))
+        assertEquals(DisplaySpec(720, 1566, 306), independentDisplaySpec(2656, 1220, 520))
+        assertEquals(DisplaySpec(720, 1600, 280), independentDisplaySpec(1080, 2400, 420))
+        assertEquals(DisplaySpec(480, 800, 160), independentDisplaySpec(480, 800, 160))
+        assertEquals(DisplaySpec(720, 1560, 320), independentDisplaySpec(0, 0, 0))
     }
 
     @Test
-    fun neverStripsMultipleTaskExceptForPerTaskLaunchWithoutNewDocument() {
-        assertTrue(mayReuseOtherTask(ActivityInfo.LAUNCH_MULTIPLE, ActivityInfo.DOCUMENT_LAUNCH_NEVER))
-        assertTrue(mayReuseOtherTask(ActivityInfo.LAUNCH_SINGLE_TOP, ActivityInfo.DOCUMENT_LAUNCH_NEVER))
-        assertFalse(mayReuseOtherTask(ActivityInfo.LAUNCH_SINGLE_INSTANCE_PER_TASK, ActivityInfo.DOCUMENT_LAUNCH_NEVER))
-    }
-
-    @Test
-    fun singletonActivitiesCanReuseTasksRegardlessOfMultipleTaskFlag() {
-        for (mode in listOf(ActivityInfo.LAUNCH_SINGLE_TASK, ActivityInfo.LAUNCH_SINGLE_INSTANCE)) {
-            assertTrue(mayReuseOtherTask(mode, ActivityInfo.DOCUMENT_LAUNCH_NONE))
-            assertTrue(mayReuseOtherTask(mode, ActivityInfo.DOCUMENT_LAUNCH_ALWAYS))
-        }
+    fun resolveKeyCodeAcceptsNamesAliasesAndNumbers() {
+        assertEquals(KeyEvent.KEYCODE_BACK, AutomationEditor.resolveKeyCode("BACK"))
+        assertEquals(KeyEvent.KEYCODE_BACK, AutomationEditor.resolveKeyCode("KEYCODE_BACK"))
+        assertEquals(KeyEvent.KEYCODE_BACK, AutomationEditor.resolveKeyCode("4"))
+        assertEquals(KeyEvent.KEYCODE_ENTER, AutomationEditor.resolveKeyCode("return"))
+        assertEquals(KeyEvent.KEYCODE_DEL, AutomationEditor.resolveKeyCode("backspace"))
+        assertEquals(KeyEvent.KEYCODE_ESCAPE, AutomationEditor.resolveKeyCode("esc"))
+        assertEquals(KeyEvent.KEYCODE_UNKNOWN, AutomationEditor.resolveKeyCode(""))
+        assertEquals(KeyEvent.KEYCODE_UNKNOWN, AutomationEditor.resolveKeyCode("-1"))
     }
 }

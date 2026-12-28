@@ -75,7 +75,7 @@ internal object AutomationTools {
         ))
         put(tool("android_batch",
             "Group steps for stable targets on one unlocked screen. Use the latest complete compact=true snapshot " +
-                "with default options, including action readbacks. For bg IDs use ENTER on the focused editor for key steps. " +
+                "with default options, including action readbacks. " +
                 "Args: android_tap(element_id), android_type_text(element_id,text,append?,submit?), android_scroll(element_id,direction), " +
                 "android_press_key(key), android_wait_for(text,timeout_ms optional). Use single actions for navigation. " +
                 "Verify with a wait step or the final snapshot. On halt, report completed_steps and the reason.",
@@ -118,7 +118,7 @@ internal object AutomationTools {
             "x2" to prop("number", "End x"), "y2" to prop("number", "End y"),
             "duration_ms" to prop("integer", "How long the swipe takes (default 300; longer = slower drag)")
         ))
-        put(tool("android_global_action", "Main-screen system navigation: back, home, recent apps, notification shade, quick settings, power menu, lock screen, split screen.",
+        put(tool("android_global_action", "System navigation: back works on the selected display; home, recent apps, notification shade, quick settings, power menu, lock screen, and split screen apply to the main screen.",
             listOf("action"),
             "action" to prop("string", "Action", listOf("back", "home", "recents", "notifications", "quick_settings", "power_dialog", "lock_screen", "split_screen"))
         ))
@@ -140,7 +140,7 @@ internal object AutomationTools {
             "gone" to prop("boolean", "Wait for the text to disappear instead"),
             "timeout_ms" to prop("integer", "Give up after this long (default 5000, max 30000)")
         ))
-        put(tool("android_press_key", "On an independent display use ENTER on the focused editor. On the main display press a hardware or keyboard key, e.g. ENTER, DEL, VOLUME_UP, POWER, MEDIA_PLAY_PAUSE, or a key code number. BACK, HOME and APP_SWITCH work without ADB; other keys use Shizuku or ADB.",
+        put(tool("android_press_key", "Press a key on the selected display, e.g. BACK, ENTER, DEL, TAB, VOLUME_UP, or a key code number. On an independent display keys target that display directly; on the main display BACK, HOME and APP_SWITCH work without ADB while other keys use Shizuku or ADB.",
             listOf("key"),
             "key" to prop("string", "Key name (KEYCODE_ prefix optional) or key code")
         ))

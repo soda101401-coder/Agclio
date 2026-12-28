@@ -76,6 +76,7 @@ object ExperimentalPhoneSession {
     private class Run(
         val context: Context,
         val generation: Long,
+        val spec: DisplaySpec,
         val worker: HandlerThread,
         val reader: ImageReader,
         val bridge: ShizukuBackgroundDisplayClient,
@@ -151,13 +152,20 @@ object ExperimentalPhoneSession {
         val app = context.applicationContext
         val run = try {
             check(ShizukuBackgroundDisplayService.isUnlocked(app)) { "Unlock the phone before opening the independent display." }
+            val manager = requireNotNull(app.getSystemService(DisplayManager::class.java)) { "DisplayManager is unavailable." }
+            val mainMode = manager.getDisplay(Display.DEFAULT_DISPLAY)?.mode
+            val metrics = app.resources.displayMetrics
+            val spec = independentDisplaySpec(
+                mainMode?.physicalWidth ?: metrics.widthPixels,
+                mainMode?.physicalHeight ?: metrics.heightPixels,
+                metrics.densityDpi,
+            )
             val worker = HandlerThread("Agclio-independent-display").apply { start() }
             try {
-                val manager = requireNotNull(app.getSystemService(DisplayManager::class.java))
                 // One pending preview buffer plus two free slots for acquireLatestImage.
-                val reader = ImageReader.newInstance(WIDTH, HEIGHT, PixelFormat.RGBA_8888, 3)
+                val reader = ImageReader.newInstance(spec.width, spec.height, PixelFormat.RGBA_8888, 3)
                 val bridge = ShizukuBackgroundDisplayClient(app) { lose(id, "Independent display service disconnected.") }
-                Run(app, id, worker, reader, bridge, manager)
+                Run(app, id, spec, worker, reader, bridge, manager)
             } catch (failure: Exception) {
                 worker.quitSafely()
                 throw failure
@@ -166,17 +174,18 @@ object ExperimentalPhoneSession {
             if (modeGeneration == id) mutableState.value = State.Failed(errorMessage(failure))
             return@withContext Result.failure(failure)
         }
+        val spec = run.spec
         synchronized(publication) { active = run }
         try {
             registerLifecycle(run)
-            val displayId = run.bridge.create(run.reader.surface, WIDTH, HEIGHT, DENSITY)
+            val displayId = run.bridge.create(run.reader.surface, spec.width, spec.height, spec.density)
             ensureActive(run)
             val display = requireNotNull(run.manager.getDisplay(displayId)) { "The created display is not accessible." }
             check(displayId != Display.DEFAULT_DISPLAY && display.isValid &&
-                display.mode.physicalWidth == WIDTH && display.mode.physicalHeight == HEIGHT) {
+                display.mode.physicalWidth == spec.width && display.mode.physicalHeight == spec.height) {
                 "Android did not return a valid independent display with the requested frame size."
             }
-            val initial = Scope(displayId, id, WIDTH, HEIGHT, app.packageName, "", true)
+            val initial = Scope(displayId, id, spec.width, spec.height, app.packageName, "", true)
             run.display = display
             run.scope = initial
             run.captureScope = initial
@@ -242,6 +251,13 @@ object ExperimentalPhoneSession {
                 run.bridge.launch(scope.displayId, target)
             } else {
                 // Keep the caller's ordinary app permissions for links and settings actions.
+                try {
+                    run.bridge.mute(scope.displayId, target.packageName)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    Unit
+                }
                 val options = ActivityOptions.makeBasic().setLaunchDisplayId(scope.displayId)
                 run.context.startActivity(page.addFlags(ShizukuBackgroundDisplayService.INDEPENDENT_TASK_FLAGS), options.toBundle())
             }
@@ -472,12 +488,35 @@ object ExperimentalPhoneSession {
         }
     }
 
+    internal suspend fun sendKey(scope: Scope, keyCode: Int): Boolean {
+        val run = active ?: return false
+        if (!isCurrent(scope)) return false
+        return try {
+            run.bridge.key(scope.displayId, keyCode)
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun interrupted(): Result<Scope> = Result.failure(IllegalStateException("Independent display changed or stopped."))
     private fun errorMessage(error: Throwable): String = error.message?.takeIf(String::isNotBlank) ?: error.javaClass.simpleName
 
-    private const val WIDTH = 480
-    private const val HEIGHT = 800
-    private const val DENSITY = 160
     private const val FIRST_FRAME_TIMEOUT = 5_000L
     private const val RELEASE_TIMEOUT = 1_500L
+}
+
+internal data class DisplaySpec(val width: Int, val height: Int, val density: Int)
+
+/** Match the phone's portrait aspect ratio and logical dp width while capping pixels to keep frame work light. */
+internal fun independentDisplaySpec(rawWidth: Int, rawHeight: Int, rawDensity: Int): DisplaySpec {
+    if (rawWidth <= 0 || rawHeight <= 0) return DisplaySpec(720, 1560, 320)
+    val short = minOf(rawWidth, rawHeight)
+    val long = maxOf(rawWidth, rawHeight)
+    val width = minOf(short, 720).coerceAtLeast(320) and 1.inv()
+    val height = ((long.toLong() * width / short).toInt().coerceAtLeast(320)) and 1.inv()
+    val density = if (rawDensity > 0) ((rawDensity.toLong() * width / short).toInt()).coerceIn(160, 480) else 320
+    return DisplaySpec(width, height, density)
 }

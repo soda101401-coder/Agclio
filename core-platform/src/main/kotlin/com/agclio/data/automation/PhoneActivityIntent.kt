@@ -4,7 +4,6 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import com.agclio.data.adb.mayReuseOtherTask
 import org.json.JSONObject
 
 internal fun phoneActivityIntent(args: JSONObject): Intent {
@@ -24,8 +23,5 @@ internal fun resolveDisplayPage(pm: PackageManager, args: JSONObject): Intent {
     require(info.exported && pm.queryIntentActivities(intent, flags).any {
         it.activityInfo.packageName == info.packageName && it.activityInfo.name == info.name
     }) { "Specify the package that handles this page." }
-    require(!mayReuseOtherTask(info.launchMode, info.documentLaunchMode)) {
-        "This page may reuse another display's task. Open the app and navigate within it."
-    }
     return intent.setComponent(ComponentName(info.packageName, info.name))
 }

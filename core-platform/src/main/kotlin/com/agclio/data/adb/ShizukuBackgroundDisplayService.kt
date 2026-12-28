@@ -6,11 +6,11 @@ import android.app.KeyguardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.hardware.input.InputManager
 import android.os.Binder
 import android.os.Build
 import android.os.Handler
@@ -22,17 +22,22 @@ import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import android.view.Display
+import android.view.InputDevice
+import android.view.InputEvent
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
 import android.view.Surface
+import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
 
 /**
- * Only the already user-authorized shell UserService owns this display; no input injection,
- * permission changes, screen mirroring, hidden-API exemption, or fallback to another display.
- * System display symbols are accepted only when normally accessible and their returned flags
- * and removal policy are confirmed. This is deliberately conditional on actual ROM support.
+ * Shizuku shell UserService owning the independent display lifecycle: display creation,
+ * activity launch/resume, display-scoped key injection, and best-effort audio muting
+ * with automatic restore on release or owner process death.
  */
 class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder() {
     private val appUid = appContext.applicationInfo.uid
+    private val userId = appUid / 100_000
     private var active: OwnedDisplay? = null
     private val lock = Any()
 
@@ -43,8 +48,9 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
         val surface: Surface,
         val host: Context,
     ) {
-        // A lookup hint only. Task ids and display membership can change between launches.
+        // Lookup hints only. Task membership and audio state are reconciled against Android.
         val launched = mutableSetOf<ComponentName>()
+        val muted = mutableSetOf<String>()
     }
 
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
@@ -53,7 +59,7 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
             synchronized(lock) { releaseLocked() }
             exitProcess(0)
         }
-        if (code !in CREATE..CLOSE) return super.onTransact(code, data, reply, flags)
+        if (code !in CREATE..MUTE) return super.onTransact(code, data, reply, flags)
         data.enforceInterface(DESCRIPTOR)
         checkNotNull(reply)
         if (getCallingUid() != appUid || Process.myUid() != SHELL_UID) {
@@ -77,16 +83,27 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
                         LAUNCH -> {
                             val displayId = data.readInt()
                             val target = requireNotNull(data.readTypedObject(ComponentName.CREATOR))
-                            val current = requireNotNull(active) { "Independent display is not running." }
-                            check(current.owner == owner && current.display.display.displayId == displayId) {
-                                "Independent display ownership changed."
-                            }
+                            val current = requireOwned(owner, displayId)
                             launch(current, target)
                             reply.writeNoException()
                         }
                         CLOSE -> {
                             check(active == null || active?.owner == owner) { "Independent display ownership changed." }
                             releaseLocked()
+                            reply.writeNoException()
+                        }
+                        KEY -> {
+                            val displayId = data.readInt()
+                            val keyCode = data.readInt()
+                            val current = requireOwned(owner, displayId)
+                            injectKey(current, keyCode)
+                            reply.writeNoException()
+                        }
+                        MUTE -> {
+                            val displayId = data.readInt()
+                            val pkg = requireNotNull(data.readString())
+                            val current = requireOwned(owner, displayId)
+                            muteIfNotOnMain(current, pkg)
                             reply.writeNoException()
                         }
                     }
@@ -99,6 +116,14 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
             restoreCallingIdentity(identity)
         }
         return true
+    }
+
+    private fun requireOwned(owner: IBinder, displayId: Int): OwnedDisplay {
+        val current = requireNotNull(active) { "Independent display is not running." }
+        check(current.owner == owner && current.display.display.displayId == displayId) {
+            "Independent display ownership changed."
+        }
+        return current
     }
 
     private fun create(owner: IBinder, surface: Surface, width: Int, height: Int, density: Int): Int {
@@ -148,6 +173,7 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
         check(current.display.display.isValid) { "Android removed the independent display." }
         val id = current.display.display.displayId
         val start = SystemClock.elapsedRealtime()
+        muteIfNotOnMain(current, target.packageName)
         if (target in current.launched && resumeOnDisplay(context, id, target)) {
             Log.d("AndroidPhoneHost", "display=$id resumeDispatchMs=${SystemClock.elapsedRealtime() - start}")
             return
@@ -157,17 +183,78 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
             .addFlags(INDEPENDENT_TASK_FLAGS)
         val canRequireNewTask = Build.VERSION.SDK_INT >= 37 &&
             context.checkSelfPermission("android.permission.REPOSITION_SELF_WINDOWS") == PackageManager.PERMISSION_GRANTED
-        if (!canRequireNewTask) {
-            val info = context.packageManager.getActivityInfo(target, 0)
-            check(!mayReuseOtherTask(info.launchMode, info.documentLaunchMode)) {
-                "Android may reuse an existing task for this activity. Independent launch unavailable."
-            }
-        }
         val options = ActivityOptions.makeBasic().setLaunchDisplayId(id)
         if (canRequireNewTask) options.setMovableTaskRequired(true)
         context.startActivity(intent, options.toBundle())
         current.launched.add(target)
         Log.d("AndroidPhoneHost", "display=$id launchDispatchMs=${SystemClock.elapsedRealtime() - start}")
+    }
+
+    private fun injectKey(current: OwnedDisplay, keyCode: Int) {
+        val context = current.host
+        check(current.owner.isBinderAlive && isUnlocked(context)) { "Independent display authorization ended." }
+        check(current.display.display.isValid) { "Android removed the independent display." }
+        val displayId = current.display.display.displayId
+        check(displayId != Display.DEFAULT_DISPLAY && keyCode > KeyEvent.KEYCODE_UNKNOWN) {
+            "Invalid independent display key request."
+        }
+        val now = SystemClock.uptimeMillis()
+        val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, 0,
+            KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD)
+        val up = KeyEvent(now, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, keyCode, 0, 0,
+            KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD)
+        if (injectViaInputManager(down, displayId, 0) && injectViaInputManager(up, displayId, 1)) return
+        check(runShell("/system/bin/input", "-d", displayId.toString(), "keyevent", keyCode.toString())) {
+            "Android refused key event $keyCode on display #$displayId."
+        }
+    }
+
+    private fun injectViaInputManager(event: InputEvent, displayId: Int, mode: Int): Boolean = runCatching {
+        val (manager, method) = inputInjector ?: return false
+        val setDisplay = setEventDisplayId ?: return false
+        setDisplay.invoke(event, displayId)
+        method.invoke(manager, event, mode) as? Boolean ?: false
+    }.getOrDefault(false)
+
+    private fun muteIfNotOnMain(current: OwnedDisplay, pkg: String) {
+        val mainTop = topPackageOnDisplay(current.host, Display.DEFAULT_DISPLAY)
+        if (mainTop != null && mainTop in current.muted) {
+            setPlayAudio(current.host, mainTop, "allow")
+            current.muted.remove(mainTop)
+        }
+        if (pkg.isBlank() || pkg == appContext.packageName || pkg == mainTop || pkg in current.muted) return
+        if (setPlayAudio(current.host, pkg, "ignore")) current.muted.add(pkg)
+    }
+
+    private fun setPlayAudio(context: Context, pkg: String, mode: String): Boolean {
+        if (!PACKAGE_NAME.matches(pkg)) return false
+        val u = userId.toString()
+        val uid = runCatching { context.packageManager.getPackageUid(pkg, 0) }.getOrNull()?.takeIf { it >= 0 }
+        val pkgOk = runShell("/system/bin/cmd", "appops", "set", "--user", u, pkg, "PLAY_AUDIO", mode)
+        val uidOk = uid != null &&
+            runShell("/system/bin/cmd", "appops", "set", "--user", u, "--uid", uid.toString(), "PLAY_AUDIO", mode)
+        return pkgOk || uidOk
+    }
+
+    private fun runShell(vararg cmd: String): Boolean = runCatching {
+        val process = ProcessBuilder(*cmd)
+            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .start()
+        try {
+            process.waitFor(4, TimeUnit.SECONDS) && process.exitValue() == 0
+        } finally {
+            process.destroyForcibly()
+        }
+    }.getOrDefault(false)
+
+    @Suppress("DEPRECATION")
+    private fun topPackageOnDisplay(context: Context, displayId: Int): String? {
+        val manager = context.getSystemService(ActivityManager::class.java) ?: return null
+        val field = taskDisplayId ?: return null
+        return runCatching {
+            manager.getRunningTasks(16).firstOrNull { field.getInt(it) == displayId }?.topActivity?.packageName
+        }.getOrNull()
     }
 
     /** Read only on a return visit. A missing task observation leaves the normal launch path intact. */
@@ -206,14 +293,32 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
     private fun releaseLocked() {
         val current = active ?: return
         active = null
+        val toRestore = current.muted.toList()
+        current.muted.clear()
+        toRestore.forEach { pkg -> runCatching { setPlayAudio(current.host, pkg, "allow") } }
         runCatching { current.owner.unlinkToDeath(current.ownerDeath, 0) }
         runCatching { current.display.release() }
         runCatching { current.surface.release() }
     }
 
     companion object {
+        private val PACKAGE_NAME = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$")
         private val taskDisplayId by lazy {
             runCatching { ActivityManager.RunningTaskInfo::class.java.getField("displayId") }.getOrNull()
+        }
+        private val inputInjector by lazy {
+            runCatching {
+                val manager = runCatching {
+                    Class.forName("android.hardware.input.InputManagerGlobal").getMethod("getInstance").invoke(null)
+                }.getOrNull() ?: InputManager::class.java.getMethod("getInstance").invoke(null)
+                val method = requireNotNull(manager).javaClass.getMethod(
+                    "injectInputEvent", InputEvent::class.java, Int::class.javaPrimitiveType,
+                )
+                manager to method
+            }.getOrNull()
+        }
+        private val setEventDisplayId by lazy {
+            runCatching { InputEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType) }.getOrNull()
         }
         internal const val INDEPENDENT_TASK_FLAGS = Intent.FLAG_ACTIVITY_NEW_TASK or
             Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
@@ -221,6 +326,8 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
         const val CREATE = IBinder.FIRST_CALL_TRANSACTION
         const val LAUNCH = CREATE + 1
         const val CLOSE = CREATE + 2
+        const val KEY = CREATE + 3
+        const val MUTE = CREATE + 4
         private const val DESTROY = 16777115
         private const val SHELL_UID = 2000
         private const val SHELL_PACKAGE = "com.android.shell"
@@ -251,10 +358,12 @@ private class IndependentDisplayPolicy private constructor(
     companion object {
         fun resolve(): IndependentDisplayPolicy {
             fun field(type: Class<*>, name: String) = type.getField(name).getInt(null)
+            fun optField(type: Class<*>, name: String) = runCatching { field(type, name) }.getOrDefault(0)
             val manager = DisplayManager::class.java
             val display = Display::class.java
             val creation = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
+                optField(manager, "VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH") or
                 field(manager, "VIRTUAL_DISPLAY_FLAG_TRUSTED") or
                 field(manager, "VIRTUAL_DISPLAY_FLAG_OWN_FOCUS") or
                 field(manager, "VIRTUAL_DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED") or
@@ -269,14 +378,3 @@ private class IndependentDisplayPolicy private constructor(
         }
     }
 }
-
-/**
- * Mirrors ActivityStarter.resolveReusableTask and adjustLaunchFlagsToDocumentMode.
- * NEW_TASK | MULTIPLE_TASK skips existing tasks except for singleton activities.
- * With documentLaunchMode=never, Android strips MULTIPLE_TASK except for
- * singleInstancePerTask when NEW_DOCUMENT is absent.
- */
-internal fun mayReuseOtherTask(launchMode: Int, documentLaunchMode: Int): Boolean =
-    launchMode == ActivityInfo.LAUNCH_SINGLE_TASK || launchMode == ActivityInfo.LAUNCH_SINGLE_INSTANCE ||
-        (documentLaunchMode == ActivityInfo.DOCUMENT_LAUNCH_NEVER &&
-            launchMode != ActivityInfo.LAUNCH_SINGLE_INSTANCE_PER_TASK)
