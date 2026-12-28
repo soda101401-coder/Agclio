@@ -2,7 +2,10 @@ package com.agclio.ui.chat
 
 import com.agclio.data.agent.AgentBackendRegistry
 import com.agclio.data.preferences.AuthPreferences
+import com.agclio.data.session.AuthPhase
+import com.agclio.data.session.ProviderAuthStatus
 import com.agclio.data.session.ProviderId
+import com.agclio.data.session.ScopedRustAuthCatalog
 import com.agclio.data.session.SessionRunDirectory
 import com.agclio.data.session.RustBridgeControlStore
 import com.agclio.data.session.toProviderId
@@ -10,23 +13,15 @@ import com.agclio.data.agent.AgentChatBackend
 import android.app.Application
 import androidx.lifecycle.viewModelScope
 import com.agclio.domain.model.AgentKind
-import com.agclio.domain.model.AgentRunPhase
 import com.agclio.domain.model.ChatMessage
 import com.agclio.domain.model.Conversation
-import com.agclio.domain.model.MessageRole
 import com.agclio.domain.model.ModelQuota
 import com.agclio.domain.model.AiModel
-import kotlinx.coroutines.flow.first
-import com.agclio.domain.model.TokenUsage
-import com.agclio.domain.model.ModelFamily
 import com.agclio.domain.model.QuotaWindowUi
 import com.agclio.domain.model.ModelGroupPrefs
 import com.agclio.domain.model.QuotaAgent
-import com.agclio.domain.model.AgyQuotaGroups
-import com.agclio.domain.model.groupModelsByBaseName
 import com.agclio.data.agent.AgentChatOptionsBackend
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import com.agclio.ui.chat.ChatViewModel.*
@@ -71,23 +66,6 @@ internal fun ChatViewModel.focusedAcpHistoryMessages(
     if (routedMessages.firstOrNull()?.conversationId == conversation.id) return routedMessages
     return rustAcpBackend.messages.value.takeIf { it.firstOrNull()?.conversationId == conversation.id }
 }
-
-internal fun ChatViewModel.buildMessagesFlow(): StateFlow<List<ChatMessage>> = combine(
-    rawMessages,
-    turnQuotaDeltas
-) { list, deltas ->
-    if (deltas.isEmpty()) return@combine list
-    var changed = false
-    val updated = list.map { msg ->
-        val delta = deltas[msg.id] ?: return@map msg
-        val baseUsage = msg.tokenUsage ?: TokenUsage()
-        if (baseUsage.quotaDeltaLabel == delta) return@map msg
-        changed = true
-        msg.copy(tokenUsage = baseUsage.copy(quotaDeltaLabel = delta))
-    }
-    if (changed) updated else list
-}.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-
 
 /**
  * Claude's plan limits as the model pill's quota: the 5-hour limit, or the weekly one (the user's choice in the
@@ -218,7 +196,8 @@ internal fun ChatViewModel.buildCodexQuotasFlow(): Flow<List<ModelQuota>> = comb
     )
 }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
-private fun quotaWindowsFromRustAuth(status: com.agclio.data.session.ProviderAuthStatus?): List<QuotaWindowUi> {
+/** Account observations, never a receipt for a message or session. */
+internal fun quotaWindowsFromRustAuth(status: ProviderAuthStatus?): List<QuotaWindowUi> {
     val raw = status?.quotas.orEmpty()
     if (raw.isEmpty()) return emptyList()
     return raw.mapNotNull { w ->
@@ -237,8 +216,31 @@ private fun quotaWindowsFromRustAuth(status: com.agclio.data.session.ProviderAut
         val resetIso = w.resetsAtMs?.takeIf { it > 0L }?.let { ms ->
             runCatching { java.time.Instant.ofEpochMilli(ms).toString() }.getOrNull()
         }
-        QuotaWindowUi(label = label, remaining = remaining, resetIso = resetIso, oneDecimal = true)
+        QuotaWindowUi(
+            label = label, remaining = remaining, resetIso = resetIso, oneDecimal = true,
+            accountDeltaUsedPercent = w.deltaUsedPercent?.takeIf {
+                status?.phase == AuthPhase.SIGNED_IN && it.isFinite() && kotlin.math.abs(it) in 0.01..100.0
+            },
+        )
     }
+}
+
+/** Runtime-specific observations must not borrow another environment's quota. */
+private fun ChatViewModel.quotaAccountRow(
+    catalog: ScopedRustAuthCatalog, provider: ProviderId, conversation: Conversation?,
+): ProviderAuthStatus? {
+    val profile = rustSessionHub.chatStorageProfile()
+    val runtime = conversation?.takeIf { it.toProviderId() == provider }?.let {
+        backendRegistry.rustBackend(provider)?.sessionRuntimeId(it.id)
+    }
+    val exact = RustBridgeControlStore.currentAuthRow(catalog, provider, profile, runtime)
+    if (exact != null || runtime == null) return exact
+    val defaultRuntime = if (AuthPreferences.isRemoteEndpoint()) {
+        "remote:${AuthPreferences.currentBridgeHttpUrl}"
+    } else {
+        com.agclio.data.local.RuntimeEnvironments.current(getApplication<Application>()).id
+    }
+    return if (runtime == defaultRuntime) RustBridgeControlStore.currentAuthRow(catalog, provider, profile) else null
 }
 
 /** Reactive quota status for routed/ACP composer popovers, with RustBridgeControlStore pre-message fallback. */
@@ -267,11 +269,9 @@ internal fun ChatViewModel.observeChatControlQuotaImpl(
             com.agclio.data.local.AgentPersistentStorage.observeActiveProfile(getApplication<Application>()),
             runtimeSelection,
         ) { catalog, _, _ ->
-            val auth = RustBridgeControlStore.currentAuthRows(catalog)[provider]?.takeIf {
-                it.profile == rustSessionHub.chatStorageProfile() && it.runtimeId == null
-            } ?: return@combine null
+            val auth = quotaAccountRow(catalog, provider, conversation) ?: return@combine null
             val windows = quotaWindowsFromRustAuth(auth).map { w ->
-                com.agclio.data.agent.AgentQuotaWindow(w.label, w.remaining, w.resetIso)
+                com.agclio.data.agent.AgentQuotaWindow(w.label, w.remaining, w.resetIso, w.accountDeltaUsedPercent)
             }
             if (windows.isEmpty()) null else com.agclio.data.agent.AgentQuotaStatus(
                 groups = listOf(com.agclio.data.agent.AgentQuotaGroup(auth.plan?.takeIf { it.isNotBlank() } ?: provider.wire.uppercase(), windows)),
@@ -291,10 +291,8 @@ internal fun ChatViewModel.observeChatControlQuotaImpl(
 internal fun ChatViewModel.observeNativeComposerQuotaImpl(backend: AgentChatOptionsBackend, model: AiModel): Flow<List<QuotaWindowUi>> {
     val application = getApplication<Application>()
     ModelGroupPrefs.init(application)
-    fun scopedAuthFor(catalog: com.agclio.data.session.ScopedRustAuthCatalog, provider: ProviderId) =
-        RustBridgeControlStore.currentAuthRows(catalog)[provider]?.takeIf {
-            it.profile == rustSessionHub.chatStorageProfile() && it.runtimeId == null
-        }
+    fun scopedAuthFor(catalog: ScopedRustAuthCatalog, provider: ProviderId) =
+        quotaAccountRow(catalog, provider, store.currentConversation.value)
     return when (backend) {
         claudeBackend -> if (com.agclio.data.agent.claude.ClaudeSessionFacade.providerOf(model.id).isNotEmpty()) {
             flowOf(emptyList())
@@ -340,83 +338,6 @@ internal fun ChatViewModel.observeNativeComposerBalanceImpl(backend: AgentChatOp
         }
         actions.copy(totalText = formatted, isLow = bal.isLow)
     }
-}
-
-
-internal fun ChatViewModel.observeQuotaTurnConsumption() {
-    viewModelScope.launch {
-        var wasStreaming = false
-        var pendingBefore: List<QuotaWindowUi>? = null
-        var pendingBackend: AgentChatOptionsBackend? = null
-        var pendingConvId: String? = null
-        var pendingModel: AiModel? = null
-
-        isStreaming.collect { streaming ->
-            val conv = store.currentConversation.value
-            val backend = nativeChatOptionsBackend(conv, newChatAgent.value)
-            val isQuotaBackend = backend === codexBackend || backend === claudeBackend || backend === agyBackend
-            val currentModelId = selectedModelId.value.ifBlank { conv?.modelId.orEmpty() }
-            val currentModel = availableModels.value.firstOrNull { it.id == currentModelId }
-                ?: AiModel(id = currentModelId, displayName = currentModelId, family = ModelFamily.OTHER)
-
-            if (!wasStreaming && streaming && isQuotaBackend && backend != null && conv != null && conv.id.isNotBlank()) {
-                val before = runCatching { observeNativeComposerQuota(backend, currentModel).first() }.getOrNull().orEmpty()
-                if (before.isNotEmpty()) {
-                    pendingBefore = before
-                    pendingBackend = backend
-                    pendingConvId = conv.id
-                    pendingModel = currentModel
-                    sessionBaselineQuotas.putIfAbsent(conv.id, before)
-                }
-            } else if (wasStreaming && !streaming && pendingBackend != null && pendingConvId != null && pendingModel != null) {
-                val b = pendingBackend!!
-                val cid = pendingConvId!!
-                val m = pendingModel!!
-                val before = pendingBefore.orEmpty()
-                pendingBefore = null
-                pendingBackend = null
-                pendingConvId = null
-                pendingModel = null
-                val lastAssistantId = rawMessages.value.lastOrNull { it.role == MessageRole.ASSISTANT }?.id
-                viewModelScope.launch {
-                    runCatching { refreshNativeComposerQuota(b, cid, m.id) }
-                    delay(700L)
-                    val after = runCatching { observeNativeComposerQuota(b, m).first() }.getOrNull().orEmpty()
-                    if (after.isEmpty()) return@launch
-                    formatQuotaDelta(before, after)?.let { turnDelta ->
-                        val targetId = lastAssistantId ?: rawMessages.value.lastOrNull { it.role == MessageRole.ASSISTANT }?.id
-                        if (!targetId.isNullOrBlank()) {
-                            turnQuotaDeltas.update { it + (targetId to turnDelta) }
-                        }
-                    }
-                    sessionBaselineQuotas[cid]?.let { baseline ->
-                        formatQuotaDelta(baseline, after)?.let { sessionDelta ->
-                            sessionQuotaDeltas.update { it + (cid to sessionDelta) }
-                        }
-                    }
-                }
-            }
-            wasStreaming = streaming
-        }
-    }
-}
-
-
-internal fun ChatViewModel.formatQuotaDelta(before: List<QuotaWindowUi>, after: List<QuotaWindowUi>): String? {
-    if (before.isEmpty() || after.isEmpty()) return null
-    val beforeByLabel = before.associateBy { it.label }
-    val drops = after.mapNotNull { afterWin ->
-        val prev = beforeByLabel[afterWin.label] ?: return@mapNotNull null
-        val dropPct = (prev.remaining - afterWin.remaining) * 100f
-        if (dropPct < 0.05f) return@mapNotNull null
-        val formatted = if (dropPct >= 1f && kotlin.math.abs(dropPct - kotlin.math.round(dropPct)) < 0.05f) {
-            "-${kotlin.math.round(dropPct).toInt()}%"
-        } else {
-            String.format(java.util.Locale.US, "-%.1f%%", dropPct)
-        }
-        "${afterWin.label} $formatted"
-    }
-    return drops.takeIf { it.isNotEmpty() }?.joinToString(" · ")
 }
 
 

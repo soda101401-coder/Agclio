@@ -381,23 +381,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
             ?: ContextWindowState.EMPTY
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), ContextWindowState.EMPTY)
 
-    internal val turnQuotaDeltas = MutableStateFlow<Map<String, String>>(emptyMap())
-    internal val sessionQuotaDeltas = MutableStateFlow<Map<String, String>>(emptyMap())
-    internal val sessionBaselineQuotas = java.util.concurrent.ConcurrentHashMap<String, List<QuotaWindowUi>>()
-
     val activeSessionUsage: StateFlow<SessionUsageSummary> = combine(
         focusedRustSnapshots,
         store.currentConversation,
-        sessionQuotaDeltas,
-    ) { snapshot, conversation, deltas ->
-        val summary = snapshot?.takeIf { it.key == chatSessionKeyFor(conversation) }?.let {
+    ) { snapshot, conversation ->
+        snapshot?.takeIf { it.key == chatSessionKeyFor(conversation) }?.let {
             val fallbackModel = backendRegistry.rustBackend(it.key.provider)?.selectedModelId?.value.orEmpty()
                 .ifBlank { conversation?.modelId.orEmpty() }
             it.toSessionUsageSummary(fallbackModel)
         } ?: SessionUsageSummary.EMPTY
-        val delta = conversation?.id?.let(deltas::get)
-        if (delta.isNullOrBlank() || summary.quotaDeltaLabel == delta) summary
-        else summary.copy(quotaDeltaLabel = delta)
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), SessionUsageSummary.EMPTY)
 
     override val activeRunStates: StateFlow<com.agclio.data.session.SessionRunDirectory> = buildActiveRunStatesFlow()
@@ -1002,8 +994,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
 
     /** Antigravity's chat state (shared store); Claude Code keeps its own, see [messages]. */
     /** Messages of the chat on screen, from the agent that owns it. */
-    internal val rawMessages: StateFlow<List<ChatMessage>> = routed(AgentChatBackend::messages, acpFallback = emptyList(), acpRust = { _, rust -> rust.messages })
-    override val messages: StateFlow<List<ChatMessage>> = buildMessagesFlow()
+    override val messages: StateFlow<List<ChatMessage>> = routed(
+        AgentChatBackend::messages, acpFallback = emptyList(), acpRust = { _, rust -> rust.messages },
+    )
     val focusedSelectedModelId: StateFlow<String> = buildFocusedSelectedModelIdFlow()
     internal val canonicalChatProjection = buildCanonicalChatProjection()
     val canonicalMessages: StateFlow<List<ChatMessage>> = buildCanonicalMessagesFlow()
@@ -1297,7 +1290,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
         dsh = dshBackend,
         mcpManager = mcpManager,
     )
-    init { observeQuotaTurnConsumption() }
 
     // ==================== PROJECT CHECKPOINTS ====================
     internal fun workspaceRuntimeId(conversation: Conversation): String? = workspaceRuntimeIdImpl(conversation)

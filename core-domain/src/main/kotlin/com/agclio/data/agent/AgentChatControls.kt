@@ -104,7 +104,12 @@ data class AgentApproval(
     val denyId: String?,
 )
 
-data class AgentQuotaWindow(val label: String, val remaining: Float, val resetIso: String?)
+data class AgentQuotaWindow(
+    val label: String,
+    val remaining: Float,
+    val resetIso: String?,
+    val accountDeltaUsedPercent: Double? = null,
+)
 data class AgentQuotaGroup(val label: String, val windows: List<AgentQuotaWindow>)
 /** Provider-native buckets include amounts and disabled/unknown windows, not just percentage meters. */
 data class AgentNativeQuotaBucket(

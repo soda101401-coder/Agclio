@@ -18,7 +18,9 @@ data class QuotaWindowUi(
     val remaining: Float,
     val resetIso: String? = null,
     val countdown: String? = null,
-    val oneDecimal: Boolean = false
+    val oneDecimal: Boolean = false,
+    /** The last Rust account-window change, in percentage points, not a turn charge. */
+    val accountDeltaUsedPercent: Double? = null,
 )
 
 /** "48.8%" / "49%" for a share left; the model picker and the chat pill both use this, so they always match. */

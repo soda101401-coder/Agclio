@@ -295,7 +295,8 @@ private fun routedComposerSections(
         }
         chatControlQuota.displayGroups(quotaNow).map { group ->
             group.label to group.windows.map { window ->
-                QuotaWindowUi(window.label, window.remaining, window.resetIso, oneDecimal = true)
+                QuotaWindowUi(window.label, window.remaining, window.resetIso, oneDecimal = true,
+                    accountDeltaUsedPercent = window.accountDeltaUsedPercent)
             }
         }
     }

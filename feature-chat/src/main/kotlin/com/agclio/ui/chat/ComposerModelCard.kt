@@ -465,9 +465,13 @@ private fun ComposerQuotaRows(sections: PanelQuotas) {
     val measurer = rememberTextMeasurer()
     val rows = sections.map { (title, windows) ->
         title to windows.map { (window, deadline) ->
+            val remaining = quotaPercentText(window.remaining, oneDecimal = false)
+            val value = window.accountDeltaUsedPercent?.let { delta ->
+                val points = String.format(java.util.Locale.US, "%+.2f", delta).trimEnd('0').trimEnd('.')
+                stringResource(R.string.composer_panel_account_quota_change, remaining, points)
+            } ?: remaining
             ComposerQuotaRow(window.copy(label = localizedQuotaWindowLabel(window.label)),
-                quotaPercentText(window.remaining, oneDecimal = false),
-                formatCleanCountdown(window.resetIso, window.countdown), deadlinePassed(deadline))
+                value, formatCleanCountdown(window.resetIso, window.countdown), deadlinePassed(deadline))
         }
     }
     val allRows = remember(rows) { rows.flatMap { it.second } }
