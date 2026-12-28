@@ -8,11 +8,12 @@ use std::process::Command;
 use base64::Engine as _;
 use zip::ZipArchive;
 
-use crate::elf::{ElfRole, verify_elf_file};
+use crate::elf::{ElfRole, verify_elf_file, verify_stripped_copy};
 use crate::executors::{read_lock, verify_burrow_dir, verify_crest_dir, verify_termux_jni_dir};
 use crate::util::{
     Result, StageTimer, android_sdk_dir, capture_cmd, is_f2fs, run_cmd, set_unix_mode,
-    sha256_bytes, sha256_file,
+    sha256_bytes, sha256_file, find_ndk_llvm_bin, install_if_changed, read_pinned_ndk_version,
+    verify_ndk_dir,
 };
 use crate::version::{read_version, validate_version_format};
 
@@ -148,6 +149,53 @@ fn apk_source_baseline(root: &Path) -> String {
         .filter(|head| head.len() == 40 && head.bytes().all(|b| b.is_ascii_hexdigit()))
         .map(|head| head[..12].to_ascii_lowercase())
         .unwrap_or_default()
+}
+
+/// Keep the exact original bridge for offline symbolication and stage only
+/// the package copy. Neither the JNI cache nor Debug APK inputs are changed.
+fn stage_release_rust_jni(
+    root: &Path,
+    sdk_dir: &Path,
+    input_dir: &Path,
+    runtime_core: &Path,
+    local_bridge: &Path,
+    output_dir: &Path,
+) -> Result<(PathBuf, String)> {
+    let ndk = sdk_dir.join("ndk").join(read_pinned_ndk_version(root)?);
+    verify_ndk_dir(root, &ndk)?;
+    let objcopy = find_ndk_llvm_bin(&ndk)?.join("llvm-objcopy");
+
+    let stage = root.join("app/build/agclio-release-rust-jni");
+    let abi = stage.join("arm64-v8a");
+    fs::create_dir_all(&abi).map_err(|e| format!("Create release JNI staging: {e}"))?;
+    if fs::canonicalize(input_dir).map_err(|e| e.to_string())?
+        == fs::canonicalize(&stage).map_err(|e| e.to_string())?
+    {
+        return Err("Release staging cannot be its own original JNI input".to_string());
+    }
+
+    let original = fs::read(local_bridge).map_err(|e| format!("Read original bridge: {e}"))?;
+    let original_sha = sha256_bytes(&original);
+    let archive = output_dir.join("rust-symbols").join(format!("{original_sha}.so"));
+    install_if_changed(local_bridge, &archive, 0o600)?;
+    if sha256_file(&archive)? != original_sha {
+        return Err("Original Rust symbol archive mismatch".to_string());
+    }
+
+    install_if_changed(runtime_core, &abi.join("libagclio_runtime_core.so"), 0o755)?;
+    let packaged = abi.join("libagclio_local_bridge.so");
+    run_cmd(
+        Command::new(&objcopy)
+            .arg("--strip-all")
+            .arg(&archive)
+            .arg(&packaged),
+        "llvm-objcopy release bridge",
+    )?;
+    set_unix_mode(&packaged, 0o755)?;
+    let stripped = fs::read(&packaged).map_err(|e| format!("Read release bridge: {e}"))?;
+    verify_stripped_copy(&original, &stripped)?;
+    println!("[xtask] Release bridge: {} -> {} bytes", original.len(), stripped.len());
+    Ok((stage, original_sha))
 }
 
 pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
@@ -314,6 +362,16 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
     fs::create_dir_all(&output_dir)
         .map_err(|e| format!("Failed to create {}: {e}", output_dir.display()))?;
 
+    let (packaged_jni_dir, original_symbol_sha) = if mode.is_signed_release() {
+        let (stage, digest) = stage_release_rust_jni(
+            root, &sdk_dir, &rust_jni_dir, &runtime_core, &local_bridge, &output_dir,
+        )?;
+        (stage, Some(digest))
+    } else {
+        (rust_jni_dir, None)
+    };
+    let packaged_bridge = packaged_jni_dir.join("arm64-v8a/libagclio_local_bridge.so");
+
     let mut gradle_cmd = Command::new("sh");
     gradle_cmd.env("AGCLIO_SOURCE_COMMIT", apk_source_baseline(root));
     gradle_cmd
@@ -323,7 +381,7 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
         .arg(root)
         .arg(format!(":app:assemble{}", mode.gradle_variant()))
         .arg("-Pabi=arm64")
-        .arg(format!("-PrustRuntimeJniDir={}", rust_jni_dir.display()));
+        .arg(format!("-PrustRuntimeJniDir={}", packaged_jni_dir.display()));
 
     if mode == ApkMode::ReleaseFast {
         gradle_cmd.arg("-PagclioDisableR8=true");
@@ -388,7 +446,7 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
     }
 
     verify_elf_file(&runtime_core, ElfRole::Pie, None, Some(&built_apk))?;
-    verify_elf_file(&local_bridge, ElfRole::Pie, None, Some(&built_apk))?;
+    verify_elf_file(&packaged_bridge, ElfRole::Pie, None, Some(&built_apk))?;
 
     if read_zip_entry(&built_apk, "lib/arm64-v8a/libcrest_chroot.so")? != fs::read(&crest_so).map_err(|e| e.to_string())? {
         return Err("APK libcrest_chroot.so differs from verified input".to_string());
@@ -494,6 +552,23 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
         .map_err(|e| format!("Failed to copy built APK to {}: {e}", final_apk.display()))?;
 
     let apk_sha = sha256_file(&final_apk)?;
+    if let Some(digest) = original_symbol_sha {
+        let symbols = output_dir.join("rust-symbols");
+        let archive = symbols.join(format!("{digest}.so"));
+        if sha256_file(&archive)? != digest {
+            return Err("Original Rust symbol archive changed".to_string());
+        }
+        let record = serde_json::json!({
+            "apk_sha256": apk_sha,
+            "apk_name": final_name,
+            "original_bridge": format!("{digest}.so"),
+            "original_bridge_sha256": digest,
+            "packaged_bridge_sha256": sha256_file(&packaged_bridge)?,
+            "source_commit": apk_source_baseline(root),
+        });
+        fs::write(symbols.join(format!("apk-{apk_sha}.json")), format!("{record}\n"))
+            .map_err(|e| format!("Write Rust symbol manifest: {e}"))?;
+    }
     fs::write(output_dir.join("SHA256SUMS"), format!("{apk_sha}  {final_name}\n"))
         .map_err(|e| format!("Failed to write SHA256SUMS: {e}"))?;
 

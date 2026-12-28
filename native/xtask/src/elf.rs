@@ -323,6 +323,43 @@ pub fn verify_elf_bytes(elf: &[u8], role: ElfRole, soname: Option<&str>) -> Resu
     Ok(())
 }
 
+/// A packaging-only strip may change ELF section-table metadata, never
+/// program headers or any bytes mapped by the Android loader.
+pub(crate) fn verify_stripped_copy(original: &[u8], stripped: &[u8]) -> Result<()> {
+    verify_elf_bytes(original, ElfRole::Pie, None)?;
+    verify_elf_bytes(stripped, ElfRole::Pie, None)?;
+    if original[..40] != stripped[..40] || original[48..60] != stripped[48..60] {
+        return Err("Strip changed ELF runtime header".to_string());
+    }
+    let phoff = read_u64(original, 32)? as usize;
+    let phnum = read_u16(original, 56)? as usize;
+    let phend = phoff + phnum * 56;
+    if original.get(phoff..phend) != stripped.get(phoff..phend) {
+        return Err("Strip changed ELF program headers".to_string());
+    }
+    for i in 0..phnum {
+        let header = phoff + i * 56;
+        if read_u32(original, header)? != 1 {
+            continue;
+        }
+        let start = read_u64(original, header + 8)? as usize;
+        let len = read_u64(original, header + 32)? as usize;
+        let source = &original[start..start + len];
+        let packaged = &stripped[start..start + len];
+        let same = if start == 0 {
+            source[..len.min(40)] == packaged[..len.min(40)]
+                && source[len.min(48)..len.min(60)] == packaged[len.min(48)..len.min(60)]
+                && source[len.min(64)..] == packaged[len.min(64)..]
+        } else {
+            source == packaged
+        };
+        if !same {
+            return Err("Strip changed ELF loadable payload".to_string());
+        }
+    }
+    Ok(())
+}
+
 pub fn verify_elf_file(binary: &Path, role: ElfRole, soname: Option<&str>, apk: Option<&Path>) -> Result<()> {
     let data = fs::read(binary)
         .map_err(|e| format!("Failed to read ELF {}: {e}", binary.display()))?;
@@ -467,6 +504,21 @@ mod tests {
 
         let valid_loader = build_fake_elf(16384, None, 0x200);
         assert!(verify_elf_bytes(&valid_loader, ElfRole::Loader, None).is_ok());
+    }
+
+    #[test]
+    fn stripped_copy_allows_only_section_header_metadata_outside_loaded_payload() {
+        let original = build_fake_elf(16384, Some(b"/system/bin/linker64"), 0x200);
+        let mut stripped = original.clone();
+        stripped[40] = 1;
+        stripped[60] = 2;
+        stripped[62] = 3;
+        assert!(verify_stripped_copy(&original, &stripped).is_ok());
+        stripped[800] ^= 1;
+        assert!(verify_stripped_copy(&original, &stripped).is_err());
+        stripped[800] ^= 1;
+        stripped[64 + 48..64 + 56].copy_from_slice(&32768u64.to_le_bytes());
+        assert!(verify_stripped_copy(&original, &stripped).is_err());
     }
 
     #[test]

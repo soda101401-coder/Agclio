@@ -66,6 +66,8 @@ cargo xtask apk --mode release-fast \
 
 `xtask` 校验原生输入、包名、版本和 ARM64；签名包再验签和检查 16 KB 对齐。通过后把 APK 和 `SHA256SUMS` 写入 `output/`。私有交付前核对提交、版本、证书和实际下载的 SHA-256；覆盖安装须另做真机验收。变慢时先看现有日志：分开记录依赖下载、原生准备、Gradle 和验包；区分 `UP-TO-DATE`、`FROM-CACHE` 与实际重跑，不用一次冷构建推算热构建。Linux 服务器和运行环境独立构建，不随 APK 更新。
 
+签名 APK 的 Rust Bridge 由 `xtask apk` 对独立 APK 输入副本剥离普通符号；原始 JNI 缓存和 Debug 输入不变。剥离前保存完整原件到 `output/rust-symbols/<原始 ELF SHA256>.so`，每包保存 `apk-<APK SHA256>.json`（关联原件、APK 内 ELF 的 SHA256），并校验 Android 装载字段与载荷未变。CI 将符号作为独立私有 Actions 工件保留 7 天，不随公开 APK Release 或常规 APK 工件发布；本机按 ELF SHA 去重保留，供后续诊断。
+
 ## 构建签名
 
 独立宿主从仓库外私有位置读取 `ANTIGEM_KEYSTORE` 和私有口令配置；Actions 使用现有 Secrets。变量和证书基准见 [签名配置](SIGNING.md)。签名前后必须匹配 [当前证书 SHA-256](../.github/release/antigem-cn-cert.sha256)，不匹配就停，不临时生成密钥，不改包名。
@@ -78,4 +80,4 @@ cargo xtask apk --mode release-fast \
 
 ### 私测 Dev APK
 
-`private-dev` 复用 `signed-fast` 的 ARM64 Release 构建、同一份版本元数据和现有证书 (`ai.antigcn`)，显示名为 `Agclio Dev`，固定 `publish=false`。运行时只传接收端一次性的 X.509 **公有证书**。工作流用系统 OpenSSL 生成标准 CMS 密文，只上传 `.apk.cms`。私钥留在接收端，解密后复核签名及应用信息。已有授权但无法手动 dispatch 时，可通过 `main` 的 `.github/private-dev-apk/request.json` 显式触发一次，文件只含公开证书与一次性请求编号。
+`private-dev` 复用 `signed-fast` 的 ARM64 Release 构建、同一份版本元数据和现有证书 (`ai.antigcn`)，显示名为 `Agclio Dev`，固定 `publish=false`。运行时只传接收端一次性的 X.509 **公有证书**。工作流用系统 OpenSSL 生成标准 CMS 密文，APK 仅上传 `.apk.cms`，Rust 符号另按上述私有工件流程留存。私钥留在接收端，解密后复核签名及应用信息。已有授权但无法手动 dispatch 时，可通过 `main` 的 `.github/private-dev-apk/request.json` 显式触发一次，文件只含公开证书与一次性请求编号。

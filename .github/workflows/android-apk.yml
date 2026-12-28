@@ -248,6 +248,15 @@ jobs:
             -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256 \
             -in "$apk" -out "$RUNNER_TEMP/agclio-private.apk.cms"
 
+      - name: Archive original Rust bridge symbols privately
+        if: ${{ inputs.build_type == 'private-dev' || inputs.build_type == 'signed-fast' || inputs.build_type == 'signed-release' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-bridge-symbols
+          path: output/rust-symbols/
+          retention-days: 7
+          if-no-files-found: error
+
       - name: Upload encrypted private APK
         if: ${{ inputs.build_type == 'private-dev' }}
         uses: actions/upload-artifact@v4
@@ -262,7 +271,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: agclio-arm64-apk-${{ inputs.build_type }}
-          path: output/
+          path: |
+            output/
+            !output/rust-symbols/**
           retention-days: 7
           if-no-files-found: error
 
