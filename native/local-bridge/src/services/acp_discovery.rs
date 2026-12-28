@@ -5,7 +5,7 @@
 //! - Never installs or modifies packages; discovery is strictly filesystem metadata + `package.json` reads.
 //! - Saved manual configurations and managed installs always take precedence over scan results.
 
-use crate::services::{fs::atomic_save, storage::reply_err};
+use crate::services::storage::{reply_err, write_json_atomic};
 use axum::{
     extract::{DefaultBodyLimit, Query, State},
     http::StatusCode,
@@ -207,8 +207,7 @@ impl AcpDiscoveryService {
             .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, format!("invalid acp_registry.json: {err}")))
     }
     pub fn save_registry(&self, registry: &AcpRegistryFile) -> io::Result<()> {
-        let bytes = serde_json::to_vec_pretty(registry).map_err(io::Error::other)?;
-        atomic_save(&self.registry_path(), &bytes)
+        write_json_atomic(&self.registry_path(), registry)
     }
     pub fn discover_merged(&self, runtime_override: Option<&str>) -> io::Result<DiscoverResponse> {
         let env = self.effective_env(runtime_override);

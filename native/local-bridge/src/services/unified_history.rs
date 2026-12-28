@@ -12,7 +12,7 @@
 mod cleanup;
 mod reference;
 
-use super::mcp_memory::{SharedStoreState, persistence_scope::shared_profile};
+use super::{mcp_memory::{SharedStoreState, persistence_scope::shared_profile}, storage::write_json_atomic};
 use axum::{
     Extension, Json, Router,
     extract::{DefaultBodyLimit, Query, State},
@@ -249,11 +249,6 @@ fn thread_file_key(id: &str) -> io::Result<String> {
         .collect();
     let safe_prefix = if prefix.is_empty() { "thread" } else { prefix.as_str() };
     Ok(format!("{safe_prefix}-{hash:016x}.json"))
-}
-
-fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
-    let bytes = serde_json::to_vec_pretty(value).map_err(io::Error::other)?;
-    super::fs::atomic_save(path, &bytes)
 }
 
 fn read_index(root: &Path) -> io::Result<ThreadIndex> {

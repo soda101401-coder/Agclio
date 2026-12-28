@@ -3,10 +3,7 @@
 //! - `GET/POST /api/v2/agy/plugins`    — AGY native CLI plugin list & mutations
 //! - `GET /api/v2/agy/cloud/projects`  — AGY cloud (Remote Agents) project listing
 
-use super::{
-    fs::atomic_save,
-    storage::{reply_err, resolve_profile, ProfileLocks},
-};
+use super::storage::{reply_err, resolve_profile, write_json_atomic, ProfileLocks};
 use crate::{
     agy_hub_host::{live_endpoint, LiveHubEndpoint},
     agy_hub_rpc::{first_stream_frame, unary_rpc},
@@ -448,8 +445,7 @@ fn config_cache_path(home_dir: &Path, profile: &str) -> PathBuf {
 }
 
 fn save_config_cache(home_dir: &Path, profile: &str, cfg: &AgyGlobalConfigDto) -> io::Result<()> {
-    let bytes = serde_json::to_vec_pretty(cfg).map_err(io::Error::other)?;
-    atomic_save(&config_cache_path(home_dir, profile), &bytes)
+    write_json_atomic(&config_cache_path(home_dir, profile), cfg)
 }
 
 async fn get_config(

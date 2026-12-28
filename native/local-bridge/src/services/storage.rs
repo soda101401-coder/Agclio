@@ -42,7 +42,7 @@ pub(super) fn reply_err(err: io::Error) -> Response {
     (status, Json(json!({ "success": false, "error": err.to_string() }))).into_response()
 }
 
-pub(crate) fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
+pub(crate) fn write_json_atomic<T: Serialize + ?Sized>(path: &Path, value: &T) -> io::Result<()> {
     let bytes = serde_json::to_vec_pretty(value).map_err(io::Error::other)?;
     atomic_save(path, &bytes)
 }

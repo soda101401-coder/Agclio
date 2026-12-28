@@ -1,7 +1,7 @@
 use axum::{extract::State, http::StatusCode, response::IntoResponse, Json};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use super::{fs::atomic_save, fs_actions::{open_directory, rename_entry, Stage}, fs_stream::{c_name, open_at, parent_and_name}};
+use super::{fs_actions::{open_directory, rename_entry, Stage}, fs_stream::{c_name, open_at, parent_and_name}, storage::write_json_atomic};
 use std::{ffi::OsStr, io::{self, Write}};
 
 static PROJECT_WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -95,12 +95,7 @@ impl ProjectsState {
     }
 
     fn save_custom(&self, projects: &[ProjectSummary]) -> std::io::Result<()> {
-        let path = self.custom_projects_file();
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let body = serde_json::to_string_pretty(projects).map_err(std::io::Error::other)?;
-        atomic_save(&path, body.as_bytes())
+        write_json_atomic(&self.custom_projects_file(), projects)
     }
 
     pub fn list(&self) -> std::io::Result<Vec<ProjectSummary>> {
