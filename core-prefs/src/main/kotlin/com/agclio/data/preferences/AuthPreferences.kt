@@ -19,18 +19,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal val Context.dataStore by preferencesDataStore(name = "auth_prefs")
-
-/** A single persisted SSH target snapshot. Never include credentials in diagnostic text. */
-data class SshConnectionSettings(
-    val host: String,
-    val port: Int,
-    val user: String,
-    val password: String,
-    val useSshTerminal: Boolean
-) {
-    override fun toString() = "$user@$host:$port"
-}
+private val Context.dataStore by preferencesDataStore(name = "auth_prefs")
 
 class AuthPreferences(context: Context) {
 
@@ -304,7 +293,7 @@ class AuthPreferences(context: Context) {
         }
     }
 
-    internal val syncPrefs = context.getSharedPreferences("anti_gem_sync_prefs", Context.MODE_PRIVATE)
+    private val syncPrefs = context.getSharedPreferences("anti_gem_sync_prefs", Context.MODE_PRIVATE)
 
     init {
         if (processStateHydrated.compareAndSet(false, true)) {
@@ -770,4 +759,32 @@ class AuthPreferences(context: Context) {
         context.dataStore.edit { it[SECURITY_TOKEN] = validToken }
     }
 
+
+    fun getDefaultAgyBinaryPath(): String = DEFAULT_AGY_BINARY_PATH
+    fun getAgyBinaryPathSync(): String = syncPrefs.getString("agy_binary_path", DEFAULT_AGY_BINARY_PATH) ?: DEFAULT_AGY_BINARY_PATH
+    suspend fun saveAgyBinaryPath(path: String) {
+        val trimmed = path.trim().ifBlank { DEFAULT_AGY_BINARY_PATH }
+        commitSyncPrefs { putString("agy_binary_path", trimmed) }
+        context.dataStore.edit { it[AGY_BINARY_PATH] = trimmed }
+    }
+
+    fun getDefaultClaudeBinaryPath(): String = DEFAULT_CLAUDE_BINARY_PATH
+    fun getClaudeBinaryPathSync(): String = syncPrefs.getString("claude_binary_path", DEFAULT_CLAUDE_BINARY_PATH) ?: DEFAULT_CLAUDE_BINARY_PATH
+    suspend fun saveClaudeBinaryPath(path: String) {
+        val trimmed = path.trim().ifBlank { DEFAULT_CLAUDE_BINARY_PATH }
+        commitSyncPrefs { putString("claude_binary_path", trimmed) }
+        context.dataStore.edit { it[CLAUDE_BINARY_PATH] = trimmed }
+    }
+
+    fun getDefaultOpenCodeBinaryPath(): String = DEFAULT_OPENCODE_BINARY_PATH
+    fun getOpenCodeBinaryPathSync(): String = syncPrefs.getString("opencode_binary_path", DEFAULT_OPENCODE_BINARY_PATH) ?: DEFAULT_OPENCODE_BINARY_PATH
+    fun saveOpenCodeBinaryPath(path: String) {
+        syncPrefs.edit().putString("opencode_binary_path", path.trim().ifBlank { DEFAULT_OPENCODE_BINARY_PATH }).apply()
+    }
+
+    fun getDefaultCodexBinaryPath(): String = DEFAULT_CODEX_BINARY_PATH
+    fun getCodexBinaryPathSync(): String = syncPrefs.getString("codex_binary_path", DEFAULT_CODEX_BINARY_PATH) ?: DEFAULT_CODEX_BINARY_PATH
+    fun saveCodexBinaryPath(path: String) {
+        syncPrefs.edit().putString("codex_binary_path", path.trim().ifBlank { DEFAULT_CODEX_BINARY_PATH }).apply()
+    }
 }
