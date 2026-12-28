@@ -1,4 +1,47 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="workspace_git_view_full_diff">查看完整差异</string>
+    <string name="workspace_git_tab_graph">提交</string>
+    <string name="workspace_git_tab_refs">分支</string>
+    <string name="workspace_git_pull_to_refresh">下拉刷新</string>
+    <string name="workspace_git_release_to_refresh">松手刷新</string>
+    <string name="workspace_git_syncing">同步中</string>
+    <string name="workspace_git_graph_search_hint">搜索提交或哈希</string>
+    <string name="workspace_git_graph_all_branches">全部分支</string>
+    <string name="workspace_git_graph_current_branch">当前分支</string>
+    <string name="workspace_git_graph_empty">没有匹配的提交</string>
+    <string name="workspace_git_graph_load_more">加载更早提交</string>
+    <string name="workspace_git_graph_loading_details">正在读取提交详情…</string>
+    <string name="workspace_git_graph_create_branch">新建分支</string>
+    <string name="workspace_git_graph_create_tag">新建标签</string>
+    <string name="workspace_git_refs_branches">分支</string>
+    <string name="workspace_git_refs_tags">标签</string>
+    <string name="workspace_git_refs_stashes">Stash</string>
+    <string name="workspace_git_refs_remote_section">远程</string>
+    <string name="workspace_git_refs_add_branch">+ 分支</string>
+    <string name="workspace_git_refs_add_tag">+ 标签</string>
+    <string name="workspace_git_refs_add_stash">+ Stash</string>
+    <string name="workspace_git_refs_checkout">切换分支</string>
+    <string name="workspace_git_refs_merge_into">合并到 %1$s</string>
+    <string name="workspace_git_refs_rename">重命名</string>
+    <string name="workspace_git_refs_delete_branch">删除分支</string>
+    <string name="workspace_git_refs_force_delete">强制删除 (-D)</string>
+    <string name="workspace_git_refs_delete_branch_msg">确认删除本地分支 %1$s？未合并提交需强制删除。</string>
+    <string name="workspace_git_refs_delete_tag">删除标签</string>
+    <string name="workspace_git_refs_delete_tag_msg">确认删除本地标签 %1$s？</string>
+    <string name="workspace_git_refs_empty_branches">暂无分支</string>
+    <string name="workspace_git_refs_empty_tags">暂无标签</string>
+    <string name="workspace_git_refs_empty_stashes">暂无 Stash</string>
+    <string name="workspace_git_refs_stash_apply">Apply（保留记录）</string>
+    <string name="workspace_git_refs_stash_pop">Pop（应用并移除）</string>
+    <string name="workspace_git_refs_stash_drop">Drop（丢弃）</string>
+    <string name="workspace_git_refs_stash_drop_msg">确认永久丢弃 %1$s？</string>
+    <string name="workspace_git_refs_new_branch_hint">例如 feat/git-graph</string>
+    <string name="workspace_git_refs_new_tag_name">标签名</string>
+    <string name="workspace_git_refs_new_tag_hint">例如 v2.7.0</string>
+    <string name="workspace_git_refs_new_tag_msg">附注说明（可选）</string>
+    <string name="workspace_git_refs_new_stash_msg">备注说明（可选）</string>
+    <string name="workspace_git_refs_save">保存</string>
+    <string name="workspace_git_refs_create">创建</string>
+    <string name="workspace_git_refs_action_done">操作已完成</string>
 </resources>

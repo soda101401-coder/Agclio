@@ -1,4 +1,47 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="workspace_git_view_full_diff">View full diff</string>
+    <string name="workspace_git_tab_graph">Commits</string>
+    <string name="workspace_git_tab_refs">Branches</string>
+    <string name="workspace_git_pull_to_refresh">Pull to refresh</string>
+    <string name="workspace_git_release_to_refresh">Release to refresh</string>
+    <string name="workspace_git_syncing">Syncing</string>
+    <string name="workspace_git_graph_search_hint">Search commits or hash</string>
+    <string name="workspace_git_graph_all_branches">All branches</string>
+    <string name="workspace_git_graph_current_branch">Current</string>
+    <string name="workspace_git_graph_empty">No matching commits</string>
+    <string name="workspace_git_graph_load_more">Load older commits</string>
+    <string name="workspace_git_graph_loading_details">Loading commit details…</string>
+    <string name="workspace_git_graph_create_branch">New branch</string>
+    <string name="workspace_git_graph_create_tag">New tag</string>
+    <string name="workspace_git_refs_branches">Branches</string>
+    <string name="workspace_git_refs_tags">Tags</string>
+    <string name="workspace_git_refs_stashes">Stash</string>
+    <string name="workspace_git_refs_remote_section">Remote</string>
+    <string name="workspace_git_refs_add_branch">+ Branch</string>
+    <string name="workspace_git_refs_add_tag">+ Tag</string>
+    <string name="workspace_git_refs_add_stash">+ Stash</string>
+    <string name="workspace_git_refs_checkout">Switch branch</string>
+    <string name="workspace_git_refs_merge_into">Merge into %1$s</string>
+    <string name="workspace_git_refs_rename">Rename</string>
+    <string name="workspace_git_refs_delete_branch">Delete branch</string>
+    <string name="workspace_git_refs_force_delete">Force delete (-D)</string>
+    <string name="workspace_git_refs_delete_branch_msg">Delete local branch %1$s? Unmerged commits require force delete.</string>
+    <string name="workspace_git_refs_delete_tag">Delete tag</string>
+    <string name="workspace_git_refs_delete_tag_msg">Delete local tag %1$s?</string>
+    <string name="workspace_git_refs_empty_branches">No branches found</string>
+    <string name="workspace_git_refs_empty_tags">No tags yet</string>
+    <string name="workspace_git_refs_empty_stashes">No Stash entries</string>
+    <string name="workspace_git_refs_stash_apply">Apply (keep entry)</string>
+    <string name="workspace_git_refs_stash_pop">Pop (apply &amp; remove)</string>
+    <string name="workspace_git_refs_stash_drop">Drop</string>
+    <string name="workspace_git_refs_stash_drop_msg">Permanently drop %1$s?</string>
+    <string name="workspace_git_refs_new_branch_hint">e.g. feat/git-graph</string>
+    <string name="workspace_git_refs_new_tag_name">Tag name</string>
+    <string name="workspace_git_refs_new_tag_hint">e.g. v2.7.0</string>
+    <string name="workspace_git_refs_new_tag_msg">Annotation (optional)</string>
+    <string name="workspace_git_refs_new_stash_msg">Note (optional)</string>
+    <string name="workspace_git_refs_save">Save</string>
+    <string name="workspace_git_refs_create">Create</string>
+    <string name="workspace_git_refs_action_done">Done</string>
 </resources>

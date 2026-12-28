@@ -51,7 +51,8 @@ data class GitStatusResponse(
 data class GitBranchInfo(
     val name: String,
     val isCurrent: Boolean,
-    val isRemote: Boolean
+    val isRemote: Boolean,
+    val head: String = "",
 )
 
 data class GitCommitLog(
@@ -60,7 +61,9 @@ data class GitCommitLog(
     val author: String,
     val date: String,
     val message: String,
-    val isUnpushed: Boolean = false
+    val isUnpushed: Boolean = false,
+    val parents: List<String> = emptyList(),
+    val refs: List<String> = emptyList(),
 )
 
 data class GitCommitFileChange(
@@ -109,7 +112,7 @@ object GitApiClient {
 
     private var cachedClientBase: OkHttpClient? = null
     private var cachedClient: OkHttpClient? = null
-    private val client: OkHttpClient
+    internal val client: OkHttpClient
         get() {
             val base = com.agclio.data.remote.BridgeHttpClient.client
             return synchronized(this) {
@@ -155,13 +158,13 @@ object GitApiClient {
     fun supportsLiveRemote(): Boolean =
         com.agclio.data.local.RustPublicServices.active() && !AuthPreferences.isRemoteEndpoint()
 
-    private fun gitRequest(connection: GitConnection? = null): Request.Builder = Request.Builder()
+    internal fun gitRequest(connection: GitConnection? = null): Request.Builder = Request.Builder()
         .tag(GitConnection::class.java, connection
             ?: GitConnection(com.agclio.data.local.RustPublicServices.gitConnectionScope()))
         .tag(com.agclio.data.local.RustPublicServices.EditorRequest::class.java,
             com.agclio.data.local.RustPublicServices.EditorRequest(com.agclio.data.local.RustPublicServices.editorConnectionScope()))
 
-    private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+    internal val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
     suspend fun getStatus(projectPath: String, stats: Boolean = false, connection: GitConnection? = null): GitStatusResponse? = withContext(Dispatchers.IO) {
         try {
@@ -341,7 +344,8 @@ object GitApiClient {
                         GitBranchInfo(
                             name = obj.getString("name"),
                             isCurrent = obj.optBoolean("isCurrent", false),
-                            isRemote = obj.optBoolean("isRemote", false)
+                            isRemote = obj.optBoolean("isRemote", false),
+                            head = obj.optString("head", ""),
                         )
                     )
                 }
@@ -639,11 +643,11 @@ object GitApiClient {
         getLogResult(projectPath, limit, skip).getOrDefault(emptyList())
 
     /** Preserve the distinction between an empty repository and a failed read. */
-    suspend fun getLogResult(projectPath: String, limit: Int = 20, skip: Int = 0, connection: GitConnection? = null): Result<List<GitCommitLog>> = withContext(Dispatchers.IO) {
+    suspend fun getLogResult(projectPath: String, limit: Int = 20, skip: Int = 0, connection: GitConnection? = null, all: Boolean = false): Result<List<GitCommitLog>> = withContext(Dispatchers.IO) {
         try {
             val enc = URLEncoder.encode(projectPath, "UTF-8")
             val request = gitRequest(connection)
-                .url("$baseUrl/api/git/log?project=$enc&limit=$limit&skip=$skip")
+                .url("$baseUrl/api/git/log?project=$enc&limit=$limit&skip=$skip&all=$all")
                 .get()
                 .build()
 
@@ -663,7 +667,9 @@ object GitApiClient {
                             author = obj.getString("author"),
                             date = obj.getString("date"),
                             message = obj.getString("message"),
-                            isUnpushed = obj.optBoolean("isUnpushed", false)
+                            isUnpushed = obj.optBoolean("isUnpushed", false),
+                            parents = parseStringArray(obj.optJSONArray("parents")),
+                            refs = parseStringArray(obj.optJSONArray("refs")),
                         )
                     )
                 }
@@ -762,6 +768,8 @@ object GitApiClient {
             null
         }
     }
+
+    private fun parseStringArray(arr: JSONArray?): List<String> = if (arr == null) emptyList() else List(arr.length()) { arr.optString(it) }.filter(String::isNotBlank)
 
     suspend fun reviewPost(
         action: String,

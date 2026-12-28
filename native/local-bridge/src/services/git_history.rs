@@ -79,6 +79,8 @@ pub struct GitLogQuery {
     pub limit: usize,
     #[serde(default)]
     pub skip: usize,
+    #[serde(default)]
+    pub all: bool,
 }
 
 fn default_log_limit() -> usize {
@@ -86,32 +88,60 @@ fn default_log_limit() -> usize {
 }
 
 pub async fn git_log(Query(q): Query<GitLogQuery>) -> Response {
-    let limit=q.limit.clamp(1,200).to_string();
-    let skip=q.skip.to_string();
-    let out=match run_git(&q.project,&["log","-n",&limit,"--skip",&skip,"--format=%H%x1f%h%x1f%an%x1f%aI%x1f%s"]).await {
-        Ok((true,out,_))=>out,
-        other=>return action_response(other),
+    let limit = q.limit.clamp(1, 200).to_string();
+    let skip = q.skip.to_string();
+    let mut args = vec!["log", "--topo-order", "-n", &limit, "--skip", &skip];
+    if q.all {
+        args.push("--all");
+    }
+    args.push("--format=%H%x1f%h%x1f%P%x1f%D%x1f%an%x1f%aI%x1f%s");
+    let out = match run_git(&q.project, &args).await {
+        Ok((true, out, _)) => out,
+        other => return action_response(other),
     };
-    let unpushed=if out.is_empty(){String::new()}else{
-        match run_git(&q.project,&["rev-list","@{upstream}..HEAD"]).await{
-            Ok((true,hashes,_))=>hashes,
-            Ok((false,_,error)) if error.contains("no upstream") => match run_git(&q.project,&["rev-list","HEAD","--not","--remotes"]).await{
-                Ok((true,hashes,_))=>hashes,
-                other=>return action_response(other),
-            },
-            other=>return action_response(other),
+    let unpushed = if out.is_empty() {
+        String::new()
+    } else {
+        match run_git(&q.project, &["rev-list", "@{upstream}..HEAD"]).await {
+            Ok((true, hashes, _)) => hashes,
+            Ok((false, _, error)) if error.contains("no upstream") => {
+                match run_git(&q.project, &["rev-list", "HEAD", "--not", "--remotes"]).await {
+                    Ok((true, hashes, _)) => hashes,
+                    other => return action_response(other),
+                }
+            }
+            other => return action_response(other),
         }
     };
-    let unpushed:std::collections::HashSet<&str>=unpushed.lines().collect();
-    let mut logs=Vec::new();
-    for line in out.lines(){
-        let parts:Vec<&str>=line.split('\x1f').collect();
-        if parts.len()==5{
-            logs.push(GitCommitLog{hash:parts[0].to_owned(),short_hash:parts[1].to_owned(),author:parts[2].to_owned(),
-                date:parts[3].to_owned(),message:parts[4].to_owned(),is_unpushed:unpushed.contains(parts[0])});
+    let unpushed: std::collections::HashSet<&str> = unpushed.lines().collect();
+    let mut logs = Vec::new();
+    for line in out.lines() {
+        let parts: Vec<&str> = line.split('\x1f').collect();
+        if parts.len() == 7 {
+            let parents: Vec<String> = parts[2]
+                .split_whitespace()
+                .filter(|p| !p.is_empty())
+                .map(str::to_owned)
+                .collect();
+            let refs: Vec<String> = parts[3]
+                .split(',')
+                .map(str::trim)
+                .filter(|r| !r.is_empty())
+                .map(str::to_owned)
+                .collect();
+            logs.push(GitCommitLog {
+                hash: parts[0].to_owned(),
+                short_hash: parts[1].to_owned(),
+                parents,
+                refs,
+                author: parts[4].to_owned(),
+                date: parts[5].to_owned(),
+                message: parts[6].to_owned(),
+                is_unpushed: unpushed.contains(parts[0]),
+            });
         }
     }
-    Json(json!({"success":true,"commits":logs})).into_response()
+    Json(json!({"success": true, "commits": logs})).into_response()
 }
 
 #[derive(Deserialize)]

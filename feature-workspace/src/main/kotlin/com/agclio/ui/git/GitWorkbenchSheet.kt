@@ -1,6 +1,9 @@
 package com.agclio.ui.git
 
 import com.agclio.core.resources.R
+import com.agclio.data.daemon.GitApiClient
+import com.agclio.feature.workspace.R as WorkspaceR
+import com.agclio.ui.designsystem.DsBlockScanIndicator
 import com.agclio.data.git.GitDetachedReviewRepository
 import com.agclio.data.git.GitFileChange
 import com.agclio.data.git.GitInspectException
@@ -81,7 +84,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-private enum class GitWorkbenchTab { CHANGES, WORKTREES }
+private enum class GitWorkbenchTab { CHANGES, GRAPH, REFS, WORKTREES }
 
 private enum class GitWorkbenchErrorKind {
     RUNTIME_MISSING,
@@ -170,6 +173,7 @@ fun GitWorkbenchSheet(
     var commitMsg by remember(owner) { mutableStateOf("") }
     var newBranch by remember(owner) { mutableStateOf("") }
 
+    val historyRefs = remember(owner) { GitHistoryRefsState() }
     val comparisonDraft = remember(
         owner, snapshot?.repositoryId, snapshot?.ownerScope, snapshot?.ownerBinding,
     ) { ComparisonDraft() }
@@ -230,8 +234,42 @@ fun GitWorkbenchSheet(
         }
     }
 
+    suspend fun refreshActiveSecondary(repoRoot: String) {
+        when (activeTab) {
+            GitWorkbenchTab.GRAPH -> historyRefs.refreshCommits(repoRoot, comparisonRuntime, reset = true, ::targetCurrent)
+            GitWorkbenchTab.REFS -> historyRefs.refreshRefs(repoRoot, comparisonRuntime, ::targetCurrent)
+            else -> Unit
+        }
+    }
+
+    fun runRefsMutation(repoRoot: String, action: suspend (com.agclio.data.local.RustPublicServices.GitConnection) -> com.agclio.data.daemon.GitActionResult) {
+        if (!targetCurrent() || busy) return
+        busy = true
+        notice = null
+        scope.launch {
+            try {
+                val res = historyRefs.runMutation(comparisonRuntime, action)
+                if (!targetCurrent()) return@launch
+                if (res.success) {
+                    noticeTone = DsStatusTone.SUCCESS
+                    notice = res.output.ifBlank { context.getString(WorkspaceR.string.workspace_git_refs_action_done) }
+                    reload(force = true)
+                    historyRefs.refreshRefs(repoRoot, comparisonRuntime, ::targetCurrent)
+                    historyRefs.refreshCommits(repoRoot, comparisonRuntime, reset = true, ::targetCurrent)
+                } else {
+                    noticeTone = DsStatusTone.DANGER
+                    notice = res.error.ifBlank { res.output }.ifBlank { context.getString(R.string.agclio_git_workbench_read_failed) }
+                }
+            } finally { busy = false }
+        }
+    }
+
     LaunchedEffect(owner) {
         if (snapshot == null || loading) reload()
+    }
+    LaunchedEffect(owner, activeTab, snapshot?.repoRoot, historyRefs.showAllBranches) {
+        val root = snapshot?.repoRoot ?: return@LaunchedEffect
+        refreshActiveSecondary(root)
     }
 
     DsBottomSheet(onDismiss = onDismiss, animateContentSize = true) {
@@ -285,18 +323,25 @@ fun GitWorkbenchSheet(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                DsIconButton(
-                    icon = DsRoundedIcons.Refresh,
-                    label = stringResource(R.string.agclio_git_workbench_refresh),
-                    onClick = { scope.launch { notice = null; reload() } },
-                    enabled = !loading && !busy,
-                )
+                if (loading || busy || historyRefs.loadingCommits || historyRefs.loadingRefs) {
+                    DsBlockScanIndicator(
+                        color = MaterialTheme.colorScheme.primary,
+                        blockCount = 4,
+                        blockWidth = 5.dp,
+                        blockHeight = 7.dp,
+                        blockSpacing = 3.dp,
+                        lift = 2.dp,
+                        cornerRadius = 1.5.dp,
+                    )
+                }
             }
 
             // M15 Sliding Selector
             if(!worktreesOnly)DsAdaptiveSlidingSelector(
                 options = listOf(
                     DsSegmentOption(GitWorkbenchTab.CHANGES, if (snapshot == null || !snapshot.statusKnown) stringResource(R.string.agclio_git_workbench_changes_label) else stringResource(R.string.agclio_git_workbench_change_count, snapshot.changes.size)),
+                    DsSegmentOption(GitWorkbenchTab.GRAPH, stringResource(WorkspaceR.string.workspace_git_tab_graph)),
+                    DsSegmentOption(GitWorkbenchTab.REFS, stringResource(WorkspaceR.string.workspace_git_tab_refs)),
                     DsSegmentOption(GitWorkbenchTab.WORKTREES, if (snapshot == null) stringResource(R.string.agclio_git_workbench_worktrees_label) else stringResource(R.string.agclio_git_workbench_worktree_count, snapshot.worktrees.size)),
                 ),
                 selected = activeTab,
@@ -421,6 +466,19 @@ fun GitWorkbenchSheet(
                     ) { tab ->
                         val tabScroll = key(owner, tab) { rememberScrollState() }
                         val scroll = if (review != null && tab == GitWorkbenchTab.WORKTREES) reviewScroll else tabScroll
+                        val isTabRefreshing = loading ||
+                            (tab == GitWorkbenchTab.GRAPH && historyRefs.loadingCommits) ||
+                            (tab == GitWorkbenchTab.REFS && historyRefs.loadingRefs)
+                        GitPullToRefreshContainer(
+                            refreshing = isTabRefreshing,
+                            onRefresh = {
+                                scope.launch {
+                                    notice = null
+                                    reload(force = true)
+                                    refreshActiveSecondary(snap.repoRoot)
+                                }
+                            },
+                        ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -428,7 +486,8 @@ fun GitWorkbenchSheet(
                                 .verticalScroll(scroll),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            if (tab == GitWorkbenchTab.CHANGES) {
+                            when (tab) {
+                            GitWorkbenchTab.CHANGES -> {
                                 GitChangesTabContent(
                                     snap = snap,
                                     expandedPath = expandedPath,
@@ -461,7 +520,28 @@ fun GitWorkbenchSheet(
                                     onCommit = { push -> commitChanges(snap, push, false) },
                                     onCommitStaged = { commitChanges(snap, false, true) },
                                 )
-                            } else {
+                            }
+                            GitWorkbenchTab.GRAPH -> GitWorkbenchGraphSection(
+                                repoRoot = snap.repoRoot,
+                                historyRefs = historyRefs,
+                                busy = busy,
+                                onLoadMore = { scope.launch { historyRefs.refreshCommits(snap.repoRoot, comparisonRuntime, reset = false, ::targetCurrent) } },
+                                onOpenCommitFileDiff = { hash, filePath ->
+                                    scope.launch {
+                                        val diff = GitApiClient.getCommitFileDiff(snap.repoRoot, hash, filePath)
+                                        if (targetCurrent() && !diff.isNullOrBlank()) openFileDiff(filePath, diff)
+                                    }
+                                },
+                                onMutate = { action -> runRefsMutation(snap.repoRoot, action) },
+                            )
+                            GitWorkbenchTab.REFS -> GitWorkbenchRefsSection(
+                                repoRoot = snap.repoRoot,
+                                currentBranch = snap.branch,
+                                historyRefs = historyRefs,
+                                busy = busy,
+                                onMutate = { action -> runRefsMutation(snap.repoRoot, action) },
+                            )
+                            GitWorkbenchTab.WORKTREES -> {
                                 DsMorphingContent(
                                     targetState = review,
                                     modifier = Modifier.fillMaxWidth(),
@@ -547,6 +627,8 @@ fun GitWorkbenchSheet(
                                 }
                                 GitComparisonContent(snap, comparisonRuntime, ::targetCurrent, onOpenComparisonSession, comparisonDraft)
                             }
+                            }
+                        }
                         }
                     }
                 }

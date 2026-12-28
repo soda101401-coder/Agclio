@@ -28,6 +28,7 @@ struct GitBranchInfo {
     name: String,
     is_current: bool,
     is_remote: bool,
+    head: String,
 }
 
 #[derive(Serialize)]
@@ -35,6 +36,8 @@ struct GitBranchInfo {
 struct GitCommitLog {
     hash: String,
     short_hash: String,
+    parents: Vec<String>,
+    refs: Vec<String>,
     author: String,
     date: String,
     message: String,
@@ -380,6 +383,10 @@ pub struct GitActionReq {
     pub create: bool,
     #[serde(default)]
     pub reset_index: bool,
+    #[serde(default, rename = "startPoint")]
+    pub start_point: String,
+    #[serde(default, rename = "stashRef")]
+    pub stash_ref: String,
 }
 
 pub(super) fn action_response(res: Result<(bool, String, String), String>) -> Response {
@@ -488,20 +495,26 @@ pub async fn git_config_set(Json(req): Json<GitSetConfigReq>) -> Response {
 }
 
 pub async fn git_branches(Query(q): Query<ProjectQuery>) -> Response {
-    let out=match run_git(&q.project,&["branch","-a","--format=%(HEAD)|%(refname:short)|%(refname)"]).await {
-        Ok((true,out,_))=>out,
-        other=>return action_response(other),
+    let out = match run_git(&q.project, &["branch", "-a", "--format=%(HEAD)%x1f%(refname:short)%x1f%(refname)%x1f%(objectname:short)"]).await {
+        Ok((true, out, _)) => out,
+        other => return action_response(other),
     };
-    let mut branches=Vec::new();
-    for line in out.lines(){
-        let mut parts=line.splitn(3,'|');
-        let head=parts.next().unwrap_or("");
-        let name=parts.next().unwrap_or("");
-        let full=parts.next().unwrap_or("");
-        if name.is_empty()||name.ends_with("/HEAD"){continue}
-        branches.push(GitBranchInfo{name:name.to_owned(),is_current:head=="*",is_remote:full.starts_with("refs/remotes/")});
+    let mut branches = Vec::new();
+    for line in out.lines() {
+        let mut parts = line.splitn(4, '\x1f');
+        let head = parts.next().unwrap_or("");
+        let name = parts.next().unwrap_or("");
+        let full = parts.next().unwrap_or("");
+        let oid = parts.next().unwrap_or("");
+        if name.is_empty() || name.ends_with("/HEAD") { continue; }
+        branches.push(GitBranchInfo {
+            name: name.to_owned(),
+            is_current: head == "*",
+            is_remote: full.starts_with("refs/remotes/"),
+            head: oid.to_owned(),
+        });
     }
-    Json(json!({"success":true,"branches":branches})).into_response()
+    Json(json!({"success": true, "branches": branches})).into_response()
 }
 
 pub async fn git_checkout(Json(req): Json<GitActionReq>) -> Response {
@@ -512,8 +525,16 @@ pub async fn git_checkout(Json(req): Json<GitActionReq>) -> Response {
         )
             .into_response();
     }
+    let start_point = req.start_point.trim();
+    if !start_point.is_empty() && !refs::valid_git_ref_name(start_point) {
+        return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "invalid start point"}))).into_response();
+    }
     let res = if req.create {
-        run_git(&req.project, &["checkout", "-b", &req.branch]).await
+        if start_point.is_empty() {
+            run_git(&req.project, &["checkout", "-b", &req.branch]).await
+        } else {
+            run_git(&req.project, &["checkout", "-b", &req.branch, start_point]).await
+        }
     } else {
         run_git(&req.project, &["checkout", &req.branch]).await
     };
@@ -647,12 +668,26 @@ pub async fn git_stash(Json(req): Json<GitActionReq>) -> Response {
 }
 
 pub async fn git_stash_pop(Json(req): Json<GitActionReq>) -> Response {
-    action_response(run_git(&req.project, &["stash", "pop"]).await)
+    let stash_ref = req.stash_ref.trim();
+    if stash_ref.is_empty() {
+        return action_response(run_git(&req.project, &["stash", "pop"]).await);
+    }
+    if !refs::valid_stash_ref(stash_ref) {
+        return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "invalid stash reference"}))).into_response();
+    }
+    action_response(run_git(&req.project, &["stash", "pop", stash_ref]).await)
 }
 
 #[path = "git_history.rs"]
 mod history;
 pub use history::{GitCommitQuery, GitDiffQuery, GitLogQuery, git_commit_content, git_commit_details, git_commit_diff, git_diff, git_log};
+
+#[path = "git_refs.rs"]
+mod refs;
+pub use refs::{
+    git_branch_delete, git_branch_merge, git_branch_rename, git_stash_apply, git_stash_drop,
+    git_stashes, git_tag_create, git_tag_delete, git_tags,
+};
 
 #[cfg(test)]
 mod tests {
