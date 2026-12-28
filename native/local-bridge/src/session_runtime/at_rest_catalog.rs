@@ -301,7 +301,53 @@ mod tests {
                 choices: vec![json!({"id": model, "label": model})],
             }],
             native_ext: json!({"models": [{"id": model}]}),
+            model_bound_controls: Default::default(),
+            model_control_meta: Default::default(),
         }
+    }
+
+    #[test]
+    fn model_bound_controls_and_efforts_known_roundtrip() {
+        use crate::session_runtime::types::ModelControlMeta;
+        let dir = tempfile::tempdir().unwrap();
+        let writer = AtRestControlCatalog::with_home_dir(dir.path().to_path_buf());
+        let mut catalog = sample_catalog(ProviderId::Codex, "gpt-5.4");
+        catalog.model_control_meta.insert(
+            "gpt-5.4".into(),
+            ModelControlMeta {
+                efforts_known: Some(true),
+                thinking_known: None,
+                default_effort: Some("medium".into()),
+            },
+        );
+        catalog.model_control_meta.insert(
+            "gpt-unknown".into(),
+            ModelControlMeta {
+                efforts_known: Some(false),
+                thinking_known: None,
+                default_effort: None,
+            },
+        );
+        catalog.model_bound_controls.insert(
+            "gpt-5.4".into(),
+            vec![ConfigOption {
+                id: "effort".into(),
+                category: "thought_level".into(),
+                label: "Reasoning Effort".into(),
+                description: None,
+                control_type: Some("select".into()),
+                value: json!("medium"),
+                choices: vec![json!({"id": "low", "label": "low"}), json!({"id": "medium", "label": "medium"})],
+            }],
+        );
+        writer.upsert("default", None, catalog, Some("fp-m1".into()));
+        let reader = AtRestControlCatalog::with_home_dir(dir.path().to_path_buf());
+        let loaded = reader.get("default", ProviderId::Codex, None).unwrap();
+        assert_eq!(loaded.catalog.model_control_meta["gpt-5.4"].efforts_known, Some(true));
+        assert_eq!(loaded.catalog.model_control_meta["gpt-5.4"].default_effort.as_deref(), Some("medium"));
+        assert_eq!(loaded.catalog.model_control_meta["gpt-unknown"].efforts_known, Some(false));
+        assert_eq!(loaded.catalog.model_bound_controls["gpt-5.4"].len(), 1);
+        assert_eq!(loaded.catalog.model_bound_controls["gpt-5.4"][0].id, "effort");
     }
 
     #[test]
@@ -358,7 +404,7 @@ mod inventory_tests {
         let cache = AtRestControlCatalog::with_home_dir(dir.path().to_path_buf());
         let a = Some("app:linux:debian");
         let b = Some("app:linux:ubuntu");
-        let model = |provider| ProviderControlCatalog { provider, config_options: vec![], native_ext: serde_json::Value::Null };
+        let model = |provider| ProviderControlCatalog { provider, config_options: vec![], native_ext: serde_json::Value::Null, model_bound_controls: Default::default(), model_control_meta: Default::default() };
         for (profile, provider, runtime) in [("default", ProviderId::Codex, a),("work", ProviderId::Codex,a),("default",ProviderId::Codex,b),("default",ProviderId::Claude,a),("default",ProviderId::Codex,None)] {
             cache.upsert(profile,runtime,model(provider),None);
         }

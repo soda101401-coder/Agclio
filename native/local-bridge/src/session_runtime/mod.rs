@@ -359,6 +359,10 @@ impl SessionRuntimeBuilder {
         self.auth.clone()
     }
 
+    pub fn provider_defaults(&self) -> provider_defaults::ProviderDefaultsStore {
+        self.provider_defaults.clone()
+    }
+
     pub fn with_shutdown(mut self, shutdown: tokio::sync::watch::Receiver<bool>) -> Self {
         self.shutdown = Some(shutdown);
         self
@@ -594,7 +598,7 @@ async fn get_provider_controls(
             ctx.runtime_id.as_deref(),query.acp_provider_id.as_deref(),query.cwd.as_deref()));
         let Some(snapshot)=snapshot else {
             return Json(json!({"success":true,"profile":ctx.profile,"catalog":types::ProviderControlCatalog{
-                provider,config_options:Vec::new(),native_ext:serde_json::Value::Null},"source":"atRestMiss"})).into_response();
+                provider,config_options:Vec::new(),native_ext:serde_json::Value::Null,model_bound_controls:Default::default(),model_control_meta:Default::default()},"source":"atRestMiss"})).into_response();
         };
         let draft=key.as_ref().is_some_and(|key|key!=&snapshot.key);
         let mut catalog=drivers::acp::acp_catalog(&snapshot);
@@ -643,7 +647,7 @@ async fn get_provider_controls(
         return Json(json!({
             "success": true,
             "profile": ctx.profile,
-            "catalog": types::ProviderControlCatalog { provider, config_options: Vec::new(), native_ext: serde_json::Value::Null },
+            "catalog": types::ProviderControlCatalog { provider, config_options: Vec::new(), native_ext: serde_json::Value::Null, model_bound_controls: Default::default(), model_control_meta: Default::default() },
             "source": "atRestMiss",
         })).into_response();
     }
@@ -662,7 +666,7 @@ async fn get_provider_controls(
             if let Some(cached) = runtime.at_rest_controls.get_scoped(&ctx.profile, provider, ctx.runtime_id.as_deref(), scope.as_deref()) {
                 (cached.catalog, "atRestCached", "cached", Some(cached.updated_at_ms), Some(err.message))
             } else if let Some(snapshot) = current.as_ref().filter(|s| !s.config_options.is_empty()) {
-                (types::ProviderControlCatalog { provider, config_options: snapshot.config_options.clone(), native_ext: serde_json::Value::Null }, "sessionCached", "cached", None, Some(err.message))
+                (types::ProviderControlCatalog { provider, config_options: snapshot.config_options.clone(), native_ext: serde_json::Value::Null, model_bound_controls: Default::default(), model_control_meta: Default::default() }, "sessionCached", "cached", None, Some(err.message))
             } else {
                 return err_response(err);
             }

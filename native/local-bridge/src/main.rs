@@ -629,7 +629,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                     let codex_driver = Arc::new(session_runtime::drivers::codex::CodexDriver::new(
                         session_runtime::drivers::codex::CodexSource::Direct(codex.clone()),
                         session_builder.store(),
-                    ));
+                    ).with_provider_defaults(session_builder.provider_defaults()));
                     session_builder = session_builder.register_driver(codex_driver);
                     protected = protected.merge(codex.routes());
                     let stop_bridge = shutdown_requested.clone();
@@ -674,7 +674,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             let codex_driver = Arc::new(session_runtime::drivers::codex::CodexDriver::new(
                 session_runtime::drivers::codex::CodexSource::Hosted(codex_host.clone()),
                 session_builder.store(),
-            ).with_native_team(native_team));
+            ).with_provider_defaults(session_builder.provider_defaults()).with_native_team(native_team));
             session_builder = session_builder.register_driver(codex_driver);
             protected = protected.merge(codex_routes);
             local_codex_cleanup = Some(codex_host.clone());

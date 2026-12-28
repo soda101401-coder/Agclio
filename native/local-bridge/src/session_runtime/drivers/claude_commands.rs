@@ -269,10 +269,27 @@ impl ProviderDriver for ClaudeDriver {
             if models.is_empty() && options.is_empty(){return Err(DriverError::unavailable("Claude native catalog requires an initialized host/session"));}
             let selected=options.iter().find(|o|o.id=="model").and_then(|o|o.value.as_str()).map(str::to_owned);
             let selected_info=selected.as_deref().and_then(|id|models.iter().find(|m| m["value"].as_str().or_else(||m["id"].as_str())==Some(id))).cloned();
+            let base_permission=options.iter().find(|o|o.id=="permission_mode").cloned();
+            let base_fast=options.iter().find(|o|o.id=="fast_mode").cloned();
+            let mut model_bound_controls=std::collections::BTreeMap::new();
+            let mut model_control_meta=std::collections::BTreeMap::new();
             let choices:Vec<Value>=models.into_iter().filter(|m|m["disabled"]!=true).filter_map(|m|{
                 let id=m.as_str().or_else(||m["value"].as_str()).or_else(||m["id"].as_str())?;
                 if id.is_empty(){return None;}
                 let label=m["displayName"].as_str().unwrap_or(id);
+                let efforts_arr=m["supportedEffortLevels"].as_array();
+                let efforts:Vec<Value>=efforts_arr.map(|v|v.iter().filter(|v|v.as_str().is_some_and(|s|!s.is_empty())).cloned().collect()).unwrap_or_default();
+                model_control_meta.insert(id.to_owned(),crate::session_runtime::types::ModelControlMeta{efforts_known:Some(efforts_arr.is_some()),thinking_known:None,default_effort:None});
+                let mut bound=Vec::new();
+                if !efforts.is_empty(){bound.push(ConfigOption{id:"effort".into(),category:"thought_level".into(),label:"Effort".into(),description:None,control_type:None,value:Value::Null,choices:efforts});}
+                if let Some(mut perm)=base_permission.clone(){
+                    if m["supportsAutoMode"]==false{perm.choices.retain(|c|c.as_str()!=Some("auto"));}
+                    bound.push(perm);
+                }
+                if let Some(mut fast)=base_fast.clone(){
+                    if m["supportsFastMode"]!=false{bound.push(fast);}else{fast.choices.clear();fast.control_type=Some("select".into());}
+                }
+                model_bound_controls.insert(id.to_owned(),bound);
                 Some(json!({"id":id,"label":label,"native":m}))
             }).collect();
             if !choices.is_empty(){
@@ -287,7 +304,7 @@ impl ProviderDriver for ClaudeDriver {
             if let Some(option)=options.iter_mut().find(|o|o.id=="fast_mode"){
                 if selected_info.as_ref().is_some_and(|m|m["supportsFastMode"]==false){option.choices.clear();option.control_type=Some("select".into());}
             }
-            Ok(crate::session_runtime::types::ProviderControlCatalog{provider:ProviderId::Claude,config_options:options,native_ext:json!({"nativeModelDiscovery":discovery,"runtimeId":observed_runtime})})
+            Ok(crate::session_runtime::types::ProviderControlCatalog{provider:ProviderId::Claude,config_options:options,native_ext:json!({"nativeModelDiscovery":discovery,"runtimeId":observed_runtime}),model_bound_controls,model_control_meta})
         })
     }
     fn list_sessions<'a>(

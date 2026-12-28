@@ -295,7 +295,20 @@ impl ProviderDriver for CodexDriver {
             }
             if !profiles.is_empty(){opts.push(option("permissionProfile","permission","Permission Profile",observed("permissionProfile"),profiles.iter().map(|r|json!({"id":r["id"],"label":r["id"],"description":r["description"]})).collect()));}
             for (id,field,label) in [("approvalPolicy","allowedApprovalPolicies","Approval Policy"),("sandboxMode","allowedSandboxModes","Sandbox")] { if let Some(rows)=policy[field].as_array() { let choices=rows.iter().filter(|row|row.is_string()).cloned().collect::<Vec<_>>();if !choices.is_empty(){opts.push(option(id,"permission",label,observed(id),choices));} } }
-            Ok(ProviderControlCatalog{provider:ProviderId::Codex,config_options:opts,native_ext:json!({"models":models,"modes":modes,"permissionProfiles":profiles,"serviceTiersByModel":tiers_by_model,"chatDefaults":self.chat_defaults(&scoped).ok(),"diagnostics":errors})})
+            let mut model_bound_controls=std::collections::BTreeMap::new();
+            let mut model_control_meta=std::collections::BTreeMap::new();
+            for model in &models {
+                let Some(model_id)=model["id"].as_str() else{continue};
+                let efforts_arr=model["supportedReasoningEfforts"].as_array();
+                let efforts:Vec<Value>=efforts_arr.map(|rows|rows.iter().filter_map(|r|{let id=r["reasoningEffort"].as_str()?;Some(json!({"id":id,"label":id,"native":r}))}).collect()).unwrap_or_default();
+                let default_effort=model["defaultReasoningEffort"].as_str().filter(|s|!s.is_empty()).map(str::to_owned);
+                model_control_meta.insert(model_id.to_owned(),crate::session_runtime::types::ModelControlMeta{efforts_known:Some(efforts_arr.is_some()),thinking_known:None,default_effort:default_effort.clone()});
+                let mut bound=Vec::new();
+                if !efforts.is_empty(){bound.push(option("effort","thought_level","Reasoning Effort",default_effort.map(|e|json!(e)).unwrap_or(Value::Null),efforts));}
+                if let Some(tier_choices)=tiers_by_model.get(model_id).and_then(Value::as_array){if !tier_choices.is_empty(){bound.push(option("serviceTier","speed","Speed",Value::Null,tier_choices.clone()));}}
+                model_bound_controls.insert(model_id.to_owned(),bound);
+            }
+            Ok(ProviderControlCatalog{provider:ProviderId::Codex,config_options:opts,native_ext:json!({"models":models,"modes":modes,"permissionProfiles":profiles,"serviceTiersByModel":tiers_by_model,"chatDefaults":self.chat_defaults(&scoped).ok(),"diagnostics":errors}),model_bound_controls,model_control_meta})
         })
     }
 

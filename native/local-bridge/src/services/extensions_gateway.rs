@@ -37,7 +37,7 @@ const PRICING_EFFECTIVE_START_MS: i64 = 1_786_896_000_000; // 2026-08-17 00:00:0
 const PRICING_EFFECTIVE_END_MS: i64 = 1_830_268_800_000; // 2028-01-01 00:00:00 UTC+8
 
 /// Statutory Chinese public holidays (YYYY-MM-DD in Asia/Shanghai) billed at
-/// off-peak rates all day, matching `DeepSeekTokenPricing.kt`.
+/// off-peak rates all day (single Rust source of truth for HTTP & DSH driver).
 const CHINA_PUBLIC_HOLIDAYS: &[&str] = &[
     // 2026
     "2026-01-01", "2026-01-02", "2026-01-03",
@@ -533,12 +533,27 @@ pub struct PerMillionRates {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct ModelPricingTable {
+pub(crate) struct ModelPricingTable {
     canonical_id: &'static str,
     cny_off_peak: PerMillionRates,
     cny_peak: PerMillionRates,
     usd_off_peak: PerMillionRates,
     usd_peak: PerMillionRates,
+}
+
+impl ModelPricingTable {
+    pub(crate) fn canonical_id(&self) -> &'static str {
+        self.canonical_id
+    }
+
+    pub(crate) fn rates_for(&self, normalized_currency: &str, is_peak: bool) -> PerMillionRates {
+        match (normalized_currency, is_peak) {
+            ("USD", true) => self.usd_peak,
+            ("USD", false) => self.usd_off_peak,
+            (_, true) => self.cny_peak,
+            (_, false) => self.cny_off_peak,
+        }
+    }
 }
 
 const FLASH_PRICING: ModelPricingTable = ModelPricingTable {
@@ -636,7 +651,15 @@ pub struct DshPricingEstimate {
     pub estimated_cost: Option<f64>,
 }
 
-fn resolve_model_pricing(raw_model_id: &str) -> Option<ModelPricingTable> {
+pub(crate) fn normalize_pricing_currency(currency: &str) -> Option<&'static str> {
+    match currency.trim().to_ascii_uppercase().as_str() {
+        "USD" => Some("USD"),
+        "CNY" | "RMB" => Some("CNY"),
+        _ => None,
+    }
+}
+
+pub(crate) fn resolve_model_pricing(raw_model_id: &str) -> Option<ModelPricingTable> {
     let trimmed = raw_model_id.trim();
     if trimmed.is_empty() {
         return None;
@@ -661,8 +684,8 @@ fn resolve_model_pricing(raw_model_id: &str) -> Option<ModelPricingTable> {
     }
 }
 
-pub(crate) fn evaluate_pricing_window(timestamp_ms: i64) -> DshPricingWindow {
-    let utc = DateTime::from_timestamp_millis(timestamp_ms).unwrap_or_else(Utc::now);
+pub(crate) fn evaluate_pricing_window_checked(timestamp_ms: i64) -> Option<DshPricingWindow> {
+    let utc = DateTime::from_timestamp_millis(timestamp_ms)?;
     let beijing_tz = FixedOffset::east_opt(BEIJING_OFFSET_SECS).expect("valid UTC+8 offset");
     let bjt = utc.with_timezone(&beijing_tz);
     let weekday = bjt.weekday();
@@ -674,7 +697,7 @@ pub(crate) fn evaluate_pricing_window(timestamp_ms: i64) -> DshPricingWindow {
         && !is_holiday
         && ((9..=11).contains(&beijing_hour) || (14..=17).contains(&beijing_hour));
 
-    DshPricingWindow {
+    Some(DshPricingWindow {
         timestamp_ms,
         is_peak,
         window: if is_peak { "peak" } else { "off_peak" }.to_owned(),
@@ -685,7 +708,17 @@ pub(crate) fn evaluate_pricing_window(timestamp_ms: i64) -> DshPricingWindow {
         beijing_hour,
         peak_windows_beijing: vec!["09:00-12:00".to_owned(), "14:00-18:00".to_owned()],
         peak_windows_utc: vec!["01:00-04:00".to_owned(), "06:00-10:00".to_owned()],
-    }
+    })
+}
+
+pub(crate) fn evaluate_pricing_window(timestamp_ms: i64) -> DshPricingWindow {
+    evaluate_pricing_window_checked(timestamp_ms).unwrap_or_else(|| {
+        let fallback_ms = now_ms();
+        let mut win = evaluate_pricing_window_checked(fallback_ms)
+            .expect("current timestamp must be valid");
+        win.timestamp_ms = timestamp_ms;
+        win
+    })
 }
 
 fn estimate_model_cost(
@@ -695,17 +728,8 @@ fn estimate_model_cost(
     query: &DshPricingQuery,
 ) -> Option<DshPricingEstimate> {
     let table = resolve_model_pricing(model_id)?;
-    let normalized_currency = match currency.trim().to_ascii_uppercase().as_str() {
-        "USD" => "USD",
-        "CNY" | "RMB" => "CNY",
-        _ => return None,
-    };
-    let rates = match (normalized_currency, window.is_peak) {
-        ("USD", true) => table.usd_peak,
-        ("USD", false) => table.usd_off_peak,
-        (_, true) => table.cny_peak,
-        (_, false) => table.cny_off_peak,
-    };
+    let normalized_currency = normalize_pricing_currency(currency)?;
+    let rates = table.rates_for(normalized_currency, window.is_peak);
 
     let has_tokens = query.prompt_tokens.is_some()
         || query.cached_tokens.is_some()
@@ -825,6 +849,47 @@ mod tests {
         assert!(holiday.is_holiday);
         assert!(!holiday.is_peak);
         assert_eq!(holiday.multiplier, 0.5);
+
+        // Weekend (2026-08-22 Saturday) 10:00 Beijing Time -> off_peak
+        let sat_ts = DateTime::parse_from_rfc3339("2026-08-22T10:00:00+08:00")
+            .unwrap()
+            .timestamp_millis();
+        let sat = evaluate_pricing_window_checked(sat_ts).unwrap();
+        assert!(sat.is_weekend);
+        assert!(!sat.is_peak);
+
+        // 2027 holiday (2027-02-05) 15:00 Beijing Time -> off_peak
+        let h2027_ts = DateTime::parse_from_rfc3339("2027-02-05T15:00:00+08:00")
+            .unwrap()
+            .timestamp_millis();
+        let h2027 = evaluate_pricing_window_checked(h2027_ts).unwrap();
+        assert!(h2027.is_holiday);
+        assert!(!h2027.is_peak);
+
+        // Exact boundary hours on weekday 2026-08-18
+        for (hms, expected_peak) in [
+            ("08:59:59", false),
+            ("09:00:00", true),
+            ("11:59:59", true),
+            ("12:00:00", false),
+            ("13:59:59", false),
+            ("14:00:00", true),
+            ("17:59:59", true),
+            ("18:00:00", false),
+        ] {
+            let ts = DateTime::parse_from_rfc3339(&format!("2026-08-18T{hms}+08:00"))
+                .unwrap()
+                .timestamp_millis();
+            assert_eq!(evaluate_pricing_window_checked(ts).unwrap().is_peak, expected_peak, "boundary {hms}");
+        }
+
+        assert!(evaluate_pricing_window_checked(i64::MAX).is_none());
+        assert_eq!(normalize_pricing_currency(" rmb "), Some("CNY"));
+        assert_eq!(normalize_pricing_currency("usd"), Some("USD"));
+        assert_eq!(normalize_pricing_currency("EUR"), None);
+        assert_eq!(resolve_model_pricing("deepseek-account:deepseek-v4.1-flash").unwrap().canonical_id(), "deepseek-flash");
+        assert_eq!(resolve_model_pricing("deepseek:deepseek-v4-pro-0813").unwrap().canonical_id(), "deepseek-v4-pro");
+        assert!(resolve_model_pricing("openai:deepseek-flash").is_none());
     }
 
     #[test]

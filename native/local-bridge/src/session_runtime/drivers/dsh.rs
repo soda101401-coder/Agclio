@@ -20,7 +20,6 @@ use crate::{
     },
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
-use chrono::{Datelike, FixedOffset, Timelike, TimeZone, Weekday};
 use reqwest::{Client, redirect::Policy};
 use serde_json::{Value, json};
 use std::{
@@ -636,67 +635,36 @@ fn project_dsh_durable_event(store: &SessionStore, key: &SessionKey, ev: &Value)
     }
 }
 
-/// Official DeepSeek API peak/off-peak token pricing estimator (CNY & USD, Beijing UTC+8).
+/// Official DeepSeek API peak/off-peak token pricing estimator (delegates to shared `extensions_gateway` table).
 fn estimate_deepseek_token_pricing(params: &Value) -> Result<Value, DriverError> {
+    use crate::services::extensions_gateway::{
+        evaluate_pricing_window_checked, normalize_pricing_currency, resolve_model_pricing,
+    };
     let raw_model = params["modelId"].as_str().unwrap_or("").trim().to_ascii_lowercase();
-    let model_part = match raw_model.split_once(':') {
-        Some((p, m)) if p == "deepseek-account" || p == "deepseek" => m,
-        Some(_) => return Err(DriverError::bad_request("Only official DeepSeek models have token pricing")),
-        None => raw_model.as_str(),
-    };
-    let (canonical, cny_off, cny_peak, usd_off, usd_peak) = match model_part {
-        "deepseek-flash" | "deepseek-v4-flash" | "deepseek-v4-flash-vision-exp"
-        | "deepseek-v4.1-flash" | "deepseek-v4.1-flash-1214" => (
-            "deepseek-flash",
-            (0.02, 1.0, 4.0), (0.04, 2.0, 8.0),
-            (0.003, 0.15, 0.60), (0.006, 0.30, 1.20),
-        ),
-        "deepseek-v4-pro" | "deepseek-v4-pro-0813" => (
-            "deepseek-v4-pro",
-            (0.15, 4.5, 13.5), (0.30, 9.0, 27.0),
-            (0.022, 0.66, 1.98), (0.044, 1.32, 3.96),
-        ),
-        _ => return Err(DriverError::bad_request(format!("Unknown DeepSeek pricing model: {raw_model}"))),
-    };
+    if let Some((provider, _)) = raw_model.split_once(':') {
+        if provider != "deepseek-account" && provider != "deepseek" {
+            return Err(DriverError::bad_request("Only official DeepSeek models have token pricing"));
+        }
+    }
+    let table = resolve_model_pricing(&raw_model)
+        .ok_or_else(|| DriverError::bad_request(format!("Unknown DeepSeek pricing model: {raw_model}")))?;
     let ts_ms = params["timestampMs"].as_i64().unwrap_or_else(now_ms);
-    let bj = FixedOffset::east_opt(8 * 3600).unwrap();
-    let dt = bj.timestamp_millis_opt(ts_ms).single().ok_or_else(|| DriverError::bad_request("Invalid timestampMs"))?;
-    let date_key = format!("{:04}-{:02}-{:02}", dt.year(), dt.month(), dt.day());
-    const HOLIDAYS: &[&str] = &[
-        "2026-01-01","2026-01-02","2026-01-03","2026-02-15","2026-02-16","2026-02-17","2026-02-18",
-        "2026-02-19","2026-02-20","2026-02-21","2026-02-22","2026-02-23","2026-04-04","2026-04-05",
-        "2026-04-06","2026-05-01","2026-05-02","2026-05-03","2026-05-04","2026-05-05","2026-06-19",
-        "2026-06-20","2026-06-21","2026-09-25","2026-09-26","2026-09-27","2026-10-01","2026-10-02",
-        "2026-10-03","2026-10-04","2026-10-05","2026-10-06","2026-10-07","2027-01-01","2027-01-02",
-        "2027-01-03","2027-02-05","2027-02-06","2027-02-07","2027-02-08","2027-02-09","2027-02-10",
-        "2027-02-11","2027-02-12","2027-02-13","2027-04-03","2027-04-04","2027-04-05","2027-05-01",
-        "2027-05-02","2027-05-03","2027-05-04","2027-05-05","2027-06-09","2027-09-15","2027-10-01",
-        "2027-10-02","2027-10-03","2027-10-04","2027-10-05","2027-10-06","2027-10-07",
-    ];
-    let is_weekend = matches!(dt.weekday(), Weekday::Sat | Weekday::Sun);
-    let h = dt.hour();
-    let is_peak = !is_weekend && !HOLIDAYS.contains(&date_key.as_str()) && ((9..=11).contains(&h) || (14..=17).contains(&h));
-    let currency = match params["currency"].as_str().unwrap_or("CNY").trim().to_ascii_uppercase().as_str() {
-        "USD" => "USD",
-        "RMB" | "CNY" => "CNY",
-        other => return Err(DriverError::bad_request(format!("Unsupported currency: {other}"))),
-    };
-    let (hit_r, miss_r, out_r) = match (currency, is_peak) {
-        ("USD", true) => usd_peak,
-        ("USD", false) => usd_off,
-        (_, true) => cny_peak,
-        (_, false) => cny_off,
-    };
+    let window = evaluate_pricing_window_checked(ts_ms)
+        .ok_or_else(|| DriverError::bad_request("Invalid timestampMs"))?;
+    let raw_currency = params["currency"].as_str().unwrap_or("CNY");
+    let currency = normalize_pricing_currency(raw_currency)
+        .ok_or_else(|| DriverError::bad_request(format!("Unsupported currency: {}", raw_currency.trim().to_ascii_uppercase())))?;
+    let rates = table.rates_for(currency, window.is_peak);
     let cache_hit = params["cachedTokens"].as_u64().unwrap_or(0) as f64;
     let cache_miss = params["promptTokens"].as_u64().unwrap_or(0).saturating_add(params["cacheCreationTokens"].as_u64().unwrap_or(0)) as f64;
     let output = params["outputTokens"].as_u64().unwrap_or(0) as f64;
-    let cost = (cache_hit * hit_r + cache_miss * miss_r + output * out_r) / 1_000_000.0;
+    let cost = (cache_hit * rates.cache_hit + cache_miss * rates.cache_miss + output * rates.output) / 1_000_000.0;
     Ok(json!({
-        "modelCanonicalId": canonical,
+        "modelCanonicalId": table.canonical_id(),
         "currency": currency,
-        "isPeak": is_peak,
+        "isPeak": window.is_peak,
         "cost": cost,
-        "ratesPerMillion": { "cacheHit": hit_r, "cacheMiss": miss_r, "output": out_r }
+        "ratesPerMillion": rates
     }))
 }
 

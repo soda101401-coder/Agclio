@@ -33,7 +33,7 @@ impl ProviderDriver for MockDriver {
     }
 
     fn control_catalog<'a>(&'a self,_ctx:&'a DriverContext,key:Option<&'a SessionKey>,_cwd:Option<&'a str>)->BoxFuture<'a,Result<super::types::ProviderControlCatalog,DriverError>> {
-        Box::pin(async move { let value=key.and_then(|k|self.store.snapshot(k)).and_then(|s|s.config_options.into_iter().find(|o|o.id=="effort")).map(|o|o.value).unwrap_or(json!("low")); Ok(super::types::ProviderControlCatalog{provider:self.provider,config_options:vec![fixture_effort(value)],native_ext:Value::Null}) })
+        Box::pin(async move { let value=key.and_then(|k|self.store.snapshot(k)).and_then(|s|s.config_options.into_iter().find(|o|o.id=="effort")).map(|o|o.value).unwrap_or(json!("low")); Ok(super::types::ProviderControlCatalog{provider:self.provider,config_options:vec![fixture_effort(value)],native_ext:Value::Null,model_bound_controls:Default::default(),model_control_meta:Default::default()}) })
     }
     fn probe_auth<'a>(&'a self,ctx:&'a DriverContext)->BoxFuture<'a,Result<super::auth_catalog::ProviderAuthStatus,DriverError>> {
         Box::pin(async move { let mut status=super::auth_catalog::ProviderAuthStatus::unknown(&ctx.profile,self.provider); status.runtime_id=ctx.runtime_id.clone(); status.phase=super::auth_catalog::AuthPhase::SignedIn; status.account_label=ctx.runtime_id.clone(); Ok(status) })

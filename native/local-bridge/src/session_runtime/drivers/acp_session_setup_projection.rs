@@ -71,7 +71,7 @@ pub(crate) fn acp_defaults_scope(store:&SessionStore,snapshot:&SessionSnapshot)-
     Some(format!("acp-owned:{}",hex::encode(Sha256::digest(material))))
 }
 pub(crate) fn acp_catalog(snapshot:&SessionSnapshot)->ProviderControlCatalog{
-    ProviderControlCatalog{provider:ProviderId::Acp,config_options:acp_catalog_options(snapshot),native_ext:Value::Null}
+    ProviderControlCatalog{provider:ProviderId::Acp,config_options:acp_catalog_options(snapshot),native_ext:Value::Null,model_bound_controls:Default::default(),model_control_meta:Default::default()}
 }
 impl AcpDriver {
     pub(super) fn apply_session_setup_response(&self, key: &SessionKey, result: &Value) {

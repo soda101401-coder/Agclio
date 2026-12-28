@@ -44,6 +44,7 @@ pub enum CodexSource {
 pub struct CodexDriver {
     source: CodexSource,
     store: SessionStore,
+    provider_defaults: Option<crate::session_runtime::provider_defaults::ProviderDefaultsStore>,
     attached_generations: Arc<Mutex<HashSet<u64>>>,
     queue_refreshing: Arc<Mutex<HashSet<(SessionKey,u64)>>>,
     native_team: Option<(crate::services::mcp_team::TeamMcpState, std::net::SocketAddr)>,
@@ -51,13 +52,25 @@ pub struct CodexDriver {
 
 impl CodexDriver {
     pub fn new(source: CodexSource, store: SessionStore) -> Self {
+        let provider_defaults = store
+            .sync()
+            .map(|s| crate::session_runtime::provider_defaults::ProviderDefaultsStore::with_home_dir(s.home_dir().clone()));
         Self {
             source,
             store,
+            provider_defaults,
             attached_generations: Arc::new(Mutex::new(HashSet::new())),
             queue_refreshing: Arc::new(Mutex::new(HashSet::new())),
             native_team: None,
         }
+    }
+
+    pub(crate) fn with_provider_defaults(
+        mut self,
+        defaults: crate::session_runtime::provider_defaults::ProviderDefaultsStore,
+    ) -> Self {
+        self.provider_defaults = Some(defaults);
+        self
     }
 
     pub(crate) fn with_native_team(mut self, team: Option<(crate::services::mcp_team::TeamMcpState, std::net::SocketAddr)>) -> Self {

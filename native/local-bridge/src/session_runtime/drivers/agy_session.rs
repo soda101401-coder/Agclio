@@ -169,7 +169,19 @@ impl ProviderDriver for AgyDriver {
             if thinking || !value("thinking").is_null(){let mut control=option("thinking","reasoning","Thinking",if thinking{vec![json!(true),json!(false)]}else{Vec::new()});if !thinking{control.control_type=Some("select".into());}options.push(control);}
             let current=self.resolve_catalog_target(ctx,key.unwrap_or(&catalog_key),&json!({})).await?;
             if current.runtime_binding!=target.runtime_binding || current.base_url!=target.base_url || current.csrf!=target.csrf || current.framed_header!=target.framed_header {return Err(DriverError::conflict("AGY catalog binding changed"));}
-            Ok(crate::session_runtime::types::ProviderControlCatalog{provider:ProviderId::Agy,config_options:options,native_ext:json!({"defaultModelId":models["defaultAgentModelId"],"models":projection,"configAppliesOnNextTurn":true})})
+            let mut model_bound_controls=std::collections::BTreeMap::new();
+            let mut model_control_meta=std::collections::BTreeMap::new();
+            for m in &projection {
+                let Some(id)=m["id"].as_str() else{continue};
+                let thinking_known=m["supportsThinking"].is_boolean();
+                model_control_meta.insert(id.to_owned(),crate::session_runtime::types::ModelControlMeta{efforts_known:None,thinking_known:Some(thinking_known),default_effort:None});
+                let mut bound=Vec::new();
+                if m["supportsThinking"]==true {
+                    bound.push(ConfigOption{id:"thinking".into(),category:"reasoning".into(),label:"Thinking".into(),description:None,control_type:Some("boolean".into()),value:Value::Null,choices:vec![json!(true),json!(false)]});
+                }
+                model_bound_controls.insert(id.to_owned(),bound);
+            }
+            Ok(crate::session_runtime::types::ProviderControlCatalog{provider:ProviderId::Agy,config_options:options,native_ext:json!({"defaultModelId":models["defaultAgentModelId"],"models":projection,"configAppliesOnNextTurn":true}),model_bound_controls,model_control_meta})
         })
     }
 

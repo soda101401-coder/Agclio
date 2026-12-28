@@ -42,6 +42,8 @@ pub struct ProviderDefaultsEntry {
     pub options: BTreeMap<String, Value>,
     #[serde(default)]
     pub model_options: BTreeMap<String, BTreeMap<String, Value>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub legacy_imported: bool,
     pub updated_at_ms: i64,
 }
 
@@ -261,6 +263,7 @@ impl ProviderDefaultsStore {
                     model: None,
                     options: BTreeMap::new(),
                     model_options: BTreeMap::new(),
+                    legacy_imported: false,
                     updated_at_ms: now_ms(),
                 });
             if id == "model" || model_control {
@@ -295,6 +298,61 @@ impl ProviderDefaultsStore {
             let _ = write_json_atomic(&path, &entry);
         }
         Ok(entry)
+    }
+
+    pub(crate) fn effective_model_option<'a>(
+        entry: &'a ProviderDefaultsEntry,
+        option_id: &str,
+    ) -> Option<&'a Value> {
+        entry
+            .model
+            .as_deref()
+            .and_then(|m| entry.model_options.get(m))
+            .and_then(|opts| opts.get(option_id))
+            .or_else(|| entry.options.get(option_id))
+    }
+
+    /// Atomically updates Codex chat defaults inside the unified `provider_defaults` store
+    /// while preserving `legacy_imported` and propagating any disk write failure.
+    pub(crate) fn update_codex_chat_defaults(
+        &self,
+        profile: &str,
+        runtime_id: Option<&str>,
+        mutate: impl FnOnce(&mut ProviderDefaultsEntry, bool) -> Result<bool, String>,
+    ) -> Result<ProviderDefaultsEntry, String> {
+        if !valid_profile(profile) {
+            return Err("Invalid profile".to_owned());
+        }
+        let normalized_runtime = normalize_runtime_id(runtime_id);
+        let key = (profile.to_owned(), ProviderId::Codex, normalized_runtime.clone(), None);
+        let mut guard = self
+            .entries
+            .write()
+            .map_err(|_| "Provider defaults lock poisoned".to_owned())?;
+        let existed = guard.contains_key(&key);
+        let mut candidate = guard.get(&key).cloned().unwrap_or_else(|| ProviderDefaultsEntry {
+            schema_version: SCHEMA_VERSION,
+            profile: profile.to_owned(),
+            provider: ProviderId::Codex,
+            runtime_id: normalized_runtime.clone(),
+            scope: None,
+            model_config_id: None,
+            model: None,
+            options: BTreeMap::new(),
+            model_options: BTreeMap::new(),
+            legacy_imported: false,
+            updated_at_ms: now_ms(),
+        });
+        let changed = mutate(&mut candidate, existed)?;
+        if changed {
+            candidate.updated_at_ms = now_ms();
+            if let Some(path) = self.disk_path(profile, ProviderId::Codex, normalized_runtime.as_deref(), None) {
+                write_json_atomic(&path, &candidate)
+                    .map_err(|err| format!("Codex defaults storage: {err}"))?;
+            }
+            guard.insert(key, candidate.clone());
+        }
+        Ok(candidate)
     }
 
     /// Overlays persisted user defaults onto a draft/provider [ProviderControlCatalog],
@@ -470,6 +528,8 @@ mod tests {
                 },
             ],
             native_ext: Value::Null,
+            model_bound_controls: Default::default(),
+            model_control_meta: Default::default(),
         }
     }
 

@@ -244,12 +244,29 @@ pub struct ConfigOption {
 /// Provider's actual control catalog, independent of the shell. Common options
 /// use the same ConfigOption shape as snapshots and writes; native_ext preserves
 /// provider-specific non-secret capability/variant metadata.
+/// Per-model tri-state capability metadata distinguishing "unknown / unprobed"
+/// from "explicitly unsupported" (e.g., empty effort list when `efforts_known == Some(true)`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelControlMeta {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub efforts_known: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking_known: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_effort: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderControlCatalog {
     pub provider: ProviderId,
     #[serde(default)] pub config_options: Vec<ConfigOption>,
     #[serde(default, skip_serializing_if = "Value::is_null")] pub native_ext: Value,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub model_bound_controls: std::collections::BTreeMap<String, Vec<ConfigOption>>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub model_control_meta: std::collections::BTreeMap<String, ModelControlMeta>,
 }
 
 /// First-class typed slash command exposed by a provider session.
