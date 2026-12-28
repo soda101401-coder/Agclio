@@ -65,9 +65,9 @@ pub(in crate::services::mcp_memory) fn checkpoint_projects(state:&SharedStoreSta
         .unwrap_or_else(|e|Some(json!({"errors":[{"error":e.to_string()}]})));
     let mut projects:BTreeSet<String>=object(&settings["projects"])?.keys().cloned().collect();
     let root=&state.home_dir;
-    let directory=root.join(".antigem_bridge/checkpoints/projects");
+    let directory=root.join(CHECKPOINT_PROJECTS);
     // Validate the existing hierarchy; the sentinel need not exist.
-    target(root,Path::new(".antigem_bridge/checkpoints/projects/.sentinel"),false)?;
+    target(root,Path::new(&format!("{CHECKPOINT_PROJECTS}/.sentinel")),false)?;
     match fs::read_dir(&directory){
         Ok(entries)=>{
             for entry in entries{
@@ -76,11 +76,10 @@ pub(in crate::services::mcp_memory) fn checkpoint_projects(state:&SharedStoreSta
                 if !entry.file_type()?.is_dir(){continue;}
                 let name=entry.file_name().into_string().map_err(|_|invalid("invalid checkpoint directory"))?;
                 if name.len()!=16||!name.bytes().all(|b|b.is_ascii_hexdigit()){return Err(invalid("invalid checkpoint project key"));}
-                let meta=read_json(root,&format!(".antigem_bridge/checkpoints/projects/{name}/project.json"))?
+                let meta=read_json(root,&format!("{CHECKPOINT_PROJECTS}/{name}/project.json"))?
                     .ok_or_else(||invalid("checkpoint project metadata missing"))?;
                 let project=need(&meta,"path")?;
-                let hash=hex::encode(Sha1::digest(project.as_bytes()));
-                if &hash[..16]!=name.as_str(){return Err(invalid("checkpoint project identity mismatch"));}
+                if checkpoint_project_key(project)!=name{return Err(invalid("checkpoint project identity mismatch"));}
                 projects.insert(project.to_owned());
             }
         }
@@ -92,8 +91,7 @@ pub(in crate::services::mcp_memory) fn checkpoint_projects(state:&SharedStoreSta
         let normalized=project_path(state,&project)?;
         if normalized!=project{return Err(invalid("checkpoint project path changed; explicit migration required"));}
         let mut status=project_status(&settings,&project)?;
-        let hash=hex::encode(Sha1::digest(project.as_bytes()));
-        let dir=directory.join(&hash[..16]);
+        let dir=root.join(checkpoint_relative(&project));
         let records=checkpoint_records(state,&project)?;
         let has_data=match fs::symlink_metadata(&dir){
             Ok(m) if m.is_dir()=>true,
@@ -162,16 +160,20 @@ pub(in crate::services::mcp_memory) fn checkpoint_write(state:&SharedStoreState,
             let project=project_path(state,need(body,"project")?)?;
             let id=need(body,"id")?;
             let key=need(body,"key")?;
-            let _=checkpoint_records(state,&project)?;
-            let hash=hex::encode(Sha1::digest(project.as_bytes()));
-            let path=format!(".antigem_bridge/checkpoints/projects/{}/records.json",&hash[..16]);
-            let mut raw=read_json(root,&path)?.ok_or_else(||missing("no checkpoints for this project"))?;
+            let relative=checkpoint_relative(&project);
+            checkpoint_directory_exists(root,Path::new(&relative),&project)?;
+            let path=format!("{relative}/records.json");
+            let snapshot=store_file(root,Path::new(&path))?.ok_or_else(||missing("no checkpoints for this project"))?;
+            // Validate the same bytes we will update, retaining unknown fields and duplicate-key errors.
+            let _:Option<Vec<CheckpointRecord>>=serde_json::from_slice(&snapshot).map_err(io::Error::other)?;
+            let mut raw:Value=serde_json::from_slice(&snapshot).map_err(io::Error::other)?;
             let record=raw.as_array_mut().ok_or_else(||invalid("invalid checkpoint records"))?.iter_mut()
                 .find(|v|field(v,"id")==id).ok_or_else(||missing("checkpoint not found"))?;
             if record["keys"].is_null(){record["keys"]=json!([]);}
             let keys=record["keys"].as_array_mut().ok_or_else(||invalid("invalid checkpoint keys"))?;
             if !keys.iter().any(|k|k.as_str()==Some(key)){keys.push(json!(key));}
-            commit(root,vec![change(root,path,Some(encode(&raw)?))?])?;
+            let before=String::from_utf8(snapshot).map_err(io::Error::other)?;
+            commit(root,vec![Change{path,before:Some(before),after:Some(encode(&raw)?)}])?;
             Ok(json!({"success":true}))
         }
         _=>Err(input("unsupported checkpoint metadata operation"))

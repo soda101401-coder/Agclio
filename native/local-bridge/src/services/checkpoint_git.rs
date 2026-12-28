@@ -349,7 +349,7 @@ fn valid_retired_name(name:&str)->bool{
     key.len()==16&&key.bytes().all(|b|b.is_ascii_hexdigit())&&valid_nonce(nonce)
 }
 fn retire_store(root:&Path,dir:&Path)->Result<PathBuf>{
-    let projects=root.join(".antigem_bridge/checkpoints/projects");
+    let projects=root.join(CHECKPOINT_PROJECTS);
     let parent=projects.parent().unwrap();
     let key=dir.file_name().and_then(|s|s.to_str()).ok_or_else(||invalid("invalid checkpoint directory"))?;
     if dir.parent()!=Some(projects.as_path())||key.len()!=16||!key.bytes().all(|b|b.is_ascii_hexdigit()){
@@ -386,7 +386,7 @@ pub(super) fn cleanup_projects(state:&SharedStoreState,settings:&Value)->Result<
     let root=&state.home_dir;
     let mut errors=Vec::new();
     cleanup_retired(root,&mut errors)?;
-    let relative=".antigem_bridge/checkpoints/projects";
+    let relative=CHECKPOINT_PROJECTS;
     target(root,Path::new(&format!("{relative}/.sentinel")),false)?;
     let entries=match fs::read_dir(root.join(relative)){
         Ok(entries)=>entries,
@@ -404,8 +404,7 @@ pub(super) fn cleanup_projects(state:&SharedStoreState,settings:&Value)->Result<
             let meta=read_json(root,&format!("{relative}/{name}/project.json"))?
                 .ok_or_else(||invalid("checkpoint project metadata missing"))?;
             let project=need(&meta,"path")?.to_owned();
-            let hash=hex::encode(Sha1::digest(project.as_bytes()));
-            if &hash[..16]!=name.as_str(){return Err(invalid("checkpoint project identity mismatch"));}
+            if checkpoint_project_key(&project)!=name{return Err(invalid("checkpoint project identity mismatch"));}
             let mut store=Store::open_storage(state,project,settings.clone())?;
             // Even without size limits or expired records, previews and
             // interrupted snapshots leave unreachable objects behind.
@@ -454,8 +453,7 @@ pub(super) fn dispatch(state:&SharedStoreState,route:&str,body:&Value)->Result<V
     }
     if route=="delete"{
         // A project with no store can still have a saved tracking decision.
-        let hash=hex::encode(Sha1::digest(project.as_bytes()));
-        let relative=format!(".antigem_bridge/checkpoints/projects/{}/project.json",&hash[..16]);
+        let relative=format!("{}/project.json",checkpoint_relative(&project));
         if read_json(&state.home_dir,&relative)?.is_none(){
             let dir=state.home_dir.join(&relative).parent().unwrap().to_path_buf();
             if fs::symlink_metadata(dir).is_ok(){return Err(invalid("checkpoint project metadata missing"));}

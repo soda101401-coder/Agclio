@@ -519,3 +519,34 @@ fn manual_memory_roundtrip_retains_format_and_index() {
             .is_none()
     );
 }
+
+#[test]
+fn checkpoint_bind_keeps_unrecognized_fields_and_does_not_open_git() {
+    let home = tempfile::tempdir().unwrap();
+    let state = SharedStoreState { home_dir: home.path().into(), memory_namespace: None };
+    let project = home.path().canonicalize().unwrap().join("absent-project");
+    let project = project.to_str().unwrap();
+    let dir = home.path().join(checkpoint_relative(project));
+    let body = json!({"project":project,"id":"cp","key":"message"});
+    assert_eq!(locked(&state, || checkpoint_write(&state, "bind", &body)).unwrap_err().kind(), io::ErrorKind::NotFound);
+    assert!(!dir.exists());
+
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("records.json");
+    fs::write(dir.join("project.json"), json!({"path":project}).to_string()).unwrap();
+    let fixture = r#"[{"id":"cp","id":"cp","time":1,"kind":"turn","units":[]}]"#;
+    fs::write(&file, fixture).unwrap();
+    assert!(locked(&state, || checkpoint_write(&state, "bind", &body)).is_err());
+    assert_eq!(fs::read_to_string(&file).unwrap(), fixture);
+
+    let mut expected = json!([{"id":"cp","time":1,"kind":"turn","units":[{"tree":"existing","future":true}]}]);
+    fs::write(&file, expected.to_string()).unwrap();
+    for _ in 0..2 {
+        assert_eq!(locked(&state, || checkpoint_write(&state, "bind", &body)).unwrap()["success"], true);
+    }
+    expected[0]["keys"] = json!(["message"]);
+    assert_eq!(serde_json::from_slice::<Value>(&fs::read(&file).unwrap()).unwrap(), expected);
+    assert_eq!(checkpoint_lookup(&state, &json!({"project":project,"keys":["message"]})).unwrap()["checkpoints"]["message"]["id"], "cp");
+    assert!(!dir.join("git").exists() && !dir.join("index").exists());
+    assert!(!home.path().join(JOURNAL).exists());
+}

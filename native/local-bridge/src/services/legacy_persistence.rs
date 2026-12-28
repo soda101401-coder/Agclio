@@ -32,12 +32,15 @@ fn regular(root: &Path, relative: &Path) -> Result<PathBuf> {
     }
     Ok(path)
 }
-fn json_file<T: serde::de::DeserializeOwned>(root: &Path, path: &Path) -> Result<Option<T>> {
+fn store_file(root: &Path, path: &Path) -> Result<Option<Vec<u8>>> {
     match regular(root, path) {
-        Ok(file) => serde_json::from_slice(&fs::read(file)?).map(Some).map_err(io::Error::other),
+        Ok(file) => fs::read(file).map(Some),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
     }
+}
+fn json_file<T: serde::de::DeserializeOwned>(root: &Path, path: &Path) -> Result<Option<T>> {
+    store_file(root, path)?.map(|bytes| serde_json::from_slice(&bytes).map_err(io::Error::other)).transpose()
 }
 fn null_default<'de, D, T>(deserializer: D) -> std::result::Result<T, D::Error>
 where D: serde::Deserializer<'de>, T: Deserialize<'de> + Default {
@@ -259,21 +262,35 @@ impl CheckpointRecord {
         out
     }
 }
+const CHECKPOINT_PROJECTS: &str = ".antigem_bridge/checkpoints/projects";
+
+fn checkpoint_project_key(project: &str) -> String {
+    hex::encode(&Sha1::digest(project.as_bytes())[..8])
+}
+
+fn checkpoint_relative(project: &str) -> String {
+    format!("{CHECKPOINT_PROJECTS}/{}", checkpoint_project_key(project))
+}
+
+fn checkpoint_directory_exists(root: &Path, directory: &Path, project: &str) -> Result<bool> {
+    let meta: Option<Value> = json_file(root, &directory.join("project.json"))?;
+    match meta {
+        Some(meta) if meta.get("path").and_then(Value::as_str) == Some(project) => Ok(true),
+        Some(_) => Err(invalid("checkpoint project identity mismatch")),
+        None => match fs::symlink_metadata(root.join(directory)) {
+            Ok(_) => Err(invalid("checkpoint project metadata missing")),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e),
+        },
+    }
+}
+
 fn checkpoint_records(state: &SharedStoreState, input: &str) -> Result<Vec<CheckpointRecord>> {
     let project = project_path(state, input)?;
-    let hash = hex::encode(Sha1::digest(project.as_bytes()));
-    let directory = Path::new(".antigem_bridge/checkpoints/projects").join(&hash[..16]);
-    let meta: Option<Value> = json_file(&state.home_dir, &directory.join("project.json"))?;
-    if let Some(meta) = meta {
-        if meta.get("path").and_then(Value::as_str) != Some(project.as_str()) {
-            return Err(invalid("checkpoint project identity mismatch"));
-        }
-    } else {
-        match fs::symlink_metadata(state.home_dir.join(&directory)) {
-            Ok(_) => return Err(invalid("checkpoint project metadata missing")),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(e) => return Err(e),
-        }
+    let relative = checkpoint_relative(&project);
+    let directory = Path::new(&relative);
+    if !checkpoint_directory_exists(&state.home_dir, directory, &project)? {
+        return Ok(Vec::new());
     }
     let mut records: Vec<CheckpointRecord> = json_file::<Option<Vec<CheckpointRecord>>>(&state.home_dir, &directory.join("records.json"))?
         .flatten().unwrap_or_default();

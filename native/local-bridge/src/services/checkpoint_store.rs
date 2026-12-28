@@ -15,8 +15,7 @@ impl<'a> Store<'a>{
         self.disk.as_deref().ok_or_else(||input("checkpoint operation requires a bound worktree"))
     }
     fn open_inner(state:&'a SharedStoreState,project:String,settings:Value,create:bool,disk:Option<PathBuf>)->Result<Self>{
-        let hash=hex::encode(Sha1::digest(project.as_bytes()));
-        let relative=format!(".antigem_bridge/checkpoints/projects/{}",&hash[..16]);
+        let relative=checkpoint_relative(&project);
         let dir=state.home_dir.join(&relative);
         // Never snapshot a directory containing its own checkpoint store.
         if disk.as_ref().is_some_and(|d|dir.starts_with(d)||d.starts_with(state.home_dir.join(".antigem_bridge"))){
