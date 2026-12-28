@@ -201,12 +201,6 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     private val inFlightWakeRecipients = ConcurrentHashMap.newKeySet<String>()
     private val pendingWakeRecipients = ConcurrentHashMap.newKeySet<String>()
 
-    fun refreshControlHealth() {
-        jobScope.launch {
-            controlChannel.refreshHealth()
-        }
-    }
-
     suspend fun dismissRecoveredNode(sessionId: String): Boolean {
         val authority = controlChannel.liveSnapshot.value ?: return false
         val row = graphSnapshot.value?.nodes?.firstOrNull { it.sessionId == sessionId && it.isInterrupted } ?: return false

@@ -292,11 +292,6 @@ object RustOpenCodeRuntime {
 
     fun isStarting(runtimeId: String): Boolean = instances[runtimeId]?.starting == true
 
-    suspend fun connectionHealthy(context: Context, runtimeId: String): Boolean = withContext(Dispatchers.IO) {
-        val connection = activeConnection(context, runtimeId) ?: return@withContext false
-        probeVersion(connection) != null && LocalServerManager.isCurrentRustHost(connection.host)
-    }
-
     suspend fun status(context: Context): Status = withContext(Dispatchers.IO) {
         val id = RuntimeEnvironments.current(context).id
         if (isStarting(id)) {

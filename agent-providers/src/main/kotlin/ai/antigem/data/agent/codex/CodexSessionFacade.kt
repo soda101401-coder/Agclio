@@ -597,9 +597,6 @@ class CodexSessionFacade(
     internal fun workspacePath(conv: Conversation): String? =
         conv.workspaceUri.removePrefix("file://").takeIf { it.startsWith("/") }
 
-    internal fun threadOnBinding(id: String, binding: RustCodexRuntime.Binding?): Boolean =
-        binding == null || client.runtimeIdForThread(id) == binding.runtime.identity.id
-
     internal fun executionDirectory(
         conversation: Conversation,
         pinnedRuntime: ai.antigem.data.local.RuntimeEnvironment? = null,

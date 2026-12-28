@@ -40,8 +40,6 @@ import org.json.JSONObject
 import java.util.UUID
 import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.local.RustPermissionManager
-import ai.antigem.data.local.LocalCliSandboxPrefs
-import ai.antigem.data.local.LocalCliSandboxAgent
 import ai.antigem.data.local.LocalServerManager
 import kotlinx.coroutines.CoroutineScope
 
@@ -517,9 +515,6 @@ class AgySecuritySettingsManager(
 
     fun updateGlobalTerminalSandbox(enabled: Boolean, onComplete: ((Boolean) -> Unit)? = null) =
         updateGlobal(sandbox = enabled, onComplete = onComplete)
-
-    private fun localSandboxDisabled(): Boolean = LocalServerManager.ownsAgyHub() &&
-        !LocalCliSandboxPrefs.isEnabled(context, LocalCliSandboxAgent.AGY)
 
     fun updateProjectReview(project: AgyHubClient.ProjectItem, review: String, onComplete: ((Boolean) -> Unit)? = null) =
         patchProject(project, review = review, onComplete = onComplete)

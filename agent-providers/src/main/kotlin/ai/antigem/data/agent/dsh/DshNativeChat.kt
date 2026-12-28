@@ -199,7 +199,7 @@ class DshNativeChat(
         val selected = runtime()
         val remoteOrigin = remoteRoute?.identity()?.first
         val initialBridge = RustPublicServices.sharedBridgeScope()
-        val instance = if (remoteOrigin != null) requireNotNull(remoteRoute).ensure(retireLegacyConnection = false)
+        val instance = if (remoteOrigin != null) requireNotNull(remoteRoute).ensure()
             else warm(selected, false)
         val generation = LocalServerManager.rustHostConnection().generation
         fun current(): Boolean = (!localBridgeOnly || !AuthPreferences.isRemoteEndpoint()) && profile() == boundProfile &&
@@ -229,7 +229,7 @@ class DshNativeChat(
         if (!allowWake && localBridge && LocalServerManager.rustHostConnection().generation == null) return null
         val initialRoute=RustPublicServices.sharedBridgeScope()
         val instance = when {
-            direct != null && allowWake -> checkNotNull(remoteRoute).ensure(retireLegacyConnection = false)
+            direct != null && allowWake -> checkNotNull(remoteRoute).ensure()
             direct != null -> remoteRoute?.instance() ?: return null
             allowWake -> warm(selected, true)
             else -> selected
