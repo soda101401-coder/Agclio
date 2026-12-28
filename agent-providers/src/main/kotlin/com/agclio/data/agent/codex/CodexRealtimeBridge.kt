@@ -228,9 +228,7 @@ class CodexRealtimeBridge internal constructor(
             check(target.isCurrent()) { "The original voice conversation is no longer active." }
             val client = target.client
             val binding = target.binding
-            val account = client.readOnBinding(binding, "account/read", buildJsonObject {
-                put("refreshToken", false)
-            }, 8_000L) as? JsonObject
+            val account = client.readAccountOnBinding(binding, 8_000, 2_000, target.isCurrent).getOrThrow() as? JsonObject
             check(target.isCurrent()) { "The original voice conversation is no longer active." }
             return CodexRealtimeBridge(
                 target.threadId, scope, codexUsesPeerAudio(account),

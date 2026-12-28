@@ -419,9 +419,8 @@ internal suspend fun CodexSessionFacade.revokeNativeRemoteClientImpl(environment
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
 internal suspend fun CodexSessionFacade.memoryAccount(binding: RustCodexRuntime.Binding) : CodexAccount? {
-    val response = client.rpc("account/read", buildJsonObject { put("refreshToken", false) },
-        binding = binding).getOrThrow().obj() ?: error("Invalid Codex account response")
-    return response.o("account")?.let { CodexAccount(it.str("type").orEmpty(), it.str("email"), it.str("planType")) }
+    val response = client.readAccountOnBinding(binding).getOrThrow().obj() ?: error("Invalid Codex account response")
+    return codexAccountOf(response)
 }
 
 internal suspend fun CodexSessionFacade.verifyMemoryBinding(binding: RustCodexRuntime.Binding, expectedAccount: CodexAccount?) {

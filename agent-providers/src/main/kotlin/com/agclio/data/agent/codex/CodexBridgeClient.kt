@@ -18,6 +18,9 @@ import com.agclio.data.agent.opencode.str
 import com.agclio.data.preferences.AuthPreferences
 import com.agclio.data.remote.AgyBridgeService
 import com.agclio.data.remote.RemoteServerManager
+import com.agclio.data.session.AgclioSessionClient
+import com.agclio.data.session.AgclioV2ServicesClient
+import com.agclio.data.session.ProviderId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -29,7 +32,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -300,17 +302,56 @@ class CodexBridgeClient(
         rpcEnvelope(method, params, binding = binding, allowLocalStart = expectedRemote == null,
             expectedRemote = expectedRemote).map { it.result }
 
-    internal fun sessionClient(binding: RustCodexRuntime.Binding): com.agclio.data.session.AgclioSessionClient =
-        com.agclio.data.session.AgclioSessionClient(
+    private fun bindingHeaders(binding: RustCodexRuntime.Binding): Map<String, String> = mapOf(
+        binding.session.authHeaderName to "1",
+        AgclioSessionClient.CODEX_GENERATION_HEADER to binding.generation.toString(),
+    )
+
+    internal fun sessionClient(binding: RustCodexRuntime.Binding): AgclioSessionClient =
+        AgclioSessionClient(
             baseUrlProvider = { binding.session.baseUrl },
-            headersProvider = {
-                mapOf(
-                    binding.session.authHeaderName to "1",
-                    com.agclio.data.session.AgclioSessionClient.CODEX_GENERATION_HEADER to binding.generation.toString(),
-                )
-            },
+            headersProvider = { bindingHeaders(binding) },
             httpClient = directClient,
         )
+
+    /** Read native account state without waking, rediscovering, or switching hosts. */
+    internal suspend fun readAccountOnBinding(
+        binding: RustCodexRuntime.Binding,
+        timeoutMs: Long = 120_000,
+        transportGraceMs: Long = 30_000,
+        ownerCurrent: () -> Boolean = { true },
+    ): Result<JsonElement> = readAuthOnBinding(binding, "status", buildJsonObject {
+        put("refreshToken", false)
+        put("timeoutMs", timeoutMs)
+    }, timeoutMs + transportGraceMs, ownerCurrent)
+
+    internal suspend fun readRateLimitsOnBinding(
+        binding: RustCodexRuntime.Binding,
+        ownerCurrent: () -> Boolean,
+    ): Result<JsonElement> = readAuthOnBinding(binding, "rate_limits", buildJsonObject {
+        put("timeoutMs", 10_000)
+    }, 15_000, ownerCurrent)
+
+    private suspend fun readAuthOnBinding(
+        binding: RustCodexRuntime.Binding,
+        action: String,
+        params: JsonObject,
+        transportMs: Long,
+        ownerCurrent: () -> Boolean,
+    ): Result<JsonElement> {
+        val runtimeId = binding.runtime.id
+        val http = directClient.newBuilder().readTimeout(transportMs, TimeUnit.MILLISECONDS)
+            .callTimeout(transportMs, TimeUnit.MILLISECONDS).build()
+        return AgclioV2ServicesClient(
+            baseUrlProvider = { binding.session.baseUrl },
+            headersProvider = { bindingHeaders(binding) },
+            httpClient = http,
+        ).providerAuthAction(
+            ProviderId.CODEX, action, params, profile = binding.profile, runtimeId = runtimeId,
+            mayDispatch = { context?.let { RustCodexRuntime.isActiveBinding(it, binding) } == true && ownerCurrent() },
+            allowHostWake = false,
+        ).mapCatching { nativeAuthReadResult(it, runtimeId) }
+    }
 
     internal data class RpcEnvelope(val result: JsonElement, val eventNextSeq: Long?)
 
@@ -409,8 +450,7 @@ class CodexBridgeClient(
     internal suspend fun readOnBinding(binding: RustCodexRuntime.Binding, method: String,
         params: JsonElement, timeoutMs: Long): JsonElement = withContext(Dispatchers.IO) {
         require(method in setOf("config/read", "fs/readDirectory", "fs/getMetadata", "fs/readFile",
-            "thread/read", "thread/turns/list", "mcpServerStatus/list", "account/read"))
-        if (method == "account/read") require(params.obj()?.get("refreshToken") == JsonPrimitive(false))
+            "thread/read", "thread/turns/list", "mcpServerStatus/list"))
         requirePinnedBinding(binding)
         val body = buildJsonObject {
             put("method", method)

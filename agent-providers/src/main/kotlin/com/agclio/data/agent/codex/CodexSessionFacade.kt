@@ -279,7 +279,12 @@ class CodexSessionFacade(
     suspend fun prepareRustCommand(profile: String, command: String, id: String?, params: JsonObject) =
         prepareRustChatCommand(profile, command, id, params)
 
-    data class NativeThreadAccount(val state: CodexState, val account: CodexAccount?, val limits: CodexRateLimits?)
+    data class NativeThreadAccount(
+        val state: CodexState,
+        val account: CodexAccount?,
+        val limits: CodexRateLimits?,
+        internal val bindingId: String? = null,
+    )
     suspend fun nativeThreadAccount(threadId: String): NativeThreadAccount? = nativeThreadAccountImpl(threadId)
     suspend fun refreshFocusedNativeAccount(threadId: String) = refreshFocusedNativeAccountImpl(threadId)
     suspend fun interrupt(threadId: String): Result<Unit> = runCatching {

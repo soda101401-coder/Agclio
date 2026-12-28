@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "codex_auth_action.rs"]
+mod auth_action;
+
 fn check_control_owner(consent: Option<u64>, actual: Option<u64>) -> Result<(), DriverError> {
     if consent.is_some() && consent != actual {
         return Err(DriverError::conflict("Codex permission or plan scope changed; confirm the control again"));
@@ -285,22 +288,8 @@ impl ProviderDriver for CodexDriver {
         })
     }
 
-    fn auth_action<'a>(&'a self,ctx:&'a DriverContext,action:&'a str,params:Value)->BoxFuture<'a,Result<Value,DriverError>>{
-        Box::pin(async move{
-            let mut ctx=ctx.clone();let mut params=params;
-            if let Some(generation)=params.get("generation"){let generation=generation.as_u64().ok_or_else(||DriverError::bad_request("Invalid Codex generation"))?;if ctx.codex_generation.is_some_and(|current|current!=generation){return Err(DriverError::conflict("Codex auth generation changed"));}ctx.codex_generation=Some(generation);if let Some(obj)=params.as_object_mut(){obj.remove("generation");}}
-            let ctx=&ctx;
-            if action=="login_transaction"{let scope=self.ready_provider_context(ctx,false).await?;let native=self.resolve_codex(&scope)?;if ctx.codex_generation.is_some_and(|g|g!=native.generation()){return Err(DriverError::conflict("Codex auth generation changed"));}return Ok(native.login_transaction().await)}
-            let native=match action{"login"|"loginStart"|"login-start"|"login_start"=>"account/login/start","loginCancel"|"login-cancel"|"login_cancel"=>"account/login/cancel","logout"=>"account/logout","loginStatus"|"login-state"|"login_state"|"status"=>"account/read","rate_limits"=>"account/rateLimits/read",_=>return Err(DriverError::not_implemented("Unsupported native Codex auth action"))};
-            let scope=self.ready_provider_context(ctx,native!="account/login/cancel").await?;
-            let live=self.resolve_codex(&scope).ok();
-            if ctx.codex_generation.is_some_and(|g|live.as_ref().is_some_and(|native|native.generation()!=g)){return Err(DriverError::conflict("Codex auth generation changed"));}
-            let(method,wire,timeout)=resolve_codex_native_action(native,"provider-auth",params)?;
-            let receipt=self.rpc(&scope,method,wire,timeout).await?;
-            let result=extract_rpc_result(&receipt)?.clone();
-            let transaction=if let Some(native)=live{native.login_transaction().await}else{Value::Null};
-            Ok(json!({"success":true,"runtimeId":scope.runtime_id,"result":result,"transaction":transaction}))
-        })
+    fn auth_action<'a>(&'a self, ctx: &'a DriverContext, action: &'a str, params: Value) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(auth_action::dispatch(self, ctx, action, params))
     }
 
     fn native_auth_stream(self:Arc<Self>,ctx:DriverContext,action:String,ws:axum::extract::ws::WebSocketUpgrade)->BoxFuture<'static,axum::response::Response>{Box::pin(async move{

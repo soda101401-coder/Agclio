@@ -92,8 +92,7 @@ private data class BackgroundNativeScope(
 
 private suspend fun CodexSessionFacade.readBackgroundScope(id: String, binding: RustCodexRuntime.Binding): BackgroundNativeScope? {
     return try {
-        val account = client.readOnBinding(binding, "account/read", buildJsonObject { put("refreshToken", false) }, 4_000)
-            .obj().o("account")
+        val account = client.readAccountOnBinding(binding, 4_000, 2_000).getOrThrow().obj().o("account")
         val type = account.str("type")?.takeIf(String::isNotBlank) ?: return null
         val key = (account.str("accountId") ?: account.str("email"))?.takeIf(String::isNotBlank) ?: return null
         val thread = client.readOnBinding(binding, "thread/read", buildJsonObject {

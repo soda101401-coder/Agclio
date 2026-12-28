@@ -93,12 +93,11 @@ internal suspend fun CodexSessionFacade.refreshAccountOn(binding: RustCodexRunti
         .onSuccess { res ->
             if (!current()) return@onSuccess
             val o = res.obj()
-            val acc = o.o("account")
-            val next = acc?.let { CodexAccount(it.str("type").orEmpty(), it.str("email"), it.str("planType")) }
+            val next = codexAccountOf(o)
             if (_account.value != next) _rateLimits.value = null
             _account.value = next
             _state.value = nativeAccountState(o)
-            if (acc != null) refreshRateLimitsOn(binding, origin, next)
+            if (next != null) refreshRateLimitsOn(binding, origin, next)
         }
         .onFailure { e ->
             if (!current() || ignoreTransientFailure) return@onFailure
@@ -444,26 +443,25 @@ internal suspend fun CodexSessionFacade.nativeThreadAccountImpl(threadId: String
     val runtimeId = nativeRuntimeId(threadId) ?: return null
     val offline = CodexSessionFacade.NativeThreadAccount(CodexState.OFFLINE, null, null)
     val binding = RustCodexRuntime.existingBinding(application, runtimeId) ?: return offline
-    val accountResult = client.rpc("account/read", buildJsonObject { put("refreshToken", false) },
-        timeoutMs = 12_000, binding = binding)
+    fun ownerCurrent() = nativeRuntimeId(threadId) == runtimeId
+    val accountResult = client.readAccountOnBinding(binding, 12_000, 5_000, ::ownerCurrent)
     val response = accountResult.getOrNull().obj() ?: run {
         val failure = accountResult.exceptionOrNull()
         val isTransientTimeout = failure is java.net.SocketTimeoutException ||
             failure is kotlinx.coroutines.TimeoutCancellationException ||
             failure?.message.orEmpty().let { it.contains("timeout", ignoreCase = true) || it.contains("timed out", ignoreCase = true) }
-        if (isTransientTimeout && RustCodexRuntime.isActiveBinding(application, binding) && nativeRuntimeId(threadId) == runtimeId) {
-            return _focusedNativeAccount.value?.takeIf { it.first == threadId && it.second.state != CodexState.OFFLINE }?.second
-                ?: CodexSessionFacade.NativeThreadAccount(CodexState.CHECKING, null, null)
+        if (isTransientTimeout && RustCodexRuntime.isActiveBinding(application, binding) && ownerCurrent()) {
+            return _focusedNativeAccount.value?.takeIf {
+                it.first == threadId && it.second.bindingId == binding.bindingId && it.second.state != CodexState.OFFLINE
+            }?.second ?: CodexSessionFacade.NativeThreadAccount(CodexState.CHECKING, null, null)
         }
         return offline
     }
-    val account = response.o("account")?.let {
-        CodexAccount(it.str("type").orEmpty(), it.str("email"), it.str("planType"))
-    }
-    val limits = if (account != null) client.rpc("account/rateLimits/read",
-        timeoutMs = 10_000, binding = binding).getOrNull()?.obj()?.o("rateLimits")?.let { limitsOf(it) } else null
-    if (!RustCodexRuntime.isActiveBinding(application, binding) || nativeRuntimeId(threadId) != runtimeId) return offline
-    return CodexSessionFacade.NativeThreadAccount(nativeAccountState(response), account, limits)
+    val account = codexAccountOf(response)
+    val limits = if (account != null) client.readRateLimitsOnBinding(binding, ::ownerCurrent)
+        .getOrNull().obj().o("rateLimits")?.let { limitsOf(it) } else null
+    if (!RustCodexRuntime.isActiveBinding(application, binding) || !ownerCurrent()) return offline
+    return CodexSessionFacade.NativeThreadAccount(nativeAccountState(response), account, limits, binding.bindingId)
 }
 
 internal suspend fun CodexSessionFacade.refreshFocusedNativeAccountImpl(threadId: String) {
