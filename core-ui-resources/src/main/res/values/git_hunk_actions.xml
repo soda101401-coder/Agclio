@@ -1,0 +1,16 @@
+<resources>
+    <string name="git_hunk_working">Working tree</string>
+    <string name="git_hunk_staged">Staged</string>
+    <string name="git_hunk_stage">Stage hunk</string>
+    <string name="git_hunk_unstage">Unstage hunk</string>
+    <string name="git_hunk_discard">Discard hunk</string>
+    <string name="git_hunk_number">Hunk %1$d / %2$d</string>
+    <string name="git_hunk_previous">Previous</string>
+    <string name="git_hunk_next">Next</string>
+    <string name="git_hunk_no_text">No text hunks in this view</string>
+    <string name="git_conflict_ours">Keep ours</string>
+    <string name="git_conflict_theirs">Keep theirs</string>
+    <string name="git_conflict_both">Keep both</string>
+    <string name="git_hunk_confirm">Apply “%1$s” to the selected change in %2$s?</string>
+    <string name="git_hunk_commit_staged">Commit staged only</string>
+</resources>

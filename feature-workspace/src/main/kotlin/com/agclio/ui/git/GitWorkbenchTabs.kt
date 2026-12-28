@@ -70,6 +70,7 @@ internal fun GitChangesTabContent(
     onCommit: (push: Boolean) -> Unit,
     readOnly: Boolean = false,
     expandedDiffError: String? = null,
+    onCommitStaged: (() -> Unit)? = null,
 ) {
     if (snap.changes.isEmpty()) {
         DsEmptyState(
@@ -220,6 +221,15 @@ internal fun GitChangesTabContent(
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
+        if (snap.changes.any { it.staged } && onCommitStaged != null) {
+            DsButton(
+                text = stringResource(R.string.git_hunk_commit_staged),
+                kind = DsButtonKind.SECONDARY,
+                enabled = !busy && commitMsg.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onCommitStaged,
+            )
+        }
         DsActionPair(
             secondaryLabel = stringResource(R.string.agclio_git_workbench_commit_only),
             primaryLabel = stringResource(R.string.agclio_git_workbench_commit_push),

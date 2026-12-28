@@ -287,9 +287,25 @@ object WorkspaceGitRepository {
     suspend fun commit(
         context: Context, repoRoot: String, message: String, push: Boolean,
         runtime: RuntimeEnvironment = RuntimeEnvironments.current(context), selectedSnapshot: GitRepoSnapshot? = null,
+        stagedOnly: Boolean = false,
     ): Result<String> = runCatching {
         val cleanMsg = message.trim()
         require(cleanMsg.isNotEmpty()) { context.getString(R.string.agclio_git_workbench_commit_message_required) }
+        if (stagedOnly) {
+            val snapshot = checkNotNull(selectedSnapshot) { "Repository selection unavailable" }
+            check(snapshot.repoRoot == repoRoot)
+            val file = checkNotNull(snapshot.changes.firstOrNull { it.staged }) { "No staged changes" }
+            val owner = bindEditOwner(context, runtime, snapshot, file.path).getOrThrow()
+            val reply = WorkspaceWorktreesClient.request(context,runtime,"commit",owner.root,
+                repositoryId=owner.repositoryId,expectedHead=owner.head,expectedBinding=owner.binding,
+                message=cleanMsg,push=push,stagedOnly=true)
+            checkConnection(RustPublicServices.GitConnection(owner.scope, runtime.id))
+            check(reply.getValue("repositoryId").jsonPrimitive.content==owner.repositoryId &&
+                reply.getValue("repoRoot").jsonPrimitive.content==owner.root &&
+                reply.getValue("commit").jsonPrimitive.content.isNotBlank() &&
+                reply.getValue("pushed").jsonPrimitive.boolean==push) { "Commit receipt unconfirmed; refresh before retry" }
+            return@runCatching context.getString(if(push) R.string.agclio_git_workbench_pushed else R.string.agclio_git_workbench_committed,cleanMsg)
+        }
         if (shared(context, repoRoot)) {
             val scope = connection(runtime)
             check(GitApiClient.stage(repoRoot, connection = scope)) {

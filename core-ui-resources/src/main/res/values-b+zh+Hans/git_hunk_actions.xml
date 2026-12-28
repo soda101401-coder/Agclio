@@ -1,0 +1,16 @@
+<resources>
+    <string name="git_hunk_working">工作区</string>
+    <string name="git_hunk_staged">暂存区</string>
+    <string name="git_hunk_stage">暂存块</string>
+    <string name="git_hunk_unstage">取消暂存块</string>
+    <string name="git_hunk_discard">撤销块</string>
+    <string name="git_hunk_number">第 %1$d / %2$d 块</string>
+    <string name="git_hunk_previous">上一块</string>
+    <string name="git_hunk_next">下一块</string>
+    <string name="git_hunk_no_text">当前视图没有文本差异块</string>
+    <string name="git_conflict_ours">保留当前</string>
+    <string name="git_conflict_theirs">保留传入</string>
+    <string name="git_conflict_both">两者合并</string>
+    <string name="git_hunk_confirm">对 %2$s 中选中的改动执行“%1$s”？</string>
+    <string name="git_hunk_commit_staged">仅提交暂存改动</string>
+</resources>

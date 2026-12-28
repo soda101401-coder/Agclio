@@ -117,6 +117,19 @@ object WorkspaceGitHost {
                 if(old!=null)require(old.isNotEmpty()&&!old.startsWith('/')&&'\u0000' !in old&&old.split('/').all{it.isNotEmpty()&&it!="."&&it!=".."})
                 listOf("restore","--source",base,"--staged","--worktree","--",file())+listOfNotNull(old)
             }
+            "hunk_working"->listOf("diff","--no-ext-diff","--no-textconv","--no-renames","--full-index","--",file())
+            "hunk_staged"->listOf("diff","--cached","--no-ext-diff","--no-textconv","--no-renames","--full-index","--",file())
+            "conflict_entries"->listOf("ls-files","--unmerged","-z","--",file())
+            "conflict_diff"->listOf("diff","--cc","--no-ext-diff","--no-textconv","--",file())
+            "apply_hunk"->buildList {
+                addAll(listOf("apply","--whitespace=nowarn"))
+                if(args.getBoolean("cached")) add("--cached")
+                if(args.getBoolean("reverse")) add("--reverse")
+            }
+            "checkout_conflict"->listOf("checkout",when(args.getString("strategy")){
+                "ours"->"--ours"; "theirs"->"--theirs"; else->error("Unknown conflict strategy")
+            },"--",file())
+            "stage_file"->listOf("add","--",file())
             "stage_all"->listOf("add","-A")
             "commit_workbench"->listOf("commit","-m",args.getString("message").also{require(it.isNotBlank()&&it.toByteArray(Charsets.UTF_8).size<=32*1024&&'\u0000' !in it)})
             "push_workbench"->listOf("push")
@@ -132,7 +145,7 @@ object WorkspaceGitHost {
         // Discard inherited Git directory/index overrides: actual process working directory is the selected checkout.
         val cleanEnv=listOf("GIT_DIR","GIT_WORK_TREE","GIT_INDEX_FILE","GIT_COMMON_DIR","GIT_OBJECT_DIRECTORY","GIT_ALTERNATE_OBJECT_DIRECTORIES","GIT_CONFIG","GIT_CONFIG_COUNT","GIT_CONFIG_PARAMETERS")
         // Explicit workbench writes retain normal Git hooks and credential helpers.
-        val write=operation in setOf("discard_untracked","restore_worktree","restore_staged","stage_all","commit_workbench","push_workbench","push_upstream")
+        val write=operation in setOf("discard_untracked","restore_worktree","restore_staged","stage_all","commit_workbench","push_workbench","push_upstream","apply_hunk","checkout_conflict","stage_file")
         val readOnlyOptions=if(write)emptyList() else listOf("-c","core.fsmonitor=false","-c","core.hooksPath=/dev/null")
         val nativeCommand=if(operation=="discard_untracked")command else
             listOf("env")+cleanEnv.flatMap{listOf("-u",it)}+listOf("git","--no-optional-locks","--literal-pathspecs")+readOnlyOptions+command
@@ -147,6 +160,9 @@ object WorkspaceGitHost {
         }else nativeCommand
         val environment=if(write) mapOf("LC_ALL" to "C")
             else mapOf("GIT_TERMINAL_PROMPT" to "0","LC_ALL" to "C")
+        val input=if(operation=="apply_hunk")args.getString("patch").toByteArray(Charsets.UTF_8).also{
+            require(it.isNotEmpty()&&it.size<=2*1024*1024){"Invalid native Git patch"}
+        }else null
         val execution=runtime.start(RuntimeLaunchRequest(argv,project,environment,redirectErrorStream=false))
         val process=execution.process
         val stdout=ByteArrayOutputStream();val stderr=ByteArrayOutputStream();val buffer=ByteArray(8192)
@@ -157,7 +173,7 @@ object WorkspaceGitHost {
         }
         fun decode(bytes:ByteArray)=Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
         try{
-            process.outputStream.close()
+            process.outputStream.use { stream -> if(input!=null)stream.write(input) }
             withTimeout(90_000L){while(true){check(current()){"Workspace execution binding changed"};val n=drain(process.inputStream,stdout)+drain(process.errorStream,stderr);if(n==0){if(!process.isAlive)break;delay(20)}}}
             check(current()&&installIdentity()==installation){"Workspace execution binding changed"}
             val exit=process.exitValue();val out=decode(stdout.toByteArray());val err=decode(stderr.toByteArray())

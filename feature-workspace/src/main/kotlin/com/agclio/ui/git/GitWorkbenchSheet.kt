@@ -205,6 +205,31 @@ fun GitWorkbenchSheet(
         }
     }
 
+    fun commitChanges(snap: GitRepoSnapshot, push: Boolean, stagedOnly: Boolean) {
+        if (!targetCurrent() || busy) return
+        busy = true
+        notice = null
+        scope.launch {
+            try {
+                if (!targetCurrent()) return@launch
+                WorkspaceGitRepository.commit(context, snap.repoRoot, commitMsg, push, comparisonRuntime, snap, stagedOnly)
+                    .onSuccess { msg ->
+                        if (targetCurrent()) {
+                            commitMsg = ""
+                            expandedPath = null
+                            noticeTone = DsStatusTone.SUCCESS
+                            notice = msg
+                            reload(force = true)
+                        }
+                    }
+                    .onFailure { err -> if (targetCurrent()) {
+                        noticeTone = DsStatusTone.DANGER
+                        notice = err.message ?: context.getString(R.string.agclio_git_workbench_commit_failed)
+                    } }
+            } finally { busy = false }
+        }
+    }
+
     LaunchedEffect(owner) {
         if (snapshot == null || loading) reload()
     }
@@ -433,26 +458,8 @@ fun GitWorkbenchSheet(
                                     },
                                     onRequestDiscard = { pendingDiscard = snap to it },
                                     onCommitMsgChange = { commitMsg = it },
-                                    onCommit = { push ->
-                                        busy = true
-                                        notice = null
-                                        scope.launch {
-                                            if (!targetCurrent()) return@launch
-                                            WorkspaceGitRepository.commit(context, snap.repoRoot, commitMsg, push, comparisonRuntime, snap)
-                                                .onSuccess { msg ->
-                                                    commitMsg = ""
-                                                    expandedPath = null
-                                                    noticeTone = DsStatusTone.SUCCESS
-                                                    notice = msg
-                                                    reload(force = true)
-                                                }
-                                                .onFailure { err ->
-                                                    noticeTone = DsStatusTone.DANGER
-                                                    notice = err.message ?: context.getString(R.string.agclio_git_workbench_commit_failed)
-                                                }
-                                            busy = false
-                                        }
-                                    },
+                                    onCommit = { push -> commitChanges(snap, push, false) },
+                                    onCommitStaged = { commitChanges(snap, false, true) },
                                 )
                             } else {
                                 DsMorphingContent(
@@ -548,7 +555,18 @@ fun GitWorkbenchSheet(
     }
 
     fullDiff?.let { (path, diff) ->
-        GitFullDiffDialog(path = path, diff = diff, onDismiss = { fullDiff = null })
+        val selected = snapshot
+        val change = selected?.changes?.firstOrNull { it.path == path }
+        if (selected != null && change != null && !change.untracked &&
+            !com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint()) {
+            GitEditableDiffDialog(selected, change, comparisonRuntime, diff,
+                targetCurrent = ::targetCurrent, onChanged = {
+                    reload(force = true)
+                    if (WorkspaceGitRepository.projection.states.value[owner]?.snapshot?.changes
+                            ?.none { it.path == path } == true) fullDiff = null
+                },
+                onDismiss = { fullDiff = null })
+        } else GitFullDiffDialog(path = path, diff = diff, onDismiss = { fullDiff = null })
     }
 
     pendingDiscard?.let { (selected,change) ->
