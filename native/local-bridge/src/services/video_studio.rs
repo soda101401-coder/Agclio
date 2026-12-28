@@ -24,7 +24,7 @@ use std::sync::Arc;
 use axum::extract::{DefaultBodyLimit, Path as AxumPath, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -42,6 +42,7 @@ mod jobs;
 mod timeline;
 mod range_edits;
 mod storyboard;
+mod trends;
 #[cfg(test)]
 mod tests;
 use mcp::video_mcp;
@@ -49,6 +50,8 @@ use super::ws_hub::WsHub;
 
 const BUILTIN_VIDEO_SKILL_MD: &str = include_str!("../../../../docs/skills/video-edit/SKILL.md");
 const BUILTIN_SKILL_MARKER: &str = "<!-- agclio-builtin-skill: video-edit -->";
+const BUILTIN_TREND_SKILL_MD: &str = include_str!("../../../../docs/skills/video-trend/SKILL.md");
+const BUILTIN_TREND_SKILL_MARKER: &str = "<!-- agclio-builtin-skill: video-trend -->";
 const MAX_SESSION_BODY_BYTES: usize = 4 * 1024 * 1024;
 const MAX_MCP_BODY_BYTES: usize = 64 * 1024;
 
@@ -107,6 +110,7 @@ struct VideoStudioState {
     ws_hub: WsHub,
     sessions: Arc<Mutex<HashMap<String, SessionRecord>>>,
     mutations: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
+    trends_lock: Arc<Mutex<()>>,
     host_requests: Option<HostRequests>,
     jobs: jobs::ExportJobs,
     host_work: Arc<AtomicUsize>,
@@ -170,6 +174,7 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf, ws_hub
         ws_hub,
         sessions: Arc::new(Mutex::new(HashMap::new())),
         mutations: Arc::new(Mutex::new(HashMap::new())),
+        trends_lock: Arc::new(Mutex::new(())),
         host_requests,
         jobs: jobs::ExportJobs::default(),
         host_work,
@@ -217,6 +222,13 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf, ws_hub
         .route("/api/video/jobs/{job_id}", get(jobs::status))
         .route("/api/video/jobs/{job_id}/finish", post(jobs::finish))
         .route("/api/video/jobs/{job_id}/cancel", post(jobs::cancel))
+        .route(
+            "/api/video/trends",
+            get(trends::http_list_trends)
+                .post(trends::http_capture_trend)
+                .layer(DefaultBodyLimit::max(MAX_SESSION_BODY_BYTES)),
+        )
+        .route("/api/video/trends/{snapshot_id}", delete(trends::http_delete_trend))
         .route("/api/video/skill/sync", post(sync_builtin_skill))
         .route(
             "/api/mcp/video",
@@ -247,7 +259,12 @@ fn generate_plan_id() -> String {
 
 /// Safely materializes `<home>/.agclio/skills/video-edit/SKILL.md` without following symlinks
 /// or overwriting user-customized copies that removed our managed header marker.
-pub(crate) fn ensure_builtin_video_skill(home_dir: &Path) -> io::Result<PathBuf> {
+fn ensure_builtin_skill(
+    home_dir: &Path,
+    skill_name: &str,
+    content: &str,
+    marker: &str,
+) -> io::Result<PathBuf> {
     let skills_root = home_dir.join(".agclio").join("skills");
     fs::create_dir_all(&skills_root)?;
     if fs::symlink_metadata(&skills_root)?.file_type().is_symlink() {
@@ -257,12 +274,12 @@ pub(crate) fn ensure_builtin_video_skill(home_dir: &Path) -> io::Result<PathBuf>
         ));
     }
 
-    let skill_dir = skills_root.join("video-edit");
+    let skill_dir = skills_root.join(skill_name);
     if let Ok(meta) = fs::symlink_metadata(&skill_dir) {
         if meta.file_type().is_symlink() || !meta.is_dir() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "Refusing to write built-in skill through redirected video-edit path",
+                format!("Refusing to write built-in skill through redirected {skill_name} path"),
             ));
         }
     } else {
@@ -278,15 +295,31 @@ pub(crate) fn ensure_builtin_video_skill(home_dir: &Path) -> io::Result<PathBuf>
             ));
         }
         let existing = fs::read_to_string(&target)?;
-        if existing == BUILTIN_VIDEO_SKILL_MD || !existing.contains(BUILTIN_SKILL_MARKER) {
+        if existing == content || !existing.contains(marker) {
             return Ok(target);
         }
     }
 
     let tmp = skill_dir.join(".SKILL.md.tmp");
-    fs::write(&tmp, BUILTIN_VIDEO_SKILL_MD)?;
+    fs::write(&tmp, content)?;
     fs::rename(&tmp, &target)?;
     Ok(target)
+}
+
+pub(crate) fn ensure_builtin_video_skill(home_dir: &Path) -> io::Result<PathBuf> {
+    let edit_path = ensure_builtin_skill(
+        home_dir,
+        "video-edit",
+        BUILTIN_VIDEO_SKILL_MD,
+        BUILTIN_SKILL_MARKER,
+    )?;
+    let _ = ensure_builtin_skill(
+        home_dir,
+        "video-trend",
+        BUILTIN_TREND_SKILL_MD,
+        BUILTIN_TREND_SKILL_MARKER,
+    );
+    Ok(edit_path)
 }
 
 fn persist_record_blocking(store_dir: &Path, record: &SessionRecord) -> io::Result<()> {

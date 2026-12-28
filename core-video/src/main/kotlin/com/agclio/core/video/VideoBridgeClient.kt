@@ -119,6 +119,27 @@ class VideoBridgeClient(
         val error: String? = null,
     )
 
+    @Serializable
+    private data class TrendListEnvelope(
+        val success: Boolean = false,
+        val snapshots: List<TrendSnapshotSummary> = emptyList(),
+        val error: String? = null,
+    )
+
+    @Serializable
+    private data class TrendCaptureEnvelope(
+        val success: Boolean = false,
+        val summary: TrendSnapshotSummary? = null,
+        val error: String? = null,
+    )
+
+    @Serializable
+    private data class TrendDeleteEnvelope(
+        val success: Boolean = false,
+        val deleted: Boolean = false,
+        val error: String? = null,
+    )
+
     data class SessionSnapshot(
         val activeVersion: Int,
         val versionCount: Int,
@@ -282,6 +303,36 @@ class VideoBridgeClient(
         receipt
     }
 
+    suspend fun listTrends(scope: Scope? = null): List<TrendSnapshotSummary> = scoped(scope) { captured ->
+        val env = getJson<TrendListEnvelope>("${captured.baseUrl}/api/video/trends", captured.headers)
+        if (!env.success) throw IOException(env.error ?: "读取热点快照失败")
+        env.snapshots
+    }
+
+    suspend fun captureTrend(
+        request: CaptureTrendRequest,
+        scope: Scope? = null,
+    ): TrendSnapshotSummary = scoped(scope) { captured ->
+        val env = postJson<TrendCaptureEnvelope>(
+            "${captured.baseUrl}/api/video/trends",
+            captured.headers,
+            json.encodeToString(request),
+        )
+        if (!env.success || env.summary == null) {
+            throw IOException(env.error ?: "保存热点快照失败")
+        }
+        env.summary
+    }
+
+    suspend fun deleteTrend(snapshotId: String, scope: Scope? = null): Boolean = scoped(scope) { captured ->
+        val env = deleteJson<TrendDeleteEnvelope>(
+            "${captured.baseUrl}/api/video/trends/$snapshotId",
+            captured.headers,
+        )
+        if (!env.success) throw IOException(env.error ?: "删除热点快照失败")
+        env.deleted
+    }
+
     private inline fun <reified T> getJson(url: String, headers: Map<String, String>): T {
         val req = Request.Builder()
             .url(url)
@@ -306,6 +357,21 @@ class VideoBridgeClient(
             .url(url)
             .apply { headers.forEach { (k, v) -> header(k, v) } }
             .post(bodyJson.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful && raw.isBlank()) {
+                throw IOException("HTTP ${resp.code} from $url")
+            }
+            return json.decodeFromString(raw)
+        }
+    }
+
+    private inline fun <reified T> deleteJson(url: String, headers: Map<String, String>): T {
+        val req = Request.Builder()
+            .url(url)
+            .apply { headers.forEach { (k, v) -> header(k, v) } }
+            .delete()
             .build()
         httpClient.newCall(req).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()

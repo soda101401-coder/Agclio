@@ -50,6 +50,7 @@ enum class VideoStudioSheet {
     ASR_CONFIG,
     LINK_IMPORT,
     AI_EDIT,
+    TREND_BROWSER,
 }
 
 @Immutable

@@ -171,6 +171,18 @@ fn tool_definitions() -> Value {
                 }
             }
         }),
+        json!({
+            "name": "video_trends",
+            "description": "Read or manage vertical trend snapshots captured from Agclio's built-in Trend Browser (list summaries, get full items/excerpt, or delete).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": { "type": "string", "enum": ["list", "get", "delete"] },
+                    "snapshotId": { "type": "string", "description": "Optional snapshot ID for get/delete (get defaults to latest captured snapshot)." }
+                },
+                "required": ["action"]
+            }
+        }),
     ])
 }
 
@@ -191,7 +203,7 @@ pub(super) async fn video_mcp(
                     "protocolVersion": protocol,
                     "capabilities": { "tools": { "listChanged": false } },
                     "serverInfo": { "name": "agclio-video", "version": "1.0.0" },
-                    "instructions": "agclio-video: inspect sessions with video_inspect, read compact transcripts with video_transcript, apply incremental edits with video_plan, and trigger device export with video_export."
+                    "instructions": "agclio-video: read captured Trend Browser snapshots with video_trends, inspect sessions with video_inspect, read compact transcripts with video_transcript, apply incremental edits with video_plan, and trigger device export with video_export."
                 }),
             )
         }
@@ -214,6 +226,12 @@ pub(super) async fn handle_mcp_tool(
     tool_name: &str,
     args: Value,
 ) -> Response {
+    if tool_name == "video_trends" {
+        return match trends::handle_mcp_trends(state, args).await {
+            Ok(text) => mcp_tool_text(id, text, false),
+            Err(err) => mcp_tool_text(id, err, true),
+        };
+    }
     if tool_name == "video_session" {
         let action = args.get("action").and_then(Value::as_str).unwrap_or("list");
         return match action {

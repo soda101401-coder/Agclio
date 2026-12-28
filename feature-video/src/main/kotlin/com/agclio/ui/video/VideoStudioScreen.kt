@@ -131,6 +131,7 @@ fun VideoStudioScreen(
         VideoStudioTopBar(
             state = state,
             onBack = onNavigateBack,
+            onOpenTrendBrowser = { controller.openSheet(VideoStudioSheet.TREND_BROWSER) },
             onUndo = controller::undoVersion,
             onOpenExport = { controller.openSheet(VideoStudioSheet.EXPORT) },
         )
@@ -201,6 +202,7 @@ fun VideoStudioScreen(
                     onResumeSession = controller::openSession,
                     onPickVideo = launchPicker,
                     onOpenLinkImport = { controller.openSheet(VideoStudioSheet.LINK_IMPORT) },
+                    onOpenTrendBrowser = { controller.openSheet(VideoStudioSheet.TREND_BROWSER) },
                     onOpenAsrConfig = { controller.openSheet(VideoStudioSheet.ASR_CONFIG) },
                     modifier = Modifier.weight(1f),
                 )
@@ -383,6 +385,14 @@ fun VideoStudioScreen(
                 onDismiss = controller::dismissSheet,
             )
         }
+        VideoStudioSheet.TREND_BROWSER -> {
+            VideoTrendBrowserSheet(
+                activePlanId = state.plan?.planId,
+                activeFileName = state.plan?.probe?.fileName,
+                onSubmitToAi = onAskAiToEdit,
+                onDismiss = controller::dismissSheet,
+            )
+        }
         VideoStudioSheet.NONE -> Unit
     }
 }
@@ -391,6 +401,7 @@ fun VideoStudioScreen(
 private fun VideoStudioTopBar(
     state: VideoStudioUiState,
     onBack: () -> Unit,
+    onOpenTrendBrowser: () -> Unit,
     onUndo: () -> Unit,
     onOpenExport: () -> Unit,
 ) {
@@ -446,6 +457,12 @@ private fun VideoStudioTopBar(
             }
         }
 
+        DsTopBarIconButton(
+            icon = DsRoundedIcons.Search,
+            contentDescription = "热点浏览器",
+            onClick = onOpenTrendBrowser,
+        )
+
         if (state.plan != null) {
             DsTopBarIconButton(
                 icon = DsRoundedIcons.Undo,
@@ -473,6 +490,7 @@ private fun VideoEmptyImportStage(
     onResumeSession: (VideoBridgeClient.SessionSummary) -> Unit,
     onPickVideo: () -> Unit,
     onOpenLinkImport: () -> Unit,
+    onOpenTrendBrowser: () -> Unit,
     onOpenAsrConfig: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -520,6 +538,13 @@ private fun VideoEmptyImportStage(
                 onClick = onOpenLinkImport,
                 kind = DsButtonKind.SECONDARY,
                 leadingIcon = DsRoundedIcons.Link,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            DsButton(
+                text = "热点浏览器",
+                onClick = onOpenTrendBrowser,
+                kind = DsButtonKind.SECONDARY,
+                leadingIcon = DsRoundedIcons.Search,
                 modifier = Modifier.fillMaxWidth(),
             )
             val asrStatusLabel = when {
