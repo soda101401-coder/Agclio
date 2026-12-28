@@ -61,7 +61,7 @@ internal object AutomationTools {
             "sections" to prop("string", "Comma-separated subset: battery, device, memory, storage, display, network, audio, system (default: all)")
         ))
         put(tool("android_get_ui_tree",
-            "Prefer compact=true for a first look. Returns elements, flags, centers and fresh ids. " +
+            "For requests to operate this Android phone, use compact=true to find controls, centers and current ids. " +
                 "Use the full tree for hierarchy and all_windows=true for other windows.",
             emptyList(),
             "filter" to prop("string", "Match elements whose text, description, hint or resource id contains this (case-insensitive)"),

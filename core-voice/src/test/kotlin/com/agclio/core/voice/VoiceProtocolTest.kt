@@ -310,7 +310,7 @@ class VoiceProtocolTest {
     @Test
     fun voiceSettingsDefaultsToAutoAndAgyLoopbackDetectionWorks() {
         assertEquals(VoiceModeEngine.AUTO, VoiceSettings().voiceModeEngine)
-        assertEquals(VoiceCallThinkingTier.OFF, VoiceSettings().voiceCallThinkingTier)
+        assertEquals(VoiceCallThinkingTier.LOW, VoiceSettings().voiceCallThinkingTier)
         assertTrue(VoiceSettings().voiceCallDiscussOnly)
         assertTrue(AgyVoiceClient.isLoopbackHost("127.0.0.1"))
         assertTrue(AgyVoiceClient.isLoopbackHost("localhost"))

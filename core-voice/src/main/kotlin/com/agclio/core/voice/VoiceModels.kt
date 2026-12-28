@@ -41,7 +41,7 @@ enum class VoiceCredentialSlot {
 }
 
 @Serializable
-enum class VoiceCallThinkingTier { OFF, LOW }
+enum class VoiceCallThinkingTier { OFF, LOW, MEDIUM }
 
 enum class VoiceSessionPhase {
     IDLE,

@@ -49,11 +49,12 @@
     <string name="voice_call_discuss_only_on">Chat only · On</string>
     <string name="voice_call_discuss_only_off">Chat only</string>
     <string name="voice_call_thinking_off_badge">Thinking off</string>
+    <string name="voice_call_thinking_medium_badge">Medium reasoning</string>
     <string name="voice_call_thinking_low_badge">Low reasoning</string>
     <string name="voice_call_thinking_tier_title">Phone call reasoning</string>
     <string name="voice_call_thinking_tier_off">Off</string>
     <string name="voice_call_thinking_tier_low">Low</string>
-    <string name="voice_call_thinking_tier_desc">Uses a supported reasoning tier in Agent calls and restores the saved choice when the call ends.</string>
+    <string name="voice_call_thinking_tier_desc">Low uses Medium when Low is unavailable, then keeps the current choice. Off requests disabled reasoning.</string>
     <string name="voice_call_team_active_badge">Team · %1$d</string>
     <string name="voice_call_team_finished">Background teammate %1$s finished.</string>
     <string name="voice_call_team_failed">Background teammate %1$s hit an error.</string>

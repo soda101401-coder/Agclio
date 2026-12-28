@@ -168,6 +168,7 @@ internal class ChatVoiceWorker(private val context: Context, private val scope: 
         onTier(if (!prepared.worker.effortConfirmed) null else when (prepared.worker.effort.lowercase()) {
             "none", "off" -> VoiceCallThinkingTier.OFF
             "minimal", "low" -> VoiceCallThinkingTier.LOW
+            "medium" -> VoiceCallThinkingTier.MEDIUM
             else -> null
         })
         var completed = false
@@ -273,12 +274,12 @@ internal fun ChatViewModel.captureVoiceWorker(context: Context, settings: VoiceS
 }
 
 internal fun ChatViewModel.workerVoiceEffort(model: String, settings: VoiceSettings): String {
-    val choices = unifiedComposerControls.value?.takeIf { it.modelId == model }?.options
-        ?.firstOrNull { it.semantic == AgentControlCategory.REASONING }?.choices.orEmpty()
-    val desired = if (settings.voiceCallAutoLowThinking) settings.voiceCallThinkingTier else VoiceCallThinkingTier.LOW
-    val names = if (desired == VoiceCallThinkingTier.OFF) listOf("none", "off", "low", "minimal") else listOf("low", "minimal", "none", "off")
-    return names.firstNotNullOfOrNull { tier -> choices.firstOrNull { it.id.equals(tier, true) }?.id }
-        ?: "low" // Native Codex resolves the requested tier, reporting a real error if unsupported.
+    val conversation = currentConversation.value
+    val controls = conversation?.let { backendRegistry.rustBackendFor(it)?.controls(it.id) }
+        ?: unifiedComposerControls.value?.takeIf { it.conversationId == conversation?.id }
+    val option = controls?.takeIf { it.modelId == model }?.options
+        ?.firstOrNull { it.semantic == AgentControlCategory.REASONING }
+    return workerReasoningEffort(option, settings)
 }
 
 @Composable

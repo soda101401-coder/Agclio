@@ -40,6 +40,10 @@ Cascaded calls use the current chat backend, including ACP. Spoken sends reuse t
 2. **OpenAI Realtime (`OPENAI_REALTIME`)**: Runs `DuplexAudioEngine` at 24kHz/24kHz with hardware AEC and streams frames bidirectionally over `OpenAiRealtimeClient`. Server-side `input_audio_buffer.speech_started` flushes `AudioTrack` immediately for barge-in.
 3. **Gemini Live (`GEMINI_LIVE`)**: Runs `DuplexAudioEngine` at 16kHz capture / 24kHz playback with hardware AEC and streams frames over `GeminiLiveClient`. Incoming `serverContent.interrupted == true` flushes `AudioTrack` immediately.
 
+## Agent call reasoning
+
+Low selects the current model’s advertised low effort, then medium. With neither option, the shared call leaves the selection intact and the Codex worker inherits the observed effort. With no observed effort the worker requests low and the native reply determines availability. Off remains an explicit preference. The badge reflects the confirmed tier.
+
 ## Independent native voice and operation worker
 
 The local Rust worker API binds an explicit voice-talk or operation purpose to

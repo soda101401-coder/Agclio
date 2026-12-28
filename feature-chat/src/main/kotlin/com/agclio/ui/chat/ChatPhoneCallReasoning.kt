@@ -77,12 +77,14 @@ internal fun PhoneCallReasoningEffect(
             if (phase != VoiceSessionPhase.IDLE && phase != VoiceSessionPhase.ERROR && surface != null &&
                 origin.matchesDestination(viewModel.currentSendOrigin().snapshot())
             ) {
-                val option = options.firstOrNull {
+                val selection = options.asSequence().filter {
                     it.semantic == AgentControlCategory.REASONING && it.scope == AgentControlScope.SESSION &&
                         it.type != AgentControlType.READ_ONLY && it.choices.size >= 2
-                }
-                val choice = option?.let { phoneCallReasoningChoice(it, desired) }
-                if (option != null && choice != null) {
+                }.mapNotNull { option ->
+                    phoneCallReasoningChoice(option, desired)?.let { option to it }
+                }.minByOrNull { (_, choice) -> if (choice.second == desired) 0 else 1 }
+                if (selection != null) {
+                    val (option, choice) = selection
                     val (id, tier) = choice
                     val key = surface to id
                     if (requested != key && reasoning.select(surface, option, id)) requested = key
@@ -115,12 +117,23 @@ internal fun phoneCallReasoningChoice(
     fun choice(vararg labels: String): String? = option.choices.firstOrNull {
         it.id.trim().lowercase() in labels || it.label.trim().lowercase() in labels
     }?.id
-    val off = choice("off", "none", "false", "disabled", "0", "no", "关闭", "关")
-        ?.let { it to VoiceCallThinkingTier.OFF }
-    val low = (choice("minimal", "min", "lowest", "极低") ?: choice("low", "fast", "brief", "低"))
-        ?.let { it to VoiceCallThinkingTier.LOW }
-    return when (desired) {
-        VoiceCallThinkingTier.OFF -> off ?: low
-        VoiceCallThinkingTier.LOW -> low ?: off
+    if (desired == VoiceCallThinkingTier.OFF) {
+        choice("off", "none", "false", "disabled", "0", "no", "关闭", "关")?.let {
+            return it to VoiceCallThinkingTier.OFF
+        }
     }
+    choice("low", "低")?.let { return it to VoiceCallThinkingTier.LOW }
+    if (desired == VoiceCallThinkingTier.OFF) {
+        return choice("minimal", "min", "lowest", "极低")?.let { it to VoiceCallThinkingTier.LOW }
+    }
+    return choice("medium", "中", "中等")?.let { it to VoiceCallThinkingTier.MEDIUM }
+}
+
+/** Independent workers inherit the model's current effort when it offers neither low nor medium. */
+internal fun workerReasoningEffort(option: AgentControl?, settings: VoiceSettings): String {
+    val current = option?.selectedId?.takeIf { it.isNotBlank() }
+    if (option != null && settings.voiceCallAutoLowThinking) {
+        phoneCallReasoningChoice(option, settings.voiceCallThinkingTier)?.let { return it.first }
+    }
+    return current ?: "low"
 }

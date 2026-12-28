@@ -1,6 +1,7 @@
 package com.agclio.ui.chat
 
 import com.agclio.core.voice.VoiceCallThinkingTier
+import com.agclio.core.voice.VoiceSettings
 import com.agclio.data.agent.AgentControl
 import com.agclio.data.agent.AgentControlChoice
 import org.junit.Assert.assertEquals
@@ -12,14 +13,27 @@ class ChatPhoneCallReasoningTest {
     fun usesAdvertisedOffAndLowChoices() {
         val choices = option("high", "low", "none", "minimal")
         assertEquals("none" to VoiceCallThinkingTier.OFF, phoneCallReasoningChoice(choices, VoiceCallThinkingTier.OFF))
-        assertEquals("minimal" to VoiceCallThinkingTier.LOW, phoneCallReasoningChoice(choices, VoiceCallThinkingTier.LOW))
+        assertEquals("low" to VoiceCallThinkingTier.LOW, phoneCallReasoningChoice(choices, VoiceCallThinkingTier.LOW))
     }
 
     @Test
     fun fallsBackOnlyToRecognizedLightweightChoices() {
         assertEquals("low" to VoiceCallThinkingTier.LOW, phoneCallReasoningChoice(option("high", "low"), VoiceCallThinkingTier.OFF))
-        assertEquals("false" to VoiceCallThinkingTier.OFF, phoneCallReasoningChoice(option("true", "false"), VoiceCallThinkingTier.LOW))
+        assertNull(phoneCallReasoningChoice(option("true", "false"), VoiceCallThinkingTier.LOW))
         assertNull(phoneCallReasoningChoice(option("high", "medium"), VoiceCallThinkingTier.OFF))
+    }
+
+    @Test
+    fun lowUsesMediumThenPreservesCurrentSelection() {
+        val settings = VoiceSettings()
+        assertEquals("medium" to VoiceCallThinkingTier.MEDIUM,
+            phoneCallReasoningChoice(option("high", "none", "medium"), VoiceCallThinkingTier.LOW))
+        assertNull(phoneCallReasoningChoice(option("high", "none", "minimal"), VoiceCallThinkingTier.LOW))
+        assertEquals("high", workerReasoningEffort(option("high", "minimal", "none"), settings))
+        assertEquals("medium", workerReasoningEffort(option("high", "medium"), settings))
+        assertEquals("low", workerReasoningEffort(option("high", "medium", "low"), settings))
+        assertEquals("high", workerReasoningEffort(option("high", "low"), settings.copy(voiceCallAutoLowThinking = false)))
+        assertEquals("none", workerReasoningEffort(option("high", "low", "none"), settings.copy(voiceCallThinkingTier = VoiceCallThinkingTier.OFF)))
     }
 
     private fun option(vararg ids: String) = AgentControl(

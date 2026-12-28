@@ -29,7 +29,7 @@ import java.util.concurrent.TimeUnit
  */
 object AndroidAutomation {
 
-    const val INSTRUCTIONS = "Start with android_get_ui_tree(compact=true) for UI context. Use android_get_status for device state " +
+    const val INSTRUCTIONS = "Handle phone requests directly in this chat. Use android_get_ui_tree(compact=true) for controls, android_get_status for device state " +
         "and android_screenshot for visual details. Act on current element ids or screen coordinates. " +
         "Group predictable same-screen steps with android_batch. Use single actions for navigation. " +
         "Verify each result from the returned snapshot and continue with its latest ids. Refresh stale views with since_snapshot. " +

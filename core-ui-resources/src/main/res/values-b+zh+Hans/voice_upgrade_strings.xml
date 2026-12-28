@@ -49,11 +49,12 @@
     <string name="voice_call_discuss_only_on">纯聊模式 · 已开</string>
     <string name="voice_call_discuss_only_off">纯聊模式</string>
     <string name="voice_call_thinking_off_badge">已关思考</string>
+    <string name="voice_call_thinking_medium_badge">中等思考</string>
     <string name="voice_call_thinking_low_badge">轻思考</string>
     <string name="voice_call_thinking_tier_title">通话思考档位</string>
     <string name="voice_call_thinking_tier_off">关闭思考</string>
     <string name="voice_call_thinking_tier_low">轻思考</string>
-    <string name="voice_call_thinking_tier_desc">智能体通话会选择支持的轻量档位，结束时恢复通话前的选择。</string>
+    <string name="voice_call_thinking_tier_desc">轻思考优先使用低档，其次使用中档，其余情况沿用当前选择。选择关闭思考时优先使用关闭档。</string>
     <string name="voice_call_team_active_badge">团队后台 · %1$d</string>
     <string name="voice_call_team_finished">后台成员「%1$s」已完成。</string>
     <string name="voice_call_team_failed">后台成员「%1$s」执行出错了。</string>

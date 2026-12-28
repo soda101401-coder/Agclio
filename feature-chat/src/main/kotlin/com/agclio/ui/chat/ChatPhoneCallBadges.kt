@@ -46,6 +46,9 @@ internal fun PhoneCallBadges(state: VoiceSessionState, onToggleDiscussOnly: () -
             VoiceCallThinkingTier.LOW -> DsStatusPill(
                 label = stringResource(R.string.voice_call_thinking_low_badge), dotColor = colors.primary
             )
+            VoiceCallThinkingTier.MEDIUM -> DsStatusPill(
+                label = stringResource(R.string.voice_call_thinking_medium_badge), dotColor = colors.primary
+            )
             null -> Unit
         }
         if (state.activeTeamTasks > 0) {
