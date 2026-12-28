@@ -14,6 +14,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 
 import com.agclio.theme.AppColors
+import com.agclio.ui.components.CodeSyntax
+import com.agclio.ui.components.SyntaxPalette
+import com.agclio.ui.components.SyntaxRole
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import com.agclio.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
@@ -43,12 +48,48 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+private const val MAX_SYNTAX_HIGHLIGHT_LINES = 3000
+
 private data class ParsedDiffData(
     val lines: List<ParsedDiffLine>,
     val additions: Int,
     val deletions: Int,
-    val hasLineNumbers: Boolean
+    val hasLineNumbers: Boolean,
+    val highlighted: List<AnnotatedString?> = emptyList()
 )
+
+private fun highlightDiffLines(
+    lines: List<ParsedDiffLine>,
+    language: String?,
+    palette: SyntaxPalette
+): List<AnnotatedString?> {
+    if (language == null || lines.size > MAX_SYNTAX_HIGHLIGHT_LINES) return emptyList()
+    if (lines.any { it.text.indexOf('\u0000') >= 0 || it.text.startsWith("Binary files ") }) return emptyList()
+    var state = 0
+    return lines.map { line ->
+        when (line.type) {
+            DiffLineType.Context, DiffLineType.Addition, DiffLineType.Deletion -> {
+                val res = CodeSyntax.tokenizeLine(line.text, state, language)
+                if (line.type != DiffLineType.Deletion) state = res.state
+                if (res.tokens.isEmpty()) null else {
+                    val builder = AnnotatedString.Builder(line.text)
+                    res.tokens.forEachIndexed { idx, tok ->
+                        val end = res.tokens.getOrNull(idx + 1)?.column ?: line.text.length
+                        if (end > tok.column && tok.role != SyntaxRole.TEXT) {
+                            builder.addStyle(SpanStyle(color = palette.color(tok.role)), tok.column, end)
+                        }
+                    }
+                    builder.toAnnotatedString()
+                }
+            }
+            DiffLineType.HunkHeader -> {
+                state = 0
+                null
+            }
+            DiffLineType.Meta -> null
+        }
+    }
+}
 
 @Composable
 internal fun UnifiedDiffViewer(
@@ -67,7 +108,9 @@ internal fun UnifiedDiffViewer(
 ) {
     val fileName = remember(filePath) { File(filePath).name }
 
-    val parsedDiff by produceState<ParsedDiffData?>(initialValue = null, key1 = rawDiff) {
+    val syntaxPalette = SyntaxPalette.current()
+    val syntaxLanguage = remember(filePath) { CodeSyntax.fileLanguage(filePath) }
+    val parsedDiff by produceState<ParsedDiffData?>(initialValue = null, key1 = rawDiff, key2 = syntaxLanguage, key3 = syntaxPalette) {
         value = withContext(Dispatchers.Default) {
             val lines = parseUnifiedDiff(rawDiff)
             var additions = 0
@@ -83,7 +126,8 @@ internal fun UnifiedDiffViewer(
                     hasLineNumbers = true
                 }
             }
-            ParsedDiffData(lines, additions, deletions, hasLineNumbers)
+            val highlighted = highlightDiffLines(lines, syntaxLanguage, syntaxPalette)
+            ParsedDiffData(lines, additions, deletions, hasLineNumbers, highlighted)
         }
     }
 
@@ -293,6 +337,7 @@ internal fun UnifiedDiffViewer(
                             ) { index, line ->
                                 DiffLineRow(
                                     line, minRowWidth,
+                                    highlightedText = parsedDiff?.highlighted?.getOrNull(index),
                                     onSelect = review?.takeIf { !isParsing && it.selecting && (line.oldLineNum != null || line.newLineNum != null) }
                                         ?.let { { it.select(index) } },
                                     selected = review?.selected?.invoke(index) == true
@@ -307,7 +352,7 @@ internal fun UnifiedDiffViewer(
 }
 
 @Composable
-private fun DiffLineRow(line: ParsedDiffLine, minWidth: Dp, onSelect: (() -> Unit)?, selected: Boolean) {
+private fun DiffLineRow(line: ParsedDiffLine, minWidth: Dp, highlightedText: AnnotatedString? = null, onSelect: (() -> Unit)?, selected: Boolean) {
     val (bgColor, textColor, gutterSign) = when (line.type) {
         DiffLineType.Addition -> Triple(com.agclio.theme.AppColors.current.editorAddedBg, com.agclio.theme.AppColors.current.editorAddedText, "+")
         DiffLineType.Deletion -> Triple(com.agclio.theme.AppColors.current.editorRemovedBg, com.agclio.theme.AppColors.current.editorRemovedText, "-")
@@ -361,14 +406,25 @@ private fun DiffLineRow(line: ParsedDiffLine, minWidth: Dp, onSelect: (() -> Uni
                 .padding(start = 4.dp)
         )
 
-        // Code line text
-        Text(
-            text = line.text,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 12.sp,
-            color = textColor,
-            softWrap = false,
-            modifier = Modifier.padding(start = 4.dp, end = 16.dp)
-        )
+        // Code line text (syntax highlighted when available)
+        if (highlightedText != null) {
+            Text(
+                text = highlightedText,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.sp,
+                color = textColor,
+                softWrap = false,
+                modifier = Modifier.padding(start = 4.dp, end = 16.dp)
+            )
+        } else {
+            Text(
+                text = line.text,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.sp,
+                color = textColor,
+                softWrap = false,
+                modifier = Modifier.padding(start = 4.dp, end = 16.dp)
+            )
+        }
     }
 }
