@@ -482,8 +482,7 @@ class AgyMcpManager(
                 )
                 if (origin != readOrigin()) return@launch
                 if (res.isSuccess) {
-                    _mcpStatusMessage.value = "已安装并激活“${plugin.title}”MCP 服务器"
-                    delay(500)
+                    _mcpStatusMessage.value = "已保存并刷新“${plugin.title}”MCP 服务器配置"
                     loadMcpServers()
                 } else {
                     val err = res.exceptionOrNull()?.message ?: "安装失败"

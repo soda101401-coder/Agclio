@@ -210,13 +210,13 @@ class AgyHubClient {
     suspend fun downloadBuildWithGooglePlugin(
         pluginId: String,
         hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<String> =
+    ): Result<com.agclio.data.remote.services.AgyPluginService.PluginMutationReceipt> =
         pluginService.downloadBuildWithGooglePlugin(pluginId, hubUrl)
 
     suspend fun deletePlugin(
         pluginId: String,
         hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<String> =
+    ): Result<com.agclio.data.remote.services.AgyPluginService.PluginMutationReceipt> =
         pluginService.deletePlugin(pluginId, hubUrl)
 
     suspend fun getAllSkills(

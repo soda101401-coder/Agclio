@@ -9,26 +9,7 @@ pub(super) async fn execute(
         return Err(DriverError::conflict("Native MCP authorization owner must be reviewed"));
     }
     let (method, body) = if oauth {("GetMcpServerStates",json!({}))} else {request(action, &params)?};
-    let target = if ctx.runtime_selection().is_none() && !params["runtimeId"].is_string()
-        && key.conversation_id == "provider-defaults" && key.profile == ctx.profile
-        && params["generation"].is_u64()
-        && driver.persisted_binding(key).is_none()
-        && !driver.session_configs.lock().unwrap_or_else(|e| e.into_inner())
-            .get(key).is_some_and(|config| config.discovered_hub.is_some())
-    {
-        // A desktop settings caller can pin the sole native Hub without a
-        // cascade. Never bypass an existing session owner, even for this key.
-        let target = driver.resolve_target(ctx, &params).await?;
-        if target.runtime_binding.as_ref().is_none_or(|(_, generation)|
-            Some(*generation) != params["generation"].as_u64()) {
-            return Err(DriverError::conflict("AGY MCP Hub generation changed"));
-        }
-        target
-    } else {
-        // The catalog resolver verifies either the persisted/discovered native
-        // session owner or an explicit runtime; it refuses unowned requests.
-        driver.resolve_catalog_target(ctx, key, &params).await?
-    };
+    let target = resolve_owner(driver,ctx,key,&params).await?;
     confirm_account(&target, &params).await?;
     driver.confirm_read_owner(ctx, &target).await?;
     let mut receipt = native_receipt(&target, method, &body).await?;
@@ -62,6 +43,30 @@ pub(super) async fn execute(
     Ok(receipt)
 }
 
+
+pub(super) async fn resolve_owner(driver:&AgyDriver,ctx:&DriverContext,key:&SessionKey,params:&Value)->Result<AgyHubTarget,DriverError>{
+    let target = if ctx.runtime_selection().is_none() && !params["runtimeId"].is_string()
+        && key.conversation_id == "provider-defaults" && key.profile == ctx.profile
+        && params["generation"].is_u64()
+        && driver.persisted_binding(key).is_none()
+        && !driver.session_configs.lock().unwrap_or_else(|e| e.into_inner())
+            .get(key).is_some_and(|config| config.discovered_hub.is_some())
+    {
+        // A desktop settings caller can pin the sole native Hub without a
+        // cascade. Never bypass an existing session owner, even for this key.
+        let target = driver.resolve_target(ctx, params).await?;
+        if target.runtime_binding.as_ref().is_none_or(|(_, generation)|
+            Some(*generation) != params["generation"].as_u64()) {
+            return Err(DriverError::conflict("AGY MCP Hub generation changed"));
+        }
+        target
+    } else {
+        // The catalog resolver verifies either the persisted/discovered native
+        // session owner or an explicit runtime; it refuses unowned requests.
+        driver.resolve_catalog_target(ctx, key, &params).await?
+    };
+    Ok(target)
+}
 
 fn unknown_oauth(mut error:DriverError)->DriverError{
     error.outcome=Some("unknown");
@@ -103,7 +108,7 @@ fn request(action: &str, params: &Value) -> Result<(&'static str, Value), Driver
     }
 }
 
-async fn confirm_account(target: &AgyHubTarget, params: &Value) -> Result<(), DriverError> {
+pub(super) async fn confirm_account(target: &AgyHubTarget, params: &Value) -> Result<(), DriverError> {
     // Older explicitly scoped session clients don't send an observed account.
     let Some(expected) = params.get("expectedAccount") else { return Ok(()); };
     let expected = expected.as_str().ok_or_else(|| DriverError::bad_request("Invalid AGY MCP account"))?;
@@ -120,7 +125,7 @@ async fn confirm_account(target: &AgyHubTarget, params: &Value) -> Result<(), Dr
     Ok(())
 }
 
-async fn native_receipt(target: &AgyHubTarget, method: &str, body: &Value) -> Result<Value, DriverError> {
+pub(super) async fn native_receipt(target: &AgyHubTarget, method: &str, body: &Value) -> Result<Value, DriverError> {
     let mut receipt = agy_hub_rpc::unary_rpc_with_body(
         &target.base_url, target.framed_header.clone(), &target.csrf, method, body, DEFAULT_RPC_TIMEOUT,
     ).await.map_err(map_rpc_error)?;

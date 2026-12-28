@@ -11,7 +11,8 @@ import org.json.JSONObject
 
 /**
  * Service for Google Plugins, Cascade Marketplace, Skills, and MCP auto-configuration.
- * Uses framed gRPC-Web JSON transport without generated protobuf stubs.
+ * Managed Hub requests are executed by the existing Rust native owner. The
+ * explicitly unmanaged remote Hub retains its original direct protocol.
  */
 class AgyPluginService(
     private val mcpService: AgyMcpService = AgyMcpService.instance
@@ -36,6 +37,27 @@ class AgyPluginService(
         )
     }
 
+    data class PluginMutationReceipt(val reloadConfirmed: Boolean, val message: String)
+
+    private fun managedHub(): Boolean =
+        !AuthPreferences.isRemoteEndpoint() || com.agclio.data.remote.RemoteServerManager.usesManagedRustAgy()
+
+    private suspend fun <T> nativePluginRead(
+        method: String, request: JSONObject, hubUrl: String, decode: (JSONObject) -> T,
+    ): Result<T> {
+        if (!managedHub()) return withAgyHubJsonAccount(hubUrl) { client ->
+            decode(client.unary(method, request, requireBody = true))
+        }
+        return try {
+            val params = kotlinx.serialization.json.Json.parseToJsonElement(request.toString()) as kotlinx.serialization.json.JsonObject
+            val owner = captureAgyMcpOwner(hubUrl) { true }
+            agyMcpOwnedAction(owner, method) {
+                params.forEach { (name, value) -> put(name, value) }
+            }.mapCatching { decode(JSONObject(it.toString())) }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (failure: Exception) { Result.failure(failure) }
+    }
+
     /**
      * Queries available Cascade plugins & MCP packages.
      */
@@ -48,8 +70,7 @@ class AgyPluginService(
             .put("metadata", JSONObject())
             .put("os", os)
             .put("searchQuery", searchQuery)
-        withAgyHubJsonAccount(hubUrl) { client ->
-            val res = client.unary("GetAvailableCascadePlugins", req, requireBody = true)
+        nativePluginRead("GetAvailableCascadePlugins", req, hubUrl) { res ->
             res.optJSONArray("plugins").mapObjects { p ->
                 val localDto = p.optJSONObject("local")?.let { loc ->
                     val commandsObj = loc.optJSONObject("commands")
@@ -103,8 +124,7 @@ class AgyPluginService(
     suspend fun getAllPlugins(
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<List<InstalledPluginDto>> = withContext(Dispatchers.IO) {
-        withAgyHubJsonAccount(hubUrl) { client ->
-            val res = client.unary("GetAllPlugins", JSONObject(), requireBody = true)
+        nativePluginRead("GetAllPlugins", JSONObject(), hubUrl) { res ->
             res.optJSONArray("plugins").mapObjects { p ->
                 val name = p.protoString("name")
                 InstalledPluginDto(
@@ -189,8 +209,7 @@ class AgyPluginService(
     suspend fun getBuildWithGooglePlugins(
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<List<BuildWithGooglePluginItemDto>> = withContext(Dispatchers.IO) {
-        withAgyHubJsonAccount(hubUrl) { client ->
-            val res = client.unary("GetBuildWithGooglePlugins", JSONObject(), requireBody = true)
+        nativePluginRead("GetBuildWithGooglePlugins", JSONObject(), hubUrl) { res ->
             res.optJSONArray("plugins").mapObjects { item ->
                 val pluginDto = item.optJSONObject("plugin")?.let { p ->
                     val localDto = p.optJSONObject("local")?.let { loc ->
@@ -252,46 +271,38 @@ class AgyPluginService(
         }
     }
 
-    /**
-     * Downloads and installs an official Google Plugin bundle.
-     */
-    suspend fun downloadBuildWithGooglePlugin(
-        pluginId: String,
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<String> = withContext(Dispatchers.IO) {
+    /** A native plugin mutation and its separate MCP reload receipt. */
+    private suspend fun mutatePlugin(method: String, pluginId: String, hubUrl: String): Result<PluginMutationReceipt> {
         val req = JSONObject().put("pluginId", pluginId)
-        withAgyHubJsonAccount(hubUrl) { client ->
-            val origin = AgyHubPinnedOperation.capture()
-            val res = client.unary("DownloadBuildWithGooglePlugin", req, requireBody = true)
+        if (managedHub()) return nativePluginRead(method, req, hubUrl) { res ->
+            check(res.optBoolean("mutationConfirmed")) { "原生插件操作未确认，请刷新核对。" }
+            PluginMutationReceipt(res.optBoolean("reloadConfirmed"), res.protoString("message"))
+        }
+        // An explicitly unmanaged remote Hub keeps the original native protocol.
+        // The same bound native client owns both the mutation and reload.
+        return withAgyHubJsonAccount(hubUrl) { client ->
+            val res = client.unary(method, req, requireBody = true)
             val message = res.protoString("message")
-            check(res.protoBool("success")) { message.ifBlank { "Download failed" } }
-            // The mutation is already confirmed; refresh is a separate native
-            // read/refresh concern, never repeat the installation or deletion.
-            val refresh = mcpService.refreshMcpServers(hubUrl, stillCurrent = { origin.verifyWorkspaceScope(); true })
-            if (refresh.isSuccess) message.ifBlank { "Plugin installed successfully" }
-            else "插件已安装，但原生 MCP 刷新未确认。请刷新核对，不要重复安装。"
+            check(res.protoBool("success")) { message.ifBlank { "Native plugin operation failed" } }
+            val reload = try {
+                client.unary("RefreshMcpServers", JSONObject(), requireBody = true)
+                true
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { false }
+            PluginMutationReceipt(reload, message)
         }
     }
 
-    /**
-     * Deletes / uninstalls a plugin bundle by its pluginId.
-     */
+    suspend fun downloadBuildWithGooglePlugin(
+        pluginId: String, hubUrl: String = AuthPreferences.currentHubUrl,
+    ): Result<PluginMutationReceipt> = withContext(Dispatchers.IO) {
+        mutatePlugin("DownloadBuildWithGooglePlugin", pluginId, hubUrl)
+    }
+
     suspend fun deletePlugin(
-        pluginId: String,
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<String> = withContext(Dispatchers.IO) {
-        val req = JSONObject().put("pluginId", pluginId)
-        withAgyHubJsonAccount(hubUrl) { client ->
-            val origin = AgyHubPinnedOperation.capture()
-            val res = client.unary("DeletePlugin", req, requireBody = true)
-            val message = res.protoString("message")
-            check(res.protoBool("success")) { message.ifBlank { "Delete failed" } }
-            // The mutation is already confirmed; refresh is a separate native
-            // read/refresh concern, never repeat the installation or deletion.
-            val refresh = mcpService.refreshMcpServers(hubUrl, stillCurrent = { origin.verifyWorkspaceScope(); true })
-            if (refresh.isSuccess) message.ifBlank { "Plugin deleted successfully" }
-            else "插件已删除，但原生 MCP 刷新未确认。请刷新核对，不要重复删除。"
-        }
+        pluginId: String, hubUrl: String = AuthPreferences.currentHubUrl,
+    ): Result<PluginMutationReceipt> = withContext(Dispatchers.IO) {
+        mutatePlugin("DeletePlugin", pluginId, hubUrl)
     }
 
     /**
@@ -304,8 +315,7 @@ class AgyPluginService(
         val req = JSONObject().apply {
             if (workspaceUris.isNotEmpty()) put("workspaceUris", JSONArray(workspaceUris))
         }
-        withAgyHubJsonAccount(hubUrl) { client ->
-            val res = client.unary("GetAllSkills", req, requireBody = true)
+        nativePluginRead("GetAllSkills", req, hubUrl) { res ->
             res.optJSONArray("skills").mapObjects { s ->
                 val name = s.protoString("name")
                 SkillDefinitionDto(

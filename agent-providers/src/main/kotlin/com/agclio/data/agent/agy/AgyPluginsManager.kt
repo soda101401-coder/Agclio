@@ -9,7 +9,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -198,8 +197,8 @@ class AgyPluginsManager(
                 val res = agyHubClient.downloadBuildWithGooglePlugin(pluginId, origin.hub)
                 if (origin != readOrigin()) return@launch
                 if (res.isSuccess) {
-                    _pluginActionStatusMessage.value = "已成功安装 $pluginName！"
-                    delay(400)
+                    if (res.getOrThrow().reloadConfirmed) _pluginActionStatusMessage.value = "已成功安装 $pluginName！"
+                    else _pluginActionErrorMessage.value = "插件已安装，但原生 MCP 刷新未确认。请刷新核对，不要重复安装。"
                     if (origin != readOrigin()) return@launch
                     loadAllInstalledPlugins()
                     loadAllSkills()
@@ -231,8 +230,8 @@ class AgyPluginsManager(
                 val res = agyHubClient.deletePlugin(pluginId, origin.hub)
                 if (origin != readOrigin()) return@launch
                 if (res.isSuccess) {
-                    _pluginActionStatusMessage.value = "已成功卸载 $pluginName。"
-                    delay(400)
+                    if (res.getOrThrow().reloadConfirmed) _pluginActionStatusMessage.value = "已成功卸载 $pluginName。"
+                    else _pluginActionErrorMessage.value = "插件已删除，但原生 MCP 刷新未确认。请刷新核对，不要重复删除。"
                     if (origin != readOrigin()) return@launch
                     loadAllInstalledPlugins()
                     loadAllSkills()

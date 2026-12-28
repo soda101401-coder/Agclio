@@ -23,6 +23,8 @@ struct MockHubState {
     completed_trajectory: bool,
     recovery_steps: Option<Vec<Value>>,
     reject_queue_delete: bool,
+    reject_plugin_mutation: bool,
+    reject_plugin_reload: bool,
     discovery_fixture: bool,
     discovery_no_data: bool,
     discovery_empty: bool,
@@ -221,6 +223,13 @@ async fn handle_mock_rpc(
             "instanceId":"fixture-private-instance","companionOrigin":"https://private.example.test"})),
         "GetMcpServerTemplates" | "GetRemoteControlInfo" => grpc_web_err(12, "unsupported by fixture"),
         "GetMcpServerStates" => grpc_web_ok(&json!({ "states": [] })),
+        "GetAllSkills" => grpc_web_ok(&json!({"skills":[{"name":"fixture-skill"}]})),
+        "GetAllPlugins" => grpc_web_ok(&json!({"plugins":[]})),
+        "DownloadBuildWithGooglePlugin" | "DeletePlugin" if state.reject_plugin_mutation =>
+            grpc_web_ok(&json!({"success":false,"message":"Native plugin rejected"})),
+        "DownloadBuildWithGooglePlugin" | "DeletePlugin" =>
+            grpc_web_ok(&json!({"success":true,"message":"Native plugin changed"})),
+        "RefreshMcpServers" if state.reject_plugin_reload => grpc_web_err(9,"reload failed"),
         "ListTerminals" => grpc_web_ok(&json!({ "terminals": [{ "terminalId": "term-1" }] })),
         "DeleteAgentMessage" if state.reject_queue_delete => grpc_web_err(9, "queue deletion not confirmed"),
         "UpdateConversationAnnotations" if state.reject_annotations => {
@@ -1142,3 +1151,28 @@ async fn agy_list_sessions_merges_active_store_snapshot() {
 }
 
 include!("agy_cloud_tests.rs");
+
+#[tokio::test]
+async fn agy_native_plugin_mutation_and_reload_keep_distinct_receipts(){
+    for (reject_plugin_mutation,reject_plugin_reload) in [(false,false),(false,true),(true,false)] {
+        let state=MockHubState{auth_status:Some(json!({"authResult":{}})),reject_plugin_mutation,reject_plugin_reload,..Default::default()};
+        let (target,server)=spawn_mock_hub(state.clone()).await;
+        let driver=AgyDriver::with_resolver(SessionStore::new(),Arc::new(StaticResolver{target}));
+        let ctx=DriverContext{profile:"work".into(),runtime_id:Some("app:termux".into()),..Default::default()};
+        let key=SessionKey::validated("work",ProviderId::Agy,"provider-defaults").unwrap();
+        let skills=driver.native_action(&ctx,&key,"GetAllSkills",json!({"generation":1,"expectedAccount":"signed-out","workspaceUris":["file:///work"]})).await.unwrap();
+        assert_eq!(skills["skills"][0]["name"],"fixture-skill");
+        let receipt=driver.native_action(&ctx,&key,"DownloadBuildWithGooglePlugin",json!({"generation":1,"expectedAccount":"signed-out","pluginId":"native-plugin"})).await;
+        if reject_plugin_mutation {assert!(receipt.is_err());}
+        else {
+            let receipt=receipt.unwrap();
+            assert_eq!(receipt["mutationConfirmed"],true);
+            assert_eq!(receipt["reloadConfirmed"],!reject_plugin_reload);
+        }
+        let calls=state.calls.lock().unwrap();
+        assert_eq!(calls.iter().filter(|(method,_)|method=="DownloadBuildWithGooglePlugin").count(),1);
+        assert_eq!(calls.iter().filter(|(method,_)|method=="RefreshMcpServers").count(),if reject_plugin_mutation{0}else{1});
+        assert!(calls.iter().any(|(method,body)|method=="GetAllSkills"&&body==&json!({"workspaceUris":["file:///work"]})));
+        server.abort();
+    }
+}

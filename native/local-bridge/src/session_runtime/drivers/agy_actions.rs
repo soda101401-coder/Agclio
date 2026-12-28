@@ -4,6 +4,8 @@ use super::*;
 
 #[path = "agy_mcp_actions.rs"]
 mod mcp_actions;
+#[path = "agy_plugin_actions.rs"]
+mod plugin_actions;
 #[path = "agy_cloud_actions.rs"]
 mod cloud_actions;
 #[path = "agy_terminals.rs"]
@@ -205,6 +207,9 @@ impl AgyDriver {
                     self.confirm_read_owner(ctx, &target).await?;
                     if catalog { project_mcp_templates(result) } else { project_remote_control(result) }
                 }
+                "GetAvailableCascadePlugins" | "GetAllPlugins" | "GetBuildWithGooglePlugins" |
+                "GetAllSkills" | "DownloadBuildWithGooglePlugin" | "DeletePlugin" =>
+                    plugin_actions::execute(self,ctx,key,action,params).await,
                 "GetMcpServerStates" | "get_mcp_server_states" |
                 "ToggleMcpServer" | "toggle_mcp_server" |
                 "RefreshMcpServers" | "refresh_mcp_servers" =>
