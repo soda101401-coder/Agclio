@@ -393,6 +393,9 @@ class RustAgentChatBackend(
         val model: String,
         val values: Map<String, JsonElement>,
         val receipt: FirstNativeDraftReceipt,
+        val initialValues: Map<String, JsonElement>,
+        val initialEpoch: Long,
+        val initialTerminal: com.agclio.domain.model.AgentNativeTerminalReceipt?,
     )
     @Volatile private var draftPanelPromotion: DraftPanelPromotion? = null
     private data class AcpPreview(val owner: DraftControlOwner, val catalog: ProviderControlCatalog)
@@ -415,6 +418,41 @@ class RustAgentChatBackend(
         return owner.runtimeId == runtime && owner.cwd == draftCwd(current) &&
             owner.accountBinding == account &&
             owner.nativeProvider == (current.agyCloudControlScope() ?: current.acpProvider)
+    }
+
+    /** Presentation-only first-turn intent. A delivery ACK is not a control snapshot;
+     * keep the frozen visual selection available during the exact native handoff. */
+    fun promotedDraftSelection(owner: DraftControlOwner, conversationId: String): DraftControlSelection? =
+        _draftControlSelection.value?.takeIf { it.owner == owner && isDraftControlPromotion(owner, conversationId) }
+
+    fun promotedDraftSelection(conversationId: String): DraftControlSelection? =
+        draftPanelPromotion?.let { promotedDraftSelection(it.owner, conversationId) }
+
+    private fun retirePromotedControl(key: SessionKey, optionId: String?) {
+        val promotion = draftPanelPromotion?.takeIf { it.nativeKey == key && isDraftControlPromotion(it.owner, key.conversationId) } ?: return
+        val staged = _draftControlSelection.value?.takeIf { it.owner == promotion.owner } ?: return
+        val remaining = if (optionId == null) emptyMap() else staged.choices - optionId
+        _draftControlSelection.compareAndSet(staged, staged.copy(choices = remaining).takeIf { remaining.isNotEmpty() })
+    }
+
+    /** A real native observation settles a visual intent, not the transport ACK.
+     * The creation snapshot may still report provider defaults before the first prompt. */
+    private fun observePromotedControls(snapshot: SessionSnapshot) {
+        val promotion = draftPanelPromotion?.takeIf { it.nativeKey == snapshot.key } ?: return
+        val first = promotion.firstTurn ?: return
+        if (snapshot.bridgeEpoch != first.initialEpoch || snapshot.runState.phase == RunPhase.ERROR ||
+            snapshot.nativeTerminalReceipt()?.let { it != first.initialTerminal } == true) {
+            retirePromotedControl(snapshot.key, null)
+            return
+        }
+        for (option in snapshot.configOptions) {
+            val desired = first.selection.choices[option.id] ?: continue
+            if (option.value != JsonNull && (option.value == desired.wireValue ||
+                    option.toAgentControl().selectedId == desired.id ||
+                    first.initialValues[option.id]?.takeUnless { it == JsonNull }?.let { it != option.value } == true)) {
+                retirePromotedControl(snapshot.key, option.id)
+            }
+        }
     }
 
     fun selectPromotedDraftControl(owner: DraftControlOwner, conversationId: String, optionId: String, choiceId: String) {
@@ -784,6 +822,7 @@ class RustAgentChatBackend(
             _selectedModelId.value = modelId
             return
         }
+        activeKey?.takeIf { it.conversationId == chat.id }?.let { retirePromotedControl(it, null) }
         if (policy.modelMutationStrategy == ModelMutationStrategy.CLAUDE_CONFIGURE) {
             val owner = claudeInteractionOwner(chat.id) ?: return
             configureClaude(owner, chat.id, buildJsonObject { put("model", modelId) }) { result ->
@@ -1280,7 +1319,9 @@ class RustAgentChatBackend(
                 acpPreview = null
                 draftPanelPromotion = firstTurnOwner?.let { owner ->
                     val frozen = firstTurnSelection?.takeIf { firstTurnValues.isNotEmpty() }
-                        ?.let { FrozenFirstTurn(it, firstTurnModel, firstTurnValues, FirstNativeDraftReceipt(clientTxnId)) }
+                        ?.let { FrozenFirstTurn(it, firstTurnModel, firstTurnValues, FirstNativeDraftReceipt(clientTxnId),
+                            created.configOptions.associate { option -> option.id to option.value },
+                            created.bridgeEpoch, created.nativeTerminalReceipt()) }
                     DraftPanelPromotion(owner, created.key, frozen)
                 }
                 val owner = selectFocus(created.key, route)
@@ -1346,7 +1387,8 @@ class RustAgentChatBackend(
             attempt?.receipt?.settle(clientTxnId, accepted = result.isSuccess, definitivelyUnsent = notAccepted)
             result.onSuccess {
                 val completedSelection = retry?.selection ?: firstTurnSelection.takeIf { existing == null }
-                if (completedSelection != null && _draftControlSelection.value == completedSelection) {
+                if (completedSelection != null && promoted?.firstTurn == null &&
+                    _draftControlSelection.value == completedSelection) {
                     _draftControlSelection.value = null
                 }
                 confirmNative()
@@ -1360,7 +1402,10 @@ class RustAgentChatBackend(
                 if (!isCurrentRoute(route)) return@onFailure
                 val msg = err.message ?: "Failed to send message"
                 if (focus?.let { it === originalFocus && it.key == key } == true) store.conversationError.value = msg
-                if (notAccepted) reportNotSent(msg) else reportUnconfirmed(msg)
+                if (notAccepted) {
+                    retirePromotedControl(key, null)
+                    reportNotSent(msg)
+                } else reportUnconfirmed(msg)
             }
         }
         sending.invokeOnCompletion {
@@ -1695,6 +1740,7 @@ class RustAgentChatBackend(
                 onComplete(AgentControlWriteState.Rejected())
                 return@launch
             }
+            retirePromotedControl(owner.key, request.optionId)
             val patch=buildJsonObject{
                 put("configId",request.optionId);put("value",rawValue)
                 expectedDshModel?.let{put("expectedModel",it)}
@@ -1739,6 +1785,7 @@ class RustAgentChatBackend(
                 onComplete(AgentControlWriteState.Rejected())
                 return@launch
             }
+            retirePromotedControl(owner.key, request.optionId)
             client.setConfig(key = owner.key, patch = patch, extraHeaders = headersForSession(owner.key),mayDispatch=::stillCurrent)
                 .fold(
                     onSuccess = { result -> onComplete(if(!isCurrentFocus(owner))AgentControlWriteState.Rejected() else if(((result as? JsonObject)?.get("deferred") as? JsonPrimitive)?.booleanOrNull==true)AgentControlWriteState.PreparedForNextTurn else AgentControlWriteState.AwaitingNative) },
@@ -2008,6 +2055,7 @@ class RustAgentChatBackend(
         // for the same native owner; an equal-but-renewed card is a different request.
         val snap = incoming.withInteractionIdentities(_pendingApprovals.value, sameApprovalScope)
         lastSnapshot.value = snap
+        observePromotedControls(snap)
         val turnSettledToIdle = previous?.runState?.phase != snap.runState.phase && snap.runState.phase == RunPhase.IDLE
         if(previous?.key!=snap.key || previous.canonicalMeta.runtimeId!=snap.canonicalMeta.runtimeId || previous.bridgeEpoch!=snap.bridgeEpoch || turnSettledToIdle) {
             // No storage scan/launch per token update. Rehydrate only when a

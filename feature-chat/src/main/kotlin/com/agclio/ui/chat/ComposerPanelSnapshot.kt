@@ -83,19 +83,59 @@ internal data class ComposerPanelSnapshot(
     )
 }
 
+/** Preserve the painted ordering and last visible choice when a native projection is
+ * incomplete. A real observed value (including an unmatched value/rejection) wins.
+ * All returning choices keep their current callback; only the explicitly bound draft
+ * handoff may still operate a missing choice through its native rebind callback. */
+private fun ComposerOptionGroup.reconcile(previous: ComposerOptionGroup, pendingChoice: String? = null): ComposerOptionGroup {
+    val current = options.associateBy { it.id }
+    val prior = previous.options.associateBy { it.id }
+    val pending = pendingChoice?.takeIf { (it in prior || it in current) && transition == null && !unmatchedSelection &&
+        options.none { option -> option.selected && option.id == it } }
+    val observed = pending == null && (unmatchedSelection || transition != null || options.any { it.selected })
+    val order = previous.options.map { it.id } + options.map { it.id }.filter { it !in prior }
+    return copy(options = order.mapNotNull { id ->
+        val old = prior[id]
+        val live = current[id]
+        if (live == null) old?.takeIf { !observed && previous.enabled }
+        else if (pending != null) live.copy(selected = id == pending, confirmedWrite = false)
+        else if (!observed && old?.selected == true) live.copy(selected = true, confirmedWrite = false)
+        else live
+    })
+}
+
+/** A partial native group cannot retire the old draft presentation yet. */
+internal fun composerHandoffComplete(
+    draft: List<ComposerOptionGroup>,
+    native: List<ComposerOptionGroup>,
+    pendingChoices: Map<String, String> = emptyMap(),
+): Boolean {
+    fun observed(row: ComposerOptionGroup): Boolean = row.unmatchedSelection || row.transition != null ||
+        row.type == AgentControlType.READ_ONLY || row.options.any { it.selected && (pendingChoices[row.id]?.let { pending -> pending == it.id } != false) }
+    return draft.all { old ->
+        native.firstOrNull { it.category == old.category }?.let { row ->
+            observed(row) && (old.thinkingToggle == null ||
+                row.thinkingToggle?.let(::observed) == true)
+        } == true
+    }
+}
+
 internal fun mergeComposerSlots(
     previous: List<ComposerOptionGroup>,
     current: List<ComposerOptionGroup>,
     persistent: Boolean,
+    pendingChoices: Map<String, String> = emptyMap(),
 ): List<ComposerOptionGroup> {
     val rows = previous.associateBy { it.category }.toMutableMap()
     if (persistent) rows.remove(AgentControlCategory.REASONING)
     for (row in current) {
         val prior = rows[row.category]
         rows[row.category] = when {
-            prior == null -> row
-            prior.thinkingToggle?.id == row.id -> prior.copy(thinkingToggle = row)
-            prior.id == row.id && row.thinkingToggle == null -> row.copy(thinkingToggle = prior.thinkingToggle)
+            prior == null -> if (pendingChoices[row.id] == null) row else row.reconcile(row, pendingChoices[row.id])
+            prior.thinkingToggle?.id == row.id -> prior.copy(thinkingToggle = row.reconcile(checkNotNull(prior.thinkingToggle), pendingChoices[row.id]))
+            prior.id == row.id -> row.reconcile(prior, pendingChoices[row.id]).copy(thinkingToggle = row.thinkingToggle?.let { toggle ->
+                prior.thinkingToggle?.takeIf { it.id == toggle.id }?.let { toggle.reconcile(it, pendingChoices[toggle.id]) } ?: toggle
+            } ?: prior.thinkingToggle)
             prior.type == AgentControlType.TOGGLE && row.type == AgentControlType.SELECT &&
                 row.category == AgentControlCategory.REASONING && row.thinkingToggle == null ->
                 row.copy(thinkingToggle = prior)
@@ -108,12 +148,18 @@ internal fun mergeComposerSlots(
 internal fun ComposerPanelSnapshot.withPrevious(
     previous: ComposerPanelSnapshot?,
     showQuota: Boolean,
+    pendingChoices: Map<String, String> = emptyMap(),
 ): ComposerPanelSnapshot {
-    val visibleModel = if (model.id.isBlank() || isInternalPlaceholderModelId(model.id)) previous?.model ?: model else model
+    val pendingModel = pendingChoices["model"]
+    val visibleModel = previous?.model?.takeIf { it.id == pendingModel } ?:
+        if (model.id.isBlank() || isInternalPlaceholderModelId(model.id)) previous?.model ?: model else model
     val prior = previous?.takeIf { it.model.id == visibleModel.id }
+    val visiblePersistent = pendingChoices["effort"]?.let { it == "persistent" } ?: persistent
+    val merged = mergeComposerSlots(prior?.groups.orEmpty(), groups, visiblePersistent, pendingChoices)
     return copy(
         model = visibleModel,
-        groups = mergeComposerSlots(prior?.groups.orEmpty(), groups, persistent),
+        persistent = visiblePersistent,
+        groups = if (visiblePersistent) merged.filterNot { it.category == AgentControlCategory.REASONING } else merged,
         quotas = if (showQuota) mergePanelQuotas(prior?.quotas.orEmpty(), quotas) else emptyList(),
         balanceDeadline = if (balance == null && prior != null) prior.balanceDeadline else balanceDeadline,
         balance = if (showQuota) balance ?: prior?.balance else null,
@@ -135,6 +181,7 @@ private class PanelHistory {
     var owner: PanelOwner? = null
     var draft: RustAgentChatBackend.DraftControlOwner? = null
     var snapshot: ComposerPanelSnapshot? = null
+    var presentationOwner: PanelOwner? = null
 }
 
 /** Called outside the popup's lifetime. One focused owner only, with a verified first-turn handoff. */
@@ -173,10 +220,17 @@ internal fun rememberComposerPanel(
         backend.isDraftControlPromotion(it, owner.key.conversationId)
     } == true)
     val previous = history.snapshot?.takeIf { same }
-    val fresh = key(session, owner) { read() }
-    val result = fresh?.withPrevious(previous, state.showModelQuota)
+    // The exact first-turn promotion changes the native conversation key, not
+    // the visible panel. Keep the inner draft painting alive through that handoff.
+    val presentationOwner = if (same) history.presentationOwner ?: owner else owner
+    val fresh = key(presentationOwner ?: session) { read() }
+    val pendingSelection by backend.draftControlSelection.collectAsStateWithLifecycle()
+    val pending = owner?.key?.conversationId?.let(backend::promotedDraftSelection)
+        ?.takeIf { it == pendingSelection }?.choices.orEmpty().mapValues { it.value.id }
+    val result = fresh?.withPrevious(previous, state.showModelQuota, pending)
     SideEffect {
         history.owner = owner
+        history.presentationOwner = presentationOwner
         history.draft = draft
         history.snapshot = when {
             owner == null -> null

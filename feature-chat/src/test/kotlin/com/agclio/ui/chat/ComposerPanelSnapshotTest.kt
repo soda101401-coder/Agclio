@@ -49,6 +49,99 @@ class ComposerPanelSnapshotTest {
         assertNull(other.balance)
     }
 
+    @Test fun partialNativeReadKeepsSelectionAndReorderedChoicesKeepTheirBindings() {
+        val old = level.copy(options = listOf(
+            ComposerControlOption("medium", "Medium", false),
+            ComposerControlOption("high", "High", true),
+        ))
+        var selected = ""
+        val partial = old.copy(options = listOf(
+            ComposerControlOption("high", "High", false, confirmedWrite = true, onSelect = { selected = "high" }),
+            ComposerControlOption("medium", "Medium", false, onSelect = { selected = "medium" }),
+        ))
+        val prior = empty.copy(groups = listOf(old)).displayOnly()
+        val merged = empty.copy(groups = listOf(partial)).withPrevious(prior, true).groups.single()
+        assertEquals(listOf("medium", "high"), merged.options.map { it.id })
+        assertTrue(merged.options.single { it.id == "high" }.selected)
+        assertFalse(merged.options.single { it.id == "high" }.confirmedWrite)
+        assertTrue(merged.enabled)
+        merged.options.first().onSelect()
+        assertEquals("medium", selected)
+
+        val native = partial.copy(options = partial.options.map { it.copy(selected = it.id == "medium") })
+        val updated = empty.copy(groups = listOf(native)).withPrevious(prior, true).groups.single()
+        assertTrue(updated.options.single { it.id == "medium" }.selected)
+        assertFalse(updated.options.single { it.id == "high" }.selected)
+
+        val unmatched = partial.copy(unmatchedSelection = true)
+        assertTrue(empty.copy(groups = listOf(unmatched)).withPrevious(prior, true)
+            .groups.single().options.none { it.selected })
+    }
+
+    @Test fun exactHandoffKeepsTheMissingNativeRowOperableUntilAllRowsHaveObservations() {
+        var selected = ""
+        val draftLevel = level.copy(options = listOf(
+            ComposerControlOption("medium", "Medium", false, onSelect = { selected = "draft-medium" }),
+            ComposerControlOption("high", "High", true, onSelect = { selected = "draft-high" }),
+        ))
+        val permission = ComposerOptionGroup(AgentControlCategory.PERMISSION, "permission",
+            listOf(ComposerControlOption("ask", "Ask", true, onSelect = { selected = "draft-ask" })), false)
+        val draft = listOf(draftLevel, permission)
+        val partial = draftLevel.copy(options = listOf(
+            ComposerControlOption("medium", "Medium", false, onSelect = { selected = "native-medium" }),
+        ))
+        assertFalse(composerHandoffComplete(draft, listOf(partial)))
+        val merged = mergeComposerSlots(draft, listOf(partial), false)
+        val effort = merged.single { it.id == draftLevel.id }
+        assertEquals(listOf("medium", "high"), effort.options.map { it.id })
+        assertTrue(effort.options.single { it.id == "high" }.selected)
+        effort.options.first().onSelect()
+        assertEquals("native-medium", selected)
+        merged.single { it.id == permission.id }.options.single().onSelect()
+        assertEquals("draft-ask", selected)
+        val actual = partial.copy(options = partial.options.map { it.copy(selected = true) })
+        assertTrue(composerHandoffComplete(draft, listOf(actual, permission)))
+        val final = mergeComposerSlots(draft, listOf(actual, permission), false)
+        assertEquals("medium", final.single { it.id == draftLevel.id }.options.single().id)
+        assertTrue(final.single { it.id == draftLevel.id }.options.single().selected)
+    }
+
+    @Test fun firstSendAcknowledgedBeforeNativeControlsDoesNotRevertPreparedSelection() {
+        val draft = level.copy(options = listOf(
+            ComposerControlOption("medium", "Medium", false),
+            ComposerControlOption("high", "High", true),
+        ))
+        // Native thread creation may still report the default before the first
+        // prompt applies the frozen intent. Delivery ACK does not settle this.
+        val initial = draft.copy(options = draft.options.map { it.copy(selected = it.id == "medium") })
+        val prepared = mapOf(draft.id to "high")
+        assertFalse(composerHandoffComplete(listOf(draft), listOf(initial), prepared))
+        val waiting = mergeComposerSlots(listOf(draft), listOf(initial), false, prepared).single()
+        assertTrue(waiting.options.single { it.id == "high" }.selected)
+        assertFalse(waiting.options.single { it.id == "high" }.confirmedWrite)
+        assertFalse(waiting.options.single { it.id == "medium" }.selected)
+        val confirmed = initial.copy(options = initial.options.map { it.copy(selected = it.id == "high") })
+        assertTrue(composerHandoffComplete(listOf(draft), listOf(confirmed), prepared))
+
+        // A real mismatch/rejection is an observation, rather than missing data.
+        val rejected = initial.copy(transition = com.agclio.data.agent.AgentControlTransition(
+            "high", com.agclio.data.agent.AgentControlWriteState.Rejected("Not accepted")))
+        val actual = mergeComposerSlots(listOf(draft), listOf(rejected), false, prepared).single()
+        assertTrue(actual.options.single { it.id == "medium" }.selected)
+        assertFalse(actual.options.single { it.id == "high" }.selected)
+    }
+
+    @Test fun reopeningAfterFirstSendKeepsPreparedModelAndEffortUntilNativeSettles() {
+        val previous = empty.copy(model = AiModel("chosen", "Chosen"), groups = listOf(level)).displayOnly()
+        val incoming = empty.copy(model = AiModel("default", "Default"), persistent = true)
+        val pending = mapOf("model" to "chosen", "effort" to "high")
+        val interim = incoming.withPrevious(previous, true, pending)
+        assertEquals("chosen", interim.model.id)
+        assertFalse(interim.persistent)
+        assertTrue(interim.groups.single().options.single().selected)
+        assertEquals("default", incoming.withPrevious(previous, true).model.id)
+    }
+
     @Test fun partialQuotaRefreshPreservesOrderAndDoesNotExtendMissingDeadline() {
         val first = QuotaWindowUi("5h", .75f)
         val second = QuotaWindowUi("7d", .5f)

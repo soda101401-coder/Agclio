@@ -20,6 +20,7 @@ import com.agclio.data.session.toProviderId
 import com.agclio.data.agent.AgentChatOptionsBackend
 import com.agclio.data.agent.AgentConnection
 import com.agclio.data.agent.AgentControl
+import com.agclio.data.agent.AgentControlCategory
 import com.agclio.data.agent.AgentQuotaStatus
 import com.agclio.ui.components.AgentControlText
 import com.agclio.domain.model.AgentKind
@@ -230,10 +231,26 @@ private fun readComposerPanel(
         )
     }
     val draftControls = rememberDraftQuickPanelControls(viewModel, currentConv, selectedModelId, state.rustAuthStatus,
-        provider, sections.controlGroups.isNotEmpty())
+        provider, sections.controlGroups.isNotEmpty(), nativeGroups = sections.controlGroups)
 
-    val all = draftControls?.groups ?: sections.controlGroups
-    val groups = if (provider == ProviderId.CODEX) all.withoutPersistentEffort() else all
+    val all = if (draftControls?.promoted == true) sections.controlGroups + draftControls.groups
+        else draftControls?.groups ?: sections.controlGroups
+    fun quick(groups: List<ComposerOptionGroup>) = projectQuickComposerControlGroups(
+        if (provider == ProviderId.CODEX) groups.withoutPersistentEffort() else groups)
+    val pendingEffort = draftControls?.pendingChoices?.get("effort")
+    val persistent = provider == ProviderId.CODEX && (
+        pendingEffort?.let { it == "persistent" } ?: (sections.controlGroups.takeIf {
+            draftControls?.promoted == true && it.any { group -> group.id == "effort" }
+        } ?: all).any { group ->
+            group.persistentChoice()?.let { it.selected || it.prepared || group.options.size == 1 } == true
+        })
+    val groups = if (draftControls?.promoted == true) {
+        // Both projections represent the same verified native promotion. Keep the
+        // draft's interactive rebind for missing rows; live callbacks win as they arrive.
+        mergeComposerSlots(quick(draftControls.groups), quick(sections.controlGroups), persistent = false,
+            pendingChoices = draftControls.pendingChoices)
+    } else quick(all)
+    val visibleGroups = if (persistent) groups.filterNot { it.category == AgentControlCategory.REASONING } else groups
     val quotas = sections.quotaSections.ifEmpty {
         if (sections.quotaWindows.isEmpty()) emptyList() else listOf("" to sections.quotaWindows)
     }
@@ -243,13 +260,11 @@ private fun readComposerPanel(
     }
     return ComposerPanelSnapshot(
         model = currentModel,
-        groups = projectQuickComposerControlGroups(groups),
+        groups = visibleGroups,
         quotas = windows.takeIf { state.showModelQuota }.orEmpty(),
         balance = sections.accountBalance.takeIf { state.showModelQuota },
         balanceDeadline = remember(sections.accountBalance) { System.currentTimeMillis() + AgentQuotaStatus.NATIVE_FRESHNESS_MS },
-        persistent = provider == ProviderId.CODEX && all.any { group ->
-            group.persistentChoice()?.let { it.selected || it.prepared || group.options.size == 1 } == true
-        },
+        persistent = persistent,
     )
 }
 
@@ -314,6 +329,8 @@ internal data class DraftQuickPanelPresentation(
     val groups: List<ComposerOptionGroup>,
     val retry: (() -> Unit)? = null,
     val loading: Boolean = false,
+    val promoted: Boolean = false,
+    val pendingChoices: Map<String, String> = emptyMap(),
 )
 
 /** One catalog, same composer groups while the native session is being created or asleep. */
@@ -325,6 +342,7 @@ internal fun rememberDraftQuickPanelControls(
     rustAuthStatus: com.agclio.data.session.ProviderAuthStatus?,
     provider: ProviderId?,
     hasNativeOptions: Boolean,
+    nativeGroups: List<ComposerOptionGroup>? = null,
 ): DraftQuickPanelPresentation? {
     val panelProvider = provider ?: return null
     val backend = viewModel.backendRegistry.rustBackend(panelProvider) ?: return null
@@ -434,17 +452,19 @@ internal fun rememberDraftQuickPanelControls(
         }
     }
     val selection by backend.draftControlSelection.collectAsStateWithLifecycle()
+    val handoff = painting?.takeIf { owner == null && (!hasNativeOptions || nativeGroups != null) &&
+        backend.isDraftControlPromotion(it.first, currentConv?.id) }
     SideEffect {
         if (owner != null && catalog != null) painting = owner to checkNotNull(catalog)
-        else if (hasNativeOptions) painting = null
+        else if (owner == null && handoff == null) painting = null
     }
-    val handoff = painting?.takeIf { owner == null && !hasNativeOptions &&
-        backend.isDraftControlPromotion(it.first, currentConv?.id) }
     val target = owner ?: handoff?.first ?: return null
     val retryAction: (() -> Unit)? = if (catalog == null && failure != null && !resolving) ({ retry++ }) else null
     val currentCatalog = catalog ?: handoff?.second ?: return DraftQuickPanelPresentation(emptyList(), retryAction, loading = resolving)
-    val staged = selection?.takeIf { it.owner == target }?.choices.orEmpty()
-    fun visibleModel(): String = currentModel.ifBlank {
+    val staged = (if (handoff == null) selection?.takeIf { it.owner == target }
+        else currentConv?.id?.let { backend.promotedDraftSelection(target, it) })
+        ?.choices.orEmpty()
+    fun visibleModel(): String = staged.values.firstOrNull { it.modelControl }?.id ?: currentModel.ifBlank {
         backend.selectedModelId.value.ifBlank { currentConv?.modelId.orEmpty() }
     }.ifBlank {
         if (panelProvider == ProviderId.DSH) {
@@ -461,7 +481,8 @@ internal fun rememberDraftQuickPanelControls(
         val desired = staged[option.id]?.takeIf {
             if (it.modelControl) it.id == model else !it.modelScoped || it.modelId == model
         }
-        current.copy(selectedId = desired?.id?.takeIf { id -> current.choices.any { it.id == id } } ?: current.selectedId)
+        current.copy(selectedId = desired?.id?.takeIf { id -> current.choices.any { it.id == id } }
+            ?: current.selectedId.takeIf { handoff == null })
     }
     val byId = native.associateBy { it.id }
     val nativeConversation = currentConv?.id
@@ -476,7 +497,12 @@ internal fun rememberDraftQuickPanelControls(
             backend.selectPromotedDraftControl(target, nativeConversation, control.id, choice)
         }
     }
-    return DraftQuickPanelPresentation(groups, retryAction)
+    val pendingChoices = if (handoff == null) emptyMap() else staged.mapValues { it.value.id }
+    if (handoff != null && nativeGroups != null && composerHandoffComplete(
+            projectQuickComposerControlGroups(groups), projectQuickComposerControlGroups(nativeGroups), pendingChoices)) {
+        SideEffect { if (painting == handoff) painting = null }
+    }
+    return DraftQuickPanelPresentation(groups, retryAction, promoted = handoff != null, pendingChoices = pendingChoices)
 }
 
 @Composable
