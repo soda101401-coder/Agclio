@@ -103,7 +103,8 @@ fun QueuedMessagesCard(
         val reducedMotion = AgclioDesign.reducedMotion
         val isStacked = messages.size > 1
         val isFolded = isStacked && !deckExpanded
-        val groupShape = remember(AgclioDesign.radii.cardGroup) { DsSquircleShape(AgclioDesign.radii.cardGroup) }
+        val cardGroupRadius = AgclioDesign.radii.cardGroup
+        val groupShape = remember(cardGroupRadius) { DsSquircleShape(cardGroupRadius) }
 
         val stackSpring = if (isFolded) {
             Ios27Motion.popupOpenSpring(reducedMotion)
