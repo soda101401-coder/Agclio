@@ -144,18 +144,38 @@ impl Default for ProfilePromptStore {
     }
 }
 
+const LEGACY_AUTOMATION: &str = concat!(
+    "Use Android Automation to do this on the user's phone: $ARGUMENTS\n",
+    "If that is empty or unclear, first ask the user what they want done, then continue.\n\n",
+    "1. Verify Android Automation tools (android_get_ui_tree, android_screenshot, android_tap).\n",
+    "2. Start with android_get_status; if off/locked, ask the user to unlock.\n",
+    "3. Inspect UI tree/screenshot before acting, use latest element ids, and verify after each step.\n",
+    "4. Respect permission mode; stop on refusal, timeout, pause or stop, and report final phone state."
+);
+
+const AUTOMATION: &str = concat!(
+    "Use Android Automation to do this on the user's phone: $ARGUMENTS\n",
+    "If the request is empty or unclear, ask first. Respect permissions. If locked or off, ask the user to unlock.\n",
+    "For UI context prefer android_get_ui_tree(compact=true). Use android_get_status for device state or android_screenshot for visual gaps.\n",
+    "Use android_batch for predictable same-screen steps with known targets. Use single actions for navigation or uncertain outcomes.\n",
+    "Verify and continue from the returned snapshot and latest ids. Read again only if needed. Stop on refusal, pause, stop or timeout. ",
+    "Never replay dispatched actions. Report the verified state or what remains uncertain."
+);
+
+fn upgrade_automation(entry: &mut SlashCommandEntry) {
+    // A user-edited command can still carry the builtin flag.
+    if entry.builtin && entry.name == "automation" && entry.provider_scope.is_none()
+        && entry.plugin_id.is_empty() && entry.skill.is_empty() && entry.template == LEGACY_AUTOMATION
+    {
+        entry.template = AUTOMATION.to_owned();
+    }
+}
+
 pub fn builtin_slash_commands() -> Vec<SlashCommandEntry> {
     vec![SlashCommandEntry {
         name: "automation".to_owned(),
         description: "使用安卓自动化工具控制此手机（读取屏幕、点击、输入、打开应用）".to_owned(),
-        template: concat!(
-            "Use Android Automation to do this on the user's phone: $ARGUMENTS\n",
-            "If that is empty or unclear, first ask the user what they want done, then continue.\n\n",
-            "1. Verify Android Automation tools (android_get_ui_tree, android_screenshot, android_tap).\n",
-            "2. Start with android_get_status; if off/locked, ask the user to unlock.\n",
-            "3. Inspect UI tree/screenshot before acting, use latest element ids, and verify after each step.\n",
-            "4. Respect permission mode; stop on refusal, timeout, pause or stop, and report final phone state."
-        ).to_owned(),
+        template: AUTOMATION.to_owned(),
         builtin: true,
         provider_scope: None,
         plugin_id: String::new(),
@@ -330,7 +350,12 @@ impl PromptPipelineService {
 
     fn read_store_sync(path: &Path) -> io::Result<ProfilePromptStore> {
         match fs::read(path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e)),
+            Ok(bytes) => {
+                let mut store: ProfilePromptStore = serde_json::from_slice(&bytes)
+                    .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+                store.slash_commands.iter_mut().for_each(upgrade_automation);
+                Ok(store)
+            }
             Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(ProfilePromptStore::default()),
             Err(err) => Err(err),
         }
@@ -415,6 +440,7 @@ impl PromptPipelineService {
                         for entry in &mut import_legacy {
                             entry.name = entry.name.trim().to_owned();
                             validate_slash_entry(entry)?;
+                            upgrade_automation(entry);
                         }
                         if store.slash_commands == builtin_slash_commands() {
                             store.slash_commands = import_legacy;
@@ -588,6 +614,22 @@ mod tests {
         assert!(prepare("/home/work file", Some("home")).await.is_err());
     }
 
+    #[test]
+    fn upgrade_only_stock_automation_template() {
+        let mut stock = builtin_slash_commands().remove(0);
+        stock.template = LEGACY_AUTOMATION.to_owned();
+        let mut custom = stock.clone();
+        custom.template.push_str(" Custom instructions.");
+        let mut scoped = stock.clone();
+        scoped.provider_scope = Some("codex".to_owned());
+        upgrade_automation(&mut stock);
+        upgrade_automation(&mut custom);
+        upgrade_automation(&mut scoped);
+        assert_eq!(stock.template, AUTOMATION);
+        assert!(custom.template.ends_with(" Custom instructions."));
+        assert_eq!(scoped.template, LEGACY_AUTOMATION);
+    }
+
     #[tokio::test]
     async fn slash_expansion_replaces_arguments_and_respects_provider_scope() {
         let dir = tempfile::tempdir().unwrap();
@@ -596,6 +638,8 @@ mod tests {
         let builtin = svc.expand("default", &expand_req("/automation open wifi settings", Some("codex"), false, &[])).await.unwrap();
         assert_eq!(builtin.matched_slash.as_deref(), Some("automation"));
         assert!(builtin.expanded_text.contains("open wifi settings"));
+        assert!(builtin.expanded_text.contains("compact=true"));
+        assert!(builtin.expanded_text.contains("android_batch"));
         assert!(!builtin.expanded_text.contains("$ARGUMENTS"));
 
         svc.mutate_slash("default", SlashMutationRequest::Direct(SlashCommandEntry {

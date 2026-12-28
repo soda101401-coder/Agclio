@@ -29,14 +29,13 @@ import java.util.concurrent.TimeUnit
  */
 object AndroidAutomation {
 
-    const val INSTRUCTIONS = "Controls this Android phone. Look first: android_get_ui_tree lists on-screen elements with ids like e12 and their centers; " +
-        "android_screenshot shows what it looks like. Then act on element ids (android_tap, android_type_text, android_scroll), or on screen-pixel " +
-        "coordinates when an element has no id. Ids are only valid for the latest tree, so read it again after the screen changes. " +
-        "Set expected_text when available, use android_wait_for or read the screen after an action to verify the expected outcome. " +
-        "Phone control is authorized by the user in Android settings. On rejection, pause, stop or timeout, stop and wait for the user. " +
-        "Use android_get_status to check available system controls. For a short same-screen sequence, " +
-        "use android_get_ui_tree(compact=true), then android_batch with that snapshot token and ids. " +
-        "Use a wait step to check the outcome. Never replay a halted batch."
+    const val INSTRUCTIONS = "Control this phone using the latest screen. Start with android_get_ui_tree(compact=true) " +
+        "when you need UI context. Use android_get_status for device state and android_screenshot for visual gaps. " +
+        "Prefer current element ids over screen pixels. Reuse the snapshot returned by an action to verify and continue. " +
+        "Read again only if missing, stale or insufficient. For a refresh use since_snapshot and follow old>new id mappings. " +
+        "Batch predictable same-screen steps with android_batch. End the batch before a decision needs new UI. " +
+        "Use expected_text on single actions or a wait step in a batch when needed. Respect phone permissions. " +
+        "On rejection, pause, stop or timeout, stop and wait for the user. Never replay dispatched actions."
 
     private const val ADB_NEEDED = "Enable Shizuku in Android Automation or connect ADB."
 

@@ -2,6 +2,7 @@ package com.agclio.data.automation
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PhoneToolCatalogTest {
@@ -23,5 +24,26 @@ class PhoneToolCatalogTest {
                 assertFalse(name, props.has("include_final_snapshot"))
             }
         }
+    }
+
+    @Test fun batchDescribesStepArgumentsAndGuards() {
+        val tools = AndroidAutomation.tools()
+        val batch = (0 until tools.length()).map { tools.getJSONObject(it) }.single { it.getString("name") == "android_batch" }
+        val steps = batch.getJSONObject("inputSchema").getJSONObject("properties").getJSONObject("steps")
+        val fields = steps.getJSONObject("items").getJSONObject("properties")
+        val args = fields.getJSONObject("args").getJSONObject("properties")
+        val guard = fields.getJSONObject("guard").getJSONObject("properties")
+        for (key in listOf("element_id", "text", "key", "direction")) {
+            assertEquals("string", args.getJSONObject(key).getString("type"))
+        }
+        for (key in listOf("expect_text", "expect_package")) {
+            assertEquals("string", guard.getJSONObject(key).getString("type"))
+        }
+        for (props in listOf(args, guard)) {
+            val timeout = props.getJSONObject("timeout_ms")
+            assertEquals(100, timeout.getInt("minimum"))
+            assertEquals(5000, timeout.getInt("maximum"))
+        }
+        assertTrue(batch.getString("description").contains("compact=true"))
     }
 }

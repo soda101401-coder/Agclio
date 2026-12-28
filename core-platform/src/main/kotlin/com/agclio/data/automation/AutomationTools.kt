@@ -23,14 +23,34 @@ internal object AutomationTools {
                     put("expected_text", prop("string",
                         "Visible text to check after acting. Waits up to five seconds without repeating the action."))
                     put("include_final_snapshot", prop("boolean",
-                        "Return a fresh compact foreground tree after success so the next step does not need a separate read. Default true."))
+                        "Default true. Reuse the returned compact snapshot for verification and the next action."))
                 }
             })
             if (required.isNotEmpty()) put("required", JSONArray(required))
         })
     }
 
-    private val elementId = "element_id" to prop("string", "Element id from the latest android_get_ui_tree, e.g. e12")
+    private val elementId = "element_id" to prop("string", "Element id from the latest tree or action readback, e.g. e12")
+
+    private fun batchStep(): JSONObject {
+        fun timeout(description: String) = prop("integer", description).put("minimum", 100).put("maximum", 5000)
+        val args = JSONObject()
+            .put("element_id", prop("string", "Current target for tap, type or scroll.").put("pattern", "^e[0-9]+$"))
+            .put("text", prop("string", "Replacement or exact wait text. Single line, up to 256 characters."))
+            .put("direction", prop("string", "Scroll direction", listOf("up", "down", "left", "right")))
+            .put("key", prop("string", "Focused editor key or chord, e.g. ENTER. No window switching."))
+            .put("timeout_ms", timeout("Wait step only. Default 5000."))
+        val guard = JSONObject()
+            .put("expect_package", prop("string", "Current app package"))
+            .put("expect_text", prop("string", "Require exact visible text before acting. Omit on wait steps."))
+            .put("timeout_ms", timeout("Guard text timeout. Default 1500."))
+        val fields = JSONObject()
+            .put("tool", prop("string", "Step", listOf("android_tap", "android_type_text", "android_scroll", "android_wait_for", "android_press_key")))
+            .put("args", prop("object", "Only the named arguments for this step").put("properties", args))
+            .put("guard", prop("object", "Optional precondition").put("properties", guard))
+        return JSONObject().put("type", "object").put("required", JSONArray(listOf("tool", "args")))
+            .put("properties", fields)
+    }
 
     fun tools(): JSONArray = JSONArray().apply {
         put(tool("android_get_status", "Phone state: screen size, app in front, screen on/locked, and whether screenshots and ADB are available."))
@@ -41,8 +61,8 @@ internal object AutomationTools {
             "sections" to prop("string", "Comma-separated subset: battery, device, memory, storage, display, network, audio, system (default: all)")
         ))
         put(tool("android_get_ui_tree",
-            "List the on-screen elements (text, description, resource id, type, center point, bounds, and clickable/editable/scrollable/checked flags), " +
-                "each with an id like e12 for the other tools. Ids are replaced on every call.",
+            "Prefer compact=true for a first look. Returns elements, flags, centers and fresh ids. " +
+                "Reuse action snapshots instead of reading twice. Request the full tree for hierarchy or other windows.",
             emptyList(),
             "filter" to prop("string", "Only list elements whose text, description, hint or resource id contains this (case-insensitive)"),
             "all_windows" to prop("boolean", "Include every window (status bar, keyboard, dialogs, other split-screen app), not just the active one. Default false"),
@@ -52,22 +72,16 @@ internal object AutomationTools {
             "max_elements" to prop("integer", "Maximum elements to list (default 300, compact 120)")
         ))
         put(tool("android_batch",
-            "Run 1-20 ordinary UI steps on the SAME unlocked foreground screen using the last complete compact tree " +
-                "(default options, compact=true). Each step has tool, args and optional guard {expect_package, expect_text, timeout_ms}. " +
-                "Allowed: android_tap {element_id}, android_type_text {element_id,text} (replace only), " +
-                "android_scroll {element_id,direction}, android_press_key {key} (focused editor keys like ENTER/TAB/DEL) and android_wait_for {text,timeout_ms} (exact visible text). " +
-                "Guards run before a step. No coordinates or shell. Stops on first failure; never replay. " +
-                "Completed means Android accepted the action, not that the screen changed. Use a wait to verify.",
+            "Group predictable steps on one unlocked foreground screen. Use a complete compact=true snapshot " +
+                "with default options, including one returned by an action. All targets must already exist and remain unchanged. " +
+                "Args: android_tap(element_id), android_type_text(element_id,text), android_scroll(element_id,direction), " +
+                "android_press_key(key), android_wait_for(text,timeout_ms optional). Stop before navigation or unknown targets. " +
+                "Completed means dispatched. Verify with a wait step or the final snapshot. Never replay a halted batch.",
             listOf("snapshot", "steps"),
             "snapshot" to prop("string", "The latest compact snapshot token"),
             "steps" to prop("array", "Steps in order").apply {
                 put("minItems", 1); put("maxItems", 20)
-                put("items", JSONObject().put("type", "object")
-                    .put("required", JSONArray(listOf("tool", "args")))
-                    .put("properties", JSONObject()
-                        .put("tool", prop("string", "Allowed UI step", listOf("android_tap", "android_type_text", "android_scroll", "android_wait_for", "android_press_key")))
-                        .put("args", prop("object", "Arguments for this step"))
-                        .put("guard", prop("object", "Optional precondition; timeout 100–5000 ms"))))
+                put("items", batchStep())
             },
             "include_final_snapshot" to prop("boolean", "Return a compact readback or smaller diff at completion. Default true.")
         ))
