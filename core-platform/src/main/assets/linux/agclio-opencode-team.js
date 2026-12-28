@@ -37,15 +37,29 @@ export function phoneContent(reply){
   throw new Error('Invalid native phone result. Stop and do not replay.');
  });
 }
+// Exact AndroidAutomationMcpPreset identity, not a prefix or tool-name whitelist.
+export function appPhoneMcpNames(rows){
+ const normalized=name=>name.replace(/[^a-zA-Z0-9_-]/g,'_');
+ const namespaces=new Map();for(const [name] of rows){const n=normalized(name);namespaces.set(n,(namespaces.get(n)??0)+1)}
+ return rows.flatMap(([name,config])=>{
+  if(name!=='android_automation_mcp'||config?.type!=='remote'||typeof config.url!=='string'||!/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}\/android$/.test(config.url))return [];
+  const headers=Object.entries(config.headers??{});
+  if(headers.length!==1||headers[0][0].toLowerCase()!=='x-device-id'||typeof headers[0][1]!=='string'||headers[0][1].length<=5)return [];
+  const n=normalized(name);return namespaces.get(n)===1?[n]:[];
+ });
+}
 export async function installPhoneTools(ctx,rpc){
  const nameOf=tool=>`agclio_phone_${tool.name}`;
+ const effectiveName=(server,tool)=>`${server}_${tool.replace(/[^a-zA-Z0-9_-]/g,'_')}`;
+ let legacyNames=[];
  const catalog=async sessionId=>{try{
   const result=await rpc({action:'phone-catalog',sessionId});
   return Array.isArray(result.tools)?result.tools.filter(t=>typeof t.name==='string'&&typeof t.description==='string'&&t.inputSchema&&typeof t.inputSchema==='object'):[];
  }catch{return []}};
  let definitions=await catalog(), signature=JSON.stringify(definitions), refresh=Promise.resolve();
- const known=new Set(definitions.map(nameOf));
+ let registered=new Set();
  const transform=await ctx.tool.transform(editor=>{
+  const owned=new Set();
   for(const tool of definitions){
    const name=nameOf(tool);if(editor.get(name))continue;
    editor.add({name,description:tool.description,input:tool.inputSchema,options:{codemode:false},execute:async(input,context)=>{
@@ -58,28 +72,39 @@ export async function installPhoneTools(ctx,rpc){
     signal?.addEventListener('abort',cancel,{once:true});
     try{return {content:phoneContent(await rpc({action:'phone-call',...ids,name:tool.name,arguments:input},signal))}}
     finally{signal?.removeEventListener('abort',cancel)}
-   }});
+   }});owned.add(name);
   }
+  registered=owned;
  });
- let promptHook,contextHook;
+ let promptHook,contextHook,legacyObserver;
  try{
+  // V2 MCP.list returns status, not config. The native editor exposes exact
+  // configuration; observe it without modifying or deleting any server.
+  try{legacyObserver=await ctx.mcp.transform(editor=>{legacyNames=appPhoneMcpNames(editor.list())})}catch{legacyNames=[]}
   promptHook=await ctx.session.hook('prompt',async event=>{
    const next=await catalog(event.sessionID);if(!next.length)return;
    // OpenCode snapshots executable tools before the context hook; additions must
    // therefore be loaded through its native transform/reload, not fake hook rows.
    refresh=refresh.catch(()=>{}).then(async()=>{
     const nextSignature=JSON.stringify(next);if(nextSignature===signature)return;
-    definitions=next;for(const tool of next)known.add(nameOf(tool));
+    definitions=next;
     await ctx.tool.reload();signature=nextSignature;
    });
    try{await refresh}catch{/* normal prompts still run */}
   });
   contextHook=await ctx.session.hook('context',async event=>{
-   const allowed=new Set((await catalog(event.sessionID)).map(nameOf));
-   for(const name of known)if(!allowed.has(name))delete event.tools[name];
+   const current=await catalog(event.sessionID);
+   const allowed=new Set(current.map(nameOf));
+   for(const name of registered)if(!allowed.has(name))delete event.tools[name];
+   // Only remove a same-session legacy direct tool whose real native replacement
+   // survived OpenCode's own permission/model selection. Nothing global is removed.
+   for(const tool of current){
+    if(!registered.has(nameOf(tool))||!Object.hasOwn(event.tools,nameOf(tool)))continue;
+    for(const server of legacyNames)delete event.tools[effectiveName(server,tool.name)];
+   }
   });
- }catch(error){await promptHook?.dispose();await contextHook?.dispose();await transform.dispose();throw error}
- return async()=>{await promptHook.dispose();await contextHook.dispose();await transform.dispose()};
+ }catch(error){await promptHook?.dispose();await contextHook?.dispose();await legacyObserver?.dispose();await transform.dispose();throw error}
+ return async()=>{await promptHook.dispose();await contextHook.dispose();await legacyObserver?.dispose();await transform.dispose()};
 }
 export default {id:'agclio.native.team',async setup(ctx){
  const channel=await getStartup();if(!channel)return;
