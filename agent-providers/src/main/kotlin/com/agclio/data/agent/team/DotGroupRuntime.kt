@@ -43,7 +43,7 @@ class DotGroupRuntime internal constructor(
 
     private class MemberSlot {
         val lock = Mutex()
-        var session: MemberSession? = null
+        @Volatile var session: MemberSession? = null
         // Includes callers waiting for lock; changed only inside members.compute.
         var reservedTurns: Int = 0
     }
@@ -68,6 +68,16 @@ class DotGroupRuntime internal constructor(
     private val members = ConcurrentHashMap<MemberKey, MemberSlot>()
     private val _activeTurnCount = MutableStateFlow(0)
     val activeTurnCount: StateFlow<Int> = _activeTurnCount.asStateFlow()
+
+    /** The screen grants focus only to actually bound native work members and their descendants. */
+    fun ownsPhoneSession(roomId: String, owner: com.agclio.data.local.RuntimeBridgeHooks.PhoneFocusScope): Boolean =
+        members.entries.any { (key, slot) ->
+            if (key.roomId != roomId) return@any false
+            val session = slot.session?.takeUnless { it.pureChat } ?: return@any false
+            val native = session.child.nativeOwner ?: return@any false
+            native.matchesPhoneScope(owner) || (session.nativeRoot &&
+                team.ownsPhoneChild(native.provider, native.conversationId, owner))
+        }
 
     fun supports(kind: AgentKind): Boolean =
         !AuthPreferences.isRemoteEndpoint() && providers.any { kind in it.kinds }

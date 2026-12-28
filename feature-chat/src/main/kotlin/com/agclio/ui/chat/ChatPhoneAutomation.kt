@@ -30,12 +30,12 @@ internal fun ChatViewModel.installPhoneAutomationSync() {
     AutomationControl.initialize(app)
     // Runtime/turn/generation ownership is established on the authenticated Rust
     // tool socket. The focused conversation is a host intent, not a turn projection.
-    val focus: (String, String) -> Boolean = { provider, thread ->
+    val focus: (RuntimeBridgeHooks.PhoneFocusScope) -> Boolean = { owner ->
         store.currentConversation.value?.let {
-            val matchesProvider = if (it.acpProvider != null) provider == "acp"
-                else it.agent.name.equals(provider, ignoreCase = true)
-            it.id == thread && matchesProvider && !it.readOnly && !it.isCloud &&
-                (it.acpProvider != null || it.agent in enabledAgents.value)
+            val provider = if (it.acpProvider != null) "acp" else it.agent.name.lowercase()
+            !it.readOnly && !it.isCloud && (it.acpProvider != null || it.agent in enabledAgents.value) &&
+                ((it.id == owner.thread && provider == owner.provider) ||
+                    teamRuntime.ownsPhoneChild(provider, it.id, owner))
         } == true
     }
     RuntimeBridgeHooks.phoneFocus = focus

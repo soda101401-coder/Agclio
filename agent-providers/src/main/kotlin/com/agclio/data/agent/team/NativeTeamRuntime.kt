@@ -278,7 +278,13 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         val rootId: String,
         val native: NativeTeamChild,
         val enrollment: Enrollment? = null,
+        val phoneWork: Boolean,
     )
+    // User focus may include only the writable native descendants of this exact selected root.
+    fun ownsPhoneChild(rootProvider:String, rootConversation:String, owner: com.agclio.data.local.RuntimeBridgeHooks.PhoneFocusScope):Boolean =
+        roots.entries.any { (id,root) -> root.nativeOwner.profile == owner.profile && root.nativeOwner.provider == rootProvider &&
+            root.nativeOwner.conversationId == rootConversation && root.binding.isLive() && children.values.any { child ->
+                child.rootId == id && child.phoneWork && child.native.nativeOwner?.matchesPhoneScope(owner) == true } }
     private val tokens = SecureRandom()
 
     init {
@@ -694,7 +700,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
             throw TeamDispatchRefused("Native provider did not publish a Team owner")
         }
         val scopedId=teamNodeId(owner,root.bindingEpoch)
-        val child = Child(request.rootSessionId, native, childEnrollment)
+        val child = Child(request.rootSessionId, native, childEnrollment, phoneWork = !request.readOnly && !request.dotImMode)
         return TeamSpawnedSession(scopedId, nativeOwner=owner, initialStatus = TeamSessionStatus.PENDING, capabilities = native.nativeCapabilities, abandon = {
             try { native.close() } finally { childEnrollment?.let { revoke(it) } }
         }, start = {

@@ -126,11 +126,13 @@ private suspend fun executePhone(
     val provider = request.getString("provider")
     val turn = intent.getString("turnId")
     val tool = intent.getString("tool")
-    val focus = RuntimeBridgeHooks.phoneFocus
+    val owner = RuntimeBridgeHooks.PhoneFocusScope(profile, provider, thread,
+        request.getString("runtimeId"), intent.optString("generation"))
+    val focus = RuntimeBridgeHooks.selectedPhoneFocus()
     // The authenticated Rust socket already owns this precise runtime, generation and
     // active turn. Disconnect revokes in-flight work; do not wait for a UI snapshot.
-    fun admitted() = live() && RuntimeBridgeHooks.phoneFocus === focus &&
-        focus?.invoke(provider, thread) == true
+    fun admitted() = live() && RuntimeBridgeHooks.selectedPhoneFocus() === focus &&
+        focus?.invoke(owner) == true
     var jpeg: ByteArray? = null
     val result = try {
         check(request.getString("profile") == profile &&

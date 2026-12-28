@@ -583,9 +583,12 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             }
         }
         services.git_work = session_builder.native_work_counter();
-        let host_requests_for_codex = services.host_requests.clone();
-        if let Some(ref broker) = host_requests_for_codex {
+        let host_requests_for_providers = services.host_requests.clone();
+        if let Some(ref broker) = host_requests_for_providers {
             app = app.merge(broker.phone_model_routes(address));
+            if let Some(host) = &local_opencode_cleanup {
+                host.attach_phone_host(broker.clone(), session_builder.store());
+            }
         }
         protected = protected.merge(services.routes(managed_profiles, session_builder.store()));
         capabilities.push("video-studio-v1");
@@ -666,14 +669,14 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             ).with_native_team(native_team.as_ref().map(|(state,_)|state.clone()));
             let dsh_driver = session_runtime::drivers::dsh::DshDriver::with_host(
                 dsh.clone(), session_builder.store(),
-            ).with_native_team(native_team.clone());
+            ).with_native_team(native_team.clone()).with_phone_host(host_requests_for_providers.clone());
             session_builder = session_builder
                 .register_driver(Arc::new(acp_driver))
                 .register_driver(Arc::new(dsh_driver));
             protected = protected.merge(acp.routes());
             acp_cleanup = Some(acp.clone());
             let (codex_routes, codex_host) = codex_host::routes(core.clone(), shutdown_requested.subscribe())?;
-            if let Some(ref broker) = host_requests_for_codex {
+            if let Some(ref broker) = host_requests_for_providers {
                 codex_host.attach_host_requests(broker.clone(), session_builder.store());
             }
             let codex_driver = Arc::new(session_runtime::drivers::codex::CodexDriver::new(
@@ -686,6 +689,9 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             local_codex_cleanup = Some(codex_host.clone());
             let claude_host = if claude_enabled {
                 let (routes, host) = claude_stdio::routes(core.clone(), shutdown_requested.subscribe())?;
+                if let Some(ref broker) = host_requests_for_providers {
+                    host.attach_phone_broker(broker.clone());
+                }
                 protected = protected.merge(routes);
                 local_claude_cleanup = Some(host.clone());
                 let claude_driver = Arc::new(session_runtime::drivers::claude::ClaudeDriver::new(

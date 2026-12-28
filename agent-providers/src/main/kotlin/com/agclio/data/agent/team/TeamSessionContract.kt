@@ -126,6 +126,9 @@ data class TeamSessionNode(
 )
 
 data class TeamNativeOwner(val profile:String,val provider:String,val conversationId:String,val runtimeId:String?,val generation:String?=null,val executionId:String?=null)
+internal fun TeamNativeOwner.matchesPhoneScope(owner: com.agclio.data.local.RuntimeBridgeHooks.PhoneFocusScope):Boolean =
+    profile == owner.profile && provider == owner.provider && conversationId == owner.thread &&
+        runtimeId == owner.runtime && (generation ?: executionId) == owner.generation
 internal fun teamNodeId(owner:TeamNativeOwner,epoch:String):String {
     val hash=java.security.MessageDigest.getInstance("SHA-256")
     for(value in listOf(owner.profile,owner.provider,owner.conversationId,epoch)){val bytes=value.encodeToByteArray();hash.update("${bytes.size}:".encodeToByteArray());hash.update(bytes)}
