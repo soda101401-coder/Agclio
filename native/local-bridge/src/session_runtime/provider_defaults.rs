@@ -44,6 +44,8 @@ pub struct ProviderDefaultsEntry {
     pub model_options: BTreeMap<String, BTreeMap<String, Value>>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub legacy_imported: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub codex_legacy_migrated: bool,
     pub updated_at_ms: i64,
 }
 
@@ -252,9 +254,7 @@ impl ProviderDefaultsStore {
                 .entries
                 .write()
                 .map_err(|_| "Provider defaults lock poisoned".to_owned())?;
-            let entry = guard
-                .entry(key)
-                .or_insert_with(|| ProviderDefaultsEntry {
+            let mut entry = guard.get(&key).cloned().unwrap_or_else(|| ProviderDefaultsEntry {
                     schema_version: SCHEMA_VERSION,
                     profile: profile.to_owned(),
                     provider,
@@ -264,6 +264,7 @@ impl ProviderDefaultsStore {
                     options: BTreeMap::new(),
                     model_options: BTreeMap::new(),
                     legacy_imported: false,
+                    codex_legacy_migrated: false,
                     updated_at_ms: now_ms(),
                 });
             if id == "model" || model_control {
@@ -292,11 +293,12 @@ impl ProviderDefaultsStore {
                 entry.options.insert(id.to_owned(), value);
             }
             entry.updated_at_ms = now_ms();
-            entry.clone()
+            if let Some(path) = self.disk_path(profile, provider, normalized_runtime.as_deref(),scope) {
+                write_json_atomic(&path, &entry).map_err(|err| format!("Provider defaults storage: {err}"))?;
+            }
+            guard.insert(key, entry.clone());
+            entry
         };
-        if let Some(path) = self.disk_path(profile, provider, normalized_runtime.as_deref(),scope) {
-            let _ = write_json_atomic(&path, &entry);
-        }
         Ok(entry)
     }
 
@@ -341,6 +343,7 @@ impl ProviderDefaultsStore {
             options: BTreeMap::new(),
             model_options: BTreeMap::new(),
             legacy_imported: false,
+            codex_legacy_migrated: false,
             updated_at_ms: now_ms(),
         });
         let changed = mutate(&mut candidate, existed)?;

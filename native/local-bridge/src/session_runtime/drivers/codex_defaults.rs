@@ -112,29 +112,65 @@ fn project_from_entry(entry: &ProviderDefaultsEntry) -> ChatDefaults {
     }
 }
 
-fn apply_to_entry(entry: &mut ProviderDefaultsEntry, next: &ChatDefaults) {
-    entry.model_config_id = Some("model".to_owned());
-    entry.model = next.model.clone();
-    entry.legacy_imported = next.legacy_imported;
-    if let Some(effort) = next.effort.as_deref() {
-        if let Some(model_key) = entry.model.clone() {
-            entry
-                .model_options
-                .entry(model_key)
-                .or_default()
-                .insert("effort".to_owned(), json!(effort));
-            entry.options.insert("effort".to_owned(), json!(effort));
-        } else {
-            entry.options.insert("effort".to_owned(), json!(effort));
-        }
-    } else {
-        entry.options.remove("effort");
-        if let Some(model_key) = entry.model.as_deref() {
-            if let Some(opts) = entry.model_options.get_mut(model_key) {
-                opts.remove("effort");
+// The old file was profile/runtime scoped but its effort was global. Fill only
+// missing defaults, never overwrite a chosen model or that model's effort.
+fn migrate_legacy(entry: &mut ProviderDefaultsEntry, legacy: Option<&ChatDefaults>) {
+    if entry.codex_legacy_migrated {
+        return;
+    }
+    if let Some(legacy) = legacy {
+        if entry.model_config_id.is_none() && entry.model.is_none() {
+            if let Some(model) = legacy.model.clone() {
+                entry.model_config_id = Some("model".into());
+                entry.model = Some(model);
             }
         }
+        if let Some(effort) = legacy.effort.as_deref() {
+            if !entry.options.contains_key("effort") {
+                if let Some(model) = legacy.model.as_deref() {
+                    entry.model_options.entry(model.to_owned()).or_default()
+                        .entry("effort".to_owned()).or_insert_with(|| json!(effort));
+                } else {
+                    entry.options.insert("effort".to_owned(), json!(effort));
+                }
+            }
+        }
+        entry.legacy_imported |= legacy.legacy_imported;
     }
+    entry.codex_legacy_migrated = true;
+}
+
+fn set_effort(entry: &mut ProviderDefaultsEntry, effort: Option<&str>) {
+    if let Some(model) = entry.model.clone() {
+        let opts = entry.model_options.entry(model).or_default();
+        match effort {
+            Some(effort) => { opts.insert("effort".into(), json!(effort)); }
+            // A model-specific clear must not fall back to a previously saved global value.
+            None if entry.options.contains_key("effort") => { opts.insert("effort".into(), Value::Null); }
+            None => { opts.remove("effort"); }
+        }
+    } else if let Some(effort) = effort {
+        entry.options.insert("effort".into(), json!(effort));
+    } else {
+        entry.options.remove("effort");
+    }
+}
+
+fn apply_action(entry: &mut ProviderDefaultsEntry, action: &str, params: &Value) -> Result<(), DriverError> {
+    let before = project_from_entry(entry);
+    let mut next = before.clone();
+    merge(&mut next, action, params)?;
+    let update = action == "chat/defaults/update";
+    let import = action == "chat/defaults/importAndroidLegacy" && !before.legacy_imported;
+    if (update && params.get("model").is_some()) || (import && before.model.is_none() && next.model.is_some()) {
+        entry.model_config_id = Some("model".into());
+        entry.model = next.model.clone();
+    }
+    if (update && params.get("effort").is_some()) || (import && before.effort.is_none() && next.effort.is_some()) {
+        set_effort(entry, next.effort.as_deref());
+    }
+    entry.legacy_imported = next.legacy_imported;
+    Ok(())
 }
 
 impl CodexDriver {
@@ -166,24 +202,30 @@ impl CodexDriver {
         Ok((store, root, runtime_id, legacy_key))
     }
 
-    pub(super) fn chat_defaults(&self, ctx: &DriverContext) -> Result<ChatDefaults, DriverError> {
+    fn chat_defaults_entry(&self, ctx: &DriverContext) -> Result<Option<ProviderDefaultsEntry>, DriverError> {
         let (store, root, runtime_id, legacy_key) = self.defaults_scope(ctx)?;
-        if let Some(entry) = store.get(&ctx.profile, ProviderId::Codex, runtime_id.as_deref()) {
-            return Ok(project_from_entry(&entry));
+        let existing = store.get(&ctx.profile, ProviderId::Codex, runtime_id.as_deref());
+        if existing.as_ref().is_some_and(|entry| entry.codex_legacy_migrated) {
+            return Ok(existing);
         }
-        if let Some(legacy) = read_legacy_entry(&root, &ctx.profile, &legacy_key)? {
-            let entry = store
-                .update_codex_chat_defaults(&ctx.profile, runtime_id.as_deref(), |entry, existed| {
-                    if existed {
-                        return Ok(false);
-                    }
-                    apply_to_entry(entry, &legacy);
-                    Ok(true)
-                })
-                .map_err(DriverError::unavailable)?;
-            return Ok(project_from_entry(&entry));
+        let legacy = match read_legacy_entry(&root, &ctx.profile, &legacy_key) {
+            Ok(legacy) => legacy,
+            Err(_) if existing.is_some() => return Ok(existing),
+            Err(error) => return Err(error),
+        };
+        if existing.is_none() && legacy.is_none() {
+            return Ok(None);
         }
-        Ok(ChatDefaults::default())
+        let entry = store.update_codex_chat_defaults(&ctx.profile, runtime_id.as_deref(), |entry, _| {
+            let before = entry.clone();
+            migrate_legacy(entry, legacy.as_ref());
+            Ok(before != *entry)
+        }).map_err(DriverError::unavailable)?;
+        Ok(Some(entry))
+    }
+
+    pub(super) fn chat_defaults(&self, ctx: &DriverContext) -> Result<ChatDefaults, DriverError> {
+        Ok(self.chat_defaults_entry(ctx)?.as_ref().map(project_from_entry).unwrap_or_default())
     }
 
     pub(super) fn chat_defaults_action(
@@ -193,32 +235,28 @@ impl CodexDriver {
         params: &Value,
     ) -> Result<Value, DriverError> {
         let (store, root, runtime_id, legacy_key) = self.defaults_scope(ctx)?;
-        let legacy_seed = if store.get(&ctx.profile, ProviderId::Codex, runtime_id.as_deref()).is_none() {
-            read_legacy_entry(&root, &ctx.profile, &legacy_key)?
+        let existing = store.get(&ctx.profile, ProviderId::Codex, runtime_id.as_deref());
+        let legacy_seed = if existing.as_ref().is_none_or(|entry| !entry.codex_legacy_migrated) {
+            match read_legacy_entry(&root, &ctx.profile, &legacy_key) {
+                Ok(legacy) => legacy,
+                Err(_) if existing.is_some() => None,
+                Err(error) => return Err(error),
+            }
         } else {
             None
         };
         let mut merge_err: Option<DriverError> = None;
-        let entry = store
-            .update_codex_chat_defaults(&ctx.profile, runtime_id.as_deref(), |entry, existed| {
-                let mut current = if !existed {
-                    legacy_seed.clone().unwrap_or_default()
-                } else {
-                    project_from_entry(entry)
-                };
-                let before = current.clone();
-                if let Err(err) = merge(&mut current, action, params) {
-                    merge_err = Some(err);
-                    return Ok(false);
-                }
-                let imported_legacy = !existed && legacy_seed.is_some();
-                if before == current && !imported_legacy {
-                    return Ok(false);
-                }
-                apply_to_entry(entry, &current);
-                Ok(true)
-            })
-            .map_err(DriverError::unavailable)?;
+        let entry = store.update_codex_chat_defaults(&ctx.profile, runtime_id.as_deref(), |entry, existed| {
+            let before = entry.clone();
+            if existed || legacy_seed.is_some() || action != "chat/defaults/read" {
+                migrate_legacy(entry, legacy_seed.as_ref());
+            }
+            if let Err(err) = apply_action(entry, action, params) {
+                merge_err = Some(err);
+                return Ok(false);
+            }
+            Ok(before != *entry)
+        }).map_err(DriverError::unavailable)?;
         if let Some(err) = merge_err {
             return Err(err);
         }
@@ -272,40 +310,46 @@ impl CodexDriver {
         ctx: &DriverContext,
         params: &mut Value,
     ) -> Result<(), DriverError> {
-        let Ok(defaults) = self.chat_defaults(ctx) else {
-            return Ok(());
-        };
-        if defaults.model.is_none() && defaults.effort.is_none() {
-            return Ok(());
-        }
         let explicit_model = params["model"]
             .as_str()
             .or_else(|| params["config"]["model"].as_str())
             .filter(|s| !s.is_empty())
             .map(str::to_owned);
+        let explicit_effort = params.get("effort").is_some()
+            || params.get("reasoningEffort").is_some()
+            || params["config"].get("model_reasoning_effort").is_some();
+        if explicit_model.is_some() && explicit_effort {
+            return Ok(());
+        }
+        let Ok(Some(entry)) = self.chat_defaults_entry(ctx) else {
+            return Ok(());
+        };
+        let selected_model = explicit_model.as_deref().or(entry.model.as_deref());
+        let Some(model) = selected_model else { return Ok(()); };
+        let saved_effort = entry.model_options.get(model)
+            .and_then(|options| options.get("effort"))
+            .or_else(|| entry.options.get("effort"))
+            .and_then(Value::as_str);
+        if explicit_model.is_some() && saved_effort.is_none() {
+            return Ok(());
+        }
         let models = self
             .native_model_catalog(ctx, params["modelProvider"].as_str())
             .await?;
-        let selected = explicit_model
-            .as_deref()
-            .or_else(|| defaults.model.as_deref())
-            .and_then(|id| models.iter().find(|m| m["id"] == id && m["hidden"] != true));
+        let selected = models.iter().find(|m| m["id"] == model && m["hidden"] != true);
         let Some(selected) = selected else {
             return Ok(());
         };
         if explicit_model.is_none() {
             params["model"] = selected["id"].clone();
         }
-        if params.get("effort").is_none()
-            && params.get("reasoningEffort").is_none()
-            && params["config"].get("model_reasoning_effort").is_none()
-        {
-            if let Some(effort) = defaults.effort.as_ref().filter(|e| {
+        if !explicit_effort {
+            if let Some(effort) = saved_effort.filter(|e| {
                 selected["supportedReasoningEfforts"]
                     .as_array()
                     .is_some_and(|rows| {
                         rows.iter()
-                            .any(|r| r["reasoningEffort"].as_str() == Some(e.as_str()))
+                            .any(|r| r["reasoningEffort"].as_str() == Some(*e))
                     })
             }) {
                 if params["config"].is_null() {
@@ -390,4 +434,55 @@ mod tests {
         let after = shared_defaults.get("default", ProviderId::Codex, None).unwrap();
         assert!(ProviderDefaultsStore::effective_model_option(&after, "effort").is_none());
     }
+    #[tokio::test]
+    async fn shared_model_switch_preserves_per_model_effort_and_explicit_send_never_probes() {
+        let dir = tempfile::tempdir().unwrap();
+        let shared = ProviderDefaultsStore::with_home_dir(dir.path().to_owned());
+        shared.upsert_option("default", ProviderId::Codex, None, "model", json!("A"), None, None).unwrap();
+        shared.upsert_option("default", ProviderId::Codex, None, "effort", json!("high"), Some("A"), None).unwrap();
+        shared.upsert_option("default", ProviderId::Codex, None, "effort", json!("low"), Some("B"), None).unwrap();
+        let handler: MockRpcFn = Arc::new(|_, _| panic!("explicit model and effort must not probe"));
+        let driver = CodexDriver::new(CodexSource::Mock(handler, None), SessionStore::with_home_dir(dir.path().to_owned()))
+            .with_provider_defaults(shared.clone());
+        let ctx = DriverContext { profile: "default".into(), ..Default::default() };
+        let switched = driver.chat_defaults_action(&ctx, "chat/defaults/update", &json!({"model":"B"})).unwrap();
+        assert_eq!(switched["effort"], "low");
+        let saved = shared.get("default", ProviderId::Codex, None).unwrap();
+        assert_eq!(saved.model_options["A"]["effort"], "high");
+        assert_eq!(saved.model_options["B"]["effort"], "low");
+        let mut explicit = json!({"model":"B", "effort":"low"});
+        driver.apply_chat_defaults(&ctx, &mut explicit).await.unwrap();
+        assert_eq!(explicit["effort"], "low");
+        let loaded = ProviderDefaultsStore::with_home_dir(dir.path().to_owned())
+            .get("default", ProviderId::Codex, None).unwrap();
+        assert_eq!(loaded.model_options, saved.model_options);
+    }
+
+    #[test]
+    fn shared_permission_row_migrates_missing_legacy_model_and_effort_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy_dir = dir.path().join(".agclio").join("codex-chat-defaults");
+        std::fs::create_dir_all(&legacy_dir).unwrap();
+        std::fs::write(legacy_dir.join("default.json"),
+            serde_json::to_vec(&json!({"native":{"model":"A","effort":"medium","legacyImported":true}})).unwrap()).unwrap();
+        let shared = ProviderDefaultsStore::with_home_dir(dir.path().to_owned());
+        shared.upsert_option("default", ProviderId::Codex, None, "approvalPolicy", json!("on-request"), None, None).unwrap();
+        let handler: MockRpcFn = Arc::new(|_, _| panic!("migration must not probe"));
+        let driver = CodexDriver::new(CodexSource::Mock(handler, None), SessionStore::with_home_dir(dir.path().to_owned()))
+            .with_provider_defaults(shared.clone());
+        let ctx = DriverContext { profile: "default".into(), ..Default::default() };
+        let migrated = driver.chat_defaults(&ctx).unwrap();
+        assert_eq!(migrated.model.as_deref(), Some("A"));
+        assert_eq!(migrated.effort.as_deref(), Some("medium"));
+        let stored = shared.get("default", ProviderId::Codex, None).unwrap();
+        assert_eq!(stored.options["approvalPolicy"], "on-request");
+        assert!(stored.codex_legacy_migrated);
+        driver.chat_defaults_action(&ctx, "chat/defaults/update", &json!({"effort":null})).unwrap();
+        assert!(driver.chat_defaults(&ctx).unwrap().effort.is_none());
+        let loaded = ProviderDefaultsStore::with_home_dir(dir.path().to_owned())
+            .get("default", ProviderId::Codex, None).unwrap();
+        assert!(loaded.codex_legacy_migrated);
+        assert!(ProviderDefaultsStore::effective_model_option(&loaded, "effort").is_none());
+    }
+
 }

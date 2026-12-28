@@ -173,7 +173,7 @@ impl ProviderDriver for AgyDriver {
             let mut model_control_meta=std::collections::BTreeMap::new();
             for m in &projection {
                 let Some(id)=m["id"].as_str() else{continue};
-                let thinking_known=m["supportsThinking"].is_boolean();
+                let thinking_known=m["key"].as_str().is_some_and(|key|models["models"][key]["supportsThinking"].is_boolean());
                 model_control_meta.insert(id.to_owned(),crate::session_runtime::types::ModelControlMeta{efforts_known:None,thinking_known:Some(thinking_known),default_effort:None});
                 let mut bound=Vec::new();
                 if m["supportsThinking"]==true {
