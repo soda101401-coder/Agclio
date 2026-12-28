@@ -86,7 +86,8 @@ fn persisted_team_blob_refs(home:&Path)->io::Result<BTreeSet<String>> {
     let mut refs=BTreeSet::new();
     fn protect_file(path:&Path,refs:&mut BTreeSet<String>)->io::Result<()> {
         let value:Value=serde_json::from_slice(&fs::read(path)?).map_err(io::Error::other)?;
-        let rows=value.as_array().ok_or_else(||invalid("invalid saved product history"))?;
+        let history=if value["dotJournal"].as_bool()==Some(true)||value.get("accepted").is_some(){&value["value"]}else{&value};
+        let rows=history.as_array().ok_or_else(||invalid("invalid saved product history"))?;
         for row in rows {
             if let Some(attachments)=row.get("attachments").and_then(Value::as_array){for att in attachments {
                 if let Some(uri)=att.get("localUri").and_then(Value::as_str).filter(|s|s.starts_with("content://")) {
@@ -98,8 +99,11 @@ fn persisted_team_blob_refs(home:&Path)->io::Result<BTreeSet<String>> {
         }
         Ok(())
     }
-    let dir=home.join("team_dot/threads");
-    match fs::read_dir(dir){Ok(files)=>{for entry in files{let entry=entry?;if entry.file_type()?.is_file()&&entry.path().extension().and_then(|v|v.to_str())==Some("json"){protect_file(&entry.path(),&mut refs)?;}}},Err(e) if e.kind()==io::ErrorKind::NotFound=>{},Err(e)=>return Err(e)}
+    // The local projection can contain unacknowledged additions; the Rust document
+    // can still contain previous confirmed references during offline edits.
+    for dir in [home.join("team_dot/threads"),home.join(".antigem_bridge/team-control/dot/threads")] {
+        match fs::read_dir(dir){Ok(files)=>{for entry in files{let entry=entry?;if entry.file_type()?.is_file()&&entry.path().extension().and_then(|v|v.to_str())==Some("json"){protect_file(&entry.path(),&mut refs)?;}}},Err(e) if e.kind()==io::ErrorKind::NotFound=>{},Err(e)=>return Err(e)}
+    }
     let legacy=home.join("team_dot_history.json");if legacy.is_file(){protect_file(&legacy,&mut refs)?;}
     Ok(refs)
 }

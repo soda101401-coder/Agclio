@@ -8,6 +8,7 @@
 use super::{TeamControlPlane, err_json, ok_json};
 use axum::{Json, extract::State, http::StatusCode, response::Response};
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use serde_json::{Value, json};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -40,6 +41,149 @@ pub(super) enum DotStoreAction {
     ClearMessages {
         thread_id: String,
     },
+    SyncHistory {
+        thread_id: Option<String>,
+        writer: String,
+        changes: Vec<JournalChange>,
+    },
+}
+
+/// Scope-local append log. The value and accepted writer watermark are one atomic file.
+#[derive(Debug, Deserialize)]
+pub(super) struct JournalChange {
+    seq: u64,
+    #[serde(flatten)]
+    operation: HistoryOperation,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum HistoryOperation {
+    Import { value: Value },
+    Index { value: Value, previous: Value },
+    Upsert { item: Value },
+    Remove { id: String },
+    Clear,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct HistoryDocument {
+    value: Value,
+    #[serde(default)]
+    accepted: BTreeMap<String, u64>,
+}
+
+fn read_document(path: &Path, default: Value) -> io::Result<HistoryDocument> {
+    let raw = match fs::read(path) {
+        Ok(raw) => raw,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(HistoryDocument { value: default, accepted: BTreeMap::new() }),
+        Err(err) => return Err(err),
+    };
+    let parsed: Value = serde_json::from_slice(&raw).map_err(io::Error::other)?;
+    if parsed.get("value").is_some() && parsed.get("accepted").is_some() {
+        serde_json::from_value(parsed).map_err(io::Error::other)
+    } else {
+        Ok(HistoryDocument { value: parsed, accepted: BTreeMap::new() })
+    }
+}
+
+fn save_document(path: &Path, document: &HistoryDocument) -> io::Result<()> {
+    let bytes = serde_json::to_vec(document).map_err(io::Error::other)?;
+    write_atomic_json(path, &bytes)
+}
+
+fn replace_document(path: &Path, value: Value) -> io::Result<()> {
+    let mut document = read_document(path, Value::Null)?;
+    document.value = value;
+    save_document(path, &document)
+}
+
+fn combine_ids(old: &Value, incoming: &Value) -> Value {
+    let mut rows = old.as_array().cloned().unwrap_or_default();
+    for item in incoming.as_array().into_iter().flatten() {
+        if !rows.contains(item) { rows.push(item.clone()); }
+    }
+    Value::Array(rows)
+}
+
+/// Only fields changed by this UI intent are written; bindings are add-only and never lost.
+fn merge_index(authority: &mut Value, incoming: &Value, previous: Option<&Value>) {
+    if !authority.is_object() {
+        *authority = incoming.clone();
+        return;
+    }
+    if previous.is_some_and(|old| old.get("activeThreadId") != incoming.get("activeThreadId")) {
+        if let Some(active) = incoming.get("activeThreadId") { authority["activeThreadId"] = active.clone(); }
+    }
+    authority["hiddenBackendConversationIds"] = combine_ids(&authority["hiddenBackendConversationIds"], &incoming["hiddenBackendConversationIds"]);
+    let mut rows = authority["threads"].as_array().cloned().unwrap_or_default();
+    for item in incoming["threads"].as_array().into_iter().flatten() {
+        let Some(id) = item["id"].as_str() else { continue; };
+        let Some(current) = rows.iter_mut().find(|row| row["id"].as_str() == Some(id)) else {
+            rows.push(item.clone()); continue;
+        };
+        let old = previous.and_then(|base| base["threads"].as_array()).and_then(|rows| rows.iter().find(|row| row["id"].as_str() == Some(id)));
+        let (Some(new_fields), Some(current_fields)) = (item.as_object(), current.as_object_mut()) else { continue; };
+        for (key, value) in new_fields {
+            if key == "boundBackendConversationIds" || key == "boundTeamRootIds" {
+                let merged = combine_ids(current_fields.get(key).unwrap_or(&Value::Null), value);
+                current_fields.insert(key.clone(), merged);
+            } else if previous.is_some() && old.and_then(|row| row.get(key)) != Some(value) {
+                current_fields.insert(key.clone(), value.clone());
+            } else if !current_fields.contains_key(key) {
+                current_fields.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    authority["threads"] = Value::Array(rows);
+}
+
+fn apply_history_change(value: &mut Value, operation: HistoryOperation, index: bool) -> io::Result<()> {
+    match (index, operation) {
+        (true, HistoryOperation::Import { value: incoming }) if incoming.is_object() => merge_index(value, &incoming, None),
+        (true, HistoryOperation::Index { value: incoming, previous }) if incoming.is_object() => merge_index(value, &incoming, Some(&previous)),
+        (false, operation) => {
+            let rows = value.as_array_mut().ok_or_else(|| io::Error::other("Invalid Dot message array"))?;
+            match operation {
+                HistoryOperation::Import { value: incoming } => {
+                    for item in incoming.as_array().ok_or_else(|| io::Error::other("Invalid Dot import"))? {
+                        let Some(id) = item["id"].as_str() else { continue; };
+                        if !rows.iter().any(|row| row["id"].as_str() == Some(id)) { rows.push(item.clone()); }
+                    }
+                    // Legacy offline rows may precede the canonical tail.
+                    rows.sort_by_key(|row| row["ts"].as_i64().unwrap_or(0));
+                }
+                HistoryOperation::Upsert { item } => {
+                    let id = item["id"].as_str().ok_or_else(|| io::Error::other("Dot item missing id"))?;
+                    if let Some(row) = rows.iter_mut().find(|row| row["id"].as_str() == Some(id)) { *row = item; }
+                    else { rows.push(item); }
+                }
+                HistoryOperation::Remove { id } => rows.retain(|row| row["id"].as_str() != Some(id.as_str())),
+                HistoryOperation::Clear => rows.clear(),
+                HistoryOperation::Index { .. } => return Err(io::Error::other("Index operation on Dot thread")),
+            }
+            if rows.len() > MAX_PERSISTED_MESSAGES { rows.drain(..rows.len()-MAX_PERSISTED_MESSAGES); }
+        }
+        _ => return Err(io::Error::other("Invalid Dot index operation")),
+    }
+    Ok(())
+}
+
+fn sync_document(path: &Path, index: bool, writer: String, mut changes: Vec<JournalChange>) -> io::Result<Value> {
+    let mut document = read_document(path, if index { Value::Null } else { json!([]) })?;
+    let mut accepted = *document.accepted.get(&writer).unwrap_or(&0);
+    let prior = accepted;
+    changes.sort_by_key(|change| change.seq);
+    for change in changes {
+        if change.seq <= accepted { continue; }
+        apply_history_change(&mut document.value, change.operation, index)?;
+        accepted = change.seq;
+    }
+    if accepted != prior {
+        document.accepted.insert(writer, accepted);
+        save_document(path, &document)?;
+    }
+    Ok(json!({ "value": document.value, "accepted": accepted }))
 }
 
 fn validate_thread_id(raw: &str) -> Result<&str, (StatusCode, String)> {
@@ -100,13 +244,19 @@ fn write_atomic_json(target: &Path, bytes: &[u8]) -> io::Result<()> {
     #[cfg(unix)]
     opts.mode(0o600);
     let mut file = opts.open(&tmp)?;
-    file.write_all(bytes)?;
-    let _ = file.sync_all();
+    let written = file.write_all(bytes).and_then(|_| file.sync_all());
     drop(file);
+    if let Err(err) = written {
+        let _ = fs::remove_file(&tmp);
+        return Err(err);
+    }
 
     if let Err(err) = fs::rename(&tmp, target) {
         let _ = fs::remove_file(&tmp);
         return Err(err);
+    }
+    if let Some(parent) = target.parent() {
+        fs::File::open(parent)?.sync_all()?;
     }
     Ok(())
 }
@@ -148,8 +298,7 @@ fn execute_action(
                 if !path.exists() {
                     return Ok(json!({ "exists": false, "index": Value::Null }));
                 }
-                let raw = fs::read_to_string(&path)?;
-                let parsed: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
+                let parsed = read_document(&path, Value::Null)?.value;
                 let exists = parsed.is_object();
                 Ok(json!({ "exists": exists, "index": parsed }))
             });
@@ -167,15 +316,9 @@ fn execute_action(
                     "Dot index payload must be a JSON object".to_owned(),
                 ));
             }
-            let bytes = serde_json::to_vec(&index).map_err(|err| {
-                (
-                    StatusCode::BAD_REQUEST,
-                    format!("Failed to encode Dot index: {err}"),
-                )
-            })?;
             plane
                 .store
-                .with_home_lock(|home| write_atomic_json(&index_path(home), &bytes))
+                .with_home_lock(|home| replace_document(&index_path(home), index))
                 .map_err(|err| {
                     (
                         StatusCode::INTERNAL_SERVER_ERROR,
@@ -196,8 +339,8 @@ fn execute_action(
                         "recoveredCount": 0
                     }));
                 }
-                let raw = fs::read_to_string(&path)?;
-                let mut messages: Vec<Value> = serde_json::from_str(&raw).unwrap_or_default();
+                let mut messages = read_document(&path, json!([]))?.value.as_array().cloned()
+                    .ok_or_else(|| io::Error::other("Invalid Dot message array"))?;
                 let recovered = reconcile_interrupted_messages(&mut messages);
                 Ok(json!({
                     "exists": true,
@@ -223,15 +366,9 @@ fn execute_action(
                 messages.drain(0..drop_count);
             }
             let saved_count = messages.len();
-            let bytes = serde_json::to_vec(&messages).map_err(|err| {
-                (
-                    StatusCode::BAD_REQUEST,
-                    format!("Failed to encode Dot messages: {err}"),
-                )
-            })?;
             plane
                 .store
-                .with_home_lock(|home| write_atomic_json(&thread_path(home, &tid), &bytes))
+                .with_home_lock(|home| replace_document(&thread_path(home, &tid), Value::Array(messages)))
                 .map_err(|err| {
                     (
                         StatusCode::INTERNAL_SERVER_ERROR,
@@ -244,11 +381,18 @@ fn execute_action(
                 "savedCount": saved_count
             }))
         }
+        DotStoreAction::SyncHistory { thread_id, writer, changes } => {
+            let id = thread_id.as_deref().map(validate_thread_id).transpose()?;
+            plane.store.with_home_lock(|home| {
+                let path = id.map(|id| thread_path(home, id)).unwrap_or_else(|| index_path(home));
+                sync_document(&path, id.is_none(), writer, changes)
+            }).map_err(|err| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to sync Dot history: {err}")))
+        }
         DotStoreAction::ClearMessages { thread_id } => {
             let tid = validate_thread_id(&thread_id)?.to_owned();
             plane
                 .store
-                .with_home_lock(|home| write_atomic_json(&thread_path(home, &tid), b"[]"))
+                .with_home_lock(|home| replace_document(&thread_path(home, &tid), json!([])))
                 .map_err(|err| {
                     (
                         StatusCode::INTERNAL_SERVER_ERROR,
@@ -406,4 +550,43 @@ mod tests {
         .unwrap();
         assert_eq!(loaded["messages"].as_array().unwrap().len(), 0);
     }
+    #[test]
+    fn history_reconnect_preserves_offline_and_canonical_rows_and_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("thread.json");
+        let old = json!({"type":"dot","id":"old","text":"canonical","ts":1});
+        let local = json!({"type":"user","id":"offline","text":"new","ts":2});
+        replace_document(&path, json!([old.clone()])).unwrap();
+        let import = || vec![JournalChange { seq: 1, operation: HistoryOperation::Import {
+            value: json!([{"type":"dot","id":"old","text":"stale","ts":1},local.clone()])
+        }}];
+        assert_eq!(sync_document(&path, false, "app".into(), import()).unwrap()["value"], json!([old,local]));
+        let clear = || vec![JournalChange { seq: 2, operation: HistoryOperation::Clear }];
+        assert_eq!(sync_document(&path, false, "app".into(), clear()).unwrap()["value"], json!([]));
+        let newer = json!({"type":"user","id":"after-clear","text":"next","ts":3});
+        sync_document(&path, false, "other".into(), vec![JournalChange { seq: 1,
+            operation: HistoryOperation::Upsert { item: newer.clone() } }]).unwrap();
+        // Lost acknowledgement followed by restart must not clear a later write.
+        let retry = sync_document(&path, false, "app".into(), clear()).unwrap();
+        assert_eq!(retry["accepted"], 2);
+        assert_eq!(retry["value"], json!([newer]));
+        assert_eq!(sync_document(&path, false, "app".into(), vec![JournalChange { seq: 3,
+            operation: HistoryOperation::Remove { id: "after-clear".into() } }]).unwrap()["value"], json!([]));
+    }
+
+    #[test]
+    fn index_reconciliation_preserves_parallel_owner_bindings_and_explicit_selection() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("index.json");
+        let before = json!({"activeThreadId":"solo","threads":[{"id":"solo","boundBackendConversationIds":["base"],"lastPreview":"old"}]});
+        let server = json!({"activeThreadId":"solo","threads":[{"id":"solo","boundBackendConversationIds":["base","remote"],"lastPreview":"remote"}]});
+        replace_document(&path, server).unwrap();
+        let after = json!({"activeThreadId":"group","threads":[{"id":"solo","boundBackendConversationIds":["base","offline"],"lastPreview":"old"}]});
+        let result = sync_document(&path, true, "app".into(), vec![JournalChange { seq: 1,
+            operation: HistoryOperation::Index { value: after, previous: before } }]).unwrap();
+        assert_eq!(result["value"]["activeThreadId"], "group");
+        assert_eq!(result["value"]["threads"][0]["boundBackendConversationIds"], json!(["base","remote","offline"]));
+        assert_eq!(result["value"]["threads"][0]["lastPreview"], "remote");
+    }
+
 }

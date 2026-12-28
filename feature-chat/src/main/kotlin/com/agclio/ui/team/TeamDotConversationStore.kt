@@ -2,6 +2,11 @@ package com.agclio.ui.team
 
 import com.agclio.data.agent.team.dotVisibleReply
 import com.agclio.data.local.RustPublicServices
+import com.agclio.data.local.localTeamHosts
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,6 +52,13 @@ internal class TeamDotConversationStore private constructor(private val appConte
     private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private val messagesCache = HashMap<String, List<TeamDotThreadItem>>(2)
     private val dirtyThreadSnapshots = LinkedHashMap<String, List<TeamDotThreadItem>>(2)
+    private val dirtyMessageIntents = LinkedHashMap<String, MutableList<DotHistoryIntent>>(2)
+    private val journal = DotHistoryJournal()
+    private val syncRequests = Channel<Unit>(Channel.CONFLATED)
+    private val syncKeys = linkedSetOf<String?>()
+    private val resourceMutex = Mutex()
+    private lateinit var lastIndexIntent: JSONObject
+    private var dirtyIndexBase: JSONObject? = null
     // Optimization only: native Rust store owns refs; touched solely by existing serial persistScope.
     private val lastIndexedAttachments = HashMap<String, List<com.agclio.domain.model.ChatAttachment>>()
     private val lastResourceAttempt = HashMap<String, Pair<List<com.agclio.domain.model.ChatAttachment>, Long>>()
@@ -72,6 +84,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
 
     init {
         loadIndexAndActiveLocked()
+        lastIndexIntent = encodeIndex(indexSnapshotLocked())
         warmStreamCachesAsync()
     }
 
@@ -90,7 +103,6 @@ internal class TeamDotConversationStore private constructor(private val appConte
         messagesCache[meta.id] = emptyList()
         _threads.update { it + meta }
         saveIndexLocked()
-        saveMessagesLocked(meta.id, emptyList())
         meta
     }
 
@@ -129,7 +141,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
                 } else it
             }
         }
-        saveMessagesLocked(id, emptyList())
+        saveMessagesLocked(id, emptyList(), DotHistoryIntent.Clear)
         saveIndexLocked()
     }
 
@@ -161,7 +173,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
         messagesCache[threadId] = updated
         if (isActive) _activeMessages.value = updated
         updateThreadSummaryLocked(threadId, item)
-        saveMessagesLocked(threadId, updated)
+        saveMessagesLocked(threadId, updated, DotHistoryIntent.Upsert(item))
         saveIndexLocked()
     }
 
@@ -187,7 +199,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
         if (isActive) _activeMessages.value = updated
         if (persist) {
             updateThreadSummaryLocked(threadId, item)
-            saveMessagesLocked(threadId, updated)
+            saveMessagesLocked(threadId, updated, DotHistoryIntent.Upsert(item))
             saveIndexLocked()
         }
     }
@@ -201,7 +213,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
         messagesCache[id] = updated
         if (isActive) _activeMessages.value = updated
         if (persist) {
-            saveMessagesLocked(id, updated)
+            saveMessagesLocked(id, updated, DotHistoryIntent.Remove(itemId))
             saveIndexLocked()
         }
     }
@@ -288,11 +300,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
             )
         }
         _activeThreadId.value = SOLO_STREAM_ID
-        if (indexFile.exists()) {
-            runCatching { JSONObject(indexFile.readText(Charsets.UTF_8)) }.getOrNull()?.let {
-                applyLoadedIndexJsonLocked(it)
-            }
-        }
+        (journal.cached(indexFile) as? JSONObject)?.let(::applyLoadedIndexJsonLocked)
         // The developer history only needs the index and its isolation IDs at startup.
         activeMessagesLoaded = false
         recomputeHiddenIdsLocked()
@@ -320,59 +328,93 @@ internal class TeamDotConversationStore private constructor(private val appConte
     }
 
     private fun warmStreamCachesAsync() {
+        // Local cached projection is immediately readable. Only an already published
+        // bridge connection triggers reconciliation; opening history never wakes a CLI.
         persistScope.launch {
-            val rustIndex = RustPublicServices.teamControlDotStore(
-                appContext,
-                JSONObject().put("action", "load_index"),
-            )
-            if (rustIndex != null && rustIndex.optBoolean("ok", false)) {
-                val remoteObj = rustIndex.optJSONObject("index")
-                if (rustIndex.optBoolean("exists", false) && remoteObj != null) {
-                    applyLoadedIndexJsonLocked(remoteObj)
-                } else if (indexFile.exists()) {
-                    // One-time migration of legacy local index into Rust team_control/dot store.
-                    runCatching { JSONObject(indexFile.readText(Charsets.UTF_8)) }.getOrNull()?.let { legacy ->
-                        RustPublicServices.teamControlDotStore(
-                            appContext,
-                            JSONObject().put("action", "save_index").put("index", legacy),
-                        )
-                    }
+            synchronized(lock) {
+                for (id in listOf(SOLO_STREAM_ID, GROUP_STREAM_ID)) {
+                    if (id !in messagesCache) messagesCache[id] = loadMessagesLocked(id)
                 }
             }
-            val idsToWarm = synchronized(lock) {
-                listOf(SOLO_STREAM_ID, GROUP_STREAM_ID).filter { it !in messagesCache }
+            requestHistorySync(null, SOLO_STREAM_ID, GROUP_STREAM_ID)
+        }
+        persistScope.launch {
+            RustPublicServices.localTeamHosts.collect { host ->
+                if (host != null) {
+                    synchronized(lock) {
+                        if (dirtyThreadSnapshots.isNotEmpty() || indexDirty) scheduleFlushLocked()
+                    }
+                    requestHistorySync(null, SOLO_STREAM_ID, GROUP_STREAM_ID)
+                }
             }
-            for (streamId in idsToWarm) {
-                val remote = RustPublicServices.teamControlDotStore(
-                    appContext,
-                    JSONObject().put("action", "load_messages").put("thread_id", streamId),
-                )
-                val loaded = if (remote != null && remote.optBoolean("ok", false) && remote.optBoolean("exists", false)) {
-                    parseMessagesJson(remote.optJSONArray("messages")?.toString())
-                } else {
-                    val local = loadMessagesLocked(streamId)
-                    if (remote != null && remote.optBoolean("ok", false) && local.isNotEmpty()) {
-                        // One-time migration of legacy local thread messages into Rust dot-store.
-                        runCatching { threadFile(streamId).readText(Charsets.UTF_8) }.getOrNull()?.let { raw ->
-                            runCatching { JSONArray(raw) }.getOrNull()?.let { arr ->
-                                RustPublicServices.teamControlDotStore(
-                                    appContext,
-                                    JSONObject()
-                                        .put("action", "save_messages")
-                                        .put("thread_id", streamId)
-                                        .put("messages", arr),
-                                )
+        }
+        persistScope.launch {
+            for (request in syncRequests) syncHistory()
+        }
+    }
+
+    private fun requestHistorySync(vararg keys: String?) {
+        synchronized(lock) { syncKeys.addAll(keys) }
+        syncRequests.trySend(Unit)
+    }
+
+    private suspend fun syncHistory() {
+        val host = RustPublicServices.localTeamHosts.value ?: return
+        val keys = synchronized(lock) { syncKeys.toList().also { syncKeys.clear() } }
+        suspend fun sync(file: File, threadId: String?): Any? {
+            while (RustPublicServices.localTeamHosts.value === host) {
+                val pending = journal.capture(file, threadId == null)
+                val body = JSONObject().put("action", "sync_history")
+                    .put("writer", pending.writer).put("changes", pending.changes)
+                threadId?.let { body.put("thread_id", it) }
+                val result = RustPublicServices.teamControlDotStore(appContext, body, host)
+                    ?.takeIf { it.optBoolean("ok", false) && it.has("value") && it.has("accepted") }
+                    ?: return null
+                if (RustPublicServices.localTeamHosts.value !== host) return null
+                val accepted = result.optLong("accepted", -1)
+                val lastSent = pending.changes.optJSONObject(pending.changes.length() - 1)?.optLong("seq") ?: 0L
+                if (accepted < lastSent) return null
+                val ack = journal.acknowledge(file, pending.writer, accepted, result.get("value"))
+                    ?: return null
+                if (!ack.more) return ack.value
+            }
+            return null
+        }
+        for (id in keys) {
+            val value = try { sync(if (id == null) indexFile else threadFile(id), id) }
+            catch (failure: Exception) {
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                android.util.Log.e("AgclioDotHistory", "Dot history sync remains pending", failure)
+                null
+            }
+            if (value == null) {
+                // No timer, no automatic wake; reconnect/new writes retry the retained outbox.
+                synchronized(lock) { syncKeys.add(id) }
+                continue
+            }
+            if (id == null) {
+                (value as? JSONObject)?.let { index ->
+                    synchronized(lock) {
+                        if (!indexDirty) {
+                            val previous = _activeThreadId.value
+                            applyLoadedIndexJsonLocked(index)
+                            lastIndexIntent = encodeIndex(indexSnapshotLocked())
+                            if (previous != _activeThreadId.value) {
+                                setActiveMessagesLocked(messagesOfThreadLocked(_activeThreadId.value))
                             }
                         }
                     }
-                    local
                 }
+            } else {
+                val loaded = parseMessagesJson((value as? JSONArray)?.toString() ?: continue)
+                persistScope.launch { resourceMutex.withLock { updateMessageResources(id, loaded) } }
                 synchronized(lock) {
-                    if (streamId !in messagesCache) {
-                        messagesCache[streamId] = loaded
-                        if (_activeThreadId.value == streamId && !activeMessagesLoaded) {
-                            setActiveMessagesLocked(loaded)
-                        }
+                    // Do not replace live transient replies or a mutation awaiting the disk flush.
+                    if (id !in dirtyThreadSnapshots && messagesCache[id].orEmpty().none {
+                            it is TeamDotThreadItem.DotBubble && it.groupStatus in setOf(GroupBubbleStatus.STREAMING, GroupBubbleStatus.QUEUED)
+                        }) {
+                        messagesCache[id] = loaded
+                        if (_activeThreadId.value == id) setActiveMessagesLocked(loaded)
                     }
                 }
             }
@@ -437,9 +479,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
     }
 
     private fun loadMessagesLocked(threadId: String): List<TeamDotThreadItem> {
-        val f = threadFile(threadId)
-        if (!f.exists()) return emptyList()
-        return parseMessagesJson(runCatching { f.readText(Charsets.UTF_8) }.getOrNull())
+        return parseMessagesJson((journal.cached(threadFile(threadId)) as? JSONArray)?.toString())
     }
 
     private fun parseMessagesJson(raw: String?): List<TeamDotThreadItem> {
@@ -567,12 +607,22 @@ internal class TeamDotConversationStore private constructor(private val appConte
         val hiddenIds: Set<String>,
     )
 
-    private fun saveMessagesLocked(threadId: String, items: List<TeamDotThreadItem>) {
+    private fun saveMessagesLocked(threadId: String, items: List<TeamDotThreadItem>, intent: DotHistoryIntent) {
         dirtyThreadSnapshots[threadId] = items.takeLast(MAX_PERSISTED_MESSAGES)
+        dirtyMessageIntents.getOrPut(threadId) { mutableListOf() }.add(intent)
         scheduleFlushLocked()
     }
 
+    private fun indexSnapshotLocked(): IndexSnapshot {
+        val threadsSnapshot = _threads.value
+        val hidden = LinkedHashSet<String>(retiredHiddenIds)
+        threadsSnapshot.forEach { hidden.addAll(it.boundBackendConversationIds) }
+        return IndexSnapshot(_activeThreadId.value, threadsSnapshot, hidden)
+    }
+
     private fun saveIndexLocked() {
+        if (!indexDirty) dirtyIndexBase = lastIndexIntent
+        lastIndexIntent = encodeIndex(indexSnapshotLocked())
         indexDirty = true
         scheduleFlushLocked()
     }
@@ -587,115 +637,61 @@ internal class TeamDotConversationStore private constructor(private val appConte
 
     private suspend fun flushPendingWrites() {
         while (true) {
-            val threadBatch: List<Pair<String, List<TeamDotThreadItem>>>
-            val indexSnap: IndexSnapshot?
+            val threadBatch: List<Triple<String, List<TeamDotThreadItem>, List<DotHistoryIntent>>>
+            val indexIntent: JSONObject?
             synchronized(lock) {
                 if (dirtyThreadSnapshots.isEmpty() && !indexDirty) {
                     persistScheduled = false
                     return
                 }
-                threadBatch = dirtyThreadSnapshots.entries.map { it.key to it.value }
+                threadBatch = dirtyThreadSnapshots.entries.map { (id, items) ->
+                    Triple(id, items, dirtyMessageIntents.remove(id).orEmpty())
+                }
                 dirtyThreadSnapshots.clear()
-                indexSnap = if (indexDirty) {
+                indexIntent = if (indexDirty) {
                     indexDirty = false
-                    val threadsSnapshot = _threads.value
-                    val hidden = LinkedHashSet<String>(retiredHiddenIds)
-                    threadsSnapshot.forEach { hidden.addAll(it.boundBackendConversationIds) }
-                    IndexSnapshot(
-                        activeThreadId = _activeThreadId.value,
-                        threads = threadsSnapshot,
-                        hiddenIds = hidden,
-                    )
+                    JSONObject().put("kind", "index").put("value", lastIndexIntent)
+                        .put("previous", dirtyIndexBase ?: JSONObject.NULL).also { dirtyIndexBase = null }
                 } else null
             }
-            for ((threadId, items) in threadBatch) {
-                writeMessagesSnapshot(threadId, items)
-            }
-            if (indexSnap != null) {
-                writeIndexSnapshot(indexSnap)
+            // Persist every local intent before either network reconciliation or resource ownership I/O.
+            val unwritten = threadBatch.toMutableList()
+            var pendingIndex = indexIntent
+            try {
+                while (unwritten.isNotEmpty()) {
+                    val (threadId, _, intents) = unwritten.first()
+                    journal.stage(threadFile(threadId), false, intents.map(DotHistoryIntent::json))
+                    unwritten.removeAt(0)
+                    requestHistorySync(threadId)
+                }
+                pendingIndex?.let {
+                    journal.stage(indexFile, true, listOf(it))
+                    requestHistorySync(null)
+                }
+                pendingIndex = null
+            } catch (failure: Exception) {
+                // Retain failed disk writes ahead of any newer UI intents; don't busy-loop.
+                synchronized(lock) {
+                    for ((id, items, intents) in unwritten) {
+                        dirtyThreadSnapshots.putIfAbsent(id, items)
+                        val later = dirtyMessageIntents.remove(id).orEmpty()
+                        dirtyMessageIntents[id] = (intents + later).toMutableList()
+                    }
+                    pendingIndex?.let {
+                        dirtyIndexBase = it.optJSONObject("previous")
+                        indexDirty = true
+                    }
+                    persistScheduled = false
+                }
+                android.util.Log.e("AgclioDotHistory", "Could not persist Dot history; intent retained", failure)
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                return
             }
         }
     }
 
-    private suspend fun writeMessagesSnapshot(threadId: String, items: List<TeamDotThreadItem>) {
+    private suspend fun updateMessageResources(threadId: String, items: List<TeamDotThreadItem>) {
         runCatching {
-            threadsDir.mkdirs()
-            val arr = JSONArray()
-            items.takeLast(MAX_PERSISTED_MESSAGES).forEach { item ->
-                val obj = JSONObject()
-                when (item) {
-                    is TeamDotThreadItem.UserBubble -> {
-                        obj.put("type", "user")
-                        obj.put("id", item.id)
-                        obj.put("text", item.text)
-                        obj.put("ts", item.timestampMs)
-                        obj.put("fromVoice", item.fromVoice)
-                        item.replyTo?.let { r ->
-                            obj.put("replyTo", JSONObject().apply {
-                                put("messageId", r.messageId)
-                                put("senderName", r.senderName)
-                                put("snippet", r.snippet)
-                                r.groupMemberId?.let { put("groupMemberId", it) }
-                                r.senderAgent?.let { put("senderAgent", it.name) }
-                            })
-                        }
-                        if (item.attachments.isNotEmpty()) {
-                            obj.put("attachments", JSONArray().apply {
-                                item.attachments.forEach { a ->
-                                    put(JSONObject().apply {
-                                        put("id", a.id)
-                                        put("name", a.name)
-                                        if (a.path.isNotBlank()) put("path", a.path)
-                                        if (a.isImage) put("isImage", true)
-                                        a.localUri?.let { put("localUri", it) }
-                                        if (a.size > 0L) put("size", a.size)
-                                        a.mimeType?.let { put("mimeType", it) }
-                                        if (a.reference) put("reference", true)
-                                    })
-                                }
-                            })
-                        }
-                    }
-                    is TeamDotThreadItem.DotBubble -> {
-                        obj.put("type", "dot")
-                        obj.put("id", item.id)
-                        obj.put("text", item.text)
-                        obj.put("ts", item.timestampMs)
-                        obj.put("isAck", item.isAck)
-                        obj.put("isCallSummary", item.isCallSummary)
-                        obj.put("callDurationSec", item.callDurationSec)
-                        item.groupMemberId?.let { obj.put("groupMemberId", it) }
-                        item.senderAgent?.let { obj.put("senderAgent", it.name) }
-                        item.senderName?.let { obj.put("senderName", it) }
-                        if (item.groupStatus != GroupBubbleStatus.COMPLETED) obj.put("groupStatus", item.groupStatus.name)
-                        item.errorReason?.let { obj.put("errorReason", it) }
-                        if (item.failed) obj.put("failed", true)
-                        if (item.executionTools.isNotEmpty()) obj.put("executionTools", encodeDotExecutionTools(item.executionTools))
-                        item.replyTo?.let { r ->
-                            obj.put("replyTo", JSONObject().apply {
-                                put("messageId", r.messageId)
-                                put("senderName", r.senderName)
-                                put("snippet", r.snippet)
-                                r.groupMemberId?.let { put("groupMemberId", it) }
-                                r.senderAgent?.let { put("senderAgent", it.name) }
-                            })
-                        }
-                    }
-                    is TeamDotThreadItem.TopicDivider -> {
-                        obj.put("type", "topic_divider")
-                        obj.put("id", item.id)
-                        obj.put("ts", item.timestampMs)
-                    }
-                    is TeamDotThreadItem.SystemNotice -> {
-                        obj.put("type", "system_notice")
-                        obj.put("id", item.id)
-                        obj.put("ts", item.timestampMs)
-                        obj.put("text", item.text)
-                        if (item.kind != SystemNoticeKind.INFO) obj.put("kind", item.kind.name)
-                    }
-                }
-                arr.put(obj)
-            }
             val files = com.agclio.data.files.AttachedFiles
             val newAttachments = items.takeLast(MAX_PERSISTED_MESSAGES).filterIsInstance<TeamDotThreadItem.UserBubble>()
                 .flatMap { it.attachments }.map { a -> com.agclio.domain.model.ChatAttachment(
@@ -712,17 +708,6 @@ internal class TeamDotConversationStore private constructor(private val appConte
             if (txn != null) lastResourceAttempt[threadId] = newAttachments to now
             val staged = txn != null && runCatching { files.stageCopies(appContext, owner, txn, newAttachments) }
                 .onFailure { android.util.Log.e("AgclioResources", "Could not stage Dot resources", it) }.isSuccess
-            // Product history must survive index failure; pending/draft holds and persisted history protect physical copies.
-            val rustSaved = RustPublicServices.teamControlDotStore(
-                appContext,
-                JSONObject()
-                    .put("action", "save_messages")
-                    .put("thread_id", threadId)
-                    .put("messages", arr),
-            )?.optBoolean("ok", false) == true
-            if (!rustSaved) {
-                writeAtomically(threadFile(threadId), arr.toString())
-            }
             if (staged && txn != null) runCatching {
                 files.replaceCopies(appContext, owner, txn, newAttachments)
                 lastIndexedAttachments[threadId] = newAttachments
@@ -731,9 +716,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
         }
     }
 
-    private suspend fun writeIndexSnapshot(snap: IndexSnapshot) {
-        runCatching {
-            baseDir.mkdirs()
+    private fun encodeIndex(snap: IndexSnapshot): JSONObject {
             val arr = JSONArray()
             snap.threads.forEach { meta ->
                 val obj = JSONObject().apply {
@@ -748,32 +731,11 @@ internal class TeamDotConversationStore private constructor(private val appConte
                 }
                 arr.put(obj)
             }
-            val root = JSONObject().apply {
+            return JSONObject().apply {
                 put("activeThreadId", snap.activeThreadId)
                 put("threads", arr)
                 put("hiddenBackendConversationIds", JSONArray(snap.hiddenIds.toList()))
             }
-            val rustSaved = RustPublicServices.teamControlDotStore(
-                appContext,
-                JSONObject()
-                    .put("action", "save_index")
-                    .put("index", root),
-            )?.optBoolean("ok", false) == true
-            if (!rustSaved) {
-                writeAtomically(indexFile, root.toString())
-            }
-        }
-    }
-
-    private fun writeAtomically(target: File, content: String) {
-        val parent = target.parentFile ?: return
-        parent.mkdirs()
-        val tmp = File(parent, "${target.name}.tmp")
-        tmp.writeText(content, Charsets.UTF_8)
-        if (!tmp.renameTo(target)) {
-            target.writeText(content, Charsets.UTF_8)
-            tmp.delete()
-        }
     }
 
     companion object {

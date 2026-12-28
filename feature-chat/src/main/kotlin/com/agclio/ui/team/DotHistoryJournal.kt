@@ -1,0 +1,256 @@
+package com.agclio.ui.team
+
+import android.util.AtomicFile
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
+import java.io.File
+import java.io.FileNotFoundException
+import java.util.UUID
+
+/** App-owned disk projection and reliable outbox. Rust decides/commits the history operations. */
+internal class DotHistoryJournal {
+    data class Batch(val writer: String, val changes: JSONArray)
+    data class Acknowledgement(val value: Any, val more: Boolean)
+    private data class Entry(
+        val writer: String,
+        val next: Long,
+        val value: Any,
+        val changes: JSONArray,
+        val persisted: Boolean = true,
+    )
+
+    @Synchronized
+    fun cached(file: File): Any? = runCatching { read(file, file.name == "threads_index.json").value }
+        .onFailure { android.util.Log.e("AgclioDotHistory", "Unreadable history projection", it) }.getOrNull()
+
+    @Synchronized
+    fun capture(file: File, index: Boolean): Batch {
+        val entry = read(file, index)
+        if (!entry.persisted) write(file, entry)
+        val batch = JSONArray()
+        var bytes = 0
+        for (change in entry.changes.objects()) {
+            val size = change.toString().toByteArray(Charsets.UTF_8).size
+            if (batch.length() > 0 && bytes + size > 512 * 1024) break
+            batch.put(change)
+            bytes += size
+        }
+        return Batch(entry.writer, batch)
+    }
+
+    @Synchronized
+    fun stage(file: File, index: Boolean, changes: List<JSONObject>) {
+        if (changes.isEmpty()) return
+        val entry = read(file, index)
+        var next = entry.next
+        var value = entry.value
+        val pending = JSONArray(entry.changes.toString())
+        for (intent in changes) {
+            val change = JSONObject(intent.toString()).put("seq", next++)
+            pending.put(change)
+            value = project(value, change)
+        }
+        write(file, Entry(entry.writer, next, value, pending))
+    }
+
+    @Synchronized
+    fun acknowledge(file: File, writer: String, accepted: Long, canonical: Any): Acknowledgement? {
+        val entry = read(file, file.name == "threads_index.json")
+        if (entry.writer != writer || accepted < 0) return null
+        val remaining = JSONArray()
+        var value = canonical
+        for (change in entry.changes.objects()) {
+            if (change.getLong("seq") > accepted) {
+                remaining.put(change)
+                value = project(value, change)
+            }
+        }
+        write(file, Entry(writer, maxOf(entry.next, accepted + 1), value, remaining))
+        return Acknowledgement(value, remaining.length() > 0)
+    }
+
+    private fun readRaw(file: File): Any? = try {
+        JSONTokener(AtomicFile(file).readFully().toString(Charsets.UTF_8)).nextValue()
+    } catch (_: FileNotFoundException) { null }
+
+    private fun read(file: File, index: Boolean): Entry {
+        val raw = readRaw(file)
+        val objectRaw = raw as? JSONObject
+        if (objectRaw?.optBoolean("dotJournal", false) == true) {
+            return Entry(objectRaw.getString("writer"), objectRaw.getLong("next"),
+                objectRaw.get("value"), objectRaw.getJSONArray("changes"))
+        }
+        val value = raw ?: if (index) JSONObject.NULL else JSONArray()
+        check(value == JSONObject.NULL || if (index) value is JSONObject else value is JSONArray) {
+            "Unreadable Dot history cache"
+        }
+        // Old fallback files have no receipt. Import unique records without replacing native rows.
+        val changes = JSONArray()
+        if (raw != null) changes.put(JSONObject().put("seq", 1).put("kind", "import").put("value", value))
+        return Entry(UUID.randomUUID().toString(), if (raw == null) 1 else 2, value, changes, persisted = false)
+    }
+
+    private fun write(file: File, entry: Entry) {
+        file.parentFile?.mkdirs()
+        val atomic = AtomicFile(file)
+        val bytes = JSONObject().put("dotJournal", true).put("writer", entry.writer)
+            .put("next", entry.next).put("value", entry.value).put("changes", entry.changes)
+            .toString().toByteArray(Charsets.UTF_8)
+        val stream = atomic.startWrite()
+        try {
+            stream.write(bytes)
+            stream.fd.sync()
+            atomic.finishWrite(stream)
+        } catch (failure: Exception) {
+            atomic.failWrite(stream)
+            throw failure
+        }
+    }
+}
+
+/** Replays pending UI intent only over the last confirmed projection; never dispatches a CLI. */
+private fun project(value: Any, change: JSONObject): Any {
+    val kind = change.getString("kind")
+    if (kind == "index" || (kind == "import" && change.get("value") is JSONObject)) {
+        val incoming = change.getJSONObject("value")
+        val prior = change.optJSONObject("previous")
+        val result = (value as? JSONObject)?.let { JSONObject(it.toString()) } ?: return incoming
+        if (prior != null && prior.optString("activeThreadId") != incoming.optString("activeThreadId")) {
+            result.put("activeThreadId", incoming.optString("activeThreadId"))
+        }
+        result.put("hiddenBackendConversationIds", combinedIds(result.optJSONArray("hiddenBackendConversationIds"), incoming.optJSONArray("hiddenBackendConversationIds")))
+        val rows = result.optJSONArray("threads").objects().toMutableList()
+        for (item in incoming.optJSONArray("threads").objects()) {
+            val id = item.optString("id")
+            val current = rows.firstOrNull { it.optString("id") == id }
+            if (current == null) { rows.add(item); continue }
+            val old = prior?.optJSONArray("threads").objects().firstOrNull { it.optString("id") == id }
+            for (key in item.keys()) {
+                if (key == "boundBackendConversationIds" || key == "boundTeamRootIds") {
+                    current.put(key, combinedIds(current.optJSONArray(key), item.optJSONArray(key)))
+                } else if (!current.has(key) || prior != null && old?.opt(key)?.toString() != item.opt(key)?.toString()) {
+                    current.put(key, item.get(key))
+                }
+            }
+        }
+        return result.put("threads", JSONArray(rows))
+    }
+    val rows = (value as? JSONArray).objects().toMutableList()
+    when (kind) {
+        "import" -> {
+            for (item in change.optJSONArray("value").objects()) {
+                if (rows.none { it.optString("id") == item.optString("id") }) rows += item
+            }
+            rows.sortBy { it.optLong("ts") }
+        }
+        "upsert" -> {
+            val item = change.getJSONObject("item")
+            val at = rows.indexOfFirst { it.optString("id") == item.optString("id") }
+            if (at < 0) rows += item else rows[at] = item
+        }
+        "remove" -> rows.removeAll { it.optString("id") == change.getString("id") }
+        "clear" -> rows.clear()
+        else -> error("Unknown Dot history operation")
+    }
+    return JSONArray(rows.takeLast(500))
+}
+
+private fun JSONArray?.objects(): List<JSONObject> =
+    if (this == null) emptyList() else (0 until length()).mapNotNull(::optJSONObject)
+
+private fun combinedIds(a: JSONArray?, b: JSONArray?): JSONArray {
+    val ids = linkedSetOf<String>()
+    for (arr in listOfNotNull(a, b)) for (i in 0 until arr.length()) ids += arr.optString(i)
+    return JSONArray(ids.toList())
+}
+
+internal sealed interface DotHistoryIntent {
+    fun json(): JSONObject
+
+    data class Upsert(val item: TeamDotThreadItem) : DotHistoryIntent {
+        override fun json() = JSONObject().put("kind", "upsert").put("item", encodeDotHistoryItem(item))
+    }
+    data class Remove(val id: String) : DotHistoryIntent {
+        override fun json() = JSONObject().put("kind", "remove").put("id", id)
+    }
+    data object Clear : DotHistoryIntent {
+        override fun json() = JSONObject().put("kind", "clear")
+    }
+}
+
+private fun encodeDotHistoryItem(item: TeamDotThreadItem): JSONObject {
+    val obj = JSONObject()
+    when (item) {
+        is TeamDotThreadItem.UserBubble -> {
+            obj.put("type", "user")
+            obj.put("id", item.id)
+            obj.put("text", item.text)
+            obj.put("ts", item.timestampMs)
+            obj.put("fromVoice", item.fromVoice)
+            item.replyTo?.let { r ->
+                obj.put("replyTo", JSONObject().apply {
+                    put("messageId", r.messageId)
+                    put("senderName", r.senderName)
+                    put("snippet", r.snippet)
+                    r.groupMemberId?.let { put("groupMemberId", it) }
+                    r.senderAgent?.let { put("senderAgent", it.name) }
+                })
+            }
+            if (item.attachments.isNotEmpty()) {
+                obj.put("attachments", JSONArray().apply {
+                    item.attachments.forEach { a ->
+                        put(JSONObject().apply {
+                            put("id", a.id)
+                            put("name", a.name)
+                            if (a.path.isNotBlank()) put("path", a.path)
+                            if (a.isImage) put("isImage", true)
+                            a.localUri?.let { put("localUri", it) }
+                            if (a.size > 0L) put("size", a.size)
+                            a.mimeType?.let { put("mimeType", it) }
+                            if (a.reference) put("reference", true)
+                        })
+                    }
+                })
+            }
+        }
+        is TeamDotThreadItem.DotBubble -> {
+            obj.put("type", "dot")
+            obj.put("id", item.id)
+            obj.put("text", item.text)
+            obj.put("ts", item.timestampMs)
+            obj.put("isAck", item.isAck)
+            obj.put("isCallSummary", item.isCallSummary)
+            obj.put("callDurationSec", item.callDurationSec)
+            item.groupMemberId?.let { obj.put("groupMemberId", it) }
+            item.senderAgent?.let { obj.put("senderAgent", it.name) }
+            item.senderName?.let { obj.put("senderName", it) }
+            if (item.groupStatus != GroupBubbleStatus.COMPLETED) obj.put("groupStatus", item.groupStatus.name)
+            item.errorReason?.let { obj.put("errorReason", it) }
+            if (item.failed) obj.put("failed", true)
+            if (item.executionTools.isNotEmpty()) obj.put("executionTools", encodeDotExecutionTools(item.executionTools))
+            item.replyTo?.let { r ->
+                obj.put("replyTo", JSONObject().apply {
+                    put("messageId", r.messageId)
+                    put("senderName", r.senderName)
+                    put("snippet", r.snippet)
+                    r.groupMemberId?.let { put("groupMemberId", it) }
+                    r.senderAgent?.let { put("senderAgent", it.name) }
+                })
+            }
+        }
+        is TeamDotThreadItem.TopicDivider -> {
+            obj.put("type", "topic_divider")
+            obj.put("id", item.id)
+            obj.put("ts", item.timestampMs)
+        }
+        is TeamDotThreadItem.SystemNotice -> {
+            obj.put("type", "system_notice")
+            obj.put("id", item.id)
+            obj.put("ts", item.timestampMs)
+            obj.put("text", item.text)
+            if (item.kind != SystemNoticeKind.INFO) obj.put("kind", item.kind.name)
+        }
+    }
+    return obj
+}
