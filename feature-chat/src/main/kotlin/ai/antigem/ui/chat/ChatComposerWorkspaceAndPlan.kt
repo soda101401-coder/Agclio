@@ -148,7 +148,7 @@ internal fun ChatComposerExecutionPlanSlot(
                 horizontalAlignment = Alignment.End,
                 fluidTrigger = processTrigger,
                 fluidExpanded = processExpanded,
-                fluidRadius = AgclioDesign.radii.cardGroup,
+                fluidRadius = AgclioDesign.radii.popover,
             ) {
                 DsAnchoredPopupMotion(visibleState = processTransition) {
                     ai.antigem.ui.designsystem.DsFloatingPopover(
@@ -156,7 +156,7 @@ internal fun ChatComposerExecutionPlanSlot(
                             .widthIn(min = 280.dp, max = 356.dp)
                             .heightIn(max = 360.dp),
                         contentPadding = PaddingValues(10.dp),
-                        cornerRadius = AgclioDesign.radii.cardGroup,
+                        cornerRadius = AgclioDesign.radii.popover,
                         backdrop = false,
                         opaque = true
                     ) {
@@ -361,7 +361,7 @@ internal fun ChatComposerWorkspaceControl(
                         else -> false
                     }
                 },
-                fluidRadius = AgclioDesign.radii.composer,
+                fluidRadius = AgclioDesign.radii.popover,
             ) {
                 DsAnchoredPopupMotion(visibleState = workspaceTransition) {
                     ai.antigem.ui.designsystem.DsFloatingPopover(
@@ -369,7 +369,7 @@ internal fun ChatComposerWorkspaceControl(
                             .width(panelWidth)
                             .heightIn(max = panelHeight),
                         contentPadding = PaddingValues(0.dp),
-                        cornerRadius = AgclioDesign.radii.composer,
+                        cornerRadius = AgclioDesign.radii.popover,
                         backdrop = true
                     ) {
                         if (showLocalRuntime || showGitTab) {
@@ -501,7 +501,7 @@ private fun ExecutionPlanCapsule(
     ) {
         Row(
             modifier = Modifier
-                .heightIn(min = 34.dp)
+                .heightIn(min = 32.dp)
                 .clickable(
                     interactionSource = interactionSource,
                     indication = androidx.compose.foundation.LocalIndication.current,

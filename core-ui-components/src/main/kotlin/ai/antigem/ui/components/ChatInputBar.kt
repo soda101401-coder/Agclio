@@ -97,6 +97,8 @@ import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.ModelQuota
 import ai.antigem.theme.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsStatusTone
 
 /** Measured composer surface width, provided to the chat's modal model picker. */
 val LocalChatComposerWidth = compositionLocalOf<Dp?> { null }
@@ -621,29 +623,16 @@ fun ChatInputBar(
 
                     // a text-only model gets no image: OpenCode tells it the file could not be read. Sending stays allowed.
                     DsExpandableContent(expanded = selectedModel.supportsImages == false && attachments.any { isImageAttachment(it) }) {
-                        Row(
+                        DsHintBanner(
+                            text = stringResource(R.string.composer_image_not_supported, selectedModel.displayName),
+                            icon = DsRoundedIcons.ImageOff,
+                            tone = DsStatusTone.WARNING,
+                            preserveIcon = true,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 6.dp)
-                                .clip(RoundedCornerShape(AgclioDesign.radii.sm))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .clip(DsSquircleShape(AgclioDesign.radii.cardGroup))
                                 .clickable(enabled = showModelSelector, onClick = onOpenModelSelector)
-                                .padding(horizontal = 4.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = DsRoundedIcons.ImageOff,
-                                contentDescription = null,
-                                tint = chatContentColors().warning,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.composer_image_not_supported, selectedModel.displayName),
-                                fontSize = 11.5.sp,
-                                lineHeight = 15.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        )
                     }
 
                     // 3. Bottom Action Row: [+] [Model Chip] ... [Voice / Send / Stop Button]

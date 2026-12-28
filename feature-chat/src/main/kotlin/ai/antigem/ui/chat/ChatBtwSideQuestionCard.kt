@@ -13,7 +13,9 @@ import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsOverlayVisibility
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsElevatedFloatingSurfaceColor
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -156,24 +158,10 @@ internal fun ChatBtwSideQuestionCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(
-                                MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.20f else 0.12f),
-                            ),
-                    ) {
-                        Text(
-                            text = "/btw",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 0.sp,
-                            ),
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                            maxLines = 1,
-                        )
-                    }
+                    DsStatusPill(
+                        label = "/btw",
+                        tone = DsStatusTone.NEUTRAL,
+                    )
                     Text(
                         text = current.question,
                         style = AgclioDesign.typography.rowTitle.copy(
@@ -250,28 +238,11 @@ internal fun ChatBtwSideQuestionCard(
                         }
                         val errorText = current.error?.takeIf { it.isNotBlank() }
                         if (errorText != null) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(MaterialTheme.shapes.small)
-                                    .background(AppColors.danger.copy(alpha = if (isDark) 0.16f else 0.10f))
-                                    .padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                            ) {
-                                Icon(
-                                    imageVector = DsRoundedIcons.Error,
-                                    contentDescription = null,
-                                    tint = AppColors.danger,
-                                    modifier = Modifier.size(15.dp),
-                                )
-                                Text(
-                                    text = errorText,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = AppColors.danger,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
+                            DsHintBanner(
+                                text = errorText,
+                                icon = DsRoundedIcons.Error,
+                                tone = DsStatusTone.DANGER,
+                            )
                         }
                     }
                 }

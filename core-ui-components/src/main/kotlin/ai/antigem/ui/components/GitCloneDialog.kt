@@ -60,6 +60,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsEmptyStateKind
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
+import androidx.compose.foundation.layout.PaddingValues
 
 
 private val GIT_ANSI_REGEX = Regex("\u001B\\[[;\\d]*m")
@@ -229,74 +233,89 @@ fun GitCloneDialog(
         sheetFocusManager.clearFocus()
         showRepoPicker = false
     }
+    val headerSubtitle = when {
+        !started -> if (githubSignedIn) stringResource(R.string.git_clone_dialog_public_and_your_github_repositories_cloned_into)
+            else stringResource(R.string.git_clone_dialog_public_repositories_only_cloned_into_your_home)
+        isRunning -> stringResource(R.string.git_clone_dialog_cloning)
+        exitCode == 0 -> stringResource(R.string.git_clone_dialog_cloned_in_s_opening_project, ((durationMs / 1000.0)).toString())
+        exitCode == 130 -> stringResource(R.string.agclio_settings_cli_cancelled)
+        else -> stringResource(R.string.git_clone_dialog_clone_failed_exit, exitCode.toString())
+    }
     DsBottomSheet(
         onDismiss = { if (!isRunning) onDismiss() },
         skipPartiallyExpanded = true,
         imePadding = true,
-        dismissible = !isRunning
-    ) {
-        Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .dsSheetHeightCap(0.85f)
-                    .padding(horizontal = AgclioDesign.spacing.lg)
-                    .padding(bottom = AgclioDesign.spacing.lg)
-            ) {
-                // Header
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+        dismissible = !isRunning,
+        title = stringResource(R.string.git_clone_dialog_clone_git_repository),
+        subtitle = headerSubtitle,
+        footer = {
+            if (pane == GitClonePane.Form) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
+                        .padding(top = AgclioDesign.spacing.sm, bottom = AgclioDesign.spacing.lg)
                 ) {
-                    when {
-                        !started -> Icon(DsRoundedIcons.Download, contentDescription = null,
-                            tint = DsRoundedIcons.foreground(), modifier = Modifier.size(DsRoundedIcons.popoverSize))
-                        isRunning -> Icon(DsRoundedIcons.Terminal, contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(DsRoundedIcons.popoverSize))
-                        exitCode == 0 -> Icon(DsRoundedIcons.Success, contentDescription = null,
-                            tint = AppColors.success, modifier = Modifier.size(DsRoundedIcons.popoverSize))
-                        exitCode == 130 -> Icon(DsRoundedIcons.About, contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(DsRoundedIcons.popoverSize))
-                        else -> Icon(DsRoundedIcons.Error, contentDescription = null,
-                            tint = AppColors.danger, modifier = Modifier.size(DsRoundedIcons.popoverSize))
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.git_clone_dialog_clone_git_repository),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = when {
-                                !started -> if (githubSignedIn) stringResource(R.string.git_clone_dialog_public_and_your_github_repositories_cloned_into)
-                                    else stringResource(R.string.git_clone_dialog_public_repositories_only_cloned_into_your_home)
-                                isRunning -> stringResource(R.string.git_clone_dialog_cloning)
-                                exitCode == 0 -> stringResource(R.string.git_clone_dialog_cloned_in_s_opening_project, ((durationMs / 1000.0)).toString())
-                                exitCode == 130 -> stringResource(R.string.agclio_settings_cli_cancelled)
-                                else -> stringResource(R.string.git_clone_dialog_clone_failed_exit, exitCode.toString())
-                            },
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = when {
-                                !started -> MaterialTheme.colorScheme.onSurfaceVariant
-                                isRunning -> MaterialTheme.colorScheme.onSurfaceVariant
-                                exitCode == 0 -> AppColors.success
-                                exitCode == 130 -> MaterialTheme.colorScheme.onSurfaceVariant
-                                else -> AppColors.danger
-                            }
-                        )
-                    }
+                    DsButton(
+                        text = stringResource(R.string.git_clone_dialog_clone),
+                        onClick = { startClone() },
+                        enabled = urlValid && nameValid,
+                        leadingIcon = DsRoundedIcons.Download,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
-
-                Spacer(modifier = Modifier.height(AgclioDesign.spacing.md))
-
-                DsMorphingContent(
-                    targetState = pane,
-                    direction = { from, to -> to.ordinal.compareTo(from.ordinal) },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = "git_clone_body"
-                ) { currentPane ->
-                if (currentPane == GitClonePane.Form) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
+            } else if (isRunning) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
+                        .padding(top = AgclioDesign.spacing.sm, bottom = AgclioDesign.spacing.lg),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    DsButton(
+                        text = stringResource(R.string.chat_input_bar_stop),
+                        onClick = {
+                            executionJob?.cancel()
+                            isRunning = false
+                            cloneProgress = null
+                            exitCode = 130
+                            logs.add(context.getString(R.string.workspace_guidance_clone_cancelled))
+                        },
+                        kind = DsButtonKind.DANGER,
+                        leadingIcon = DsRoundedIcons.Stop
+                    )
+                }
+            } else if (exitCode != 0) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
+                        .padding(top = AgclioDesign.spacing.sm, bottom = AgclioDesign.spacing.lg)
+                ) {
+                    DsActionPair(
+                        secondaryLabel = stringResource(R.string.agent_approval_panel_back),
+                        primaryLabel = stringResource(R.string.accounts_ui_close),
+                        onSecondary = { started = false },
+                        onPrimary = onDismiss
+                    )
+                }
+            }
+        }
+    ) {
+        DsMorphingContent(
+            targetState = pane,
+            direction = { from, to -> to.ordinal.compareTo(from.ordinal) },
+            modifier = Modifier.fillMaxWidth(),
+            label = "git_clone_body"
+        ) { currentPane ->
+            if (currentPane == GitClonePane.Form) {
+                DsSheetScrollColumn(
+                    contentPadding = PaddingValues(
+                        start = AgclioDesign.spacing.screenHorizontal,
+                        end = AgclioDesign.spacing.screenHorizontal,
+                        bottom = AgclioDesign.spacing.sm,
+                    )
+                ) {
                     DsTextField(
                         value = repoUrl,
                         onValueChange = { repoUrl = it },
@@ -349,17 +368,14 @@ fun GitCloneDialog(
                             .fillMaxWidth()
                             .focusRequester(projectNameFocusRequester)
                     )
-                    Spacer(modifier = Modifier.height(AgclioDesign.spacing.md))
-                    DsButton(
-                        text = stringResource(R.string.git_clone_dialog_clone),
-                        onClick = { startClone() },
-                        enabled = urlValid && nameValid,
-                        leadingIcon = DsRoundedIcons.Download,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    }
-                } else {
-                    Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.70f)) {
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.65f)
+                        .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
+                ) {
                     if (isRunning) {
                         val progress = cloneProgress
                         DsTransferProgress(
@@ -405,29 +421,10 @@ fun GitCloneDialog(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(AgclioDesign.spacing.md))
-
-                    if (isRunning) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            DsButton(
-                                text = stringResource(R.string.chat_input_bar_stop),
-                                onClick = {
-                                    executionJob?.cancel()
-                                    isRunning = false
-                                    cloneProgress = null
-                                    exitCode = 130
-                                    logs.add(context.getString(R.string.workspace_guidance_clone_cancelled))
-                                },
-                                kind = DsButtonKind.DANGER,
-                                leadingIcon = DsRoundedIcons.Stop
-                            )
-                        }
-                    } else if (exitCode != 0) {
+                    if (!isRunning && exitCode != 0) {
                         val failureKind = classifyCloneFailure(logs, runtimeUnavailable)
                         if (failureKind != null) {
+                            Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
                             val hintText = when (failureKind) {
                                 GitCloneFailureKind.RUNTIME_UNAVAILABLE -> stringResource(R.string.workspace_guidance_clone_cause_runtime)
                                 GitCloneFailureKind.AUTH -> stringResource(R.string.workspace_guidance_clone_cause_auth)
@@ -442,19 +439,11 @@ fun GitCloneDialog(
                                 } else null,
                                 onAction = if (failureKind == GitCloneFailureKind.RUNTIME_UNAVAILABLE) onInstallRuntime else null,
                             )
-                            Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
                         }
-                        DsActionPair(
-                            secondaryLabel = stringResource(R.string.agent_approval_panel_back),
-                            primaryLabel = stringResource(R.string.accounts_ui_close),
-                            onSecondary = { started = false },
-                            onPrimary = onDismiss
-                        )
                     }
-                    }
-                }
                 }
             }
+        }
     }
     if (showRepoPicker && githubSignedIn && !started) {
         DsBottomSheet(
@@ -536,7 +525,12 @@ private fun GitHubRepoPicker(github: ai.antigem.data.github.GitHubManager.State,
                     }
                 }
             }
-            matches.isEmpty() -> Text(if (q.isEmpty()) stringResource(R.string.git_clone_dialog_no_repositories) else stringResource(R.string.git_clone_dialog_no_repository_matches, q.toString()), style = AgclioDesign.typography.rowSubtitle)
+            matches.isEmpty() -> DsEmptyState(
+                icon = if (q.isEmpty()) DsRoundedIcons.Folder else DsRoundedIcons.SearchOff,
+                title = if (q.isEmpty()) stringResource(R.string.git_clone_dialog_no_repositories)
+                    else stringResource(R.string.git_clone_dialog_no_repository_matches, q.toString()),
+                kind = DsEmptyStateKind.INLINE,
+            )
         }
         if (matches.isNotEmpty()) {
             DsInsetBlock(

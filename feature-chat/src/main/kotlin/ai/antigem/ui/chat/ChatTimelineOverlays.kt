@@ -434,24 +434,12 @@ internal fun AgyTimelineConnectionBanners(
     DsExpandableContent(
         expanded = isAgyChat && !bridgeStatusMessage.isNullOrBlank() && !isReconnecting && isServerOnline != false
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 3.dp),
-            shape = RoundedCornerShape(AgclioDesign.radii.md),
-            color = dsSoftSelectedFill(),
-            border = BorderStroke(
-                AgclioDesign.borders.hairline,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-            )
-        ) {
-            DsLoadingRow(
-                label = bridgeStatusMessage ?: "",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-            )
-        }
+        DsHintBanner(
+            text = bridgeStatusMessage ?: "",
+            icon = DsRoundedIcons.Refresh,
+            tone = DsStatusTone.NEUTRAL,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 3.dp)
+        )
     }
 
     // Disconnection / Reconnecting Inline Banner (Compact, non-intrusive with Reconnect action)

@@ -10,7 +10,10 @@ import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsSheetHeader
+import ai.antigem.ui.designsystem.DsInlineHint
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.PaddingValues
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
@@ -70,29 +73,32 @@ internal fun DshGoalDialog(
         }
     }
 
-    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = AgclioDesign.spacing.lg)
-                .padding(bottom = AgclioDesign.spacing.lg),
+    BackHandler(enabled = editing) { editing = false }
+
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        skipPartiallyExpanded = true,
+        title = stringResource(R.string.agclio_dsh_current_goal),
+        headerActions = if (current != null && editing) {
+            {
+                DsTopBarIconButton(
+                    icon = DsRoundedIcons.Check,
+                    contentDescription = stringResource(R.string.agclio_dsh_goal_save),
+                    enabled = !busy && editDraft.isNotBlank(),
+                    contentColor = MaterialTheme.colorScheme.primary,
+                    onClick = submitEdit,
+                )
+            }
+        } else null,
+    ) {
+        DsSheetScrollColumn(
+            contentPadding = PaddingValues(
+                start = AgclioDesign.spacing.screenHorizontal,
+                end = AgclioDesign.spacing.screenHorizontal,
+                bottom = AgclioDesign.spacing.lg,
+            ),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
-            DsSheetHeader(
-                title = stringResource(R.string.agclio_dsh_current_goal),
-                actions = if (current != null && editing) {
-                    {
-                        DsTopBarIconButton(
-                            icon = DsRoundedIcons.Check,
-                            contentDescription = stringResource(R.string.agclio_dsh_goal_save),
-                            enabled = !busy && editDraft.isNotBlank(),
-                            contentColor = MaterialTheme.colorScheme.primary,
-                            onClick = submitEdit,
-                        )
-                    }
-                } else null,
-            )
 
             if (current == null) {
                 DsGroupedCard {
@@ -145,10 +151,9 @@ internal fun DshGoalDialog(
                             }
                         }
                         errorMsg?.let { err ->
-                            Text(
+                            DsInlineHint(
                                 text = err,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
+                                tone = DsStatusTone.DANGER,
                             )
                         }
                     }

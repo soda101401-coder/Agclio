@@ -15,7 +15,11 @@ import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSheetHeader
+import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsStatusTone
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.PaddingValues
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsTextFieldColors
@@ -78,13 +82,41 @@ internal fun CodexGoalCardContent(
     val parsedBudget = budget.trim().toLongOrNull()
     val validBudget = budget.isBlank() || (parsedBudget != null && parsedBudget > 0)
 
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(AgclioDesign.spacing.md),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm + 2.dp)
-    ) {
+    BackHandler(enabled = goal != null && editing) { editing = false }
+
+    Column(Modifier.fillMaxWidth()) {
+        DsSheetHeader(
+            title = when {
+                goal == null -> stringResource(R.string.chat_codex_goal_set)
+                editing -> stringResource(R.string.chat_codex_goal_edit)
+                else -> stringResource(R.string.agclio_dsh_current_goal)
+            },
+            modifier = Modifier.padding(
+                start = AgclioDesign.spacing.screenHorizontal,
+                end = AgclioDesign.spacing.screenHorizontal,
+                bottom = AgclioDesign.spacing.sm,
+            ),
+            actions = if (goal != null && editing) {
+                {
+                    DsButton(
+                        text = stringResource(R.string.accounts_ui_cancel),
+                        kind = DsButtonKind.TEXT,
+                        size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
+                        onClick = { editing = false }
+                    )
+                }
+            } else null,
+        )
+        DsSheetScrollColumn(
+            modifier = Modifier.weight(1f, fill = false),
+            contentPadding = PaddingValues(
+                start = AgclioDesign.spacing.screenHorizontal,
+                end = AgclioDesign.spacing.screenHorizontal,
+                top = AgclioDesign.spacing.xs,
+                bottom = AgclioDesign.spacing.lg,
+            ),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm + 2.dp)
+        ) {
         if (busy) DsLoadingRow(label = stringResource(R.string.chat_codex_goal_syncing))
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
 
@@ -103,28 +135,6 @@ internal fun CodexGoalCardContent(
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm + 2.dp)
         ) {
         if (editMode || goal == null) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-            ) {
-                Text(
-                    text = if (goal == null) stringResource(R.string.chat_codex_goal_set)
-                    else stringResource(R.string.chat_codex_goal_edit),
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-                if (goal != null) {
-                    DsButton(
-                        text = stringResource(R.string.accounts_ui_cancel),
-                        modifier = Modifier.align(Alignment.CenterVertically),
-                        kind = DsButtonKind.TEXT,
-                        size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
-                        onClick = { editing = false }
-                    )
-                }
-            }
             DsTextField(
                 value = objective,
                 onValueChange = { objective = it },
@@ -256,6 +266,7 @@ internal fun CodexGoalCardContent(
             enabled = loaded && !busy,
             onClick = onRequestClear
         )
+        }
         }
         }
         }

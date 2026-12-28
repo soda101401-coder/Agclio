@@ -73,6 +73,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsSquircleShape
 import ai.antigem.ui.designsystem.DsSurfaceRimTier
 import ai.antigem.ui.designsystem.dsSurfaceInnerRim
 import ai.antigem.ui.designsystem.dsReadableFloatingBackground
@@ -151,7 +152,7 @@ internal fun TopBarPullDownHudScaffold(
                 .fillMaxWidth()
                 .dsReportButtonAnchor { pull.panel = it }
         ) {
-            val panelShape = RoundedCornerShape(corner)
+            val panelShape = DsSquircleShape(corner)
             val scroll = rememberScrollState()
             val input = if (pull.interactive) Modifier else Modifier.clearAndSetSemantics {}
             val hudBase = if (ai.antigem.ui.designsystem.dsMaterialHasBackdrop()) {
@@ -178,7 +179,7 @@ internal fun TopBarPullDownHudScaffold(
                             .weight(1f, fill = false)
                             .graphicsLayer { pull.applyFluidContentMotion(this, reduced) }
                     ) {
-                        DsHairlineDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f))
+                        DsHairlineDivider()
                         Column(
                             input.weight(1f, fill = false).fillMaxWidth()
                                 .verticalScroll(scroll, enabled = scroll.maxValue > 0)
@@ -215,7 +216,7 @@ internal fun TopBarMorphingContextHudOverlay(
     ) { dismiss, _ ->
         HudContext(state, dismiss)
         if (state.onOpenMcp != null || state.conversation.hasCodexMcpSessionSummary()) {
-            DsHairlineDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
+            DsHairlineDivider()
             HudMcpSection(state, dismiss)
         }
         HudActions(state, dismiss)
@@ -389,13 +390,14 @@ private fun HudMcpSection(state: TopBarContextHudState, dismiss: () -> Unit) {
     val cardBg = MaterialTheme.colorScheme.surfaceVariant.copy(
         alpha = if (isAppInDarkTheme()) 0.32f else 0.45f
     )
-    val cardBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+    val cardShape = DsSquircleShape(AgclioDesign.radii.md)
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(AgclioDesign.radii.md),
+        modifier = Modifier
+            .fillMaxWidth()
+            .dsSurfaceInnerRim(shape = cardShape, tier = DsSurfaceRimTier.TACTILE),
+        shape = cardShape,
         color = cardBg,
-        border = BorderStroke(0.5.dp, cardBorder),
     ) {
         Column(Modifier.fillMaxWidth()) {
             // Compact 1-line header (tap toggles expansion when live session status is supported, otherwise opens MCP settings)
@@ -499,18 +501,15 @@ private fun HudMcpSection(state: TopBarContextHudState, dismiss: () -> Unit) {
                 }
 
                 if (openMcp != null) {
-                    Text(
+                    DsButton(
                         text = stringResource(R.string.chat_mcp_session_manage_short),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(enabled = inputEnabled, role = Role.Button) {
-                                dismiss()
-                                openMcp()
-                            }
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        onClick = {
+                            dismiss()
+                            openMcp()
+                        },
+                        kind = DsButtonKind.TEXT,
+                        size = DsButtonSize.COMPACT,
+                        inputEnabled = inputEnabled,
                     )
                 }
             }
@@ -518,9 +517,7 @@ private fun HudMcpSection(state: TopBarContextHudState, dismiss: () -> Unit) {
             if (hasLiveCodex) {
                 DsExpandableContent(expanded) {
                     Column(Modifier.fillMaxWidth()) {
-                        DsHairlineDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
-                        )
+                        DsHairlineDivider()
                         val snap = snapshot
                         when {
                             loading -> {
@@ -713,7 +710,7 @@ private fun HudActions(state: TopBarContextHudState, dismiss: () -> Unit) {
     val hasPrimaryActions = review != null || terminals != null
     val showServerLogs = AppBuildConfig.isDebug
     if (!hasPrimaryActions && !showServerLogs) return
-    DsHairlineDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
+    DsHairlineDivider()
     if (hasPrimaryActions) {
         val actions = buildList<DsAction> {
             if (review != null) {
@@ -729,7 +726,7 @@ private fun HudActions(state: TopBarContextHudState, dismiss: () -> Unit) {
     }
     if (showServerLogs) {
         if (hasPrimaryActions) {
-            DsHairlineDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f))
+            DsHairlineDivider()
         }
         DsCompactRow(
             title = stringResource(R.string.agent_status_ui_server_logs),

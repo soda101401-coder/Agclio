@@ -59,6 +59,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ai.antigem.ui.designsystem.DsAnimatedSelectionCheck
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsEmptyStateKind
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsStatusTone
 
 class ModelChoiceTools(
     val openSettings: () -> Unit,
@@ -343,7 +348,7 @@ fun ModelChoiceRow(
                         onSelect()
                     }
                 )
-                .heightIn(min = 52.dp)
+                .heightIn(min = AgclioDesign.sizes.settingsRowMinHeight)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -370,7 +375,7 @@ fun ModelChoiceRow(
                 )
             }
             when {
-                selected -> Icon(DsRoundedIcons.Check, null, Modifier.size(AgclioDesign.iconSizes.md), tint = colors.onSurface)
+                selected -> DsAnimatedSelectionCheck(selected = true)
                 expandable -> Icon(
                     if (expanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
                     null,
@@ -385,11 +390,19 @@ fun ModelChoiceRow(
 
 @Composable
 fun ModelChoiceMessage(message: String, error: Boolean = false) {
-    val colors = MaterialTheme.colorScheme
-    Text(
-        message, color = if (error) colors.error else colors.onSurfaceVariant,
-        fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(vertical = 12.dp)
-    )
+    if (error) {
+        DsHintBanner(
+            text = message,
+            tone = DsStatusTone.DANGER,
+            modifier = Modifier.padding(vertical = 4.dp),
+        )
+    } else {
+        DsEmptyState(
+            icon = DsRoundedIcons.SearchOff,
+            title = message,
+            kind = DsEmptyStateKind.INLINE,
+        )
+    }
 }
 
 @Composable

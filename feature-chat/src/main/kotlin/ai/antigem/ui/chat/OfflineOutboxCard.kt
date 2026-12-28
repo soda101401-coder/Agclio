@@ -8,7 +8,9 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsInlineHint
 import ai.antigem.ui.designsystem.DsInsetDivider
+import ai.antigem.ui.designsystem.DsStatusTone
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,9 +42,13 @@ internal fun OfflineOutboxCard(
                 Text(stringResource(R.string.outbox_local_title,rows.size),style=AgclioDesign.typography.rowTitle)
                 DsButton(stringResource(R.string.outbox_refresh),onRefresh,kind=DsButtonKind.TEXT)
             }
-            if(error!=null) Text(error.ifBlank { stringResource(R.string.outbox_storage_error) },
-                modifier=Modifier.padding(horizontal=14.dp,vertical=4.dp),
-                color=MaterialTheme.colorScheme.onSurfaceVariant,style=AgclioDesign.typography.rowSubtitle)
+            if (error != null) {
+                DsInlineHint(
+                    text = error.ifBlank { stringResource(R.string.outbox_storage_error) },
+                    tone = DsStatusTone.DANGER,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                )
+            }
             rows.forEach { row -> key(row.intentId) {
                 DsInsetDivider(startIndent=14.dp)
                 Column(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=8.dp),

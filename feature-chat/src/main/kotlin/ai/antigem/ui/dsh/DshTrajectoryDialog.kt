@@ -62,6 +62,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -99,6 +100,8 @@ internal fun DshTrajectoryDialog(
     val tabs = remember(trajectoryLabel, timingLabel) {
         listOf(DsSegmentOption("trajectory", trajectoryLabel), DsSegmentOption("ledger", timingLabel))
     }
+
+    BackHandler(enabled = showDetails) { selectedSeq = null }
 
     DsFullScreenDialog(onDismissRequest = navigateBack) {
         DsPageFrame(
@@ -257,29 +260,26 @@ private fun TrajectoryTabContent(
             "error" to errorLabel,
         )
     }
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-    ) {
-        // 1. Compact 3-lane proportional timeline overview card
-        item(key = "mini-timeline", contentType = "timeline") {
-            TrajectoryMiniTimelineCard(records = snapshot.records)
-        }
-
-        // 2. Search & Kind filter
-        item(key = "search-field", contentType = "search") {
-            DsSearchField(
-                value = searchQuery,
-                onValueChange = onSearchChange,
-                placeholder = stringResource(R.string.agclio_dsh_trajectory_search),
-                clearDescription = stringResource(R.string.agclio_dsh_trajectory_clear_search),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = AgclioDesign.spacing.xs)
-            )
-        }
+    Column(modifier = Modifier.fillMaxSize()) {
+        DsSearchField(
+            value = searchQuery,
+            onValueChange = onSearchChange,
+            placeholder = stringResource(R.string.agclio_dsh_trajectory_search),
+            clearDescription = stringResource(R.string.agclio_dsh_trajectory_clear_search),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = contentPadding.calculateTopPadding(), bottom = AgclioDesign.spacing.sm)
+        )
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+        ) {
+            // 1. Compact 3-lane proportional timeline overview card
+            item(key = "mini-timeline", contentType = "timeline") {
+                TrajectoryMiniTimelineCard(records = snapshot.records)
+            }
 
         item(key = "kind-filter", contentType = "filter") {
             DsOptionRow(
@@ -322,6 +322,7 @@ private fun TrajectoryTabContent(
                 }
             }
         }
+    }
     }
 }
 

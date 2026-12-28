@@ -103,38 +103,51 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
         appendLine()
         appendLine(resources.getString(R.string.local_server_output_dialog_copy_note))
     }
+    val sheetTitle = if (remote) stringResource(R.string.local_server_output_dialog_server_logs_ssh)
+        else if (local) resources.getString(R.string.local_server_output_dialog_local_title)
+        else resources.getString(R.string.local_server_output_dialog_external_title)
+    val tone = status.toDsStatusTone()
     DsBottomSheet(
         onDismiss = onDismiss,
         skipPartiallyExpanded = true,
-        containerColor = dsGroupedCardColor()
+        containerColor = dsGroupedCardColor(),
+        title = sheetTitle,
+        headerActions = {
+            DsIconButton(
+                icon = DsRoundedIcons.Copy,
+                label = stringResource(R.string.local_server_output_dialog_copy_log),
+                onClick = {
+                    copyPlainTextToClipboard(context, "Service diagnostics", content)
+                },
+                modifier = Modifier.size(AgclioDesign.sizes.touchTarget),
+            )
+            if ((local || remote) && (status is LocalServerStatus.Error || status is LocalServerStatus.Stopped)) {
+                DsIconButton(
+                    icon = DsRoundedIcons.Play,
+                    label = stringResource(R.string.local_server_output_dialog_start_server),
+                    onClick = {
+                        if (remote && AuthPreferences.currentRemoteMode) LocalServerManager.restartServer(context)
+                        else if (local && !AuthPreferences.isRemoteEndpoint()) LocalServerManager.startRustHost(context)
+                    },
+                    modifier = Modifier.size(AgclioDesign.sizes.touchTarget),
+                )
+            }
+        }
     ) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.85f)
-                .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm)
+                .fillMaxHeight(0.82f)
+                .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
+                .padding(bottom = AgclioDesign.spacing.md)
         ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    val tone = status.toDsStatusTone()
-                    Column(Modifier.weight(1f)) {
-                        Text(if (remote) stringResource(R.string.local_server_output_dialog_server_logs_ssh)
-                            else if (local) resources.getString(R.string.local_server_output_dialog_local_title) else resources.getString(R.string.local_server_output_dialog_external_title), style = AgclioDesign.typography.rowTitle)
-                        DsStatusPill(label = if (!local && !remote) resources.getString(R.string.local_server_output_dialog_external_connection) else if (status is LocalServerStatus.Error) resources.getString(R.string.local_server_output_dialog_error) else statusText,
-                            tone = if (!local && !remote) DsStatusTone.NEUTRAL else tone, lifecycleDot = true)
-                    }
-                    DsIconButton(icon = DsRoundedIcons.Copy,
-                        label = stringResource(R.string.local_server_output_dialog_copy_log),
-                        onClick = {
-                            copyPlainTextToClipboard(context, "Service diagnostics", content)
-                        }, modifier = Modifier.size(AgclioDesign.sizes.touchTarget))
-                    if ((local || remote) && (status is LocalServerStatus.Error || status is LocalServerStatus.Stopped)) {
-                        DsIconButton(icon = DsRoundedIcons.Play,
-                            label = stringResource(R.string.local_server_output_dialog_start_server),
-                            onClick = { if (remote && AuthPreferences.currentRemoteMode) LocalServerManager.restartServer(context)
-                                else if (local && !AuthPreferences.isRemoteEndpoint()) LocalServerManager.startRustHost(context) },
-                            modifier = Modifier.size(AgclioDesign.sizes.touchTarget))
-                    }
-                }
+                DsStatusPill(
+                    label = if (!local && !remote) resources.getString(R.string.local_server_output_dialog_external_connection)
+                        else if (status is LocalServerStatus.Error) resources.getString(R.string.local_server_output_dialog_error)
+                        else statusText,
+                    tone = if (!local && !remote) DsStatusTone.NEUTRAL else tone,
+                    lifecycleDot = true,
+                )
                 Spacer(Modifier.height(10.dp))
                 val dialogMode = when {
                     remote -> LocalServerDialogMode.REMOTE

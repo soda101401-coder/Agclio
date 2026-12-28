@@ -39,18 +39,24 @@ import ai.antigem.ui.designsystem.DsSheetScrollColumn
 import ai.antigem.ui.designsystem.DsChoiceSurface
 import ai.antigem.ui.designsystem.DsChoiceSurfaceKind
 import androidx.compose.ui.text.style.TextOverflow
+import ai.antigem.ui.designsystem.DsAnimatedSelectionCheck
+import androidx.compose.foundation.layout.heightIn
 
 /** Bottom sheet shell shared by the chat pickers (Claude Code's, and OpenCode's with [agent]). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ClaudePickerSheet(title: String, detail: String, onDismiss: () -> Unit, agent: AgentKind = AgentKind.CLAUDE, content: @Composable ColumnScope.() -> Unit) {
     DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
-        DsSheetScrollColumn(
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 22.dp)
-        ) {
-            AgentSheetHeader(agent, title, detail)
-            Spacer(Modifier.height(14.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+        Column(Modifier.fillMaxWidth()) {
+            Box(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 10.dp)) {
+                AgentSheetHeader(agent, title, detail)
+            }
+            DsSheetScrollColumn(
+                modifier = Modifier.weight(1f, fill = false),
+                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                content = content,
+            )
         }
     }
 }
@@ -71,7 +77,13 @@ fun PickerOption(
         onClick = onClick,
         kind = DsChoiceSurfaceKind.PICKER
     ) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = AgclioDesign.sizes.settingsRowMinHeight)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Box(Modifier.size(DsRoundedIcons.settingsSize), contentAlignment = Alignment.Center) {
                 if (leading != null) leading() else if (icon != null) Icon(icon, null, tint = DsRoundedIcons.foreground(), modifier = Modifier.size(DsRoundedIcons.settingsSize))
             }
@@ -94,15 +106,8 @@ fun PickerOption(
                     )
                 }
             }
-            if (selected) {
-                Spacer(Modifier.width(8.dp))
-                Icon(
-                    imageVector = DsRoundedIcons.Check,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            Spacer(Modifier.width(8.dp))
+            DsAnimatedSelectionCheck(selected = selected)
         }
     }
 }

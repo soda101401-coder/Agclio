@@ -40,6 +40,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.io.File
+import ai.antigem.ui.designsystem.DsAnimatedSelectionCheck
+import ai.antigem.ui.designsystem.DsTopBarIconButton
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -380,19 +382,17 @@ fun ProjectPickerContent(
         } else {
             Column(Modifier.fillMaxWidth()) {
         if (!inline) {
-            Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(R.string.workspace_picker_title), style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold, color = colors.onSurface,
-                    modifier = Modifier.weight(1f)
-                )
-                DsIconButton(
-                    icon = DsIconKind.Close.vector,
-                    label = stringResource(R.string.accounts_ui_close),
-                    onClick = onDismiss,
-                    tint = colors.onSurfaceVariant
-                )
-            }
+            DsSheetHeader(
+                title = stringResource(R.string.workspace_picker_title),
+                modifier = Modifier.padding(bottom = AgclioDesign.spacing.xs),
+                leading = {
+                    DsTopBarIconButton(
+                        icon = DsRoundedIcons.Close,
+                        contentDescription = stringResource(R.string.accounts_ui_close),
+                        onClick = onDismiss,
+                    )
+                },
+            )
         }
         val listedProjects = listProjectsWithActive(projects, activeProject)
         LazyColumn(
@@ -536,14 +536,7 @@ fun WorkspacePickerRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    if (selected) {
-                        Icon(
-                            DsRoundedIcons.Check,
-                            contentDescription = null,
-                            modifier = Modifier.size(AgclioDesign.iconSizes.md),
-                            tint = LocalContentColor.current
-                        )
-                    }
+                    DsAnimatedSelectionCheck(selected = selected)
                     DsIconButton(
                         icon = DsRoundedIcons.More,
                         label = moreContentDescription ?: title,
