@@ -70,23 +70,6 @@ internal fun webPreviewMcpMatches(endpoint: WebPreviewMcpEndpoint, agent: AgentK
 internal fun webPreviewMcpLooksLikeAgclio(actual: JsonObject): Boolean =
     looksLikeAgclioLoopbackMcp(actual, WebPreviewMcp.PATH)
 
-internal inline fun planWebPreviewMcpAction(
-    agent: AgentKind,
-    shouldAttach: Boolean,
-    existingPresent: Boolean,
-    existingConfig: JsonObject?,
-    resolveEndpoint: () -> WebPreviewMcpEndpoint?,
-    isExistingEnabled: Boolean = true,
-): LocalMcpAction<WebPreviewMcpEndpoint> = planLocalMcpAction(
-    shouldAttach = shouldAttach,
-    existingPresent = existingPresent,
-    existingConfig = existingConfig,
-    expectedPath = WebPreviewMcp.PATH,
-    matches = { endpoint, actual -> webPreviewMcpMatches(endpoint, agent, actual) },
-    resolveEndpoint = resolveEndpoint,
-    isExistingEnabled = isExistingEnabled,
-)
-
 internal suspend fun reconcileLocalWebPreviewMcp(
     context: Context,
     agent: AgentKind,

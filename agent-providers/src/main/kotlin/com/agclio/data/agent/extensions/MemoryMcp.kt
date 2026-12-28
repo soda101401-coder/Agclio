@@ -36,23 +36,6 @@ internal fun memoryMcpMatches(endpoint: MemoryMcpEndpoint, agent: AgentKind, act
 internal fun memoryMcpLooksLikeAgclio(actual: JsonObject): Boolean =
     looksLikeAgclioLoopbackMcp(actual, MEMORY_MCP_PATH)
 
-internal inline fun planMemoryMcpAction(
-    agent: AgentKind,
-    shouldAttach: Boolean,
-    existingPresent: Boolean,
-    existingConfig: JsonObject?,
-    resolveEndpoint: () -> MemoryMcpEndpoint?,
-    isExistingEnabled: Boolean = true,
-): LocalMcpAction<MemoryMcpEndpoint> = planLocalMcpAction(
-    shouldAttach = shouldAttach,
-    existingPresent = existingPresent,
-    existingConfig = existingConfig,
-    expectedPath = MEMORY_MCP_PATH,
-    matches = { endpoint, actual -> memoryMcpMatches(endpoint, agent, actual) },
-    resolveEndpoint = resolveEndpoint,
-    isExistingEnabled = isExistingEnabled,
-)
-
 internal fun shouldAttachLocalMemoryMcp(context: Context, agent: AgentKind, force: Boolean = false): Boolean =
     force || AgentMemory.shouldAutoAttachMcp(agent, AcpPreferences.get(context).memoryMcpAutoInject)
 

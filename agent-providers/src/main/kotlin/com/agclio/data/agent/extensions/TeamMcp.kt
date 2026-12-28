@@ -55,23 +55,6 @@ internal fun teamMcpMatches(endpoint: TeamMcpEndpoint, agent: AgentKind, actual:
 internal fun teamMcpLooksLikeAgclio(actual: JsonObject): Boolean =
     looksLikeAgclioLoopbackMcp(actual, TEAM_MCP_PATH)
 
-internal inline fun planTeamMcpAction(
-    agent: AgentKind,
-    shouldAttach: Boolean,
-    existingPresent: Boolean,
-    existingConfig: JsonObject?,
-    resolveEndpoint: () -> TeamMcpEndpoint?,
-    isExistingEnabled: Boolean = true,
-): LocalMcpAction<TeamMcpEndpoint> = planLocalMcpAction(
-    shouldAttach = shouldAttach,
-    existingPresent = existingPresent,
-    existingConfig = existingConfig,
-    expectedPath = TEAM_MCP_PATH,
-    matches = { endpoint, actual -> teamMcpMatches(endpoint, agent, actual) },
-    resolveEndpoint = resolveEndpoint,
-    isExistingEnabled = isExistingEnabled,
-)
-
 /**
  * Shared local-team MCP reconciler for native Agent backends.
  * Returns `true` when the backend's MCP configuration was modified.
