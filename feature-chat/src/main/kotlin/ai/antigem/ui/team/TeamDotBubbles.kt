@@ -13,6 +13,8 @@ import ai.antigem.ui.designsystem.DsBlockScanIndicator
 import ai.antigem.ui.designsystem.DsTypingDotsIndicator
 import ai.antigem.ui.designsystem.DsMorphingContent
 import ai.antigem.ui.designsystem.DsPresetChip
+import ai.antigem.ui.designsystem.DsLabeledDivider
+import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsAgentStatusEnter
 import ai.antigem.ui.designsystem.dsElevatedFloatingSurfaceColor
@@ -367,33 +369,10 @@ internal fun TeamDotLeftBubble(
 
 @Composable
 internal fun TeamDotTopicDividerRow(modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = AgclioDesign.spacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-    ) {
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .height(AgclioDesign.borders.hairline)
-                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-        )
-        Text(
-            text = stringResource(R.string.team_dot_topic_divider_label),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .height(AgclioDesign.borders.hairline)
-                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-        )
-    }
+    DsLabeledDivider(
+        label = stringResource(R.string.team_dot_topic_divider_label),
+        modifier = modifier,
+    )
 }
 
 
@@ -555,7 +534,11 @@ internal fun TeamDotReadReceiptSheet(
                 ),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            members.forEach { member ->
+            DsSettingsGroup(
+                count = members.size,
+                dividerStartIndent = 54.dp,
+            ) { index ->
+                val member = members[index]
                 val status = receipts[member.memberId]
                 val (statusLabel, canNudge) = when (status) {
                     GroupReadStatus.READING -> "正在看消息…" to false
@@ -567,15 +550,13 @@ internal fun TeamDotReadReceiptSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(AgclioDesign.radii.cardGroup))
-                        .background(dsGroupedCardColor())
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.weight(1f),
                     ) {
                         TeamDotAvatarBadge(
@@ -596,6 +577,8 @@ internal fun TeamDotReadReceiptSheet(
                                 text = statusLabel,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }

@@ -5,11 +5,13 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.components.MarkdownContent
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
+import ai.antigem.ui.designsystem.DsAnimatedSelectionCheck
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsOptionRow
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -81,16 +83,15 @@ internal fun DotPersonaPage(
     onOpenBuiltInPrompt: () -> Unit,
     onUpdateCustomInstructions: (String) -> Unit,
 ) {
+    Column(modifier = Modifier.fillMaxSize()) {
     DsSheetHeader(
         title = stringResource(R.string.team_dot_profile_persona_title),
         modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal),
         leading = {
-            DsCircleIconButton(
+            DsIconButton(
                 icon = DsRoundedIcons.Back,
-                contentDescription = stringResource(R.string.team_dot_hub_back_cd),
+                label = stringResource(R.string.team_dot_hub_back_cd),
                 onClick = onBack,
-                size = 34.dp,
-                iconSize = 18.dp,
             )
         },
     )
@@ -116,7 +117,7 @@ internal fun DotPersonaPage(
     DsSheetScrollColumn(
         modifier = Modifier
             .fillMaxWidth()
-            .dsSheetHeightCap(0.84f),
+            .weight(1f),
         contentPadding = PaddingValues(
             horizontal = AgclioDesign.spacing.screenHorizontal,
             vertical = AgclioDesign.spacing.sm,
@@ -187,6 +188,7 @@ internal fun DotPersonaPage(
         )
         Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
     }
+    }
 }
 
 @Composable
@@ -202,16 +204,15 @@ internal fun DotSettingsPage(
     onStartNewTopic: () -> Unit,
     onClearHistory: () -> Unit,
 ) {
+    Column(modifier = Modifier.fillMaxSize()) {
     DsSheetHeader(
         title = stringResource(R.string.team_dot_hub_title),
         modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal),
         leading = {
-            DsCircleIconButton(
+            DsIconButton(
                 icon = DsRoundedIcons.Back,
-                contentDescription = stringResource(R.string.team_dot_hub_back_cd),
+                label = stringResource(R.string.team_dot_hub_back_cd),
                 onClick = onBack,
-                size = 34.dp,
-                iconSize = 18.dp,
             )
         },
     )
@@ -219,7 +220,7 @@ internal fun DotSettingsPage(
     DsSheetScrollColumn(
         modifier = Modifier
             .fillMaxWidth()
-            .dsSheetHeightCap(0.84f),
+            .weight(1f),
         contentPadding = PaddingValues(
             horizontal = AgclioDesign.spacing.screenHorizontal,
             vertical = AgclioDesign.spacing.sm,
@@ -339,6 +340,7 @@ internal fun DotSettingsPage(
         )
         Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
     }
+    }
 }
 
 @Composable
@@ -453,7 +455,7 @@ internal fun DotFlatSelectableRow(
                     role = Role.RadioButton,
                     onClick = onClick,
                 )
-                .defaultMinSize(minHeight = 52.dp)
+                .defaultMinSize(minHeight = AgclioDesign.sizes.settingsRowMinHeight)
                 .padding(horizontal = horizontalPadding, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
@@ -491,19 +493,7 @@ internal fun DotFlatSelectableRow(
             if (trailingExtra != null) {
                 trailingExtra()
             }
-            Box(
-                modifier = Modifier.size(20.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (selected) {
-                    Icon(
-                        imageVector = DsRoundedIcons.Check,
-                        contentDescription = null,
-                        tint = colors.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
+            DsAnimatedSelectionCheck(selected = selected)
         }
         if (showDivider) {
             DsHairlineDivider(

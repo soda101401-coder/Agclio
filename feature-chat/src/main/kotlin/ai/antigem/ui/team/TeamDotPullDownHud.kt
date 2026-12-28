@@ -192,9 +192,7 @@ internal fun TeamDotPullDownHudOverlay(
                                 )
                             }
 
-                            DsHairlineDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f),
-                            )
+                            DsHairlineDivider()
                             DsButton(
                                 text = if (inGroup) "群聊详情" else "Dot 控制台",
                                 inputEnabled = inputEnabled,

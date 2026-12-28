@@ -20,6 +20,7 @@ import ai.antigem.ui.designsystem.DsMaterialPreset
 import ai.antigem.ui.designsystem.DsModalDialog
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSolidFloatingSurface
+import ai.antigem.ui.designsystem.DsSquircleShape
 import ai.antigem.ui.designsystem.dsElevatedFloatingSurfaceColor
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
@@ -146,12 +147,9 @@ internal fun TeamDotMentionCard(
     val totalCount = filtered.size + if (showAllRow) 1 else 0
     if (totalCount == 0) return
 
-    val dark = isAppInDarkTheme()
-    val borderColor = if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
-
     DsSolidFloatingSurface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
+        shape = DsSquircleShape(AgclioDesign.radii.popover),
         frosted = false,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -166,14 +164,17 @@ internal fun TeamDotMentionCard(
                     text = stringResource(R.string.team_dot_mention_header),
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = stringResource(R.string.team_dot_mention_count, totalCount),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                    maxLines = 1,
                 )
             }
-            DsHairlineDivider(color = borderColor)
+            DsHairlineDivider()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

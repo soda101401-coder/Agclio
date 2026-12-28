@@ -9,6 +9,7 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSquircleShape
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsElevatedFloatingSurfaceColor
@@ -121,7 +122,7 @@ internal fun TeamDotGroupBanners(
     val safePinIndex = if (pinnedMessages.isEmpty()) 0 else pinIndex.coerceIn(0, pinnedMessages.lastIndex)
     val activePin = pinnedMessages.getOrNull(safePinIndex)
 
-    val bannerShape = RoundedCornerShape(AgclioDesign.radii.md)
+    val bannerShape = DsSquircleShape(AgclioDesign.radii.cardGroup)
     val bannerBg = dsElevatedFloatingSurfaceColor()
     val bannerBorder = BorderStroke(
         width = AgclioDesign.borders.hairline,

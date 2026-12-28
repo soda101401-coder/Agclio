@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -119,6 +120,7 @@ internal fun DotModelProvidersPage(
     val pinnedKeySet = remember(state.pinnedModelKeys) { state.pinnedModelKeys.toHashSet() }
     val trimmedQuery = query.trim()
 
+    Column(modifier = Modifier.fillMaxSize()) {
     DsSheetHeader(
         title = if (isGroup) {
             stringResource(R.string.team_dot_group_members_section)
@@ -128,27 +130,27 @@ internal fun DotModelProvidersPage(
         modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal),
         leading = { DotSheetBackButton(onBack) },
     )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = AgclioDesign.spacing.xs),
+    ) {
+        DsSearchField(
+            value = query,
+            onValueChange = onQueryChange,
+            placeholder = stringResource(R.string.team_dot_models_search_placeholder),
+            clearDescription = stringResource(R.string.team_dot_models_search_clear_cd),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 
     DsSheetScrollColumn(
         modifier = Modifier
             .fillMaxWidth()
-            .dsSheetHeightCap(0.86f),
+            .weight(1f),
         contentPadding = PaddingValues(bottom = AgclioDesign.spacing.lg),
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = AgclioDesign.spacing.xs),
-        ) {
-            DsSearchField(
-                value = query,
-                onValueChange = onQueryChange,
-                placeholder = stringResource(R.string.team_dot_models_search_placeholder),
-                clearDescription = stringResource(R.string.team_dot_models_search_clear_cd),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
 
         if (trimmedQuery.isNotEmpty()) {
             val matched = remember(rawOptions, trimmedQuery, isGroup, selectedMemberIds) {
@@ -321,16 +323,15 @@ internal fun DotModelProvidersPage(
             }
         }
     }
+    }
 }
 
 @Composable
 private fun DotSheetBackButton(onBack: () -> Unit) {
-    DsCircleIconButton(
+    DsIconButton(
         icon = DsRoundedIcons.Back,
-        contentDescription = stringResource(R.string.team_dot_hub_back_cd),
+        label = stringResource(R.string.team_dot_hub_back_cd),
         onClick = onBack,
-        size = 34.dp,
-        iconSize = 18.dp,
     )
 }
 
@@ -402,6 +403,7 @@ internal fun DotProviderModelsPage(
         }
     }
 
+    Column(modifier = Modifier.fillMaxSize()) {
     DsSheetHeader(
         title = "${providerDisplayName(provider)} · ${agentDisplayName(provider)}",
         subtitle = providerSubtitle(provider),
@@ -412,7 +414,7 @@ internal fun DotProviderModelsPage(
     DsSheetScrollColumn(
         modifier = Modifier
             .fillMaxWidth()
-            .dsSheetHeightCap(0.84f),
+            .weight(1f),
         contentPadding = PaddingValues(bottom = AgclioDesign.spacing.lg),
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
@@ -495,6 +497,7 @@ internal fun DotProviderModelsPage(
                 vertical = AgclioDesign.spacing.sm,
             ),
         )
+    }
     }
 }
 

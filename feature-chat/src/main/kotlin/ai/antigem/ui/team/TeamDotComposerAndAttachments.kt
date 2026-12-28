@@ -124,6 +124,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -293,9 +294,12 @@ internal fun TeamDotComposerFooter(
                 if (inGroup && members.isNotEmpty()) {
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(AgclioDesign.sizes.composerActionButton)
                             .clip(CircleShape)
-                            .clickable { onDraftChange(appendAtTrigger(draft)) },
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = stringResource(R.string.team_dot_mention_header),
+                            ) { onDraftChange(appendAtTrigger(draft)) },
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(

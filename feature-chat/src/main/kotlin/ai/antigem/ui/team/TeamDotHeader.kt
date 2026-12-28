@@ -231,7 +231,7 @@ internal fun TeamDotTopHeader(
                 modifier = Modifier.padding(start = AgclioDesign.spacing.md),
             )
         },
-        expandedHeight = 64.dp,
+        expandedHeight = 60.dp,
         containerColor = Color.Transparent, // ui-native: transparent floating IM header
         actions = {
             DsCircleIconButton(

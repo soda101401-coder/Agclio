@@ -21,6 +21,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -85,6 +86,7 @@ internal fun TeamDotGroupFilesContent(
     }
 
     BackHandler(enabled = showingSubpage, onBack = ::goBack)
+    Column(modifier = Modifier.fillMaxSize()) {
     DsSheetHeader(
         title = when {
             adding -> stringResource(R.string.team_dot_group_files_add_action)
@@ -117,7 +119,7 @@ internal fun TeamDotGroupFilesContent(
     )
     DsMorphingContent(
         targetState = adding to selected,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().weight(1f),
         direction = { _, (form, file) -> if (form || file != null) 1 else -1 },
         contentKey = { (form, file) -> if (form) "edit" else file?.let { "file:${it.id}" } ?: "list" },
         label = "team_dot_group_files_route",
@@ -192,6 +194,7 @@ internal fun TeamDotGroupFilesContent(
                 }
             }
         }
+    }
     }
 
     files.firstOrNull { it.id == pendingRemovalId }?.let { file ->
