@@ -261,11 +261,12 @@ class VoiceReadAloudController(
         }
 
         val lease = VoiceReadAloudAudioLease(appContext) { stop() }
+        setActiveAudioLease(lease)
         if (!lease.acquire()) {
+            releaseActiveAudioLease(lease)
             _state.value = ReadAloudState(speakingMessageId = null, isSpeaking = false, error = "Audio busy.")
             return
         }
-        activeAudioLease = lease
         _state.value = ReadAloudState(speakingMessageId = messageId, isSpeaking = true, error = null)
 
         speakJob = scope.launch(Dispatchers.IO) {
@@ -500,6 +501,12 @@ class VoiceReadAloudController(
         if (expected != null && track !== expected) return
         activeTrack = null
         track.close()
+    }
+
+    @Synchronized
+    private fun setActiveAudioLease(lease: VoiceReadAloudAudioLease) {
+        activeAudioLease?.close()
+        activeAudioLease = lease
     }
 
     @Synchronized
