@@ -59,7 +59,9 @@ class AutomationAccessibilityService : AccessibilityService() {
     }
 
     internal val uiChanges = kotlinx.coroutines.flow.MutableStateFlow(0L)
-    // Some Android events omit their display id. Keep those wakeups for the scoped window check.
+    // Exact events tagged with the active secondary display id (for low-jitter settle waits).
+    internal val secondaryDisplayChanges = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    // Secondary display events plus display-less (-1) fallback wakeups for scoped condition checks.
     internal val secondaryUiChanges = kotlinx.coroutines.flow.MutableStateFlow(0L)
     private val observers = CopyOnWriteArraySet<SessionObserver>()
 
@@ -116,7 +118,17 @@ class AutomationAccessibilityService : AccessibilityService() {
         event ?: return
         lastEventAt = System.currentTimeMillis()
         uiChanges.value++
-        if (event.displayId != Display.DEFAULT_DISPLAY) secondaryUiChanges.value++
+        val secondaryId = com.agclio.data.automation.background.ExperimentalPhoneSession.activeDisplayId
+        if (secondaryId != Display.INVALID_DISPLAY && secondaryId != Display.DEFAULT_DISPLAY) {
+            if (event.displayId == secondaryId) {
+                secondaryDisplayChanges.value++
+                secondaryUiChanges.value++
+            } else if (event.displayId == Display.INVALID_DISPLAY) {
+                secondaryUiChanges.value++
+            }
+        } else if (event.displayId != Display.DEFAULT_DISPLAY) {
+            secondaryUiChanges.value++
+        }
         if (event.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START) {
             gestureEngine.cancel()
             observers.forEach { it.onHumanTouchInterrupt() }

@@ -119,7 +119,17 @@ object ExperimentalPhoneSession {
         ShizukuBackgroundDisplayService.isUnlocked(run.context) &&
         runCatching { Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED }.getOrDefault(false)
 
+    internal val activeDisplayId: Int
+        get() = active?.display?.displayId ?: Display.INVALID_DISPLAY
+
     fun isCurrent(scope: Scope): Boolean = current() == scope
+
+    /** Fast in-memory check for mid-call guards; lifecycle listeners revoke active immediately on lock/loss. */
+    internal fun isStillCurrent(scope: Scope): Boolean {
+        val run = active ?: return false
+        return enabled && !run.closed.get() && run.scope == scope &&
+            (state.value as? State.Ready)?.scope == scope
+    }
 
     fun syncMutePreference(context: Context) {
         if (!mutePrefLoaded.compareAndSet(false, true)) return

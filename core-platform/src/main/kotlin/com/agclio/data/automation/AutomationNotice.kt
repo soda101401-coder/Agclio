@@ -12,6 +12,9 @@ import androidx.core.app.NotificationCompat
 internal object AutomationNotice {
     private const val ID = 7371
     private const val CHANNEL = "phone_automation"
+    private var lastRendered: Pair<AutomationControl.State, String?>? = null
+    private var legacyCleared = false
+    private var channelEnsured = false
     fun title(c: Context, tool: String) = c.getString(when (tool) {
         "android_batch" -> R.string.phone_notice_batch
         "android_tap" -> R.string.phone_notice_tap
@@ -27,18 +30,28 @@ internal object AutomationNotice {
         else -> R.string.phone_notice_check
     })
 
+    @Synchronized
     @android.annotation.SuppressLint("MissingPermission")
     fun render(c: Context, status: AutomationControl.Status) {
+        val key = status.state to status.activity
+        if (key == lastRendered) return
         val manager = c.getSystemService(NotificationManager::class.java) ?: return
+        lastRendered = key
         val paused = status.state == AutomationControl.State.PAUSED
-        // Clear any old per-action confirmation notification during migration.
-        manager.cancel(ID + 1)
+        if (!legacyCleared) {
+            legacyCleared = true
+            // Clear any old per-action confirmation notification during migration.
+            manager.cancel(ID + 1)
+        }
         if (status.activity == null && !paused) {
             manager.cancel(ID)
             return
         }
         val title = c.getString(R.string.phone_notice_control)
-        AppNotificationChannels.ensureChannel(c, CHANNEL, title, NotificationManager.IMPORTANCE_LOW)
+        if (!channelEnsured) {
+            AppNotificationChannels.ensureChannel(c, CHANNEL, title, NotificationManager.IMPORTANCE_LOW)
+            channelEnsured = true
+        }
         val body = if (paused) c.getString(R.string.phone_notice_paused) else status.activity.orEmpty()
         val builder = NotificationCompat.Builder(c, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_menu_view).setContentTitle(title)

@@ -15,6 +15,7 @@ import com.agclio.data.automation.AutomationAccessibilityService
 import com.agclio.data.automation.AutomationControl
 import com.agclio.data.automation.AutomationEditor
 import com.agclio.data.automation.awaitGuiCondition
+import com.agclio.data.automation.awaitUiIdle
 import com.agclio.data.automation.resolveDisplayPage
 import com.agclio.data.automation.scrollNode
 import kotlinx.coroutines.CancellationException
@@ -53,16 +54,21 @@ internal object ExperimentalPhoneAutomation {
         var scope = initial
         fun selected() = admitted() && ExperimentalPhoneSession.enabled && ExperimentalPhoneSession.modeGeneration == mode
         fun validDisplay() = scope.independent && scope.displayId != Display.DEFAULT_DISPLAY &&
-            ExperimentalPhoneSession.isCurrent(scope)
+            ExperimentalPhoneSession.isStillCurrent(scope)
         return try {
-            // Reuse phone admission/serialization. A launch deliberately changes the target scope;
-            // bind the physical display generation, then adopt only the returned same-display receipt.
+            // Reuse phone admission/serialization. Verify full OS authorization once on entry,
+            // then rely on in-memory session state (lifecycle listeners revoke active on lock/loss).
             AutomationControl.execute(service, name, ::selected) { control, epoch ->
                 fun checkActive() {
                     control()
-                    check(validDisplay() && AutomationControl.automaticUiReadGeneration(service) == epoch) { "Independent display scope changed or phone locked; do not replay." }
+                    check(validDisplay()) { "Independent display scope changed or phone locked; do not replay." }
                 }
-                checkActive()
+                control()
+                check(scope.independent && scope.displayId != Display.DEFAULT_DISPLAY &&
+                    ExperimentalPhoneSession.isCurrent(scope) &&
+                    AutomationControl.automaticUiReadGeneration(service) == epoch) {
+                    "Independent display scope changed or phone locked; do not replay."
+                }
                 if (name == "android_get_status") return@execute text(JSONObject()
                     .put("mode", "secondary_display").put("display_id", scope.displayId)
                     .put("width", scope.width).put("height", scope.height)
@@ -75,13 +81,17 @@ internal object ExperimentalPhoneAutomation {
                 fun currentElements(): ExperimentalPhoneElements =
                     cache?.takeIf { it.owner == owner && it.scope == scope && it.epoch == epoch }
                         ?: ExperimentalPhoneElements(owner, scope, epoch).also { cache = it }
-                suspend fun finish(result: JSONObject): JSONObject {
+                suspend fun finish(result: JSONObject, settleFrom: Long? = null): JSONObject {
                     checkActive()
                     val expected = args.optString("expected_text")
                     if (expected.isNotBlank()) {
                         val verified = waitFor(service, scope, JSONObject().put("text", expected), ::checkActive)
                         if (verified.optBoolean("isError")) return error("Action dispatched. Inspect the display to verify the result.")
                         result.getJSONArray("content").put(JSONObject().put("type", "text").put("text", "Expected text observed."))
+                    } else if (settleFrom != null && args.optBoolean("include_final_snapshot", true)) {
+                        // Brief event-driven settle so readback captures page transitions instead of stale pre-action UI.
+                        awaitUiIdle(service.secondaryDisplayChanges, quietMs = 80L, initialWaitMs = 120L, maxMs = 450L, baseline = settleFrom)
+                        checkActive()
                     }
                     if (args.optBoolean("include_final_snapshot", true)) appendReadback(service, currentElements(), result)
                     checkActive()
@@ -122,22 +132,27 @@ internal object ExperimentalPhoneAutomation {
                 if (name == "android_wait_for") {
                     return@execute waitFor(service, scope, args, ::checkActive).also { checkActive() }
                 }
-                val root = ExperimentalPhoneWindows.root(service, scope.displayId, prefetch = 0)
-                    ?: return@execute error("No active window on the secondary display. Call android_launch_app or android_open_intent.")
+                fun activeRoot(): AccessibilityNodeInfo? =
+                    ExperimentalPhoneWindows.root(service, scope.displayId, prefetch = 0)
+                val beforeEvents = service.secondaryDisplayChanges.value
                 val result = when (name) {
                     "android_screenshot" -> {
-                        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                        val focused = activeRoot()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
                         if (focused != null && sensitive(focused)) return@execute error("Protected editor; manual takeover required.")
                         ExperimentalPhoneCapture.screenshot(service, scope, args, binary, ::checkActive)
                     }
-                    "android_tap" -> tap(service, scope, root, elements, args, ::checkActive)
+                    "android_tap" -> tap(service, scope, ::activeRoot, elements, args, ::checkActive)
                     "android_swipe" -> {
                         swipe(service, scope, args.getDouble("x1").toFloat(), args.getDouble("y1").toFloat(),
                             args.getDouble("x2").toFloat(), args.getDouble("y2").toFloat(),
                             args.optLong("duration_ms", 300), ::checkActive)
                     }
-                    "android_scroll" -> scroll(service, scope, root, elements, args, ::checkActive)
-                    "android_type_text" -> type(root, elements, args, ::checkActive)
+                    "android_scroll" -> scroll(service, scope, ::activeRoot, elements, args, ::checkActive)
+                    "android_type_text" -> {
+                        val root = activeRoot()
+                            ?: return@execute error("No active window on the secondary display. Call android_launch_app or android_open_intent.")
+                        type(root, elements, args, ::checkActive)
+                    }
                     "android_global_action" -> {
                         when (args.optString("action").lowercase()) {
                             "back" -> {
@@ -154,7 +169,7 @@ internal object ExperimentalPhoneAutomation {
                         if (keyCode == KeyEvent.KEYCODE_UNKNOWN) {
                             error("Unknown key \"$rawKey\".")
                         } else {
-                            val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                            val focused = if (keyCode == KeyEvent.KEYCODE_ENTER) activeRoot()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) else null
                             val handledByEditor = keyCode == KeyEvent.KEYCODE_ENTER &&
                                 focused != null && !sensitive(focused) && focused.isEditable &&
                                 ExperimentalPhoneWindows.owns(focused, scope.displayId) &&
@@ -170,7 +185,7 @@ internal object ExperimentalPhoneAutomation {
                     }
                     else -> error("This tool runs in main-display mode only. Use UI actions, launch/intent, press_key, or global_action(back) on the secondary display.")
                 }
-                if (!result.optBoolean("isError") && name in ACTIONS) finish(result)
+                if (!result.optBoolean("isError") && name in ACTIONS) finish(result, settleFrom = beforeEvents)
                 else result.also { checkActive() }
             }
         } catch (cancelled: CancellationException) {
@@ -199,12 +214,15 @@ internal object ExperimentalPhoneAutomation {
     }
 
     private suspend fun tap(
-        service: AutomationAccessibilityService, scope: ExperimentalPhoneSession.Scope, root: AccessibilityNodeInfo,
+        service: AutomationAccessibilityService, scope: ExperimentalPhoneSession.Scope, activeRoot: () -> AccessibilityNodeInfo?,
         elements: ExperimentalPhoneElements, args: JSONObject, checkActive: () -> Unit,
     ): JSONObject {
         val long = args.optBoolean("long_press")
         val id = args.optString("element_id")
-        val node = if (id.isNotBlank()) elements.find(root, id) ?: return error("Stale independent-display element. Read the target again.") else null
+        val node = if (id.isNotBlank()) {
+            val root = activeRoot() ?: return error("No active window on the secondary display. Call android_launch_app or android_open_intent.")
+            elements.find(root, id) ?: return error("Stale independent-display element. Read the target again.")
+        } else null
         val target = node?.let { generateSequence(it) { n -> n.parent }.firstOrNull { n -> if (long) n.isLongClickable else n.isClickable } }
         if (target != null) {
             checkActive()
@@ -230,12 +248,13 @@ internal object ExperimentalPhoneAutomation {
     }
 
     private suspend fun scroll(
-        service: AutomationAccessibilityService, scope: ExperimentalPhoneSession.Scope, root: AccessibilityNodeInfo,
+        service: AutomationAccessibilityService, scope: ExperimentalPhoneSession.Scope, activeRoot: () -> AccessibilityNodeInfo?,
         elements: ExperimentalPhoneElements, args: JSONObject, checkActive: () -> Unit,
     ): JSONObject {
         val direction = args.getString("direction").lowercase()
         val id = args.optString("element_id")
         if (id.isNotBlank()) {
+            val root = activeRoot() ?: return error("No active window on the secondary display. Call android_launch_app or android_open_intent.")
             val node = elements.find(root, id) ?: return error("Stale independent-display element.")
             val scrollable = generateSequence(node) { it.parent }.firstOrNull { it.isScrollable }
                 ?: return error("The target element is not scrollable.")

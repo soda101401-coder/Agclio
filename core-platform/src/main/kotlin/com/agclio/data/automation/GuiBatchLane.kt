@@ -17,13 +17,15 @@ internal suspend fun awaitUiIdle(
     initialWaitMs: Long = quietMs.coerceAtMost(300L),
     maxMs: Long = 1_500L,
     nowMs: () -> Long = System::currentTimeMillis,
+    baseline: Long = signals.value,
 ) {
     if (maxMs <= 0L || quietMs <= 0L) return
     val deadline = nowMs() + maxMs
-    val initialSeen = signals.value
-    val firstWait = minOf(initialWaitMs.coerceAtLeast(1L), maxMs)
-    val firstChange = withTimeoutOrNull(firstWait) { signals.first { it != initialSeen } }
-    if (firstChange == null) return
+    if (signals.value == baseline) {
+        val firstWait = minOf(initialWaitMs.coerceAtLeast(1L), maxMs)
+        val firstChange = withTimeoutOrNull(firstWait) { signals.first { it != baseline } }
+        if (firstChange == null) return
+    }
 
     while (true) {
         currentCoroutineContext().ensureActive()
