@@ -3,6 +3,7 @@ package com.agclio.core.video
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
+import kotlin.math.abs
 
 /** Only the native engine may choose packet-copy; never discard effects for a faster export. */
 @OptIn(UnstableApi::class)
@@ -19,13 +20,27 @@ internal data class VideoExportPolicy(
             val single = plan.keptSegments.singleOrNull()
             // Even in single-clip no-effect exports, end trim must discard decoded frames
             // after the specified end (upstream issue androidx/media#3647).
-            val forceVideoEncoding = single != null && single.srcEndMs < plan.probe.durationMs
+            val forceVideoEncoding = single != null && single.isPrimaryAsset &&
+                single.srcEndMs < plan.probe.durationMs
             val nativeSize = Media3VideoEngine.resolveOutputDimensions(plan.probe, plan.aspectRatio, resolution) ==
                 (plan.probe.width to plan.probe.height)
             val hasCaptions = plan.captionPreset != CaptionPreset.OFF && plan.captions.isNotEmpty()
+            val hasMultiTrackOrEffects = plan.audioTracks.isNotEmpty() ||
+                plan.overlays.isNotEmpty() ||
+                (single != null && (
+                    !single.isPrimaryAsset ||
+                        abs(single.speed - 1f) > 1e-3f ||
+                        abs(single.volume - 1f) > 1e-3f ||
+                        single.muted ||
+                        single.audioDetached ||
+                        single.rotationDegrees != 0 ||
+                        (single.colorGrade != null && !single.colorGrade.isIdentity()) ||
+                        (single.transitionIn != null && single.transitionIn.kind != TransitionKind.NONE) ||
+                        (single.transitionOut != null && single.transitionOut.kind != TransitionKind.NONE)
+                    ))
             val optimizeStartTrim = single != null && single.srcStartMs > 0L &&
                 !forceVideoEncoding && nativeSize && single.scale <= 1.005f && !hasCaptions &&
-                hdrMode == Composition.HDR_MODE_KEEP_HDR
+                !hasMultiTrackOrEffects && hdrMode == Composition.HDR_MODE_KEEP_HDR
             return VideoExportPolicy(hdrMode, optimizeStartTrim, forceVideoEncoding)
         }
     }

@@ -31,8 +31,8 @@ use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
 use agclio_video_plan::{
-    build_plan, pack_transcript, render_srt, EditPatch, EditPlan, EditRequest, MediaProbe,
-    Transcript,
+    build_plan_with_assets, pack_transcript, render_srt, AssetKind, EditPatch, EditPlan,
+    EditRequest, MediaAsset, MediaProbe, Transcript, PRIMARY_ASSET_ID,
 };
 
 use super::mcp_protocol::negotiate_mcp_protocol_version;
@@ -56,6 +56,8 @@ const MAX_MCP_BODY_BYTES: usize = 64 * 1024;
 pub struct SessionRecord {
     pub plan_id: String,
     pub probe: MediaProbe,
+    #[serde(default)]
+    pub assets: Vec<MediaAsset>,
     pub transcript: Transcript,
     pub active_version: u32,
     pub requests: Vec<EditRequest>,
@@ -111,9 +113,23 @@ struct CreateSessionBody {
     #[serde(default)]
     plan_id: Option<String>,
     probe: MediaProbe,
+    #[serde(default)]
+    assets: Vec<MediaAsset>,
     transcript: Transcript,
     #[serde(default)]
     request: EditRequest,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AddAssetBody {
+    #[serde(default)]
+    asset_id: Option<String>,
+    #[serde(default)]
+    kind: AssetKind,
+    probe: MediaProbe,
+    #[serde(default)]
+    label: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -160,6 +176,10 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf, ws_hub
             get(list_sessions).post(create_session).layer(DefaultBodyLimit::max(MAX_SESSION_BODY_BYTES)),
         )
         .route("/api/video/sessions/{plan_id}", get(get_session))
+        .route(
+            "/api/video/sessions/{plan_id}/assets",
+            post(add_session_asset).layer(DefaultBodyLimit::max(MAX_MCP_BODY_BYTES)),
+        )
         .route(
             "/api/video/sessions/{plan_id}/plan",
             post(apply_plan_patch).layer(DefaultBodyLimit::max(MAX_MCP_BODY_BYTES)),
@@ -418,7 +438,7 @@ async fn apply_patches_core(
         let active=previous.as_ref().ok_or_else(||edit_error(StatusCode::INTERNAL_SERVER_ERROR,"Active video version missing"))?;
         for patch in range_edits::resolve_patches(patches,active)? { next_req.apply_patch(patch); }
         let next_version = record.versions.len() as u32 + 1;
-        let plan = build_plan(record.plan_id.clone(), next_version, &record.probe, &record.transcript, &next_req);
+        let plan = build_plan_with_assets(record.plan_id.clone(), next_version, &record.probe, &record.assets, &record.transcript, &next_req);
         let parent = Some(record.active_version);
         record.requests.push(next_req);
         record.versions.push(plan);
@@ -429,6 +449,53 @@ async fn apply_patches_core(
         let snap = snapshot(&record, next_version)?;
         Ok((record, snap, previous))
     }).await
+}
+
+async fn add_asset_core(
+    state: &VideoStudioState,
+    plan_id: &str,
+    body: AddAssetBody,
+) -> Result<(PlanSnapshot, MediaAsset), EditError> {
+    transact(state, plan_id, move |loaded| {
+        let mut record = loaded.ok_or_else(|| edit_error(StatusCode::NOT_FOUND, "Session not found"))?;
+        let raw_id = body
+            .asset_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("asset_{}", record.assets.len() + 1));
+        if raw_id == PRIMARY_ASSET_ID || !valid_plan_id(&raw_id) {
+            return Err(edit_error(StatusCode::BAD_REQUEST, "Invalid assetId (must be alphanumeric/_/- and not 'primary')"));
+        }
+        let asset = MediaAsset {
+            asset_id: raw_id.clone(),
+            kind: body.kind,
+            probe: body.probe,
+            label: body.label,
+        };
+        if let Some(existing) = record.assets.iter_mut().find(|a| a.asset_id == raw_id) {
+            *existing = asset.clone();
+        } else {
+            record.assets.push(asset.clone());
+        }
+        // Keep the active immutable version's asset pool synchronized so subsequent edits/exports see the new asset.
+        if let Some(active_plan) = record.versions.iter_mut().find(|p| p.version == record.active_version) {
+            if let Some(existing) = active_plan.assets.iter_mut().find(|a| a.asset_id == raw_id) {
+                *existing = asset.clone();
+            } else {
+                if active_plan.assets.is_empty() {
+                    active_plan.assets.push(MediaAsset::primary(&record.probe));
+                }
+                active_plan.assets.push(asset.clone());
+            }
+            active_plan.stats.asset_count = active_plan.assets.len();
+        }
+        record.updated_at_ms = chrono::Utc::now().timestamp_millis();
+        let snap = snapshot(&record, record.active_version)?;
+        Ok((record, snap, asset))
+    })
+    .await
 }
 
 async fn activate_core(state: &VideoStudioState, id: &str, version: Option<u32>) -> Result<(PlanSnapshot, u32), EditError> {
@@ -562,6 +629,15 @@ fn compute_plan_diff(prev: Option<&EditPlan>, next: &EditPlan) -> Value {
         if p.stats.pause_cuts != next.stats.pause_cuts {
             changes.push(format!("停顿压缩 {} → {}", p.stats.pause_cuts, next.stats.pause_cuts));
         }
+        if p.kept_segments.len() != next.kept_segments.len() {
+            changes.push(format!("主轨片段 {} → {}", p.kept_segments.len(), next.kept_segments.len()));
+        }
+        if p.audio_tracks.len() != next.audio_tracks.len() {
+            changes.push(format!("独立音轨 {} → {}", p.audio_tracks.len(), next.audio_tracks.len()));
+        }
+        if p.overlays.len() != next.overlays.len() {
+            changes.push(format!("花字贴片 {} → {}", p.overlays.len(), next.overlays.len()));
+        }
         (p.version, p.stats.output_duration_ms)
     } else {
         (0, next.stats.source_duration_ms)
@@ -592,9 +668,9 @@ async fn create_session(State(state): State<VideoStudioState>, Json(mut body): J
     match transact(&state, &plan_id, move |existing| {
         if existing.is_some() { return Err(edit_error(StatusCode::CONFLICT,"Session already exists")); }
         range_edits::normalize_initial(&mut body.request,body.probe.duration_ms)?;
-        let plan = build_plan(id.clone(), 1, &body.probe, &body.transcript, &body.request);
+        let plan = build_plan_with_assets(id.clone(), 1, &body.probe, &body.assets, &body.transcript, &body.request);
         let record = SessionRecord {
-            plan_id: id, probe: body.probe, transcript: body.transcript, active_version: 1,
+            plan_id: id, probe: body.probe, assets: body.assets, transcript: body.transcript, active_version: 1,
             requests: vec![body.request], versions: vec![plan], parent_versions: vec![None],
             updated_at_ms: chrono::Utc::now().timestamp_millis(),
         };
@@ -602,6 +678,24 @@ async fn create_session(State(state): State<VideoStudioState>, Json(mut body): J
         Ok((record,snap,()))
     }).await {
         Ok((snap,())) => Json(snap).into_response(),
+        Err(e) => edit_error_response(e),
+    }
+}
+
+async fn add_session_asset(
+    State(state): State<VideoStudioState>,
+    AxumPath(plan_id): AxumPath<String>,
+    Json(body): Json<AddAssetBody>,
+) -> Response {
+    match add_asset_core(&state, &plan_id, body).await {
+        Ok((snap, asset)) => Json(json!({
+            "success": true,
+            "planId": snap.plan_id,
+            "activeVersion": snap.active_version,
+            "asset": asset,
+            "assets": snap.plan.assets,
+        }))
+        .into_response(),
         Err(e) => edit_error_response(e),
     }
 }

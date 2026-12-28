@@ -1,28 +1,102 @@
 use crate::breaks::{apart, contains_cjk, split_phrases, visual_units};
-use crate::model::{CaptionEvent, CaptionPreset, CaptionWordTiming, KeptSegment, Token};
+use crate::model::{
+    AudioTrackClip, AudioTrackRole, CaptionEvent, CaptionPreset, CaptionWordTiming, KeptSegment,
+    Token, PRIMARY_ASSET_ID,
+};
 use crate::rules::is_clause_end;
 
-/// Maps a source-timeline timestamp (ms) onto the continuous output timeline (ms).
-pub fn map_src_to_out(src_ms: u64, segments: &[KeptSegment]) -> Option<u64> {
+#[derive(Debug, Clone, Copy)]
+struct PrimaryTimeSpan {
+    src_start_ms: u64,
+    src_end_ms: u64,
+    out_start_ms: u64,
+    out_end_ms: u64,
+    speed: f32,
+}
+
+impl PrimaryTimeSpan {
+    fn map(&self, src_ms: u64) -> u64 {
+        let clamped = src_ms.clamp(self.src_start_ms, self.src_end_ms);
+        let speed = self.speed.clamp(0.25, 4.0) as f64;
+        let offset = ((clamped - self.src_start_ms) as f64 / speed).round() as u64;
+        (self.out_start_ms + offset).min(self.out_end_ms)
+    }
+}
+
+fn collect_primary_spans(
+    segments: &[KeptSegment],
+    audio_tracks: &[AudioTrackClip],
+) -> Vec<PrimaryTimeSpan> {
+    let mut spans = Vec::with_capacity(segments.len() + audio_tracks.len());
     for seg in segments {
-        if src_ms >= seg.src_start_ms && src_ms <= seg.src_end_ms {
-            return Some(seg.out_start_ms + (src_ms - seg.src_start_ms));
+        if seg.is_primary_asset() && seg.src_end_ms > seg.src_start_ms {
+            spans.push(PrimaryTimeSpan {
+                src_start_ms: seg.src_start_ms,
+                src_end_ms: seg.src_end_ms,
+                out_start_ms: seg.out_start_ms,
+                out_end_ms: seg.out_end_ms,
+                speed: seg.speed,
+            });
         }
     }
-    // Nearest-segment fallback for tokens clipped at a segment edge.
-    segments
+    for clip in audio_tracks {
+        if clip.role == AudioTrackRole::DetachedVoice
+            && (clip.asset_id.is_empty() || clip.asset_id == PRIMARY_ASSET_ID)
+        {
+            if let (Some(src_end), Some(out_end)) = (clip.src_end_ms, clip.out_end_ms) {
+                if src_end > clip.src_start_ms && out_end > clip.out_start_ms {
+                    let src_dur = (src_end - clip.src_start_ms) as f32;
+                    let out_dur = (out_end - clip.out_start_ms) as f32;
+                    let speed = (src_dur / out_dur).clamp(0.25, 4.0);
+                    spans.push(PrimaryTimeSpan {
+                        src_start_ms: clip.src_start_ms,
+                        src_end_ms: src_end,
+                        out_start_ms: clip.out_start_ms,
+                        out_end_ms: out_end,
+                        speed,
+                    });
+                }
+            }
+        }
+    }
+    spans.sort_by_key(|s| (s.out_start_ms, s.src_start_ms));
+    spans
+}
+
+fn map_src_in_spans(src_ms: u64, spans: &[PrimaryTimeSpan]) -> Option<u64> {
+    for span in spans {
+        if src_ms >= span.src_start_ms && src_ms <= span.src_end_ms {
+            return Some(span.map(src_ms));
+        }
+    }
+    // Nearest-span fallback for tokens clipped at a segment edge.
+    spans
         .iter()
-        .min_by_key(|seg| {
-            if src_ms < seg.src_start_ms {
-                seg.src_start_ms - src_ms
+        .min_by_key(|span| {
+            if src_ms < span.src_start_ms {
+                span.src_start_ms - src_ms
             } else {
-                src_ms.saturating_sub(seg.src_end_ms)
+                src_ms.saturating_sub(span.src_end_ms)
             }
         })
-        .map(|seg| {
-            let clamped = src_ms.clamp(seg.src_start_ms, seg.src_end_ms);
-            seg.out_start_ms + (clamped - seg.src_start_ms)
-        })
+        .map(|span| span.map(src_ms))
+}
+
+/// Maps a primary source-timeline timestamp (ms) onto the continuous output timeline (ms).
+pub fn map_src_to_out(src_ms: u64, segments: &[KeptSegment]) -> Option<u64> {
+    let spans = collect_primary_spans(segments, &[]);
+    map_src_in_spans(src_ms, &spans)
+}
+
+/// Maps a primary source-timeline timestamp (ms) onto the continuous output timeline (ms),
+/// accounting for both primary video segments and detached primary voice over B-roll.
+pub fn map_src_to_out_with_audio(
+    src_ms: u64,
+    segments: &[KeptSegment],
+    audio_tracks: &[AudioTrackClip],
+) -> Option<u64> {
+    let spans = collect_primary_spans(segments, audio_tracks);
+    map_src_in_spans(src_ms, &spans)
 }
 
 /// Wraps a subtitle string into at most 2 balanced lines using BudouX Chinese phrase
@@ -135,12 +209,27 @@ pub fn build_captions(
     preset: CaptionPreset,
     max_units_per_line: usize,
 ) -> Vec<CaptionEvent> {
-    if preset == CaptionPreset::Off || segments.is_empty() {
+    build_captions_with_audio(tokens, segments, &[], preset, max_units_per_line)
+}
+
+/// Generates output-timeline caption events from kept tokens, video segments, and detached primary voice.
+pub fn build_captions_with_audio(
+    tokens: &[Token],
+    segments: &[KeptSegment],
+    audio_tracks: &[AudioTrackClip],
+    preset: CaptionPreset,
+    max_units_per_line: usize,
+) -> Vec<CaptionEvent> {
+    let spans = collect_primary_spans(segments, audio_tracks);
+    if preset == CaptionPreset::Off || spans.is_empty() {
         return Vec::new();
     }
 
     let max_cue_units = (max_units_per_line.max(6) * 2) as f32;
-    let kept: Vec<&Token> = tokens.iter().filter(|t| !t.deleted && t.reason.as_deref()!=Some("partial_range_cut")).collect();
+    let kept: Vec<&Token> = tokens
+        .iter()
+        .filter(|t| !t.deleted && t.reason.as_deref() != Some("partial_range_cut"))
+        .collect();
     if kept.is_empty() {
         return Vec::new();
     }
@@ -152,18 +241,18 @@ pub fn build_captions(
 
     let flush = |bucket: &mut Vec<&Token>,
                  events: &mut Vec<CaptionEvent>,
-                 segments: &[KeptSegment],
+                 spans: &[PrimaryTimeSpan],
                  max_units_per_line: usize| {
         if bucket.is_empty() {
             return;
         }
         let first = bucket[0];
         let last = bucket[bucket.len() - 1];
-        let Some(out_start) = map_src_to_out(first.start_ms, segments) else {
+        let Some(out_start) = map_src_in_spans(first.start_ms, spans) else {
             bucket.clear();
             return;
         };
-        let Some(mut out_end) = map_src_to_out(last.end_ms, segments) else {
+        let Some(mut out_end) = map_src_in_spans(last.end_ms, spans) else {
             bucket.clear();
             return;
         };
@@ -180,8 +269,8 @@ pub fn build_captions(
         let words = bucket
             .iter()
             .filter_map(|t| {
-                let ws = map_src_to_out(t.start_ms, segments)?;
-                let we = map_src_to_out(t.end_ms, segments).unwrap_or(ws).max(ws);
+                let ws = map_src_in_spans(t.start_ms, spans)?;
+                let we = map_src_in_spans(t.end_ms, spans).unwrap_or(ws).max(ws);
                 Some(CaptionWordTiming {
                     token_id: t.id,
                     text: t.text.trim().to_owned(),
@@ -203,7 +292,7 @@ pub fn build_captions(
     };
 
     for tok in kept {
-        let tok_out_start = map_src_to_out(tok.start_ms, segments);
+        let tok_out_start = map_src_in_spans(tok.start_ms, &spans);
         let tok_units = visual_units(tok.text.trim());
 
         let gap_break = match (last_out_end, tok_out_start) {
@@ -212,21 +301,21 @@ pub fn build_captions(
         };
 
         if !bucket.is_empty() && (gap_break || bucket_units + tok_units > max_cue_units) {
-            flush(&mut bucket, &mut events, segments, max_units_per_line);
+            flush(&mut bucket, &mut events, &spans, max_units_per_line);
             bucket_units = 0.0;
         }
 
         bucket.push(tok);
         bucket_units += tok_units;
-        last_out_end = map_src_to_out(tok.end_ms, segments);
+        last_out_end = map_src_in_spans(tok.end_ms, &spans);
 
         if is_clause_end(&tok.text) && bucket_units >= (max_units_per_line as f32 * 0.65) {
-            flush(&mut bucket, &mut events, segments, max_units_per_line);
+            flush(&mut bucket, &mut events, &spans, max_units_per_line);
             bucket_units = 0.0;
         }
     }
 
-    flush(&mut bucket, &mut events, segments, max_units_per_line);
+    flush(&mut bucket, &mut events, &spans, max_units_per_line);
     events
 }
 

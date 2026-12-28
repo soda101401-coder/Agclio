@@ -24,21 +24,23 @@ fn mcp_tool_text(id: Value, text: String, is_error: bool) -> Response {
 }
 
 fn tool_definitions() -> Value {
-    json!([
+    Value::Array(vec![
+        json!(
         {
             "name": "video_session",
-            "description": "Discover saved video editing sessions (list/latest) or roll back / switch active plan version (undo/select_version).",
+            "description": "Discover saved video editing sessions (list/latest), register extra media assets (add_asset), or roll back / switch active plan version (undo/select_version).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "action": { "type": "string", "enum": ["list", "latest", "undo", "select_version"] },
+                    "action": { "type": "string", "enum": ["list", "latest", "add_asset", "undo", "select_version"] },
                     "planId": { "type": "string", "description": "Optional session plan ID (defaults to latest active session)." },
-                    "version": { "type": "integer", "description": "1-based version number to activate when action is select_version." }
+                    "version": { "type": "integer", "description": "1-based version number to activate when action is select_version." },
+                    "asset": { "type": "object", "description": "Media asset to register when action is add_asset ({assetId, kind: video|image|audio, probe, label})." }
                 },
                 "required": ["action"]
             }
-        },
-        {
+        }),
+        json!({
             "name": "video_inspect",
             "description": "Read fixed-version output timeline ranges with source/output times and segment IDs; request optional actual source-frame contact sheet in the same call. Defaults to the currently selected version.",
             "inputSchema": {
@@ -54,8 +56,8 @@ fn tool_definitions() -> Value {
                     "sampling": { "type": "string", "enum":["sync","nearest"], "description":"Explicit source frame seek strategy, defaults to sync for quick overview." }
                 }
             }
-        },
-        {
+        }),
+        json!({
             "name": "video_transcript",
             "description": "Return the 10x compressed phrase-level transcript with [#token_id | start-end] markers for accurate cuts and subtitle fixes.",
             "inputSchema": {
@@ -68,8 +70,8 @@ fn tool_definitions() -> Value {
                     "endMs": { "type":"integer", "description":"Exclusive source transcript range end." }
                 }
             }
-        },
-        {
+        }),
+        json!({
             "name": "video_plan",
             "description": "Apply an incremental EditPatch or ordered patches as ONE native edit transaction and return the new immutable version and diff.",
             "inputSchema": {
@@ -99,11 +101,20 @@ fn tool_definitions() -> Value {
                     "clearOverrideMinCutMs": { "type": "boolean" },
                     "overrideMaxCaptionChars": { "type": "integer" },
                     "clearOverrideMaxCaptionChars": { "type": "boolean" },
+                    "addClipOps": { "type": "array", "items": { "type": "object" }, "description": "Ordered multi-clip/B-roll/speed/audio/color/transform/transition/split/delete/reorder operations." },
+                    "clearClipOps": { "type": "boolean" },
+                    "addAudioTracks": { "type": "array", "items": { "type": "object" }, "description": "Upsert independent audio tracks (BGM/voiceover/SFX) with looping, volume, fades, and duckUnderSpeech." },
+                    "removeAudioTrackIds": { "type": "array", "items": { "type": "string" } },
+                    "clearAudioTracks": { "type": "boolean" },
+                    "ducking": { "type": "object", "description": "Sidechain auto-ducking config ({enabled, attackMs, releaseMs, duckDb, speechThresholdDb})." },
+                    "addOverlays": { "type": "array", "items": { "type": "object" }, "description": "Upsert timed title/callout/lower_third/watermark overlays." },
+                    "removeOverlayIds": { "type": "array", "items": { "type": "string" } },
+                    "clearOverlays": { "type": "boolean" },
                     "patches": { "type":"array","items":{"type":"object"},"description":"Optional ordered EditPatch objects applied together after any top-level patch, creating only one new version." }
                 }
             }
-        },
-        {
+        }),
+        json!({
             "name": "video_export",
             "description": "Queue an actual Android Media3 export of a fixed version. Returns jobId and status, not a completed file. Query that jobId for completion/artifact or cancel it.",
             "inputSchema": {
@@ -117,7 +128,7 @@ fn tool_definitions() -> Value {
                     "includeSrt": { "type": "boolean" }
                 }
             }
-        }
+        }),
     ])
 }
 
@@ -181,6 +192,31 @@ pub(super) async fn handle_mcp_tool(
                         "当前没有已创建的视频剪辑会话，请先在视频剪辑页导入视频。".to_owned(),
                         true,
                     ),
+                }
+            }
+            "add_asset" => {
+                let plan_id = match resolve_target_plan_id(state, &args).await {
+                    Ok(pid) => pid,
+                    Err(err) => return mcp_tool_text(id, err, true),
+                };
+                let raw_asset = args.get("asset").cloned().unwrap_or_else(|| args.clone());
+                let body: AddAssetBody = match serde_json::from_value(raw_asset) {
+                    Ok(b) => b,
+                    Err(err) => return mcp_tool_text(id, format!("Invalid asset payload: {err}"), true),
+                };
+                match add_asset_core(state, &plan_id, body).await {
+                    Ok((snap, asset)) => mcp_tool_text(
+                        id,
+                        json!({
+                            "planId": snap.plan_id,
+                            "activeVersion": snap.active_version,
+                            "asset": asset,
+                            "assetCount": snap.plan.assets.len(),
+                        })
+                        .to_string(),
+                        false,
+                    ),
+                    Err((_, err)) => mcp_tool_text(id, err, true),
                 }
             }
             "undo" | "select_version" => {
@@ -247,9 +283,10 @@ pub(super) async fn handle_mcp_tool(
                 Ok(page)=>page,Err((_,err))=>return mcp_tool_text(id,err,true),
             };
             let mut summary=json!({"planId":snap.plan_id,"activeVersion":record.active_version,"version":snap.plan.version,
-                "versionCount":snap.version_count,"probe":snap.plan.probe,"request":snap.request,
-                "stats":snap.plan.stats,"captionCount":snap.plan.captions.len(),"segmentCount":snap.plan.kept_segments.len(),
-                "timeline":page});
+                "versionCount":snap.version_count,"probe":snap.plan.probe,"assets":snap.plan.assets,
+                "audioTracks":snap.plan.audio_tracks,"ducking":snap.plan.ducking,"overlays":snap.plan.overlays,
+                "request":snap.request,"stats":snap.plan.stats,"captionCount":snap.plan.captions.len(),
+                "segmentCount":snap.plan.kept_segments.len(),"timeline":page});
             let visual=if req.scene_overview {
                 if req.frame_times_ms.is_some(){return mcp_tool_text(id,"Choose sceneOverview or explicit frameTimesMs, not both".into(),true);}
                 let start=req.start_ms.unwrap_or(0);let end=req.end_ms.unwrap_or(snap.plan.stats.output_duration_ms);
@@ -315,6 +352,9 @@ pub(super) async fn handle_mcp_tool(
                         "captionPreset": plan.caption_preset,
                         "stats": plan.stats,
                         "captionCount": plan.captions.len(),
+                        "assetCount": plan.assets.len(),
+                        "audioTrackCount": plan.audio_tracks.len(),
+                        "overlayCount": plan.overlays.len(),
                         "diff": diff,
                     });
                     mcp_tool_text(

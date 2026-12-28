@@ -19,7 +19,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
- * Typed HTTP client talking to Agclio's local Rust bridge the `/api/video/` routes.
+ * Typed HTTP client talking to Agclio's local Rust bridge `/api/video/` routes.
  * Reuses the bridge's ephemeral loopback port and per-launch auth header.
  */
 class VideoBridgeClient(
@@ -32,8 +32,29 @@ class VideoBridgeClient(
     private data class CreateSessionPayload(
         val planId: String? = null,
         val probe: MediaProbe,
+        val assets: List<MediaAsset> = emptyList(),
         val transcript: Transcript,
         val request: EditRequest = EditRequest(),
+    )
+
+    @Serializable
+    private data class AddAssetPayload(
+        val assetId: String? = null,
+        val kind: AssetKind = AssetKind.VIDEO,
+        val probe: MediaProbe,
+        val label: String? = null,
+    )
+
+    @Serializable
+    private data class AddAssetEnvelope(
+        val success: Boolean = false,
+        val asset: MediaAsset? = null,
+        val plan: EditPlan? = null,
+        val activeVersion: Int? = null,
+        val versionCount: Int? = null,
+        val parentVersion: Int? = null,
+        val request: EditRequest? = null,
+        val error: String? = null,
     )
 
     @Serializable
@@ -106,6 +127,11 @@ class VideoBridgeClient(
         val parentVersion: Int? = null,
     )
 
+    data class AddedAssetResult(
+        val asset: MediaAsset,
+        val snapshot: SessionSnapshot,
+    )
+
     class Scope internal constructor(
         internal val baseUrl: String,
         internal val headers: Map<String, String>,
@@ -165,14 +191,42 @@ class VideoBridgeClient(
         initialRequest: EditRequest = EditRequest(),
         planId: String? = null,
         scope: Scope? = null,
+        assets: List<MediaAsset> = emptyList(),
     ): SessionSnapshot = scoped(scope) { captured ->
-        val payload = json.encodeToString(CreateSessionPayload(planId, probe, transcript, initialRequest))
+        val payload = json.encodeToString(CreateSessionPayload(planId, probe, assets, transcript, initialRequest))
         postJson<PlanEnvelope>("${captured.baseUrl}/api/video/sessions", captured.headers, payload).snapshot()
     }
 
     suspend fun createSession(
         probe: MediaProbe, transcript: Transcript, initialRequest: EditRequest = EditRequest(), planId: String? = null,
     ): EditPlan = createSessionSnapshot(probe, transcript, initialRequest, planId).plan
+
+    suspend fun addAsset(
+        planId: String,
+        probe: MediaProbe,
+        kind: AssetKind = AssetKind.VIDEO,
+        assetId: String? = null,
+        label: String? = null,
+        scope: Scope? = null,
+    ): AddedAssetResult = scoped(scope) { captured ->
+        val payload = json.encodeToString(AddAssetPayload(assetId, kind, probe, label))
+        val env = postJson<AddAssetEnvelope>(
+            "${captured.baseUrl}/api/video/sessions/$planId/assets",
+            captured.headers,
+            payload,
+        )
+        if (!env.success || env.asset == null || env.plan == null) {
+            throw IOException(env.error ?: "添加素材失败")
+        }
+        val snap = SessionSnapshot(
+            activeVersion = env.activeVersion ?: env.plan.version,
+            versionCount = env.versionCount ?: env.plan.version,
+            request = env.request ?: throw IOException("剪辑方案缺少原生请求"),
+            plan = env.plan,
+            parentVersion = env.parentVersion,
+        )
+        AddedAssetResult(asset = env.asset, snapshot = snap)
+    }
 
     suspend fun listSessions(scope: Scope? = null): List<SessionSummary> = scoped(scope) { captured ->
         val env = getJson<SessionsEnvelope>("${captured.baseUrl}/api/video/sessions", captured.headers)

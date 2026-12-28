@@ -2,18 +2,26 @@ package com.agclio.core.video
 
 import android.content.Context
 import android.graphics.Matrix
-import android.net.Uri
 import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.Brightness
+import androidx.media3.effect.Contrast
+import androidx.media3.effect.HslAdjustment
 import androidx.media3.effect.MatrixTransformation
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
+import androidx.media3.effect.RgbMatrix
+import androidx.media3.effect.ScaleAndRotateTransformation
+import androidx.media3.effect.TextureOverlay
 import androidx.media3.transformer.Codec
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
@@ -27,23 +35,30 @@ import androidx.media3.transformer.Transformer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
- * Hardware-accelerated Android Media3 composition & export engine for Agclio [EditPlan].
+ * Hardware-accelerated Android Media3 `1.11.2` multi-track composition & export engine
+ * for Agclio [EditPlan].
  *
  * Key mobile invariants enforced:
  * - Single-pass GPU composition via `Media3 Transformer` (no intermediate `.mov`/PNG bloat).
+ * - Multi-asset & audio-decoupled B-roll: Track 0 stays a single video sequence (preventing
+ *   concurrent hardware decoder exhaustion), while `DetachedVoice`, looping `BGM`, `Voiceover`,
+ *   and `SFX` run on independent audio-only `EditedMediaItemSequence`s.
  * - Source-quality exports keep HDR when the native encoder supports it; compatible presets
  *   use real SDR tone mapping. Never reinterpret HDR transfer metadata as SDR.
- * - Eye-line anchored punch-in zoom & `focusX` horizontal reframing clamped to frame bounds.
- * - Safe handling of silent/no-audio recordings (`removeAudio = !plan.probe.hasAudio`).
- * - Sample-accurate [DeclickAudioProcessor] at cut boundaries + tight-cropped [CaptionBitmapOverlay].
+ * - Per-clip speed (`SpeedProvider`), color grading (`Brightness`/`Contrast`/`HslAdjustment`),
+ *   dip-to-black transitions (`RgbMatrix`), eye-line punch-in, and rotation.
+ * - Sample-accurate [DeclickAudioProcessor] at cut boundaries, [GainAndDuckingAudioProcessor]
+ *   for clip gain & BGM speech-window sidechain ducking, plus tight-cropped [TitleOverlay]
+ *   and [CaptionBitmapOverlay] inside a single `OverlayEffect`.
  */
 @OptIn(UnstableApi::class)
 object Media3VideoEngine {
@@ -69,6 +84,38 @@ object Media3VideoEngine {
             val quality: VideoExportQuality? = null,
         ) : ExportState
         data class Failed(val message: String, val cause: Throwable? = null) : ExportState
+    }
+
+    /** Constant speed multiplier provider for Media3 1.11.2 `EditedMediaItem.Builder.setSpeed`. */
+    private class ConstantSpeedProvider(private val speed: Float) : SpeedProvider {
+        override fun getSpeed(timeUs: Long): Float = speed
+        override fun getNextSpeedChangeTimeUs(timeUs: Long): Long = C.TIME_UNSET
+    }
+
+    /** GPU dip-to-black fade-in / fade-out matrix along a clip's presentation timeline. */
+    private class FadeBlackRgbMatrix(
+        private val clipDurationUs: Long,
+        private val fadeInUs: Long,
+        private val fadeOutUs: Long,
+    ) : RgbMatrix {
+        override fun getMatrix(presentationTimeUs: Long, useHdr: Boolean): FloatArray {
+            var factor = 1f
+            if (fadeInUs > 0L && presentationTimeUs < fadeInUs) {
+                factor = minOf(factor, (presentationTimeUs.toFloat() / fadeInUs.toFloat()).coerceIn(0f, 1f))
+            }
+            if (fadeOutUs > 0L && clipDurationUs > 0L) {
+                val remaining = clipDurationUs - presentationTimeUs
+                if (remaining < fadeOutUs) {
+                    factor = minOf(factor, (remaining.toFloat() / fadeOutUs.toFloat()).coerceIn(0f, 1f))
+                }
+            }
+            return floatArrayOf(
+                factor, 0f, 0f, 0f,
+                0f, factor, 0f, 0f,
+                0f, 0f, factor, 0f,
+                0f, 0f, 0f, 1f,
+            )
+        }
     }
 
     /**
@@ -145,38 +192,68 @@ object Media3VideoEngine {
     }
 
     /**
-     * Builds a Media3 [Composition] representing [plan] for single-pass hardware export.
+     * Builds a Media3 `1.11.2` [Composition] representing [plan] for single-pass hardware export
+     * (and WYSIWYG `CompositionPlayer` preview).
      */
     fun buildComposition(
         sourceUri: Uri,
         plan: EditPlan,
         resolution: ExportResolution = ExportResolution.P1080,
         hdrModeOverride: Int? = null,
+        assetUris: Map<String, Uri> = emptyMap(),
     ): Composition {
         require(plan.keptSegments.isNotEmpty()) { "EditPlan has no kept segments to export." }
 
         val (outW, outH) = resolveOutputDimensions(plan.probe, plan.aspectRatio, resolution)
-        val hasAudio = plan.probe.hasAudio
-        val srcRatio = plan.probe.width.coerceAtLeast(1).toFloat() / plan.probe.height.coerceAtLeast(1).toFloat()
-        val dstRatio = outW.toFloat() / outH.toFloat()
-        val horizontalCropSlack = if (srcRatio > dstRatio * 1.02f) {
-            (srcRatio / dstRatio) - 1f
-        } else {
-            0f
+        val assetsById = plan.assets.associateBy { it.assetId }
+        val resolvedUris = buildMap<String, Uri> {
+            put(PRIMARY_ASSET_ID, sourceUri)
+            for (asset in plan.assets) {
+                asset.probe.contentUri?.takeIf { it.isNotBlank() }?.let { raw ->
+                    putIfAbsent(asset.assetId, Uri.parse(raw))
+                }
+            }
+            putAll(assetUris)
         }
 
+        val targetFps = plan.probe.fps.coerceIn(15f, 60f).roundToInt()
+        var mainSequenceHasAudio = false
+
         val editedItems = plan.keptSegments.mapIndexed { idx, seg ->
-            val clipping = MediaItem.ClippingConfiguration.Builder()
-                .setStartPositionMs(seg.srcStartMs)
-            // A kept natural tail must not become a finite end trim: reordered reference
-            // frames at a finite end position can leak through the native transmux route.
-            if (seg.srcEndMs < plan.probe.durationMs) clipping.setEndPositionMs(seg.srcEndMs)
-            val mediaItem = MediaItem.Builder()
-                .setUri(sourceUri)
-                .setClippingConfiguration(clipping.build())
-                .build()
+            val asset = assetsById[seg.assetId]
+            val assetProbe = if (seg.isPrimaryAsset) plan.probe else (asset?.probe ?: plan.probe)
+            val assetKind = if (seg.isPrimaryAsset) AssetKind.VIDEO else (asset?.kind ?: AssetKind.VIDEO)
+            val segUri = if (seg.isPrimaryAsset) {
+                sourceUri
+            } else {
+                resolvedUris[seg.assetId]
+                    ?: throw IllegalStateException("找不到素材 ${seg.assetId} 的本地文件地址")
+            }
+
+            val mediaItem = if (assetKind == AssetKind.IMAGE) {
+                MediaItem.Builder().setUri(segUri).build()
+            } else {
+                val clipping = MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(seg.srcStartMs)
+                // A kept natural tail must not become a finite end trim: reordered reference
+                // frames at a finite end position can leak through the native transmux route.
+                if (seg.srcEndMs < assetProbe.durationMs) clipping.setEndPositionMs(seg.srcEndMs)
+                MediaItem.Builder()
+                    .setUri(segUri)
+                    .setClippingConfiguration(clipping.build())
+                    .build()
+            }
 
             val videoEffects = mutableListOf<Effect>()
+            val srcRatio = assetProbe.width.coerceAtLeast(1).toFloat() / assetProbe.height.coerceAtLeast(1).toFloat()
+            val dstRatio = outW.toFloat() / outH.toFloat()
+            val horizontalCropSlack = if (srcRatio > dstRatio * 1.02f) (srcRatio / dstRatio) - 1f else 0f
+
+            if (seg.rotationDegrees % 360 != 0) {
+                videoEffects += ScaleAndRotateTransformation.Builder()
+                    .setRotationDegrees(seg.rotationDegrees.toFloat())
+                    .build()
+            }
             // Apply horizontal reframing prior to crop when converting e.g. 16:9 -> 9:16 with off-center focusX.
             if (horizontalCropSlack > 0.01f && abs(seg.focusX - 0.5f) > 0.01f) {
                 val ndcFocusX = (seg.focusX.coerceIn(0f, 1f) * 2f) - 1f
@@ -184,7 +261,7 @@ object Media3VideoEngine {
                 val reframeMatrix = Matrix().apply { postTranslate(shiftX, 0f) }
                 videoEffects += MatrixTransformation { _ -> reframeMatrix }
             }
-            if (outW != plan.probe.width || outH != plan.probe.height) {
+            if (outW != assetProbe.width || outH != assetProbe.height) {
                 videoEffects += Presentation.createForWidthAndHeight(
                     outW, outH, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
                 )
@@ -194,36 +271,204 @@ object Media3VideoEngine {
                 videoEffects += MatrixTransformation { _ -> matrix }
             }
 
-            val audioProcessors = mutableListOf<AudioProcessor>()
-            if (hasAudio && seg.audioFadeMs > 0 && plan.keptSegments.size > 1) {
-                audioProcessors += DeclickAudioProcessor(
-                    segmentDurationMs = seg.durationMs,
-                    fadeMs = seg.audioFadeMs,
-                    fadeIn = idx > 0,
-                    fadeOut = idx < plan.keptSegments.lastIndex,
-                )
+            // Per-clip GPU color grading
+            seg.colorGrade?.takeIf { !it.isIdentity() }?.let { grade ->
+                val (b, c, s) = grade.resolved()
+                if (abs(b) > 1e-3f) videoEffects += Brightness(b)
+                if (abs(c) > 1e-3f) videoEffects += Contrast(c)
+                if (abs(s) > 1e-3f) {
+                    videoEffects += HslAdjustment.Builder()
+                        .adjustSaturation((s * 100f).coerceIn(-100f, 100f))
+                        .build()
+                }
             }
 
-            EditedMediaItem.Builder(mediaItem)
-                .setRemoveAudio(!hasAudio)
+            // Per-clip dip-to-black transitions
+            val fadeInUs = if (seg.transitionIn?.kind == TransitionKind.FADE_BLACK) {
+                seg.transitionIn.durationMs.coerceIn(50, 2000).toLong() * 1000L
+            } else 0L
+            val fadeOutUs = if (seg.transitionOut?.kind == TransitionKind.FADE_BLACK) {
+                seg.transitionOut.durationMs.coerceIn(50, 2000).toLong() * 1000L
+            } else 0L
+            if (fadeInUs > 0L || fadeOutUs > 0L) {
+                val clipDurUs = seg.outputDurationMs.coerceAtLeast(1L) * 1000L
+                videoEffects += FadeBlackRgbMatrix(clipDurUs, fadeInUs, fadeOutUs)
+            }
+
+            val segHasAudio = assetKind == AssetKind.VIDEO &&
+                assetProbe.hasAudio && !seg.muted && !seg.audioDetached && seg.volume > 0.01f
+            if (segHasAudio) mainSequenceHasAudio = true
+
+            val audioProcessors = mutableListOf<AudioProcessor>()
+            if (segHasAudio) {
+                if (abs(seg.volume - 1f) > 1e-3f) {
+                    audioProcessors += GainAndDuckingAudioProcessor(
+                        baseGain = seg.volume,
+                        clipDurationMs = seg.outputDurationMs,
+                    )
+                }
+                if (seg.audioFadeMs > 0 && plan.keptSegments.size > 1) {
+                    audioProcessors += DeclickAudioProcessor(
+                        segmentDurationMs = seg.outputDurationMs,
+                        fadeMs = seg.audioFadeMs,
+                        fadeIn = idx > 0,
+                        fadeOut = idx < plan.keptSegments.lastIndex,
+                    )
+                }
+            }
+
+            val itemBuilder = EditedMediaItem.Builder(mediaItem)
+                .setRemoveAudio(!segHasAudio)
                 .setEffects(Effects(audioProcessors, videoEffects))
-                .build()
+
+            if (assetKind == AssetKind.IMAGE) {
+                itemBuilder
+                    .setDurationUs(seg.outputDurationMs.coerceAtLeast(100L) * 1000L)
+                    .setFrameRate(targetFps)
+            } else if (abs(seg.speed - 1f) > 1e-3f) {
+                val clampedSpeed = seg.speed.coerceIn(0.25f, 4f)
+                itemBuilder
+                    .setDurationUs(seg.durationMs.coerceAtLeast(1L) * 1000L)
+                    .setFrameRate(targetFps)
+                    .setSpeed(ConstantSpeedProvider(clampedSpeed))
+            }
+
+            itemBuilder.build()
         }
 
-        val sequence = EditedMediaItemSequence.Builder(editedItems).build()
+        val mainTrackTypes = if (mainSequenceHasAudio) {
+            setOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO)
+        } else {
+            setOf(C.TRACK_TYPE_VIDEO)
+        }
+        val mainSequence = EditedMediaItemSequence.Builder(mainTrackTypes)
+            .addItems(editedItems)
+            .build()
+
+        val sequences = mutableListOf(mainSequence)
+        val totalOutputMs = plan.stats.outputDurationMs.coerceAtLeast(
+            plan.keptSegments.maxOfOrNull { it.outEndMs } ?: 0L,
+        )
+        val speechWindows = GainAndDuckingAudioProcessor.speechWindowsForPlan(plan)
+
+        // 1) Combine all DetachedVoice clips (primary voice preserved under B-roll) into 1 timeline-aligned audio sequence.
+        val detachedClips = plan.audioTracks
+            .filter { it.role == AudioTrackRole.DETACHED_VOICE && it.volume > 0.01f }
+            .sortedBy { it.outStartMs }
+        if (detachedClips.isNotEmpty()) {
+            val seqBuilder = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
+            var cursorMs = 0L
+            for (clip in detachedClips) {
+                val clipUri = resolvedUris[clip.assetId] ?: sourceUri
+                if (clip.outStartMs > cursorMs) {
+                    seqBuilder.addGap((clip.outStartMs - cursorMs) * 1000L)
+                }
+                val endMs = clip.srcEndMs ?: plan.probe.durationMs
+                val clipping = MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(clip.srcStartMs)
+                if (endMs < plan.probe.durationMs) clipping.setEndPositionMs(endMs)
+                val mediaItem = MediaItem.Builder()
+                    .setUri(clipUri)
+                    .setClippingConfiguration(clipping.build())
+                    .build()
+                val clipOutEnd = clip.outEndMs ?: (clip.outStartMs + (endMs - clip.srcStartMs).coerceAtLeast(0L))
+                val clipDurMs = (clipOutEnd - clip.outStartMs).coerceAtLeast(0L)
+                val processors = mutableListOf<AudioProcessor>()
+                if (abs(clip.volume - 1f) > 1e-3f) {
+                    processors += GainAndDuckingAudioProcessor(baseGain = clip.volume, clipDurationMs = clipDurMs)
+                }
+                if (clip.fadeInMs > 0 || clip.fadeOutMs > 0) {
+                    processors += DeclickAudioProcessor(
+                        segmentDurationMs = clipDurMs,
+                        fadeMs = maxOf(clip.fadeInMs, clip.fadeOutMs),
+                        fadeIn = clip.fadeInMs > 0,
+                        fadeOut = clip.fadeOutMs > 0,
+                    )
+                }
+                seqBuilder.addItem(
+                    EditedMediaItem.Builder(mediaItem)
+                        .setRemoveVideo(true)
+                        .setEffects(Effects(processors, emptyList()))
+                        .build(),
+                )
+                cursorMs = maxOf(cursorMs, clipOutEnd)
+            }
+            sequences += seqBuilder.build()
+        }
+
+        // 2) Independent BGM, Voiceover, and SFX audio sequences.
+        val otherAudioClips = plan.audioTracks.filter {
+            it.role != AudioTrackRole.DETACHED_VOICE && it.volume > 0.01f
+        }
+        for (clip in otherAudioClips) {
+            val clipUri = resolvedUris[clip.assetId]
+                ?: throw IllegalStateException("找不到音频素材 ${clip.assetId} 的本地文件地址")
+            val assetProbe = assetsById[clip.assetId]?.probe
+            val clipping = MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionMs(clip.srcStartMs)
+            val effectiveSrcEnd = clip.srcEndMs
+            if (effectiveSrcEnd != null && (assetProbe == null || effectiveSrcEnd < assetProbe.durationMs)) {
+                clipping.setEndPositionMs(effectiveSrcEnd)
+            }
+            val mediaItem = MediaItem.Builder()
+                .setUri(clipUri)
+                .setClippingConfiguration(clipping.build())
+                .build()
+
+            val effectiveOutEnd = clip.outEndMs ?: totalOutputMs
+            val clipDurationMs = (effectiveOutEnd - clip.outStartMs).coerceAtLeast(0L)
+            val applyDucking = clip.role == AudioTrackRole.BGM && clip.duckUnderSpeech && plan.ducking.enabled
+            val processor = GainAndDuckingAudioProcessor(
+                baseGain = clip.volume,
+                clipDurationMs = clipDurationMs,
+                clipOutputStartMs = clip.outStartMs,
+                fadeInMs = clip.fadeInMs,
+                fadeOutMs = clip.fadeOutMs,
+                speechWindowsMs = if (applyDucking) speechWindows else emptyList(),
+                ducking = if (applyDucking) plan.ducking else AudioDuckingConfig(enabled = false),
+            )
+
+            val editedAudio = EditedMediaItem.Builder(mediaItem)
+                .setRemoveVideo(true)
+                .setEffects(Effects(listOf(processor), emptyList()))
+                .build()
+
+            val seqBuilder = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
+            if (clip.outStartMs > 0L) {
+                seqBuilder.addGap(clip.outStartMs * 1000L)
+            }
+            seqBuilder.addItem(editedAudio)
+            if (clip.looping && clip.outStartMs == 0L) {
+                seqBuilder.setIsLooping(true)
+            }
+            sequences += seqBuilder.build()
+        }
+
+        // 3) Global single-pass GPU overlays (Title cards / callouts / lower thirds + captions).
         val globalVideoEffects = mutableListOf<Effect>()
+        val overlays = mutableListOf<TextureOverlay>()
+        if (plan.overlays.isNotEmpty()) {
+            overlays += TitleOverlay(
+                frameWidth = outW,
+                frameHeight = outH,
+                safeZone = plan.safeZone,
+                items = plan.overlays,
+            )
+        }
         if (plan.captionPreset != CaptionPreset.OFF && plan.captions.isNotEmpty()) {
-            val captionOverlay = CaptionBitmapOverlay(
+            overlays += CaptionBitmapOverlay(
                 frameWidth = outW,
                 frameHeight = outH,
                 preset = plan.captionPreset,
                 safeZone = plan.safeZone,
                 captions = plan.captions,
             )
-            globalVideoEffects += OverlayEffect(listOf(captionOverlay))
+        }
+        if (overlays.isNotEmpty()) {
+            globalVideoEffects += OverlayEffect(overlays)
         }
 
-        val builder = Composition.Builder(listOf(sequence))
+        val builder = Composition.Builder(sequences)
             .setEffects(Effects(emptyList(), globalVideoEffects))
         val hdrMode = hdrModeOverride ?: VideoExportPolicy.forPlan(plan, resolution).hdrMode
         builder.setHdrMode(hdrMode)
@@ -231,7 +476,7 @@ object Media3VideoEngine {
     }
 
     /**
-     * Exports [plan] to [outputFile] using Media3 hardware `Transformer`, emitting progress updates.
+     * Exports [plan] to [outputFile] using Media3 `1.11.2` hardware `Transformer`, emitting progress updates.
      */
     fun exportPlan(
         context: Context,
@@ -240,6 +485,7 @@ object Media3VideoEngine {
         outputFile: File,
         resolution: ExportResolution = ExportResolution.P1080,
         srtContent: String? = null,
+        assetUris: Map<String, Uri> = emptyMap(),
     ): Flow<ExportState> = callbackFlow<ExportState> {
         val appContext = context.applicationContext
         val mainHandler = Handler(Looper.getMainLooper())
@@ -257,7 +503,7 @@ object Media3VideoEngine {
             if (cancelled.get()) return
             runCatching {
                 if (outputFile.exists()) outputFile.delete()
-                val composition = buildComposition(sourceUri, plan, resolution, hdrModeOverride)
+                val composition = buildComposition(sourceUri, plan, resolution, hdrModeOverride, assetUris)
                 val listener = object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                         pollRunnable?.let(mainHandler::removeCallbacks)
@@ -271,8 +517,14 @@ object Media3VideoEngine {
                                 }
                             } else null
                             trySend(ExportState.Progress(100))
-                            trySend(ExportState.Completed(outputFile, srtFile, exportResult.durationMs,
-                                VideoExportQuality.from(exportResult)))
+                            trySend(
+                                ExportState.Completed(
+                                    outputFile = outputFile,
+                                    srtFile = srtFile,
+                                    durationMs = exportResult.approximateDurationMs,
+                                    quality = VideoExportQuality.from(exportResult),
+                                ),
+                            )
                         } catch (failure: Exception) {
                             trySend(ExportState.Failed(failure.message ?: "保存导出失败", failure))
                         }
@@ -291,7 +543,7 @@ object Media3VideoEngine {
                             ExportState.Failed(
                                 message = exportException.message ?: "视频硬件导出失败",
                                 cause = exportException,
-                            )
+                            ),
                         )
                         close()
                     }

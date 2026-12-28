@@ -12,7 +12,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Presentation
 import androidx.media3.exoplayer.SeekParameters
-import androidx.media3.transformer.ExperimentalFrameExtractor
+import androidx.media3.inspector.frame.FrameExtractor
 import com.google.common.util.concurrent.ListenableFuture
 import java.io.ByteArrayOutputStream
 import java.util.Collections
@@ -28,6 +28,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.math.abs
+import kotlin.math.roundToLong
 
 @Serializable
 internal data class VisualSample(
@@ -39,9 +41,16 @@ internal data class VisualSample(
     val outputStartMs: Long,
 ) {
     /** An actual sync/near frame may belong to the cut material; never invent an output time. */
-    fun outputTime(actualSourceMs: Long): Long? =
+    fun outputTime(actualSourceMs: Long, speed: Float = 1f): Long? =
         actualSourceMs.takeIf { it >= sourceStartMs && it < sourceEndMs }
-            ?.let { outputStartMs + it - sourceStartMs }
+            ?.let { src ->
+                val delta = src - sourceStartMs
+                if (abs(speed - 1f) < 1e-4f) {
+                    outputStartMs + delta
+                } else {
+                    outputStartMs + (delta.toDouble() / speed.coerceIn(0.25f, 4f).toDouble()).roundToLong()
+                }
+            }
 }
 
 @Serializable
@@ -74,20 +83,31 @@ internal data class ClaimedFrameJob(
             }
         }
         samples.forEachIndexed { i, sample ->
+            val seg = plan.keptSegments.firstOrNull {
+                it.srcStartMs == sample.sourceStartMs && it.srcEndMs == sample.sourceEndMs &&
+                    it.outStartMs == sample.outputStartMs && sample.requestedOutputMs < it.outEndMs
+            }
+            val sourceMatches = if (seg == null) {
+                false
+            } else if (abs(seg.speed - 1f) < 1e-4f) {
+                sample.outputTime(sample.requestedSourceMs) == sample.requestedOutputMs
+            } else {
+                val offsetOut = sample.requestedOutputMs - seg.outStartMs
+                val scaled = (offsetOut.toDouble() * seg.speed.coerceIn(0.25f, 4f).toDouble()).roundToLong()
+                val expectedSource = (seg.srcStartMs + scaled).coerceAtMost((seg.srcEndMs - 1L).coerceAtLeast(seg.srcStartMs))
+                sample.requestedSourceMs == expectedSource
+            }
             require(sample.index == i && frameTimesMs[i] == sample.requestedOutputMs &&
                 sample.requestedOutputMs >= 0 && sample.requestedSourceMs >= sample.sourceStartMs &&
-                sample.requestedSourceMs < sample.sourceEndMs &&
-                sample.outputTime(sample.requestedSourceMs) == sample.requestedOutputMs &&
-                plan.keptSegments.any {
-                    it.srcStartMs == sample.sourceStartMs && it.srcEndMs == sample.sourceEndMs &&
-                        it.outStartMs == sample.outputStartMs && sample.requestedOutputMs < it.outEndMs
-                }) { "视频取帧时间与固定剪辑方案不一致" }
+                sample.requestedSourceMs < sample.sourceEndMs && sourceMatches) {
+                "视频取帧时间与固定剪辑方案不一致"
+            }
         }
         return this
     }
 }
 
-/** One Media3 1.6.1 extractor and one contact sheet, independent of the user's player. */
+/** One Media3 1.11.2 FrameExtractor and one contact sheet, independent of the user's player. */
 @OptIn(UnstableApi::class)
 internal object VideoFrameReader {
     // One decode for repeated source requests, in ascending source order even when the
@@ -98,23 +118,21 @@ internal object VideoFrameReader {
     suspend fun read(context: Context, spec: ClaimedFrameJob): JSONObject = withContext(Dispatchers.Default) {
         val source = withContext(Dispatchers.IO) { VideoSourceAccess.authorized(context, spec.plan.probe.contentUri) }
         val frameBitmaps = Collections.newSetFromMap(IdentityHashMap<Bitmap, Boolean>())
-        var extractor: ExperimentalFrameExtractor? = null
+        var extractor: FrameExtractor? = null
         var sheet: Bitmap? = null
         try {
-            // Upstream requires one application looper. This is the private runtime service,
-            // and its ExoPlayer decoder/GL effects work on their own internal threads.
+            // Media3 FrameExtractor must be built and accessed from a single application looper.
+            // Decoding and GL scaling still execute on Media3's internal worker threads.
             val opened = withContext(Dispatchers.Main.immediate) {
-                ExperimentalFrameExtractor(context.applicationContext,
-                    ExperimentalFrameExtractor.Configuration.Builder()
-                        .setSeekParameters(if (spec.sampling == "sync") SeekParameters.CLOSEST_SYNC else SeekParameters.DEFAULT)
-                        .build()).also { owner ->
-                    extractor = owner
-                    owner.setMediaItem(MediaItem.fromUri(source), listOf(
+                FrameExtractor.Builder(context.applicationContext, MediaItem.fromUri(source))
+                    .setSeekParameters(if (spec.sampling == "sync") SeekParameters.CLOSEST_SYNC else SeekParameters.DEFAULT)
+                    .setEffects(listOf(
                         Presentation.createForWidthAndHeight(CELL_WIDTH, IMAGE_HEIGHT, Presentation.LAYOUT_SCALE_TO_FIT),
                     ))
-                }
+                    .build()
+                    .also { extractor = it }
             }
-            val decoded = mutableMapOf<Long, ExperimentalFrameExtractor.Frame>()
+            val decoded = mutableMapOf<Long, FrameExtractor.Frame>()
             for (requestedSourceMs in decodeOrder(spec.samples)) {
                 val frame = withContext(Dispatchers.Main.immediate) {
                     opened.getFrame(requestedSourceMs).awaitFrame()
@@ -122,16 +140,23 @@ internal object VideoFrameReader {
                 check(frame.presentationTimeMs >= 0 && frame.bitmap.width > 0 && frame.bitmap.height > 0) {
                     "Media3 did not return an actual decoded frame"
                 }
-                // Media3 1.6.1 may return the same Frame when a seek resolves to the prior position.
-                // Hold each returned Bitmap until the extractor is released, not per iteration.
+                // Media3 may return the same Frame when a seek resolves to the prior position.
+                // Hold each returned Bitmap until the extractor is closed, not per iteration.
                 frameBitmaps.add(frame.bitmap)
                 decoded[requestedSourceMs] = frame
+            }
+            val speedBySample = spec.samples.associate { s ->
+                val seg = spec.plan.keptSegments.firstOrNull {
+                    it.srcStartMs == s.sourceStartMs && it.srcEndMs == s.sourceEndMs && it.outStartMs == s.outputStartMs
+                }
+                s.index to (seg?.speed ?: 1f)
             }
             val scenes = if (spec.sampling == "scene") {
                 val signatures = IdentityHashMap<Bitmap, IntArray>()
                 val evidence = spec.samples.mapNotNull { sample ->
                     val frame = decoded.getValue(sample.requestedSourceMs)
-                    val outputPts = sample.outputTime(frame.presentationTimeMs) ?: return@mapNotNull null
+                    val speed = speedBySample[sample.index] ?: 1f
+                    val outputPts = sample.outputTime(frame.presentationTimeMs, speed) ?: return@mapNotNull null
                     VideoSceneAnalyzer.Sample(
                         index = sample.index, sourcePtsMs = frame.presentationTimeMs, outputPtsMs = outputPts,
                         segmentSourceStartMs = sample.sourceStartMs, segmentSourceEndMs = sample.sourceEndMs,
@@ -161,7 +186,8 @@ internal object VideoFrameReader {
                 val y = (position / columns) * CELL_HEIGHT
                 canvas.drawBitmap(frame.bitmap, null, Rect(x, y, x + CELL_WIDTH, y + IMAGE_HEIGHT), paint)
                 val actualSource = frame.presentationTimeMs
-                val actualOutput = sample.outputTime(actualSource)
+                val speed = speedBySample[sample.index] ?: 1f
+                val actualOutput = sample.outputTime(actualSource, speed)
                 paint.color = Color.WHITE
                 paint.textSize = 13f
                 canvas.drawText("#${sample.index + 1}  cut req ${stamp(sample.requestedOutputMs)}",
@@ -189,7 +215,7 @@ internal object VideoFrameReader {
                 }
         } finally {
             try {
-                withContext(NonCancellable + Dispatchers.Main.immediate) { extractor?.release() }
+                withContext(NonCancellable + Dispatchers.Main.immediate) { extractor?.close() }
             } finally {
                 frameBitmaps.forEach { it.recycle() }
                 sheet?.recycle()
@@ -197,8 +223,8 @@ internal object VideoFrameReader {
         }
     }
 
-    private suspend fun ListenableFuture<ExperimentalFrameExtractor.Frame>.awaitFrame() =
-        suspendCancellableCoroutine<ExperimentalFrameExtractor.Frame> { continuation ->
+    private suspend fun ListenableFuture<FrameExtractor.Frame>.awaitFrame() =
+        suspendCancellableCoroutine<FrameExtractor.Frame> { continuation ->
             continuation.invokeOnCancellation { cancel(false) }
             addListener({
                 if (continuation.isActive) {

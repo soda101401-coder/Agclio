@@ -1,5 +1,5 @@
 use super::*;
-use agclio_video_plan::{Token, TokenKind};
+use agclio_video_plan::{build_plan, Token, TokenKind};
 
 pub(super) fn test_state(dir: &Path) -> VideoStudioState {
     VideoStudioState {
@@ -38,6 +38,7 @@ pub(super) async fn seed(state: &VideoStudioState, plan_id: &str) {
     let record = SessionRecord {
         plan_id: plan_id.to_owned(),
         probe,
+        assets: Vec::new(),
         transcript,
         active_version: 1,
         requests: vec![EditRequest::default()],
@@ -168,4 +169,133 @@ async fn output_restore_across_join_restores_visible_source_gap_not_approximate_
     assert_eq!(snap.plan.stats.output_duration_ms,old.stats.output_duration_ms+gap);
     assert_eq!(snap.request.range_edits[0].start_ms,a.src_end_ms-1);
     assert_eq!(snap.request.range_edits[0].end_ms,b.src_start_ms+1);
+}
+
+#[tokio::test]
+async fn mcp_add_asset_and_multitrack_broll_bgm_overlay_workflow() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = test_state(dir.path());
+    seed(&state, "vp_multi").await;
+
+    // 1. Register B-roll video asset and BGM audio asset via MCP video_session(action="add_asset")
+    let add_broll = mcp::handle_mcp_tool(
+        &state,
+        json!(10),
+        "video_session",
+        json!({
+            "action": "add_asset",
+            "planId": "vp_multi",
+            "asset": {
+                "assetId": "broll_1",
+                "kind": "video",
+                "label": "产品特写",
+                "probe": {
+                    "durationMs": 5000,
+                    "width": 1920,
+                    "height": 1080,
+                    "fps": 30.0,
+                    "hasAudio": true,
+                    "fileName": "broll.mp4",
+                    "contentUri": "content://demo/broll_1"
+                }
+            }
+        }),
+    )
+    .await;
+    let broll_bytes = axum::body::to_bytes(add_broll.into_body(), 1024 * 1024).await.unwrap();
+    let broll_v: Value = serde_json::from_slice(&broll_bytes).unwrap();
+    assert_eq!(broll_v["result"]["isError"].as_bool(), Some(false));
+
+    let add_bgm = mcp::handle_mcp_tool(
+        &state,
+        json!(11),
+        "video_session",
+        json!({
+            "action": "add_asset",
+            "planId": "vp_multi",
+            "asset": {
+                "assetId": "bgm_1",
+                "kind": "audio",
+                "label": "Lo-Fi BGM",
+                "probe": {
+                    "durationMs": 60000,
+                    "width": 0,
+                    "height": 0,
+                    "fps": 0.0,
+                    "hasAudio": true,
+                    "fileName": "lofi.mp3",
+                    "contentUri": "content://demo/bgm_1"
+                }
+            }
+        }),
+    )
+    .await;
+    let bgm_bytes = axum::body::to_bytes(add_bgm.into_body(), 1024 * 1024).await.unwrap();
+    let bgm_v: Value = serde_json::from_slice(&bgm_bytes).unwrap();
+    assert_eq!(bgm_v["result"]["isError"].as_bool(), Some(false));
+
+    // 2. Apply multi-track EditPatch: insert B-roll (audio-decoupled), looping BGM with ducking, and title overlay
+    let plan_resp = mcp::handle_mcp_tool(
+        &state,
+        json!(12),
+        "video_plan",
+        json!({
+            "planId": "vp_multi",
+            "addClipOps": [
+                {
+                    "op": "insert_broll",
+                    "assetId": "broll_1",
+                    "outStartMs": 400,
+                    "outEndMs": 1400,
+                    "srcStartMs": 0,
+                    "keepPrimaryAudio": true,
+                    "transitionIn": { "kind": "fade_black", "durationMs": 200 }
+                }
+            ],
+            "addAudioTracks": [
+                {
+                    "clipId": "bgm_main",
+                    "assetId": "bgm_1",
+                    "role": "bgm",
+                    "volume": 0.3,
+                    "looping": true,
+                    "duckUnderSpeech": true
+                }
+            ],
+            "addOverlays": [
+                {
+                    "overlayId": "title_intro",
+                    "kind": "title",
+                    "text": "多轨实测",
+                    "outStartMs": 0,
+                    "outEndMs": 1200,
+                    "position": "top"
+                }
+            ]
+        }),
+    )
+    .await;
+    let plan_bytes = axum::body::to_bytes(plan_resp.into_body(), 1024 * 1024).await.unwrap();
+    let plan_v: Value = serde_json::from_slice(&plan_bytes).unwrap();
+    assert_eq!(plan_v["result"]["isError"].as_bool(), Some(false));
+    let payload: Value = serde_json::from_str(plan_v["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(payload["version"].as_u64(), Some(2));
+    assert_eq!(payload["assetCount"].as_u64(), Some(3));
+    assert!(payload["audioTrackCount"].as_u64().unwrap_or(0) >= 2);
+    assert_eq!(payload["overlayCount"].as_u64(), Some(1));
+
+    // 3. Inspect v2 and confirm assets, audioTracks, overlays are surfaced
+    let inspect_resp = mcp::handle_mcp_tool(
+        &state,
+        json!(13),
+        "video_inspect",
+        json!({ "planId": "vp_multi", "version": 2 }),
+    )
+    .await;
+    let inspect_bytes = axum::body::to_bytes(inspect_resp.into_body(), 1024 * 1024).await.unwrap();
+    let inspect_v: Value = serde_json::from_slice(&inspect_bytes).unwrap();
+    assert_eq!(inspect_v["result"]["isError"].as_bool(), Some(false));
+    let inspect_payload: Value = serde_json::from_str(inspect_v["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(inspect_payload["assets"].as_array().unwrap().len(), 3);
+    assert_eq!(inspect_payload["overlays"].as_array().unwrap().len(), 1);
 }

@@ -1,12 +1,15 @@
 //! Pure Rust, zero-I/O deterministic video editing plan engine for Agclio.
 //!
-//! Compiles `(MediaProbe, Transcript, EditRequest)` into immutable versioned `EditPlan`
+//! Compiles `(MediaProbe, MediaAsset[], Transcript, EditRequest)` into immutable versioned `EditPlan`
 //! snapshots with:
 //! - True retake-pair deletion (single & multi-token cues + aborted preceding sentence)
 //! - Neighbor-clamped breath padding (never bleeds into adjacent deleted tokens)
 //! - Asymmetric 60/40 mid-sentence vs. end-of-sentence beat preservation on compressed pauses
 //! - Cooldown-gated jump-cut punch-in anchored to natural eye line (`0.38`)
 //! - Anti-flicker kept-island merging (`min_kept_island_ms` capped by `max_bridge_gap_ms`)
+//! - Multi-asset timeline compilation (concat, split, delete, reorder, speed, color, dip-to-black)
+//! - Audio-decoupled B-roll insertion (Track 0 sequential video swap + `DetachedVoice` audio sequence)
+//! - Independent BGM / voiceover / SFX audio tracks with sidechain ducking config & timed overlays
 //! - BudouX `zh-hans` balanced 2-line Chinese subtitle wrapping, 2026 platform safe zones,
 //!   word-level output timings, CPS QC warnings, and SRT retiming
 //! - Incremental `EditPatch` merging so partial UI/Agent edits never clobber prior state
@@ -20,13 +23,19 @@ pub mod rules;
 pub mod timeline_ranges;
 
 pub use breaks::{apart, split_phrases, visual_units};
-pub use captions::{build_captions, map_src_to_out, render_srt, wrap_caption_lines};
+pub use captions::{
+    build_captions, build_captions_with_audio, map_src_to_out, map_src_to_out_with_audio,
+    render_srt, wrap_caption_lines,
+};
 pub use model::{
-    AspectRatio, CaptionEvent, CaptionPreset, CaptionWordTiming, EditPatch, EditPlan, EditRequest,
-    EditStyle, KeptSegment, MediaProbe, PlanStats, SafeZone, Token, TokenKind, Transcript,
+    AspectRatio, AssetKind, AudioDuckingConfig, AudioTrackClip, AudioTrackRole, CaptionEvent,
+    CaptionPreset, CaptionWordTiming, ClipEditOp, ClipTransition, ColorGrade, EditPatch, EditPlan,
+    EditRequest, EditStyle, KeptSegment, MediaAsset, MediaProbe, OverlayItem, OverlayKind,
+    OverlayPosition, PlanStats, SafeZone, Token, TokenKind, Transcript, TransitionKind,
+    PRIMARY_ASSET_ID,
 };
 pub use pack::{pack_transcript, PackedTranscript};
-pub use planner::build_plan;
+pub use planner::{build_plan, build_plan_with_assets};
 pub use rules::StyleRules;
 pub use timeline_ranges::{RangeAction, RangeTimeline, TimelineRangeEdit};
 
@@ -196,7 +205,6 @@ mod tests {
 
     #[test]
     fn anti_flicker_bridges_short_gap_only_and_never_reinserts_long_dead_air() {
-        // Short gap (520ms -> cut gap ~300ms <= 600ms cap) bridges tiny island.
         let short_gap = Transcript {
             language: "zh".to_owned(),
             tokens: vec![
@@ -208,7 +216,6 @@ mod tests {
         assert_eq!(bridged.kept_segments.len(), 1);
         assert!(bridged.stats.merged_islands >= 1);
 
-        // Long gap (1800ms -> cut gap ~1580ms > 600ms cap) must NOT re-insert dead air.
         let long_gap = Transcript {
             language: "zh".to_owned(),
             tokens: vec![
@@ -300,5 +307,196 @@ mod tests {
         assert_eq!(plan.kept_segments[0].src_end_ms, probe.duration_ms);
         assert_eq!(plan.kept_segments[0].audio_fade_ms, 0);
     }
-}
 
+    #[test]
+    fn audio_decoupled_broll_swaps_track0_video_and_preserves_detached_voice_and_captions() {
+        let transcript = Transcript {
+            language: "zh".to_owned(),
+            tokens: vec![
+                tok(0, "开场介绍", 0, 2_000),
+                tok(1, "看这个产品细节", 2_000, 5_000),
+                tok(2, "最后总结。", 5_000, 7_000),
+            ],
+        };
+        let broll = MediaAsset {
+            asset_id: "broll_1".to_owned(),
+            kind: AssetKind::Video,
+            probe: MediaProbe {
+                duration_ms: 6_000,
+                width: 1920,
+                height: 1080,
+                fps: 30.0,
+                has_audio: true,
+                is_hdr: false,
+                rotation_degrees: 0,
+                file_name: "broll.mp4".to_owned(),
+                content_uri: Some("content://media/external/video/media/99".to_owned()),
+            },
+            label: Some("产品特写".to_owned()),
+        };
+        let mut req = EditRequest::default();
+        req.clip_ops.push(ClipEditOp::InsertBroll {
+            asset_id: "broll_1".to_owned(),
+            out_start_ms: 2_000,
+            out_end_ms: 5_000,
+            src_start_ms: 500,
+            src_end_ms: Some(3_500),
+            keep_primary_audio: true,
+            transition_in: Some(ClipTransition {
+                kind: TransitionKind::FadeBlack,
+                duration_ms: 250,
+            }),
+            transition_out: None,
+        });
+
+        let plan = build_plan_with_assets("p_broll", 1, &sample_probe(), &[broll], &transcript, &req);
+        assert_eq!(plan.kept_segments.len(), 3);
+        assert_eq!(plan.kept_segments[0].asset_id, PRIMARY_ASSET_ID);
+        assert_eq!(plan.kept_segments[1].asset_id, "broll_1");
+        assert!(plan.kept_segments[1].muted);
+        assert!(plan.kept_segments[1].audio_detached);
+        assert_eq!(plan.kept_segments[1].out_start_ms, 2_000);
+        assert_eq!(plan.kept_segments[1].out_end_ms, 5_000);
+        assert_eq!(plan.kept_segments[2].asset_id, PRIMARY_ASSET_ID);
+
+        // Detached voice track covers the exact B-roll window so primary audio never cuts out.
+        assert_eq!(plan.audio_tracks.len(), 1);
+        assert_eq!(plan.audio_tracks[0].role, AudioTrackRole::DetachedVoice);
+        assert_eq!(plan.audio_tracks[0].asset_id, PRIMARY_ASSET_ID);
+        assert_eq!(plan.audio_tracks[0].out_start_ms, 2_000);
+        assert_eq!(plan.audio_tracks[0].out_end_ms, Some(5_000));
+
+        // Captions during the B-roll window remain mapped onto the output timeline.
+        assert!(!plan.captions.is_empty());
+        assert!(plan.captions.iter().any(|c| c.text.contains("看这个产品细节")));
+    }
+
+    #[test]
+    fn multi_clip_append_speed_color_bgm_and_overlay_compile_cleanly() {
+        let clip2 = MediaAsset {
+            asset_id: "clip_2".to_owned(),
+            kind: AssetKind::Video,
+            probe: MediaProbe {
+                duration_ms: 4_000,
+                width: 1080,
+                height: 1920,
+                fps: 30.0,
+                has_audio: true,
+                is_hdr: false,
+                rotation_degrees: 0,
+                file_name: "outro.mp4".to_owned(),
+                content_uri: Some("content://media/external/video/media/43".to_owned()),
+            },
+            label: Some("片尾".to_owned()),
+        };
+        let bgm = MediaAsset {
+            asset_id: "bgm_1".to_owned(),
+            kind: AssetKind::Audio,
+            probe: MediaProbe {
+                duration_ms: 30_000,
+                width: 0,
+                height: 0,
+                fps: 0.0,
+                has_audio: true,
+                is_hdr: false,
+                rotation_degrees: 0,
+                file_name: "lofi.mp3".to_owned(),
+                content_uri: Some("content://media/external/audio/media/7".to_owned()),
+            },
+            label: Some("BGM".to_owned()),
+        };
+
+        let mut req = EditRequest::default();
+        req.apply_patch(EditPatch {
+            add_clip_ops: vec![
+                ClipEditOp::AppendClip {
+                    asset_id: "clip_2".to_owned(),
+                    src_start_ms: 0,
+                    src_end_ms: Some(4_000),
+                    speed: 2.0,
+                    volume: 0.8,
+                    muted: false,
+                    color_grade: Some(ColorGrade {
+                        preset: Some("cinematic".to_owned()),
+                        ..Default::default()
+                    }),
+                    transition_in: Some(ClipTransition {
+                        kind: TransitionKind::FadeBlack,
+                        duration_ms: 300,
+                    }),
+                    transition_out: None,
+                },
+                ClipEditOp::SetClipSpeed {
+                    segment_index: Some(0),
+                    speed: 2.0,
+                },
+            ],
+            add_audio_tracks: vec![AudioTrackClip {
+                clip_id: "bgm_main".to_owned(),
+                asset_id: "bgm_1".to_owned(),
+                role: AudioTrackRole::Bgm,
+                src_start_ms: 0,
+                src_end_ms: None,
+                out_start_ms: 0,
+                out_end_ms: None,
+                volume: 0.35,
+                looping: true,
+                fade_in_ms: 400,
+                fade_out_ms: 600,
+                duck_under_speech: true,
+            }],
+            add_overlays: vec![OverlayItem {
+                overlay_id: "title_1".to_owned(),
+                kind: OverlayKind::Title,
+                text: "三分钟上手多轨剪辑".to_owned(),
+                subtitle: Some("Agclio Studio".to_owned()),
+                out_start_ms: 0,
+                out_end_ms: 2_500,
+                position: OverlayPosition::Top,
+                style_preset: "bold".to_owned(),
+            }],
+            ..Default::default()
+        });
+
+        let plan = build_plan_with_assets(
+            "p_multi_track",
+            1,
+            &sample_probe(),
+            &[clip2, bgm],
+            &Transcript::default(),
+            &req,
+        );
+        // Primary 10s @ 2x = 5s; clip_2 4s @ 2x = 2s => total 7s
+        assert_eq!(plan.kept_segments.len(), 2);
+        assert_eq!(plan.kept_segments[0].out_end_ms, 5_000);
+        assert_eq!(plan.kept_segments[1].out_start_ms, 5_000);
+        assert_eq!(plan.kept_segments[1].out_end_ms, 7_000);
+        assert_eq!(plan.stats.output_duration_ms, 7_000);
+        assert_eq!(plan.stats.asset_count, 3);
+        assert_eq!(plan.stats.audio_track_count, 1);
+        assert_eq!(plan.stats.overlay_count, 1);
+        assert_eq!(plan.audio_tracks[0].clip_id, "bgm_main");
+        assert_eq!(plan.overlays[0].text, "三分钟上手多轨剪辑");
+    }
+
+    #[test]
+    fn legacy_json_deserializes_with_safe_defaults() {
+        let legacy_segment = r#"{
+            "index": 0,
+            "srcStartMs": 0,
+            "srcEndMs": 2000,
+            "outStartMs": 0,
+            "outEndMs": 2000,
+            "scale": 1.0,
+            "focusX": 0.5,
+            "focusY": 0.38,
+            "audioFadeMs": 24
+        }"#;
+        let seg: KeptSegment = serde_json::from_str(legacy_segment).expect("legacy segment parses");
+        assert_eq!(seg.asset_id, PRIMARY_ASSET_ID);
+        assert!((seg.speed - 1.0).abs() < 1e-4);
+        assert!((seg.volume - 1.0).abs() < 1e-4);
+        assert!(!seg.muted);
+        assert!(!seg.audio_detached);
+    }
+}

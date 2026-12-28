@@ -31,7 +31,13 @@ pub(super) fn samples(plan:&EditPlan,times:&[u64])->Result<Vec<Sample>,EditError
 fn map_samples(plan:&EditPlan,times:&[u64])->Result<Vec<Sample>,EditError>{
     times.iter().enumerate().map(|(index,&output)|{
         let s=segment_at(plan,output).ok_or_else(||edit_error(StatusCode::BAD_REQUEST,format!("Output time {output}ms is outside a kept segment")))?;
-        let source=s.src_start_ms+(output-s.out_start_ms);
+        let offset_out = output - s.out_start_ms;
+        let source = if (s.speed - 1.0).abs() < 1e-4 {
+            s.src_start_ms + offset_out
+        } else {
+            let scaled = ((offset_out as f64) * (s.speed.clamp(0.25, 4.0) as f64)).round() as u64;
+            (s.src_start_ms + scaled).min(s.src_end_ms.saturating_sub(1))
+        };
         if source>=s.src_end_ms { return Err(edit_error(StatusCode::INTERNAL_SERVER_ERROR,"Inconsistent source timeline")); }
         Ok(Sample{index,requested_output_ms:output,requested_source_ms:source,source_start_ms:s.src_start_ms,source_end_ms:s.src_end_ms,output_start_ms:s.out_start_ms})
     }).collect()
@@ -69,12 +75,12 @@ pub(super) fn page(plan:&EditPlan,start:Option<u64>,end:Option<u64>,limit:Option
     if start!=end {
         for seg in matching {
             if rows.len()==limit {next=Some(seg.out_start_ms);break;}
-            rows.push(json!([seg.index,seg.src_start_ms,seg.src_end_ms,seg.out_start_ms,seg.out_end_ms,
-                seg.scale,seg.focus_x,seg.focus_y,seg.audio_fade_ms]));
+            rows.push(json!([seg.index,seg.asset_id,seg.src_start_ms,seg.src_end_ms,seg.out_start_ms,seg.out_end_ms,
+                seg.speed,seg.scale,seg.focus_x,seg.focus_y,seg.audio_fade_ms]));
         }
     }
     Ok(json!({"version":plan.version,"timeUnit":"ms","rangeType":"output","startMs":start,"endMs":end,
-        "segmentCount":plan.kept_segments.len(),"columns":["id","sourceStartMs","sourceEndMs","outputStartMs","outputEndMs","scale","focusX","focusY","audioFadeMs"],
+        "segmentCount":plan.kept_segments.len(),"columns":["id","assetId","sourceStartMs","sourceEndMs","outputStartMs","outputEndMs","speed","scale","focusX","focusY","audioFadeMs"],
         "rows":rows,"nextStartMs":next}))
 }
 

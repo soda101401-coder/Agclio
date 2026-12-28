@@ -1,6 +1,7 @@
 package com.agclio.core.video
 
 import android.content.Context
+import android.net.Uri
 import android.util.Log
 import androidx.core.content.FileProvider
 import com.agclio.data.local.RustLocalBridge
@@ -235,28 +236,49 @@ object VideoExportHost {
 
     private suspend fun render(context: Context, spec: ClaimedVideoJob, owned: AtomicReference<Output?>): Artifact = withContext(Dispatchers.IO) {
         val sourceUri = VideoSourceAccess.authorized(context, spec.plan.probe.contentUri)
+        val referencedAssetIds = buildSet {
+            spec.plan.keptSegments.forEach { if (!it.isPrimaryAsset) add(it.assetId) }
+            spec.plan.audioTracks.forEach { if (it.assetId != PRIMARY_ASSET_ID) add(it.assetId) }
+        }
+        val assetUris = buildMap<String, Uri> {
+            put(PRIMARY_ASSET_ID, sourceUri)
+            for (asset in spec.plan.assets) {
+                if (asset.assetId in referencedAssetIds) {
+                    put(asset.assetId, VideoSourceAccess.authorized(context, asset.probe.contentUri))
+                }
+            }
+        }
         val dir = File(context.filesDir, "video_exports").apply { mkdirs() }
         val output = File.createTempFile("agclio_export_", ".mp4", dir)
         val srtFile = File(dir, output.nameWithoutExtension + ".srt")
-        owned.set(Output(output,srtFile))
+        owned.set(Output(output, srtFile))
         var committed = false
         try {
-            val terminal = Media3VideoEngine.exportPlan(context, sourceUri, spec.plan, output,
-                spec.resolutionValue(), spec.srt.takeIf { spec.includeSrt })
-                .first { it is Media3VideoEngine.ExportState.Completed || it is Media3VideoEngine.ExportState.Failed }
+            val terminal = Media3VideoEngine.exportPlan(
+                context = context,
+                sourceUri = sourceUri,
+                plan = spec.plan,
+                outputFile = output,
+                resolution = spec.resolutionValue(),
+                srtContent = spec.srt.takeIf { spec.includeSrt },
+                assetUris = assetUris,
+            ).first { it is Media3VideoEngine.ExportState.Completed || it is Media3VideoEngine.ExportState.Failed }
             if (terminal is Media3VideoEngine.ExportState.Failed) throw terminal.cause ?: IllegalStateException(terminal.message)
             val complete = terminal as Media3VideoEngine.ExportState.Completed
             check(complete.outputFile == output && output.isFile && output.length() > 0) { "导出文件不存在或为空" }
             val duration = complete.durationMs
             check(duration > 0) { "导出文件没有可核验的时长" }
+            val qa = VideoExportQa.inspect(output, spec.plan, duration)
+            check(qa.passed) { qa.failureReason ?: "导出成品机械质检未通过" }
             val hasSrt = spec.includeSrt && !spec.srt.isNullOrBlank()
             if (hasSrt) check(complete.srtFile == srtFile && srtFile.isFile && srtFile.length() > 0) {
                 "所选版本的字幕文件未正确生成"
             }
             val authority = context.packageName + ".fileprovider"
             val body = JSONObject().put("fileUri", FileProvider.getUriForFile(context, authority, output).toString())
-                .put("sizeBytes", output.length()).put("durationMs", duration)
+                .put("sizeBytes", output.length()).put("durationMs", qa.actualDurationMs)
             complete.quality?.let { body.put("quality", it.receipt()) }
+            body.put("qa", qa.receipt())
             if (hasSrt) body.put("srtUri", FileProvider.getUriForFile(context, authority, srtFile).toString())
             committed = true
             Artifact(output, srtFile.takeIf { hasSrt }, body)

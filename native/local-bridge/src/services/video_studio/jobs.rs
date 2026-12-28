@@ -45,6 +45,22 @@ pub(super) struct Artifact {
     srt_uri: Option<String>,
     #[serde(default,skip_serializing_if="Option::is_none")]
     quality: Option<ArtifactQuality>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    qa: Option<ArtifactQa>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+#[serde(rename_all="camelCase")]
+struct ArtifactQa {
+    passed: bool,
+    file_size_bytes: u64,
+    actual_duration_ms: u64,
+    planned_duration_ms: u64,
+    duration_delta_ms: i64,
+    has_video_track: bool,
+    has_audio_track: bool,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    warnings: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
@@ -433,7 +449,7 @@ mod tests {
         assert!(claim_core(&state,ClaimBody{worker_id:"other".into(),job_id:Some(job.job_id.clone()),kind:JobKind::Export}).await.unwrap().is_none());
         assert!(finish_core(&state,&job.job_id,FinishBody{worker_id:"other".into(),status:JobStatus::Completed,artifact:None,error:None,visual:None}).await.is_err());
         assert!(finish_core(&state,&job.job_id,FinishBody{worker_id:"owner".into(),status:JobStatus::Completed,artifact:None,error:None,visual:None}).await.is_err());
-        let artifact=Artifact{file_uri:"content://agclio/video/actual.mp4".into(),size_bytes:100,duration_ms:1000,srt_uri:None,quality:None};
+        let artifact=Artifact{file_uri:"content://agclio/video/actual.mp4".into(),size_bytes:100,duration_ms:1000,srt_uri:None,quality:None,qa:None};
         let done=finish_core(&state,&job.job_id,FinishBody{worker_id:"owner".into(),status:JobStatus::Completed,artifact:Some(artifact.clone()),error:None,visual:None}).await.unwrap();
         assert_eq!(done.status,JobStatus::Completed);
         assert_eq!(state.host_work.load(Ordering::Acquire),0);
@@ -460,7 +476,7 @@ mod tests {
         assert_eq!(received["job"]["version"],1);
         assert_eq!(received["job"]["plan"]["version"],1);
         let done=body(finish(State(state.clone()),headers,AxumPath(id.clone()),Json(FinishBody{worker_id:"host".into(),status:JobStatus::Completed,
-            artifact:Some(Artifact{file_uri:"content://agclio/video/result".into(),size_bytes:101,duration_ms:2222,srt_uri:None,quality:None}),error:None,visual:None})).await).await;
+            artifact:Some(Artifact{file_uri:"content://agclio/video/result".into(),size_bytes:101,duration_ms:2222,srt_uri:None,quality:None,qa:None}),error:None,visual:None})).await).await;
         assert_eq!(done["job"]["status"],"completed");
         let response=mcp::video_mcp(State(state),HeaderMap::new(),rpc(json!({"jobId":id}))).await;
         let result:Value=serde_json::from_str(body(response).await["result"]["content"][0]["text"].as_str().unwrap()).unwrap();

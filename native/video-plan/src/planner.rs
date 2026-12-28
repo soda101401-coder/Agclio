@@ -1,16 +1,17 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::breaks::{contains_cjk, visual_units};
-use crate::captions::build_captions;
+use crate::captions::build_captions_with_audio;
 use crate::model::{
-    EditPlan, EditRequest, KeptSegment, MediaProbe, PlanStats, SafeZone, Token, TokenKind,
-    Transcript,
+    AssetKind, AudioTrackClip, AudioTrackRole, ClipEditOp, ClipTransition, EditPlan, EditRequest,
+    KeptSegment, MediaAsset, MediaProbe, OverlayItem, PlanStats, SafeZone, Token, TokenKind,
+    Transcript, TransitionKind, PRIMARY_ASSET_ID,
 };
-use crate::timeline_ranges::{covered_duration, override_spans, RangeAction};
 use crate::rules::{
     is_filler_token, is_retake_cue, is_sentence_end, match_multi_token_filler,
     match_multi_token_retake, normalize_token, StyleRules,
 };
+use crate::timeline_ranges::{covered_duration, override_spans, RangeAction};
 
 const MAX_RETAKE_LOOKBACK_TOKENS: usize = 32;
 const MAX_RETAKE_LOOKBACK_MS: u64 = 12_000;
@@ -20,6 +21,7 @@ const LARGE_CUT_PUNCH_MS: u64 = 1_000;
 const MAX_CJK_CPS: f32 = 13.0;
 const MAX_LATIN_CPS: f32 = 20.0;
 const MIN_COMFORTABLE_CUE_MS: u64 = 300;
+const DEFAULT_IMAGE_DURATION_MS: u64 = 3_000;
 
 #[derive(Debug, Clone)]
 struct RawSpan {
@@ -37,6 +39,19 @@ pub fn build_plan(
     transcript: &Transcript,
     req: &EditRequest,
 ) -> EditPlan {
+    build_plan_with_assets(plan_id, version, probe, &[], transcript, req)
+}
+
+/// Deterministically compiles a multi-asset project `(primary probe, extra assets, transcript, request)`
+/// into an immutable versioned `EditPlan`.
+pub fn build_plan_with_assets(
+    plan_id: impl Into<String>,
+    version: u32,
+    probe: &MediaProbe,
+    extra_assets: &[MediaAsset],
+    transcript: &Transcript,
+    req: &EditRequest,
+) -> EditPlan {
     let mut rules = StyleRules::for_style(req.style);
     if let Some(v) = req.override_pause_ms {
         rules.pause_cut_ms = v;
@@ -46,6 +61,22 @@ pub fn build_plan(
     }
     if let Some(v) = req.override_max_caption_chars {
         rules.max_caption_chars = v.max(6);
+    }
+
+    let mut assets = Vec::with_capacity(1 + extra_assets.len());
+    let mut asset_map: BTreeMap<String, MediaAsset> = BTreeMap::new();
+    let primary_asset = MediaAsset::primary(probe);
+    asset_map.insert(PRIMARY_ASSET_ID.to_owned(), primary_asset.clone());
+    assets.push(primary_asset);
+    for asset in extra_assets {
+        let id = asset.asset_id.trim();
+        if id.is_empty() || id == PRIMARY_ASSET_ID || asset_map.contains_key(id) {
+            continue;
+        }
+        let mut normalized_asset = asset.clone();
+        normalized_asset.asset_id = id.to_owned();
+        asset_map.insert(id.to_owned(), normalized_asset.clone());
+        assets.push(normalized_asset);
     }
 
     let manual_cuts: BTreeSet<usize> = req.cut_token_ids.iter().copied().collect();
@@ -186,19 +217,24 @@ pub fn build_plan(
     }
 
     // Step 4: Build kept spans with neighbor-clamped breath padding & 60/40 beat-aware pause compression.
-    // Explicit VAD silence runs must become *gaps* in the kept spans. Treating
-    // them as words makes successive timestamps contiguous, disabling pause cuts.
-    // Retain short pauses, explicit restores and all-silence recordings.
-    let has_speech = tokens.iter().any(|t| t.kind != TokenKind::Silence &&
-        !t.deleted && t.end_ms > t.start_ms);
+    let has_speech = tokens
+        .iter()
+        .any(|t| t.kind != TokenKind::Silence && !t.deleted && t.end_ms > t.start_ms);
     let auto_silence: BTreeSet<usize> = if req.remove_pauses && has_speech {
-        tokens.iter().enumerate().filter_map(|(i, t)| {
-            let duration = t.end_ms.saturating_sub(t.start_ms);
-            (t.kind == TokenKind::Silence && !t.deleted && !manual_restores.contains(&t.id) &&
-                duration > rules.pause_cut_ms &&
-                duration.saturating_sub(rules.mid_sentence_beat_ms) >= rules.min_cut_worth_ms)
-                .then_some(i)
-        }).collect()
+        tokens
+            .iter()
+            .enumerate()
+            .filter_map(|(i, t)| {
+                let duration = t.end_ms.saturating_sub(t.start_ms);
+                (t.kind == TokenKind::Silence
+                    && !t.deleted
+                    && !manual_restores.contains(&t.id)
+                    && duration > rules.pause_cut_ms
+                    && duration.saturating_sub(rules.mid_sentence_beat_ms)
+                        >= rules.min_cut_worth_ms)
+                    .then_some(i)
+            })
+            .collect()
     } else {
         BTreeSet::new()
     };
@@ -206,15 +242,15 @@ pub fn build_plan(
     let kept_indices: Vec<usize> = tokens
         .iter()
         .enumerate()
-        .filter_map(|(idx, t)| (!t.deleted && t.end_ms > t.start_ms &&
-            !auto_silence.contains(&idx)).then_some(idx))
+        .filter_map(|(idx, t)| {
+            (!t.deleted && t.end_ms > t.start_ms && !auto_silence.contains(&idx)).then_some(idx)
+        })
         .collect();
 
     let mut spans: Vec<RawSpan> = Vec::new();
     for (pos, &tok_idx) in kept_indices.iter().enumerate() {
         let tok = &tokens[tok_idx];
 
-        // Neighbor-clamped breath padding: never bleed into adjacent deleted tokens.
         let mut padded_start = tok.start_ms.saturating_sub(rules.pad_before_ms);
         if tok_idx > 0 && tokens[tok_idx - 1].deleted {
             let boundary = tokens[tok_idx - 1].end_ms.min(tok.start_ms);
@@ -251,7 +287,6 @@ pub fn build_plan(
                 last.src_end_ms = last.src_end_ms.max(padded_end);
                 last.last_tok_idx = tok_idx;
             } else {
-                // Compress long pause while preserving natural 60/40 decay/attack beat.
                 let target_beat = if is_sentence_end(&prev_tok.text) {
                     rules.end_sentence_beat_ms
                 } else {
@@ -263,11 +298,14 @@ pub fn build_plan(
                     last.src_end_ms = last.src_end_ms.max(padded_end);
                     last.last_tok_idx = tok_idx;
                 } else {
-                    // 60% after previous word (decay), 40% before next word (attack).
                     let tail_beat = (target_beat * 3) / 5;
                     let head_beat = target_beat - tail_beat;
                     let last = spans.last_mut().expect("spans non-empty");
-                    let new_prev_end = prev_tok.end_ms.saturating_add(tail_beat).min(tok.start_ms).min(max_dur);
+                    let new_prev_end = prev_tok
+                        .end_ms
+                        .saturating_add(tail_beat)
+                        .min(tok.start_ms)
+                        .min(max_dur);
                     last.src_end_ms = new_prev_end.max(last.src_start_ms);
 
                     let new_curr_start = tok
@@ -295,8 +333,7 @@ pub fn build_plan(
         }
     }
 
-    // Step 5: Active anti-flicker pass (`min_kept_island_ms`), capped by `max_bridge_gap_ms`
-    // so multi-second dead air is never bridged back into the output.
+    // Step 5: Active anti-flicker pass (`min_kept_island_ms`), capped by `max_bridge_gap_ms`.
     let mut merged: Vec<RawSpan> = Vec::with_capacity(spans.len());
     for span in spans {
         if let Some(prev) = merged.last_mut() {
@@ -322,16 +359,16 @@ pub fn build_plan(
         merged.push(span);
     }
 
-    // A source-only project has no word spans; retain the true entire source
-    // before applying explicit range edits. Do not resurrect an explicitly cut project.
     let no_timed_tokens = !tokens.iter().any(|t| t.end_ms > t.start_ms);
-    let mut source_spans: Vec<(u64,u64)> = merged.into_iter()
-        .map(|s|(s.src_start_ms,s.src_end_ms)).collect();
-    if source_spans.is_empty() && no_timed_tokens && max_dur>0 {
-        source_spans.push((0,max_dur));
+    let mut source_spans: Vec<(u64, u64)> = merged
+        .into_iter()
+        .map(|s| (s.src_start_ms, s.src_end_ms))
+        .collect();
+    if source_spans.is_empty() && no_timed_tokens && max_dur > 0 {
+        source_spans.push((0, max_dur));
     }
-    let (source_spans,range_cuts) = override_spans(source_spans,&req.range_edits,max_dur);
-    stats.manual_range_cuts=range_cuts;
+    let (source_spans, range_cuts) = override_spans(source_spans, &req.range_edits, max_dur);
+    stats.manual_range_cuts = range_cuts;
 
     // Step 6: Assign continuous output timeline offsets, cooldown-gated punch-in, and clamped audio fade.
     let mut kept_segments = Vec::with_capacity(source_spans.len());
@@ -342,7 +379,7 @@ pub fn build_plan(
     let mut last_toggle_out_ms = 0u64;
     let mut prev_src_end_ms: Option<u64> = None;
 
-    for &(src_start,src_end) in &source_spans {
+    for &(src_start, src_end) in &source_spans {
         let dur = src_end.saturating_sub(src_start);
         if dur == 0 {
             continue;
@@ -365,11 +402,15 @@ pub fn build_plan(
         } else {
             1.0
         };
-        let audio_fade_ms = if no_timed_tokens && req.range_edits.is_empty() {0}
-            else {(rules.audio_fade_ms as u64).min(dur / 2) as u32};
+        let audio_fade_ms = if no_timed_tokens && req.range_edits.is_empty() {
+            0
+        } else {
+            (rules.audio_fade_ms as u64).min(dur / 2) as u32
+        };
 
         kept_segments.push(KeptSegment {
             index: kept_segments.len(),
+            asset_id: PRIMARY_ASSET_ID.to_owned(),
             src_start_ms: src_start,
             src_end_ms: src_end,
             out_start_ms: out_cursor,
@@ -378,49 +419,96 @@ pub fn build_plan(
             focus_x: 0.5,
             focus_y: EYE_LINE_FOCUS_Y,
             audio_fade_ms,
+            speed: 1.0,
+            volume: 1.0,
+            muted: false,
+            rotation_degrees: 0,
+            color_grade: None,
+            transition_in: None,
+            transition_out: None,
+            audio_detached: false,
         });
         out_cursor += dur;
         prev_src_end_ms = Some(src_end);
     }
 
-    // Mark only actual cuts after anti-flicker merging. A silence excluded at
-    // an edge is not counted by the middle-gap loop; include those trims here.
+    // Mark only actual cuts after anti-flicker merging.
     for idx in auto_silence {
         let token = &mut tokens[idx];
         let first = kept_segments.partition_point(|s| s.src_end_ms <= token.start_ms);
-        let kept_ms: u64 = kept_segments[first..].iter()
+        let kept_ms: u64 = kept_segments[first..]
+            .iter()
             .take_while(|s| s.src_start_ms < token.end_ms)
-            .map(|s| s.src_end_ms.min(token.end_ms).saturating_sub(s.src_start_ms.max(token.start_ms)))
+            .map(|s| {
+                s.src_end_ms
+                    .min(token.end_ms)
+                    .saturating_sub(s.src_start_ms.max(token.start_ms))
+            })
             .sum();
-        if token.end_ms.saturating_sub(token.start_ms).saturating_sub(kept_ms) >= rules.min_cut_worth_ms {
+        if token
+            .end_ms
+            .saturating_sub(token.start_ms)
+            .saturating_sub(kept_ms)
+            >= rules.min_cut_worth_ms
+        {
             token.deleted = true;
             token.reason = Some("pause".to_owned());
-            if kept_indices.first().is_some_and(|first| idx < *first) ||
-                kept_indices.last().is_some_and(|last| idx > *last) {
+            if kept_indices.first().is_some_and(|first| idx < *first)
+                || kept_indices.last().is_some_and(|last| idx > *last)
+            {
                 stats.pause_cuts += 1;
             }
         }
     }
 
-    // Explicit time operations have priority over word heuristics. A partial
-    // word must not become a false complete subtitle at a clipped boundary.
     if !req.range_edits.is_empty() {
         for tok in &mut tokens {
-            if tok.start_ms>=tok.end_ms {continue;}
-            let relevant=req.range_edits.iter().any(|r|r.start_ms<tok.end_ms && tok.start_ms<r.end_ms);
-            if !relevant {continue;}
-            let kept=covered_duration(tok.start_ms,tok.end_ms,&source_spans);
-            let duration=tok.end_ms-tok.start_ms;
-            if kept==0 {
-                tok.deleted=true;tok.reason=Some("user_time_cut".into());
-            } else if kept<duration {
-                tok.deleted=false;tok.reason=Some("partial_range_cut".into());
-            } else if req.range_edits.iter().any(|r|r.action==RangeAction::Restore &&
-                r.start_ms<tok.end_ms && tok.start_ms<r.end_ms) {
-                tok.deleted=false;tok.reason=Some("user_time_restore".into());
+            if tok.start_ms >= tok.end_ms {
+                continue;
+            }
+            let relevant = req
+                .range_edits
+                .iter()
+                .any(|r| r.start_ms < tok.end_ms && tok.start_ms < r.end_ms);
+            if !relevant {
+                continue;
+            }
+            let kept = covered_duration(tok.start_ms, tok.end_ms, &source_spans);
+            let duration = tok.end_ms - tok.start_ms;
+            if kept == 0 {
+                tok.deleted = true;
+                tok.reason = Some("user_time_cut".into());
+            } else if kept < duration {
+                tok.deleted = false;
+                tok.reason = Some("partial_range_cut".into());
+            } else if req.range_edits.iter().any(|r| {
+                r.action == RangeAction::Restore && r.start_ms < tok.end_ms && tok.start_ms < r.end_ms
+            }) {
+                tok.deleted = false;
+                tok.reason = Some("user_time_restore".into());
             }
         }
     }
+
+    // Step 7: Compile multi-clip, B-roll, speed, color, transform, and transition operations.
+    let mut detached_audio: Vec<AudioTrackClip> = Vec::new();
+    if !req.clip_ops.is_empty() {
+        apply_clip_ops(
+            &mut kept_segments,
+            &mut detached_audio,
+            &asset_map,
+            &req.clip_ops,
+            &mut stats.warnings,
+        );
+    }
+    out_cursor = recompute_timeline(&mut kept_segments);
+
+    // Step 8: Resolve independent audio tracks (BGM / voiceover / SFX + detached B-roll voice)
+    // and timed visual overlays.
+    let mut audio_tracks = normalize_audio_tracks(&req.audio_tracks, &asset_map, out_cursor, &mut stats.warnings);
+    audio_tracks.extend(detached_audio);
+    let ducking = req.ducking.clamped();
+    let overlays = normalize_overlays(&req.overlays, out_cursor);
 
     stats.output_duration_ms = out_cursor;
     stats.saved_ms = stats.source_duration_ms.saturating_sub(out_cursor);
@@ -430,6 +518,9 @@ pub fn build_plan(
         0.0
     };
     stats.segment_count = kept_segments.len();
+    stats.asset_count = assets.len();
+    stats.audio_track_count = audio_tracks.len();
+    stats.overlay_count = overlays.len();
 
     if stats.saved_ratio > 0.45 && stats.source_duration_ms >= 5_000 {
         stats.warnings.push(format!(
@@ -438,9 +529,10 @@ pub fn build_plan(
         ));
     }
 
-    let captions = build_captions(
+    let captions = build_captions_with_audio(
         &tokens,
         &kept_segments,
+        &audio_tracks,
         req.caption_preset,
         rules.max_caption_chars,
     );
@@ -485,11 +577,481 @@ pub fn build_plan(
         safe_zone: SafeZone::for_aspect(req.aspect_ratio),
         target_lufs: rules.target_lufs,
         probe: probe.clone(),
+        assets,
         tokens,
         kept_segments,
+        audio_tracks,
+        ducking,
+        overlays,
         captions,
         stats,
     }
+}
+
+fn clamp_transition(tr: Option<ClipTransition>) -> Option<ClipTransition> {
+    tr.and_then(|t| {
+        if t.kind == TransitionKind::None || t.duration_ms == 0 {
+            None
+        } else {
+            Some(ClipTransition {
+                kind: t.kind,
+                duration_ms: t.duration_ms.clamp(50, 2_000),
+            })
+        }
+    })
+}
+
+fn recompute_timeline(segments: &mut [KeptSegment]) -> u64 {
+    let mut cursor = 0u64;
+    for (idx, seg) in segments.iter_mut().enumerate() {
+        seg.index = idx;
+        seg.speed = seg.speed.clamp(0.25, 4.0);
+        seg.volume = seg.volume.clamp(0.0, 2.0);
+        let raw_dur = seg.src_end_ms.saturating_sub(seg.src_start_ms);
+        let out_dur = if raw_dur == 0 {
+            0
+        } else if (seg.speed - 1.0).abs() < 1e-4 {
+            raw_dur
+        } else {
+            ((raw_dur as f64) / (seg.speed as f64)).round().max(1.0) as u64
+        };
+        seg.out_start_ms = cursor;
+        seg.out_end_ms = cursor + out_dur;
+        cursor += out_dur;
+    }
+    cursor
+}
+
+fn split_segment_at_out_offset(
+    seg: &KeptSegment,
+    offset_ms: u64,
+) -> Option<(KeptSegment, KeptSegment)> {
+    let out_dur = seg.out_end_ms.saturating_sub(seg.out_start_ms);
+    if offset_ms == 0 || offset_ms >= out_dur {
+        return None;
+    }
+    let raw_dur = seg.src_end_ms.saturating_sub(seg.src_start_ms);
+    let src_offset = ((offset_ms as f64) * (seg.speed.clamp(0.25, 4.0) as f64))
+        .round()
+        .clamp(1.0, (raw_dur.saturating_sub(1)).max(1) as f64) as u64;
+    let split_src = seg.src_start_ms + src_offset;
+    if split_src <= seg.src_start_ms || split_src >= seg.src_end_ms {
+        return None;
+    }
+
+    let mut left = seg.clone();
+    left.src_end_ms = split_src;
+    left.transition_out = None;
+
+    let mut right = seg.clone();
+    right.src_start_ms = split_src;
+    right.transition_in = None;
+
+    Some((left, right))
+}
+
+fn apply_clip_ops(
+    segments: &mut Vec<KeptSegment>,
+    detached_audio: &mut Vec<AudioTrackClip>,
+    assets: &BTreeMap<String, MediaAsset>,
+    ops: &[ClipEditOp],
+    warnings: &mut Vec<String>,
+) {
+    let mut detached_counter = 0usize;
+    for op in ops {
+        let total_out = recompute_timeline(segments);
+        match op {
+            ClipEditOp::AppendClip {
+                asset_id,
+                src_start_ms,
+                src_end_ms,
+                speed,
+                volume,
+                muted,
+                color_grade,
+                transition_in,
+                transition_out,
+            } => {
+                let Some(asset) = assets.get(asset_id.as_str()) else {
+                    warnings.push(format!("Ignored append_clip for unknown assetId '{asset_id}'."));
+                    continue;
+                };
+                if asset.kind == AssetKind::Audio {
+                    warnings.push(format!("Ignored append_clip for audio-only asset '{asset_id}'; use audioTracks instead."));
+                    continue;
+                }
+                let max_src = if asset.kind == AssetKind::Image && asset.probe.duration_ms == 0 {
+                    src_end_ms.unwrap_or(DEFAULT_IMAGE_DURATION_MS).max(200)
+                } else {
+                    asset.probe.duration_ms
+                };
+                let start = (*src_start_ms).min(max_src);
+                let end = src_end_ms.unwrap_or(max_src).clamp(start, max_src);
+                if end <= start {
+                    warnings.push(format!("Ignored empty append_clip range for asset '{asset_id}'."));
+                    continue;
+                }
+                segments.push(KeptSegment {
+                    index: segments.len(),
+                    asset_id: asset.asset_id.clone(),
+                    src_start_ms: start,
+                    src_end_ms: end,
+                    out_start_ms: total_out,
+                    out_end_ms: total_out + (end - start),
+                    scale: 1.0,
+                    focus_x: 0.5,
+                    focus_y: EYE_LINE_FOCUS_Y,
+                    audio_fade_ms: 24,
+                    speed: speed.clamp(0.25, 4.0),
+                    volume: volume.clamp(0.0, 2.0),
+                    muted: *muted || !asset.probe.has_audio,
+                    rotation_degrees: 0,
+                    color_grade: color_grade.clone().filter(|g| !g.is_identity()),
+                    transition_in: clamp_transition(*transition_in),
+                    transition_out: clamp_transition(*transition_out),
+                    audio_detached: false,
+                });
+            }
+            ClipEditOp::InsertBroll {
+                asset_id,
+                out_start_ms,
+                out_end_ms,
+                src_start_ms,
+                src_end_ms,
+                keep_primary_audio,
+                transition_in,
+                transition_out,
+            } => {
+                let Some(asset) = assets.get(asset_id.as_str()) else {
+                    warnings.push(format!("Ignored insert_broll for unknown assetId '{asset_id}'."));
+                    continue;
+                };
+                if asset.kind == AssetKind::Audio {
+                    warnings.push(format!("Ignored insert_broll for audio-only asset '{asset_id}'."));
+                    continue;
+                }
+                let win_start = (*out_start_ms).min(total_out);
+                let win_end = (*out_end_ms).min(total_out);
+                if win_end <= win_start {
+                    warnings.push("Ignored insert_broll with empty or out-of-range output window.".to_owned());
+                    continue;
+                }
+                let window_ms = win_end - win_start;
+                let max_src = if asset.kind == AssetKind::Image && asset.probe.duration_ms == 0 {
+                    src_end_ms.unwrap_or(window_ms).max(window_ms)
+                } else {
+                    asset.probe.duration_ms
+                };
+                let broll_src_start = (*src_start_ms).min(max_src);
+                let requested_end = src_end_ms
+                    .unwrap_or_else(|| broll_src_start.saturating_add(window_ms))
+                    .min(max_src);
+                if requested_end <= broll_src_start {
+                    warnings.push(format!("Ignored insert_broll with empty source window for asset '{asset_id}'."));
+                    continue;
+                }
+                let avail_src = requested_end - broll_src_start;
+                let (final_src_end, broll_speed) = if asset.kind == AssetKind::Image {
+                    (broll_src_start + window_ms, 1.0f32)
+                } else if avail_src >= window_ms {
+                    (broll_src_start + window_ms, 1.0f32)
+                } else {
+                    // Gently slow B-roll so Track 0 output timeline duration stays locked to primary audio.
+                    let ratio = (avail_src as f32 / window_ms as f32).clamp(0.25, 1.0);
+                    (requested_end, ratio)
+                };
+
+                let mut next_segments = Vec::with_capacity(segments.len() + 2);
+                let mut inserted = false;
+                for seg in segments.iter() {
+                    if seg.out_end_ms <= win_start || seg.out_start_ms >= win_end {
+                        next_segments.push(seg.clone());
+                        continue;
+                    }
+                    // Optional left piece before `win_start`
+                    let mut mid = seg.clone();
+                    if win_start > seg.out_start_ms {
+                        if let Some((left, right)) =
+                            split_segment_at_out_offset(seg, win_start - seg.out_start_ms)
+                        {
+                            next_segments.push(left);
+                            mid = right;
+                            mid.out_start_ms = win_start;
+                        }
+                    }
+                    // Optional right piece after `win_end`
+                    let mut trailing = None;
+                    if win_end < mid.out_end_ms {
+                        if let Some((covered, right)) =
+                            split_segment_at_out_offset(&mid, win_end - mid.out_start_ms)
+                        {
+                            mid = covered;
+                            mid.out_end_ms = win_end;
+                            trailing = Some(right);
+                        }
+                    }
+                    if *keep_primary_audio && !mid.muted {
+                        detached_counter += 1;
+                        detached_audio.push(AudioTrackClip {
+                            clip_id: format!("detached_voice_{detached_counter}"),
+                            asset_id: mid.asset_id.clone(),
+                            role: AudioTrackRole::DetachedVoice,
+                            src_start_ms: mid.src_start_ms,
+                            src_end_ms: Some(mid.src_end_ms),
+                            out_start_ms: mid.out_start_ms,
+                            out_end_ms: Some(mid.out_end_ms),
+                            volume: mid.volume,
+                            looping: false,
+                            fade_in_ms: 20,
+                            fade_out_ms: 20,
+                            duck_under_speech: false,
+                        });
+                    }
+                    if !inserted {
+                        inserted = true;
+                        next_segments.push(KeptSegment {
+                            index: 0,
+                            asset_id: asset.asset_id.clone(),
+                            src_start_ms: broll_src_start,
+                            src_end_ms: final_src_end,
+                            out_start_ms: win_start,
+                            out_end_ms: win_end,
+                            scale: 1.0,
+                            focus_x: 0.5,
+                            focus_y: EYE_LINE_FOCUS_Y,
+                            audio_fade_ms: 24,
+                            speed: broll_speed,
+                            volume: if *keep_primary_audio { 0.0 } else { 1.0 },
+                            muted: *keep_primary_audio || !asset.probe.has_audio,
+                            rotation_degrees: 0,
+                            color_grade: None,
+                            transition_in: clamp_transition(*transition_in),
+                            transition_out: clamp_transition(*transition_out),
+                            audio_detached: *keep_primary_audio,
+                        });
+                    }
+                    if let Some(right) = trailing {
+                        next_segments.push(right);
+                    }
+                }
+                *segments = next_segments;
+            }
+            ClipEditOp::SetClipSpeed {
+                segment_index,
+                speed,
+            } => {
+                let clamped = speed.clamp(0.25, 4.0);
+                match segment_index {
+                    Some(idx) => {
+                        if let Some(seg) = segments.get_mut(*idx) {
+                            seg.speed = clamped;
+                        } else {
+                            warnings.push(format!("Ignored set_clip_speed for out-of-range segmentIndex {idx}."));
+                        }
+                    }
+                    None => {
+                        for seg in segments.iter_mut() {
+                            seg.speed = clamped;
+                        }
+                    }
+                }
+            }
+            ClipEditOp::SetClipAudio {
+                segment_index,
+                volume,
+                muted,
+            } => {
+                let apply = |seg: &mut KeptSegment| {
+                    if let Some(v) = volume {
+                        seg.volume = v.clamp(0.0, 2.0);
+                    }
+                    if let Some(m) = muted {
+                        seg.muted = *m;
+                    }
+                };
+                match segment_index {
+                    Some(idx) => {
+                        if let Some(seg) = segments.get_mut(*idx) {
+                            apply(seg);
+                        }
+                    }
+                    None => segments.iter_mut().for_each(apply),
+                }
+            }
+            ClipEditOp::SetClipColor {
+                segment_index,
+                color_grade,
+            } => {
+                let grade = color_grade.clone().filter(|g| !g.is_identity());
+                match segment_index {
+                    Some(idx) => {
+                        if let Some(seg) = segments.get_mut(*idx) {
+                            seg.color_grade = grade;
+                        }
+                    }
+                    None => {
+                        for seg in segments.iter_mut() {
+                            seg.color_grade = grade.clone();
+                        }
+                    }
+                }
+            }
+            ClipEditOp::SetClipTransform {
+                segment_index,
+                scale,
+                focus_x,
+                focus_y,
+                rotation_degrees,
+            } => {
+                let apply = |seg: &mut KeptSegment| {
+                    if let Some(s) = scale {
+                        seg.scale = s.clamp(1.0, 2.5);
+                    }
+                    if let Some(fx) = focus_x {
+                        seg.focus_x = fx.clamp(0.0, 1.0);
+                    }
+                    if let Some(fy) = focus_y {
+                        seg.focus_y = fy.clamp(0.0, 1.0);
+                    }
+                    if let Some(rot) = rotation_degrees {
+                        seg.rotation_degrees = ((rot % 360) + 360) % 360;
+                    }
+                };
+                match segment_index {
+                    Some(idx) => {
+                        if let Some(seg) = segments.get_mut(*idx) {
+                            apply(seg);
+                        }
+                    }
+                    None => segments.iter_mut().for_each(apply),
+                }
+            }
+            ClipEditOp::SetClipTransition {
+                segment_index,
+                transition_in,
+                transition_out,
+            } => {
+                let t_in = clamp_transition(*transition_in);
+                let t_out = clamp_transition(*transition_out);
+                match segment_index {
+                    Some(idx) => {
+                        if let Some(seg) = segments.get_mut(*idx) {
+                            if transition_in.is_some() {
+                                seg.transition_in = t_in;
+                            }
+                            if transition_out.is_some() {
+                                seg.transition_out = t_out;
+                            }
+                        }
+                    }
+                    None => {
+                        for seg in segments.iter_mut() {
+                            if transition_in.is_some() {
+                                seg.transition_in = t_in;
+                            }
+                            if transition_out.is_some() {
+                                seg.transition_out = t_out;
+                            }
+                        }
+                    }
+                }
+            }
+            ClipEditOp::SplitSegment {
+                segment_index,
+                offset_ms,
+            } => {
+                if let Some(seg) = segments.get(*segment_index) {
+                    if let Some((left, right)) = split_segment_at_out_offset(seg, *offset_ms) {
+                        segments.splice(*segment_index..=*segment_index, [left, right]);
+                    } else {
+                        warnings.push(format!("Ignored split_segment at invalid offset {offset_ms}ms on segment {segment_index}."));
+                    }
+                }
+            }
+            ClipEditOp::DeleteSegment { segment_index } => {
+                if *segment_index < segments.len() && segments.len() > 1 {
+                    segments.remove(*segment_index);
+                } else {
+                    warnings.push(format!("Ignored delete_segment for segmentIndex {segment_index} (out of range or last segment)."));
+                }
+            }
+            ClipEditOp::ReorderSegments { order } => {
+                let n = segments.len();
+                let valid = order.len() == n
+                    && order.iter().all(|&i| i < n)
+                    && order.iter().copied().collect::<BTreeSet<_>>().len() == n;
+                if valid {
+                    let snapshot = segments.clone();
+                    *segments = order.iter().map(|&i| snapshot[i].clone()).collect();
+                } else {
+                    warnings.push("Ignored reorder_segments because index permutation was invalid.".to_owned());
+                }
+            }
+        }
+    }
+}
+
+fn normalize_audio_tracks(
+    tracks: &[AudioTrackClip],
+    assets: &BTreeMap<String, MediaAsset>,
+    total_out_ms: u64,
+    warnings: &mut Vec<String>,
+) -> Vec<AudioTrackClip> {
+    let mut out = Vec::with_capacity(tracks.len());
+    for track in tracks {
+        let Some(asset) = assets.get(track.asset_id.as_str()) else {
+            warnings.push(format!("Ignored audioTrack '{}' referencing unknown asset '{}'.", track.clip_id, track.asset_id));
+            continue;
+        };
+        let mut normalized = track.clone();
+        normalized.volume = normalized.volume.clamp(0.0, 2.0);
+        normalized.fade_in_ms = normalized.fade_in_ms.min(5_000);
+        normalized.fade_out_ms = normalized.fade_out_ms.min(5_000);
+        if asset.probe.duration_ms > 0 {
+            normalized.src_start_ms = normalized.src_start_ms.min(asset.probe.duration_ms);
+            if let Some(src_end) = normalized.src_end_ms {
+                normalized.src_end_ms = Some(src_end.clamp(normalized.src_start_ms, asset.probe.duration_ms));
+            }
+        }
+        if total_out_ms > 0 {
+            normalized.out_start_ms = normalized.out_start_ms.min(total_out_ms);
+            if let Some(out_end) = normalized.out_end_ms {
+                normalized.out_end_ms = Some(out_end.clamp(normalized.out_start_ms, total_out_ms));
+            }
+        }
+        out.push(normalized);
+    }
+    out
+}
+
+fn normalize_overlays(overlays: &[OverlayItem], total_out_ms: u64) -> Vec<OverlayItem> {
+    let mut out: Vec<OverlayItem> = overlays
+        .iter()
+        .filter_map(|item| {
+            let text = item.text.trim();
+            if text.is_empty() {
+                return None;
+            }
+            let start = item.out_start_ms.min(total_out_ms);
+            let end = item.out_end_ms.min(total_out_ms);
+            if end <= start {
+                return None;
+            }
+            let mut copy = item.clone();
+            copy.text = text.to_owned();
+            copy.subtitle = copy
+                .subtitle
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            copy.out_start_ms = start;
+            copy.out_end_ms = end;
+            Some(copy)
+        })
+        .collect();
+    out.sort_by_key(|o| (o.out_start_ms, o.out_end_ms));
+    out
 }
 
 #[cfg(test)]
