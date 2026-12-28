@@ -5,6 +5,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -15,6 +17,24 @@ class LocalProviderWakeCoordinatorTest {
     @Before
     fun setUp() {
         LocalProviderWakeCoordinator.resetForTests()
+    }
+
+    @Test
+    fun onlyRuntimeWideRequestsMayShareWakeReceipts() {
+        fun prepare(provider: String, intent: JSONObject = JSONObject()) = JSONObject()
+            .put("kind", "prepare")
+            .put("provider", provider)
+            .put("profile", "default")
+            .put("runtimeId", "app:linux:debian")
+            .put("intent", intent)
+
+        assertTrue(isRuntimeWidePrepare(prepare("codex")))
+        assertTrue(isRuntimeWidePrepare(prepare("opencode").put("conversationId", JSONObject.NULL)))
+        assertFalse(isRuntimeWidePrepare(prepare("claude").put("conversationId", "session-one")))
+        assertFalse(isRuntimeWidePrepare(prepare("acp", JSONObject().put("providerId", "provider:one").put("cwd", "/work/a"))))
+        assertFalse(isRuntimeWidePrepare(prepare("acp", JSONObject().put("providerId", "provider:two").put("cwd", "/work/b"))))
+        assertFalse(isRuntimeWidePrepare(prepare("acp", JSONObject().put("providerId", "provider:one")).put("conversationId", "session-two")))
+        assertFalse(isRuntimeWidePrepare(prepare("codex").put("kind", "authStatus")))
     }
 
     @Test

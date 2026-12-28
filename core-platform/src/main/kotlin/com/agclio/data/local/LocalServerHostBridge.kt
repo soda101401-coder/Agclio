@@ -32,6 +32,14 @@ import org.json.JSONObject
 
 private const val HOST_BRIDGE_TAG = "LocalServerHostBridge"
 
+// Only runtime-wide preparations may share a provider wake. A conversation
+// or adapter-specific request owns its own native execution and release receipt.
+internal fun isRuntimeWidePrepare(request: JSONObject): Boolean =
+    request.optString("kind") == "prepare" &&
+        request.optString("provider").isNotBlank() &&
+        request.isNull("conversationId") &&
+        request.optJSONObject("intent")?.isNull("providerId") != false
+
 /**
  * Serves Rust's reverse host-capability requests (`prepare`, native CLI/storage/git helpers)
  * and publishes Android lifecycle/residency signals for the active Rust bridge session.
@@ -191,10 +199,9 @@ private suspend fun LocalServerManager.dispatchSessionHostRequest(
     }
     try {
         check(current() && remaining > 0) { "Platform host request expired or changed scope" }
-        val reqKind = request.optString("kind")
         val reqProvider = request.optString("provider")
         withTimeout(remaining) {
-            prepared = if (reqKind == "prepare" && reqProvider.isNotBlank()) {
+            prepared = if (isRuntimeWidePrepare(request)) {
                 LocalProviderWakeCoordinator.ensureReady(
                     context = context,
                     provider = reqProvider,
