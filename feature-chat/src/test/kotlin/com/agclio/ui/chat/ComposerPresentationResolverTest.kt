@@ -35,6 +35,16 @@ import org.junit.Test
 
 class ComposerPresentationResolverTest {
     @Test
+    fun signedInAccountDoesNotManufactureNativeCodexConnection() {
+        val signedIn = ProviderAuthStatus(ProviderId.CODEX, "default", AuthPhase.SIGNED_IN)
+        for (state in listOf(CodexState.OFFLINE, CodexState.INACTIVE, CodexState.READY, CodexState.NOT_INSTALLED)) {
+            assertEquals(state, projectCodexAccountState(state, signedIn))
+        }
+        assertEquals(CodexState.SIGNED_OUT, projectCodexAccountState(CodexState.READY, signedIn.copy(phase = AuthPhase.SIGNED_OUT)))
+        assertEquals(CodexState.NOT_INSTALLED, projectCodexAccountState(CodexState.NOT_INSTALLED, signedIn.copy(phase = AuthPhase.SIGNED_OUT)))
+    }
+
+    @Test
     fun preservesExactBackendSelectedIdAndPendingConfirmation() {
         val selectedCalls = mutableListOf<Pair<String, String>>()
         val permission = AgentControl(

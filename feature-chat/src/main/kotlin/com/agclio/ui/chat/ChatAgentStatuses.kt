@@ -188,6 +188,21 @@ internal data class ChatAgentStatuses(
     }
 }
 
+/** An auth receipt can report signed-out/sign-in, never manufacture native connectivity. */
+internal fun projectCodexAccountState(
+    state: com.agclio.data.agent.codex.CodexState,
+    auth: ProviderAuthStatus?,
+): com.agclio.data.agent.codex.CodexState {
+    return when {
+        state == com.agclio.data.agent.codex.CodexState.NOT_INSTALLED ||
+            state == com.agclio.data.agent.codex.CodexState.OUTDATED ||
+            state == com.agclio.data.agent.codex.CodexState.DISABLED -> state
+        auth.authBlock() == ChatAuthBlock.SIGN_IN -> com.agclio.data.agent.codex.CodexState.SIGNED_OUT
+        auth.authBlock() == ChatAuthBlock.SIGNING_IN -> com.agclio.data.agent.codex.CodexState.CHECKING
+        else -> state
+    }
+}
+
 /** Single-source Rust-auth precedence rule: suppresses stale legacy sign-in prompts once Rust confirms SIGNED_IN. */
 internal fun AgentStatusEntry?.suppressStaleSignedOut(rustSignedIn: Boolean): AgentStatusEntry? =
     this?.takeUnless { rustSignedIn && it.isSignedOut && !it.needsInstall }
@@ -344,14 +359,7 @@ internal fun rememberChatAgentStatuses(
             agyHubStatuses[agyRuntimeId],
             LocalServerManager.currentAgyHubRpcBinding(agyRuntimeId),
         )
-    } else if (!com.agclio.ui.agents.agyNotInstalled(systemConnectionState, agyCliInfo) &&
-        agyRustAuth?.phase == AuthPhase.SIGNED_IN &&
-        systemConnectionState.status in listOf(
-            SystemStatus.OFFLINE, SystemStatus.UNAUTHENTICATED, SystemStatus.CHECKING_AUTH, SystemStatus.ERROR,
-        )
-    ) {
-        SystemConnectionState.Connected(hubStatus = "online", isAuth = true, hasCsrfToken = true)
-    } else systemConnectionState
+    } else systemConnectionState // A remote account receipt is not a live Hub/CSRF connection.
     val agyNotInstalled = com.agclio.ui.agents.agyNotInstalled(agyConnection, agyCliInfo)
 
     val serverRestarting = serverStatus is com.agclio.data.local.LocalServerStatus.Starting ||
@@ -429,15 +437,7 @@ internal fun rememberChatAgentStatuses(
     val openCodeChatState = focusedOpenCode?.state ?: OpenCodeState.OFFLINE
     val openCodeRustAuth = if (foreignOpenCode && openCodeOwner == null) null else authFor(ProviderId.OPENCODE, runtimeId = openCodeOwner ?: runtimeSelection.id)
     val agyIsAcpRoute = isAgyAcpChat || (agyAcpMode && !(mode.isAgy && currentConv?.sessionId?.isNotBlank() == true))
-    val selectedCodexState = when {
-        codexState == com.agclio.data.agent.codex.CodexState.NOT_INSTALLED ||
-            codexState == com.agclio.data.agent.codex.CodexState.OUTDATED ||
-            codexState == com.agclio.data.agent.codex.CodexState.DISABLED -> codexState
-        codexRustAuth.authBlock() == ChatAuthBlock.SIGN_IN -> com.agclio.data.agent.codex.CodexState.SIGNED_OUT
-        codexRustAuth.authBlock() == ChatAuthBlock.SIGNING_IN -> com.agclio.data.agent.codex.CodexState.CHECKING
-        codexRustAuth?.phase == AuthPhase.SIGNED_IN -> com.agclio.data.agent.codex.CodexState.READY
-        else -> codexState
-    }
+    val selectedCodexState = projectCodexAccountState(codexState, codexRustAuth)
     // Local login admission belongs to the provider/runtime, not profile preflight.
     val focusedRustAuth = if (localEndpoint || currentConv?.acpProvider != null) null else when {
         mode.isAgy && !agyIsAcpRoute -> agyRustAuth
