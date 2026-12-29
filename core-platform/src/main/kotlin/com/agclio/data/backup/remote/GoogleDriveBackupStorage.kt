@@ -93,8 +93,8 @@ class GoogleDriveBackupStorage(
                 val files = root.optJSONArray("files") ?: JSONArray()
                 for (i in 0 until files.length()) {
                     val obj = files.optJSONObject(i) ?: continue
-                    val name = obj.optString("name").trim()
-                    if (name.isEmpty()) continue
+                    val name = obj.optString("name")
+                    if (!RemoteBackupFiles.isBasename(name)) continue
                     val size = obj.optString("size").toLongOrNull() ?: obj.optLong("size", 0L)
                     val modStr = obj.optString("modifiedTime").trim()
                     val modMs = runCatching { Instant.parse(modStr).toEpochMilli() }.getOrDefault(0L)
@@ -112,8 +112,7 @@ class GoogleDriveBackupStorage(
 
     override fun upload(name: String, source: File): Result<Unit> = runCatching {
         require(source.isFile) { "待上传文件不存在：${source.absolutePath}" }
-        val cleanName = name.trim()
-        require(cleanName.isNotEmpty() && !cleanName.contains('/')) { "无效远端文件名：$name" }
+        val cleanName = RemoteBackupFiles.requireBasename(name)
         val folderId = ensureFolderId(createIfMissing = true)
             ?: throw IOException("无法定位 Google Drive 目录")
         val existingId = findFileIdByName(folderId, cleanName)
@@ -148,9 +147,10 @@ class GoogleDriveBackupStorage(
     }
 
     override fun download(name: String, target: File): Result<Unit> = runCatching {
+        val cleanName = RemoteBackupFiles.requireBasename(name)
         val folderId = ensureFolderId(createIfMissing = false)
             ?: throw IOException("Google Drive 目录不存在")
-        val fileId = findFileIdByName(folderId, name.trim())
+        val fileId = findFileIdByName(folderId, cleanName)
             ?: throw IOException("Google Drive 中找不到文件：$name")
         val token = accessToken()
         val url = "$DRIVE_API/files/${enc(fileId)}?alt=media"
@@ -176,10 +176,7 @@ class GoogleDriveBackupStorage(
                     }
                 }
             }
-            if (target.exists()) target.delete()
-            if (!partial.renameTo(target)) {
-                throw IOException("无法保存下载文件到 ${target.name}")
-            }
+            java.nio.file.Files.move(partial.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
             ok = true
         } finally {
             if (!ok) runCatching { partial.delete() }
@@ -187,8 +184,9 @@ class GoogleDriveBackupStorage(
     }
 
     override fun delete(name: String): Result<Unit> = runCatching {
+        val cleanName = RemoteBackupFiles.requireBasename(name)
         val folderId = ensureFolderId(createIfMissing = false) ?: return@runCatching
-        val fileId = findFileIdByName(folderId, name.trim()) ?: return@runCatching
+        val fileId = findFileIdByName(folderId, cleanName) ?: return@runCatching
         val token = accessToken()
         val req = Request.Builder()
             .url("$DRIVE_API/files/${enc(fileId)}")

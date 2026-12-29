@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.agclio.data.backup.remote.GoogleDriveOAuth
+import com.agclio.data.backup.remote.RemoteBackupFiles
 import com.agclio.data.backup.remote.RemoteBackupItem
 import com.agclio.data.backup.remote.RemoteBackupProfile
 import com.agclio.data.backup.remote.RemoteBackupProvider
@@ -394,13 +395,41 @@ private fun RemoteBackupArchivesSheet(
     var pendingDownloadItem by remember { mutableStateOf<RemoteBackupItem?>(null) }
     var pendingDeleteItem by remember { mutableStateOf<RemoteBackupItem?>(null) }
 
+    fun download(item: RemoteBackupItem, passphrase: CharArray) {
+        val encrypted = RemoteBackupFiles.expectsEncryption(item.name)
+        busyMessage = if (encrypted) "正在下载并解密…" else "正在下载原始文件…"
+        errorText = null
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val outDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                        ?: File(context.cacheDir, "remote-backup-out")
+                    val target = RemoteBackupFiles.restoreTarget(outDir, item.name)
+                    RemoteBackupStore.downloadAndDecrypt(
+                        storage = storage,
+                        remoteName = item.name,
+                        targetArchive = target,
+                        passphrase = passphrase,
+                        scratchDir = File(context.cacheDir, "remote-backup"),
+                    ).getOrThrow()
+                }.also { passphrase.fill('\u0000') }
+            }
+            busyMessage = null
+            result.onSuccess { file ->
+                AppToastHelper.showToast(if (encrypted) "已解密至：${file.name}" else "已下载原始文件：${file.name}")
+            }.onFailure {
+                errorText = it.message ?: if (encrypted) "下载或解密失败（请检查口令）" else "下载失败"
+            }
+        }
+    }
+
     fun reload() {
         loading = true
         errorText = null
         scope.launch {
             val res = withContext(Dispatchers.IO) { storage.list() }
             loading = false
-            res.onSuccess { items = it }.onFailure { errorText = it.message ?: "读取远端列表失败" }
+            res.onSuccess { items = it.filter { item -> RemoteBackupFiles.isBasename(item.name) } }.onFailure { errorText = it.message ?: "读取远端列表失败" }
         }
     }
 
@@ -439,10 +468,11 @@ private fun RemoteBackupArchivesSheet(
             DsHintBanner(text = "远端暂无备份文件，点击右上角上传按钮即可加密上传。", tone = DsStatusTone.NEUTRAL)
         } else {
             items.forEach { item ->
+                val encrypted = RemoteBackupFiles.expectsEncryption(item.name)
                 DsSettingsRow(
                     title = item.name,
-                    subtitle = formatBackupMeta(item),
-                    icon = DsRoundedIcons.Lock,
+                    subtitle = listOf(if (encrypted) "加密格式（下载后验证）" else "原始文件（不会解密）", formatBackupMeta(item)).filter { it.isNotEmpty() }.joinToString(" · "),
+                    icon = if (encrypted) DsRoundedIcons.Lock else DsRoundedIcons.Download,
                     trailing = {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -450,9 +480,9 @@ private fun RemoteBackupArchivesSheet(
                         ) {
                             DsIconButton(
                                 icon = DsRoundedIcons.Download,
-                                label = "下载解密",
+                                label = if (encrypted) "下载解密" else "下载原文件",
                                 enabled = busyMessage == null,
-                                onClick = { pendingDownloadItem = item },
+                                onClick = { if (encrypted) pendingDownloadItem = item else download(item, charArrayOf()) },
                             )
                             DsIconButton(
                                 icon = DsRoundedIcons.Delete,
@@ -537,35 +567,7 @@ private fun RemoteBackupArchivesSheet(
             onDismiss = { pendingDownloadItem = null },
             onConfirm = { pass ->
                 pendingDownloadItem = null
-                busyMessage = "正在下载并解密…"
-                errorText = null
-                scope.launch {
-                    val result = withContext(Dispatchers.IO) {
-                        val outDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
-                            ?: File(context.cacheDir, "remote-backup-out")
-                        outDir.mkdirs()
-                        val cleanName = item.name.removeSuffix(".agclbk").ifBlank { "restored-${System.currentTimeMillis()}.bin" }
-                        val target = File(outDir, cleanName)
-                        val chars = pass.trim().toCharArray()
-                        try {
-                            RemoteBackupStore.downloadAndDecrypt(
-                                storage = storage,
-                                remoteName = item.name,
-                                targetArchive = target,
-                                passphrase = chars,
-                                scratchDir = File(context.cacheDir, "remote-backup"),
-                            )
-                        } finally {
-                            chars.fill('\u0000')
-                        }
-                    }
-                    busyMessage = null
-                    result.onSuccess { file ->
-                        AppToastHelper.showToast("已解密至：${file.name}")
-                    }.onFailure {
-                        errorText = it.message ?: "下载或解密失败（请检查口令）"
-                    }
-                }
+                download(item, pass.trim().toCharArray())
             },
         )
     }

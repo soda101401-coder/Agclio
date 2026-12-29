@@ -135,11 +135,12 @@ object RemoteBackupStore {
         passphrase: CharArray,
         scratchDir: File,
     ): Result<String> = runCatching {
+        RemoteBackupFiles.requireBasename(remoteName)
         scratchDir.mkdirs()
-        val encrypted = File(scratchDir, "upload-${System.currentTimeMillis()}.agclbk")
+        val encrypted = File.createTempFile("upload-", ".agclbk", scratchDir)
         try {
             BackupCrypto.encryptFile(sourceArchive, encrypted, passphrase)
-            val finalName = if (remoteName.endsWith(".agclbk", ignoreCase = true)) remoteName else "$remoteName.agclbk"
+            val finalName = if (RemoteBackupFiles.expectsEncryption(remoteName)) remoteName else "$remoteName.agclbk"
             storage.upload(finalName, encrypted).getOrThrow()
             finalName
         } finally {
@@ -154,16 +155,16 @@ object RemoteBackupStore {
         passphrase: CharArray,
         scratchDir: File,
     ): Result<File> = runCatching {
+        RemoteBackupFiles.requireBasename(remoteName)
         scratchDir.mkdirs()
-        val downloaded = File(scratchDir, "download-${System.currentTimeMillis()}.agclbk")
+        val downloaded = File.createTempFile("download-", ".agclbk", scratchDir)
         try {
             storage.download(remoteName, downloaded).getOrThrow()
-            if (remoteName.endsWith(".agclbk", ignoreCase = true)) {
-                BackupCrypto.decryptFile(downloaded, targetArchive, passphrase)
-            } else {
-                downloaded.copyTo(targetArchive, overwrite = true)
+            RemoteBackupFiles.publishNewFile(targetArchive) { staged ->
+                if (RemoteBackupFiles.expectsEncryption(remoteName)) {
+                    BackupCrypto.decryptFile(downloaded, staged, passphrase)
+                } else downloaded.copyTo(staged, overwrite = true)
             }
-            targetArchive
         } finally {
             downloaded.delete()
         }
