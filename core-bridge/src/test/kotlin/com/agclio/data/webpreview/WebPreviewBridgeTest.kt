@@ -657,6 +657,41 @@ class WebPreviewBridgeTest {
         }
     }
 
+    @Test
+    fun browserSessionOperationsStayOnTheirOwnRendererWhenAnotherSessionAttaches() = runBlocking {
+        val agentBrowser = WebPreviewSession()
+        val developerPreview = WebPreviewSession()
+        val agentHost = TestHandoffHost()
+        val devHost = TestHandoffHost()
+        agentBrowser.attachHost(agentHost)
+        try {
+            agentBrowser.updateTabs(listOf(WebPreviewTabSummary("same-tab", "https://a.invalid", "A", false, true)), "same-tab")
+            val agentRequest = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                agentBrowser.requestHandoff("Agent A", 10_000L)
+            }
+            val handoff = checkNotNull(agentBrowser.state.value.handoff)
+            developerPreview.attachHost(devHost)
+            developerPreview.updateTabs(listOf(WebPreviewTabSummary("same-tab", "http://localhost:1234", "B", false, true)), "same-tab")
+            assertEquals(handoff, agentBrowser.state.value.handoff)
+            assertFalse(agentRequest.isCompleted)
+            assertTrue(agentBrowser.isActiveHost(agentHost))
+            assertTrue(developerPreview.isActiveHost(devHost))
+            assertEquals("B", WebPreviewMcp.dispatchBrowserTool("web_preview_status", JSONObject(), developerPreview).getString("title"))
+            assertTrue(agentBrowser.completeHandoff(true, handoff.id, agentHost))
+            assertTrue(agentRequest.await().getBoolean("ok"))
+            assertEquals("A", WebPreviewMcp.dispatchBrowserTool("web_preview_status", JSONObject(), agentBrowser).getString("title"))
+            assertTrue(WebPreviewMcp.dispatchBrowserTool("web_preview_eval", JSONObject().put("expression", "1"), agentBrowser).getBoolean("ok"))
+            assertEquals(1, agentHost.evaluations)
+            assertEquals(0, devHost.evaluations)
+            developerPreview.detachHost(devHost)
+            assertTrue(agentBrowser.isActiveHost(agentHost))
+            Unit
+        } finally {
+            agentBrowser.detachHost(agentHost)
+            developerPreview.detachHost(devHost)
+        }
+    }
+
     private class TestHandoffHost : WebPreviewHost {
         var evaluations = 0
         override suspend fun navigate(url: String) = JSONObject().put("ok", true)

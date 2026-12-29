@@ -34,7 +34,7 @@ fun previewOwnerChanged(): JSONObject =
 internal fun browserUnderHumanControl() = JSONObject()
     .put("ok", false).put("error", "Browser is under human control. Wait for the user to resume.")
 
-internal suspend fun WebPreviewBridge.whileAgentHasControl(call: suspend () -> JSONObject): JSONObject = coroutineScope {
+internal suspend fun WebPreviewSession.whileAgentHasControl(call: suspend () -> JSONObject): JSONObject = coroutineScope {
     val start = state.value
     if (start.agentPaused) return@coroutineScope browserUnderHumanControl()
     val reply = async(start = CoroutineStart.LAZY) { call() }
@@ -55,16 +55,17 @@ internal suspend fun WebPreviewBridge.whileAgentHasControl(call: suspend () -> J
 }
 
 internal data class PreviewActionOwner(
+    val session: WebPreviewSession,
     val host: WebPreviewHost,
     val tabId: String,
     val documentEpoch: Int,
-    val controlEpoch: Long = WebPreviewBridge.state.value.agentControlEpoch,
+    val controlEpoch: Long = session.state.value.agentControlEpoch,
 ) {
     fun current(document: Boolean = false): Boolean {
-        val state = WebPreviewBridge.state.value
-        return WebPreviewBridge.isActiveHost(host) && state.activeTabId == tabId &&
+        val state = session.state.value
+        return session.isActiveHost(host) && state.activeTabId == tabId &&
             !state.agentPaused && state.agentControlEpoch == controlEpoch &&
-            (!document || WebPreviewBridge.currentDocumentEpoch() == documentEpoch)
+            (!document || session.currentDocumentEpoch() == documentEpoch)
     }
 }
 
@@ -106,7 +107,7 @@ internal suspend fun runPreviewSteps(
     }
 }
 
-internal suspend fun WebPreviewBridge.attachAutoSnapshot(
+internal suspend fun WebPreviewSession.attachAutoSnapshot(
     target: JSONObject, maxElements: Int, owner: PreviewActionOwner,
 ) {
     if (!owner.current()) return
@@ -126,7 +127,7 @@ internal suspend fun WebPreviewBridge.attachAutoSnapshot(
     }
 }
 
-internal object WebPreviewWait {
+internal class WebPreviewWait {
     private val changes = MutableStateFlow(0L)
 
     fun signal() {
@@ -168,25 +169,25 @@ internal suspend fun performPreviewAction(
     settle: Boolean, timeoutMs: Int, submit: Boolean = false, beforeAction: () -> Unit,
 ): JSONObject {
     val host = target.host
-    if (WebPreviewBridge.state.value.agentPaused) return browserUnderHumanControl()
+    if (target.session.state.value.agentPaused) return browserUnderHumanControl()
     if (!target.current(document = ref != null)) return previewOwnerChanged()
     val boundedTimeout = timeoutMs.coerceIn(200, 8000)
     val res = when (op) {
         "reload" -> host.reload { target.current() }
         "back" -> host.goBack().also {
             if (settle && it.optBoolean("ok", false)) {
-                val settleRes = WebPreviewWait.await(host, "wait_idle", null, boundedTimeout.coerceAtMost(2000)) { target.current() }
+                val settleRes = target.session.waits.await(host, "wait_idle", null, boundedTimeout.coerceAtMost(2000)) { target.current() }
                 it.put("settled", settleRes.optBoolean("settled", false)).put("waitedMs", settleRes.optLong("waitedMs", 0L))
             }
         }
         "forward" -> host.goForward().also {
             if (settle && it.optBoolean("ok", false)) {
-                val settleRes = WebPreviewWait.await(host, "wait_idle", null, boundedTimeout.coerceAtMost(2000)) { target.current() }
+                val settleRes = target.session.waits.await(host, "wait_idle", null, boundedTimeout.coerceAtMost(2000)) { target.current() }
                 it.put("settled", settleRes.optBoolean("settled", false)).put("waitedMs", settleRes.optLong("waitedMs", 0L))
             }
         }
         "wait_idle", "wait_text", "wait_selector" ->
-            WebPreviewWait.await(host, op, value, boundedTimeout) { target.current() }
+            target.session.waits.await(host, op, value, boundedTimeout) { target.current() }
         else -> {
             if (op == "click" || op == "type" || op == "press_key") {
                 beforeAction()
@@ -198,13 +199,13 @@ internal suspend fun performPreviewAction(
                 "JSON.stringify(window.__agclioPreview?window.__agclioPreview.act(${JSONObject.quote(op)},$refArg,$valArg,$dyArg,$submit):{ok:false,error:'Probe not injected'})"
             ) { target.current(document = ref != null) }
             if (settle && execRes.optBoolean("ok", false) && (op == "click" || op == "type" || op == "press_key")) {
-                val settleRes = WebPreviewWait.await(host, "wait_idle", null, boundedTimeout.coerceAtMost(2000)) { target.current() }
+                val settleRes = target.session.waits.await(host, "wait_idle", null, boundedTimeout.coerceAtMost(2000)) { target.current() }
                 execRes.put("settled", settleRes.optBoolean("settled", false))
                 execRes.put("waitedMs", settleRes.optLong("waitedMs", 0L))
                 if (settleRes.optBoolean("timedOut")) execRes.put("settleTimedOut", true)
                 if (settleRes.has("pending")) execRes.put("pending", settleRes.optJSONArray("pending"))
-                execRes.put("consoleErrors", settleRes.optInt("consoleErrors", WebPreviewBridge.state.value.consoleErrors))
-                execRes.put("networkErrors", settleRes.optInt("networkErrors", WebPreviewBridge.state.value.networkErrors))
+                execRes.put("consoleErrors", settleRes.optInt("consoleErrors", target.session.state.value.consoleErrors))
+                execRes.put("networkErrors", settleRes.optInt("networkErrors", target.session.state.value.networkErrors))
             }
             execRes
         }

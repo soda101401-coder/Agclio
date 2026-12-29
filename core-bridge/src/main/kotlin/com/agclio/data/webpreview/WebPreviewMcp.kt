@@ -189,7 +189,12 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
     override fun canHandleTool(toolName: String): Boolean = toolName.startsWith("web_preview_")
 
     override suspend fun callTool(context: Context, toolName: String, args: JSONObject): JSONObject {
-        val result = dispatchBrowserTool(toolName, args)
+        return callSessionTool(WebPreviewBridge, toolName, args)
+    }
+
+    /** Native host callbacks supply the exact session; legacy callers keep the compatibility route. */
+    suspend fun callSessionTool(session: WebPreviewSession, toolName: String, args: JSONObject): JSONObject {
+        val result = dispatchBrowserTool(toolName, args, session)
         val isError = result.has("ok") && !result.optBoolean("ok", true)
         val content = JSONArray()
         if (!isError && toolName == "web_preview_screenshot" && args.optBoolean("include_image", true)) {
@@ -232,33 +237,35 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
         }
     }
 
-    internal suspend fun dispatchBrowserTool(toolName: String, args: JSONObject): JSONObject = when (toolName) {
-        "web_preview_status" -> WebPreviewBridge.statusJson()
-        "web_preview_handoff" -> WebPreviewBridge.requestHandoff(
+    internal suspend fun dispatchBrowserTool(
+        toolName: String, args: JSONObject, session: WebPreviewSession = WebPreviewBridge,
+    ): JSONObject = when (toolName) {
+        "web_preview_status" -> session.statusJson()
+        "web_preview_handoff" -> session.requestHandoff(
             reason = args.optString("reason"),
             timeoutMs = args.optLong("timeout_ms", 300_000L).coerceIn(10_000L, 600_000L),
         )
-        else -> WebPreviewBridge.whileAgentHasControl { callBrowserTool(toolName, args) }
+        else -> session.whileAgentHasControl { callBrowserTool(session, toolName, args) }
     }
 
-    private suspend fun callBrowserTool(toolName: String, args: JSONObject): JSONObject {
+    private suspend fun callBrowserTool(session: WebPreviewSession, toolName: String, args: JSONObject): JSONObject {
         return when (toolName) {
-            "web_preview_navigate" -> WebPreviewBridge.navigate(
+            "web_preview_navigate" -> session.navigate(
                 url = args.optString("url"),
                 includeSnapshot = args.optBoolean("include_snapshot", true),
                 maxElements = args.optInt("max_elements", 80).coerceIn(10, 250),
                 viewport = args.optString("viewport").ifBlank { null },
             )
-            "web_preview_viewport" -> WebPreviewBridge.setViewport(args.optString("mode"))
-            "web_preview_console" -> WebPreviewBridge.getConsole(
+            "web_preview_viewport" -> session.setViewport(args.optString("mode"))
+            "web_preview_console" -> session.getConsole(
                 level = args.optString("level").ifBlank { null },
                 limit = args.optInt("limit", 50).coerceIn(1, 100),
             )
-            "web_preview_network" -> WebPreviewBridge.getNetwork(
+            "web_preview_network" -> session.getNetwork(
                 failedOnly = args.optBoolean("failed_only", false),
                 limit = args.optInt("limit", 30).coerceIn(1, 50),
             )
-            "web_preview_snapshot" -> WebPreviewBridge.snapshot(
+            "web_preview_snapshot" -> session.snapshot(
                 inViewportOnly = args.optBoolean("in_viewport_only", false),
                 maxElements = args.optInt("max_elements", 80).coerceIn(10, 250),
                 diff = args.optBoolean("diff", false),
@@ -289,14 +296,14 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
                                 )
                             }
                         }
-                        WebPreviewBridge.actBatch(
+                        session.actBatch(
                             steps = steps,
                             includeSnapshot = includeSnapshot,
                             maxElements = maxElements,
                         )
                     }
                 } else {
-                    WebPreviewBridge.act(
+                    session.act(
                         op = args.optString("action"),
                         ref = args.optString("ref").ifBlank { null },
                         value = if (args.has("value")) args.optString("value") else null,
@@ -309,11 +316,11 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
                     )
                 }
             }
-            "web_preview_audit" -> WebPreviewBridge.audit()
-            "web_preview_storage" -> WebPreviewBridge.getStorage()
-            "web_preview_eval" -> WebPreviewBridge.evalExpr(args.optString("expression"))
-            "web_preview_screenshot" -> WebPreviewBridge.screenshot(args.optString("save_path").ifBlank { null })
-            "web_preview_tabs" -> WebPreviewBridge.manageTabs(
+            "web_preview_audit" -> session.audit()
+            "web_preview_storage" -> session.getStorage()
+            "web_preview_eval" -> session.evalExpr(args.optString("expression"))
+            "web_preview_screenshot" -> session.screenshot(args.optString("save_path").ifBlank { null })
+            "web_preview_tabs" -> session.manageTabs(
                 action = args.optString("action"),
                 url = args.optString("url").ifBlank { null },
                 tabId = args.optString("tab_id").ifBlank { null },
