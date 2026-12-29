@@ -4,6 +4,8 @@ import android.content.Context
 import android.util.Log
 import com.agclio.data.local.LocalTerminalBridge
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -60,6 +62,9 @@ class AndroidLocalBridgeServer private constructor() {
     var boundPort: Int = DEFAULT_PORT
         private set
 
+    private val _listeningPort = MutableStateFlow<Int?>(null)
+    val listeningPortState = _listeningPort.asStateFlow()
+
     @Synchronized
     fun listeningPort(): Int? = serverSocket?.takeIf { it.isBound && !it.isClosed }?.localPort
 
@@ -103,6 +108,7 @@ class AndroidLocalBridgeServer private constructor() {
                         listener = it
                         serverSocket = it
                         boundPort = it.localPort
+                        _listeningPort.value = boundPort
                     }
                 }
                 Log.d(TAG, "Bridge MCP / REST Server running on http://127.0.0.1:$boundPort")
@@ -138,6 +144,7 @@ class AndroidLocalBridgeServer private constructor() {
                 synchronized(this@AndroidLocalBridgeServer) {
                     if (serverJob === owner) {
                         serverSocket = null
+                        _listeningPort.value = null
                         serverJob = null
                         if (clientThreadPool === pool) {
                             pool.shutdownNow()
@@ -176,6 +183,7 @@ class AndroidLocalBridgeServer private constructor() {
         serverJob = null
         runCatching { serverSocket?.close() }
         serverSocket = null
+        _listeningPort.value = null
         clientThreadPool?.shutdownNow()
         clientThreadPool = null
         Log.d(TAG, "Bridge Server stopped")

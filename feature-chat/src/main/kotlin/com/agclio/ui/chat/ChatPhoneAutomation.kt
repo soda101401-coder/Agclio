@@ -4,27 +4,22 @@ import com.agclio.data.agent.extensions.SharedMcpManager
 import com.agclio.data.agent.extensions.syncPhoneAutomation
 import com.agclio.data.automation.AutomationControl
 import com.agclio.data.local.RuntimeBridgeHooks
+import com.agclio.data.local.AgentPersistentStorage
+import com.agclio.data.local.RuntimeEnvironments
 import com.agclio.data.preferences.AuthPreferences
 import com.agclio.data.remote.AndroidLocalBridgeServer
 import com.agclio.domain.model.AgentKind
 import android.app.Application
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
-private const val PHONE_SYNC_ATTEMPTS = 6
-
-/**
- * Codex uses Rust dynamic tools. Reconcile the shared preset for the other local agents.
- * It runs after share-toggle, agent-selection and backend-ready changes, retrying transient
- * backend startup failures instead of silently leaving one model behind.
- */
+/** Host focus and legacy compatibility only; native phone calls use the Rust owner broker. */
 internal fun ChatViewModel.installPhoneAutomationSync() {
     val app = getApplication<Application>()
     AutomationControl.initialize(app)
@@ -42,62 +37,45 @@ internal fun ChatViewModel.installPhoneAutomationSync() {
     viewModelScope.coroutineContext[kotlinx.coroutines.Job]?.invokeOnCompletion {
         if (RuntimeBridgeHooks.phoneFocus === focus) RuntimeBridgeHooks.phoneFocus = null
     }
+    val bridge = AndroidLocalBridgeServer.instance
+    val prefs = AuthPreferences.getInstance(app)
     viewModelScope.launch {
         merge(
             AutomationControl.accessibilityRunning.map { Unit },
             enabledAgents.map { Unit },
             dshBackend.connected.map { Unit },
             openCodeBackend.state.map { Unit },
-            agyBackend.systemConnectionState.map { Unit },
+            agyBackend.systemConnectionState.map { it.status }.distinctUntilChanged().map { Unit },
             claudeAccount.state.map { Unit },
+            bridge.listeningPortState.map { Unit },
+            AgentPersistentStorage.observeActiveProfile(app).map { Unit },
+            RuntimeEnvironments.observeCurrent(app).map { it.id }.distinctUntilChanged().map { Unit },
+            prefs.observeRemoteMode().map { Unit },
+            prefs.observeBridgeEndpoints().map { Unit },
         ).conflate().collect {
-            reconcilePhoneAutomation(app)
+            reconcileLegacyPhoneAutomation(app, bridge)
         }
     }
 }
 
-private suspend fun ChatViewModel.reconcilePhoneAutomation(app: Application) {
-    val manager = SharedMcpManager(
-        app,
-        mcpManager,
-        claudeConfig,
-        codexBackend,
-        openCodeBackend,
-        AgentKind.entries.toSet(),
-        dshBackend,
-    )
-    if (!AutomationControl.accessibilityRunning.value) {
-        repeat(PHONE_SYNC_ATTEMPTS) { attempt ->
-            val done = try {
-                manager.syncPhoneAutomation(false, null, AgentKind.entries.toSet())
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                false
-            }
-            if (done) return
-            if (AutomationControl.accessibilityRunning.value) return
-            delay(1_000L * (attempt + 1))
-        }
-        return
-    }
+private suspend fun ChatViewModel.reconcileLegacyPhoneAutomation(app: Application, bridge: AndroidLocalBridgeServer) {
     if (AuthPreferences.isRemoteEndpoint() || AuthPreferences.currentRemoteMode) return
-    val bridge = AndroidLocalBridgeServer.instance
-    bridge.start(app)
-    val preset = withTimeoutOrNull(3_000L) {
-        while (bridge.listeningPort() == null) delay(50)
-        bridge.androidAutomationPreset()
-    } ?: return
-    repeat(PHONE_SYNC_ATTEMPTS) { attempt ->
-        val done = try {
-            manager.syncPhoneAutomation(true, preset, enabledAgents.value)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            false
-        }
-        if (done) return
-        if (!AutomationControl.accessibilityRunning.value) return
-        delay(1_000L * (attempt + 1))
+    val enabled = AutomationControl.accessibilityRunning.value
+    // Binding publishes the actual port. No fixed retries or wait-for-port polling.
+    val preset = if (enabled) {
+        bridge.start(app)
+        bridge.androidAutomationPreset() ?: return
+    } else null
+    val manager = SharedMcpManager(
+        app, mcpManager, claudeConfig, codexBackend, openCodeBackend,
+        AgentKind.entries.toSet(), dshBackend,
+    )
+    try {
+        manager.syncPhoneAutomation(enabled, preset, enabledAgents.value)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        // A real owner, backend readiness or listener event can refresh the fallback.
+        // Never replay a possibly completed native write on a timer.
     }
 }
