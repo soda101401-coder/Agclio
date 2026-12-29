@@ -310,13 +310,14 @@ async fn model_media_listen_uses_the_native_attachment_receipt_and_same_audio_jo
     let path=dir.path().join("supplied.wav");std::fs::write(&path,&wav).unwrap();
     let attachments=[SessionAttachment{id:"user-audio".into(),name:"supplied.wav".into(),path:path.to_str().unwrap().into(),mime_type:Some("audio/wav".into()),reference:true,..Default::default()}];
     let mut params=json!({});
-    for (provider,room) in [(ProviderId::Codex,"ordinary"),(ProviderId::Agy,"team-member")]{
+    for (provider,room,typed) in [(ProviderId::Codex,"ordinary",false),(ProviderId::Agy,"team-member",false),(ProviderId::Codex,"team-codex",true)]{
         let key=SessionKey::validated("work",provider,room.to_owned()).unwrap();
-        let mut input=json!("listen");
-        let keys=resources::media::prepare_prompt(&state.home_dir,&state.workspace_root,&attachments,&params,&mut input);
-        assert_eq!(keys.len(),1);
-        let token=input.as_str().unwrap().split("fileRef=").last().unwrap().lines().next().unwrap().to_owned();
-        let txn=resources::stage_native_media(Some(&state.home_dir),&key,None,&attachments,&mut params,false,keys).await.unwrap();
+        let input=if typed {json!([{"type":"text","text":"listen"}])}else{json!("listen")};
+        let (native_input,txn)=resources::stage_native_input(Some(&state.home_dir),Some(&state.workspace_root),&key,None,&attachments,&mut params,&input).await.unwrap();
+        let native_input=native_input.unwrap();
+        if typed {assert_eq!(native_input[0],input[0]);}
+        let text=if typed {native_input.as_array().unwrap().last().unwrap()["text"].as_str().unwrap()}else{native_input.as_str().unwrap()};
+        let token=text.split("fileRef=").last().unwrap().lines().next().unwrap().to_owned();
         let rejected=mcp::handle_mcp_tool(&state,json!(1),"media_listen",json!({"fileRef":path.to_str(),"startMs":0,"endMs":1})).await;
         let bytes=axum::body::to_bytes(rejected.into_body(),4096).await.unwrap();
         assert_eq!(serde_json::from_slice::<Value>(&bytes).unwrap()["result"]["isError"],true);

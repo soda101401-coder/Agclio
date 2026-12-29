@@ -4,6 +4,8 @@ import com.agclio.data.json.str
 import com.agclio.data.agent.AgentPreferences
 import com.agclio.data.agent.acp.AcpPreferences
 import com.agclio.data.agent.team.*
+import com.agclio.data.agent.team.isTeamNativeMedia
+import com.agclio.data.agent.team.retainTeamMediaResources
 import com.agclio.data.preferences.AuthPreferences
 import com.agclio.data.session.*
 import com.agclio.domain.model.AgentKind
@@ -80,7 +82,7 @@ internal class OpenCodeTeamProvider(private val app:Application):NativeTeamProvi
         private fun counter(s:SessionSnapshot)=marker(s)?.get("counter")?.jsonPrimitive?.longOrNull?:0L
         private suspend fun send(text:String,attachments:List<ChatAttachment>,mode:TeamDeliveryMode):Boolean{
             check(!cancelled.get()&&!closed.get());snapshot();val msgId=OpenCodeSessionFacade.newId("msg",descending=false)
-            dispatch.dispatchSend(key,checkNotNull(target.runtimeId),JsonPrimitive(formatTeamPromptWithAttachments(text,attachments)),attachments.filter{it.isImage&&!it.base64.isNullOrBlank()}.map{it.toSessionAttachment()},buildJsonObject{put("id",msgId);put("directory",cwd)},extraHeaders=headers).getOrThrow()
+            dispatch.dispatchSend(key,checkNotNull(target.runtimeId),JsonPrimitive(formatTeamPromptWithAttachments(text,attachments)),attachments.filter{it.isTeamNativeMedia() || (it.isImage&&!it.base64.isNullOrBlank())}.map{it.toSessionAttachment()},buildJsonObject{retainTeamMediaResources(app,attachments);put("id",msgId);put("directory",cwd)},extraHeaders=headers).getOrThrow()
             if(mode==TeamDeliveryMode.STEER)client.nativeAction(key,"inbox_update",buildJsonObject{put("itemId",msgId);put("delivery","steer")},headers).getOrThrow()
             return true
         }

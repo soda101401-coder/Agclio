@@ -22,6 +22,9 @@ import com.agclio.data.agent.team.TeamTurnObservation
 import com.agclio.data.agent.team.DotTurnObserver
 import com.agclio.data.agent.team.resolveValidatedTeamCwd
 import com.agclio.data.agent.team.workflowMcpEntry
+import com.agclio.data.agent.team.isTeamNativeMedia
+import com.agclio.data.agent.team.teamNativeMediaInputs
+import com.agclio.data.agent.team.retainTeamMediaResources
 import com.agclio.data.agent.team.requiredCodexWorkflow
 import com.agclio.data.local.RustCodexRuntime
 import com.agclio.data.local.RustPublicServices
@@ -350,7 +353,7 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
             val items = ArrayList<kotlinx.serialization.json.JsonElement>(1 + attachments.size)
             var base64Budget = 4 * 1024 * 1024
             attachments.forEach { att ->
-                if (!att.isImage) return@forEach
+                if (!att.isImage || att.isTeamNativeMedia()) return@forEach
                 val b64 = att.base64?.takeIf { it.isNotBlank() }
                 if (b64 != null && b64.length <= base64Budget) {
                     base64Budget -= b64.length
@@ -387,8 +390,9 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
                 return NativeTeamOutcome(TeamSessionStatus.FAILED, "Codex runtime binding is unavailable.")
             }
             return observeTurn(update, onText, begin = {
-                val startResult = dispatch.dispatchSend(key, binding.runtime.id, buildCodexInput(prompt, attachments),
+                val startResult = dispatch.dispatchSend(key, binding.runtime.id, buildCodexInput(prompt, attachments), attachments.teamNativeMediaInputs(),
                     params = buildJsonObject {
+                        retainTeamMediaResources(app, attachments)
                         put("cwd", cwd)
                         model?.let { put("model", it) }
                         reasoningEffort?.let { put("effort", it) }
@@ -444,7 +448,8 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
                 return@withLock false
             }
             val receiptId = "agclio-team-${UUID.randomUUID()}"
-            val accepted = dispatch.dispatchSend(key, binding.runtime.id, buildCodexInput(text, attachments), params = buildJsonObject {
+            val accepted = dispatch.dispatchSend(key, binding.runtime.id, buildCodexInput(text, attachments), attachments.teamNativeMediaInputs(), params = buildJsonObject {
+                retainTeamMediaResources(app, attachments)
                 put("teamDeliveryMode", if (mode == TeamDeliveryMode.INTERRUPT) "interrupt" else "queue")
                 put("receiptId", receiptId)
             }, extraHeaders = route)

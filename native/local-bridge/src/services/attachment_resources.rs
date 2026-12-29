@@ -160,6 +160,23 @@ pub(crate) async fn stage_native_media(home:Option<&PathBuf>,key:&SessionKey,sna
     native_async(home.clone(),Operation::StageBound{txn:txn.clone(),owner:owner.clone(),keys}).await?;
     Ok(Some(NativeTxn{txn,owner,creating}))
 }
+/// Both normal and Team native sends use the same attachment admission and optional media reference.
+pub(crate) async fn stage_native_input(home:Option<&PathBuf>, workspace:Option<&Path>,key:&SessionKey,snapshot:Option<&SessionSnapshot>,attachments:&[SessionAttachment],params:&mut Value,input:&Value)->io::Result<(Option<Value>,Option<NativeTxn>)>{
+    let mut media_input=None;
+    let media_refs=if attachments.iter().any(|att|att.mime_type.as_deref().is_some_and(|m|m.starts_with("audio/")||m.starts_with("video/"))) && media::is_local_owner(key,snapshot){
+        match (home,workspace){
+            (Some(home),Some(workspace))=>{
+                let mut prepared=input.clone();
+                let refs=media::prepare_prompt(home,workspace,attachments,params,&mut prepared);
+                if !refs.is_empty(){media_input=Some(prepared);}
+                refs
+            }
+            _=>Default::default(),
+        }
+    }else{Default::default()};
+    let staged=stage_native_media(home,key,snapshot,attachments,params,false,media_refs).await?;
+    Ok((media_input,staged))
+}
 pub(crate) async fn finish_native(home:Option<&PathBuf>,txn:Option<NativeTxn>,key:&SessionKey,snapshot:Option<&SessionSnapshot>)->bool{
     let (Some(home),Some(txn))=(home,txn) else{return true};
     let owner=native_owner(key,snapshot);

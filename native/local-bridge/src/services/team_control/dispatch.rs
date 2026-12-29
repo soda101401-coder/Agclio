@@ -65,7 +65,7 @@ pub(super) async fn handle_dispatch(
     ctx.team_dispatch=true;
     ctx.host_requests=None;
     let result = match req.action {
-        DispatchAction::Send { input, params, attachments, timeout_ms } => {
+        DispatchAction::Send { input, mut params, attachments, timeout_ms } => {
             if let Err(err)=runtime.ensure_no_voice_dispatch(&key,&ctx){return err_response(err);}
             // ACP's ordinary session API accepts executionId as an override.
             // Do not let it replace the execution just admitted for Team.
@@ -75,7 +75,14 @@ pub(super) async fn handle_dispatch(
                 return err_json(StatusCode::BAD_REQUEST, "Team dispatch cannot replace its native execution");
             }
             let (input, memory) = runtime.prepare_team_dot_memory(&ctx, &key, input, req.dot_memory).await;
-            let result = driver.send_turn(&ctx, &key, input, attachments, params, timeout_ms).await;
+            let result=match runtime.stage_team_attachment_input(&key,&input,&attachments,&mut params).await{
+                Ok((native_input,txn,snapshot))=>{
+                    let result=driver.send_turn(&ctx,&key,native_input.unwrap_or(input),attachments,params,timeout_ms).await;
+                    runtime.settle_team_attachment_input(&key,txn,snapshot,&result).await;
+                    result
+                }
+                Err(error)=>Err(error),
+            };
             runtime.finish_team_dot_memory(memory, &result);
             result
         }

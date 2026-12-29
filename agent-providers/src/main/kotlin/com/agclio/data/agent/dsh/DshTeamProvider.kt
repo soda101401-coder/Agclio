@@ -3,6 +3,7 @@ package com.agclio.data.agent.dsh
 import com.agclio.data.agent.AgentPreferences
 import com.agclio.data.agent.acp.AcpPreferences
 import com.agclio.data.agent.team.*
+import com.agclio.data.agent.team.retainTeamMediaResources
 import com.agclio.data.local.DshLocalRuntime
 import com.agclio.data.local.RustLocalBridge
 import com.agclio.data.local.RustPublicServices
@@ -39,11 +40,11 @@ internal class DshTeamProvider(private val app:Application,private val currentHo
         val cwd=resolveValidatedTeamCwd(binding,request.worktreePath)
         val created=client.createSession(binding.profile,ProviderId.DSH,buildJsonObject{put("runtimeId",binding.runtime.id);put("cwd",cwd);if(model.isNotBlank())put("model",model);put("dshDraft",buildJsonObject{put("permissionPreset",if(request.readOnly||request.dotImMode)"read-only" else "workspace-write");preset?.let{put("agentPreset",it)};if(model.isNotBlank()){put("reasoningModel",model);request.reasoningEffort?.let{put("reasoningEffort",it)}}})}).getOrThrow()
         val owner=(created.nativeExt as? JsonObject)?.get("dshOwner") as? JsonObject?:error("DSH returned no native owner");val generation=owner.str("generation")?.takeIf(String::isNotBlank)?:error("DSH returned no native generation")
-        val child=Child(client,dispatch(host),created,binding.runtime.id,generation,{current(binding)===host},capabilities,request.teamMcpEndpoint)
+        val child=Child(app,client,dispatch(host),created,binding.runtime.id,generation,{current(binding)===host},capabilities,request.teamMcpEndpoint)
         check(child.belongs(created)&&created.key.profile==binding.profile&&created.key.provider==ProviderId.DSH&&created.key.conversationId.isNotBlank())
         try{if(request.isolatedDotBranch||request.dotImMode)DotIsolatedSessionRegistry.get(app).register(child.id);child.prepareScopedTeam();return child}catch(failure:Exception){withContext(NonCancellable){runCatching{child.close()}.exceptionOrNull()?.let(failure::addSuppressed)};throw failure}
     }
-    private class Child(private val client:AgclioSessionClient,private val dispatch:TeamDispatchClient,created:SessionSnapshot,private val runtimeId:String,private val generation:String,private val live:()->Boolean,private val baseCapabilities:TeamProviderCapabilities,private val endpoint:RustPublicServices.TeamMcpEndpoint?):NativeTeamChild,DotTurnObserver{
+    private class Child(private val app:Application,private val client:AgclioSessionClient,private val dispatch:TeamDispatchClient,created:SessionSnapshot,private val runtimeId:String,private val generation:String,private val live:()->Boolean,private val baseCapabilities:TeamProviderCapabilities,private val endpoint:RustPublicServices.TeamMcpEndpoint?):NativeTeamChild,DotTurnObserver{
         private val key=created.key;override val id=key.conversationId;override val nativeOwner=TeamNativeOwner(key.profile,key.provider.wire,key.conversationId,runtimeId,generation=generation);private val closed=AtomicBoolean();private val cancelled=AtomicBoolean();private var lastObserved=created
         override val turnFeed = TeamTurnFeed(client, key, live)
         private var scopedActor:String?=null
@@ -63,7 +64,7 @@ internal class DshTeamProvider(private val app:Application,private val currentHo
         private suspend fun native(action:String){check(live());client.nativeAction(key,action,buildJsonObject{put("generation",generation);scopedActor?.let{put("actor",it)}},runtimeId=runtimeId).getOrThrow()}
         private suspend fun send(text:String,attachments:List<ChatAttachment>,mode:TeamDeliveryMode):Boolean{
             check(live()&&!closed.get()&&!cancelled.get());snapshot()
-            val receipt=dispatch.dispatchSend(key,generation,JsonPrimitive(formatTeamPromptWithAttachments(text,attachments)),attachments.filter{!it.base64.isNullOrBlank()}.map{it.toSessionAttachment()},buildJsonObject{put("mode",if(mode==TeamDeliveryMode.STEER)"steer" else "queue");put("generation",generation)}).getOrThrow() as? JsonObject
+            val receipt=dispatch.dispatchSend(key,generation,JsonPrimitive(formatTeamPromptWithAttachments(text,attachments)),attachments.filter{!it.base64.isNullOrBlank()}.map{it.toSessionAttachment()},buildJsonObject{retainTeamMediaResources(app,attachments);put("mode",if(mode==TeamDeliveryMode.STEER)"steer" else "queue");put("generation",generation)}).getOrThrow() as? JsonObject
             return (receipt?.get("result") as? JsonObject)?.get("accepted")?.jsonPrimitive?.booleanOrNull==true
         }
         override suspend fun run(prompt:String,update:suspend(TeamSessionStatus)->Unit,onText:suspend(String)->Unit)=runWithAttachments(prompt,emptyList(),update,onText)

@@ -40,7 +40,9 @@ impl ScopedMediaFile {
 fn workspace_file(root:&Path,raw:&str)->Option<PathBuf>{
     let path=Path::new(raw);
     if !path.is_absolute()||path.components().any(|c|matches!(c,std::path::Component::ParentDir)){return None;}
-    let rel=path.strip_prefix(root).or_else(|_|path.strip_prefix("/opt/agclio/projects")).ok()?;
+    let rel=path.strip_prefix(root).ok().map(Path::to_path_buf)
+        .or_else(||path.strip_prefix("/opt/agclio/projects").ok().map(Path::to_path_buf))
+        .or_else(||root.canonicalize().ok().and_then(|canonical|path.strip_prefix(canonical).ok().map(Path::to_path_buf)))?;
     (!rel.as_os_str().is_empty()).then(||root.join(rel))
 }
 fn valid_token(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f'))}
@@ -53,9 +55,7 @@ fn prepare(home:&Path,workspace:&Path,attachments:&[SessionAttachment],params:&V
     attachments.iter().filter_map(|att|{
         let mime=att.mime_type.as_deref().unwrap_or("");
         if !mime.starts_with("audio/")&&!mime.starts_with("video/"){return None;}
-        let source=if let Some(path)=workspace_file(workspace,&att.path){
-            ScopedMediaFile::new(workspace,path,format!("external:{}",att.path))
-        }else{
+        let source=workspace_file(workspace,&att.path).and_then(|path|ScopedMediaFile::new(workspace,path,format!("external:{}",att.path))).or_else(||{
             // The exact bytes already retained by Android, not an arbitrary host path.
             let bytes=STANDARD.decode(att.base64.as_deref()?).ok()?;
             let hash=hex::encode(Sha256::digest(&bytes));
@@ -64,7 +64,7 @@ fn prepare(home:&Path,workspace:&Path,attachments:&[SessionAttachment],params:&V
             })?;
             let name=key.strip_prefix("app-blob:")?;
             ScopedMediaFile::new(home,home.join("chat_attachments/blobs").join(name),key.to_owned())
-        }?;
+        })?;
         let mut bytes=[0;32];fs::File::open("/dev/urandom").ok()?.read_exact(&mut bytes).ok()?;
         let token=hex::encode(bytes);
         let key=format!("{PREFIX}{token}:{}",serde_json::to_string(&source).ok()?);

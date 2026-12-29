@@ -122,7 +122,7 @@ internal class RustAcpTeamProvider(
             wire.selectModel(created, request.profile.modelId)
             if(scopedTeam != null)wire.attachScopedTeam(created.key,checkNotNull(request.teamMcpEndpoint))
             val child = AcpTeamChild(
-                wire, created.key, closed, live, {try{if(scopedTeam != null)wire.releaseScopedTeam(created.key)}finally{lease.release()}},
+                app, wire, created.key, closed, live, {try{if(scopedTeam != null)wire.releaseScopedTeam(created.key)}finally{lease.release()}},
                 TeamNativeOwner(binding.profile, "acp",created.key.conversationId,lease.runtimeId,executionId=lease.executionId),
                 capabilities.copy(supportsSteer = lease.supportsSteering, supportsMultiHop = scopedTeam != null),
             )
@@ -135,6 +135,7 @@ internal class RustAcpTeamProvider(
 }
 
 private class AcpTeamChild(
+    private val app: Application,
     private val wire: AcpTeamNativeWire,
     private val key: SessionKey,
     private val closed: AtomicBoolean,
@@ -157,13 +158,15 @@ private class AcpTeamChild(
         attachments: List<ChatAttachment>,
         update: suspend (TeamSessionStatus) -> Unit,
         onText: suspend (String) -> Unit,
-    ) = runTurn(prompt, attachments.map { it.toSessionAttachment() }, update, onText)
+    ) = runTurn(prompt, attachments.map { it.toSessionAttachment() }, update, onText,
+        com.agclio.data.files.AttachedFiles.existingNativeMediaResourceKeys(app, attachments))
 
     private suspend fun runTurn(
         prompt: String,
         attachments: List<SessionAttachment>,
         update: suspend (TeamSessionStatus) -> Unit,
         onText: suspend (String) -> Unit,
+        resourceKeys: List<String> = emptyList(),
     ) = coroutineScope {
         if (!live() || !active.compareAndSet(false, true)) {
             return@coroutineScope NativeTeamOutcome(TeamSessionStatus.UNCONFIRMED)
@@ -188,7 +191,7 @@ private class AcpTeamChild(
                     }
                 }
                 try {
-                    val receipt = wire.send(key, prompt, attachments, steer = false)
+                    val receipt = wire.send(key, prompt, attachments, steer = false, resourceKeys = resourceKeys)
                     when ((receipt as? JsonObject)?.scalar("stopReason")) {
                         "end_turn" -> {
                             val final = wire.snapshot(key)

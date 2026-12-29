@@ -4,6 +4,7 @@ import com.agclio.data.agent.AgentPreferences
 import com.agclio.data.agent.acp.AcpPreferences
 import com.agclio.data.agent.extensions.scopedTeamMcpName
 import com.agclio.data.agent.team.NativeTeamChild
+import com.agclio.data.agent.team.retainTeamMediaResources
 import com.agclio.data.agent.team.TeamNativeOwner
 import com.agclio.data.agent.team.NativeTeamOutcome
 import com.agclio.data.agent.team.NativeTeamProvider
@@ -220,6 +221,7 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
             check(host.isAlive && currentHost()===host)
             val mediaItems=attachments.map { it.toSessionAttachment() }
             return dispatch.dispatchSend(key,binding.runtime.id,JsonPrimitive(text),mediaItems,params=buildJsonObject {
+                retainTeamMediaResources(app,attachments)
                 put("modelEnum",modelEnum);put("autoExecutionPolicy",autoExecutionPolicy);put("deliveryStrategy",strategy);put("clientMessageId",UUID.randomUUID().toString());put("generation",hubOwner.generation);put("isSupplement",supplement)
             },extraHeaders=route)
         }

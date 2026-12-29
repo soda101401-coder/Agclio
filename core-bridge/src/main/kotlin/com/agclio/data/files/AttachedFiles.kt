@@ -611,6 +611,9 @@ object AttachedFiles {
         }
         return physical
     }
+    /** Team messages already retain their selected APP blobs; hand the existing physical keys to native send. */
+    fun existingNativeMediaResourceKeys(context:Context,attachments:List<ChatAttachment>):List<String> =
+        attachments.filter { isNativeMediaMime(it.mimeType.orEmpty()) }.mapNotNull { localKey(context,it) }.distinct()
     @Synchronized fun acceptedHostCopies(context:Context,attachments:List<ChatAttachment>){attachments.forEach{a->localKey(context,a)?.let{releaseDraftHold(it,a.id)}}}
     @Synchronized fun stageCopies(context:Context,owner:ResourceOwner,txn:String,attachments:List<ChatAttachment>){resourceCommand(context,org.json.JSONObject().put("op","stage").put("txn",txn).put("owner",owner.copy(conversationId=txn).json()).put("keys",org.json.JSONArray(resourceKeys(context,attachments))))}
     /** Durable ownership for an explicitly queued native intent. Do not enqueue

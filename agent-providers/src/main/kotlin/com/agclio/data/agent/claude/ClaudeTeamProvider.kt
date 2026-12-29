@@ -9,6 +9,9 @@ import com.agclio.data.agent.team.NativeTeamOutcome
 import com.agclio.data.agent.team.NativeTeamProvider
 import com.agclio.data.agent.team.NativeTeamRuntime
 import com.agclio.data.agent.team.workflowMcpEntry
+import com.agclio.data.agent.team.isTeamNativeMedia
+import com.agclio.data.agent.team.teamNativeMediaInputs
+import com.agclio.data.agent.team.retainTeamMediaResources
 import com.agclio.data.agent.team.TeamChildSpawnRequest
 import com.agclio.data.agent.team.TeamDeliveryMode
 import com.agclio.data.agent.team.TeamMemberProfile
@@ -240,10 +243,10 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
 
         private suspend fun sendNative(text: String, attachments: List<ChatAttachment>, mode: TeamDeliveryMode? = null): Result<kotlinx.serialization.json.JsonElement> {
             if (!liveOwner()) return Result.failure(IllegalStateException("Claude Team owner changed"))
-            val imageItems = attachments.filter { it.isImage && !it.base64.isNullOrBlank() }.map { it.toSessionAttachment().copy(path = "", url = null, reference = false) }
+            val imageItems = attachments.filter { it.isImage && !it.isTeamNativeMedia() && !it.base64.isNullOrBlank() }.map { it.toSessionAttachment().copy(path = "", url = null, reference = false) }
             return checkNotNull(dispatch).dispatchSend(
-                key, binding.runtime.id, JsonPrimitive(formatTeamPromptWithAttachments(text, attachments)), imageItems,
-                params = buildJsonObject { mode?.let { put("teamDeliveryMode", it.name.lowercase()) } }, extraHeaders = route(),
+                key, binding.runtime.id, JsonPrimitive(formatTeamPromptWithAttachments(text, attachments)), imageItems + attachments.teamNativeMediaInputs(),
+                params = buildJsonObject { retainTeamMediaResources(app, attachments); mode?.let { put("teamDeliveryMode", it.name.lowercase()) } }, extraHeaders = route(),
             )
         }
 
