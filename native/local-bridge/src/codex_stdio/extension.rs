@@ -28,6 +28,18 @@ fn receipt(confirmed: bool, value: Value) -> Value {
     json!({"success":confirmed,"contentItems":[{"type":"inputText","text":value.to_string()}]})
 }
 
+fn receipt_id(result: &Value) -> String {
+    use sha2::{Digest,Sha256};
+    let identity=json!({"scope":result["scope"],"action":result["action"],"source":result["authoredSource"],
+        "installed":result["installed"],"plugin":result["plugin"],"availability":result["availability"],
+        "success":result["success"],"stageConfirmed":result["stageConfirmed"],
+        "marketplaceRegistered":result["marketplaceRegistered"],"projectTrustConfirmed":result["projectTrustConfirmed"],
+        "projectConfigEnabled":result["projectConfigEnabled"],"nativeInventoryConfirmed":result["nativeInventoryConfirmed"],
+        "nativeRefreshConfirmed":result["nativeRefreshConfirmed"],"currentTurnRead":result["currentTurnRead"],
+        "currentTurnActivation":result["currentTurnActivation"]});
+    hex::encode(Sha256::digest(identity.to_string()))
+}
+
 fn current_skill_inventory(result: &Value, cwd: &str, installed: &Value) -> bool {
     let Some(ids)=installed.as_array().filter(|ids|!ids.is_empty()) else {return false};
     result["success"] == true && result["result"]["data"].as_array().is_some_and(|entries|
@@ -188,10 +200,7 @@ impl Codex {
         result["action"]=json!(action);
         if !self.phone_session_owned(thread)||!target.is_current(&host.owners){return None;}
         if action=="install" || action=="plugin_preview" || action=="plugin_install"{
-            use sha2::{Digest,Sha256};
-            let identity=json!({"scope":result["scope"],"action":result["action"],"source":result["authoredSource"],
-                "installed":result["installed"],"plugin":result["plugin"],"availability":result["availability"]});
-            result["receiptId"]=json!(hex::encode(Sha256::digest(identity.to_string())));
+            result["receiptId"]=json!(receipt_id(&result));
             // Keep only the actual operation receipt, not a second catalog in the
             // native snapshot. UI re-reads its existing native inventory.
             let mut event=result.clone();
@@ -212,6 +221,25 @@ impl Codex {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn stages_with_same_source_and_availability_have_distinct_stable_receipts(){
+        let staged=json!({"scope":{"profile":"default","runtimeId":"r","conversationId":"t","cwd":"/project","generation":3},
+            "action":"plugin_install","availability":"staged","success":false,"stageConfirmed":true,"marketplaceRegistered":false,
+            "projectTrustConfirmed":false,"projectConfigEnabled":false,"nativeInventoryConfirmed":false,
+            "plugin":{"id":"sample@local","sourceVersion":"sha"},"reason":"not trusted"});
+        let mut registered=staged.clone();
+        registered["marketplaceRegistered"]=json!(true);
+        registered["projectTrustConfirmed"]=json!(true);
+        registered["reason"]=json!("native identity not yet visible");
+        assert_ne!(receipt_id(&staged),receipt_id(&registered));
+        let mut changed_reason=registered.clone();
+        changed_reason["reason"]=json!("different transient diagnostic");
+        assert_eq!(receipt_id(&registered),receipt_id(&changed_reason));
+        let mut inventory=registered.clone();
+        inventory["nativeInventoryConfirmed"]=json!(true);
+        assert_ne!(receipt_id(&registered),receipt_id(&inventory));
+        assert_eq!(receipt_id(&registered),receipt_id(&registered.clone()));
+    }
     #[test]
     fn native_inventory_is_exact_enabled_workspace_readback(){
         let cwd="/opt/agclio/projects/a";
