@@ -265,7 +265,7 @@ internal fun VideoCompositionPreviewStage(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = DsRoundedIcons.PlayArrow,
+                        imageVector = DsRoundedIcons.Play,
                         contentDescription = "播放",
                         tint = Color.White,
                         modifier = Modifier.size(24.dp),

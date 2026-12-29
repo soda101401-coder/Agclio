@@ -739,7 +739,7 @@ private fun applyCenterCropTransform(
 }
 
 @Composable
-private fun SafeZoneGuideOverlay(plan: EditPlan) {
+internal fun SafeZoneGuideOverlay(plan: EditPlan) {
     Canvas(modifier = Modifier.fillMaxSize()) {
         val left = size.width * plan.safeZone.left
         val right = size.width * (1f - plan.safeZone.right)
