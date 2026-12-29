@@ -2,6 +2,7 @@ package com.agclio.core.voice
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class VoiceEngineRoutingTest {
@@ -39,6 +40,24 @@ class VoiceEngineRoutingTest {
             assertEquals(configured, resolveCallVoiceEngine(configured, false, false, false, false, true, true))
             assertFalse(allowsCascadedVoiceFallback(configured, configured))
         }
+    }
+
+    @Test fun realtimeCredentialSlotsMatchTheIndependentCallEngines() {
+        assertEquals(VoiceCredentialSlot.OPENAI_REALTIME, VoiceModeEngine.OPENAI_REALTIME.realtimeCredentialSlot)
+        assertEquals(VoiceCredentialSlot.GEMINI_LIVE, VoiceModeEngine.GEMINI_LIVE.realtimeCredentialSlot)
+        for (engine in listOf(VoiceModeEngine.AUTO, VoiceModeEngine.AGY_NATIVE,
+            VoiceModeEngine.CODEX_NATIVE, VoiceModeEngine.AGENT_CASCADED)) {
+            assertNull(engine.realtimeCredentialSlot)
+        }
+    }
+
+    @Test fun realtimeCredentialEndpointsRemainProviderSpecific() {
+        val settings = VoiceSettings(realtimeBaseUrl = "wss://realtime.example/v1", ttsBaseUrl = "https://tts.example/v1",
+            dictationBaseUrl = "https://stt.example/v1")
+        assertEquals("wss://realtime.example/v1", settings.endpointFor(requireNotNull(VoiceModeEngine.OPENAI_REALTIME.realtimeCredentialSlot)))
+        assertEquals("wss://generativelanguage.googleapis.com", settings.endpointFor(requireNotNull(VoiceModeEngine.GEMINI_LIVE.realtimeCredentialSlot)))
+        assertEquals("https://tts.example/v1", settings.endpointFor(VoiceCredentialSlot.VOICE_MODE_TTS))
+        assertEquals("https://stt.example/v1", settings.endpointFor(VoiceCredentialSlot.DICTATION_STT))
     }
 
     @Test fun providerNativeFailureCannotFallbackToSystemSpeech() {

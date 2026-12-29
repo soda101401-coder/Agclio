@@ -58,4 +58,9 @@
     <string name="voice_call_team_active_badge">团队后台 · %1$d</string>
     <string name="voice_call_team_finished">后台成员「%1$s」已完成。</string>
     <string name="voice_call_team_failed">后台成员「%1$s」执行出错了。</string>
+    <string name="voice_realtime_openai_api_key">OpenAI Realtime API Key</string>
+    <string name="voice_realtime_gemini_api_key">Gemini Live API Key</string>
+    <string name="voice_realtime_key_scope">独立语音连接，与 STT/TTS 凭据分开存储。</string>
+    <string name="voice_realtime_key_required">请输入 API Key</string>
+    <string name="voice_realtime_key_save_failed">无法保存实时语音凭据</string>
 </resources>

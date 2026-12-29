@@ -1,0 +1,77 @@
+package com.agclio.ui.settings
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.agclio.core.resources.R
+import com.agclio.core.voice.VoiceModeEngine
+import com.agclio.core.voice.VoicePreferences
+import com.agclio.theme.AgclioDesign
+import com.agclio.ui.components.AppToastHelper
+import com.agclio.ui.components.ChatToastType
+import com.agclio.ui.designsystem.DsInsetDivider
+import com.agclio.ui.designsystem.DsInputDialog
+import com.agclio.ui.designsystem.DsSettingsRow
+
+/** Independent realtime calls use their own endpoint-bound credentials, never STT/TTS keys. */
+@Composable
+internal fun RealtimeVoiceCredentialRows(engine: VoiceModeEngine) {
+    val slot = engine.realtimeCredentialSlot ?: return
+    val context = LocalContext.current
+    val title = stringResource(
+        if (engine == VoiceModeEngine.OPENAI_REALTIME) R.string.voice_realtime_openai_api_key
+        else R.string.voice_realtime_gemini_api_key,
+    )
+    val required = stringResource(R.string.voice_realtime_key_required)
+    val failure = stringResource(R.string.voice_realtime_key_save_failed)
+    var configured by remember(context, slot) { mutableStateOf(VoicePreferences.hasApiKey(context, slot)) }
+    var editing by remember(slot) { mutableStateOf(false) }
+
+    fun save(value: String) {
+        val clean = value.trim()
+        val saved = runCatching {
+            VoicePreferences.setApiKey(context, slot, clean)
+            VoicePreferences.hasApiKey(context, slot) == clean.isNotEmpty()
+        }.getOrDefault(false)
+        configured = VoicePreferences.hasApiKey(context, slot)
+        if (saved) {
+            editing = false
+        } else {
+            AppToastHelper.showToast(failure, ChatToastType.ERROR)
+        }
+    }
+
+    DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
+    DsSettingsRow(
+        title = title,
+        subtitle = stringResource(R.string.voice_realtime_key_scope),
+        trailingText = if (configured) "••••••••" else stringResource(R.string.memory_manage_not_configured),
+        showChevron = true,
+        onClick = { editing = true },
+    )
+    if (configured) {
+        DsInsetDivider(startIndent = AgclioDesign.spacing.lg)
+        DsSettingsRow(
+            title = stringResource(R.string.voice_ext_clear_key),
+            destructive = true,
+            onClick = { save("") },
+        )
+    }
+    if (editing) {
+        DsInputDialog(
+            title = title,
+            initialValue = "",
+            confirmLabel = stringResource(android.R.string.ok),
+            dismissLabel = stringResource(android.R.string.cancel),
+            placeholder = stringResource(R.string.voice_ext_api_key_placeholder),
+            secret = true,
+            validator = { if (it.isBlank()) required else null },
+            onDismiss = { editing = false },
+            onConfirm = ::save,
+        )
+    }
+}

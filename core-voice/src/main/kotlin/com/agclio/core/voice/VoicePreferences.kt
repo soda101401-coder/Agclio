@@ -63,6 +63,9 @@ object VoicePreferences {
     fun getApiKey(context: Context, slot: VoiceCredentialSlot): String =
         VoiceCredentialStore.get(context, slot)
 
+    internal fun getRealtimeCallApiKey(context: Context, engine: VoiceModeEngine): String =
+        engine.realtimeCredentialSlot?.let { getApiKey(context, it) }.orEmpty()
+
     fun setApiKey(context: Context, slot: VoiceCredentialSlot, value: String) {
         VoiceCredentialStore.set(context, slot, value)
     }

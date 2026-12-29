@@ -22,13 +22,13 @@ enum class TtsProviderKind {
 }
 
 @Serializable
-enum class VoiceModeEngine {
+enum class VoiceModeEngine(val realtimeCredentialSlot: VoiceCredentialSlot? = null) {
     AUTO,
     AGENT_CASCADED,
     AGY_NATIVE,
     CODEX_NATIVE,
-    OPENAI_REALTIME,
-    GEMINI_LIVE
+    OPENAI_REALTIME(VoiceCredentialSlot.OPENAI_REALTIME),
+    GEMINI_LIVE(VoiceCredentialSlot.GEMINI_LIVE)
 }
 
 enum class VoiceCredentialSlot {

@@ -217,6 +217,7 @@ internal fun VoiceSettingsScreen(cardBg: Color) {
                     selected = settings.voiceModeEngine,
                     onSelect = { engine -> VoicePreferences.update(context) { it.copy(voiceModeEngine = engine) } }
                 )
+                RealtimeVoiceCredentialRows(settings.voiceModeEngine)
                 DsInsetDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm), startIndent = AgclioDesign.spacing.lg)
                 DsAnchoredChoiceRow(
                     title = stringResource(R.string.voice_settings_agy_voice_label),

@@ -58,4 +58,9 @@
     <string name="voice_call_team_active_badge">Team · %1$d</string>
     <string name="voice_call_team_finished">Background teammate %1$s finished.</string>
     <string name="voice_call_team_failed">Background teammate %1$s hit an error.</string>
+    <string name="voice_realtime_openai_api_key">OpenAI Realtime API Key</string>
+    <string name="voice_realtime_gemini_api_key">Gemini Live API Key</string>
+    <string name="voice_realtime_key_scope">This independent call uses its own credential, separate from STT/TTS.</string>
+    <string name="voice_realtime_key_required">Enter an API key</string>
+    <string name="voice_realtime_key_save_failed">Unable to save the realtime voice credential</string>
 </resources>
