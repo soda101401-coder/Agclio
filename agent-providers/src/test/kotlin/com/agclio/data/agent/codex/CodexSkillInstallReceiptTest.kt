@@ -8,7 +8,7 @@ import org.junit.Test
 class CodexSkillInstallReceiptTest {
     private val receiptId = "a".repeat(64)
     private val sourceSha = "b".repeat(64)
-    private val owner = CodexSkillReceiptOwner("profile-a", "linux:a", "thread-a", "/workspace/a", 5)
+    private val owner = CodexExtensionReceiptOwner("profile-a", "linux:a", "thread-a", "/workspace/a", 5)
     private fun ext(action: String = "install", availability: String = "native-discovered", confirmed: Boolean = true): JsonObject =
         Json.parseToJsonElement("""{
            "codexOwner":{"runtimeId":"linux:a","generation":5},
@@ -22,7 +22,7 @@ class CodexSkillInstallReceiptTest {
 
     @Test fun exactNewReceiptRefreshesOnlyOnce() {
         val receipt = requireNotNull(decodeCodexSkillInstallReceipt(ext(), owner))
-        val seen = CodexSkillReceiptCursor()
+        val seen = CodexExtensionReceiptCursor()
         assertTrue(seen.needsRead(receipt))
         assertTrue(seen.consume(receipt))
         assertFalse(seen.needsRead(receipt))
@@ -32,8 +32,8 @@ class CodexSkillInstallReceiptTest {
 
     @Test fun existingReceiptDoesNotDuplicateEntryRead() {
         val receipt = requireNotNull(decodeCodexSkillInstallReceipt(ext(), owner))
-        assertFalse(CodexSkillReceiptCursor(receiptId).consume(receipt))
-        val inFlightEntry = CodexSkillReceiptCursor()
+        assertFalse(CodexExtensionReceiptCursor(receiptId).consume(receipt))
+        val inFlightEntry = CodexExtensionReceiptCursor()
         assertTrue(inFlightEntry.consumeId(receiptId))
         assertFalse(inFlightEntry.needsRead(receipt))
     }

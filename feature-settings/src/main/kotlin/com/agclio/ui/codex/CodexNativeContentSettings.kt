@@ -3,8 +3,8 @@ package com.agclio.ui.codex
 import com.agclio.core.resources.R
 import com.agclio.data.agent.codex.CodexSessionFacade
 import com.agclio.data.agent.codex.CodexSkillInstallReceipt
-import com.agclio.data.agent.codex.CodexSkillReceiptCursor
-import com.agclio.data.agent.codex.currentSkillInstallReceiptId
+import com.agclio.data.agent.codex.CodexExtensionReceiptCursor
+import com.agclio.data.agent.codex.currentExtensionReceiptId
 import com.agclio.data.agent.codex.observeSkillInstallReceipts
 import com.agclio.data.agent.codex.readSkillInstallInventory
 import com.agclio.theme.AgclioDesign
@@ -64,12 +64,12 @@ internal fun CodexNativeSkillsPanel(backend: CodexSessionFacade, inventoryRevisi
     var busy by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     val readMutex = remember(backend, settingsTarget) { Mutex() }
-    val receiptCursor = remember(backend, settingsTarget) { CodexSkillReceiptCursor(backend.currentSkillInstallReceiptId()) }
+    val receiptCursor = remember(backend, settingsTarget) { CodexExtensionReceiptCursor(backend.currentExtensionReceiptId()) }
     var installReceipt by remember(backend, settingsTarget) { mutableStateOf<CodexSkillInstallReceipt?>(null) }
     suspend fun readInventory(receipt: CodexSkillInstallReceipt? = null) {
         error = null
         // If an entry/mutation read already started after this receipt, do not read twice.
-        val readingReceiptId = receipt?.receiptId ?: backend.currentSkillInstallReceiptId()
+        val readingReceiptId = receipt?.receiptId ?: backend.currentExtensionReceiptId()
         val result = if (receipt == null) backend.nativeSkills(settingsTarget = settingsTarget)
             else backend.readSkillInstallInventory(receipt, settingsTarget)
         currentCoroutineContext().ensureActive()

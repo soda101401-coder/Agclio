@@ -45,6 +45,8 @@ internal data class CxPlugin(
     val logoPath: String? = null,
     val logoPathDark: String? = null,
     val brandColor: String? = null,
+    val sourceKind: String? = null,
+    val sourcePath: String? = null,
 ) {
     val canInstall: Boolean get() = installPolicy != "NOT_AVAILABLE" && availability != "DISABLED_BY_ADMIN"
 
@@ -94,6 +96,8 @@ internal fun parsePluginList(result: JsonElement, invalidCatalog: String, missin
                 logoPath = ui.str("logo"),
                 logoPathDark = ui.str("logoDark"),
                 brandColor = ui.str("brandColor"),
+                sourceKind = po.o("source").str("type"),
+                sourcePath = po.o("source").str("path"),
             )
         }
         CxMarketplace(name, mo.o("interface").str("displayName") ?: name, path, plugins)
@@ -142,4 +146,35 @@ internal suspend fun loadCodexPluginMarket(
             listOfNotNull(base.exceptionOrNull()?.let(standardError), additional.exceptionOrNull()?.let(curatedError)))
             .distinct(),
     ))
+}
+
+internal fun CxPluginData.exactReceiptMarket(path: String, pluginId: String, name: String, sourcePath: String): CxMarketplace? {
+    val market = marketplaces.singleOrNull { it.path == path } ?: return null
+    val plugin = all.singleOrNull { it.id == pluginId } ?: return null
+    return market.takeIf {
+        plugin in market.plugins && plugin.name == name && plugin.sourceKind == "local" && plugin.sourcePath == sourcePath
+    }
+}
+
+internal fun CxPluginData.withReceiptMarket(market: CxMarketplace): CxPluginData {
+    if (market.path == null) return this
+    val index = marketplaces.indexOfFirst { it.path == market.path }
+    val updated = marketplaces.filterNot { it.path == market.path }.toMutableList()
+    updated.add(if (index < 0) updated.size else index.coerceAtMost(updated.size), market)
+    return copy(marketplaces = updated)
+}
+
+/** Native local rows observed after a query started cannot be overwritten by that older response. */
+internal class CodexPluginReceiptCatalog {
+    private val updates = linkedMapOf<String, Pair<Long, CxMarketplace>>()
+    var revision: Long = 0
+        private set
+    fun record(market: CxMarketplace) {
+        val path = market.path ?: return
+        updates[path] = ++revision to market
+    }
+    fun applySince(data: CxPluginData, startedAt: Long): CxPluginData =
+        updates.values.filter { it.first > startedAt }.sortedBy { it.first }
+            .fold(data) { result, (_, market) -> result.withReceiptMarket(market) }
+    fun clear() { updates.clear(); revision++ }
 }

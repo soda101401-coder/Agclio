@@ -5,7 +5,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /** Native workspace receipt identity, not an application/profile-wide Skill registry. */
-data class CodexSkillReceiptOwner(
+data class CodexExtensionReceiptOwner(
     val profile: String,
     val runtimeId: String,
     val conversationId: String,
@@ -16,7 +16,7 @@ data class CodexSkillReceiptOwner(
 @ConsistentCopyVisibility
 data class CodexSkillInstallReceipt internal constructor(
     val receiptId: String,
-    val owner: CodexSkillReceiptOwner,
+    val owner: CodexExtensionReceiptOwner,
     val installed: List<String>,
     val needsDiscovery: Boolean,
 ) {
@@ -24,42 +24,48 @@ data class CodexSkillInstallReceipt internal constructor(
 }
 
 /** A mounted page already reads its inventory on entry. A new receipt may request one more read. */
-class CodexSkillReceiptCursor(initialReceiptId: String? = null) {
+class CodexExtensionReceiptCursor(initialReceiptId: String? = null) {
     private val seen = mutableSetOf<String>().apply { initialReceiptId?.let(::add) }
-    fun needsRead(receipt: CodexSkillInstallReceipt): Boolean = receipt.receiptId !in seen
+    fun needsRead(receipt: CodexSkillInstallReceipt): Boolean = needsReadId(receipt.receiptId)
+    fun needsReadId(receiptId: String): Boolean = receiptId !in seen
     fun consume(receipt: CodexSkillInstallReceipt): Boolean = consumeId(receipt.receiptId)
     fun consumeId(receiptId: String): Boolean = seen.add(receiptId)
 }
 
-private fun JsonObject.scalar(key: String): String? = (get(key) as? JsonPrimitive)?.content
-private val sha256 = Regex("[0-9a-f]{64}")
+internal fun JsonObject.receiptScalar(key: String): String? = (get(key) as? JsonPrimitive)?.content
+internal val extensionReceiptSha256 = Regex("[0-9a-f]{64}")
 private val skillId = Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 
-internal fun decodeCodexSkillInstallReceipt(
+internal fun scopedExtensionReceipt(
     ext: JsonObject,
-    expected: CodexSkillReceiptOwner,
-): CodexSkillInstallReceipt? {
+    expected: CodexExtensionReceiptOwner,
+): Pair<JsonObject, String>? {
     val native = ext["codexOwner"] as? JsonObject ?: return null
-    if (native.scalar("runtimeId") != expected.runtimeId || native.scalar("generation")?.toLongOrNull() != expected.generation) return null
+    if (native.receiptScalar("runtimeId") != expected.runtimeId || native.receiptScalar("generation")?.toLongOrNull() != expected.generation) return null
     val receipt = ext["extensionReceipt"] as? JsonObject ?: return null
-    if (receipt["success"] != JsonPrimitive(true) || receipt.scalar("action") != "install") return null
     val scope = receipt["scope"] as? JsonObject ?: return null
-    val actual = CodexSkillReceiptOwner(
-        scope.scalar("profile") ?: return null, scope.scalar("runtimeId") ?: return null,
-        scope.scalar("conversationId") ?: return null, scope.scalar("cwd") ?: return null,
-        scope.scalar("generation")?.toLongOrNull() ?: return null,
+    val actual = CodexExtensionReceiptOwner(
+        scope.receiptScalar("profile") ?: return null, scope.receiptScalar("runtimeId") ?: return null,
+        scope.receiptScalar("conversationId") ?: return null, scope.receiptScalar("cwd") ?: return null,
+        scope.receiptScalar("generation")?.toLongOrNull() ?: return null,
     )
     if (actual != expected) return null
-    val id = receipt.scalar("receiptId")?.takeIf(sha256::matches) ?: return null
+    val id = receipt.receiptScalar("receiptId")?.takeIf(extensionReceiptSha256::matches) ?: return null
+    return receipt to id
+}
+
+internal fun decodeCodexSkillInstallReceipt(ext: JsonObject, expected: CodexExtensionReceiptOwner): CodexSkillInstallReceipt? {
+    val (receipt, id) = scopedExtensionReceipt(ext, expected) ?: return null
+    if (receipt["success"] != JsonPrimitive(true) || receipt.receiptScalar("action") != "install") return null
     val source = receipt["authoredSource"] as? JsonObject ?: return null
-    if (source.scalar("version")?.matches(sha256) != true) return null
+    if (source.receiptScalar("version")?.matches(extensionReceiptSha256) != true) return null
     val paths = receipt["installed"] as? JsonArray ?: return null
     val installed = paths.map { (it as? JsonPrimitive)?.content?.takeIf(skillId::matches) ?: return null }
     if (installed.isEmpty()) return null
-    val pending = when (receipt.scalar("availability")) {
+    val pending = when (receipt.receiptScalar("availability")) {
         "native-discovered" -> if (receipt["nativeInventoryConfirmed"] == JsonPrimitive(true)) false else return null
         "next-session" -> if (receipt["nativeInventoryConfirmed"] == JsonPrimitive(false)) true else return null
         else -> return null
     }
-    return CodexSkillInstallReceipt(id, actual, installed, pending)
+    return CodexSkillInstallReceipt(id, expected, installed, pending)
 }

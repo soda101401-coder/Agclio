@@ -134,7 +134,9 @@ fun CodexPluginsPage(backend: CodexSessionFacade, entry: CodexPluginEntry? = nul
         is CodexPluginEntry.Source -> entry.takeIf { it.matches(runtime.id, remote, endpoint) }
         else -> entry
     }
-    key(backend, runtime.id, remote, endpoint, validEntry) {
+    val project by com.agclio.data.daemon.IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
+    val ownerEpoch = com.agclio.ui.settings.observedSettingsReadEpoch(context)
+    key(backend, runtime.id, remote, endpoint, validEntry, project?.path, ownerEpoch) {
         CodexPluginsContent(backend, runtime.id, remote, endpoint, validEntry)
     }
 }
@@ -230,6 +232,8 @@ private fun CodexPluginsContent(
         }
     }
 
+    val receiptPage = rememberCodexPluginReceiptPage(backend, runtimeId, targetBinding, remote,
+        dataByTab, { inventoryRevision }, ::parseCatalog)
     suspend fun reload(index: Int = tab) {
         if (loadingByTab[index] == true) return
         loadingByTab[index] = true
@@ -237,6 +241,7 @@ private fun CodexPluginsContent(
         try {
             do {
                 val revision = inventoryRevision
+                val receiptRevision = receiptPage.catalog.revision
                 val response = when (index) {
                     0 -> {
                         val installed = pluginRpc("plugin/installed", buildJsonObject { }, 90_000)
@@ -258,13 +263,13 @@ private fun CodexPluginsContent(
                                 friendly(it, oldCodexMessage, noResponse),
                             )
                         },
-                        showPartial = { if (revision == inventoryRevision) dataByTab[index] = it },
+                        showPartial = { if (revision == inventoryRevision) dataByTab[index] = receiptPage.catalog.applySince(it, receiptRevision) },
                     )
                     else -> parseCatalog(pluginRpc("plugin/list", CODEX_LOCAL_MARKET_PARAMS, 90_000))
                 }
                 // Do not let a read started before installation overwrite the new inventory.
                 if (revision == inventoryRevision) {
-                    response.onSuccess { dataByTab[index] = it }
+                    response.onSuccess { dataByTab[index] = receiptPage.catalog.applySince(it, receiptRevision) }
                         .onFailure { errorsByTab[index] = friendly(it, oldCodexMessage, noResponse) }
                     break
                 }
@@ -284,6 +289,7 @@ private fun CodexPluginsContent(
     suspend fun refreshAfterMutation() {
         // Other tabs reload when opened; the current tab retains its last result if refresh fails.
         inventoryRevision++
+        receiptPage.clearAfterMutation()
         val index = tab
         dataByTab.keys.toList().filter { it != index }.forEach { dataByTab.remove(it) }
         reload(index)
@@ -374,6 +380,7 @@ private fun CodexPluginsContent(
             style = DsSlidingSelectorStyle.HighContrast,
             modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = AgclioDesign.spacing.sm),
         )
+        CodexPluginReceiptHint(receiptPage.receipt, data, loading)
         if (data == null && tab != 2) {
             Column(Modifier.padding(SettingsDesign.PageGutter)) {
                 if (error != null) {

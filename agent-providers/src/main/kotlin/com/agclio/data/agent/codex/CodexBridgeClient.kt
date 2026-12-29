@@ -541,7 +541,7 @@ class CodexBridgeClient(
     internal suspend fun readOnBinding(binding: RustCodexRuntime.Binding, method: String,
         params: JsonElement, timeoutMs: Long): JsonElement = withContext(Dispatchers.IO) {
         require(method in setOf("config/read", "fs/readDirectory", "fs/getMetadata", "fs/readFile",
-            "thread/read", "thread/turns/list", "mcpServerStatus/list", "skills/list"))
+            "thread/read", "thread/turns/list", "mcpServerStatus/list", "skills/list", "plugin/list"))
         requirePinnedBinding(binding)
         val body = buildJsonObject {
             put("method", method)

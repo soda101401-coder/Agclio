@@ -16,21 +16,31 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /** Read receipt IDs from the Rust snapshot; no file polling or Kotlin extension registry. */
-fun CodexSessionFacade.currentSkillInstallReceiptId(): String? =
-    (((rustBackend.nativeExt.value as? JsonObject)?.get("extensionReceipt") as? JsonObject)
-        ?.get("receiptId") as? JsonPrimitive)?.content
+private fun CodexSessionFacade.currentExtensionReceipt(): JsonObject? =
+    (rustBackend.nativeExt.value as? JsonObject)?.get("extensionReceipt") as? JsonObject
 
-private suspend fun CodexSessionFacade.settingsSkillOwner(thread: String, settingsTarget: String):
-    Pair<CodexSkillReceiptOwner, RustCodexRuntime.Binding>? {
+fun CodexSessionFacade.currentExtensionReceiptId(): String? = currentExtensionReceipt()?.receiptScalar("receiptId")
+
+/** An unregistered staged source did not change native inventory, so it cannot consume the entry's read. */
+fun CodexSessionFacade.currentRegisteredPluginReceiptId(): String? = currentExtensionReceipt()?.takeIf {
+    it.receiptScalar("action") == "plugin_install" && it["marketplaceRegistered"] == JsonPrimitive(true)
+}?.receiptScalar("receiptId")
+
+private suspend fun CodexSessionFacade.settingsExtensionOwner(thread: String, settingsTarget: String):
+    Pair<CodexExtensionReceiptOwner, RustCodexRuntime.Binding>? {
     if (settingsTarget != mcpSettingsTarget()) return null
     val binding = existingNativeThreadBinding(thread) ?: return null
     if (binding.runtime.id != settingsTarget) return null
     val cwd = nativePluginSettingsCwd(binding) ?: return null
-    return CodexSkillReceiptOwner(binding.profile, binding.runtime.id, thread, cwd, binding.generation) to binding
+    return CodexExtensionReceiptOwner(binding.profile, binding.runtime.id, thread, cwd, binding.generation) to binding
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
-fun CodexSessionFacade.observeSkillInstallReceipts(settingsTarget: String): Flow<CodexSkillInstallReceipt?> =
+private fun <T> CodexSessionFacade.observeExtensionReceipts(
+    settingsTarget: String,
+    expectedBindingId: String? = null,
+    decode: (JsonObject, CodexExtensionReceiptOwner) -> T?,
+): Flow<T?> =
     store.currentConversation.map { it?.id?.takeIf(::isCurrentNativeThreadIntent) }.distinctUntilChanged()
         .flatMapLatest { thread ->
             if (thread == null) flowOf(null) else rustBackend.observeFocusedSnapshot(thread).map { snapshot ->
@@ -42,25 +52,53 @@ fun CodexSessionFacade.observeSkillInstallReceipts(settingsTarget: String): Flow
                 snapshot.key to JsonObject(mapOf("codexOwner" to native, "extensionReceipt" to receipt))
             }.distinctUntilChanged().map { event ->
                 val (key, ext) = event ?: return@map null
-                val (owner, _) = settingsSkillOwner(thread, settingsTarget) ?: return@map null
+                val (owner, binding) = settingsExtensionOwner(thread, settingsTarget) ?: return@map null
+                if (expectedBindingId != null && binding.bindingId != expectedBindingId) return@map null
                 if (key.profile != owner.profile || key.conversationId != owner.conversationId) return@map null
-                decodeCodexSkillInstallReceipt(ext, owner)
+                decode(ext, owner)
             }
         }.distinctUntilChanged()
+
+fun CodexSessionFacade.observeSkillInstallReceipts(settingsTarget: String): Flow<CodexSkillInstallReceipt?> =
+    observeExtensionReceipts(settingsTarget, decode = ::decodeCodexSkillInstallReceipt)
+
+fun CodexSessionFacade.observePluginInstallReceipts(settingsTarget: String, bindingId: String): Flow<CodexPluginInstallReceipt?> =
+    observeExtensionReceipts(settingsTarget, bindingId, ::decodeCodexPluginInstallReceipt)
 
 /** Only the still-existing, exactly matching native binding may answer an install event. */
 suspend fun CodexSessionFacade.readSkillInstallInventory(
     receipt: CodexSkillInstallReceipt,
     settingsTarget: String,
 ): Result<List<CodexSessionFacade.NativeSkill>?> = runCatching {
-    val (owner, binding) = settingsSkillOwner(receipt.owner.conversationId, settingsTarget) ?: return@runCatching null
+    val (owner, binding) = settingsExtensionOwner(receipt.owner.conversationId, settingsTarget) ?: return@runCatching null
     if (owner != receipt.owner) return@runCatching null
     val reply = runCatching {
         client.readOnBinding(binding, "skills/list", buildJsonObject {
             put("cwds", JsonArray(listOf(JsonPrimitive(owner.cwd))))
         }, timeoutMs = 7_000L)
     }.onFailure { if (it is CancellationException) throw it }
-    val (after, current) = settingsSkillOwner(owner.conversationId, settingsTarget) ?: return@runCatching null
+    val (after, current) = settingsExtensionOwner(owner.conversationId, settingsTarget) ?: return@runCatching null
     if (after != owner || current.bindingId != binding.bindingId) return@runCatching null
     decodeCodexNativeSkillsInventory(reply.getOrThrow(), exactCwd = owner.cwd)
+}.onFailure { if (it is CancellationException) throw it }
+
+/** Observe the existing local catalog only; native core already performed its refresh. */
+suspend fun CodexSessionFacade.readPluginInstallInventory(
+    receipt: CodexPluginInstallReceipt,
+    settingsTarget: String,
+    expectedBindingId: String,
+): Result<kotlinx.serialization.json.JsonElement?> = runCatching {
+    if (!receipt.marketplaceRegistered) return@runCatching null
+    val (owner, binding) = settingsExtensionOwner(receipt.owner.conversationId, settingsTarget) ?: return@runCatching null
+    if (owner != receipt.owner || binding.bindingId != expectedBindingId) return@runCatching null
+    val reply = runCatching {
+        client.readOnBinding(binding, "plugin/list", buildJsonObject {
+            put("cwds", JsonArray(listOf(JsonPrimitive(owner.cwd))))
+            put("marketplaceKinds", JsonArray(listOf(JsonPrimitive("local"))))
+            put("forceRefetch", false)
+        }, timeoutMs = 20_000L)
+    }.onFailure { if (it is CancellationException) throw it }
+    val (after, current) = settingsExtensionOwner(owner.conversationId, settingsTarget) ?: return@runCatching null
+    if (after != owner || current.bindingId != expectedBindingId) return@runCatching null
+    reply.getOrThrow()
 }.onFailure { if (it is CancellationException) throw it }

@@ -51,4 +51,9 @@
         <item quantity="one">%1$d plugin</item>
         <item quantity="other">%1$d plugins</item>
     </plurals>
+    <string name="agclio_codex_plugin_receipt_staged">%1$s source validated; the project marketplace is not registered.</string>
+    <string name="agclio_codex_plugin_receipt_registered">%1$s registered in the project marketplace; installation is not confirmed.</string>
+    <string name="agclio_codex_plugin_receipt_project_unconfirmed">%1$s is enabled in project configuration; native installation is not confirmed.</string>
+    <string name="agclio_codex_plugin_receipt_source_unconfirmed">%1$s exists in the native inventory, but the new source refresh is not confirmed.</string>
+    <string name="agclio_codex_plugin_receipt_readback_missing">%1$s has a native installation receipt, but this catalog has not confirmed the same project plugin.</string>
 </resources>

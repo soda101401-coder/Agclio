@@ -50,4 +50,9 @@
     <plurals name="agclio_codex_plugins_count">
         <item quantity="other">%1$d 个插件</item>
     </plurals>
+    <string name="agclio_codex_plugin_receipt_staged">%1$s 源码已核验，项目市场尚未登记。</string>
+    <string name="agclio_codex_plugin_receipt_registered">%1$s 已登记到项目市场，尚未确认安装。</string>
+    <string name="agclio_codex_plugin_receipt_project_unconfirmed">%1$s 已在项目配置中启用，原生安装尚未确认。</string>
+    <string name="agclio_codex_plugin_receipt_source_unconfirmed">%1$s 原生安装已确认，但新源码刷新尚未确认。</string>
+    <string name="agclio_codex_plugin_receipt_readback_missing">%1$s 已有原生安装回执，但当前目录尚未确认同一项目插件。</string>
 </resources>
