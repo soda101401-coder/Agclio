@@ -316,6 +316,11 @@ object VideoExportHost {
                     put(asset.assetId, VideoSourceAccess.authorized(context, asset.probe.contentUri))
                 }
             }
+            for (refId in referencedAssetIds) {
+                if (!containsKey(refId)) {
+                    VideoSfxLibrary.resolveUriIfBuiltin(context, refId)?.let { put(refId, it) }
+                }
+            }
         }
         val dir = exportDirectory(context).apply { mkdirs() }
         val output = File.createTempFile("agclio_export_", ".mp4", dir)

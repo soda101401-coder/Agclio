@@ -454,6 +454,7 @@ fun VideoStudioScreen(
                     onIndexAssetPool = { controller.indexAssetPool() },
                     onCancelIndexAssetPool = controller::cancelIndexAssetPool,
                     onOpenOnlineVoiceover = { controller.openSheet(VideoStudioSheet.VOICEOVER) },
+                    onOpenBuiltinSfx = { controller.openSheet(VideoStudioSheet.SFX) },
                     onImportVoiceover = { importVoiceoverLauncher.launch(arrayOf("audio/*", "video/*")) },
                     onExportLosslessSlices = controller::batchExportLosslessSlices,
                     onAddVideoAsset = { addVideoAssetLauncher.launch(arrayOf("video/*")) },
@@ -471,6 +472,15 @@ fun VideoStudioScreen(
                     isSynthesizing = state.isSynthesizingVoiceover,
                     onSaveConfig = controller::saveAzureTtsConfig,
                     onSynthesize = controller::synthesizeVoiceover,
+                    onDismiss = controller::dismissSheet,
+                )
+            }
+        }
+        VideoStudioSheet.SFX -> {
+            if (state.plan != null) {
+                VideoSfxSheet(
+                    isApplying = state.isApplyingPatch,
+                    onAddSfx = controller::addBuiltinSfx,
                     onDismiss = controller::dismissSheet,
                 )
             }

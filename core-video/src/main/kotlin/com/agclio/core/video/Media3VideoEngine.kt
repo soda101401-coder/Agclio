@@ -214,6 +214,13 @@ object Media3VideoEngine {
                     putIfAbsent(asset.assetId, Uri.parse(raw))
                 }
             }
+            for (clip in plan.audioTracks) {
+                if (!containsKey(clip.assetId)) {
+                    VideoSfxLibrary.resolveUriIfBuiltin(context, clip.assetId)?.let { uri ->
+                        put(clip.assetId, uri)
+                    }
+                }
+            }
             putAll(assetUris)
         }
 

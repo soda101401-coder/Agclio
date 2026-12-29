@@ -51,7 +51,7 @@ description: Edit short-form vertical videos (talking-head, feed ads, script-to-
      - 自定义曲线用 `nodes` 替换预设和动作点。例 4 秒选区用 `[{"offsetMs":0,"speed":1},{"offsetMs":1800,"speed":0.5},{"offsetMs":4000,"speed":2}]`。节点从 0 递增到选区时长，速度为绝对倍率 0.25–4。检查警告和新时长，按新时间抽帧复核。整段重新设恒速会清除该段曲线。
      - `set_clip_speed`（`0.25x–4.0x`）/ `set_clip_audio`（任意片段静音或调音量，配合 `addAudioTracks` 实现 A 的音频配 B 的画面）/ `set_clip_color`（`warm`/`cool`/`cinematic`/`vivid`/`bw`）/ `set_clip_transform`。
    - **2 路画中画（`addPipTracks` / `removePipTrackIds`）**：`{pipId, assetId, srcStartMs, srcEndMs, outStartMs, outEndMs, x, y, scale, rotationDegrees, opacity, muted, cropRect, mask, keyframes}`。静态图片画中画自动走零硬解叠加层；视频画中画在移动端限制最多 1 路并发以防解码器 OOM。
-   - **独立音轨与自动闪避（`addAudioTracks` / `ducking`）**：任意素材音频、离线 AI 配音（`voiceover`）、循环 BGM（`bgm`）、音效（`sfx`），人声说话时 BGM 自动闪避。
+   - **独立音轨、内置 CC0 音效与自动闪避（`addAudioTracks` / `ducking`）**：任意素材音频、AI 配音（`voiceover`）、循环 BGM（`bgm`）、音效（`sfx`），人声说话时 BGM 自动闪避。内置 18 个免版权 CC0 短视频高频音效（可调 `video_session(action="list_sfx")` 查看，直接用 `assetId` 如 `sfx_whoosh_soft`、`sfx_swipe_ui`、`sfx_pop_bubble`、`sfx_pop_tiny`、`sfx_click_wood`、`sfx_shutter_dslr`、`sfx_chime_notify`、`sfx_chime_success`、`sfx_riser_synth`、`sfx_braam_hit`、`sfx_impact_punch`、`sfx_scratch_stop`、`sfx_sting_dramatic`、`sfx_keyboard_type` 配合 `role="sfx"` 与 `wordAnchor` 直接挂轨，无需先 `add_asset`）。
    - **花字与动态贴纸/贴图（`addOverlays` / `removeOverlayIds`）**：支持 `title` / `callout` / `lower_third` / `watermark` 以及本地 PNG 贴纸/图片（`kind: "sticker" | "image"`, `assetId`, `x`, `y`, `scale`, `rotationDegrees`, `opacity`, `entranceAnim: "none"|"pop"|"slide_up"|"fade"`, `mask`, `keyframes`）。
 5. **`video_storyboard`**（分镜卡片、可审分镜表与 16:9→9:16 自动追踪裁切）：
    - **3×3 编号拼图优先→沉淀文本镜头卡（低 Token 复盘）**：

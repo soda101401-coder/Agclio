@@ -322,6 +322,7 @@ internal fun VideoAssetsSheet(
     onIndexAssetPool: () -> Unit,
     onCancelIndexAssetPool: () -> Unit = {},
     onOpenOnlineVoiceover: () -> Unit = {},
+    onOpenBuiltinSfx: () -> Unit = {},
     onImportVoiceover: () -> Unit = {},
     onExportLosslessSlices: () -> Unit,
     onAddVideoAsset: () -> Unit,
@@ -354,14 +355,27 @@ internal fun VideoAssetsSheet(
                 enabled = !isAddingAsset,
                 modifier = Modifier.fillMaxWidth(),
             )
-            DsButton(
-                text = "导入本地配音文件",
-                onClick = onImportVoiceover,
-                kind = DsButtonKind.SECONDARY,
-                size = DsButtonSize.COMPACT,
-                enabled = !isAddingAsset,
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-            )
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+            ) {
+                DsButton(
+                    text = "导入本地配音",
+                    onClick = onImportVoiceover,
+                    kind = DsButtonKind.SECONDARY,
+                    size = DsButtonSize.COMPACT,
+                    enabled = !isAddingAsset,
+                    modifier = Modifier.weight(1f),
+                )
+                DsButton(
+                    text = "内置音效（18）",
+                    onClick = onOpenBuiltinSfx,
+                    kind = DsButtonKind.SECONDARY,
+                    size = DsButtonSize.COMPACT,
+                    enabled = !isAddingAsset,
+                    modifier = Modifier.weight(1f),
+                )
+            }
             DsSectionHeader("导入辅助素材")
             Row(
                 modifier = Modifier

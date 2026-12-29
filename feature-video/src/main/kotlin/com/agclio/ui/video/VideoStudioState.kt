@@ -84,6 +84,7 @@ enum class VideoStudioSheet {
     PACING,
     ASSETS,
     VOICEOVER,
+    SFX,
     SHOT_PICKER,
     EXPORT,
     ASR_CONFIG,
@@ -1169,6 +1170,42 @@ class VideoStudioController(
 
     fun clearAudioTracks() {
         applyPatch(EditPatch(clearAudioTracks = true))
+    }
+
+    fun addBuiltinSfx(sfx: com.agclio.core.video.BuiltinSfx) {
+        val plan = state.plan ?: return
+        val outStartMs = mapSourceToOutputMs(plan, state.currentSourceMs)
+        val clipId = "${sfx.assetId}_${System.currentTimeMillis() % 100_000}"
+        val clip = com.agclio.core.video.AudioTrackClip(
+            clipId = clipId,
+            assetId = sfx.assetId,
+            role = com.agclio.core.video.AudioTrackRole.SFX,
+            srcStartMs = 0L,
+            srcEndMs = sfx.durationMs,
+            outStartMs = outStartMs,
+            outEndMs = outStartMs + sfx.durationMs,
+            volume = 0.85f,
+            looping = false,
+            fadeInMs = 0,
+            fadeOutMs = 60,
+            duckUnderSpeech = false,
+        )
+        applyPatch(EditPatch(addAudioTracks = listOf(clip)))
+        state = state.copy(
+            activeSheet = VideoStudioSheet.NONE,
+            syncBannerMessage = "已添加音效 · ${sfx.titleZh}",
+        )
+    }
+
+    private fun mapSourceToOutputMs(plan: EditPlan, sourceMs: Long): Long {
+        for (seg in plan.keptSegments) {
+            if (sourceMs in seg.srcStartMs..seg.srcEndMs) {
+                val delta = (sourceMs - seg.srcStartMs).coerceAtLeast(0L)
+                val speed = seg.speed.coerceIn(0.25f, 4f)
+                return seg.outStartMs + (delta / speed).toLong()
+            }
+        }
+        return plan.keptSegments.lastOrNull { it.srcEndMs <= sourceMs }?.outEndMs ?: 0L
     }
 
     fun setShotSamplingMode(mode: ShotSamplingMode) {

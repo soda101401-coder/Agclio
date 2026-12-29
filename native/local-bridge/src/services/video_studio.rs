@@ -47,6 +47,7 @@ mod export_options;
 use export_options::ExportBody;
 mod timeline;
 mod range_edits;
+mod sfx_catalog;
 mod storyboard;
 mod transcribe;
 mod trends;

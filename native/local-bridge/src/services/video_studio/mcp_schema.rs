@@ -13,11 +13,12 @@ pub(super) fn tool_definitions() -> Value {
         json!(
         {
             "name": "video_session",
-            "description": "Discover, rename, or delete saved video editing drafts (list/latest/rename/delete), register extra media assets (add_asset), audition a source interval (listen_audio), extract full audio & transcribe video/audio offline into clean text + timed transcript (transcribe_media, works on session assets or standalone filePath), synthesize narration voiceover directly onto the timeline (synthesize_voiceover), or roll back / switch active plan version (undo/select_version).",
+            "description": "Discover, rename, or delete saved video editing drafts (list/latest/rename/delete), list built-in CC0 sound effects (list_sfx), register extra media assets (add_asset), audition a source interval (listen_audio), extract full audio & transcribe video/audio offline into clean text + timed transcript (transcribe_media, works on session assets or standalone filePath), synthesize narration voiceover directly onto the timeline (synthesize_voiceover), or roll back / switch active plan version (undo/select_version).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "action": { "type": "string", "enum": ["list", "latest", "rename", "delete", "add_asset", "listen_audio", "transcribe_media", "synthesize_voiceover", "undo", "select_version"] },
+                    "action": { "type": "string", "enum": ["list", "latest", "rename", "delete", "list_sfx", "add_asset", "listen_audio", "transcribe_media", "synthesize_voiceover", "undo", "select_version"] },
+                    "category": { "type": "string", "enum": ["transition", "pop_ui", "impact", "chime"], "description": "Optional SFX category filter when action is list_sfx." },
                     "title": { "type": "string", "description": "Custom draft title (max 80 chars; empty string clears back to fileName) when action is rename." },
                     "planId": { "type": "string", "description": "Optional session plan ID (defaults to latest active session; not required when filePath is given for transcribe_media)." },
                     "assetId": { "type": "string", "description": "Optional asset ID for listen_audio or transcribe_media (defaults to primary video in the session)." },
@@ -133,7 +134,7 @@ pub(super) fn tool_definitions() -> Value {
             if let Value::Object(extra) = json!({
                 "addClipOps": { "type": "array", "items": { "type": "object" }, "description": "Ordered multi-clip/B-roll/speed/audio/color/transform/crop/mask/effects/keyframes/transition/split/delete/reorder operations. set_clip_speed: segmentIndex and speed (0.25–4). set_speed_range: startMs,endMs,speed in current output time, relative to segment when segmentIndex supplied. set_speed_curve: segmentIndex, optional local startMs/endMs, preset (montage,hero_time,bullet,jump_cut,flash_in,flash_out) with optional focusMs or nodes [{offsetMs,speed}] spanning the interval from 0 to duration. Offsets are relative to interval start. intensity 0–1. Check timeline duration and warnings." },
                 "clearClipOps": { "type": "boolean" },
-                "addAudioTracks": { "type": "array", "items": { "type": "object" }, "description": "Upsert independent audio tracks (BGM/voiceover/SFX) with looping, volume, fades, and duckUnderSpeech." },
+                "addAudioTracks": { "type": "array", "items": { "type": "object" }, "description": "Upsert independent audio tracks (BGM/voiceover/SFX) with looping, volume, fades, duckUnderSpeech, and optional wordAnchor. Built-in CC0 SFX assetIds (sfx_whoosh_soft, sfx_whoosh_cinematic, sfx_swoosh_sharp, sfx_swipe_ui, sfx_pop_bubble, sfx_pop_tiny, sfx_click_wood, sfx_shutter_dslr, sfx_chime_notify, sfx_chime_success, sfx_riser_synth, sfx_braam_hit, sfx_impact_punch, sfx_scratch_stop, sfx_sting_dramatic, sfx_keyboard_type, sfx_logo_glass, sfx_logo_shimmer) work directly without add_asset." },
                 "removeAudioTrackIds": { "type": "array", "items": { "type": "string" } },
                 "clearAudioTracks": { "type": "boolean" },
                 "ducking": { "type": "object", "description": "Sidechain auto-ducking config ({enabled, attackMs, releaseMs, duckDb, speechThresholdDb})." },
