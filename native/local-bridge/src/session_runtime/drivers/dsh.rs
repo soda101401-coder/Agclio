@@ -532,6 +532,10 @@ fn project_follow_frame(store: &SessionStore, key: &SessionKey, frame: &Value,ow
                     patch.insert("dshSubagentAddress".to_owned(), address);
                 }
                 for k in ["title", "agentTeam", "planMode", "suggestedActions"] {
+                    // Sequenced native titles are published by project_control_baseline above.
+                    // A late opening snapshot must not undo a newer session/control rename.
+                    if k == "title" && frame["projections"]["asOfSeq"].as_u64().is_some()
+                        && frame["projections"]["values"].is_object() { continue; }
                     if let Some(v) = values.get(k) {
                         patch.insert(k.to_owned(), v.clone());
                     }

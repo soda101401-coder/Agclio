@@ -85,6 +85,20 @@ pub(crate) fn project_claude_stream_event_owned(store: &SessionStore, key: &Sess
 fn project_system_event(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: &Value) {
     match ev["subtype"].as_str() {
         Some("api_retry") => retry::project_retry(store,key,ev),
+        Some("session_title_changed") => {
+            // The native stream reports the actual title; do not issue another rename.
+            if ev["parent_tool_use_id"].is_null()
+                && ev["session_id"].as_str().is_none_or(|id| id == key.conversation_id)
+            {
+                if let Some(title) = ev["title"].as_str().map(str::trim).filter(|title| !title.is_empty()) {
+                    let _ = store.store.apply_delta_if(
+                        key, SessionDelta::NativeExtPatched { patch: json!({"title":title}) },
+                        |current| current.is_some_and(|snapshot| store.accepts(snapshot)
+                            && snapshot.native_ext["title"].as_str() != Some(title)),
+                    );
+                }
+            }
+        }
         Some("init") => {
             let options = build_config_options(store, key, ev);
             if !options.is_empty() {

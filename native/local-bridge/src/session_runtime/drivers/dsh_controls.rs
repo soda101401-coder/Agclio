@@ -5,7 +5,7 @@ use super::*;
 // live change frame are unchanged; missing keys in a full baseline are absent.
 const CONTROL_KEYS: &[&str] = &[
     "modelSelection", "permissions", "plan", "agentPreset", "agentPresetSelectable",
-    "userQuestions", "todos", "actionCards", "goal", "inbox",
+    "userQuestions", "todos", "actionCards", "goal", "inbox", "title",
 ];
 
 fn action_cards(view: &Value) -> Value {
@@ -31,7 +31,7 @@ fn projection_value(name: &str, value: &Value) -> Value {
 }
 
 fn baseline_patch(values: &serde_json::Map<String, Value>) -> serde_json::Map<String, Value> {
-    CONTROL_KEYS.iter().map(|&name| {
+    CONTROL_KEYS.iter().filter(|&&name| name != "title" || values.contains_key(name)).map(|&name| {
         (name.to_owned(), projection_value(name, values.get(name).unwrap_or(&Value::Null)))
     }).collect()
 }
@@ -152,6 +152,32 @@ mod tests {
         assert!(snap.native_ext["goal"].is_null());
         assert_eq!(snap.native_ext["actionCards"],json!([]));
         assert_eq!(snap.native_ext["inbox"]["old"],true);
+    }
+
+
+    #[test]
+    fn native_title_projection_updates_same_session_and_rejects_older_baseline() {
+        let store=SessionStore::new();
+        let key=SessionKey::validated("default",ProviderId::Dsh,"s1").unwrap();
+        store.apply_delta(&key,SessionDelta::NativeExtPatched{
+            patch:json!({"title":"Manual title","modelSelection":{"next":{"model":"m"}}})
+        });
+        project_control_baseline(&store,&key,&json!({"asOfSeq":1,"values":{"goal":{"revision":1}}}));
+        assert_eq!(store.snapshot(&key).unwrap().native_ext["title"],"Manual title");
+        project_control_baseline(&store,&key,&json!({"asOfSeq":2,"values":{"title":"Fallback","goal":{"revision":1}}}));
+        project_control_frame(&store,vec![key.clone()],&json!({"type":"projection","sessionId":"s1","seq":3,"changes":[
+            {"key":"title","val":"New native title"},{"key":"goal","val":{"revision":2}}
+        ]}));
+        let owner=super::super::EndpointOwner::Hosted{runtime_id:"linux".into(),generation:"g1".into()};
+        let mut chat=super::super::transcript::FollowTranscript::default();
+        super::super::project_follow_frame(&store,&key,&json!({
+            "type":"snapshot","projections":{"asOfSeq":2,"values":{"title":"Fallback"}}
+        }),&owner,&mut chat);
+        let snap=store.snapshot(&key).unwrap();
+        assert_eq!(snap.native_ext["title"],"New native title");
+        assert_eq!(snap.native_ext["goal"]["revision"],2);
+        project_control_frame(&store,vec![key.clone()],&json!({"type":"projection","sessionId":"another","seq":4,"changes":[{"key":"title","val":"Foreign"}]}));
+        assert_eq!(store.snapshot(&key).unwrap().native_ext["title"],"New native title");
     }
 
     #[test]

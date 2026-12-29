@@ -376,3 +376,35 @@ fn ultracode_requested_is_native_and_not_inferred_from_effort() {
     project_claude_stream_event(&store,&key,&json!({"type":"system","subtype":"status","model":"other"}));
     assert!(!store.snapshot(&key).unwrap().config_options.iter().any(|o|o.id=="ultracode"));
 }
+
+#[test]
+fn native_session_title_change_refreshes_only_current_owner() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("owner", ProviderId::Claude, "rename-focus").unwrap();
+    let foreign = SessionKey::validated("other", ProviderId::Claude, "rename-focus").unwrap();
+    store.apply_delta(&key, SessionDelta::NativeExtPatched {
+        patch: json!({"claudeOwner":{"runtimeId":"linux-debian","generation":4},"title":"Before","model":"opus"}),
+    });
+    let event = json!({"type":"system","subtype":"session_title_changed","title":"  New title  ","session_id":"rename-focus"});
+    for (target, runtime, generation) in [
+        (&key, "linux-debian", 3), (&key, "linux-ubuntu", 4), (&foreign, "linux-debian", 4),
+    ] {
+        project_claude_stream_event_owned(&store, target, &event, Some((runtime,generation)));
+        assert_eq!(store.snapshot(&key).unwrap().native_ext["title"],"Before");
+    }
+    assert!(store.snapshot(&foreign).is_none());
+    for invalid in [
+        json!({"type":"system","subtype":"session_title_changed","title":" "}),
+        json!({"type":"system","subtype":"session_title_changed","title":"Child","session_id":"another-session"}),
+        json!({"type":"system","subtype":"session_title_changed","title":"Child","parent_tool_use_id":"tool"}),
+    ] {
+        project_claude_stream_event_owned(&store,&key,&invalid,Some(("linux-debian",4)));
+        assert_eq!(store.snapshot(&key).unwrap().native_ext["title"],"Before");
+    }
+    project_claude_stream_event_owned(&store,&key,&event,Some(("linux-debian",4)));
+    let snap=store.snapshot(&key).unwrap();
+    assert_eq!(snap.native_ext["title"],"New title");
+    assert_eq!(snap.native_ext["model"],"opus");
+    project_claude_stream_event_owned(&store,&key,&event,Some(("linux-debian",4)));
+    assert_eq!(store.snapshot(&key).unwrap().revision,snap.revision);
+}
