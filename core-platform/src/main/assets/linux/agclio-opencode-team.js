@@ -22,19 +22,19 @@ export async function installTeamTools(ctx, rpc){
  }})}});
  let hook;try{hook=await ctx.session.hook('context',async event=>{let granted=new Set();try{const result=await rpc({action:'catalog',sessionId:event.sessionID});granted=new Set((result.tools??[]).map(t=>`agclio_team_${t.name}`))}catch{}for(const name of visible)if(!granted.has(name))delete event.tools[name]});await rpc({action:'register',directory:ctx.location.directory});}catch(error){await hook?.dispose();await transform.dispose();throw error}return async()=>{await hook.dispose();await transform.dispose()};
 }
-// Phone uses the actual OpenCode tool context and native cancellation signal.
+// Device tools use the actual OpenCode tool context and native cancellation signal.
 // Schema refresh is opportunistic at native prompt admission, never another CLI probe.
 export function phoneContent(reply){
  const result=reply?.result;
- if(!result||!Array.isArray(result.content)||!result.content.length)throw new Error('Phone unavailable or outcome unconfirmed. Stop and do not replay.');
- if(result.isError)throw new Error(result.content.filter(x=>x.type==='text').map(x=>x.text).join('\n')||'Phone call failed. Stop and do not replay.');
+ if(!result||!Array.isArray(result.content)||!result.content.length)throw new Error('Device unavailable or outcome unconfirmed. Stop and do not replay.');
+ if(result.isError)throw new Error(result.content.filter(x=>x.type==='text').map(x=>x.text).join('\n')||'Device call failed. Stop and do not replay.');
  return result.content.map(part=>{
   if(part.type==='text'&&typeof part.text==='string')return {type:'text',text:part.text};
   if(part.type==='inputImage'&&typeof part.imageUrl==='string'){
    const image=part.imageUrl.match(/^data:(image\/[a-z0-9.+-]+);base64,/i);
    if(image)return {type:'file',uri:part.imageUrl,mime:image[1]};
   }
-  throw new Error('Invalid native phone result. Stop and do not replay.');
+  throw new Error('Invalid native device result. Stop and do not replay.');
  });
 }
 // Exact AndroidAutomationMcpPreset identity, not a prefix or tool-name whitelist.
@@ -49,12 +49,13 @@ export function appPhoneMcpNames(rows){
  });
 }
 export async function installPhoneTools(ctx,rpc){
- const nameOf=tool=>`agclio_phone_${tool.name}`;
+ const nameOf=tool=>`agclio_${tool.capability}_${tool.name}`;
  const effectiveName=(server,tool)=>`${server}_${tool.replace(/[^a-zA-Z0-9_-]/g,'_')}`;
  let legacyNames=[];
  const catalog=async sessionId=>{try{
   const result=await rpc({action:'phone-catalog',sessionId});
-  return Array.isArray(result.tools)?result.tools.filter(t=>typeof t.name==='string'&&typeof t.description==='string'&&t.inputSchema&&typeof t.inputSchema==='object'):[];
+  const actual=(rows,capability)=>Array.isArray(rows)?rows.filter(t=>typeof t.name==='string'&&typeof t.description==='string'&&t.inputSchema&&typeof t.inputSchema==='object').map(t=>({...t,capability})):[];
+  return [...actual(result.tools,'phone'),...actual(result.browserTools,'browser')];
  }catch{return []}};
  let definitions=await catalog(), signature=JSON.stringify(definitions), refresh=Promise.resolve();
  let registered=new Set();
@@ -63,14 +64,14 @@ export async function installPhoneTools(ctx,rpc){
   for(const tool of definitions){
    const name=nameOf(tool);if(editor.get(name))continue;
    editor.add({name,description:tool.description,input:tool.inputSchema,options:{codemode:false},execute:async(input,context)=>{
-    if(typeof context.sessionID!=='string'||typeof context.messageID!=='string'||typeof context.id!=='string'||context.automation)throw new Error('Native phone context is missing');
+    if(typeof context.sessionID!=='string'||typeof context.messageID!=='string'||typeof context.id!=='string'||context.automation)throw new Error('Native device context is missing');
     const ids={sessionId:context.sessionID,messageId:context.messageID,callId:context.id};
     const signal=context.signal;signal?.throwIfAborted();
     await ctx.permission.assert({sessionID:ids.sessionId,agent:context.agent,source:{type:'tool',messageID:ids.messageId,id:ids.callId},action:name,resources:[ids.sessionId],save:[ids.sessionId]});
     signal?.throwIfAborted();
-    const cancel=()=>{void rpc({action:'phone-cancel',...ids}).catch(()=>{})};
+    const cancel=()=>{void rpc({action:`${tool.capability}-cancel`,...ids}).catch(()=>{})};
     signal?.addEventListener('abort',cancel,{once:true});
-    try{return {content:phoneContent(await rpc({action:'phone-call',...ids,name:tool.name,arguments:input},signal))}}
+    try{return {content:phoneContent(await rpc({action:`${tool.capability}-call`,...ids,name:tool.name,arguments:input},signal))}}
     finally{signal?.removeEventListener('abort',cancel)}
    }});owned.add(name);
   }
@@ -99,6 +100,8 @@ export async function installPhoneTools(ctx,rpc){
    // Only remove a same-session legacy direct tool whose real native replacement
    // survived OpenCode's own permission/model selection. Nothing global is removed.
    for(const tool of current){
+    // The unowned development-browser MCP remains compatible until its own native owner binding.
+    if(tool.capability!=='phone')continue;
     if(!registered.has(nameOf(tool))||!Object.hasOwn(event.tools,nameOf(tool)))continue;
     for(const server of legacyNames)delete event.tools[effectiveName(server,tool.name)];
    }

@@ -43,3 +43,82 @@ test('suppress duplicate only in context with a real native replacement', async 
   await hooks.get('context')(denied);
   assert.deepEqual(Object.keys(denied.tools),[legacy,custom]);
 });
+
+test('native browser uses actual ToolContext independently of phone and preserves development MCP', async () => {
+  const definitions = [{name:'web_preview_screenshot', description:'browser', inputSchema:{type:'object'}}];
+  const tools = new Map(), hooks = new Map(), requests = [], permissions = [];
+  const effect = {dispose: async()=>{}};
+  const context = {
+    tool: {transform:async fn=>{fn({get:n=>tools.get(n),add:t=>tools.set(t.name,t)});return effect;},reload:async()=>{}},
+    mcp: {transform:async fn=>{fn({list:()=>[]});return effect;}},
+    session: {hook:async (kind,fn)=>{hooks.set(kind,fn);return effect;}},
+    permission: {assert:async request=>{permissions.push(request);}}
+  };
+  const catalog = {tools:[],browserTools:definitions};
+  await installPhoneTools(context, async(request, signal)=>{
+    requests.push(request);
+    if(request.action==='phone-catalog')return catalog;
+    if(request.action==='browser-call'&&request.callId==='cancel-a')return new Promise((resolve,reject)=>{
+      signal.addEventListener('abort',()=>reject(new Error('cancelled')),{once:true});
+    });
+    if(request.action==='browser-call')return {result:{content:[{type:'inputImage',imageUrl:'data:image/jpeg;base64,AA=='},{type:'text',text:request.sessionId}]}};
+    return {};
+  });
+  const alias = 'agclio_browser_web_preview_screenshot';
+  assert.ok(tools.has(alias));
+  assert.equal(tools.has('agclio_phone_web_preview_screenshot'),false);
+  const legacy = 'web_preview_mcp_web_preview_screenshot';
+  const event = {sessionID:'native-A',tools:{[alias]:{},[legacy]:{}}};
+  await hooks.get('context')(event);
+  assert.deepEqual(Object.keys(event.tools),[alias,legacy]);
+  const execute = tools.get(alias).execute;
+  const result = await execute({sessionId:'forged-B'},{sessionID:'native-A',messageID:'assistant-A',id:'call-A'});
+  assert.equal(result.content[0].mime,'image/jpeg');
+  assert.equal(result.content[1].text,'native-A');
+  const actual = requests.find(r=>r.action==='browser-call');
+  assert.equal(actual.name,'web_preview_screenshot');
+  assert.equal(actual.sessionId,'native-A');
+  assert.equal(actual.messageId,'assistant-A');
+  assert.equal(actual.callId,'call-A');
+  assert.equal(actual.arguments.sessionId,'forged-B');
+  assert.deepEqual(permissions[0].resources,['native-A']);
+
+  const abort = new AbortController();
+  const pending = execute({},{sessionID:'native-A',messageID:'assistant-A',id:'cancel-a',signal:abort.signal});
+  await new Promise(resolve=>setImmediate(resolve));
+  const b = await execute({},{sessionID:'native-B',messageID:'assistant-B',id:'call-B'});
+  assert.equal(b.content[1].text,'native-B');
+  abort.abort();
+  await assert.rejects(pending,/cancelled/);
+  const cancels = requests.filter(r=>r.action==='browser-cancel');
+  assert.deepEqual(cancels,[{action:'browser-cancel',sessionId:'native-A',messageId:'assistant-A',callId:'cancel-a'}]);
+});
+
+test('browser catalogue arrives at native prompt and stale browser aliases are hidden without touching legacy', async () => {
+  let browserTools = [];
+  const definition = {name:'dev_web_preview_status',description:'dev',inputSchema:{type:'object'}};
+  const tools = new Map(), hooks = new Map();
+  let transform;
+  let reloads = 0;
+  const editor = {get:n=>tools.get(n),add:t=>tools.set(t.name,t)};
+  const effect = {dispose: async()=>{}};
+  const context = {
+    tool:{transform:async fn=>{transform=fn;fn(editor);return effect;},reload:async()=>{reloads++;tools.clear();transform(editor);}},
+    mcp:{transform:async fn=>{fn({list:()=>[]});return effect;}},
+    session:{hook:async (kind,fn)=>{hooks.set(kind,fn);return effect;}}
+  };
+  await installPhoneTools(context, async()=>({tools:[],browserTools}));
+  const alias = 'agclio_browser_dev_web_preview_status';
+  assert.equal(tools.has(alias),false);
+  browserTools=[definition];
+  await hooks.get('prompt')({sessionID:'actual'});
+  assert.ok(tools.has(alias));
+  assert.equal(reloads,1);
+  await hooks.get('prompt')({sessionID:'actual'});
+  assert.equal(reloads,1);
+  const legacy='web_preview_mcp_web_preview_status';
+  browserTools=[];
+  const contextEvent={sessionID:'actual',tools:{[alias]:{},[legacy]:{}}};
+  await hooks.get('context')(contextEvent);
+  assert.deepEqual(Object.keys(contextEvent.tools),[legacy]);
+});

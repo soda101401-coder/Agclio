@@ -1,8 +1,8 @@
-//! OpenCode's process-private native tool callback. No Team actor enrollment
-//! or globally persisted phone credential participates in this path.
+//! OpenCode's process-private native device callback. Browser and phone share
+//! only the verified native ToolContext/permission/cancellation identity.
 use super::{ProviderHostScope, Response, StatusCode, Json, Value, json, IntoResponse};
 use crate::session_runtime::{
-    host_requests::HostRequests,
+    host_requests::{DeviceCapability,HostRequests},
     store::SessionStore,
     types::{ProviderId,SessionKey},
 };
@@ -77,19 +77,26 @@ impl ProviderPhone {
 struct Finish<'a> { phone:&'a ProviderPhone, call:NativeCall }
 impl Drop for Finish<'_>{fn drop(&mut self){self.phone.stop(self.call.clone());}}
 
+fn catalog(phone: &ProviderPhone, profile: &str) -> Value {
+    json!({
+        "tools": phone.host.broker.phone_catalog_now(profile).unwrap_or_else(|| json!([])),
+        "browserTools": phone.host.broker.device_catalog_now(DeviceCapability::Browser, profile).unwrap_or_else(|| json!([])),
+    })
+}
+
 pub(super) async fn dispatch(owner:&ProviderHostScope,req:&Value)->Response{
     let denied=|| (StatusCode::FORBIDDEN,Json(json!({"ok":false}))).into_response();
-    let unavailable=|| (StatusCode::SERVICE_UNAVAILABLE,Json(json!({"error":"Phone unavailable or outcome unconfirmed. Stop and do not replay."}))).into_response();
+    let unavailable=|| (StatusCode::SERVICE_UNAVAILABLE,Json(json!({"error":"Device unavailable or outcome unconfirmed. Stop and do not replay."}))).into_response();
     let phone={owner.phone.lock().unwrap_or_else(|e|e.into_inner()).clone()};
     let Some(phone)=phone else{return denied()};
     let action=req["action"].as_str().unwrap_or_default();
     // Process-private inventory is schema only; it cannot issue any tool call.
     if action=="phone-catalog" && req["sessionId"].is_null(){
-        return Json(json!({"tools":phone.host.broker.phone_catalog_now(&owner.profile).unwrap_or_else(||json!([]))})).into_response()
+        return Json(catalog(&phone,&owner.profile)).into_response()
     }
     let Some(session)=req["sessionId"].as_str() else{return denied()};
     let Ok(key)=SessionKey::validated(&owner.profile,owner.provider,session) else{return denied()};
-    if action=="phone-cancel"{
+    if matches!(action,"phone-cancel"|"browser-cancel"){
         let Some(call)=NativeCall::from_request(req)else{return denied()};
         // Revocation is safe even when the owner is being retired.
         phone.stop(call);
@@ -97,8 +104,13 @@ pub(super) async fn dispatch(owner:&ProviderHostScope,req:&Value)->Response{
     }
     if !phone.owns(owner,&key){return denied()}
     if action=="phone-catalog"{
-        return Json(json!({"tools":phone.host.broker.phone_catalog_now(&owner.profile).unwrap_or_else(||json!([]))})).into_response()
+        return Json(catalog(&phone,&owner.profile)).into_response()
     }
+    let capability=match action{
+        "phone-call"=>DeviceCapability::Phone,
+        "browser-call"=>DeviceCapability::Browser,
+        _=>return denied(),
+    };
     let Some(call)=NativeCall::from_request(req)else{return denied()};
     let Some(tool)=req["name"].as_str()else{return denied()};
     if !req["arguments"].is_object(){return denied()}
@@ -109,7 +121,7 @@ pub(super) async fn dispatch(owner:&ProviderHostScope,req:&Value)->Response{
     let result=tokio::select!{
         biased;
         _=cancelled.wait_for(|v|*v)=>None,
-        result=phone.host.broker.phone_call_owned(&key,&owner.runtime,&owner.generation,&call.message,tool,req["arguments"].clone())=>result,
+        result=phone.host.broker.device_call_owned(capability,&key,&owner.runtime,&owner.generation,&call.message,tool,req["arguments"].clone())=>result,
     };
     if !phone.owns(owner,&key)||*cancelled.borrow(){return unavailable()}
     match result{Some(result)=>Json(json!({"result":result})).into_response(),None=>unavailable()}
@@ -118,6 +130,67 @@ pub(super) async fn dispatch(owner:&ProviderHostScope,req:&Value)->Response{
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn browser_catalog_and_call_use_native_owner_without_phone() {
+        use futures_util::{SinkExt, StreamExt};
+        use std::{sync::{Arc, atomic::AtomicBool}, time::Duration};
+        use tokio::net::{TcpListener, TcpStream};
+        use tokio_tungstenite::{client_async, tungstenite::{Message,client::IntoClientRequest}};
+        let secret="a".repeat(64);
+        let broker=HostRequests::new_android(secret.clone(),"owner".into()).unwrap();
+        let store=SessionStore::new();
+        let owner=ProviderHostScope{
+            profile:"default".into(),provider:ProviderId::Opencode,runtime:"runtime".into(),generation:"generation".into(),
+            published:AtomicBool::new(true),registered:Default::default(),guard:Arc::new(||true),
+            phone:Mutex::new(Some(Arc::new(ProviderPhone::new(OpenCodePhoneHost::new(broker.clone(),store.clone()))))),
+        };
+        for (id,runtime) in [("actual","runtime"),("foreign","another-runtime")] {
+            let key=SessionKey::validated("default",ProviderId::Opencode,id).unwrap();
+            let mut snapshot=crate::session_runtime::types::SessionSnapshot::empty(key);
+            snapshot.native_ext=json!({"openCodeRuntimeId":runtime});
+            store.replace_snapshot(snapshot);
+        }
+        let app=broker.routes::<()>();
+        let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr=listener.local_addr().unwrap();
+        let server=tokio::spawn(async move{axum::serve(listener,app).await.unwrap()});
+        let http=reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(3)).build().unwrap();
+        let grant:Value=http.post(format!("http://{addr}/api/local/browser/ticket")).header("x-agclio-host-control",secret)
+            .json(&json!({"profile":"default"})).send().await.unwrap().json().await.unwrap();
+        let mut ws_req=format!("ws://{addr}/api/local/browser/ws").into_client_request().unwrap();
+        ws_req.headers_mut().insert("x-agclio-browser-ticket",grant["ticket"].as_str().unwrap().parse().unwrap());
+        let (mut ws,_)=client_async(ws_req,TcpStream::connect(addr).await.unwrap()).await.unwrap();
+        ws.send(Message::Text(r#"[{"name":"web_preview_screenshot"}]"#.into())).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(2),async{while broker.device_catalog_now(DeviceCapability::Browser,"default").is_none(){
+            tokio::task::yield_now().await;
+        }}).await.unwrap();
+        let catalogue=dispatch(&owner,&json!({"action":"phone-catalog","sessionId":"actual"})).await;
+        let value:Value=serde_json::from_slice(&axum::body::to_bytes(catalogue.into_body(),4096).await.unwrap()).unwrap();
+        assert_eq!(value["tools"],json!([]));
+        assert_eq!(value["browserTools"][0]["name"],"web_preview_screenshot");
+        let request=|session:&str|json!({"action":"browser-call","sessionId":session,"messageId":"native-message","callId":"native-call",
+            "name":"web_preview_screenshot","arguments":{"sessionId":"foreign"}});
+        assert_eq!(dispatch(&owner,&request("foreign")).await.status(),StatusCode::FORBIDDEN);
+        let call=request("actual");
+        let respond=async{
+            let frame=ws.next().await.unwrap().unwrap();
+            let command:Value=serde_json::from_str(frame.to_text().unwrap()).unwrap();
+            assert_eq!(command["request"]["kind"],"androidBrowser");
+            assert_eq!(command["request"]["conversationId"],"actual");
+            assert_eq!(command["request"]["runtimeId"],"runtime");
+            assert_eq!(command["request"]["intent"]["turnId"],"native-message");
+            assert_eq!(command["request"]["intent"]["generation"],"generation");
+            assert_eq!(command["request"]["intent"]["args"]["sessionId"],"foreign");
+            ws.send(Message::Text(json!({"id":command["id"],"content":[{"type":"image","mimeType":"image/jpeg","data":"AA=="}]}).to_string().into())).await.unwrap();
+        };
+        let (result,_)=tokio::time::timeout(Duration::from_secs(3),async{tokio::join!(dispatch(&owner,&call),respond)}).await.unwrap();
+        assert_eq!(result.status(),StatusCode::OK);
+        let value:Value=serde_json::from_slice(&axum::body::to_bytes(result.into_body(),4096).await.unwrap()).unwrap();
+        assert_eq!(value["result"]["content"][0]["imageUrl"],"data:image/jpeg;base64,AA==");
+        assert_eq!(dispatch(&owner,&call).await.status(),StatusCode::SERVICE_UNAVAILABLE);
+        server.abort();
+    }
+
     #[test]
     fn cancellation_and_duplicate_native_identity_do_not_readmit() {
         let phone=ProviderPhone::new(OpenCodePhoneHost::new(HostRequests::new("a".repeat(64)).unwrap(),SessionStore::new()));
