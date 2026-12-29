@@ -60,11 +60,52 @@ class GitCommitGraphLayoutTest {
 
     @Test
     fun parsesRefBadgesWithHeadLocalRemoteAndTag() {
-        val badges = parseGitRefBadges(listOf("HEAD -> rust", "origin/rust", "tag: v2.7.0", "origin/HEAD", "feat/x"))
+        val badges = parseGitRefBadges(listOf("HEAD -> refs/heads/rust", "refs/remotes/origin/rust", "tag: refs/tags/v2.7.0", "refs/remotes/origin/HEAD", "refs/heads/feat/x"))
         assertEquals(4, badges.size)
         assertEquals(GitRefBadge("rust", GitRefBadgeKind.HEAD), badges[0])
         assertEquals(GitRefBadge("origin/rust", GitRefBadgeKind.REMOTE), badges[1])
         assertEquals(GitRefBadge("v2.7.0", GitRefBadgeKind.TAG), badges[2])
         assertEquals(GitRefBadge("feat/x", GitRefBadgeKind.LOCAL), badges[3])
+    }
+
+    @Test
+    fun fullRefNamesDisambiguateMatchingLocalAndRemoteBranches() {
+        val badges = parseGitRefBadges(
+            listOf(
+                "HEAD",
+                "refs/remotes/upstream/feat/x",
+                "refs/heads/upstream/feat/x",
+                "refs/remotes/upstream/HEAD",
+                "refs/heads/foo/HEAD",
+                "refs/remotes/upstream/foo/HEAD",
+                "refs/heads/topic,one",
+                "tag: refs/tags/release/v2",
+            ),
+        )
+        assertEquals(
+            listOf(
+                GitRefBadge("HEAD", GitRefBadgeKind.HEAD),
+                GitRefBadge("upstream/feat/x", GitRefBadgeKind.REMOTE),
+                GitRefBadge("upstream/feat/x", GitRefBadgeKind.LOCAL),
+                GitRefBadge("foo/HEAD", GitRefBadgeKind.LOCAL),
+                GitRefBadge("upstream/foo/HEAD", GitRefBadgeKind.REMOTE),
+                GitRefBadge("topic,one", GitRefBadgeKind.LOCAL),
+                GitRefBadge("release/v2", GitRefBadgeKind.TAG),
+            ),
+            badges,
+        )
+    }
+
+    @Test
+    fun legacyShortDecorationsRemainReadable() {
+        assertEquals(
+            listOf(
+                GitRefBadge("rust", GitRefBadgeKind.HEAD),
+                GitRefBadge("origin/rust", GitRefBadgeKind.REMOTE),
+                GitRefBadge("v2.7.0", GitRefBadgeKind.TAG),
+                GitRefBadge("develop", GitRefBadgeKind.LOCAL),
+            ),
+            parseGitRefBadges(listOf("HEAD -> rust", "origin/rust", "tag: v2.7.0", "origin/HEAD", "develop")),
+        )
     }
 }

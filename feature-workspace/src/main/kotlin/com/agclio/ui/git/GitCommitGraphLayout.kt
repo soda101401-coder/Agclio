@@ -47,14 +47,27 @@ internal fun parseGitRefBadges(refs: List<String>): List<GitRefBadge> {
         if (token.isEmpty()) continue
         when {
             token.startsWith("HEAD -> ") -> {
-                badges.add(GitRefBadge(token.removePrefix("HEAD -> ").trim(), GitRefBadgeKind.HEAD))
+                badges.add(GitRefBadge(token.removePrefix("HEAD -> ").trim().removePrefix("refs/heads/"), GitRefBadgeKind.HEAD))
             }
             token == "HEAD" -> {
                 badges.add(GitRefBadge("HEAD", GitRefBadgeKind.HEAD))
             }
             token.startsWith("tag: ") -> {
-                badges.add(GitRefBadge(token.removePrefix("tag: ").trim(), GitRefBadgeKind.TAG))
+                badges.add(GitRefBadge(token.removePrefix("tag: ").trim().removePrefix("refs/tags/"), GitRefBadgeKind.TAG))
             }
+            token.startsWith("refs/heads/") -> {
+                badges.add(GitRefBadge(token.removePrefix("refs/heads/"), GitRefBadgeKind.LOCAL))
+            }
+            token.startsWith("refs/remotes/") -> {
+                val label = token.removePrefix("refs/remotes/")
+                if (label.substringAfter('/') != "HEAD") {
+                    badges.add(GitRefBadge(label, GitRefBadgeKind.REMOTE))
+                }
+            }
+            token.startsWith("refs/") -> {
+                badges.add(GitRefBadge(token.removePrefix("refs/"), GitRefBadgeKind.LOCAL))
+            }
+            // Older bridges returned ambiguous short decorations. Retain their display convention.
             token.endsWith("/HEAD") -> Unit
             token.contains('/') -> {
                 badges.add(GitRefBadge(token, GitRefBadgeKind.REMOTE))

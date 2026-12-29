@@ -90,7 +90,7 @@ fn default_log_limit() -> usize {
 pub async fn git_log(Query(q): Query<GitLogQuery>) -> Response {
     let limit = q.limit.clamp(1, 200).to_string();
     let skip = q.skip.to_string();
-    let mut args = vec!["log", "--topo-order", "-n", &limit, "--skip", &skip];
+    let mut args = vec!["log", "--topo-order", "--decorate=full", "-n", &limit, "--skip", &skip];
     if q.all {
         args.push("--all");
     }
@@ -124,7 +124,7 @@ pub async fn git_log(Query(q): Query<GitLogQuery>) -> Response {
                 .map(str::to_owned)
                 .collect();
             let refs: Vec<String> = parts[3]
-                .split(',')
+                .split(", ")
                 .map(str::trim)
                 .filter(|r| !r.is_empty())
                 .map(str::to_owned)
