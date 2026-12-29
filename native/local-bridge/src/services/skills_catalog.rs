@@ -18,6 +18,9 @@ mod archive;
 #[path = "skills_authoring.rs"]
 mod authoring;
 pub(crate) use authoring::{AuthorAction, execute as execute_authored_skill, verifies_workspace_entry};
+#[path = "skills_authoring_schema.rs"]
+mod authoring_schema;
+pub(crate) use authoring_schema::authored_skill_spec;
 
 fn author_lock() -> &'static Arc<Mutex<()>> {
     static LOCK: std::sync::OnceLock<Arc<Mutex<()>>> = std::sync::OnceLock::new();
