@@ -280,8 +280,14 @@ internal suspend fun CodexSessionFacade.nativeSkillsImpl(force: Boolean, setting
         if (force) put("forceReload", true)
     }, binding = binding).getOrThrow()
     if (settingsTarget != null) checkMcpSettingsBinding(binding, settingsTarget)
+    decodeCodexNativeSkillsInventory(res)
+}.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
+internal fun decodeCodexNativeSkillsInventory(res: JsonElement, exactCwd: String? = null): List<NativeSkill> {
     val entries = res.obj().a("data") ?: error("Codex returned no skills inventory.")
-    entries.mapNotNull { it.obj() }.flatMap { entry ->
+    val owned = entries.mapNotNull { it.obj() }.filter { exactCwd == null || it.str("cwd") == exactCwd }
+    check(exactCwd == null || (owned.isNotEmpty() && owned.all { it.a("skills") != null })) { "Codex returned no inventory for the selected workspace." }
+    return owned.flatMap { entry ->
         entry.a("skills").orEmpty().mapNotNull { it.obj() }
     }.mapNotNull { skill ->
         val name = skill.str("name") ?: return@mapNotNull null
@@ -291,7 +297,7 @@ internal suspend fun CodexSessionFacade.nativeSkillsImpl(force: Boolean, setting
             ?: skill.str("description").orEmpty(), skill.str("scope"),
             skill.str("enabled")?.toBooleanStrictOrNull(), skill.str("pluginId"), skill.o("interface").str("defaultPrompt"))
     }.distinctBy { it.path }
-}.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+}
 
 internal suspend fun CodexSessionFacade.setNativeSkillEnabledImpl(path: String, enabled: Boolean, settingsTarget: String) : Result<Unit> = runCatching {
     val binding = mcpBinding(null, settingsTarget)

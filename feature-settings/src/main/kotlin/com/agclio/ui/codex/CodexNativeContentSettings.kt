@@ -2,6 +2,11 @@ package com.agclio.ui.codex
 
 import com.agclio.core.resources.R
 import com.agclio.data.agent.codex.CodexSessionFacade
+import com.agclio.data.agent.codex.CodexSkillInstallReceipt
+import com.agclio.data.agent.codex.CodexSkillReceiptCursor
+import com.agclio.data.agent.codex.currentSkillInstallReceiptId
+import com.agclio.data.agent.codex.observeSkillInstallReceipts
+import com.agclio.data.agent.codex.readSkillInstallInventory
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
@@ -44,6 +49,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @Composable
 internal fun CodexNativeSkillsPanel(backend: CodexSessionFacade, inventoryRevision: Int, settingsTarget: String) {
@@ -53,29 +63,56 @@ internal fun CodexNativeSkillsPanel(backend: CodexSessionFacade, inventoryRevisi
     var skills by remember { mutableStateOf<List<CodexSessionFacade.NativeSkill>>(emptyList()) }
     var busy by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
-    suspend fun reload() {
-        busy = true
+    val readMutex = remember(backend, settingsTarget) { Mutex() }
+    val receiptCursor = remember(backend, settingsTarget) { CodexSkillReceiptCursor(backend.currentSkillInstallReceiptId()) }
+    var installReceipt by remember(backend, settingsTarget) { mutableStateOf<CodexSkillInstallReceipt?>(null) }
+    suspend fun readInventory(receipt: CodexSkillInstallReceipt? = null) {
         error = null
-        try {
-            backend.nativeSkills(settingsTarget = settingsTarget).onSuccess { skills = it }.onFailure {
-                skills = emptyList()
-                error = it.message ?: context.getString(R.string.agclio_codex_settings_skills_read_failed)
+        // If an entry/mutation read already started after this receipt, do not read twice.
+        val readingReceiptId = receipt?.receiptId ?: backend.currentSkillInstallReceiptId()
+        val result = if (receipt == null) backend.nativeSkills(settingsTarget = settingsTarget)
+            else backend.readSkillInstallInventory(receipt, settingsTarget)
+        currentCoroutineContext().ensureActive()
+        result.onSuccess { inventory ->
+            if (inventory != null) {
+                skills = inventory
+                readingReceiptId?.let(receiptCursor::consumeId)
             }
-        } finally { busy = false }
+        }.onFailure {
+            error = it.message ?: context.getString(R.string.agclio_codex_settings_skills_read_failed)
+            receipt?.let(receiptCursor::consume)
+        }
     }
-    LaunchedEffect(backend, inventoryRevision) { reload() }
+    suspend fun reload(receipt: CodexSkillInstallReceipt? = null) = readMutex.withLock {
+        if (receipt != null && !receiptCursor.needsRead(receipt)) return@withLock
+        busy = true
+        try { readInventory(receipt) } finally { busy = false }
+    }
+    LaunchedEffect(backend, inventoryRevision, settingsTarget) { reload() }
+    LaunchedEffect(backend, settingsTarget) {
+        backend.observeSkillInstallReceipts(settingsTarget).collectLatest { receipt ->
+            installReceipt = receipt
+            if (receipt != null) reload(receipt)
+        }
+    }
+    val pendingReceipt = installReceipt?.takeIf { receipt -> receipt.needsDiscovery &&
+        receipt.skillPaths().any { path -> skills.none { it.path == path && it.enabled == true } }
+    }
     SettingsContentCard {
         Text(stringResource(R.string.agclio_codex_settings_native_skills), style = AgclioDesign.typography.rowTitle)
         if (busy && skills.isEmpty() && error == null) {
             DsLoadingRow(stringResource(R.string.project_checkpoints_screen_loading))
         }
         error?.let { com.agclio.ui.settings.CliIssueSummary(stringResource(R.string.cli_panel_skills), it) }
-        if (!busy && error == null && skills.isEmpty()) {
+        if (!busy && error == null && skills.isEmpty() && pendingReceipt == null) {
             DsEmptyState(
                 icon = DsRoundedIcons.Skills,
                 title = stringResource(R.string.agclio_codex_settings_skills_none),
                 kind = DsEmptyStateKind.INLINE
             )
+        }
+        pendingReceipt?.let { receipt ->
+            DsSectionFooter(text = stringResource(R.string.agclio_codex_settings_skill_next_session, receipt.installed.joinToString(", ")))
         }
         skills.forEach { skill ->
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -94,11 +131,14 @@ internal fun CodexNativeSkillsPanel(backend: CodexSessionFacade, inventoryRevisi
                         if (!busy && enabled != null) {
                             busy = true
                             scope.launch {
-                                try {
-                                    backend.setNativeSkillEnabled(skill.path, !enabled, settingsTarget)
-                                        .onSuccess { reload() }
-                                        .onFailure { error = it.message ?: context.getString(R.string.agclio_codex_settings_skills_write_failed) }
-                                } finally { busy = false }
+                                readMutex.withLock {
+                                    busy = true
+                                    try {
+                                        backend.setNativeSkillEnabled(skill.path, !enabled, settingsTarget)
+                                            .onSuccess { readInventory() }
+                                            .onFailure { error = it.message ?: context.getString(R.string.agclio_codex_settings_skills_write_failed) }
+                                    } finally { busy = false }
+                                }
                             }
                         }
                     })

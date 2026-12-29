@@ -192,7 +192,8 @@ fun CodexSettingsScreen(
             var inventoryRevision by remember { mutableStateOf(0) }
             val target = codexSettingsTarget(backend)
             val project by com.agclio.data.daemon.IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
-            androidx.compose.runtime.key(target, project?.path) { CodexNativeSkillsPanel(backend, inventoryRevision, target) }
+            val ownerEpoch = com.agclio.ui.settings.observedSettingsReadEpoch(androidx.compose.ui.platform.LocalContext.current)
+            androidx.compose.runtime.key(target, project?.path, ownerEpoch) { CodexNativeSkillsPanel(backend, inventoryRevision, target) }
             com.agclio.ui.settings.AgentSkillsPanel(AgentKind.CODEX, AppColors.primary) {
                 inventoryRevision++
                 backend.refreshSkills()
