@@ -4,7 +4,10 @@ import android.content.Context
 import com.agclio.data.local.KeystoreSecretPrefs
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -271,6 +274,154 @@ object AzureSpeechTtsClient {
             }
         }
         return out
+    }
+
+    internal data class BatchTimingAlignment(
+        val timings: List<Pair<Long, Long>>,
+        val pcmAligned: Boolean,
+    )
+
+    private data class SilenceValley(
+        val startMs: Long,
+        val endMs: Long,
+    ) {
+        val midMs: Long get() = (startMs + endMs) / 2L
+        val durationMs: Long get() = endMs - startMs
+    }
+
+    /**
+     * Locates real inter-sentence `<break/>` silence valleys in returned 16-bit LE mono PCM
+     * so batched Azure TTS preserves both low RPM and true millisecond sentence boundaries.
+     * Falls back seamlessly to [distributeBatchSentenceTimings] if no clear pauses exist.
+     */
+    internal fun alignBatchSentenceTimingsFromPcm(
+        sentences: List<String>,
+        pcmBytes: ByteArray,
+        batchStartMs: Long,
+        sampleRateHz: Int = VideoVoiceoverSynthesizer.SAMPLE_RATE_HZ,
+        pauseBetweenSentencesMs: Long = 160L,
+    ): BatchTimingAlignment {
+        if (sentences.isEmpty()) return BatchTimingAlignment(emptyList(), pcmAligned = false)
+        val totalSamples = (pcmBytes.size / 2).toLong()
+        val batchDurMs = if (sampleRateHz > 0) {
+            ((totalSamples * 1000L) / sampleRateHz.toLong()).coerceAtLeast(100L)
+        } else {
+            100L
+        }
+        if (sentences.size == 1) {
+            return BatchTimingAlignment(
+                timings = listOf(batchStartMs to (batchStartMs + batchDurMs)),
+                pcmAligned = true,
+            )
+        }
+
+        val fallback = distributeBatchSentenceTimings(
+            sentences = sentences,
+            batchStartMs = batchStartMs,
+            batchDurationMs = batchDurMs,
+            pauseBetweenSentencesMs = pauseBetweenSentencesMs,
+        )
+        if (pauseBetweenSentencesMs < 60L || totalSamples < sampleRateHz / 4L) {
+            return BatchTimingAlignment(fallback, pcmAligned = false)
+        }
+
+        val frameMs = 10L
+        val samplesPerFrame = ((sampleRateHz.toLong() * frameMs) / 1000L).toInt().coerceAtLeast(1)
+        val frameCount = (totalSamples / samplesPerFrame).toInt()
+        if (frameCount < 10) return BatchTimingAlignment(fallback, pcmAligned = false)
+
+        val rmsValues = DoubleArray(frameCount)
+        var peakRms = 0.0
+        for (f in 0 until frameCount) {
+            var sumSq = 0.0
+            val baseByte = f * samplesPerFrame * 2
+            for (s in 0 until samplesPerFrame) {
+                val i = baseByte + s * 2
+                val lo = pcmBytes[i].toInt() and 0xFF
+                val hi = pcmBytes[i + 1].toInt()
+                val sample = ((hi shl 8) or lo).toDouble()
+                sumSq += sample * sample
+            }
+            val rms = sqrt(sumSq / samplesPerFrame.toDouble())
+            rmsValues[f] = rms
+            if (rms > peakRms) peakRms = rms
+        }
+        if (peakRms < 250.0) return BatchTimingAlignment(fallback, pcmAligned = false)
+
+        val silenceThreshold = max(peakRms * 0.04, 180.0)
+        val minValleyMs = max(80L, (pauseBetweenSentencesMs * 45L) / 100L)
+        val valleys = mutableListOf<SilenceValley>()
+        var runStart = -1
+        for (f in 0..frameCount) {
+            val silent = f < frameCount && rmsValues[f] <= silenceThreshold
+            if (silent && runStart < 0) {
+                runStart = f
+            } else if (!silent && runStart >= 0) {
+                val sMs = runStart * frameMs
+                val eMs = f * frameMs
+                if (eMs - sMs >= minValleyMs && sMs >= 100L && eMs <= batchDurMs - 100L) {
+                    valleys += SilenceValley(startMs = sMs, endMs = eMs)
+                }
+                runStart = -1
+            }
+        }
+
+        val splitCount = sentences.size - 1
+        if (valleys.size < splitCount) {
+            return BatchTimingAlignment(fallback, pcmAligned = false)
+        }
+
+        val expectedSplits = (0 until splitCount).map { k ->
+            val leftEnd = fallback[k].second - batchStartMs
+            val rightStart = fallback[k + 1].first - batchStartMs
+            (leftEnd + rightStart) / 2L
+        }
+        val maxSearchRadiusMs = max(900L, (batchDurMs * 48L) / 100L)
+        val chosen = ArrayList<SilenceValley>(splitCount)
+        var prevEndMs = 0L
+        var valleyCursor = 0
+
+        for (k in 0 until splitCount) {
+            val expected = expectedSplits[k]
+            val remainingAfter = splitCount - 1 - k
+            val latestAllowedStart = batchDurMs - (remainingAfter + 1) * 120L
+            var bestIdx = -1
+            var bestScore = Double.NEGATIVE_INFINITY
+
+            for (vIdx in valleyCursor until valleys.size) {
+                val v = valleys[vIdx]
+                if (v.startMs < prevEndMs + 120L) continue
+                if (v.endMs > latestAllowedStart) break
+                val dist = abs(v.midMs - expected)
+                if (dist > maxSearchRadiusMs) continue
+                // Require enough remaining valleys after vIdx for subsequent splits.
+                if (valleys.size - 1 - vIdx < remainingAfter) break
+                val score = v.durationMs.toDouble() * 1.6 - dist.toDouble() * 0.55
+                if (score > bestScore) {
+                    bestScore = score
+                    bestIdx = vIdx
+                }
+            }
+            if (bestIdx < 0) {
+                return BatchTimingAlignment(fallback, pcmAligned = false)
+            }
+            val picked = valleys[bestIdx]
+            chosen += picked
+            prevEndMs = picked.endMs
+            valleyCursor = bestIdx + 1
+        }
+
+        val aligned = ArrayList<Pair<Long, Long>>(sentences.size)
+        var segStartRel = 0L
+        for (k in 0 until splitCount) {
+            val valley = chosen[k]
+            val segEndRel = valley.startMs.coerceAtLeast(segStartRel + 80L)
+            aligned += (batchStartMs + segStartRel) to (batchStartMs + segEndRel)
+            segStartRel = valley.endMs.coerceAtMost(batchDurMs - 80L)
+        }
+        val finalEndRel = batchDurMs.coerceAtLeast(segStartRel + 80L)
+        aligned += (batchStartMs + segStartRel) to (batchStartMs + finalEndRel)
+        return BatchTimingAlignment(aligned, pcmAligned = true)
     }
 
     private fun sentenceSpokenWeight(sentence: String): Double {

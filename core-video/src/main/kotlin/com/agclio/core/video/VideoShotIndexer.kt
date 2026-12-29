@@ -56,7 +56,9 @@ object VideoShotIndexer {
     private const val LANDSCAPE_CELL_W = 426
     private const val LANDSCAPE_CELL_H = 240
     private const val JPEG_QUALITY = 82
-    private const val MAX_SCAN_SAMPLES_PER_ASSET = 96
+    private const val MAX_SCAN_SAMPLES_ECO = 96
+    private const val MAX_SCAN_SAMPLES_AUTO = 160
+    private const val MAX_SCAN_SAMPLES_FINE = 240
     private const val MIN_SHOT_MS = 800L
     private const val MIN_ACTION_VALLEY_GAP_MS = 1_200L
     private const val SIG_W = 16
@@ -97,6 +99,12 @@ object VideoShotIndexer {
         val contactSheets: List<ContactSheetArtifact>,
         val nextLabelIndex: Int,
     )
+
+    internal fun maxScanSamplesFor(mode: ShotSamplingMode): Int = when (mode) {
+        ShotSamplingMode.ECO -> MAX_SCAN_SAMPLES_ECO
+        ShotSamplingMode.AUTO -> MAX_SCAN_SAMPLES_AUTO
+        ShotSamplingMode.FINE -> MAX_SCAN_SAMPLES_FINE
+    }
 
     /**
      * Pure-Kotlin deterministic scan interval matching Rust `compute_scan_interval_ms`.
@@ -485,18 +493,19 @@ object VideoShotIndexer {
         val cellH = if (portrait) PORTRAIT_CELL_H else LANDSCAPE_CELL_H
 
         val baseStep = computeScanIntervalMs(probe.durationMs, mode)
-        val effectiveStep = max(baseStep, probe.durationMs / MAX_SCAN_SAMPLES_PER_ASSET)
+        val maxSamples = maxScanSamplesFor(mode)
+        val effectiveStep = max(baseStep, probe.durationMs / maxSamples)
         val scanTimes = buildList {
             var t = 0L
-            while (t < probe.durationMs && size < MAX_SCAN_SAMPLES_PER_ASSET) {
+            while (t < probe.durationMs && size < maxSamples) {
                 add(t)
                 t += effectiveStep.coerceAtLeast(250L)
             }
             if (isEmpty()) add(0L)
         }
 
-        val bitmaps = mutableListOf<Bitmap>()
         val metrics = mutableListOf<FrameSampleMetrics>()
+        val selectedBitmaps = LinkedHashMap<Int, Bitmap>()
         val handTracker = HandMotionTrackerRegistry.provider
         handTracker?.reset()
         var extractor: FrameExtractor? = null
@@ -517,29 +526,53 @@ object VideoShotIndexer {
                     .also { extractor = it }
             }
 
+            // Pass 1: streaming scan — analyze and recycle each frame immediately (O(1) bitmap heap).
             for (t in scanTimes) {
                 currentCoroutineContext().ensureActive()
                 val frame = withContext(Dispatchers.Main.immediate) {
                     opened.getFrame(t).await()
                 }
                 val bmp = frame.bitmap
-                val stats = analyzeFrameBitmap(bmp)
-                val handSignal = runCatching { handTracker?.detectHandMotion(bmp, t) }.getOrNull()
-                bitmaps.add(bmp)
-                metrics.add(
-                    FrameSampleMetrics(
-                        timeMs = t,
-                        signature = stats.signature,
-                        sharpnessScore = stats.sharpnessScore,
-                        dHash64 = stats.dHash64,
-                        meanLuma = stats.meanLuma,
-                        lumaStdDev = stats.lumaStdDev,
-                        handVelocity = handSignal?.takeIf { it.handPresent }?.velocity,
-                    ),
-                )
+                try {
+                    val stats = analyzeFrameBitmap(bmp)
+                    val handSignal = runCatching { handTracker?.detectHandMotion(bmp, t) }.getOrNull()
+                    metrics.add(
+                        FrameSampleMetrics(
+                            timeMs = t,
+                            signature = stats.signature,
+                            sharpnessScore = stats.sharpnessScore,
+                            dHash64 = stats.dHash64,
+                            meanLuma = stats.meanLuma,
+                            lumaStdDev = stats.lumaStdDev,
+                            handVelocity = handSignal?.takeIf { it.handPresent }?.velocity,
+                        ),
+                    )
+                } finally {
+                    if (!bmp.isRecycled) bmp.recycle()
+                }
             }
 
             val segmented = segmentShotsFromSamples(metrics, probe.durationMs, mode)
+
+            // Pass 2: decode ONLY the surviving representative/action keyframes needed for 3x3 sheets.
+            val neededIndices = linkedSetOf<Int>()
+            for (seg in segmented) {
+                if (seg.shotKind == ShotKind.DISCARD || !seg.keepForExport) continue
+                if (seg.shotKind == ShotKind.ACTION) {
+                    neededIndices.add(seg.startIndex.coerceIn(0, scanTimes.lastIndex))
+                    neededIndices.add(seg.peakIndex.coerceIn(0, scanTimes.lastIndex))
+                    neededIndices.add(seg.endIndex.coerceIn(0, scanTimes.lastIndex))
+                }
+                neededIndices.add(seg.representativeIndex.coerceIn(0, scanTimes.lastIndex))
+            }
+            for (idx in neededIndices.sorted()) {
+                currentCoroutineContext().ensureActive()
+                val frame = withContext(Dispatchers.Main.immediate) {
+                    opened.getFrame(scanTimes[idx]).await()
+                }
+                selectedBitmaps[idx] = frame.bitmap
+            }
+
             val shots = mutableListOf<ShotCard>()
             var nextLabel = labelStartIndex
 
@@ -552,8 +585,12 @@ object VideoShotIndexer {
                     null
                 }
                 val shotId = "${assetId}_${prefix.lowercase(Locale.US)}${String.format(Locale.US, "%02d", shots.size + 1)}"
-                val repBmp = bitmaps[seg.representativeIndex.coerceIn(0, bitmaps.lastIndex)]
-                val subjectBox = if (includeInSheet) {
+                val repBmp = if (includeInSheet) {
+                    selectedBitmaps[seg.representativeIndex.coerceIn(0, scanTimes.lastIndex)]
+                } else {
+                    null
+                }
+                val subjectBox = if (repBmp != null) {
                     runCatching { VideoAutoReframer.detectPrimarySubject(repBmp) }.getOrNull()
                 } else {
                     null
@@ -587,7 +624,8 @@ object VideoShotIndexer {
                 mode = mode,
                 shots = shots,
                 segments = segmented,
-                allFrames = bitmaps,
+                framesByIndex = selectedBitmaps,
+                lastSampleIndex = scanTimes.lastIndex,
                 cellW = cellW,
                 cellH = cellH,
             )
@@ -598,7 +636,7 @@ object VideoShotIndexer {
                     runCatching { ex.release() }
                 }
             }
-            for (bmp in bitmaps) {
+            for (bmp in selectedBitmaps.values) {
                 if (!bmp.isRecycled) bmp.recycle()
             }
         }
@@ -724,11 +762,12 @@ object VideoShotIndexer {
         mode: ShotSamplingMode,
         shots: List<ShotCard>,
         segments: List<SegmentedShot>,
-        allFrames: List<Bitmap>,
+        framesByIndex: Map<Int, Bitmap>,
+        lastSampleIndex: Int,
         cellW: Int,
         cellH: Int,
     ): List<ContactSheetArtifact> {
-        if (shots.isEmpty() || allFrames.isEmpty()) return emptyList()
+        if (shots.isEmpty() || framesByIndex.isEmpty() || lastSampleIndex < 0) return emptyList()
 
         val pages = mutableListOf<MutableList<PlannedCell>>()
         var currentPage = mutableListOf<PlannedCell>()
@@ -756,9 +795,9 @@ object VideoShotIndexer {
                 if (cursor + GRID_COLS > CELLS_PER_SHEET) {
                     flushPageIfNeeded()
                 }
-                val startBmp = allFrames[seg.startIndex.coerceIn(0, allFrames.lastIndex)]
-                val peakBmp = allFrames[seg.peakIndex.coerceIn(0, allFrames.lastIndex)]
-                val endBmp = allFrames[seg.endIndex.coerceIn(0, allFrames.lastIndex)]
+                val startBmp = framesByIndex[seg.startIndex.coerceIn(0, lastSampleIndex)] ?: continue
+                val peakBmp = framesByIndex[seg.peakIndex.coerceIn(0, lastSampleIndex)] ?: startBmp
+                val endBmp = framesByIndex[seg.endIndex.coerceIn(0, lastSampleIndex)] ?: peakBmp
                 val peakMs = shot.peakMs ?: shot.keyframeMs
                 val triples = listOf(
                     Triple(startBmp, "$label-起 · ${formatBadgeTime(shot.startMs)}", "start" to shot.startMs),
@@ -794,7 +833,7 @@ object VideoShotIndexer {
                 if (cursor >= CELLS_PER_SHEET) {
                     flushPageIfNeeded()
                 }
-                val repBmp = allFrames[seg.representativeIndex.coerceIn(0, allFrames.lastIndex)]
+                val repBmp = framesByIndex[seg.representativeIndex.coerceIn(0, lastSampleIndex)] ?: continue
                 val spanSec = ((shot.staticSpanMs ?: (shot.endMs - shot.startMs)).coerceAtLeast(0L)) / 1000.0
                 val caption = String.format(
                     Locale.US,

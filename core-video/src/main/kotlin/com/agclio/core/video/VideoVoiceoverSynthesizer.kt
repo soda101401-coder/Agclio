@@ -173,19 +173,25 @@ object VideoVoiceoverSynthesizer {
             )
             // Ensure 16-bit PCM sample alignment (even byte count).
             val alignedLen = batchPcm.size and 1.inv()
+            val alignedBatchPcm = if (alignedLen == batchPcm.size) batchPcm else batchPcm.copyOf(alignedLen)
             if (alignedLen > 0) {
-                pcmBuffer.write(batchPcm, 0, alignedLen)
+                pcmBuffer.write(alignedBatchPcm, 0, alignedLen)
                 cursorBytes += alignedLen.toLong()
             }
-            val batchDurMs = (pcmBytesToDurationMs(cursorBytes) - batchStartMs).coerceAtLeast(100L)
-            val timings = AzureSpeechTtsClient.distributeBatchSentenceTimings(
+            val alignment = AzureSpeechTtsClient.alignBatchSentenceTimingsFromPcm(
                 sentences = batch,
+                pcmBytes = alignedBatchPcm,
                 batchStartMs = batchStartMs,
-                batchDurationMs = batchDurMs,
+                sampleRateHz = SAMPLE_RATE_HZ,
                 pauseBetweenSentencesMs = pauseBetweenSentencesMs,
             )
+            val timingAccuracy = when {
+                batch.size == 1 -> "azure_tts_exact"
+                alignment.pcmAligned -> "azure_tts_pcm_aligned"
+                else -> "azure_tts_batched"
+            }
             batch.forEachIndexed { i, sentence ->
-                val (sMs, eMs) = timings[i]
+                val (sMs, eMs) = alignment.timings[i]
                 tokens += Token(
                     id = tokenId++,
                     text = sentence,
@@ -194,7 +200,7 @@ object VideoVoiceoverSynthesizer {
                     kind = TokenKind.WORD,
                     deleted = false,
                     confidence = 1.0f,
-                    timingAccuracy = if (batch.size == 1) "azure_tts_exact" else "azure_tts_batched",
+                    timingAccuracy = timingAccuracy,
                 )
             }
             if (batchIdx < batches.lastIndex && pauseBytes.isNotEmpty()) {

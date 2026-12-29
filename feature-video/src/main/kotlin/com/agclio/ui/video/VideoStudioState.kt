@@ -269,6 +269,7 @@ class VideoStudioController(
     private var refreshJob: Job? = null
     private var storyboardJob: Job? = null
     private var indexJob: Job? = null
+    private val pendingIndexAssetIds = ArrayDeque<String>()
     private var sliceJob: Job? = null
     private var saveGalleryJob: Job? = null
     private var sessionScope: VideoBridgeClient.Scope? = null
@@ -320,6 +321,7 @@ class VideoStudioController(
         }
         if (replaceSource) {
             storyboardJob?.cancel()
+            pendingIndexAssetIds.clear()
             indexJob?.cancel()
             sliceJob?.cancel()
         }
@@ -398,14 +400,20 @@ class VideoStudioController(
                 val owner = pipeline.captureScope()
                 if (!operations.isCurrent(revision)) return@launch
                 check(pipeline.isCurrentScope(owner)) { "视频服务所属环境已切换，请重试。" }
-                val asr = withContext(Dispatchers.IO) { buildAsrTranscriberOrNull(asrSettings) }
-                val result = pipeline.ingestVideo(videoUri = uri, asrTranscriber = asr, initialRequest = initialRequest,
-                    scope = owner, onStage = { stage ->
+                val (asr, fallbackAsr) = withContext(Dispatchers.IO) { buildAsrPair(asrSettings) }
+                val result = pipeline.ingestVideo(
+                    videoUri = uri,
+                    asrTranscriber = asr,
+                    fallbackAsrTranscriber = fallbackAsr,
+                    initialRequest = initialRequest,
+                    scope = owner,
+                    onStage = { stage ->
                         scope.launch { if (current(revision, owner) && state.ingestStage != null) state = state.copy(ingestStage = stage) }
-                    })
+                    },
+                )
                 if (!operations.isCurrent(revision)) return@launch
                 check(pipeline.isCurrentScope(owner)) { "视频服务所属环境已切换，请重试。" }
-                publish(result.snapshot, owner, uri, replaceSource = true, audioNote = result.audioSkippedReason)
+                publish(result.snapshot, owner, result.resolvedUri, replaceSource = true, audioNote = result.audioSkippedReason)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -534,6 +542,7 @@ class VideoStudioController(
                 exportRevision++
                 exportJob?.cancel()
                 storyboardJob?.cancel()
+                pendingIndexAssetIds.clear()
                 indexJob?.cancel()
                 sliceJob?.cancel()
                 saveGalleryJob?.cancel()
@@ -929,11 +938,17 @@ class VideoStudioController(
             try {
                 val owner = selectedScope(previous)
                 if (!operations.isCurrent(revision)) return@launch
-                val shouldTranscribe = kind == AssetKind.AUDIO || useAsVoiceover
-                val fallbackAsr = if (shouldTranscribe) {
-                    withContext(Dispatchers.IO) { buildAsrTranscriberOrNull(asrSettings) }
-                } else {
-                    null
+                val (primaryAsr, fallbackAsr, shouldTranscribe) = withContext(Dispatchers.IO) {
+                    val localReady = LocalSenseVoiceAsrTranscriber(appContext).takeIf { it.isAvailable() }
+                    if (kind == AssetKind.AUDIO || useAsVoiceover) {
+                        val (pref, backup) = buildAsrPair(asrSettings)
+                        Triple(pref, backup, true)
+                    } else if (kind == AssetKind.VIDEO && localReady != null) {
+                        // Transcribe auxiliary video clips locally for free so multi-clip talking-head edits have full dialogue.
+                        Triple(localReady, null, true)
+                    } else {
+                        Triple(null, null, false)
+                    }
                 }
                 val added = withContext(Dispatchers.IO) {
                     pipeline.addAssetFromUri(
@@ -942,7 +957,8 @@ class VideoStudioController(
                         kind = if (useAsVoiceover) AssetKind.AUDIO else kind,
                         transcribeAudio = shouldTranscribe,
                         useAsVoiceover = useAsVoiceover,
-                        asrTranscriber = fallbackAsr,
+                        asrTranscriber = primaryAsr,
+                        fallbackAsrTranscriber = fallbackAsr,
                         scope = owner,
                     )
                 }
@@ -1064,6 +1080,7 @@ class VideoStudioController(
     }
 
     fun cancelIndexAssetPool() {
+        pendingIndexAssetIds.clear()
         indexJob?.cancel()
         indexJob = null
         if (state.isIndexingShots || state.indexProgressLabel != null) {
@@ -1074,7 +1091,13 @@ class VideoStudioController(
     fun indexAssetPool(onlyAssetId: String? = null) {
         val plan = state.plan ?: return
         val previous = sessionScope ?: return
-        if (state.isIndexingShots) return
+        if (state.isIndexingShots) {
+            // Queue rapid back-to-back imported clips instead of silently dropping their scan.
+            if (onlyAssetId != null && onlyAssetId !in pendingIndexAssetIds) {
+                pendingIndexAssetIds.addLast(onlyAssetId)
+            }
+            return
+        }
         val mode = state.shotSamplingMode
         state = state.copy(
             isIndexingShots = true,
@@ -1109,6 +1132,10 @@ class VideoStudioController(
                         contactSheetCount = summary.storyboard.contactSheetCount,
                         syncBannerMessage = "已索引 ${summary.shotCount} 个镜头 · 生成 ${summary.contactSheetCount} 张 3×3 拼图",
                     )
+                    val nextQueued = pendingIndexAssetIds.removeFirstOrNull()
+                    if (nextQueued != null) {
+                        indexAssetPool(onlyAssetId = nextQueued)
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1119,6 +1146,10 @@ class VideoStudioController(
                         indexProgressLabel = null,
                         errorMessage = failure.message ?: "素材镜头扫描失败",
                     )
+                    val nextQueued = pendingIndexAssetIds.removeFirstOrNull()
+                    if (nextQueued != null) {
+                        indexAssetPool(onlyAssetId = nextQueued)
+                    }
                 }
             }
         }
@@ -1420,8 +1451,8 @@ class VideoStudioController(
         state = state.copy(errorMessage = null)
     }
 
-    private fun buildAsrTranscriberOrNull(state: VideoStudioUiState): AsrTranscriber? {
-        val local = LocalSenseVoiceAsrTranscriber(appContext)
+    private fun buildAsrPair(state: VideoStudioUiState): Pair<AsrTranscriber?, AsrTranscriber?> {
+        val local = LocalSenseVoiceAsrTranscriber(appContext).takeIf { it.isAvailable() }
         val cloud = if (state.hasCloudAsrConfig) {
             CloudAsrClient(
                 endpointUrl = state.asrEndpoint,
@@ -1432,9 +1463,9 @@ class VideoStudioController(
             null
         }
         return when {
-            state.preferCloudAsr && cloud != null -> cloud
-            local.isAvailable() -> local
-            else -> cloud
+            state.preferCloudAsr && cloud != null -> cloud to local
+            local != null -> local to cloud
+            else -> cloud to null
         }
     }
 

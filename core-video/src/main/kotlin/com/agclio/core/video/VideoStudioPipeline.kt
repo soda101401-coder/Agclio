@@ -2,6 +2,7 @@ package com.agclio.core.video
 
 import android.content.Context
 import android.net.Uri
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -31,17 +32,19 @@ class VideoStudioPipeline(
         val probe: MediaProbe,
         val snapshot: VideoBridgeClient.SessionSnapshot,
         val audioSkippedReason: String? = null,
+        val resolvedUri: Uri = Uri.parse(probe.contentUri.orEmpty()),
     ) {
         val plan: EditPlan get() = snapshot.plan
     }
 
     /**
      * Ingests a SAF [videoUri] into a versioned `EditPlan v1` stored in Rust `local-bridge`.
-     * Gracefully handles silent or audio-less recordings without failing or wasting ASR calls.
+     * Gracefully handles silent recordings, transient picker URIs, and ASR fallbacks.
      */
     suspend fun ingestVideo(
         videoUri: Uri,
         asrTranscriber: AsrTranscriber? = null,
+        fallbackAsrTranscriber: AsrTranscriber? = null,
         language: String = "zh",
         initialRequest: EditRequest = EditRequest(),
         scope: VideoBridgeClient.Scope? = null,
@@ -49,7 +52,9 @@ class VideoStudioPipeline(
     ): IngestResult {
         val captured = scope ?: bridgeClient.captureScope()
         onStage(IngestStage.Probing)
-        val probe = SafMediaProber.probe(appContext, videoUri)
+        val durable = VideoSourceAccess.ensureDurableSourceUri(appContext, videoUri)
+        val effectiveUri = durable.uri
+        val probe = SafMediaProber.probe(appContext, effectiveUri)
 
         var skippedReason: String? = null
         val transcript = if (!probe.hasAudio) {
@@ -59,7 +64,7 @@ class VideoStudioPipeline(
             onStage(IngestStage.ExtractingAudio)
             val tempWav = File.createTempFile("agclio_video_asr_", ".wav", appContext.cacheDir)
             try {
-                when (val extracted = AudioTrackExtractor.extractTo16kMonoWav(appContext, videoUri, tempWav, sourceDurationMs = probe.durationMs)) {
+                when (val extracted = AudioTrackExtractor.extractTo16kMonoWav(appContext, effectiveUri, tempWav, sourceDurationMs = probe.durationMs)) {
                     AudioTrackExtractor.Result.NoAudioTrack -> {
                         skippedReason = "未检测到有效音轨，已跳过语音转写。"
                         Transcript(language = language, tokens = emptyList())
@@ -70,22 +75,15 @@ class VideoStudioPipeline(
                     }
                     is AudioTrackExtractor.Result.Extracted -> {
                         onStage(IngestStage.Transcribing)
-                        if (asrTranscriber != null) {
-                            asrTranscriber.transcribe(extracted.wavFile, language = language)
-                        } else {
-                            val vadTranscript = LocalSilenceVadFallback.detectSpeechAndSilence(
-                                wavFile = extracted.wavFile,
-                                sampleRate = extracted.sampleRate,
-                                language = language,
-                            )
-                            val pauseCount = vadTranscript.tokens.count { it.kind == TokenKind.SILENCE }
-                            skippedReason = if (pauseCount > 0) {
-                                "未安装离线语音模型，已用本地音频能量 VAD 自动识别 $pauseCount 处静音停顿；安装离线模型或配置云端转写可解锁逐词文稿与字幕。"
-                            } else {
-                                "未安装离线语音模型且未配置云端转写，已创建无字幕基础工程。"
-                            }
-                            vadTranscript
-                        }
+                        val (resolvedTranscript, note) = transcribeWithFallback(
+                            wavFile = extracted.wavFile,
+                            sampleRate = extracted.sampleRate,
+                            preferredTranscriber = asrTranscriber,
+                            fallbackTranscriber = fallbackAsrTranscriber,
+                            language = language,
+                        )
+                        skippedReason = note
+                        resolvedTranscript
                     }
                 }
             } finally {
@@ -100,10 +98,14 @@ class VideoStudioPipeline(
             initialRequest = initialRequest,
             scope = captured,
         )
+        val combinedNote = listOfNotNull(skippedReason, durable.warning)
+            .joinToString(" ")
+            .ifBlank { null }
         return IngestResult(
             probe = probe,
             snapshot = snapshot,
-            audioSkippedReason = skippedReason,
+            audioSkippedReason = combinedNote,
+            resolvedUri = effectiveUri,
         )
     }
 
@@ -137,18 +139,22 @@ class VideoStudioPipeline(
         transcribeAudio: Boolean = false,
         useAsVoiceover: Boolean = false,
         asrTranscriber: AsrTranscriber? = null,
+        fallbackAsrTranscriber: AsrTranscriber? = null,
         language: String = "zh",
         scope: VideoBridgeClient.Scope? = null,
     ): VideoBridgeClient.AddedAssetResult {
         val captured = scope ?: bridgeClient.captureScope()
-        val probe = SafMediaProber.probe(appContext, uri)
+        val durable = VideoSourceAccess.ensureDurableSourceUri(appContext, uri)
+        val effectiveUri = durable.uri
+        val probe = SafMediaProber.probe(appContext, effectiveUri)
         val shouldAnalyzeAudio = (transcribeAudio || useAsVoiceover || kind == AssetKind.AUDIO) && probe.hasAudio
         val (transcript, audioProfile) = if (shouldAnalyzeAudio) {
-            analyzeAndTranscribeAudioOfflineFirst(
-                uri = uri,
+            analyzeAndTranscribeAudio(
+                uri = effectiveUri,
                 durationMs = probe.durationMs,
                 runAsr = transcribeAudio || useAsVoiceover,
-                asrTranscriber = asrTranscriber,
+                preferredTranscriber = asrTranscriber,
+                fallbackTranscriber = fallbackAsrTranscriber,
                 language = language,
             )
         } else {
@@ -172,11 +178,58 @@ class VideoStudioPipeline(
         val storyboard: VideoBridgeClient.StoryboardSnapshot,
     )
 
-    private suspend fun analyzeAndTranscribeAudioOfflineFirst(
+    private suspend fun transcribeWithFallback(
+        wavFile: File,
+        sampleRate: Int,
+        preferredTranscriber: AsrTranscriber?,
+        fallbackTranscriber: AsrTranscriber?,
+        language: String,
+    ): Pair<Transcript, String?> {
+        if (preferredTranscriber != null) {
+            try {
+                return preferredTranscriber.transcribe(wavFile, language = language) to null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (primaryErr: Exception) {
+                if (fallbackTranscriber != null && fallbackTranscriber !== preferredTranscriber) {
+                    try {
+                        val recovered = fallbackTranscriber.transcribe(wavFile, language = language)
+                        return recovered to "首选语音转写暂不可用，已自动切换备用转写。"
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // Fall through to local energy VAD so video import still succeeds.
+                    }
+                }
+                val vadTranscript = LocalSilenceVadFallback.detectSpeechAndSilence(
+                    wavFile = wavFile,
+                    sampleRate = sampleRate,
+                    language = language,
+                )
+                val reason = primaryErr.message?.take(60)?.takeIf { it.isNotBlank() }?.let { "（$it）" }.orEmpty()
+                return vadTranscript to "语音转写暂不可用$reason，已降级为本地静音检测，不影响继续剪辑。"
+            }
+        }
+        val vadTranscript = LocalSilenceVadFallback.detectSpeechAndSilence(
+            wavFile = wavFile,
+            sampleRate = sampleRate,
+            language = language,
+        )
+        val pauseCount = vadTranscript.tokens.count { it.kind == TokenKind.SILENCE }
+        val note = if (pauseCount > 0) {
+            "未安装离线语音模型，已用本地音频能量 VAD 自动识别 $pauseCount 处静音停顿；安装离线模型或配置云端转写可解锁逐词文稿与字幕。"
+        } else {
+            "未安装离线语音模型且未配置云端转写，已创建无字幕基础工程。"
+        }
+        return vadTranscript to note
+    }
+
+    private suspend fun analyzeAndTranscribeAudio(
         uri: Uri,
         durationMs: Long,
         runAsr: Boolean,
-        asrTranscriber: AsrTranscriber?,
+        preferredTranscriber: AsrTranscriber?,
+        fallbackTranscriber: AsrTranscriber?,
         language: String,
     ): Pair<Transcript?, AudioProfile?> {
         val tempWav = File.createTempFile("agclio_audio_analyze_", ".wav", appContext.cacheDir)
@@ -185,17 +238,16 @@ class VideoStudioPipeline(
                 is AudioTrackExtractor.Result.Extracted -> {
                     val profile = AudioBeatAnalyzer.analyzeWav(extracted.wavFile)
                     val transcript = if (runAsr) {
-                        val localSenseVoice = LocalSenseVoiceAsrTranscriber(appContext)
-                        val transcriber = localSenseVoice.takeIf { it.isAvailable() } ?: asrTranscriber
-                        if (transcriber != null) {
-                            transcriber.transcribe(extracted.wavFile, language = language)
-                        } else {
-                            LocalSilenceVadFallback.detectSpeechAndSilence(
-                                wavFile = extracted.wavFile,
-                                sampleRate = extracted.sampleRate,
-                                language = language,
-                            )
-                        }
+                        val localFallback = LocalSenseVoiceAsrTranscriber(appContext).takeIf { it.isAvailable() }
+                        val primary = preferredTranscriber ?: localFallback
+                        val backup = fallbackTranscriber ?: localFallback.takeIf { it !== primary }
+                        transcribeWithFallback(
+                            wavFile = extracted.wavFile,
+                            sampleRate = extracted.sampleRate,
+                            preferredTranscriber = primary,
+                            fallbackTranscriber = backup,
+                            language = language,
+                        ).first
                     } else {
                         null
                     }
