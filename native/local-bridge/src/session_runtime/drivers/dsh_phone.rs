@@ -1,7 +1,7 @@
-//! DSH phone tools are mounted in the native agent context, not global MCP config.
+//! DSH phone and browser tools are mounted in the native agent context, not global MCP config.
 //! Native follow events (never history snapshots or inbox admission) own the call lease.
 use super::*;
-use crate::session_runtime::host_requests::{HostRequests, PhoneGrant, PhoneTurnLease};
+use crate::session_runtime::host_requests::{DeviceCapability, HostRequests, PhoneGrant, PhoneTurnLease};
 
 #[derive(Default)]
 pub(super) struct FollowPhone {
@@ -61,7 +61,8 @@ impl DshDriver {
     pub(super) async fn prepare_phone(&self, ep: &DshEndpoint, key: &SessionKey, mux: &Arc<MuxHandle>) {
         let (Some(broker), EndpointOwner::Hosted { runtime_id, generation }) =
             (&self.phone_host, &ep.owner) else { return; };
-        if broker.phone_catalog_now(&key.profile).is_none() { return; }
+        if broker.phone_catalog_now(&key.profile).is_none()
+            && broker.device_catalog_now(DeviceCapability::Browser, &key.profile).is_none() { return; }
         let store = self.store.clone();
         let owner = ep.owner.clone();
         let weak = Arc::downgrade(mux);
@@ -73,7 +74,7 @@ impl DshDriver {
             let mut streams = mux.streams.lock().unwrap_or_else(|e| e.into_inner());
             let Some((id, stream)) = streams.iter_mut().find(|(_, stream)| stream.key == *key) else { return; };
             if stream.phone.grant.is_some() { return; }
-            let Some(grant) = broker.phone_grant(&key.profile, ProviderId::Dsh, runtime_id, generation, guard) else { return; };
+            let Some(grant) = broker.device_grant(&key.profile, ProviderId::Dsh, runtime_id, generation, guard) else { return; };
             if !grant.bind(key) { return; }
             let payload = json!({"action":"phone-attach", "sessionId":key.conversation_id,
                 "scope":grant.token(),"url":grant.url()});
@@ -89,7 +90,7 @@ impl DshDriver {
             }
             // Unknown attachment does not authorize a call. The revoked grant cannot run,
             // and a later explicit send replaces the old native mount for this agent only.
-            eprintln!("[agclio:dsh] Native phone attachment was not confirmed");
+            eprintln!("[agclio:dsh] Native device attachment was not confirmed");
         }
     }
 

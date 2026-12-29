@@ -213,3 +213,137 @@ mod http_test {
         pub ticket: String,
     }
 }
+
+
+#[tokio::test]
+async fn native_device_grant_routes_browser_without_phone_and_keeps_scopes_separate() {
+    use super::*;
+    use axum::Router;
+    use futures_util::{SinkExt, StreamExt};
+    use serde_json::json;
+    use std::{sync::Arc, time::Duration};
+    use tokio::net::{TcpListener, TcpStream};
+    use tokio_tungstenite::{client_async, tungstenite::{Message, client::IntoClientRequest}};
+
+    let secret = "b".repeat(64);
+    let host = HostRequests::new_android(secret.clone(), "owner".into()).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app: Router = phone_socket::routes().with_state(host.clone());
+    let app = app.merge(host.phone_model_routes(addr));
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let http = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap();
+    let token: http_test::Ticket = http.post(format!("http://{addr}/api/local/browser/ticket"))
+        .header("x-agclio-host-control", &secret).json(&json!({"profile":"default"}))
+        .send().await.unwrap().json().await.unwrap();
+    let mut req = format!("ws://{addr}/api/local/browser/ws").into_client_request().unwrap();
+    req.headers_mut().insert("x-agclio-browser-ticket", token.ticket.parse().unwrap());
+    let (mut ws, _) = client_async(req, TcpStream::connect(addr).await.unwrap()).await.unwrap();
+    ws.send(Message::Text(r#"[{"name":"web_preview_status","inputSchema":{"type":"object"}},{"name":"shared_collision","inputSchema":{"type":"object"}}]"#.into())).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while host.device_catalog_now(DeviceCapability::Browser, "default").is_none() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.unwrap();
+    assert!(host.phone_catalog_now("default").is_none());
+
+    // Cover both native adapters with the same authenticated owner-bound grant, not the phone gate.
+    for (provider, provider_name) in [(ProviderId::Acp, "acp"), (ProviderId::Dsh, "dsh")] {
+        let key = SessionKey::validated("default", provider, "browser-session").unwrap();
+        let owner = key.clone();
+        let grant = host.device_grant("default", provider, "runtime", "generation",
+            Arc::new(move |candidate| candidate == &owner)).unwrap();
+        let rpc = |name: &str, params: Value, id: u64| {
+            http.post(grant.url()).header("x-agclio-phone-scope", grant.token())
+                .json(&json!({"jsonrpc":"2.0","id":id,"method":name,"params":params}))
+        };
+        let tools = rpc("tools/list", json!({}), 1).send().await.unwrap().json::<Value>().await.unwrap();
+        assert_eq!(tools["result"]["tools"][0]["name"], "web_preview_status");
+        let initial = rpc("initialize", json!({}), 2).send().await.unwrap().json::<Value>().await.unwrap();
+        let instructions = initial["result"]["instructions"].as_str().unwrap();
+        assert!(instructions.contains("Browser"));
+        assert!(!instructions.contains("android_get_ui_tree"));
+        let call = |id| rpc("tools/call", json!({"name":"web_preview_status","arguments":{}}), id);
+        assert_eq!(call(3).send().await.unwrap().json::<Value>().await.unwrap()["result"]["isError"], true);
+        assert!(!grant.bind(&SessionKey::validated("other", provider, "browser-session").unwrap()));
+        assert!(grant.bind(&key));
+        assert_eq!(call(4).send().await.unwrap().json::<Value>().await.unwrap()["result"]["isError"], true);
+        let lease = grant.begin_turn("browser-turn").unwrap();
+        let respond = async {
+            let msg = ws.next().await.unwrap().unwrap();
+            let request: Value = serde_json::from_str(msg.to_text().unwrap()).unwrap();
+            assert_eq!(request["request"]["kind"], "androidBrowser");
+            assert_eq!(request["request"]["provider"], provider_name);
+            assert_eq!(request["request"]["runtimeId"], "runtime");
+            assert_eq!(request["request"]["profile"], "default");
+            assert_eq!(request["request"]["conversationId"], "browser-session");
+            assert_eq!(request["request"]["intent"]["generation"], "generation");
+            assert_eq!(request["request"]["intent"]["turnId"], "browser-turn");
+            ws.send(Message::Text(json!({"id":request["id"],"content":[{"type":"text","text":"browser receipt"}]}).to_string().into())).await.unwrap();
+        };
+        let (response, ()) = tokio::join!(call(5).send(), respond);
+        assert_eq!(response.unwrap().json::<Value>().await.unwrap()["result"]["content"][0]["text"], "browser receipt");
+        assert_eq!(call(5).send().await.unwrap().json::<Value>().await.unwrap()["result"]["isError"], true);
+        let phone = rpc("tools/call", json!({"name":"android_screenshot","arguments":{}}), 6)
+            .send().await.unwrap().json::<Value>().await.unwrap();
+        assert_eq!(phone["result"]["isError"], true);
+        let cancel = async {
+            let msg = ws.next().await.unwrap().unwrap();
+            let request: Value = serde_json::from_str(msg.to_text().unwrap()).unwrap();
+            grant.revoke_turn();
+            let frame = ws.next().await.unwrap().unwrap();
+            let frame: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+            assert_eq!(frame["cancel"], request["id"]);
+        };
+        let (response, ()) = tokio::join!(call(9).send(), cancel);
+        assert_eq!(response.unwrap().json::<Value>().await.unwrap()["result"]["isError"], true);
+        drop(lease);
+        assert_eq!(call(7).send().await.unwrap().json::<Value>().await.unwrap()["result"]["isError"], true);
+        grant.revoke();
+        assert_eq!(rpc("tools/list", json!({}), 8).send().await.unwrap().status().as_u16(), 403);
+    }
+
+    let key = SessionKey::validated("default", ProviderId::Acp, "phone-only").unwrap();
+    let phone = host.phone_grant("default", ProviderId::Acp, "runtime", "generation", Arc::new(|_| true)).unwrap();
+    assert!(phone.bind(&key));
+    let _turn = phone.begin_turn("turn").unwrap();
+    let list: Value = http.post(phone.url()).header("x-agclio-phone-scope", phone.token())
+        .json(&json!({"jsonrpc":"2.0","id":1,"method":"tools/list"})).send().await.unwrap().json().await.unwrap();
+    assert_eq!(list["result"]["tools"], json!([]));
+    let call: Value = http.post(phone.url()).header("x-agclio-phone-scope", phone.token())
+        .json(&json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"web_preview_status","arguments":{}}}))
+        .send().await.unwrap().json().await.unwrap();
+    assert_eq!(call["result"]["isError"], true);
+
+    // With both links ready, the same scoped native mount keeps the previously working phone
+    // operations; a cross-catalog name collision is not silently routed to either host.
+    let token: http_test::Ticket = http.post(format!("http://{addr}/api/local/phone/ticket"))
+        .header("x-agclio-host-control", &secret).json(&json!({"profile":"default"}))
+        .send().await.unwrap().json().await.unwrap();
+    let mut req = format!("ws://{addr}/api/local/phone/ws").into_client_request().unwrap();
+    req.headers_mut().insert("x-agclio-phone-ticket", token.ticket.parse().unwrap());
+    let (mut phone_ws, _) = client_async(req, TcpStream::connect(addr).await.unwrap()).await.unwrap();
+    phone_ws.send(Message::Text(r#"[{"name":"android_screenshot","inputSchema":{"type":"object"}},{"name":"shared_collision","inputSchema":{"type":"object"}}]"#.into())).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(2), host.phone_catalog("default")).await.unwrap().unwrap();
+    let key = SessionKey::validated("default", ProviderId::Dsh, "mixed").unwrap();
+    let mixed = host.device_grant("default", ProviderId::Dsh, "runtime", "generation", Arc::new(|_| true)).unwrap();
+    assert!(mixed.bind(&key));
+    let _lease = mixed.begin_turn("mixed-turn").unwrap();
+    let rpc = |method, params: Value, id| http.post(mixed.url()).header("x-agclio-phone-scope", mixed.token())
+        .json(&json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}));
+    let list: Value = rpc("tools/list", json!({}), 1).send().await.unwrap().json().await.unwrap();
+    let names: Vec<_> = list["result"]["tools"].as_array().unwrap().iter().map(|v|v["name"].as_str().unwrap()).collect();
+    assert_eq!(names, vec!["android_screenshot", "web_preview_status"]);
+    let ambiguous: Value = rpc("tools/call", json!({"name":"shared_collision","arguments":{}}), 2)
+        .send().await.unwrap().json().await.unwrap();
+    assert_eq!(ambiguous["result"]["isError"], true);
+    let respond = async {
+        let request: Value = serde_json::from_str(phone_ws.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+        assert_eq!(request["request"]["kind"], "androidPhone");
+        assert_eq!(request["request"]["intent"]["turnId"], "mixed-turn");
+        phone_ws.send(Message::Text(json!({"id":request["id"],"content":[{"type":"text","text":"phone receipt"}]}).to_string().into())).await.unwrap();
+    };
+    let (phone_receipt, ()) = tokio::join!(rpc("tools/call", json!({"name":"android_screenshot","arguments":{}}), 3).send(), respond);
+    assert_eq!(phone_receipt.unwrap().json::<Value>().await.unwrap()["result"]["content"][0]["text"], "phone receipt");
+    server.abort();
+}

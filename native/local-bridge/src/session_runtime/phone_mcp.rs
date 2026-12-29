@@ -1,7 +1,7 @@
-//! Shared phone bridge for providers without a native client-tool callback.
-//! Credentials identify one actual native owner; a native turn lease is required to execute.
+//! Scoped device-tool MCP for providers without native client-tool callbacks.
+//! Phone and browser have separate host transports under the same real native owner/turn lease.
 use super::{
-    HostRequest, HostRequests, ProviderId, SessionKey, valid_conversation_id, valid_profile,
+    DeviceCapability, HostRequest, HostRequests, ProviderId, SessionKey, valid_conversation_id, valid_profile,
 };
 use axum::{
     Json, Router,
@@ -33,7 +33,8 @@ pub(crate) const PHONE_MCP_INSTRUCTIONS: &str = "Phone control workflow:\n\
 type OwnerGuard = Arc<dyn Fn(&SessionKey) -> bool + Send + Sync>;
 const SCOPE_HEADER: &str = "x-agclio-phone-scope";
 const MCP_PATH: &str = "/api/local/phone/mcp";
-const UNKNOWN: &str = "Phone tool unavailable or outcome unconfirmed. Stop and do not replay.";
+const UNKNOWN: &str = "Device tool unavailable or outcome unconfirmed. Stop and do not replay.";
+const BROWSER_MCP_INSTRUCTIONS: &str = "Browser workflow: use the advertised browser tools to navigate, inspect and batch web actions. Reuse the returned snapshot and refs; request handoff for login, verification or user confirmation. Never substitute phone control for the browser.";
 
 #[derive(Default)]
 pub(super) struct PhoneMcpRegistry {
@@ -46,6 +47,7 @@ struct Scope {
     provider: ProviderId,
     runtime: String,
     generation: String,
+    capabilities: &'static [DeviceCapability],
     url: String,
     token: String,
     key: Mutex<Option<SessionKey>>,
@@ -193,6 +195,32 @@ impl HostRequests {
         generation: &str,
         guard: OwnerGuard,
     ) -> Option<PhoneGrant> {
+        self.grant_devices(profile, provider, runtime, generation, guard, &[DeviceCapability::Phone])
+    }
+
+    /// Native adapters with the scoped MCP transport can advertise both independent catalogs.
+    /// The grant authenticates the provider/session, never the host's phone or browser readiness.
+    pub(crate) fn device_grant(
+        &self,
+        profile: &str,
+        provider: ProviderId,
+        runtime: &str,
+        generation: &str,
+        guard: OwnerGuard,
+    ) -> Option<PhoneGrant> {
+        self.grant_devices(profile, provider, runtime, generation, guard,
+            &[DeviceCapability::Phone, DeviceCapability::Browser])
+    }
+
+    fn grant_devices(
+        &self,
+        profile: &str,
+        provider: ProviderId,
+        runtime: &str,
+        generation: &str,
+        guard: OwnerGuard,
+        capabilities: &'static [DeviceCapability],
+    ) -> Option<PhoneGrant> {
         if !self.has_android_binding()
             || !valid_profile(profile)
             || !valid_conversation_id(runtime)
@@ -213,6 +241,7 @@ impl HostRequests {
             provider,
             runtime: runtime.into(),
             generation: generation.into(),
+            capabilities,
             url,
             token: token.clone(),
             key: Mutex::new(None),
@@ -239,6 +268,19 @@ impl HostRequests {
         tool: &str,
         args: Value,
     ) -> Option<Value> {
+        self.device_call_owned(DeviceCapability::Phone, key, runtime, generation, turn_id, tool, args).await
+    }
+
+    pub(crate) async fn device_call_owned(
+        &self,
+        capability: DeviceCapability,
+        key: &SessionKey,
+        runtime: &str,
+        generation: &str,
+        turn_id: &str,
+        tool: &str,
+        args: Value,
+    ) -> Option<Value> {
         if !self.has_android_binding()
             || !valid_profile(&key.profile)
             || !valid_conversation_id(&key.conversation_id)
@@ -249,12 +291,12 @@ impl HostRequests {
         {
             return None;
         }
-        self.phone_call(HostRequest {
+        self.device_call(capability, HostRequest {
             provider: key.provider,
             profile: key.profile.clone(),
             runtime_id: Some(runtime.to_owned()),
             conversation_id: Some(key.conversation_id.clone()),
-            kind: "androidPhone".into(),
+            kind: capability.kind().into(),
             intent: json!({"generation":generation,"turnId":turn_id,"tool":tool,"args":args}),
         })
         .await
@@ -300,6 +342,39 @@ pub(crate) fn phone_mcp_result(mut value: Value) -> Option<Value> {
     Some(json!({"isError":value["isError"] == true,"content":content}))
 }
 
+/// A catalog belongs to its live host link and profile. Never route by a guessed prefix.
+fn scoped_catalog(host: &HostRequests, scope: &Scope) -> Vec<(DeviceCapability, Value)> {
+    let mut tools = Vec::new();
+    let mut counts = HashMap::<String, usize>::new();
+    for capability in scope.capabilities.iter().copied() {
+        if let Some(Value::Array(catalog)) = host.device_catalog_now(capability, &scope.profile) {
+            for item in catalog {
+                if let Some(name) = item["name"].as_str().filter(|name| !name.is_empty()) {
+                    *counts.entry(name.to_owned()).or_default() += 1;
+                    tools.push((capability, item));
+                }
+            }
+        }
+    }
+    // A name advertised by both links is ambiguous. Don't guess which host owns it.
+    tools.retain(|(_, item)| item["name"].as_str().and_then(|name| counts.get(name)) == Some(&1));
+    tools
+}
+
+fn scoped_instructions(host: &HostRequests, scope: &Scope) -> String {
+    if scope.capabilities == [DeviceCapability::Phone] {
+        return PHONE_MCP_INSTRUCTIONS.to_owned();
+    }
+    let mut instructions = Vec::new();
+    if host.device_catalog_now(DeviceCapability::Phone, &scope.profile).is_some() {
+        instructions.push(PHONE_MCP_INSTRUCTIONS);
+    }
+    if host.device_catalog_now(DeviceCapability::Browser, &scope.profile).is_some() {
+        instructions.push(BROWSER_MCP_INSTRUCTIONS);
+    }
+    instructions.join("\n")
+}
+
 async fn call(host: &HostRequests, scope: &Scope, id: &Value, params: &Value) -> Option<Value> {
     let tool = params["name"].as_str()?;
     let args = params
@@ -316,6 +391,8 @@ async fn call(host: &HostRequests, scope: &Scope, id: &Value, params: &Value) ->
     if scope.revoked.load(Ordering::Acquire) || !(scope.guard)(&key) {
         return None;
     }
+    let capability = scoped_catalog(host, scope).into_iter()
+        .find(|(_, spec)| spec["name"].as_str() == Some(tool))?.0;
     // A duplicate HTTP request must not replay a potentially completed operation.
     // Keep receipt identity only for this native turn, not as a global provider limit.
     if !(id.is_number() || id.is_string()) {
@@ -337,7 +414,7 @@ async fn call(host: &HostRequests, scope: &Scope, id: &Value, params: &Value) ->
     let value = tokio::select! {
         biased;
         _ = signal.changed() => return None,
-        value = host.phone_call_owned(&key,&scope.runtime,&scope.generation,&active.id,tool,args) => value?,
+        value = host.device_call_owned(capability,&key,&scope.runtime,&scope.generation,&active.id,tool,args) => value?,
     };
     if scope.revoked.load(Ordering::Acquire)
         || !(scope.guard)(&key)
@@ -401,14 +478,12 @@ async fn rpc(
             let version = crate::services::mcp_protocol::negotiate_phone_mcp_version(&req);
             result(
                 id,
-                json!({"protocolVersion":version,"capabilities":{"tools":{}},"serverInfo":{"name":"agclio-phone","version":"1"},"instructions":PHONE_MCP_INSTRUCTIONS}),
+                json!({"protocolVersion":version,"capabilities":{"tools":{}},"serverInfo":{"name":"agclio-phone","version":"1"},"instructions":scoped_instructions(&host,&scope)}),
             )
         }
         "ping" => result(id, json!({})),
         "tools/list" => {
-            let tools = host
-                .phone_catalog_now(&scope.profile)
-                .unwrap_or_else(|| json!([]));
+            let tools: Vec<Value> = scoped_catalog(&host, &scope).into_iter().map(|(_, spec)| spec).collect();
             result(id, json!({"tools":tools}))
         }
         "tools/call" => {

@@ -1,4 +1,4 @@
-//! Phone MCP capability is installed only into one negotiated native ACP session.
+//! Scoped device MCP capabilities are installed only into one negotiated native ACP session.
 //! A queued prompt does not confer a device grant; its actual stdin write does.
 use super::{Host, LiveChannel};
 use crate::session_runtime::{
@@ -131,7 +131,7 @@ impl Host {
                 && routes.get(&(key.profile.clone(),key.conversation_id.clone())) == Some(&owner_execution)
                 && ch.native.as_ref().is_some_and(|owner| owner.phone_capable(&owner_runtime))
         });
-        let grant = broker.phone_grant(profile, ProviderId::Acp, runtime, &channel.execution_id, guard)?;
+        let grant = broker.device_grant(profile, ProviderId::Acp, runtime, &channel.execution_id, guard)?;
         let mut server_name = "agclio-phone-native".to_owned();
         while existing.iter().any(|v| v["name"].as_str() == Some(server_name.as_str())) {
             server_name.push_str("-local");
