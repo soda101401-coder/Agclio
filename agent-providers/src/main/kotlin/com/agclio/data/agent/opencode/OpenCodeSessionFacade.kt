@@ -375,6 +375,7 @@ class OpenCodeSessionFacade(
     fun start() {
         if (revertReadJob?.isActive != true) revertReadJob = scope.launch {
             launch { observeNativeInventoryChanges("openCodeCatalogChange").collect { change -> refreshCatalog(chat=true,nativeChange=change) } }
+            launch { observeNativeInventoryChanges("openCodeSlashChange").collect { refreshSlashCommands(it) } }
             openCodeSessionId.collectLatest { id ->
                 if (id == null || rustBackend.isDraft(id)) {
                     _nativeRevert.value = null
@@ -516,14 +517,15 @@ class OpenCodeSessionFacade(
         }
     }
 
-    fun refreshSlashCommands() {
+    fun refreshSlashCommands(nativeChange:OpenCodeInventoryChange?=null) {
         val request = Any()
         slashAttempt = request
         val conversation = focusedOpenCode()
-        _slashCommands.value = emptyList()
+        if (nativeChange==null) _slashCommands.value = emptyList()
         scope.launch {
             try {
                 val location = catalogLocation(conversation, start = false)
+                if (nativeChange!=null && !nativeChange.matches(location)) return@launch
                 val commands = readNativeDirectory(location, "command_list", "/command").getOrThrow()
                 val skills = readRegisteredSkills(location).getOrNull()
                 client.verifyLocation(location)

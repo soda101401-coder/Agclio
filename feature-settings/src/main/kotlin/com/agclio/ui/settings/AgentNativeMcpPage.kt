@@ -6,7 +6,7 @@ import com.agclio.data.agent.extensions.SharedMcpManager
 import com.agclio.data.agent.extensions.SharedMcpSnapshot
 import com.agclio.data.agent.extensions.SharedMcpState
 import com.agclio.data.agent.opencode.OpenCodeSessionFacade
-import com.agclio.data.agent.opencode.observeNativeInventoryChanges
+import com.agclio.data.agent.opencode.observeNativeSettingsInventoryChanges
 import com.agclio.domain.model.AgentKind
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.components.BrandLogoBadge
@@ -132,7 +132,7 @@ internal fun AgentNativeMcpPage(
 
     LaunchedEffect(owner,agent,openCode) {
         if (openCode==null) return@LaunchedEffect
-        openCode.observeNativeInventoryChanges("openCodeMcpChange").collect { change ->
+        openCode.observeNativeSettingsInventoryChanges("openCodeMcpChange").collect { change ->
             if (busy || importBusy) return@collect
             // Only re-read the selected native location; do not wake a stopped CLI.
             val location=try { openCode.client.mcpLocation(null,existingObservedOnly=true) }

@@ -1,5 +1,8 @@
 package com.agclio.ui.opencode
 
+import com.agclio.data.agent.opencode.observeNativeSettingsInventoryChanges
+import kotlinx.coroutines.flow.collect
+
 import com.agclio.ui.designsystem.DsAction
 import com.agclio.ui.designsystem.DsInsetDivider
 import com.agclio.ui.designsystem.DsSectionHeader
@@ -219,6 +222,15 @@ private fun OpenCodeProvidersContent(
         } finally { loading = false }
     }
     LaunchedEffect(Unit) { reload() }
+    LaunchedEffect(backend) {
+        backend.observeNativeSettingsInventoryChanges("openCodeCatalogChange").collect { change ->
+            val location = providerLocation ?: return@collect
+            if (!change.matches(location)) return@collect
+            backend.refreshSettingsFromNativeChange(change)
+            if (change.eventType in setOf("config.updated","provider.updated",
+                    "integration.updated","credential.updated","credential.switched","resync")) reload(location)
+        }
+    }
     val completed = providerLocation?.let { location ->
         integrations.mapNotNull { backend.providerSignIn(location, it.id, loginStates) }.filter { it.completed }
     }.orEmpty()

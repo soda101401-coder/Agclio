@@ -30,11 +30,23 @@ fn native_selection(event: &Value, cfg: &mut OpenCodeSessionConfig) -> bool {
 
 fn inventory_kind(event: &Value) -> Option<&'static str> {
     match event["type"].as_str()? {
-        "model.updated"|"config.updated"=>Some("openCodeCatalogChange"),
+        "model.updated"|"config.updated"|"provider.updated"|"agent.updated"|"integration.updated"|"credential.updated"|"credential.switched"=>Some("openCodeCatalogChange"),
+        "skill.updated"|"command.updated"=>Some("openCodeSlashChange"),
         "mcp.status.changed"|"mcp.tools.changed"|"mcp.resources.changed"=>Some("openCodeMcpChange"),
         "plugin.updated"=>Some("openCodePluginChange"),
         _=>None,
     }
+}
+
+/// Scope is supplied by the admitted native SSE transport, not by event data.
+pub(super) fn inventory_marker(event:&Value, runtime:Option<&str>, generation:Option<&str>) -> Option<(&'static str,Value)> {
+    let field=inventory_kind(event)?;
+    let id=event["id"].as_str().filter(|id|!id.is_empty())?;
+    let location=event.get("location").filter(|v|!v.is_null());
+    let directory=location.and_then(|v|v["directory"].as_str());
+    if location.is_some()&&directory.is_none(){return None}
+    Some((field,json!({"id":id,"field":field,"eventType":event["type"],"generation":generation,
+        "runtimeId":runtime,"directory":directory})))
 }
 
 pub(super) fn project_inventory(
@@ -44,17 +56,15 @@ pub(super) fn project_inventory(
     let Some(field)=inventory_kind(event) else{return false};
     // Public ephemeral frames have native id and optional location. Never
     // attribute a scoped location to another workspace.
-    let Some(id)=event["id"].as_str().filter(|v|!v.is_empty()) else{return true};
-    let location=event.get("location").filter(|v|!v.is_null());
-    let directory=location.and_then(|v|v["directory"].as_str());
-    if location.is_some()&&directory.is_none(){return true}
+    let Some((_,observed))=inventory_marker(event,None,generation) else{return true};
+    let directory=observed["directory"].as_str();
     let keys:Vec<_>=match generation{
         Some(g)=>owners.lock().unwrap().iter().filter(|(k,o)|k.profile==profile&&o.generation==g)
             .map(|(k,o)|(k.clone(),o.runtime_id.clone())).collect(),
         None=>store.list_keys_for(profile,Some(ProviderId::Opencode)).into_iter().map(|k|(k,None)).collect(),
     };
     for (key,runtime) in keys {
-        let marker=json!({"id":id,"generation":generation,"runtimeId":runtime,"directory":directory});
+        let mut marker=observed.clone(); marker["runtimeId"]=json!(runtime);
         let mut patch=serde_json::Map::new();patch.insert(field.to_owned(),marker.clone());
         store.apply_delta_if(&key,SessionDelta::NativeExtPatched{patch:Value::Object(patch)},|snap|snap.is_some_and(|s|{
             let owned=match generation{
@@ -116,9 +126,21 @@ mod tests {
     }
     #[test]
     fn native_inventory_events_invalidate_only_their_own_view() {
-        for kind in ["model.updated","config.updated"] {assert_eq!(inventory_kind(&json!({"type":kind})),Some("openCodeCatalogChange"))}
+        for kind in ["model.updated","config.updated","provider.updated","agent.updated","integration.updated","credential.updated","credential.switched"] {assert_eq!(inventory_kind(&json!({"type":kind})),Some("openCodeCatalogChange"))}
+        for kind in ["skill.updated","command.updated"] {assert_eq!(inventory_kind(&json!({"type":kind})),Some("openCodeSlashChange"))}
         for kind in ["mcp.status.changed","mcp.resources.changed","mcp.tools.changed"] {assert_eq!(inventory_kind(&json!({"type":kind})),Some("openCodeMcpChange"))}
         assert_eq!(inventory_kind(&json!({"type":"plugin.updated"})),Some("openCodePluginChange"));
         assert_eq!(inventory_kind(&json!({"type":"session.execution.succeeded"})),None);
+    }
+
+    #[test]
+    fn inventory_markers_are_independent_of_session_and_ignore_invalid_location() {
+        let event=json!({"id":"native-1","type":"skill.updated","location":{"directory":"/project"}});
+        let (field,marker)=inventory_marker(&event,Some("runtime-a"),Some("generation-a")).unwrap();
+        assert_eq!(field,"openCodeSlashChange");
+        assert_eq!(marker["runtimeId"],"runtime-a"); assert_eq!(marker["generation"],"generation-a");
+        assert_eq!(marker["directory"],"/project"); assert_eq!(marker["eventType"],"skill.updated");
+        assert!(inventory_marker(&json!({"id":"x","type":"skill.updated","location":{"workspaceID":"other"}}),Some("r"),Some("g")).is_none());
+        assert!(inventory_marker(&json!({"type":"skill.updated"}),Some("r"),Some("g")).is_none());
     }
 }

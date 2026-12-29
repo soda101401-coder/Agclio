@@ -1,5 +1,8 @@
 package com.agclio.ui.opencode
 
+import com.agclio.data.agent.opencode.observeNativeSettingsInventoryChanges
+import kotlinx.coroutines.flow.collect
+
 import com.agclio.ui.designsystem.DsInlineHint
 import android.content.res.Resources
 import com.agclio.core.resources.R
@@ -71,10 +74,20 @@ internal fun OpenCodeRegisteredSkills(backend: OpenCodeSessionFacade, inventoryR
     var failure by remember(backend, runtime.id, endpoint, directory) { mutableStateOf<String?>(null) }
     var loading by remember(backend, runtime.id, endpoint, directory) { mutableStateOf(true) }
 
-    LaunchedEffect(backend, runtime.id, endpoint, directory, state, inventoryRevision) {
-        loading = true
+    var nativeRevision by remember(backend,runtime.id,endpoint,directory) { mutableStateOf(0) }
+    LaunchedEffect(backend,runtime.id,endpoint,directory) {
+        backend.observeNativeSettingsInventoryChanges("openCodeSlashChange").collect { change ->
+            if (change.eventType != "command.updated") {
+                val location = try { backend.client.mcpLocation(directory, existingObservedOnly = true) }
+                catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (_: Exception) { return@collect }
+                if (change.matches(location)) nativeRevision += 1
+            }
+        }
+    }
+    LaunchedEffect(backend, runtime.id, endpoint, directory, state, inventoryRevision,nativeRevision) {
+        loading = skills == null
         failure = null
-        skills = null
         try {
             val location = backend.client.mcpLocation(directory, existingObservedOnly = true)
             if (location.isNative && !location.isNativeConnected) {

@@ -4,7 +4,7 @@ import kotlinx.coroutines.flow.collect
 
 import com.agclio.core.resources.R
 import com.agclio.data.agent.opencode.OpenCodeSessionFacade
-import com.agclio.data.agent.opencode.observeNativeInventoryChanges
+import com.agclio.data.agent.opencode.observeNativeSettingsInventoryChanges
 import com.agclio.data.agent.opencode.OpenCodeCustomProvider
 import com.agclio.data.agent.opencode.OpenCodeState
 import com.agclio.theme.AgclioDesign
@@ -247,7 +247,7 @@ fun OpenCodeSettingsScreen(
 
     LaunchedEffect(backend,page,settingsRuntime.id,settingsRemote,settingsEndpoint) {
         if (page==OpenCodeSettingsPage.DEFAULTS) {
-            backend.observeNativeInventoryChanges("openCodeCatalogChange").collect { change ->
+            backend.observeNativeSettingsInventoryChanges("openCodeCatalogChange").collect { change ->
                 backend.refreshSettingsFromNativeChange(change)
             }
         }

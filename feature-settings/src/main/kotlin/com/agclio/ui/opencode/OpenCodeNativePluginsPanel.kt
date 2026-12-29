@@ -7,7 +7,7 @@ import com.agclio.ui.designsystem.DsEmptyStateKind
 import com.agclio.ui.designsystem.DsEmptyState
 import com.agclio.data.agent.opencode.OpenCodeBridgeClient
 import com.agclio.data.agent.opencode.OpenCodeSessionFacade
-import com.agclio.data.agent.opencode.observeNativeInventoryChanges
+import com.agclio.data.agent.opencode.observeNativeSettingsInventoryChanges
 import com.agclio.data.daemon.IdeDaemonManager
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.components.AppToastHelper
@@ -87,7 +87,7 @@ private fun OpenCodeNativePluginsContent(backend: OpenCodeSessionFacade, canInst
         }
     }
     LaunchedEffect(backend,project?.path) {
-        backend.observeNativeInventoryChanges("openCodePluginChange").collect { change ->
+        backend.observeNativeSettingsInventoryChanges("openCodePluginChange").collect { change ->
             val previous=inventory ?: return@collect
             if (busy || !change.matches(previous)) return@collect
             pageOperation.run {

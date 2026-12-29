@@ -670,3 +670,46 @@ fn media_uses_native_file_url_or_exact_inline_mime() {
     assert_eq!(body["files"][0]["uri"],"file:///uploads/song%20clip.mp3");
     assert_eq!(body["files"][1]["uri"],"data:video/mp4;base64,YQ==");
 }
+
+#[tokio::test]
+async fn settings_inventory_uses_native_event_feed_without_a_session() {
+    use axum::{body::{Body,Bytes},response::Response};
+    use tokio::sync::Notify;
+    let emit=Arc::new(Notify::new());
+    let app=Router::new().route("/api/event",axum::routing::get({
+        let emit=emit.clone();
+        move || {
+            let emit=emit.clone();
+            async move {
+                let stream=futures_util::stream::unfold(0,move|step|{
+                    let emit=emit.clone();
+                    async move {
+                        match step {
+                            0=>{emit.notified().await;Some((Ok::<_,std::convert::Infallible>(Bytes::from_static(
+                                b"data: {\"id\":\"native-skill\",\"type\":\"skill.updated\",\"location\":{\"directory\":\"/project\"}}\n\n")),1))},
+                            _=>{std::future::pending::<()>().await;None}
+                        }
+                    }
+                });
+                Response::builder().header("content-type","text/event-stream").body(Body::from_stream(stream)).unwrap()
+            }
+        }
+    }));
+    let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port=listener.local_addr().unwrap().port();
+    let server=tokio::spawn(async move{axum::serve(listener,app).await.unwrap()});
+    let proxy=OpenCodeProxy::managed().unwrap();
+    proxy.publish_for_runtime_scoped("linux-runtime-a",port,"secret","gen-1",Some("default")).unwrap();
+    let driver=OpenCodeDriver::new(proxy,SessionStore::new());
+    let (_,username,password,client)=driver.proxy.resolve_upstream_auth(Some("gen-1")).unwrap();
+    let _=driver.ensure_sse_bridge(port,&OpenCodeAuth{username,password},&client,"default",Some("gen-1"));
+    let key=(port,"default".to_owned(),Some("gen-1".to_owned()));
+    let mut events=driver.attached_sse.lock().unwrap().get(&key).unwrap().events.subscribe();
+    emit.notify_one();
+    let event=tokio::time::timeout(Duration::from_secs(3),events.recv()).await.unwrap().unwrap();
+    assert_eq!(event["field"],"openCodeSlashChange");
+    assert_eq!(event["generation"],"gen-1"); assert_eq!(event["runtimeId"],"linux-runtime-a");
+    assert_eq!(event["directory"],"/project");
+    assert!(driver.store.list_keys_for("default",Some(ProviderId::Opencode)).is_empty());
+    server.abort();
+}
