@@ -637,9 +637,6 @@ async fn append_codex_attachment(
     notes: &mut Vec<String>,
 ) -> Result<(), DriverError> {
     let b64 = att.base64.as_deref().map(str::trim).filter(|s| !s.is_empty());
-    if att.reference && b64.is_none() && !att.path.is_empty() {
-        return Ok(());
-    }
     let name = if att.name.is_empty() {
         att.path
             .rsplit(['/', '\\'])
@@ -652,12 +649,24 @@ async fn append_codex_attachment(
     };
     let mime = att.mime_type.as_deref().unwrap_or("");
     let is_image = att.is_image || mime.starts_with("image/");
-    let is_audio = att.is_audio || mime.starts_with("audio/");
+    let is_audio = mime.starts_with("audio/") ||
+        ((mime.is_empty() || mime == "application/octet-stream") && att.is_audio);
+    // The shared upload path is the CLI-readable original. Native LocalAudio
+    // must survive a reference-only attachment, unlike ordinary text file refs.
+    if att.reference && b64.is_none() && !att.path.is_empty() && !is_audio {
+        return Ok(());
+    }
 
     let Some(raw_b64) = b64 else {
+        if is_audio && att.path.starts_with('/') {
+            items.push(json!({ "type": "localAudio", "path": att.path }));
+            return Ok(());
+        }
         if let Some(url) = att.url.as_deref().filter(|s| !s.is_empty()) {
             if is_image {
                 items.push(json!({ "type": "image", "url": url }));
+            } else if is_audio && url.starts_with("data:audio/") {
+                items.push(json!({ "type": "audio", "url": url }));
             } else {
                 notes.push(format!("Attached file: {url}"));
             }
@@ -666,8 +675,6 @@ async fn append_codex_attachment(
         if att.path.starts_with('/') {
             if is_image {
                 items.push(json!({ "type": "localImage", "path": att.path }));
-            } else if is_audio {
-                items.push(json!({ "type": "localAudio", "path": att.path }));
             } else {
                 notes.push(format!("Attached file: {}", att.path));
             }
@@ -719,6 +726,10 @@ async fn append_codex_attachment(
     } else if is_image {
         let img_mime = if mime.is_empty() { "image/png" } else { mime };
         items.push(json!({ "type": "image", "url": format!("data:{img_mime};base64,{clean_b64}") }));
+    } else if is_audio && mime.starts_with("audio/") {
+        items.push(json!({ "type": "audio", "url": format!("data:{mime};base64,{clean_b64}") }));
+    } else if is_audio && raw_b64.starts_with("data:audio/") {
+        items.push(json!({ "type": "audio", "url": raw_b64 }));
     } else {
         notes.push(format!("Attached file `{name}`"));
     }

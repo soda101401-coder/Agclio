@@ -732,3 +732,29 @@ fn codex_model_wire_slug_is_not_preset_identity() {
     assert_eq!(codex_model_slug(&json!({"id":"preset","model":"wire-slug"})), Some("wire-slug"));
     assert_eq!(codex_model_slug(&json!({"id":"legacy-slug"})), Some("legacy-slug"));
 }
+
+#[tokio::test]
+async fn native_codex_media_inputs_preserve_uploaded_audio_and_inline_bytes() {
+    // The common attachment picker supplies reference-only paths for physical
+    // uploads. Raw audio is a native UserInput, not a text file descriptor.
+    let attachments = vec![
+        SessionAttachment { name:"voice.mp3".into(), path:"/runtime/uploads/voice.mp3".into(),
+            mime_type:Some("audio/mpeg".into()), reference:true, ..Default::default() },
+        SessionAttachment { mime_type:Some("audio/wav".into()),
+            url:Some("data:audio/wav;base64,AA==".into()), ..Default::default() },
+        SessionAttachment { mime_type:Some("audio/wav".into()),
+            base64:Some("AQ==".into()), ..Default::default() },
+        SessionAttachment { mime_type:Some("image/png".into()),
+            base64:Some("Ag==".into()), reference:true, ..Default::default() },
+        SessionAttachment { path:"/runtime/uploads/clip.mp4".into(),
+            mime_type:Some("video/mp4".into()), is_audio:true, reference:true, ..Default::default() },
+    ];
+    let result = build_codex_turn_inputs(&json!("Inspect media"), &attachments, &json!({}), None).await.unwrap();
+    assert_eq!(result, vec![
+        json!({"type":"text","text":"Inspect media"}),
+        json!({"type":"localAudio","path":"/runtime/uploads/voice.mp3"}),
+        json!({"type":"audio","url":"data:audio/wav;base64,AA=="}),
+        json!({"type":"audio","url":"data:audio/wav;base64,AQ=="}),
+        json!({"type":"image","url":"data:image/png;base64,Ag=="}),
+    ]);
+}
