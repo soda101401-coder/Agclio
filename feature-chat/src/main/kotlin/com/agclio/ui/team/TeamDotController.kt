@@ -2,6 +2,7 @@ package com.agclio.ui.team
 
 import com.agclio.core.resources.R
 import com.agclio.core.voice.CascadedCallSummarySnapshot
+import com.agclio.core.voice.VoicePreferences
 import com.agclio.data.agent.AgentChatOptionsBackend
 import com.agclio.data.agent.team.DotGroupTurnResult
 import com.agclio.data.agent.team.dotVisibleReply
@@ -115,6 +116,7 @@ internal class TeamDotController(
     }
     internal var soloJob: Job? = null
     internal var voiceThreadId: String? = null
+    internal var voiceReasoningDirectory: TeamDotReasoningOption? = null
     internal var pendingCoordinatorBubbleId: String? = null
     internal var pendingCoordinatorThreadId: String? = null
 
@@ -369,6 +371,7 @@ internal class TeamDotController(
             convStore.ensureModeStream(TeamDotMode.COORDINATOR).id
         }
         voiceThreadId = threadId
+        voiceReasoningDirectory = null
         return threadId
     }
 
@@ -408,6 +411,7 @@ internal class TeamDotController(
             now = System.currentTimeMillis(),
             voiceDirective = directive,
             overrideModelId = targetModelId,
+            voiceSettings = VoicePreferences.settings.value,
             onVoiceStreamingText = onStreamingText,
             onVoiceEndedWithoutReply = onEndedWithoutReply,
         )
@@ -422,6 +426,7 @@ internal class TeamDotController(
     fun recordCallSummary(snapshot: CascadedCallSummarySnapshot) {
         val threadId = voiceThreadId ?: return
         voiceThreadId = null
+        voiceReasoningDirectory = null
         val durationSec = ((snapshot.durationMs + 500L) / 1_000L).toInt().coerceAtLeast(1)
         val summary = buildString {
             val assistantPart = cleanDotReplyText(snapshot.lastAssistantTranscript)

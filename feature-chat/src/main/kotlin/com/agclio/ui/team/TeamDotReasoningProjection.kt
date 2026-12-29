@@ -20,6 +20,7 @@ internal data class TeamDotReasoningOption(
     val label: String,
     val selectedChoiceId: String,
     val choices: List<AgentControlChoice>,
+    val nativeDefaultChoiceId: String? = null,
 )
 
 /** Native options provide capabilities only. The Dot profile is the source of its selection. */

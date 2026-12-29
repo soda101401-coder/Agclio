@@ -1,6 +1,7 @@
 package com.agclio.ui.team
 
 import com.agclio.core.voice.CascadedCallSummarySnapshot
+import com.agclio.core.voice.VoiceSettings
 import com.agclio.data.agent.AgentChatOptionsBackend
 import com.agclio.data.agent.team.DotGroupTurnResult
 import com.agclio.data.agent.team.TeamSessionNode
@@ -389,6 +390,7 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
     payloadAttachments: List<ChatAttachment> = emptyList(),
     voiceDirective: String? = null,
     overrideModelId: String? = null,
+    voiceSettings: VoiceSettings? = null,
     checkRotation: Boolean = false,
     onVoiceStreamingText: ((String, Boolean) -> Unit)? = null,
     onVoiceEndedWithoutReply: (() -> Unit)? = null,
@@ -459,6 +461,7 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
         )
         fun ownsTurn() = soloJob === turnJob && pendingCoordinatorBubbleId == pendingId
         try {
+            val voiceDirectory = if (voiceSettings != null) resolveVoiceReasoningDirectory(threadId, activeCoordinator, modelId) else null
             val projected = RustTeamDotContext.solo(
                 context = appContext,
                 transcript = convStore.messagesOfThread(threadId),
@@ -468,7 +471,7 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                 rootIds = convStore.threads.value.firstOrNull { it.id == threadId }?.boundTeamRootIds.orEmpty(),
                 nowMs = now,
                 checkRotation = checkRotation,
-                manualEffort = config.dotReasoningChoiceId,
+                manualEffort = dotTurnManualEffort(config.dotReasoningChoiceId, voiceSettings, voiceDirectory),
             )
             val result = if (projected == null) {
                 DotGroupTurnResult.Failed(null, appContext.getString(com.agclio.core.resources.R.string.team_dot_status_offline))

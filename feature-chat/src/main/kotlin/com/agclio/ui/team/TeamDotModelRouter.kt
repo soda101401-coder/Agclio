@@ -135,7 +135,8 @@ internal object TeamDotModelRouter {
         if (!exactModel) return null
         val control = projectModelBoundDraftControls(catalog, owner.modelId)
             .map { it.toAgentControl() }.firstOrNull(::isExposedReasoningControl) ?: return null
-        return TeamDotReasoningOption(owner, control.id, control.label, "", control.choices)
+        return TeamDotReasoningOption(owner, control.id, control.label, "", control.choices,
+            control.selectedId?.takeIf { id -> control.choices.any { it.id == id } })
     }
 
     /**
