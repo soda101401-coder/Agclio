@@ -329,9 +329,15 @@ class AgySessionFacade(
         rustBackend.refreshSessions()
         refreshCloudHistoryIfEnabled(prepare = true)
     }
+    val isAuthFlowPending: Boolean get() = loginJob?.isActive == true || _pendingLoginUrl.value != null
+
     fun onAppForegrounded() {
         rustBackend.onAppForegrounded()
-        checkAgyAuthStatus()
+        val hubWaitingAuth = !AuthPreferences.isRemoteEndpoint() &&
+            accountRuntimeId()?.let { LocalServerManager.agyHubStatuses.value[it] }?.let {
+                it.phase == LocalServerManager.AgyHubPreviewPhase.READY && it.loggedIn == false
+            } == true
+        readNativeAccount(force = isAuthFlowPending || hubWaitingAuth, reportFailure = false)
         refreshCloudHistoryIfEnabled()
     }
     fun retryConnections() = rustBackend.retryConnections()
@@ -513,7 +519,9 @@ class AgySessionFacade(
                 if (result == null || result.signedIn) {
                     _pendingLoginUrl.value = null
                     agyBridgeService.clearNativeLoginFeedback()
-                    if (runtimeId == accountRuntimeId()) checkAgyAuthStatus(userInitiated = result?.signedIn == true)
+                    if (runtimeId == accountRuntimeId()) {
+                        readNativeAccount(force = true, reportFailure = result?.signedIn == true, showAuthBusy = result?.signedIn == true)
+                    }
                 } else {
                     _agyLoginIssue.value = AgyLoginIssue(
                         message = result.message.orEmpty().ifBlank { "登录未完成，请重试或检查浏览器授权状态。" },
@@ -547,7 +555,7 @@ class AgySessionFacade(
         _isAuthBusy.value = false
     }
 
-    fun onLoginCallbackForwarded() = checkAgyAuthStatus(userInitiated = false)
+    fun onLoginCallbackForwarded() = readNativeAccount(force = true, reportFailure = false)
 
     fun logoutFromAgyHub() {
         scope.launch {

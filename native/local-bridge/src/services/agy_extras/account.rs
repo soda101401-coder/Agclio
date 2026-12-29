@@ -35,6 +35,11 @@ pub(super) async fn get_account(
         Err(response) => return response,
     };
     let runtime_scope = (!hub.runtime_id.is_empty()).then_some(hub.runtime_id.as_str());
+    let prev_signed_in = state
+        .auth_catalog
+        .as_ref()
+        .and_then(|catalog| catalog.get_for_runtime(&profile, ProviderId::Agy, runtime_scope))
+        .map(|s| s.phase == AuthPhase::SignedIn);
     let inventory = state
         .auth_catalog
         .as_ref()
@@ -94,6 +99,9 @@ pub(super) async fn get_account(
         }
         status.native_ext = ext;
         let _ = catalog.upsert_observed(status, observed);
+    }
+    if prev_signed_in != Some(signed_in) || req.force_refresh {
+        crate::agy_hub_host::notify_auth_changed(runtime_scope);
     }
     reply_ok(&json!({"success":true,"account":account,"models":models,"quotaSummary":quota}))
 }

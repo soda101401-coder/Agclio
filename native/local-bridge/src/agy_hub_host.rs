@@ -18,7 +18,7 @@ use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{io, path::PathBuf, sync::Arc, time::{Duration, Instant}};
-use tokio::sync::{watch, Mutex};
+use tokio::sync::{watch, Mutex, Notify};
 
 #[derive(Clone, Debug)]
 pub(crate) struct LiveHubEndpoint {
@@ -85,6 +85,21 @@ async fn resolve_live_from_hosts(
     endpoint
 }
 
+pub(crate) fn notify_auth_changed(runtime_id: Option<&str>) {
+    let hosts = ACTIVE_HOSTS
+        .get()
+        .and_then(|slot| slot.read().ok().map(|g| g.clone()))
+        .unwrap_or_default();
+    for host in hosts {
+        if let Some(wanted) = runtime_id.filter(|s| !s.is_empty()) {
+            if host.runtime_id() != wanted {
+                continue;
+            }
+        }
+        host.auth_notify.notify_one();
+    }
+}
+
 #[derive(Clone)]
 struct Host {
     manager: Arc<HubManager>,
@@ -95,6 +110,7 @@ struct Host {
     store_reservation: Arc<Mutex<Option<(u64, HubLease)>>>,
     observation: Arc<Mutex<Option<HubObservation>>>,
     auth_operation: Arc<Mutex<()>>,
+    auth_notify: Arc<Notify>,
     shutdown: watch::Receiver<bool>,
 }
 
@@ -677,6 +693,7 @@ async fn observe_hub(
         let phase = value["phase"].as_str().unwrap_or("");
         let terminal = matches!(phase, "stopped" | "exited" | "failed");
         let rpc_ready = value["rpcReady"].as_bool().unwrap_or(false);
+        let was_logged_in = last_confirmed_auth.as_ref().is_some_and(|a| a.logged_in);
         if !terminal && rpc_ready {
             match (value["csrfCandidate"].as_str(), value["loggedIn"].as_bool()) {
                 (Some(csrf), Some(true)) => {
@@ -694,7 +711,9 @@ async fn observe_hub(
             }
         }
         let auth_known = value["loggedIn"].is_boolean();
-        let refresh_identity = !was_ready && rpc_ready && value["loggedIn"].as_bool() == Some(true);
+        let refresh_identity = (!was_ready || !was_logged_in) && rpc_ready
+            && value["loggedIn"].as_bool() == Some(true)
+            && value["accountIdentity"].is_null();
         if !terminal {
             let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default().as_millis() as u64;
@@ -767,6 +786,11 @@ async fn observe_hub(
             let step = (deadline - now).min(step_cap);
             tokio::select! {
                 _ = async { let _ = completion.wait_for(Option::is_some).await; } => break,
+                _ = host.auth_notify.notified() => {
+                    last_confirmed_auth = None;
+                    last_stamp = scope.as_ref().and_then(AccountScope::live_token_stamp);
+                    break;
+                }
                 _ = tokio::time::sleep(step) => {
                     if !keep_observing(&host, generation, &publisher).await { return; }
                     if last_ready_csrf.is_some() {
@@ -1013,6 +1037,7 @@ impl Host {
                 result = &mut rpc => {
                     let result = result.map_err(|_| "Hub native authentication RPC did not complete");
                     if *stop.borrow() || completion.borrow().is_some() { return Err("Hub stopped during authentication"); }
+                    self.auth_notify.notify_one();
                     return result;
                 }
                 message = &mut url, if !url_sent => {
@@ -1042,6 +1067,7 @@ impl Host {
                 _ = async { let _ = stop.wait_for(|stopping| *stopping).await; } => {},
                 _ = async { let _ = completion.wait_for(Option::is_some).await; } => {},
             }
+            self.auth_notify.notify_one();
         }
         Err("Hub authentication connection closed")
     }
@@ -1214,7 +1240,7 @@ pub(crate) async fn remote_routes<S: Clone + Send + Sync + 'static>(
     let host=Host{manager:Arc::new(HubManager::new(core)?),directory:Arc::new(directory),guest_scope:None,
         operations:Arc::new(Mutex::new(())),account_scope:Arc::new(Mutex::new(None)),
         store_reservation:Arc::new(Mutex::new(None)),
-        observation:Arc::new(Mutex::new(None)),auth_operation:Arc::new(Mutex::new(())),shutdown};
+        observation:Arc::new(Mutex::new(None)),auth_operation:Arc::new(Mutex::new(())),auth_notify:Arc::new(Notify::new()),shutdown};
     let (lease,image)=deployment.prepare().await?;
     if *host.shutdown.borrow(){return Err(io::Error::other("Bridge stopping"));}
     deployment.start(&host,lease,image).await?;
@@ -1431,7 +1457,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
             directory: Arc::new(owner), guest_scope: scope.map(str::to_owned),
             operations: Arc::new(Mutex::new(())), account_scope: Arc::new(Mutex::new(None)),
             store_reservation: Arc::new(Mutex::new(None)),
-            observation: Arc::new(Mutex::new(None)), auth_operation: Arc::new(Mutex::new(())), shutdown: shutdown.clone(),
+            observation: Arc::new(Mutex::new(None)), auth_operation: Arc::new(Mutex::new(())), auth_notify: Arc::new(Notify::new()), shutdown: shutdown.clone(),
         };
         let prefix = scope.map(|id| format!("/api/local/agy/hub/{id}"))
             .unwrap_or_else(|| "/api/local/agy/hub".to_owned());
@@ -1516,6 +1542,7 @@ mod observation_tests {
             store_reservation: Arc::new(Mutex::new(None)),
             observation: Arc::new(Mutex::new(Some(HubObservation { generation: 7, snapshots }))),
             auth_operation: Arc::new(Mutex::new(())),
+            auth_notify: Arc::new(Notify::new()),
             shutdown,
         };
 
@@ -1553,6 +1580,7 @@ mod reaper_guard_tests {
             store_reservation: Arc::new(Mutex::new(None)),
             observation: Arc::new(Mutex::new(None)),
             auth_operation: Arc::new(Mutex::new(())),
+            auth_notify: Arc::new(Notify::new()),
             shutdown,
         };
         assert_eq!(host.runtime_id(), "app:linux:debian");
