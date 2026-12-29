@@ -1,4 +1,6 @@
 use super::model::*;
+use super::projection::project_story_snapshot;
+pub use super::projection::apply_event;
 use chrono::Utc;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
@@ -13,6 +15,7 @@ static ID_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 pub trait MemoryStore: Send + Sync {
     fn snapshot(&self) -> Result<MemorySnapshot, String>;
+    fn snapshot_at(&self, story_seq: u64) -> Result<MemorySnapshot, String>;
     fn stats(&self) -> Result<MemoryStats, String>;
     fn propose_delta(&self, proposal: StateDeltaProposal) -> Result<StateDeltaCandidate, String>;
     fn propose_opportunity(
@@ -416,6 +419,11 @@ impl MemoryStore for JsonlGraphStore {
         Ok(guard.clone())
     }
 
+    fn snapshot_at(&self, story_seq: u64) -> Result<MemorySnapshot, String> {
+        let guard = self.cache.read().map_err(|_| "memory snapshot lock poisoned".to_owned())?;
+        project_story_snapshot(&guard, &self.events_path(), story_seq)
+    }
+
     fn stats(&self) -> Result<MemoryStats, String> {
         let snap = self.snapshot()?;
         let mut active = 0;
@@ -817,7 +825,8 @@ impl MemoryStore for JsonlGraphStore {
         let mut archived_threads_count = 0usize;
         let mut stale_nodes_count = 0usize;
 
-        for node in guard.nodes.values() {
+        let historical = project_story_snapshot(&guard, &self.events_path(), up_to_story_seq)?;
+        for node in historical.nodes.values() {
             if node.story_seq > up_to_story_seq {
                 continue;
             }
@@ -885,54 +894,6 @@ impl MemoryStore for JsonlGraphStore {
         serde_json::from_str(&raw)
             .map_err(|e| format!("failed to parse manifest '{manifest_id}': {e}"))
     }
-}
-
-pub fn apply_event(snapshot: &mut MemorySnapshot, event: &LedgerEvent) {
-    match event {
-        LedgerEvent::CommitDelta {
-            timestamp,
-            nodes,
-            edges,
-            resolved_node_ids,
-            ..
-        } => {
-            // Preserve immutable history: mark superseded target nodes as Superseded without editing their content.
-            for node in nodes {
-                if let Some(sup_id) = node.supersedes.as_deref() {
-                    if let Some(old) = snapshot.nodes.get_mut(sup_id) {
-                        old.validity = Validity::Superseded;
-                        old.updated_at = timestamp.clone();
-                    }
-                }
-                snapshot.nodes.insert(node.id.clone(), node.clone());
-            }
-            for edge in edges {
-                snapshot.edges.insert(edge.id.clone(), edge.clone());
-            }
-            for res_id in resolved_node_ids {
-                if let Some(target) = snapshot.nodes.get_mut(res_id) {
-                    target.validity = Validity::Archived;
-                    target.updated_at = timestamp.clone();
-                }
-            }
-        }
-        LedgerEvent::MarkStale {
-            timestamp,
-            affected_node_ids,
-            ..
-        } => {
-            for id in affected_node_ids {
-                if let Some(node) = snapshot.nodes.get_mut(id) {
-                    node.validity = Validity::Stale;
-                    node.updated_at = timestamp.clone();
-                }
-            }
-        }
-        LedgerEvent::StageAnchorCreated { anchor, .. } => {
-            snapshot.anchors.push(anchor.clone());
-        }
-    }
-    snapshot.event_count += 1;
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {

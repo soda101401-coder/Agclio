@@ -359,6 +359,14 @@ pub struct ContextManifest {
     pub payload_sha256: String,
 }
 
+impl ContextManifest {
+    /// The complete audit remains on disk; never include forbidden node metadata in model responses.
+    pub(super) fn model_view(mut self) -> Self {
+        self.entries.retain(|entry| entry.tier != AttentionTier::Forbidden);
+        self
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkingSetItem {
     pub node_id: String,

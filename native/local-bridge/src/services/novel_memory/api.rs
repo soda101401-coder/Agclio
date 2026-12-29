@@ -260,7 +260,7 @@ fn dispatch_http(
                 .filter(|s| !s.trim().is_empty())
                 .ok_or_else(|| (StatusCode::BAD_REQUEST, "manifest_id is required".to_owned()))?;
             let manifest = store.load_manifest(manifest_id).map_err(not_found_or_bad)?;
-            Ok(serde_json::to_value(manifest).map_err(ser_err)?)
+            Ok(serde_json::to_value(manifest.model_view()).map_err(ser_err)?)
         }
         (&Method::POST, "compile") => {
             let cue: CompileCue = parse_cue(body)?;
@@ -479,7 +479,7 @@ fn execute_mcp_tool(
         "novel_memory_inspect_manifest" => {
             let manifest_id = req_str(args, "manifest_id").map_err(|(_, m)| m)?;
             let manifest = store.load_manifest(manifest_id)?;
-            serde_json::to_value(manifest).map_err(|e| e.to_string())
+            serde_json::to_value(manifest.model_view()).map_err(|e| e.to_string())
         }
         "novel_memory_mark_stale" => {
             let file_path = req_str(args, "file_path").map_err(|(_, m)| m)?;

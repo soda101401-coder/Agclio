@@ -7,7 +7,7 @@ pub fn compile_working_memory(
     store: &dyn MemoryStore,
     cue: CompileCue,
 ) -> Result<CompileResult, String> {
-    let snap = store.snapshot()?;
+    let snap = store.snapshot_at(cue.story_seq)?;
     let budget = if cue.char_budget == 0 {
         4000
     } else {
@@ -362,7 +362,7 @@ pub fn compile_working_memory(
 
     store.save_manifest(&manifest)?;
 
-    Ok(CompileResult { packet, manifest })
+    Ok(CompileResult { packet, manifest: manifest.model_view() })
 }
 
 fn is_epistemic_allowed(layer: &EpistemicLayer, cue: &CompileCue) -> bool {
