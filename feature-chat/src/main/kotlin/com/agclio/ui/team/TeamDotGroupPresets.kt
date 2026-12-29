@@ -1,7 +1,5 @@
 package com.agclio.ui.team
 
-import com.agclio.data.local.TeamControlNode
-import com.agclio.data.local.TeamControlNodeStatus
 import com.agclio.data.local.TeamControlTask
 import com.agclio.data.local.TeamControlTaskStatus
 import com.agclio.domain.model.ExecutionState
@@ -176,26 +174,7 @@ internal fun projectTeamDotExecutionStatus(
     state: TeamDotUiState,
     fallbackPlanTitle: String,
 ): TeamDotExecutionProjection {
-    val allNodes = buildList {
-        addAll(state.waitingApprovalNodes)
-        addAll(state.activeNodes)
-        addAll(state.interruptedNodes)
-        addAll(state.completedNodes)
-    }
-    val subagents = allNodes
-        .sortedWith(compareBy<TeamControlNode>({ it.status.sortRank() }, { -it.updatedAtMs }))
-        .map { node ->
-            StructuredBlock.SubagentActivity(
-                id = "dot-node:${node.sessionId}",
-                timestampMs = node.updatedAtMs.takeIf { it > 0L } ?: node.createdAtMs,
-                status = node.status.toExecutionState(),
-                childConversationId = node.sessionId,
-                role = node.title.ifBlank { node.profileId.ifBlank { node.agentKind } },
-                agentType = node.profileId.ifBlank { node.agentKind },
-                taskPrompt = node.lastTriggeredBy.orEmpty(),
-                resultSummary = node.error?.takeIf { it.isNotBlank() } ?: node.lastSummary,
-            )
-        }
+    val subagents = state.teamExecutionRows
 
     val plan = if (state.tasks.isEmpty()) {
         null
@@ -227,28 +206,6 @@ internal fun projectTeamDotExecutionStatus(
     }
 
     return TeamDotExecutionProjection(plan = plan, subagents = subagents)
-}
-
-private fun TeamControlNodeStatus.sortRank(): Int = when (this) {
-    TeamControlNodeStatus.WAITING_APPROVAL, TeamControlNodeStatus.WAITING_INPUT -> 0
-    TeamControlNodeStatus.RUNNING, TeamControlNodeStatus.CANCEL_REQUESTED -> 1
-    TeamControlNodeStatus.PENDING -> 2
-    TeamControlNodeStatus.IDLE -> 3
-    TeamControlNodeStatus.INTERRUPTED -> 4
-    TeamControlNodeStatus.FAILED -> 5
-    TeamControlNodeStatus.COMPLETED, TeamControlNodeStatus.CANCELLED -> 6
-}
-
-private fun TeamControlNodeStatus.toExecutionState(): ExecutionState = when (this) {
-    TeamControlNodeStatus.PENDING -> ExecutionState.QUEUED
-    TeamControlNodeStatus.RUNNING, TeamControlNodeStatus.CANCEL_REQUESTED -> ExecutionState.RUNNING
-    TeamControlNodeStatus.IDLE -> ExecutionState.UNKNOWN
-    TeamControlNodeStatus.WAITING_APPROVAL -> ExecutionState.WAITING_APPROVAL
-    TeamControlNodeStatus.WAITING_INPUT -> ExecutionState.WAITING_INPUT
-    TeamControlNodeStatus.COMPLETED -> ExecutionState.SUCCESS
-    TeamControlNodeStatus.FAILED -> ExecutionState.FAILED
-    TeamControlNodeStatus.CANCELLED -> ExecutionState.CANCELED
-    TeamControlNodeStatus.INTERRUPTED -> ExecutionState.TERMINATED
 }
 
 private fun TeamControlTaskStatus.toLegacyPlanStatus(): String = when (this) {

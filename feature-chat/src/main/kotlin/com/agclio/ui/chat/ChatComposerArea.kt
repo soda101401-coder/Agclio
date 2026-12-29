@@ -39,6 +39,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.viewModelScope
+import com.agclio.data.local.TeamControlNode
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
@@ -157,6 +159,8 @@ internal fun ChatComposerArea(
     workspaceCapsuleVisible: Boolean = true,
     latestPlan: StructuredBlock.PlanProgress?,
     activeSubagents: List<StructuredBlock.SubagentActivity>,
+    teamChildNodes: List<TeamControlNode> = emptyList(),
+    retainTeamResults: Boolean = false,
     onExpandComposer: (() -> Unit)? = null,
     petEnabled: Boolean = false,
     petVisible: Boolean = false,
@@ -457,7 +461,7 @@ internal fun ChatComposerArea(
         )
     }
     val executionStatus: (@Composable () -> Unit)? = if (
-        currentConv != null && hasChatExecutionStatus(latestPlan, activeSubagents)
+        currentConv != null && (retainTeamResults || hasChatExecutionStatus(latestPlan, activeSubagents))
     ) {
         {
             ChatComposerExecutionPlanSlot(
@@ -465,9 +469,24 @@ internal fun ChatComposerArea(
                 latestPlan = latestPlan,
                 subagents = activeSubagents,
                 autoExpandOnAttention = isTopWorkspaceCard,
+                retainTeamResults = retainTeamResults,
                 onOpenChild = { childId -> viewModel.selectConversation(childId) },
-                onStopChild = if (currentConv.agent == AgentKind.CLAUDE && currentConv.acpProvider == null && !isReadOnlyChat) {
-                    { taskId -> viewModel.stopClaudeBackgroundTask(currentConv.id, taskId) }
+                onStopChild = if (!isReadOnlyChat && (teamChildNodes.isNotEmpty() ||
+                    (currentConv.agent == AgentKind.CLAUDE && currentConv.acpProvider == null))) {
+                    { childId ->
+                        val child = teamChildNodes.singleOrNull { it.nativeOwner?.conversationId == childId }
+                        if (child != null) viewModel.viewModelScope.launch {
+                            val confirmed = try {
+                                viewModel.teamRuntime.cancelChild(child.rootSessionId, child.sessionId)
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) { false }
+                            if (!confirmed) AppToastHelper.showToast(
+                                context.getString(R.string.chat_local_team_cancel_unconfirmed), ChatToastType.ERROR)
+                        } else if (currentConv.agent == AgentKind.CLAUDE && currentConv.acpProvider == null) {
+                            viewModel.stopClaudeBackgroundTask(currentConv.id, childId)
+                        }
+                    }
                 } else null,
             )
         }

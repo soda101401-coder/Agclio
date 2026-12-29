@@ -12,6 +12,7 @@ import com.agclio.domain.model.AgentKind
 import com.agclio.domain.model.ChatMessage
 import com.agclio.domain.model.ContextWindowState
 import com.agclio.domain.model.Conversation
+import com.agclio.data.session.toProviderId
 import com.agclio.domain.model.SessionUsageSummary
 import com.agclio.theme.AgclioDesign
 import com.agclio.theme.AppMotion
@@ -156,7 +157,34 @@ internal fun ChatScreenScaffold(
         }
     }
     val latestPlan = chromeDerived.first
-    val activeSubagents = chromeDerived.second
+    // Team facts share the existing composer status entry with native subagents.
+    val graph by viewModel.teamRuntime.graphSnapshot.collectAsStateWithLifecycle()
+    val teamRuntimeId = currentConv?.let { viewModel.workspaceRuntimeId(it) }
+    val teamParent = remember(graph, currentConv?.id, currentConv?.agent, currentConv?.acpProvider, teamRuntimeId, isReadOnlyChat) {
+        if (currentConv == null || currentConv.isCloud || isReadOnlyChat || teamRuntimeId == null) null
+        else graph?.nodes?.filter { row ->
+            row.nativeOwner?.let { owner -> owner.conversationId == currentConv.id &&
+                owner.provider == currentConv.toProviderId().wire && owner.runtimeId == teamRuntimeId } == true
+        }?.maxByOrNull { it.updatedAtMs }
+    }
+    val teamChildren = remember(graph, teamParent) {
+        teamParent?.let { graph?.childExecutionNodes(it) }.orEmpty()
+    }
+    val teamRows = remember(graph, teamParent, teamChildren, context) {
+        val parent = teamParent
+        val callerIds = teamChildren.mapTo(hashSetOf()) { it.sessionId }.apply { parent?.let { add(it.sessionId) } }
+        if (parent == null) emptyList() else projectTeamExecutionRows(
+            teamChildren,
+            graph?.attempts.orEmpty().filter { it.rootSessionId == parent.rootSessionId &&
+                it.bindingEpoch == parent.bindingEpoch && it.parentSessionId in callerIds },
+            graph?.mailbox.orEmpty(), context::getString,
+        )
+    }
+    val activeSubagents = remember(chromeDerived.second, teamRows, currentConv?.agent, currentConv?.acpProvider) {
+        val teamChildIds = teamRows.mapNotNull { it.childConversationId }.toSet()
+        chromeDerived.second.filterNot { it.childConversationId in teamChildIds }
+            .map { if (currentConv?.agent != com.agclio.domain.model.AgentKind.CLAUDE || currentConv?.acpProvider != null) it.copy(canCancel = false) else it } + teamRows
+    }
     val topBarShowLocalRuntime = isTopWorkspaceCard && currentConv?.isCloud != true &&
         !com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint()
     var topBarWorkspaceRuntimeId by remember(currentConv?.id, topBarShowLocalRuntime) { mutableStateOf<String?>(null) }
@@ -504,6 +532,8 @@ internal fun ChatScreenScaffold(
                                     workspaceCapsuleVisible = scrollState.showWorkspaceCapsule,
                                     latestPlan = latestPlan,
                                     activeSubagents = activeSubagents,
+                                    teamChildNodes = teamChildren,
+                                    retainTeamResults = teamRows.isNotEmpty(),
                                     onExpandComposer = scrollState.onResumeFollowTail,
                                     petEnabled = petEnabled,
                                     petVisible = isVisible && dialogs.settingsRequest == null && !drawerFullyOpen,

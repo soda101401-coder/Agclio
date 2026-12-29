@@ -16,6 +16,7 @@ import com.agclio.domain.model.AgentKind
 import com.agclio.domain.model.ChatMessage
 import com.agclio.domain.model.MessageRole
 import com.agclio.ui.chat.ChatViewModel
+import com.agclio.ui.chat.projectTeamExecutionRows
 import android.content.Context
 import com.agclio.data.files.AttachedFiles
 import com.agclio.data.files.FileExplorerApi
@@ -286,7 +287,8 @@ private fun TeamDotController.projectUiState(
     val childNodes = snap.nodes.filter { it.rootSessionId in scopedRoots && it.parentSessionId != null }
 
     val activeNodes = childNodes.filter {
-        it.status == TeamControlNodeStatus.RUNNING ||
+        it.status == TeamControlNodeStatus.PENDING ||
+            it.status == TeamControlNodeStatus.RUNNING ||
             it.status == TeamControlNodeStatus.IDLE ||
             it.status == TeamControlNodeStatus.CANCEL_REQUESTED
     }
@@ -402,6 +404,10 @@ private fun TeamDotController.projectUiState(
         roster = roster,
         timeline = timeline,
         pendingAttachments = pending,
+        teamExecutionRows = projectTeamExecutionRows(
+            childNodes, snap.attempts.filter { it.rootSessionId in scopedRoots },
+            snap.mailbox, appContext::getString,
+        ),
         activeNodes = activeNodes,
         waitingApprovalNodes = waitingApproval,
         completedNodes = completed,

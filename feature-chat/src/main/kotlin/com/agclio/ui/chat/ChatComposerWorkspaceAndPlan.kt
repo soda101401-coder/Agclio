@@ -108,8 +108,9 @@ internal fun ChatComposerExecutionPlanSlot(
     autoExpandOnAttention: Boolean = false,
     onOpenChild: ((String) -> Unit)? = null,
     onStopChild: ((String) -> Unit)? = null,
+    retainTeamResults: Boolean = false,
 ) {
-    if (!hasLiveComposerExecutionStatus(latestPlan, subagents)) return
+    if (!retainTeamResults && !hasLiveComposerExecutionStatus(latestPlan, subagents)) return
     val density = LocalDensity.current
     val imeInsets = WindowInsets.ime
     val focusManager = LocalFocusManager.current
@@ -463,16 +464,15 @@ private fun ExecutionPlanCapsule(
     val waitingCount = subagents.count {
         it.status == ExecutionState.WAITING_APPROVAL || it.status == ExecutionState.WAITING_INPUT
     }
-    val runningSubCount = subagents.count {
-        it.status.isActive && it.status != ExecutionState.WAITING_APPROVAL && it.status != ExecutionState.WAITING_INPUT
-    }
+    val runningSubCount = subagents.count { it.status.isActive }
     val planActive = plan != null && !stopped && (runningStep != null || (plan.status.isActive && (total == 0 || completed < total)))
     val active = waitingCount > 0 || runningSubCount > 0 || planActive
     val failed = (plan != null && (plan.status == ExecutionState.FAILED || plan.steps.any { it.executionState == ExecutionState.FAILED })) ||
         subagents.any { it.status == ExecutionState.FAILED }
-    val allDone = !active && !failed
+    val unknown = subagents.any { it.status == ExecutionState.UNKNOWN || it.statusDetail.isNotBlank() && it.status != ExecutionState.SUCCESS && !it.status.isActive }
+    val allDone = !active && !failed && !unknown && subagents.all { it.status == ExecutionState.SUCCESS }
     val statusTone = when {
-        waitingCount > 0 || failed -> com.agclio.ui.designsystem.DsStatusTone.WARNING
+        waitingCount > 0 || failed || unknown -> com.agclio.ui.designsystem.DsStatusTone.WARNING
         allDone -> com.agclio.ui.designsystem.DsStatusTone.SUCCESS
         else -> com.agclio.ui.designsystem.DsStatusTone.NEUTRAL
     }
@@ -514,7 +514,7 @@ private fun ExecutionPlanCapsule(
             horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally)
         ) {
             when {
-                waitingCount > 0 -> Icon(
+                waitingCount > 0 || unknown || failed -> Icon(
                     imageVector = DsRoundedIcons.Warning,
                     contentDescription = null,
                     modifier = Modifier.size(13.dp),

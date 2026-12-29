@@ -228,6 +228,7 @@ sealed interface StructuredBlock {
         val resultSummary: String = "",
         val durationMs: Long? = null,
         val canCancel: Boolean = false,
+        val statusDetail: String = "",
     ) : StructuredBlock
 
     @Serializable

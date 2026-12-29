@@ -339,23 +339,28 @@ private fun CompactSubagentStatusList(
     ) {
         subagents.forEach { block ->
             val isWaiting = block.isWaiting()
-            val isRunning = block.status.isActive && !isWaiting
+            val isRunning = block.status == ExecutionState.RUNNING
+            val isQueued = block.status == ExecutionState.QUEUED
+            val isUnknown = block.status == ExecutionState.UNKNOWN
             val isFailed = block.isFailed()
             val roleText = block.displayRole(fallbackRole)
             val actionText = block.displayAction(fallbackRole)
             val stateLabel = executionStateLabel(block.status)
             val primaryColor = when {
-                isWaiting -> AppColors.warning
+                isWaiting || isUnknown -> AppColors.warning
                 isFailed -> AppColors.danger
                 isRunning -> scheme.onSurface
                 else -> scheme.onSurfaceVariant
             }
             val trailingTag = when {
+                block.statusDetail.isNotBlank() -> listOf(block.statusDetail, roleText.takeUnless { it == actionText }.orEmpty())
+                    .filter { it.isNotBlank() }.distinct().joinToString(" · ")
                 isWaiting -> waitingLabel
+                isQueued || isUnknown || isFailed -> stateLabel
                 roleText != actionText -> roleText
                 else -> ""
             }
-            val trailingColor = if (isWaiting) primaryColor else scheme.onSurfaceVariant
+            val trailingColor = if (isWaiting || isUnknown) primaryColor else scheme.onSurfaceVariant
             val childId = block.childConversationId?.takeIf { it.isNotBlank() }
             val highlightModifier = if (isRunning || isWaiting) {
                 Modifier.background(activeRowBg)
@@ -373,7 +378,7 @@ private fun CompactSubagentStatusList(
                     .clip(rowShape)
                     .then(highlightModifier)
                     .then(clickableModifier)
-                    .semantics(mergeDescendants = true) { stateDescription = stateLabel }
+                    .semantics(mergeDescendants = true) { stateDescription = listOf(stateLabel, block.statusDetail).filter { it.isNotBlank() }.distinct().joinToString(" · ") }
                     .padding(horizontal = 6.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(9.dp)
@@ -389,6 +394,8 @@ private fun CompactSubagentStatusList(
                             tint = AppColors.warning,
                             modifier = Modifier.size(13.dp)
                         )
+                        isQueued -> Icon(DsRoundedIcons.Clock, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(13.dp))
+                        isUnknown -> Icon(DsRoundedIcons.Warning, null, tint = AppColors.warning, modifier = Modifier.size(13.dp))
                         isRunning -> DsBlockScanIndicator(
                             modifier = Modifier.clearAndSetSemantics { },
                             color = contentColors.collaboration,

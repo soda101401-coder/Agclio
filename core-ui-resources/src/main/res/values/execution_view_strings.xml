@@ -58,4 +58,11 @@
     <string name="agclio_execution_show_more_records">Show %1$d more records</string>
     <string name="agclio_execution_native_event">Execution event</string>
     <string name="agclio_execution_count_unsuccessful">Failed: %1$d</string>
+    <string name="team_dispatch_preparing">Preparing agent</string>
+    <string name="team_dispatch_unconfirmed">Start unconfirmed</string>
+    <string name="team_delivery_queued">Follow-up queued</string>
+    <string name="team_delivery_held">Follow-up on hold</string>
+    <string name="team_delivery_dispatching">Delivering task</string>
+    <string name="team_delivery_accepted">Accepted by agent</string>
+    <string name="team_delivery_unknown">Delivery unconfirmed</string>
 </resources>

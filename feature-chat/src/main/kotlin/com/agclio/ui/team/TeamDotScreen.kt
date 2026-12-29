@@ -389,10 +389,7 @@ internal fun TeamDotConversation(
             val fallbackPlanTitle = stringResource(R.string.team_dot_execution_plan_title)
             val executionProjection = remember(
                 state.tasks,
-                state.activeNodes,
-                state.waitingApprovalNodes,
-                state.completedNodes,
-                state.interruptedNodes,
+                state.teamExecutionRows,
                 state.groupName,
                 state.activeThreadId,
                 state.rootSessionId,
@@ -408,7 +405,7 @@ internal fun TeamDotConversation(
                     )
                     TeamDotGroupNativeRequests(controller, state.activeThreadId)
                 }
-                if (hasLiveComposerExecutionStatus(executionProjection.plan, executionProjection.subagents)) {
+                if (executionProjection.subagents.isNotEmpty() || hasLiveComposerExecutionStatus(executionProjection.plan, executionProjection.subagents)) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -423,10 +420,15 @@ internal fun TeamDotConversation(
                             latestPlan = executionProjection.plan,
                             subagents = executionProjection.subagents,
                             autoExpandOnAttention = state.waitingApprovalNodes.isNotEmpty(),
-                            onOpenChild = {
-                                hubReturnPage = TeamDotScreenPage.CHAT
-                                hubInitialPage = DotHubPage.PROFILE
-                                activePage = TeamDotScreenPage.HUB
+                            retainTeamResults = executionProjection.subagents.isNotEmpty(),
+                            onOpenChild = { childId ->
+                                controller.viewModel.selectConversation(childId)
+                                onBackToChat()
+                            },
+                            onStopChild = { childId ->
+                                (state.activeNodes + state.waitingApprovalNodes).firstOrNull {
+                                    it.nativeOwner?.conversationId == childId
+                                }?.let(controller::cancelNode)
                             },
                         )
                     }

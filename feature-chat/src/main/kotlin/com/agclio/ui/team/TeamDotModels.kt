@@ -4,6 +4,7 @@ import com.agclio.data.local.TeamControlNode
 import com.agclio.data.local.TeamControlRecoveryStats
 import com.agclio.data.local.TeamControlTask
 import com.agclio.domain.model.AgentKind
+import com.agclio.domain.model.StructuredBlock
 import androidx.compose.runtime.Immutable
 
 internal enum class TeamDotMode { COORDINATOR, GROUP_CHAT }
@@ -214,6 +215,7 @@ internal data class TeamDotUiState(
     val roster: List<TeamDotRosterMember> = emptyList(),
     val timeline: List<TeamDotThreadItem> = emptyList(),
     val pendingAttachments: List<TeamDotAttachment> = emptyList(),
+    val teamExecutionRows: List<StructuredBlock.SubagentActivity> = emptyList(),
     val activeNodes: List<TeamControlNode> = emptyList(),
     val waitingApprovalNodes: List<TeamControlNode> = emptyList(),
     val completedNodes: List<TeamControlNode> = emptyList(),

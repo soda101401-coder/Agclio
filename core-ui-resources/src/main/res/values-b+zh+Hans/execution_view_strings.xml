@@ -58,4 +58,11 @@
     <string name="agclio_execution_show_more_records">展开其余 %1$d 条记录</string>
     <string name="agclio_execution_native_event">执行事件</string>
     <string name="agclio_execution_count_unsuccessful">失败 %1$d 项</string>
+    <string name="team_dispatch_preparing">正在准备智能体</string>
+    <string name="team_dispatch_unconfirmed">启动未确认</string>
+    <string name="team_delivery_queued">补充任务排队中</string>
+    <string name="team_delivery_held">补充任务暂停</string>
+    <string name="team_delivery_dispatching">正在交接任务</string>
+    <string name="team_delivery_accepted">智能体已接收</string>
+    <string name="team_delivery_unknown">交接未确认</string>
 </resources>
