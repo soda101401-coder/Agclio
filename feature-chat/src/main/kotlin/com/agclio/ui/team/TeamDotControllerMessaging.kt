@@ -449,6 +449,15 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
 
     soloJob?.cancel()
     val job = scope.launch(start = CoroutineStart.LAZY) {
+        val turnJob = coroutineContext[Job]
+        val member = GroupMemberConfig(
+            memberId = "solo:${activeCoordinator.name.lowercase()}",
+            agentKind = activeCoordinator,
+            modelId = modelId,
+            displayName = displayName,
+            mentionHandle = "",
+        )
+        fun ownsTurn() = soloJob === turnJob && pendingCoordinatorBubbleId == pendingId
         try {
             val projected = RustTeamDotContext.solo(
                 context = appContext,
@@ -467,7 +476,7 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                 if (soloJob !== coroutineContext[Job]) return@launch
                 viewModel.teamRuntime.dotGroup.runMemberTurn(
                     roomId = threadId,
-                    memberId = "solo:${activeCoordinator.name.lowercase()}",
+                    memberId = member.memberId,
                     kind = activeCoordinator,
                     modelId = modelId,
                     displayName = displayName,
@@ -491,6 +500,17 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                         convStore.bindBackendConversation(threadId, sessionId)
                     },
                     onTeamRoot = { rootId -> convStore.bindTeamRoot(threadId,rootId) },
+                    onReplyObserved = { reply ->
+                        if (ownsTurn() && TeamDotGroupProtocol.sanitizeStreamingText(reply).isNotBlank()) {
+                            coordinatorTyping.value = false
+                        }
+                    },
+                    onExecution = if (config.dotWorkProfile == DotWorkProfile.WORK) { state ->
+                        if (ownsTurn()) {
+                            group.publishExecution(pendingId, GroupExecutionPublication(threadId, member, state))
+                            if (state.tools.isNotEmpty()) coordinatorTyping.value = false
+                        }
+                    } else null,
                 )
             }
             coroutineContext.ensureActive()
@@ -517,6 +537,7 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                                 isAck = false,
                                 groupStatus = GroupBubbleStatus.COMPLETED,
                                 stableKey = pendingId,
+                                executionTools = group.executions.value[pendingId]?.state?.tools.orEmpty(),
                                 soloContextReceipt = projected?.receipt?.put("nativeSessionId", result.sessionId)
                                     ?.put("completedAtMs", System.currentTimeMillis())?.toString(),
                             ),
@@ -568,6 +589,7 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
             convStore.removeMessage(threadId, pendingId, persist = false)
             throw cancelled
         } finally {
+            group.clearExecution(pendingId)
             // An interrupted native turn can finish cleanup after its replacement has started.
             if (soloJob === coroutineContext[Job]) {
                 if (pendingCoordinatorBubbleId == pendingId) {

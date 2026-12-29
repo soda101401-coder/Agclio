@@ -2,6 +2,8 @@ package com.agclio.data.local
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class TeamControlPresentationTest {
@@ -51,6 +53,18 @@ class TeamControlPresentationTest {
         )
         val projected = TeamControlSnapshot(nodes = rows, rootReceiptScopes = mapOf("root" to "scope")).forTeamProfile("work")
         assertEquals(listOf("root", "actual-completion"), projected.nodes.map { it.sessionId })
+    }
+
+    @Test fun aFreshNativeGraphCoversOnlySameEpochEventsWithoutMovingTheEventCursor() {
+        val graph = TeamControlSnapshot(epoch = "a", seq = 10)
+        val health = TeamControlHealthState(ready = true, epoch = "a", seq = 10)
+        assertTrue(graph.coversTeamEvent("a", 9))
+        assertTrue(graph.coversTeamEvent("a", 10))
+        assertFalse(graph.coversTeamEvent("a", 11))
+        assertFalse(graph.coversTeamEvent("b", 1))
+        assertTrue(health.coversTeamEvent("a", 10))
+        assertFalse(health.copy(busy = true).coversTeamEvent("a", 10))
+        assertFalse(health.coversTeamEvent("b", 1))
     }
 
     @Test fun disconnectOrReplacementDoesNotPublishAnOldHostGraph() {

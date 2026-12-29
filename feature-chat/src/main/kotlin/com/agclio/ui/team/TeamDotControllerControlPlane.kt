@@ -203,13 +203,9 @@ internal fun TeamDotController.observeUnifiedState() {
         ) { graph, runtime, enabled, coord ->
             ControlSlice(graph, runtime.id, enabled, coord)
         }
-        val activeMessages = withContext(Dispatchers.IO) { convStore.activeMessages }
-        val convFlow = combine(
-            activeMessages,
-            convStore.threads,
-            convStore.activeThreadId,
-        ) { messages, threads, activeThreadId ->
-            ConvSlice(messages, threads, activeThreadId)
+        val activeRoom = withContext(Dispatchers.IO) { convStore.activeRoom }
+        val convFlow = combine(activeRoom, convStore.threads) { room, threads ->
+            ConvSlice(room.messages, threads, room.roomId)
         }
         val catalogChanges = combine(AgentKind.entries.map {
             viewModel.backendRegistry.backendOf(it).availableModels
@@ -236,8 +232,9 @@ internal fun TeamDotController.observeUnifiedState() {
             projectUiState(ctrl, conv, extras, grp)
         }.collect { projected ->
             _uiState.value = projected
-            if (_timelineMessagesFlow.value != projected.timeline) {
-                _timelineMessagesFlow.value = projected.timeline
+            val timeline = DotRoomTimeline(projected.activeThreadId, projected.timeline)
+            if (_timelineMessagesFlow.value != timeline) {
+                _timelineMessagesFlow.value = timeline
             }
             val nextPresence = TeamDotGroupPresenceState(
                 readingMemberIds = projected.groupReadingMemberIds,
@@ -418,8 +415,8 @@ private fun TeamDotController.projectUiState(
         recoveryStats = TeamControlRecoveryStats(recoveredNodes = interrupted.size),
         controlPlaneConnected = ctrl.graph != null,
         isSending = extras.isSending,
-        coordinatorTyping = extras.coordinatorTyping,
-        coordinatorRunning = extras.coordinatorRunning,
+        coordinatorTyping = extras.coordinatorTyping && pendingCoordinatorThreadId == conv.activeThreadId,
+        coordinatorRunning = extras.coordinatorRunning && pendingCoordinatorThreadId == conv.activeThreadId,
         cancelingNodeIds = extras.cancelingIds,
     )
 }

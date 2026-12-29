@@ -94,12 +94,12 @@ internal class TeamDotConversationStore private constructor(private val appConte
     private val _activeThreadId = MutableStateFlow("")
     val activeThreadId: StateFlow<String> = _activeThreadId.asStateFlow()
 
-    private val _activeMessages = MutableStateFlow<List<TeamDotThreadItem>>(emptyList())
+    private val _activeRoom = MutableStateFlow(DotRoomTimeline("", emptyList()))
     private var activeMessagesLoaded = true
-    val activeMessages: StateFlow<List<TeamDotThreadItem>>
+    val activeRoom: StateFlow<DotRoomTimeline>
         get() = synchronized(lock) {
             readActiveMessagesLocked()
-            _activeMessages.asStateFlow()
+            _activeRoom.asStateFlow()
         }
 
     private val _hiddenBackendConversationIds = MutableStateFlow<Set<String>>(emptySet())
@@ -285,7 +285,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
             (messagesOfThreadLocked(threadId) + item).takeLast(MAX_PERSISTED_MESSAGES)
         }
         messagesCache[threadId] = updated
-        if (isActive) _activeMessages.value = updated
+        if (isActive) setActiveMessagesLocked(updated)
         updateThreadSummaryLocked(threadId, item)
         saveMessagesLocked(threadId, updated, intent)
         saveIndexLocked()
@@ -310,7 +310,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
             (current + item).takeLast(MAX_PERSISTED_MESSAGES)
         }
         messagesCache[threadId] = updated
-        if (isActive) _activeMessages.value = updated
+        if (isActive) setActiveMessagesLocked(updated)
         if (persist) {
             updateThreadSummaryLocked(threadId, item)
             saveMessagesLocked(threadId, updated, DotHistoryIntent.Upsert(item))
@@ -325,7 +325,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
         if (current.none { it.id == itemId }) return@synchronized
         val updated = current.filterNot { it.id == itemId }
         messagesCache[id] = updated
-        if (isActive) _activeMessages.value = updated
+        if (isActive) setActiveMessagesLocked(updated)
         if (persist) {
             saveMessagesLocked(id, updated, DotHistoryIntent.Remove(itemId))
             saveIndexLocked()
@@ -414,7 +414,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
             )
         }
         _activeThreadId.value = SOLO_STREAM_ID
-        (journal.cached(indexFile) as? JSONObject)?.let(::applyLoadedIndexJsonLocked)
+        (journal.cached(indexFile) as? JSONObject)?.let { applyLoadedIndexJsonLocked(it) }
         // The developer history only needs the index and its isolation IDs at startup.
         activeMessagesLoaded = false
         recomputeHiddenIdsLocked()
@@ -433,12 +433,12 @@ internal class TeamDotConversationStore private constructor(private val appConte
 
     private fun readActiveMessagesLocked(): List<TeamDotThreadItem> {
         if (!activeMessagesLoaded) setActiveMessagesLocked(messagesOfThreadLocked(_activeThreadId.value))
-        return _activeMessages.value
+        return _activeRoom.value.messages
     }
 
     private fun setActiveMessagesLocked(messages: List<TeamDotThreadItem>) {
         activeMessagesLoaded = true
-        _activeMessages.value = messages
+        _activeRoom.value = DotRoomTimeline(_activeThreadId.value, messages)
     }
 
     private fun warmStreamCachesAsync() {
@@ -514,13 +514,14 @@ internal class TeamDotConversationStore private constructor(private val appConte
             return null
         }
         for (id in keys) {
+            val selectionBeforeSync = synchronized(lock) { _activeThreadId.value }
             val value = try { sync(if (id == null) indexFile else threadFile(id), id) }
             catch (failure: Exception) {
                 if (failure is kotlinx.coroutines.CancellationException) throw failure
                 android.util.Log.e("AgclioDotHistory", "Dot history sync remains pending", failure)
                 null
             }
-            if (value == null) {
+            if (value == null || RustPublicServices.localTeamHosts.value !== host) {
                 // No timer, no automatic wake; reconnect/new writes retry the retained outbox.
                 synchronized(lock) { syncKeys.add(id) }
                 continue
@@ -530,7 +531,8 @@ internal class TeamDotConversationStore private constructor(private val appConte
                     synchronized(lock) {
                         if (!indexDirty) {
                             val previous = _activeThreadId.value
-                            applyLoadedIndexJsonLocked(index)
+                            val newerSelection = previous.takeIf { it != selectionBeforeSync }
+                            applyLoadedIndexJsonLocked(index, newerSelection)
                             lastIndexIntent = encodeIndex(indexSnapshotLocked())
                             if (previous != _activeThreadId.value) {
                                 setActiveMessagesLocked(messagesOfThreadLocked(_activeThreadId.value))
@@ -554,8 +556,8 @@ internal class TeamDotConversationStore private constructor(private val appConte
         }
     }
 
-    private fun applyLoadedIndexJsonLocked(root: JSONObject) = synchronized(lock) {
-        val savedActiveId = root.optString("activeThreadId", "")
+    private fun applyLoadedIndexJsonLocked(root: JSONObject, preserveActiveId: String? = null) = synchronized(lock) {
+        val savedActiveId = preserveActiveId ?: root.optString("activeThreadId", "")
         val hiddenArr = root.optJSONArray("hiddenBackendConversationIds")
         if (hiddenArr != null) {
             for (i in 0 until hiddenArr.length()) {

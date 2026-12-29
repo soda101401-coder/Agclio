@@ -125,8 +125,8 @@ internal class TeamDotController(
     ))
     val uiState: StateFlow<TeamDotUiState> = _uiState.asStateFlow()
 
-    internal val _timelineMessagesFlow = MutableStateFlow<List<TeamDotThreadItem>>(emptyList())
-    val timelineMessagesFlow: StateFlow<List<TeamDotThreadItem>> = _timelineMessagesFlow.asStateFlow()
+    internal val _timelineMessagesFlow = MutableStateFlow(DotRoomTimeline(_uiState.value.activeThreadId, emptyList()))
+    internal val timelineMessagesFlow: StateFlow<DotRoomTimeline> = _timelineMessagesFlow.asStateFlow()
 
     internal val _groupPresenceFlow = MutableStateFlow(TeamDotGroupPresenceState())
     val groupPresenceFlow: StateFlow<TeamDotGroupPresenceState> = _groupPresenceFlow.asStateFlow()

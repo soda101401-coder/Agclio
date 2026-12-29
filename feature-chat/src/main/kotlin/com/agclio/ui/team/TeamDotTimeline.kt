@@ -21,6 +21,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -175,7 +178,14 @@ internal fun TeamDotTimelineHost(
     onSaveOutputFile: (TeamDotOutputFile) -> Unit,
     onShareOutputFile: (TeamDotOutputFile) -> Unit,
 ) {
-    val timeline by controller.timelineMessagesFlow.collectAsStateWithLifecycle()
+    val scopedTimeline = remember(controller, activeThreadId) {
+        controller.timelineMessagesFlow.mapNotNull { it.messagesFor(activeThreadId) }.distinctUntilChanged()
+    }
+    val timeline by key(activeThreadId) {
+        scopedTimeline.collectAsStateWithLifecycle(
+            initialValue = controller.timelineMessagesFlow.value.messagesFor(activeThreadId).orEmpty(),
+        )
+    }
     val visibleItemCount = timeline.size
     var isUserDragging by remember { mutableStateOf(false) }
     var shouldAutoScroll by remember(activeThreadId) { mutableStateOf(true) }

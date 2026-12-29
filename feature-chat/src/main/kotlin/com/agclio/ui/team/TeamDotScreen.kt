@@ -311,7 +311,7 @@ internal fun TeamDotConversation(
 
     // Seed seen keys per thread so history never re-animates, while newly arriving messages animate in.
     val animatedIds = remember(state.activeThreadId) {
-        controller.timelineMessagesFlow.value.mapTo(hashSetOf()) { item ->
+        controller.timelineMessagesFlow.value.messagesFor(state.activeThreadId).orEmpty().mapTo(hashSetOf()) { item ->
             (item as? TeamDotThreadItem.DotBubble)?.stableKey ?: item.id
         }
     }
@@ -403,8 +403,8 @@ internal fun TeamDotConversation(
                         controller = controller,
                         members = members,
                     )
-                    TeamDotGroupNativeRequests(controller, state.activeThreadId)
                 }
+                TeamDotGroupNativeRequests(controller, state.activeThreadId)
                 if (executionProjection.subagents.isNotEmpty() || hasLiveComposerExecutionStatus(executionProjection.plan, executionProjection.subagents)) {
                     Box(
                         modifier = Modifier

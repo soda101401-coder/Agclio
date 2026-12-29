@@ -48,6 +48,14 @@ internal class GroupChatRouter(
     private val _executions = MutableStateFlow<Map<String, GroupExecutionPublication>>(emptyMap())
     val executions = _executions.asStateFlow()
 
+    internal fun publishExecution(bubbleId: String, publication: GroupExecutionPublication) {
+        _executions.update { it + (bubbleId to publication) }
+    }
+
+    internal fun clearExecution(bubbleId: String) {
+        _executions.update { it - bubbleId }
+    }
+
     private val _running = MutableStateFlow(false)
     val running = _running.asStateFlow()
 
@@ -582,7 +590,7 @@ internal class GroupChatRouter(
                                     store.upsertMessage(roomId, streamingBubble, persist = false)
                                     bubbleInserted = true
                                 }
-                                _executions.update { it + (streamingBubble.id to GroupExecutionPublication(roomId, member, state)) }
+                                publishExecution(streamingBubble.id, GroupExecutionPublication(roomId, member, state))
                             }
                             if (state.tools.isNotEmpty()) recordObserved()
                         } else null,
@@ -676,7 +684,7 @@ internal class GroupChatRouter(
                 if (!receiptSettled) markMemberReceipt(user.id, member.memberId,
                     if (observedReply) GroupReadStatus.READ else priorReceipt)
             }
-            _executions.update { it - streamingBubble.id }
+            clearExecution(streamingBubble.id)
             setMemberReading(member.memberId, false)
         }
     }

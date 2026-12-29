@@ -353,6 +353,7 @@ class TeamControlChannel private constructor(appContext: Context) {
                                         if (_health.value != it) _health.value = it
                                     }
                                 }
+                                if (RustPublicServices.localTeamHosts.value !== host) return@collect
                                 resyncedSnap?.let { _resyncEvents.tryEmit(it) }
                                 drainedEvents.forEach { ev ->
                                     if (!_events.tryEmit(ev)) {
@@ -376,6 +377,7 @@ class TeamControlChannel private constructor(appContext: Context) {
                                         }
                                     }
                                 }
+                                if (RustPublicServices.localTeamHosts.value !== host) return@collect
                                 resyncedSnap?.let { _resyncEvents.tryEmit(it) }
                                 emitted.forEach { ev ->
                                     if (!_events.tryEmit(ev)) {
@@ -412,12 +414,11 @@ class TeamControlChannel private constructor(appContext: Context) {
                 _snapshot.value = snap
                 // An HTTP refresh cannot by itself make a disconnected event stream live.
                 if (_liveSnapshot.value?.host === host) publishLiveSnapshot(host, snap)
-                if (lastEventEpoch != snap.epoch || snap.seq > lastEventSeq) {
-                    lastEventEpoch = snap.epoch
-                    lastEventSeq = snap.seq
-                }
+                // HTTP snapshots can already include events still queued on the WS.
+                // Keep the event cursor independent so event consumers see each native receipt.
             }
-            client.health(previous = _health.value)?.let { _health.value = it }
+            client.health(expectedHost = host, previous = _health.value)
+                ?.takeIf { RustPublicServices.localTeamHosts.value === host }?.let { _health.value = it }
         }
     }
 
@@ -449,25 +450,21 @@ class TeamControlChannel private constructor(appContext: Context) {
             when (replay) {
                 is TeamControlEventsReplay.Replay -> {
                     if (replay.events.isNotEmpty()) {
-                        val fresh = client.snapshot(expectedHost = host)
-                        if (fresh != null) {
-                            _snapshot.value = fresh
-                            publishLiveSnapshot(host, fresh)
-                        } else _liveSnapshot.value = null
-                        client.health(expectedHost = host, previous = _health.value)?.let { _health.value = it }
                         lastEventEpoch = replay.epoch.ifBlank { event.epoch }
                         lastEventSeq = replay.events.maxOf { it.seq }.coerceAtLeast(replay.seq)
+                        refreshEventProjectionLocked(host, lastEventEpoch, lastEventSeq)
                         return replay.events
                     }
                 }
                 is TeamControlEventsReplay.Current -> {
                     lastEventEpoch = replay.epoch.ifBlank { lastEventEpoch }
                     lastEventSeq = replay.seq.coerceAtLeast(lastEventSeq)
-                    client.health(expectedHost = host, previous = _health.value)?.let { _health.value = it }
+                    refreshEventProjectionLocked(host, lastEventEpoch, lastEventSeq)
                     return emptyList()
                 }
                 is TeamControlEventsReplay.ResyncRequired, null -> {
                     val snap = client.snapshot(expectedHost = host)
+                    if (RustPublicServices.localTeamHosts.value !== host) return emptyList()
                     if (snap != null) {
                         _snapshot.value = snap
                         publishLiveSnapshot(host, snap)
@@ -478,7 +475,7 @@ class TeamControlChannel private constructor(appContext: Context) {
                         lastEventEpoch = event.epoch
                         lastEventSeq = event.seq
                     }
-                    client.health(expectedHost = host, previous = _health.value)?.let { _health.value = it }
+                    refreshEventHealthLocked(host, lastEventEpoch, lastEventSeq)
                     return listOf(event)
                 }
             }
@@ -487,17 +484,34 @@ class TeamControlChannel private constructor(appContext: Context) {
         // HTTP /snapshot seq) so in-flight WS events (e.g. wakeup_batch_flushed) are never dropped.
         lastEventEpoch = event.epoch
         lastEventSeq = event.seq
-        val current = _snapshot.value
+        refreshEventProjectionLocked(host, event.epoch, event.seq)
+        return listOf(event)
+    }
+
+    /**
+     * A real HTTP sample often already contains later WS events. Reuse it for
+     * those events, but still emit each event in order (notably wakeups).
+     * No debounce delay and no polling: the first uncovered event reads now.
+     */
+    private suspend fun refreshEventProjectionLocked(host: RustLocalBridge.Session, epoch: String, seq: Long) {
+        val owned = _liveSnapshot.value
+        if (owned?.host === host && owned.snapshot.coversTeamEvent(epoch, seq)) return
         val refreshed = client.snapshot(expectedHost = host)
-        if (refreshed != null && (refreshed.epoch != current.epoch || refreshed.seq >= event.seq)) {
+        if (RustPublicServices.localTeamHosts.value !== host) return
+        if (refreshed != null && refreshed.coversTeamEvent(epoch, seq)) {
             _snapshot.value = refreshed
             publishLiveSnapshot(host, refreshed)
         } else {
+            // Retain the actual cached graph, not a fabricated newer sequence.
             _liveSnapshot.value = null
-            _snapshot.value = current.copy(epoch = event.epoch, seq = event.seq)
         }
-        client.health(expectedHost = host, previous = _health.value)?.let { _health.value = it }
-        return listOf(event)
+        refreshEventHealthLocked(host, epoch, seq)
+    }
+
+    private suspend fun refreshEventHealthLocked(host: RustLocalBridge.Session, epoch: String, seq: Long) {
+        if (_health.value?.coversTeamEvent(epoch, seq) == true) return
+        client.health(expectedHost = host, previous = _health.value)
+            ?.takeIf { RustPublicServices.localTeamHosts.value === host }?.let { _health.value = it }
     }
 
     companion object {
@@ -511,3 +525,9 @@ class TeamControlChannel private constructor(appContext: Context) {
     }
 }
 
+
+internal fun TeamControlSnapshot.coversTeamEvent(epoch: String, seq: Long): Boolean =
+    this.epoch == epoch && this.seq >= seq
+
+internal fun TeamControlHealthState.coversTeamEvent(epoch: String, seq: Long): Boolean =
+    !busy && this.epoch == epoch && this.seq >= seq
