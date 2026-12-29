@@ -102,6 +102,7 @@ internal fun VideoVoiceoverSheet(
     initialCustomConfig: OpenAiCompatibleTtsConfig,
     initialAzureConfig: AzureSpeechTtsConfig,
     isSynthesizing: Boolean,
+    initialScript: String = "",
     currentOutMs: Long = 0L,
     onAttachRecordedVoiceover: (File, Long) -> Unit = { _, _ -> },
     onSaveCustomConfig: (baseUrl: String, apiKey: String, model: String, voice: String, instructions: String) -> Unit,
@@ -205,7 +206,7 @@ internal fun VideoVoiceoverSheet(
 
     // Shared script & speed state
     var speed by remember { mutableFloatStateOf(1.05f) }
-    var script by remember { mutableStateOf("") }
+    var script by remember(initialScript) { mutableStateOf(initialScript) }
 
     val customReady = customBaseUrl.trim().isNotEmpty()
     val azureReady = azureApiKey.trim().isNotEmpty() && azureRegion.trim().isNotEmpty()

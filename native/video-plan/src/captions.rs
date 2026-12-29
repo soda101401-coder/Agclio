@@ -391,6 +391,7 @@ fn build_events_in_spans(
             lines,
             token_ids,
             words,
+            secondary_text: None,
         });
         bucket.clear();
     };
@@ -446,12 +447,19 @@ fn format_srt_timestamp(ms: u64) -> String {
 pub fn render_srt(captions: &[CaptionEvent]) -> String {
     let mut out = String::new();
     for (idx, cue) in captions.iter().enumerate() {
+        let mut body = cue.lines.join("\n");
+        if let Some(secondary) = cue.secondary_text.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            if !body.is_empty() {
+                body.push('\n');
+            }
+            body.push_str(secondary);
+        }
         out.push_str(&format!(
             "{}\n{} --> {}\n{}\n\n",
             idx + 1,
             format_srt_timestamp(cue.out_start_ms),
             format_srt_timestamp(cue.out_end_ms),
-            cue.lines.join("\n")
+            body
         ));
     }
     out

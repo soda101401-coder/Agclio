@@ -166,6 +166,7 @@ data class VideoStudioUiState(
     val customTtsConfig: OpenAiCompatibleTtsConfig = OpenAiCompatibleTtsConfig(),
     val azureTtsConfig: AzureSpeechTtsConfig = AzureSpeechTtsConfig(),
     val isSynthesizingVoiceover: Boolean = false,
+    val voiceoverDraftScript: String = "",
     val isSpleeterInstalled: Boolean = false,
     val isDownloadingSpleeter: Boolean = false,
     val spleeterDownloadProgress: Int? = null,
@@ -819,6 +820,41 @@ class VideoStudioController(
     fun setCaptionPreset(preset: CaptionPreset) {
         applyPatch(
             patch = EditPatch(captionPreset = preset),
+        )
+    }
+
+    fun setShowBilingualCaptions(enabled: Boolean) {
+        applyPatch(
+            patch = EditPatch(showBilingualCaptions = enabled),
+        )
+    }
+
+    fun setCaptionTranslations(translations: Map<Int, String>) {
+        applyPatch(
+            patch = EditPatch(
+                captionTranslations = translations,
+                showBilingualCaptions = translations.isNotEmpty(),
+            ),
+        )
+    }
+
+    fun clearCaptionTranslations() {
+        applyPatch(
+            patch = EditPatch(clearCaptionTranslations = true),
+        )
+    }
+
+    fun openVoiceoverWithTranslatedCaptions() {
+        val captions = state.plan?.captions.orEmpty()
+        val translated = captions
+            .mapNotNull { cue ->
+                cue.secondaryText?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: state.request.captionTranslations[cue.index]?.trim()?.takeIf { it.isNotEmpty() }
+            }
+            .joinToString("\n")
+        state = state.copy(
+            voiceoverDraftScript = translated,
+            activeSheet = VideoStudioSheet.VOICEOVER,
         )
     }
 

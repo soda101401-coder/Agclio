@@ -1105,6 +1105,12 @@ pub struct EditRequest {
     /// Optional fine-grained subtitle style (stroke, soft fade, and backdrop strip).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caption_style: Option<CaptionStyleConfig>,
+    /// Optional per-cue secondary/translated subtitle lines keyed by 1-based caption index.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub caption_translations: BTreeMap<usize, String>,
+    /// Whether secondary/translated bilingual subtitle lines are rendered when present.
+    #[serde(default = "default_true")]
+    pub show_bilingual_captions: bool,
 }
 
 impl Default for EditRequest {
@@ -1135,6 +1141,8 @@ impl Default for EditRequest {
             caption_font_id: None,
             apply_font_to_titles: true,
             caption_style: None,
+            caption_translations: BTreeMap::new(),
+            show_bilingual_captions: true,
         }
     }
 }
@@ -1260,6 +1268,16 @@ pub struct EditPatch {
     pub clear_caption_style: bool,
     #[serde(default)]
     pub layout_preset: Option<LayoutPreset>,
+    /// Full replacement of per-cue secondary/translated subtitle lines (1-based cue index -> text).
+    #[serde(default)]
+    pub caption_translations: Option<BTreeMap<usize, String>>,
+    /// Incremental upsert of per-cue secondary/translated subtitle lines (blank value removes entry).
+    #[serde(default)]
+    pub merge_caption_translations: BTreeMap<usize, String>,
+    #[serde(default)]
+    pub clear_caption_translations: bool,
+    #[serde(default)]
+    pub show_bilingual_captions: Option<bool>,
 }
 
 impl EditRequest {
@@ -1535,6 +1553,36 @@ impl EditRequest {
             self.aspect_ratio = layout.aspect();
             self.caption_style.get_or_insert_with(Default::default).layout = Some(layout);
         }
+        if patch.clear_caption_translations {
+            self.caption_translations.clear();
+        }
+        if let Some(map) = patch.caption_translations {
+            self.caption_translations = map
+                .into_iter()
+                .filter_map(|(k, v)| {
+                    let trimmed = v.trim();
+                    if k > 0 && !trimmed.is_empty() {
+                        Some((k, trimmed.to_owned()))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+        }
+        for (k, v) in patch.merge_caption_translations {
+            if k == 0 {
+                continue;
+            }
+            let trimmed = v.trim();
+            if trimmed.is_empty() {
+                self.caption_translations.remove(&k);
+            } else {
+                self.caption_translations.insert(k, trimmed.to_owned());
+            }
+        }
+        if let Some(show_bilingual) = patch.show_bilingual_captions {
+            self.show_bilingual_captions = show_bilingual;
+        }
     }
 }
 
@@ -1639,6 +1687,9 @@ pub struct CaptionEvent {
     pub token_ids: Vec<usize>,
     #[serde(default)]
     pub words: Vec<CaptionWordTiming>,
+    /// Optional secondary/translated line for bilingual subtitles.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secondary_text: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -1716,6 +1767,9 @@ pub struct EditPlan {
     /// Optional fine-grained subtitle style (stroke, soft fade, and backdrop strip).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caption_style: Option<CaptionStyleConfig>,
+    /// Whether bilingual secondary subtitle lines are enabled for display and SRT export.
+    #[serde(default = "default_true")]
+    pub show_bilingual_captions: bool,
     pub captions: Vec<CaptionEvent>,
     pub stats: PlanStats,
 }

@@ -589,6 +589,7 @@ pub fn build_plan_with_assets(
         caption_font_id: req.caption_font_id.clone(),
         apply_font_to_titles: req.apply_font_to_titles,
         caption_style: req.caption_style.clone().map(crate::model::CaptionStyleConfig::clamped),
+        show_bilingual_captions: req.show_bilingual_captions,
         captions,
         stats,
     }

@@ -21,7 +21,9 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -82,6 +84,12 @@ internal fun VideoCaptionSheet(
     onImportFont: () -> Unit,
     onDeleteFont: (String) -> Unit,
     onToggleApplyFontToTitles: (Boolean) -> Unit,
+    showBilingualCaptions: Boolean = true,
+    captionTranslations: Map<Int, String> = emptyMap(),
+    onToggleBilingualCaptions: (Boolean) -> Unit = {},
+    onSaveCaptionTranslations: (Map<Int, String>) -> Unit = {},
+    onClearCaptionTranslations: () -> Unit = {},
+    onOpenBilingualDubbing: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -366,6 +374,146 @@ internal fun VideoCaptionSheet(
                         onSelectPreset(if (enabled) CaptionPreset.CLEAN else CaptionPreset.OFF)
                     },
                 )
+            }
+
+            val captionsList = studio.plan?.captions.orEmpty()
+            val translationCount = captionTranslations.size
+            var showBilingualEditor by remember { mutableStateOf(false) }
+            var draftTranslationsText by remember(captionTranslations, captionsList.size) {
+                val initial = captionsList.joinToString("\n") { cue ->
+                    captionTranslations[cue.index] ?: cue.secondaryText.orEmpty()
+                }
+                mutableStateOf(initial)
+            }
+            DsSectionHeader("双语字幕与出海配音")
+            DsCard(
+                containerColor = dsGroupedCardColor(),
+                contentPadding = PaddingValues(0.dp),
+            ) {
+                UniformToggleRow(
+                    title = "显示双语副字幕",
+                    checked = showBilingualCaptions,
+                    onCheckedChange = onToggleBilingualCaptions,
+                )
+                SheetRowDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = AgclioDesign.sizes.settingsRowMinHeight)
+                        .dsRowPressHighlight()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { showBilingualEditor = !showBilingualEditor }
+                        .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (translationCount > 0) "编辑双语译文（已配 $translationCount/${captionsList.size} 条）" else "录入双语译文",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "按行粘贴译文自动对齐字幕，或直接让智能体自动翻译",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        text = if (showBilingualEditor) "收起" else "展开",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (showBilingualEditor) {
+                    SheetRowDivider()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                    ) {
+                        OutlinedTextField(
+                            value = draftTranslationsText,
+                            onValueChange = { draftTranslationsText = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            minLines = 3,
+                            maxLines = 6,
+                            label = { Text("每行对应一条字幕的译文（共 ${captionsList.size} 条）") },
+                            placeholder = { Text("第 1 行对应第 1 条字幕，依次类推…") },
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                        ) {
+                            DsButton(
+                                text = "应用双语译文",
+                                onClick = {
+                                    val parsed = draftTranslationsText
+                                        .lines()
+                                        .mapIndexedNotNull { idx, raw ->
+                                            val cleaned = raw.trim()
+                                            if (cleaned.isNotEmpty()) (idx + 1) to cleaned else null
+                                        }
+                                        .toMap()
+                                    onSaveCaptionTranslations(parsed)
+                                    showBilingualEditor = false
+                                },
+                                kind = DsButtonKind.PRIMARY,
+                                size = DsButtonSize.COMPACT,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (translationCount > 0) {
+                                DsButton(
+                                    text = "清空",
+                                    onClick = {
+                                        draftTranslationsText = ""
+                                        onClearCaptionTranslations()
+                                    },
+                                    kind = DsButtonKind.TEXT,
+                                    size = DsButtonSize.COMPACT,
+                                )
+                            }
+                        }
+                    }
+                }
+                if (translationCount > 0) {
+                    SheetRowDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = AgclioDesign.sizes.settingsRowMinHeight)
+                            .dsRowPressHighlight()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onOpenBilingualDubbing,
+                            )
+                            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "用当前译文生成外语配音",
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = "自动带入译文到配音面板，配合人声分离可保留原 BGM 出海",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text(
+                            text = "去配音",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
             }
 
             DsSectionHeader("本地字体库")

@@ -14,7 +14,7 @@ pub(super) fn build(
 ) -> Vec<CaptionEvent> {
     let layout = req.caption_style.as_ref().and_then(|s| s.layout);
     let limit = layout.map_or(limit, |l| l.line_units().min(limit));
-    let captions = crate::captions::build_events(
+    let mut captions = crate::captions::build_events(
         tokens,
         segments,
         tracks,
@@ -22,6 +22,16 @@ pub(super) fn build(
         limit,
         layout.is_some(),
     );
+    if req.show_bilingual_captions && !req.caption_translations.is_empty() {
+        for cue in &mut captions {
+            if let Some(sec) = req.caption_translations.get(&cue.index) {
+                let trimmed = sec.trim();
+                if !trimmed.is_empty() {
+                    cue.secondary_text = Some(trimmed.to_owned());
+                }
+            }
+        }
+    }
     // Subtitle QC checks: reading speed (CPS) & flash-cue guard.
     let mut fast_cues = 0usize;
     let mut flash_cues = 0usize;

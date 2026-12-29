@@ -116,6 +116,19 @@ class CaptionBitmapOverlay(
         clearShadowLayer()
     }
 
+    private val secondaryTextSizePx: Float = (textSizePx * 0.72f).coerceAtLeast(20f)
+    private val secondaryFillPaint = TextPaint(fillPaint).apply {
+        textSize = secondaryTextSizePx
+        alpha = 235
+        if (effectiveBg == null) {
+            setShadowLayer(secondaryTextSizePx * 0.14f, 0f, secondaryTextSizePx * 0.05f, Color.argb(180, 0, 0, 0))
+        }
+    }
+    private val secondaryStrokePaint = TextPaint(strokePaint).apply {
+        textSize = secondaryTextSizePx
+        strokeWidth = (strokePaint.strokeWidth * 0.72f).coerceAtLeast(2f)
+    }
+
     private val singleWidth = placement?.let {
         (frameWidth * it.widthFraction(frameWidth > frameHeight) - textSizePx * 0.45f).toInt().coerceAtLeast(1)
     }
@@ -238,9 +251,25 @@ class CaptionBitmapOverlay(
             .setIncludePad(false)
             .build()
 
+        val secondaryText = cue.secondaryText?.trim()?.takeIf { it.isNotEmpty() }
+        val secondaryFillLayout = secondaryText?.let { sec ->
+            StaticLayout.Builder.obtain(sec, 0, sec.length, secondaryFillPaint, availWidth)
+                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setMaxLines(2)
+                .setLineSpacing(0f, 1.18f)
+                .setIncludePad(false)
+                .build()
+        }
+        val secondaryGap = if (secondaryFillLayout != null) textSizePx * 0.16f else 0f
+
         var maxLineW = 0f
         for (i in 0 until fillLayout.lineCount) {
             maxLineW = maxOf(maxLineW, fillLayout.getLineWidth(i))
+        }
+        if (secondaryFillLayout != null) {
+            for (i in 0 until secondaryFillLayout.lineCount) {
+                maxLineW = maxOf(maxLineW, secondaryFillLayout.getLineWidth(i))
+            }
         }
 
         val bg = effectiveBg
@@ -250,9 +279,10 @@ class CaptionBitmapOverlay(
         val popExtraY = if (useWordPop) textSizePx * 0.12f else 0f
         val padY = (if (bg != null) textSizePx * (0.14f + 0.28f * padFactor) else textSizePx * 0.22f) + popExtraY
         val strokePad = if (useOutline) strokePaint.strokeWidth else 0f
+        val totalTextH = fillLayout.height + secondaryGap + (secondaryFillLayout?.height ?: 0)
 
         val bmpW = ceil(maxLineW + (padX + strokePad) * 2f).toInt().coerceIn(4, frameWidth.coerceAtLeast(4))
-        val bmpH = ceil(fillLayout.height + (padY + strokePad) * 2f).toInt().coerceIn(4, frameHeight.coerceAtLeast(4))
+        val bmpH = ceil(totalTextH + (padY + strokePad) * 2f).toInt().coerceIn(4, frameHeight.coerceAtLeast(4))
         val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
 
@@ -290,6 +320,20 @@ class CaptionBitmapOverlay(
                             canvas.drawRoundRect(RectF(l, t, r, b), radius, radius, paint)
                         }
                     }
+                    if (secondaryFillLayout != null) {
+                        val secTopY = translateY + fillLayout.height + secondaryGap
+                        val secPadX = linePadX * 0.78f
+                        val secPadY = linePadY * 0.72f
+                        for (i in 0 until secondaryFillLayout.lineCount) {
+                            val l = (translateX + secondaryFillLayout.getLineLeft(i) - secPadX).coerceAtLeast(0f)
+                            val r = (translateX + secondaryFillLayout.getLineRight(i) + secPadX).coerceAtMost(bmpW.toFloat())
+                            val t = (secTopY + secondaryFillLayout.getLineTop(i) - secPadY).coerceAtLeast(0f)
+                            val b = (secTopY + secondaryFillLayout.getLineBottom(i) + secPadY).coerceAtMost(bmpH.toFloat())
+                            if (r > l && b > t) {
+                                canvas.drawRoundRect(RectF(l, t, r, b), radius * 0.85f, radius * 0.85f, paint)
+                            }
+                        }
+                    }
                 }
                 CaptionBackgroundStyle.GRADIENT_FADE -> {
                     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -322,6 +366,19 @@ class CaptionBitmapOverlay(
             strokeLayout.draw(canvas)
         }
         fillLayout.draw(canvas)
+        if (secondaryFillLayout != null && secondaryText != null) {
+            canvas.translate(0f, fillLayout.height + secondaryGap)
+            if (useOutline) {
+                val secStrokeLayout = StaticLayout.Builder.obtain(secondaryText, 0, secondaryText.length, secondaryStrokePaint, availWidth)
+                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                    .setMaxLines(2)
+                    .setLineSpacing(0f, 1.18f)
+                    .setIncludePad(false)
+                    .build()
+                secStrokeLayout.draw(canvas)
+            }
+            secondaryFillLayout.draw(canvas)
+        }
         canvas.restore()
         return bmp
     }

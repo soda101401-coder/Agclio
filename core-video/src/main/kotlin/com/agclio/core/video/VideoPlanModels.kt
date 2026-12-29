@@ -725,6 +725,8 @@ data class EditRequest(
     val captionFontId: String? = null,
     val applyFontToTitles: Boolean = true,
     val captionStyle: CaptionStyleConfig? = null,
+    val captionTranslations: Map<Int, String> = emptyMap(),
+    val showBilingualCaptions: Boolean = true,
 )
 
 /**
@@ -779,6 +781,10 @@ data class EditPatch(
     val applyFontToTitles: Boolean? = null,
     val captionStyle: CaptionStyleConfig? = null,
     val clearCaptionStyle: Boolean = false,
+    val captionTranslations: Map<Int, String>? = null,
+    val mergeCaptionTranslations: Map<Int, String> = emptyMap(),
+    val clearCaptionTranslations: Boolean = false,
+    val showBilingualCaptions: Boolean? = null,
 )
 
 @Serializable
@@ -832,6 +838,7 @@ data class CaptionEvent(
     val lines: List<String> = emptyList(),
     val tokenIds: List<Int> = emptyList(),
     val words: List<CaptionWordTiming> = emptyList(),
+    val secondaryText: String? = null,
 )
 
 @Serializable
@@ -879,6 +886,7 @@ data class EditPlan(
     val captionFontId: String? = null,
     val applyFontToTitles: Boolean = true,
     val captionStyle: CaptionStyleConfig? = null,
+    val showBilingualCaptions: Boolean = true,
 )
 
 @Serializable

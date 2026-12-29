@@ -4,7 +4,7 @@ pub(super) const VIDEO_MCP_INSTRUCTIONS: &str = "agclio-video fast workflow:\n\
 - Start in ONE call: call video_storyboard(action=\"get_edit_brief\", includeContactSheets=true) to get active version, layout lock, packed transcript, narrationBeats, BGM profile, shot cards, timeline summary, and 3x3 contact sheets together (omit planId to target latest active session).\n\
 - Batch edits in ONE call: after reading contact sheets, call video_storyboard(action=\"upsert_shots\", shots=[...], sheet={...}, compile=true) or set_sheet(sheet={...}, compile=true) to label, arrange, and compile a new version atomically; use video_plan(patches=[...]) for multi-step tweaks.\n\
 - Listen to tone, sound events or a mix with video_session(action=\"listen_audio\", startMs=12000, endMs=18000). Use assetId for source media or pass the exported fileUri as filePath for a mix. Clients without audio input use includeAudio=false for local analysis.\n\
-- Voiceover & offline transcription: video_session(action=\"synthesize_voiceover\") generates controllable TTS voiceover (OpenAI-compatible self-hosted Qwen3-TTS/VoxCPM2, Azure Speech with style/pitch, or local Kokoro fallback); video_session(action=\"transcribe_media\") extracts full audio from any session asset or standalone local video/audio filePath and runs offline SenseVoice speech-to-text to return clean text, timed transcript, ready-to-use SRT subtitles (inline + saved .srt file), and extracted audio file path.\n\
+- Voiceover, bilingual subtitles & dubbing: video_session(action=\"synthesize_voiceover\") generates controllable TTS voiceover (OpenAI-compatible self-hosted Qwen3-TTS/VoxCPM2, Azure Speech with style/pitch, or local Kokoro fallback); for bilingual/overseas dubbing, read numbered cues via video_transcript(captionSheet=true), write translated secondary lines via video_plan(captionTranslations={\"1\":\"...\"}, showBilingualCaptions=true), and optionally synthesize target-language dubbing via synthesize_voiceover. video_session(action=\"transcribe_media\") extracts full audio and runs offline SenseVoice speech-to-text to return clean text, timed transcript, ready-to-use SRT subtitles, and extracted audio file path.\n\
 - Export in ONE call: call video_export(..., waitSeconds=45) so Android Media3 finishes and returns the verified artifact + QA without polling loops (pass waitSeconds=0 only for fire-and-forget).\n\
 - Other tools: video_trends reads Trend Browser snapshots; video_inspect fetches on-demand source frames/scenes; video_transcript reads detailed transcripts or captionSheet; video_session also handles list/latest/add_asset/undo/select_version.";
 
@@ -118,6 +118,10 @@ pub(super) fn tool_definitions() -> Value {
                     }
                 },
                 "clearCaptionStyle": { "type": "boolean" },
+                "captionTranslations": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Full replacement map of 1-based caption cue index (as string key, e.g. '1') to secondary/translated subtitle text for bilingual captions and bilingual SRT export." },
+                "mergeCaptionTranslations": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Incremental upsert of 1-based caption cue translations (empty string removes a cue's translation)." },
+                "clearCaptionTranslations": { "type": "boolean" },
+                "showBilingualCaptions": { "type": "boolean", "description": "Show or hide secondary/translated bilingual subtitle lines (default true when translations are present)." },
                 "removeFillers": { "type": "boolean" },
                 "removeRetakes": { "type": "boolean" },
                 "removePauses": { "type": "boolean" },

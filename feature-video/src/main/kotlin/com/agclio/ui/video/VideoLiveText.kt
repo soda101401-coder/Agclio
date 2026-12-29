@@ -236,6 +236,8 @@ internal fun LiveCaptionOverlay(
         null
     }
     val textSize = if (preset == CaptionPreset.BOLD_CARD) 14.sp else 13.sp
+    val secondaryTextSize = if (preset == CaptionPreset.BOLD_CARD) 10.5.sp else 10.sp
+    val secondaryText = caption.secondaryText?.trim()?.takeIf { it.isNotEmpty() }
 
     val joinedText = remember(lines) { lines.joinToString("\n") }
     val activeRange = remember(joinedText, caption.words, activeWordIdx, useWordHighlight) {
@@ -308,6 +310,26 @@ internal fun LiveCaptionOverlay(
                     }
                 }
             }
+            if (secondaryText != null) {
+                Box(
+                    modifier = Modifier
+                        .clip(containerShape)
+                        .background(bgTint)
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = secondaryText,
+                        color = textColor.copy(alpha = 0.88f),
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = secondaryTextSize,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = resolvedFontFamily,
+                            shadow = textShadow,
+                        ),
+                    )
+                }
+            }
         } else {
             val containerModifier = when {
                 effectiveBg?.style == CaptionBackgroundStyle.GRADIENT_FADE && bgTint != null -> Modifier
@@ -374,6 +396,20 @@ internal fun LiveCaptionOverlay(
                             ),
                         )
                     }
+                }
+                if (secondaryText != null) {
+                    Text(
+                        text = secondaryText,
+                        color = textColor.copy(alpha = 0.88f),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 2.dp),
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = secondaryTextSize,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = resolvedFontFamily,
+                            shadow = textShadow,
+                        ),
+                    )
                 }
             }
         }

@@ -432,6 +432,12 @@ fun VideoStudioScreen(
                 },
                 onDeleteFont = controller::deleteCaptionFont,
                 onToggleApplyFontToTitles = controller::setApplyFontToTitles,
+                showBilingualCaptions = state.plan?.showBilingualCaptions ?: state.request.showBilingualCaptions,
+                captionTranslations = state.request.captionTranslations,
+                onToggleBilingualCaptions = controller::setShowBilingualCaptions,
+                onSaveCaptionTranslations = controller::setCaptionTranslations,
+                onClearCaptionTranslations = controller::clearCaptionTranslations,
+                onOpenBilingualDubbing = controller::openVoiceoverWithTranslatedCaptions,
                 onDismiss = controller::dismissSheet,
             )
         }
@@ -552,6 +558,7 @@ fun VideoStudioScreen(
                     initialCustomConfig = state.customTtsConfig,
                     initialAzureConfig = state.azureTtsConfig,
                     isSynthesizing = state.isSynthesizingVoiceover,
+                    initialScript = state.voiceoverDraftScript,
                     currentOutMs = outPos,
                     onAttachRecordedVoiceover = controller::attachRecordedVoiceover,
                     onSaveCustomConfig = controller::saveCustomTtsConfig,
