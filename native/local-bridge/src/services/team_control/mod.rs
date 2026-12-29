@@ -15,6 +15,7 @@ pub mod mailbox;
 pub mod model;
 mod dispatch;
 mod admission;
+mod attempt_projection;
 pub(crate) mod direct_mail;
 mod nodes;
 mod group_files;
@@ -476,6 +477,7 @@ async fn handle_snapshot(
         "seq": guard.events.seq(),
         "nodes": nodes,
         "root_receipt_scopes":root_receipt_scopes,
+        "attempts": attempt_projection::snapshot_attempts(&guard.state, root_filter),
         "mailbox": mailbox,
         "pending_wakeups": pending_wakeups,
         "subscriptions": subscriptions,

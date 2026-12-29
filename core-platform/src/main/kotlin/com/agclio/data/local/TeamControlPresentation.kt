@@ -30,7 +30,9 @@ fun TeamControlSnapshot.forTeamProfile(profile: String): TeamControlSnapshot {
         }
         row.sessionId == node.rootSessionId && row.depth == 0 && row.sessionId in rootReceiptScopes
     }
-    return copy(nodes = visible, rootReceiptScopes = rootReceiptScopes.filterKeys { root ->
-        visible.any { it.sessionId == root && it.parentSessionId == null }
-    })
+    val visibleIds = visible.mapTo(hashSetOf()) { it.sessionId }
+    val roots = rootReceiptScopes.filterKeys { root -> visible.any { it.sessionId == root && it.parentSessionId == null } }
+    return copy(nodes = visible, rootReceiptScopes = roots,
+        attempts = attempts.filter { it.rootSessionId in roots && it.parentSessionId in visibleIds &&
+            byId[it.parentSessionId]?.bindingEpoch == it.bindingEpoch })
 }
