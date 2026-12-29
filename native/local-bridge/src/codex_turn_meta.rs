@@ -46,7 +46,7 @@ impl RolloutPaths {
         None
     }
 
-    pub(crate) fn read(&self, supplied: &Path) -> io::Result<BTreeMap<String, Value>> {
+    fn open_rollout(&self, supplied: &Path) -> io::Result<File> {
         let invalid = || io::Error::other("Codex rollout is outside its session directories");
         let relative = self.relative_rollout_path(supplied).ok_or_else(invalid)?;
         let mut components = relative.components();
@@ -78,8 +78,61 @@ impl RolloutPaths {
         if !file.metadata()?.is_file() {
             return Err(invalid());
         }
-        parse(BufReader::new(file))
+        Ok(file)
     }
+
+    pub(crate) fn read(&self, supplied: &Path) -> io::Result<BTreeMap<String, Value>> {
+        parse(BufReader::new(self.open_rollout(supplied)?))
+    }
+
+    /// Codex owns the registration. Resume never invents a local registration.
+    pub(crate) fn read_dynamic_tools(&self, supplied: &Path, thread: &str) -> io::Result<Option<Vec<Value>>> {
+        let file = self.open_rollout(supplied)?;
+        if file.metadata()?.len() > 64 * 1024 * 1024 {
+            return Ok(None);
+        }
+        read_dynamic_tools(BufReader::new(file.take(64 * 1024 * 1024 + 1)), thread)
+    }
+}
+
+// Mirrors Codex history's latest_dynamic_tools: first SessionMeta, then latest
+// owner-specific DynamicToolsUpdated or Compacted resume metadata. Fail closed
+// if the bounded native history cannot establish the catalog.
+fn read_dynamic_tools(mut input: impl BufRead, thread: &str) -> io::Result<Option<Vec<Value>>> {
+    let mut first = true;
+    let mut tools = None;
+    let mut line = Vec::new();
+    let mut total = 0;
+    loop {
+        line.clear();
+        let len = (&mut input).take(16 * 1024 * 1024 + 1).read_until(b'\n', &mut line)?;
+        if len == 0 { break; }
+        total += len;
+        if len > 16 * 1024 * 1024 || total > 64 * 1024 * 1024 {
+            return Ok(None);
+        }
+        let Ok(record) = serde_json::from_slice::<Value>(&line) else {
+            return Ok(None);
+        };
+        let payload = &record["payload"];
+        if first {
+            first = false;
+            if record["type"] != "session_meta" || payload["id"].as_str() != Some(thread) {
+                return Ok(None);
+            }
+            tools = payload["dynamic_tools"].as_array().cloned();
+            continue;
+        }
+        let update = match record["type"].as_str() {
+            Some("dynamic_tools_updated") => payload,
+            Some("compacted") => &payload["resume_metadata"]["dynamic_tools"],
+            _ => continue,
+        };
+        if update["thread_id"].as_str() == Some(thread) {
+            tools = update["tools"].as_array().cloned();
+        }
+    }
+    Ok(tools)
 }
 
 fn parse(mut input: impl BufRead) -> io::Result<BTreeMap<String, Value>> {
@@ -147,6 +200,18 @@ fn parse(mut input: impl BufRead) -> io::Result<BTreeMap<String, Value>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_dynamic_registration_follows_only_the_owner_and_latest_receipt() {
+        let log = |lines: &[Value]| lines.iter().map(Value::to_string).collect::<Vec<_>>().join("\n");
+        let first = json!({"type":"session_meta","payload":{"id":"actual","dynamic_tools":[{"name":"a"}]}});
+        let ancestor = json!({"type":"dynamic_tools_updated","payload":{"thread_id":"other","tools":[{"name":"bad"}]}});
+        let update = json!({"type":"compacted","payload":{"resume_metadata":{"dynamic_tools":{"thread_id":"actual","tools":[{"name":"b"}]}}}});
+        let clear = json!({"type":"dynamic_tools_updated","payload":{"thread_id":"actual","tools":[]}});
+        assert_eq!(read_dynamic_tools(log(&[first.clone(), ancestor.clone(), update]).as_bytes(),"actual").unwrap(),Some(vec![json!({"name":"b"})]));
+        assert_eq!(read_dynamic_tools(log(&[first.clone(), ancestor, clear]).as_bytes(),"actual").unwrap(),Some(vec![]));
+        assert_eq!(read_dynamic_tools(log(&[first]).as_bytes(),"other").unwrap(),None);
+    }
 
     #[test]
     fn merges_review_and_keeps_latest_usage_after_large_record() {

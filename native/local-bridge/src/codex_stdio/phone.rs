@@ -111,6 +111,30 @@ impl Codex {
         rows.get(thread)?.contains(tool).then_some((DeviceCapability::Browser, raw))
     }
 
+    async fn restore_browser_tools(&self, thread: &str) -> Option<()> {
+        let host = self.phone.get()?;
+        let key = SessionKey::validated(self.profile(), ProviderId::Codex, thread).ok()?;
+        let path = host.owners.inspect_snapshot(&key, |snapshot| {
+            let native = &snapshot.native_ext["thread"];
+            (native["id"].as_str() == Some(thread)).then(|| native["path"].as_str().map(str::to_owned)).flatten()
+        })??;
+        let paths = self.rollout_paths()?;
+        let owner = thread.to_owned();
+        let saved = tokio::task::spawn_blocking(move || paths.read_dynamic_tools(std::path::Path::new(&path), &owner)).await.ok()?.ok()??;
+        // Match the full app registration, including schema and description,
+        // rather than recovering permission from a tool-name prefix.
+        let mut expected = json!({});
+        let current = self.register_browser_tools(&mut expected);
+        let names: HashSet<_> = expected["dynamicTools"].as_array()?.iter()
+            .filter(|spec| saved.iter().any(|registered| same_browser_spec(registered, spec)))
+            .filter_map(|spec| spec["name"].as_str())
+            .filter(|name| current.contains(*name))
+            .map(str::to_owned).collect();
+        if !self.phone_session_owned(thread) || names.is_empty() { return None; }
+        self.remember_browser_tools(thread, names);
+        Some(())
+    }
+
     /// Explicit operator preparation consumes the already-connected phone
     /// catalogue. The shared runtime is not probed or started again here.
     pub(crate) async fn register_worker_phone_tools(&self, params: &mut Value) -> bool {
@@ -135,16 +159,24 @@ impl Codex {
             || !self.is_running_fast() || !self.phone_session_owned(thread) {
             return None;
         }
-        let (capability, tool) = self.device_route(thread, tool)?;
-        let generation = match capability {
-            DeviceCapability::Phone => json!(self.generation),
-            DeviceCapability::Browser => json!(self.generation.to_string()),
-        };
         let mut stopped = self.stop_requested.subscribe();
         let mut lease = {
             let mut session = self.inner.lock().await;
             if !session.subscribed.contains(thread) { return None; }
             session.turns.phone_lease(thread, turn)?
+        };
+        if tool.starts_with(BROWSER_PREFIX) && self.device_route(thread, tool).is_none() {
+            tokio::select! {
+                biased;
+                _ = stopped.wait_for(|stop| *stop) => return None,
+                _ = lease.changed() => return None,
+                restored = self.restore_browser_tools(thread) => restored?,
+            }
+        }
+        let (capability, tool) = self.device_route(thread, tool)?;
+        let generation = match capability {
+            DeviceCapability::Phone => json!(self.generation),
+            DeviceCapability::Browser => json!(self.generation.to_string()),
         };
         let result = tokio::select! {
             biased;
@@ -184,6 +216,21 @@ impl Codex {
             start.elapsed().as_millis()
         );
     }
+}
+
+fn same_browser_spec(saved: &Value, current: &Value) -> bool {
+    // Modern Codex serializes a canonical function type; older versions use the
+    // flat schema. Neither namespaced nor deferred tools use this callback path.
+    (saved["type"].is_null() || saved["type"] == "function")
+        && saved["namespace"].is_null()
+        && saved["deferLoading"] != true
+        && saved["exposeToContext"] != false
+        && saved["name"] == current["name"]
+        && saved["description"].is_string()
+        && saved["description"] == current["description"]
+        && saved["inputSchema"].is_object()
+        && saved["inputSchema"] == current["inputSchema"]
+        && saved["outputSchema"] == current["outputSchema"]
 }
 
 fn append_tools(params: &mut Value, catalog: Value) -> HashSet<String> {
@@ -237,6 +284,18 @@ fn dynamic_result(mut result: Value) -> Option<Value> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn resumed_browser_spec_requires_exact_registration() {
+        let current = json!({"type":"function","name":"agclio_browser_web_preview_status","description":"native status","inputSchema":{"type":"object"},"deferLoading":false});
+        let same = json!({"name":"agclio_browser_web_preview_status","description":"native status","inputSchema":{"type":"object"}});
+        assert!(same_browser_spec(&same,&current));
+        for (key,value) in [("description",json!("other")),("inputSchema",json!({"type":"string"})),("namespace",json!("other")),("deferLoading",json!(true))] {
+            let mut changed=same.clone();
+            changed[key]=value;
+            assert!(!same_browser_spec(&changed,&current));
+        }
+    }
+
     #[tokio::test]
     async fn native_browser_route_is_owner_bound_and_independent_of_phone() {
         use futures_util::{SinkExt, StreamExt};
@@ -264,7 +323,7 @@ mod tests {
         assert!(client_async(socket_request("phone"), TcpStream::connect(addr).await.unwrap()).await.is_err());
         let (mut ws, _) = client_async(socket_request("browser"), TcpStream::connect(addr).await.unwrap()).await.unwrap();
         assert!(client_async(socket_request("browser"), TcpStream::connect(addr).await.unwrap()).await.is_err());
-        ws.send(Message::Text(r#"[{"name":"web_preview_screenshot"}]"#.into())).await.unwrap();
+        ws.send(Message::Text(r#"[{"name":"web_preview_screenshot","description":"Screenshot","inputSchema":{"type":"object"}}]"#.into())).await.unwrap();
         timeout(Duration::from_secs(2), async {
             while host.device_catalog_now(DeviceCapability::Browser, "default").is_none() {
                 tokio::task::yield_now().await;
@@ -273,7 +332,11 @@ mod tests {
         assert!(host.phone_catalog_now("default").is_none());
 
         let mut codex = super::super::subscription_tests::test_codex();
-        std::sync::Arc::get_mut(&mut codex.binding).unwrap().execution_id = Some("local".into());
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("sessions")).unwrap();
+        let binding = std::sync::Arc::get_mut(&mut codex.binding).unwrap();
+        binding.execution_id = Some("local".into());
+        binding.rollout = Some(crate::codex_turn_meta::RolloutPaths {guest: "/codex".into(), host:dir.path().to_owned()});
         let store = SessionStore::new();
         codex.attach_phone_host("runtime", &host, &store);
         let mut start = json!({});
@@ -284,7 +347,7 @@ mod tests {
         for thread in ["a", "b"] {
             let key = SessionKey::validated("default", ProviderId::Codex, thread).unwrap();
             let mut snapshot = crate::session_runtime::types::SessionSnapshot::empty(key);
-            snapshot.native_ext = json!({"codexOwner":{"runtimeId":"runtime","generation":codex.generation()}});
+            snapshot.native_ext = json!({"codexOwner":{"runtimeId":"runtime","generation":codex.generation()},"thread":{"id":thread,"path":format!("/codex/sessions/{thread}.jsonl")}});
             store.replace_snapshot(snapshot);
             let mut session = codex.inner.lock().await;
             session.subscribed.insert(thread.into());
@@ -294,7 +357,9 @@ mod tests {
         let request = |thread: &str, turn: &str| json!({"threadId":thread,"turnId":turn,"tool":"agclio_browser_web_preview_screenshot","arguments":{"conversationId":"b"}});
         assert!(codex.run_phone_call(&request("b", "live")).await.is_none());
         assert!(codex.run_phone_call(&request("a", "old")).await.is_none());
-        codex.remember_browser_tools("b", installed);
+        // B has no bridge-side map after a cold resume; its actual native
+        // registration alone can restore it. The callback still owns B's turn.
+        std::fs::write(dir.path().join("sessions/b.jsonl"),json!({"type":"session_meta","payload":{"id":"b","dynamic_tools":start["dynamicTools"]}}).to_string()).unwrap();
         for thread in ["a", "b"] {
             let frame = request(thread, "live");
             let respond = async {
