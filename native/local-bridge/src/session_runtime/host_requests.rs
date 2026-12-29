@@ -3,6 +3,7 @@
 mod runtime_binding;
 #[path = "phone_socket.rs"]
 mod phone_socket;
+pub(crate) use phone_socket::DeviceCapability;
 #[path = "phone_mcp.rs"]
 mod phone_mcp;
 pub(crate) use phone_mcp::{PHONE_MCP_INSTRUCTIONS, PhoneGrant, PhoneTurnLease, phone_mcp_result};
@@ -26,7 +27,8 @@ pub struct HostRequest {pub provider:ProviderId,pub profile:String,pub runtime_i
 pub struct HostRequests {inner:Arc<Inner>}
 impl fmt::Debug for HostRequests {fn fmt(&self,f:&mut fmt::Formatter<'_>)->fmt::Result {f.write_str("HostRequests(private)")}}
 struct Inner {
-    phone: phone_socket::PhoneSocket,
+    phone: phone_socket::DeviceSocket,
+    browser: phone_socket::DeviceSocket,
     phone_mcp: phone_mcp::PhoneMcpRegistry,
     secret: String,
     seq: AtomicU64,
@@ -61,6 +63,7 @@ impl HostRequests {
     }
     Ok(Self { inner: Arc::new(Inner {
         phone: Default::default(),
+        browser: Default::default(),
         phone_mcp: Default::default(),
         secret,
         seq: AtomicU64::new(1),

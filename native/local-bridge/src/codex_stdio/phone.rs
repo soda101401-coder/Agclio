@@ -1,15 +1,20 @@
-//! Local Codex dynamic tools. Only native server requests can dispatch a phone action.
+//! Local Codex device tools. Native server requests own phone and browser actions.
 use super::{Codex, Duration, Value, json, timeout};
 use crate::session_runtime::{
-    host_requests::{HostRequest, HostRequests},
+    host_requests::{DeviceCapability, HostRequest, HostRequests},
     store::SessionStore,
     types::{ProviderId, SessionKey},
 };
+
+use std::{collections::{HashMap, HashSet}, sync::Mutex};
+
+const BROWSER_PREFIX: &str = "agclio_browser_";
 
 pub(super) struct PhoneHost {
     runtime: String,
     broker: HostRequests,
     owners: SessionStore,
+    browser_tools: Mutex<HashMap<String, HashSet<String>>>,
 }
 
 impl Codex {
@@ -22,6 +27,7 @@ impl Codex {
                 runtime: runtime.into(),
                 broker: broker.clone(),
                 owners: owners.clone(),
+                browser_tools: Default::default(),
             });
         }
     }
@@ -38,15 +44,15 @@ impl Codex {
         }).unwrap_or(false)
     }
 
-    async fn phone_request(&self, thread: &str, intent: Value) -> Option<Value> {
+    async fn device_request(&self, capability: DeviceCapability, thread: &str, intent: Value) -> Option<Value> {
         let host = self.phone.get()?;
         host.broker
-            .phone_call(HostRequest {
+            .device_call(capability, HostRequest {
                 provider: ProviderId::Codex,
                 runtime_id: Some(host.runtime.clone()),
                 profile: self.profile().into(),
                 conversation_id: Some(thread.to_owned()),
-                kind: "androidPhone".into(),
+                kind: capability.kind().into(),
                 intent,
             })
             .await
@@ -59,6 +65,50 @@ impl Codex {
         if let Ok(Some(catalog)) = timeout(Duration::from_secs(2), request).await {
             append_tools(params, catalog);
         }
+    }
+
+    /// A newly created native thread may advertise owner-routed browser tools.
+    /// The browser catalog is observed independently of Android accessibility.
+    pub(crate) fn register_browser_tools(&self, params: &mut Value) -> HashSet<String> {
+        let Some(host) = self.phone.get() else { return HashSet::new() };
+        let Some(Value::Array(mut catalog)) = host.broker.device_catalog_now(DeviceCapability::Browser, self.profile()) else {
+            return HashSet::new();
+        };
+        let mut owned = HashSet::new();
+        for spec in &mut catalog {
+            if let Some(name) = spec["name"].as_str().filter(|v| !v.is_empty()) {
+                let alias = format!("{BROWSER_PREFIX}{name}");
+                if params["dynamicTools"].as_array().is_some_and(|tools| tools.iter().any(|v| v["name"].as_str() == Some(alias.as_str()))) {
+                    continue;
+                }
+                spec["name"] = json!(alias);
+                if append_tools(params, json!([spec])).contains(&alias) {
+                    owned.insert(alias);
+                }
+            }
+        }
+        owned
+    }
+
+    pub(crate) fn remember_browser_tools(&self, thread: &str, names: HashSet<String>) {
+        if let Some(host) = self.phone.get().filter(|_| !names.is_empty()) {
+            host.browser_tools.lock().unwrap_or_else(|e| e.into_inner()).insert(thread.into(), names);
+        }
+    }
+
+    pub(super) fn retire_browser_tools(&self, thread: &str) {
+        if let Some(host) = self.phone.get() {
+            host.browser_tools.lock().unwrap_or_else(|e| e.into_inner()).remove(thread);
+        }
+    }
+
+    fn device_route<'a>(&self, thread: &str, tool: &'a str) -> Option<(DeviceCapability, &'a str)> {
+        let Some(raw) = tool.strip_prefix(BROWSER_PREFIX) else {
+            return Some((DeviceCapability::Phone, tool));
+        };
+        let host = self.phone.get()?;
+        let rows = host.browser_tools.lock().unwrap_or_else(|e| e.into_inner());
+        rows.get(thread)?.contains(tool).then_some((DeviceCapability::Browser, raw))
     }
 
     /// Explicit operator preparation consumes the already-connected phone
@@ -85,6 +135,11 @@ impl Codex {
             || !self.is_running_fast() || !self.phone_session_owned(thread) {
             return None;
         }
+        let (capability, tool) = self.device_route(thread, tool)?;
+        let generation = match capability {
+            DeviceCapability::Phone => json!(self.generation),
+            DeviceCapability::Browser => json!(self.generation.to_string()),
+        };
         let mut stopped = self.stop_requested.subscribe();
         let mut lease = {
             let mut session = self.inner.lock().await;
@@ -95,10 +150,11 @@ impl Codex {
             biased;
             _ = stopped.wait_for(|stop| *stop) => return None,
             _ = lease.changed() => return None,
-            result = self.phone_request(
+            result = self.device_request(
+                capability,
                 thread,
                 json!({
-                    "generation":self.generation, "turnId":turn, "tool":tool, "args":p["arguments"]
+                    "generation":generation, "turnId":turn, "tool":tool, "args":p["arguments"]
                 }),
             ) => result?,
         };
@@ -118,7 +174,7 @@ impl Codex {
         let start = std::time::Instant::now();
         let result = self.run_phone_call(&frame["params"]).await.unwrap_or_else(|| json!({
             "success":false, "contentItems":[{"type":"inputText",
-                "text":"Phone tool unavailable or outcome unconfirmed. Stop and do not replay."}]
+                "text":"Device tool unavailable or outcome unconfirmed. Stop and do not replay."}]
         }));
         let mut reply = json!({"id":frame["id"]});
         reply["result"] = result;
@@ -130,18 +186,19 @@ impl Codex {
     }
 }
 
-fn append_tools(params: &mut Value, catalog: Value) {
+fn append_tools(params: &mut Value, catalog: Value) -> HashSet<String> {
+    let mut inserted = HashSet::new();
     let Value::Array(entries) = catalog else {
-        return;
+        return inserted;
     };
     if entries.is_empty() || !params.is_object() {
-        return;
+        return inserted;
     }
     if params["dynamicTools"].is_null() {
         params["dynamicTools"] = json!([]);
     }
     let Some(tools) = params["dynamicTools"].as_array_mut() else {
-        return;
+        return inserted;
     };
     for mut spec in entries {
         if !spec["name"].as_str().is_some_and(|s| !s.is_empty())
@@ -151,8 +208,10 @@ fn append_tools(params: &mut Value, catalog: Value) {
         }
         spec["type"] = json!("function");
         spec["deferLoading"] = json!(false);
+        inserted.insert(spec["name"].as_str().unwrap_or_default().to_owned());
         tools.push(spec);
     }
+    inserted
 }
 
 fn dynamic_result(mut result: Value) -> Option<Value> {
@@ -177,6 +236,133 @@ fn dynamic_result(mut result: Value) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn native_browser_route_is_owner_bound_and_independent_of_phone() {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio::net::{TcpListener, TcpStream};
+        use tokio_tungstenite::{
+            client_async,
+            tungstenite::{Message, client::IntoClientRequest},
+        };
+
+        let secret = "a".repeat(64);
+        let host = HostRequests::new_android(secret.clone(), "owner".into()).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = host.routes::<()>();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let http = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(3)).build().unwrap();
+        let browser_ticket = || http.post(format!("http://{addr}/api/local/browser/ticket")).json(&json!({"profile":"default"}));
+        assert_eq!(browser_ticket().send().await.unwrap().status().as_u16(), 403);
+        let grant: Value = browser_ticket().header("x-agclio-host-control", &secret).send().await.unwrap().json().await.unwrap();
+        let socket_request = |kind: &str| {
+            let mut req = format!("ws://{addr}/api/local/{kind}/ws").into_client_request().unwrap();
+            req.headers_mut().insert(format!("x-agclio-{kind}-ticket").parse::<tokio_tungstenite::tungstenite::http::HeaderName>().unwrap(), grant["ticket"].as_str().unwrap().parse().unwrap());
+            req
+        };
+        assert!(client_async(socket_request("phone"), TcpStream::connect(addr).await.unwrap()).await.is_err());
+        let (mut ws, _) = client_async(socket_request("browser"), TcpStream::connect(addr).await.unwrap()).await.unwrap();
+        assert!(client_async(socket_request("browser"), TcpStream::connect(addr).await.unwrap()).await.is_err());
+        ws.send(Message::Text(r#"[{"name":"web_preview_screenshot"}]"#.into())).await.unwrap();
+        timeout(Duration::from_secs(2), async {
+            while host.device_catalog_now(DeviceCapability::Browser, "default").is_none() {
+                tokio::task::yield_now().await;
+            }
+        }).await.unwrap();
+        assert!(host.phone_catalog_now("default").is_none());
+
+        let mut codex = super::super::subscription_tests::test_codex();
+        std::sync::Arc::get_mut(&mut codex.binding).unwrap().execution_id = Some("local".into());
+        let store = SessionStore::new();
+        codex.attach_phone_host("runtime", &host, &store);
+        let mut start = json!({});
+        let installed = codex.register_browser_tools(&mut start);
+        assert!(installed.contains("agclio_browser_web_preview_screenshot"));
+        let mut conflict = json!({"dynamicTools":[{"name":"agclio_browser_web_preview_screenshot"}]});
+        assert!(codex.register_browser_tools(&mut conflict).is_empty());
+        for thread in ["a", "b"] {
+            let key = SessionKey::validated("default", ProviderId::Codex, thread).unwrap();
+            let mut snapshot = crate::session_runtime::types::SessionSnapshot::empty(key);
+            snapshot.native_ext = json!({"codexOwner":{"runtimeId":"runtime","generation":codex.generation()}});
+            store.replace_snapshot(snapshot);
+            let mut session = codex.inner.lock().await;
+            session.subscribed.insert(thread.into());
+            session.turns.event("turn/started", &json!({"threadId":thread,"turn":{"id":"live"}}));
+        }
+        codex.remember_browser_tools("a", installed.clone());
+        let request = |thread: &str, turn: &str| json!({"threadId":thread,"turnId":turn,"tool":"agclio_browser_web_preview_screenshot","arguments":{"conversationId":"b"}});
+        assert!(codex.run_phone_call(&request("b", "live")).await.is_none());
+        assert!(codex.run_phone_call(&request("a", "old")).await.is_none());
+        codex.remember_browser_tools("b", installed);
+        for thread in ["a", "b"] {
+            let frame = request(thread, "live");
+            let respond = async {
+                let raw = ws.next().await.unwrap().unwrap();
+                let command: Value = serde_json::from_str(raw.to_text().unwrap()).unwrap();
+                assert_eq!(command["request"]["kind"], "androidBrowser");
+                assert_eq!(command["request"]["provider"], "codex");
+                assert_eq!(command["request"]["conversationId"], thread);
+                assert_eq!(command["request"]["runtimeId"], "runtime");
+                assert_eq!(command["request"]["intent"]["generation"], codex.generation().to_string());
+                assert_eq!(command["request"]["intent"]["turnId"], "live");
+                assert_eq!(command["request"]["intent"]["tool"], "web_preview_screenshot");
+                assert_eq!(command["request"]["intent"]["args"]["conversationId"], "b");
+                ws.send(Message::Text(json!({"id":command["id"],"content":[{"type":"image","mimeType":"image/jpeg","data":"AA=="},
+                    {"type":"text","text":thread}]}).to_string().into())).await.unwrap();
+            };
+            let reply = timeout(Duration::from_secs(3), async { tokio::join!(codex.run_phone_call(&frame), respond).0 }).await.unwrap().unwrap();
+            assert_eq!(reply["contentItems"][0]["imageUrl"], "data:image/jpeg;base64,AA==");
+            assert_eq!(reply["contentItems"][1]["text"], thread);
+        }
+        // Both native owners stay independent: a blocked A does not prevent B,
+        // and responses may arrive in the opposite order of dispatch.
+        let a = request("a", "live");
+        let b = request("b", "live");
+        let respond = async {
+            let mut calls = HashMap::new();
+            for expected in 3..=4 {
+                let frame = ws.next().await.unwrap().unwrap();
+                let command: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+                assert_eq!(command["id"], expected);
+                calls.insert(command["request"]["conversationId"].as_str().unwrap().to_owned(), command["id"].clone());
+            }
+            for thread in ["b", "a"] {
+                ws.send(Message::Text(json!({"id":calls[thread],"content":[{"type":"text","text":thread}]}).to_string().into())).await.unwrap();
+            }
+        };
+        let (ra, rb, _) = timeout(Duration::from_secs(3), async {
+            tokio::join!(codex.run_phone_call(&a), codex.run_phone_call(&b), respond)
+        }).await.unwrap();
+        assert_eq!(ra.unwrap()["contentItems"][0]["text"], "a");
+        assert_eq!(rb.unwrap()["contentItems"][0]["text"], "b");
+
+        let cancel_a = async {
+            let mut calls = HashMap::new();
+            for expected in 5..=6 {
+                let frame = ws.next().await.unwrap().unwrap();
+                let command: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+                assert_eq!(command["id"], expected);
+                calls.insert(command["request"]["conversationId"].as_str().unwrap().to_owned(), command["id"].clone());
+            }
+            codex.inner.lock().await.turns.interrupt_phone_turn(&json!({"threadId":"a","turnId":"live"}));
+            let frame = ws.next().await.unwrap().unwrap();
+            let command: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+            assert_eq!(command["cancel"], calls["a"]);
+            // The late receipt for the cancelled A is deliberately harmless to B.
+            ws.send(Message::Text(json!({"id":calls["a"],"content":[{"type":"text","text":"late A"}]}).to_string().into())).await.unwrap();
+            ws.send(Message::Text(json!({"id":calls["b"],"content":[{"type":"text","text":"B"}]}).to_string().into())).await.unwrap();
+        };
+        let (ra, rb, _) = timeout(Duration::from_secs(3), async {
+            tokio::join!(codex.run_phone_call(&a), codex.run_phone_call(&b), cancel_a)
+        }).await.unwrap();
+        assert!(ra.is_none());
+        assert_eq!(rb.unwrap()["contentItems"][0]["text"], "B");
+        assert!(codex.run_phone_call(&a).await.is_none());
+        codex.retire_browser_tools("a");
+        assert!(codex.device_route("a", "agclio_browser_web_preview_screenshot").is_none());
+        server.abort();
+    }
 
     #[tokio::test]
     async fn prewarmed_phone_connection_is_scoped_and_single_use() {

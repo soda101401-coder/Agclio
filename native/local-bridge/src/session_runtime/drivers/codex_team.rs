@@ -27,7 +27,16 @@ impl CodexDriver {
         } else if method == "thread/start" && phone == Some(Value::Bool(true)) && !turn_denies_team(&launch.params) {
             codex.register_phone_tools(&mut launch.params).await;
         }
+        let browser_tools = if method == "thread/start" && worker != Some(Value::Bool(true))
+            && !turn_denies_team(&launch.params) {
+            codex.register_browser_tools(&mut launch.params)
+        } else { Default::default() };
         let reply = codex.dispatch(method.to_owned(), std::mem::take(&mut launch.params), Duration::from_secs(60)).await;
+        if let Ok(result) = extract_rpc_result(&reply) {
+            if let Some(thread) = result["thread"]["id"].as_str().or_else(|| result["threadId"].as_str()) {
+                codex.remember_browser_tools(thread, browser_tools);
+            }
+        }
         Ok((reply, Some((codex, launch))))
     }
 

@@ -634,6 +634,11 @@ impl Codex {
             let result = self.call(method, params.clone(), deadline.saturating_duration_since(Instant::now())).await;
             if result["success"] == true {
                 track_subscription(&mut *self.inner.lock().await, method, &params, &result["result"]);
+                if matches!(method, "thread/archive" | "thread/delete") {
+                    if let Some(thread) = thread_id(&params) {
+                        self.retire_browser_tools(thread);
+                    }
+                }
             }
             drop(gate);
             return result;

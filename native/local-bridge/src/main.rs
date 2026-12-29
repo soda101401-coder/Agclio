@@ -577,6 +577,9 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             if let Some(ref oc_proxy) = opencode_for_runtime {
                 oc_proxy.attach_host_requests(broker.clone());
             }
+            if broker.has_android_binding() {
+                capabilities.push("android-browser-tools-v1");
+            }
             services.host_requests = Some(broker.clone());
             session_builder = session_builder.with_host_requests(broker);
             capabilities.push("session-host-requests-v1");
