@@ -250,7 +250,7 @@ impl HostRequests {
     pub(crate) async fn device_call(
         &self,
         capability: DeviceCapability,
-        request: HostRequest,
+        mut request: HostRequest,
     ) -> Option<Value> {
         if request.kind != capability.kind() {
             return None;
@@ -286,6 +286,26 @@ impl HostRequests {
         {
             return None;
         }
+        let dev_preview = if capability == DeviceCapability::Browser
+            && tool.starts_with("dev_web_preview_")
+        {
+            let error = || json!({"isError":true,"content":[{"type":"text",
+                "text":"No live development preview for this session. Open its development preview and try again."}]});
+            let Some(resolver) = self.inner.dev_preview.get() else { return Some(error()); };
+            let Some(binding) = resolver.resolve(&request) else { return Some(error()); };
+            Some((resolver, binding))
+        } else {
+            None
+        };
+        if capability == DeviceCapability::Browser {
+            let intent = request.intent.as_object_mut()?;
+            // Only a native gateway lease is trusted. Normal browser calls
+            // cannot impersonate a developer renderer.
+            intent.remove("devPreview");
+            if let Some((_, binding)) = &dev_preview {
+                intent.insert("devPreview".into(), binding.wire());
+            }
+        }
         let id = if capability == DeviceCapability::Browser {
             link.next_browser_call.fetch_add(1, Ordering::Relaxed)
         } else {
@@ -311,6 +331,10 @@ impl HostRequests {
         let result = timeout(capability.call_limit(), rx).await.ok()?.ok()?;
         if let Some(cancel) = cancel.as_mut() {
             cancel.active = false;
+        }
+        if dev_preview.as_ref().is_some_and(|(resolver, binding)| !resolver.is_current(binding)) {
+            return Some(json!({"isError":true,"content":[{"type":"text",
+                "text":"Development preview ownership changed after dispatch; result no longer belongs to the selected owner. Do not automatically replay."}]}));
         }
         Some(result)
     }

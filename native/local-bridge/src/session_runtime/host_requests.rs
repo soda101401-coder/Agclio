@@ -29,6 +29,7 @@ impl fmt::Debug for HostRequests {fn fmt(&self,f:&mut fmt::Formatter<'_>)->fmt::
 struct Inner {
     phone: phone_socket::DeviceSocket,
     browser: phone_socket::DeviceSocket,
+    dev_preview: std::sync::OnceLock<crate::services::extensions_gateway::DevPreviewResolver>,
     phone_mcp: phone_mcp::PhoneMcpRegistry,
     secret: String,
     seq: AtomicU64,
@@ -64,6 +65,7 @@ impl HostRequests {
     Ok(Self { inner: Arc::new(Inner {
         phone: Default::default(),
         browser: Default::default(),
+        dev_preview: Default::default(),
         phone_mcp: Default::default(),
         secret,
         seq: AtomicU64::new(1),
@@ -73,6 +75,10 @@ impl HostRequests {
         binding: owner.map(|owner| Mutex::new(BindingLease::new(owner))),
         binding_updated: Notify::new(),
     }) })
+ }
+
+ pub(crate) fn attach_dev_preview(&self, resolver: crate::services::extensions_gateway::DevPreviewResolver) {
+    let _ = self.inner.dev_preview.set(resolver);
  }
 
  pub(crate) fn current_binding(&self) -> Option<Binding> {

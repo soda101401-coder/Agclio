@@ -126,3 +126,48 @@ async fn manual_page_disconnect_expiry_and_restart_do_not_fake_active_preview() 
     recovered.command(attach(&target, &fresh["revision"], "http://localhost:5173"), StatusCode::CONFLICT).await;
     assert!(recovered.list(false).await.is_empty());
 }
+
+#[tokio::test]
+async fn native_dev_tools_use_only_their_exact_attached_preview_revision() {
+    let home = tempfile::tempdir().unwrap();
+    let store = SessionStore::new();
+    let first = create_owner(&store, "first", "linux-a", "/project-a");
+    let second = create_owner(&store, "second", "linux-b", "/project-b");
+    let state = ExtensionsGatewayState::with_session_store(home.path().into(), store.clone());
+    let resolver = state.dev_preview_resolver();
+    let server = PreviewServer::start(state.clone()).await;
+    let request = |target: &Target| HostRequest {
+        provider: target.provider, profile: target.profile.clone(),
+        runtime_id: Some(target.runtime_id.clone()),
+        conversation_id: Some(target.conversation_id.clone()),
+        kind: "androidBrowser".into(), intent: json!({"tool":"dev_web_preview_status","args":{}}),
+    };
+    assert!(resolver.resolve(&request(&first)).is_none());
+    let initial = server.inspect(&first).await;
+    let first_attached = server.command(attach(&first,&initial["revision"],"http://localhost:5173"),StatusCode::OK).await;
+    let binding = resolver.resolve(&request(&first)).unwrap();
+    assert_eq!(binding.wire()["id"],first_attached["id"]);
+    assert_eq!(binding.wire()["revision"],first_attached["revision"]);
+    assert!(resolver.resolve(&request(&second)).is_none());
+    let mut wrong_runtime = request(&first);
+    wrong_runtime.runtime_id = Some(second.runtime_id.clone());
+    assert!(resolver.resolve(&wrong_runtime).is_none());
+    let second_base = server.inspect(&second).await;
+    let second_attached = server.command(attach(&second,&second_base["revision"],"http://localhost:5173"),StatusCode::OK).await;
+    assert_ne!(resolver.resolve(&request(&second)).unwrap().wire()["id"],binding.wire()["id"]);
+    // Explicit renderer replacement invalidates the in-flight receipt.
+    server.command(attach(&first,&first_attached["revision"],"http://localhost:5174"), StatusCode::OK).await;
+    assert!(!resolver.is_current(&binding));
+    let fresh = resolver.resolve(&request(&first)).unwrap();
+    assert!(resolver.is_current(&fresh));
+    create_owner(&store,"first","linux-a","/moved");
+    assert!(!resolver.is_current(&fresh));
+    assert!(resolver.resolve(&request(&first)).is_none());
+    // Expired lease is not restored from disk or used by another room.
+    let second_binding = resolver.resolve(&request(&second)).unwrap();
+    let mut leases = state.preview_leases.lock().unwrap();
+    leases.get_mut(second_attached["id"].as_str().unwrap()).unwrap().expires = Instant::now();
+    drop(leases);
+    assert!(!resolver.is_current(&second_binding));
+    assert!(resolver.resolve(&request(&second)).is_none());
+}

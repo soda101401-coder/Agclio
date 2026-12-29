@@ -2,7 +2,7 @@
 //! peak/off-peak pricing windows, and plugin/extension marketplace cache &
 //! installed state under `<home_dir>/.agclio/`.
 
-use crate::session_runtime::{design_preview::Target, err_response, store::SessionStore};
+use crate::session_runtime::{design_preview::Target, err_response, host_requests::{HostRequest, HostRequests}, store::SessionStore, types::SessionKey};
 use sha2::{Digest, Sha256};
 use super::storage::{reply_err, resolve_profile, write_json_atomic, ProfileLocks};
 
@@ -87,6 +87,10 @@ impl ExtensionsGatewayState {
         }
     }
 
+    fn dev_preview_resolver(&self) -> DevPreviewResolver {
+        DevPreviewResolver { store: self.session_store.clone(), leases: self.preview_leases.clone() }
+    }
+
     fn webpreview_path(&self, profile: &str) -> PathBuf {
         self.home_dir
             .join(".agclio")
@@ -105,8 +109,12 @@ impl ExtensionsGatewayState {
 pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
     home_dir: PathBuf,
     session_store: SessionStore,
+    host: Option<HostRequests>,
 ) -> Router<S> {
     let state = ExtensionsGatewayState::with_session_store(home_dir, session_store);
+    if let Some(host) = host {
+        host.attach_dev_preview(state.dev_preview_resolver());
+    }
     routes_with_state(state)
 }
 
@@ -194,6 +202,46 @@ enum WebPreviewCommand {
 struct PreviewLease {
     revision: u64,
     expires: Instant,
+}
+
+/// Read-only handle to the *same* live renderer lease table held by the gateway.
+#[derive(Clone)]
+pub(crate) struct DevPreviewResolver {
+    store: SessionStore,
+    leases: Arc<Mutex<HashMap<String, PreviewLease>>>,
+}
+
+pub(crate) struct DevPreviewBinding {
+    target: Target,
+    id: String,
+    revision: u64,
+}
+
+impl DevPreviewBinding {
+    pub(crate) fn wire(&self) -> Value {
+        json!({"id":self.id,"revision":self.revision})
+    }
+}
+
+impl DevPreviewResolver {
+    pub(crate) fn resolve(&self, request: &HostRequest) -> Option<DevPreviewBinding> {
+        let key = SessionKey::validated(request.profile.clone(), request.provider,
+            request.conversation_id.clone()?).ok()?;
+        let target = Target::from_native(&self.store, &key, request.runtime_id.as_deref()?)?;
+        let id = scoped_id(&target);
+        let revision = self.active_revision(&target, &id)?;
+        Some(DevPreviewBinding { target, id, revision })
+    }
+
+    fn active_revision(&self, target: &Target, id: &str) -> Option<u64> {
+        let leases = self.leases.lock().unwrap_or_else(|e| e.into_inner());
+        let lease = leases.get(id)?;
+        (lease.expires > Instant::now() && target.is_current(&self.store)).then_some(lease.revision)
+    }
+
+    pub(crate) fn is_current(&self, binding: &DevPreviewBinding) -> bool {
+        self.active_revision(&binding.target, &binding.id) == Some(binding.revision)
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

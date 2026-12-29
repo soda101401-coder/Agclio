@@ -251,7 +251,7 @@ impl PublicServices {
             .merge(pricing_catalog::routes_with_service(pricing_service))
             .merge(provider_extras::routes(self.home_dir.clone()))
             .merge(claude_voice_token::routes(self.home_dir.clone(), managed_profiles))
-            .merge(extensions_gateway::routes(self.home_dir.clone(), session_store))
+            .merge(extensions_gateway::routes(self.home_dir.clone(), session_store, self.host_requests.clone()))
             .merge(novel_memory::routes_with_home(self.projects_dir.clone(), self.home_dir.clone()))
             .merge(skills_catalog::routes(self.home_dir))
             .merge(video_router)

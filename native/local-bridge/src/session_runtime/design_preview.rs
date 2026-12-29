@@ -22,6 +22,25 @@ fn matches(target: &Target, snapshot: &types::SessionSnapshot) -> bool {
 }
 
 impl Target {
+    /// Derive from the native caller's verified session identity and actual
+    /// canonical workspace. A preview tool's arguments never supply its owner.
+    pub(crate) fn from_native(
+        store: &store::SessionStore, key: &SessionKey, runtime: &str,
+    ) -> Option<Self> {
+        store.inspect_snapshot(key, |snapshot| {
+            let target = Self {
+                profile: key.profile.clone(),
+                provider: key.provider,
+                conversation_id: key.conversation_id.clone(),
+                runtime_id: runtime.to_owned(),
+                cwd: snapshot.canonical_meta.cwd.clone()?,
+                bridge_epoch: snapshot.bridge_epoch,
+            };
+            (!target.cwd.is_empty() && target.bridge_epoch == store.bridge_epoch()
+                && matches(&target, snapshot)).then_some(target)
+        }).flatten()
+    }
+
     pub(crate) fn is_current(&self, store: &store::SessionStore) -> bool {
         if self.cwd.is_empty() || self.bridge_epoch != store.bridge_epoch() {
             return false;
