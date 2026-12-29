@@ -890,7 +890,7 @@ impl ProviderDriver for ClaudeDriver {
         params: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
-            let generation = self.confirm_runtime_owner(ctx, key, false).await?;
+            self.confirm_runtime_owner(ctx, key, false).await?;
             let raw_before = params["before"]
                 .as_str()
                 .or_else(|| params["userMessageId"].as_str())
@@ -908,7 +908,12 @@ impl ProviderDriver for ClaudeDriver {
                 .unwrap_or(false);
 
             let mut file_rewind = Value::Null;
-            if (restore_code || dry_run) && self.host().has_live_session(&key.conversation_id).await {
+            if restore_code || dry_run {
+                if !ctx.owner_pinned() {
+                    self.ready_local_session(ctx, key, &params).await?;
+                    self.ensure_remote_prepared(&key.conversation_id, &params).await?;
+                }
+                let generation = self.confirm_runtime_owner(ctx, key, !ctx.owner_pinned()).await?;
                 file_rewind = self
                     .host()
                     .session_control_at(&key.conversation_id, generation,
@@ -921,8 +926,19 @@ impl ProviderDriver for ClaudeDriver {
                     )
                     .await
                     .map_err(map_io_err)?;
+                if file_rewind["subtype"] != "success" {
+                    return Err(DriverError::unavailable(file_rewind["error"].as_str().unwrap_or("Claude native file rewind was rejected")));
+                }
+                if file_rewind["response"]["canRewind"] != true {
+                    return Err(DriverError::unavailable(file_rewind["response"]["error"].as_str().unwrap_or("Claude native file checkpoint is unavailable")));
+                }
+                // A preview must never change conversation history, even after a cold resume.
+                // Report incomplete file restores rather than claiming code and chat were restored.
                 if dry_run {
                     return Ok(json!({ "success": true, "dryRun": true, "fileRewind": file_rewind }));
+                }
+                if ["skippedLinks", "skippedForFailedBackup"].iter().any(|field| file_rewind["response"][*field].as_u64().unwrap_or(0) > 0) {
+                    return Err(DriverError::unavailable("Claude restored only some files; conversation history was not changed"));
                 }
             }
 

@@ -205,6 +205,15 @@ async fn history_lifecycle_list_resume_rename_archive_fork_rewind_delete() {
     assert_eq!(forked.key.conversation_id, fork_id);
     assert_eq!(forked.messages.len(), 3);
 
+    // A stopped local session cannot attest a native file checkpoint.
+    // Neither a preview nor a requested file restore may truncate its transcript.
+    for params in [json!({ "before": u2, "dryRun": true }), json!({ "before": u2, "restoreCode": true })] {
+        let unchanged = std::fs::read(project_dir.join(format!("{sid}.jsonl"))).unwrap();
+        assert!(driver.revert_session(&ctx, &key, params).await.is_err());
+        assert_eq!(store.snapshot(&key).unwrap().messages.len(), 3);
+        assert_eq!(std::fs::read(project_dir.join(format!("{sid}.jsonl"))).unwrap(), unchanged);
+    }
+
     // Revert (rewind before u2 -> keeps u1 and a1)
     driver.revert_session(&ctx, &key, json!({ "before": u2 })).await.unwrap();
     let after_rewind = store.snapshot(&key).unwrap();
