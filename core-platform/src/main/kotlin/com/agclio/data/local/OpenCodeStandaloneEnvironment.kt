@@ -12,3 +12,13 @@ internal fun openCodeStandaloneEnvironment(
 } else {
     emptyMap()
 }
+
+/** Exact one-shot memory extraction overrides, including the same loader compatibility as serve. */
+internal fun openCodeExtractionEnvironment(
+    runtimeType: RuntimeEnvironmentType,
+    xdgEnvironment: Map<String, String>,
+    configPath: String?,
+): Map<String, String> = xdgEnvironment +
+    openCodeStandaloneEnvironment("opencode", runtimeType) +
+    mapOf("OPENCODE_DISABLE_AUTOUPDATE" to "1") +
+    (configPath?.let { mapOf("OPENCODE_CONFIG" to it) } ?: emptyMap())

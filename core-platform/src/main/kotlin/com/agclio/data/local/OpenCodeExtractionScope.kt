@@ -92,11 +92,12 @@ class OpenCodeExtractionScope private constructor(
         val executable = RuntimeEnvironments.resolveManagedCli(runtime, "opencode")
             ?: runCatching { runtime.resolveExecutable("opencode", home) }.getOrNull()?.takeIf { it.isNotBlank() }
             ?: runtime.resolveExecutable("$home/.opencode/bin/opencode", home)
-        val env = AgentPersistentStorage.guestXdgEnvironment(app, runtime, profile) +
-            mapOf("OPENCODE_DISABLE_AUTOUPDATE" to "1") +
-            if (AgentPersistentStorage.hostOpenCodeConfigDir(app, profile).resolve("opencode.json").isFile)
-                mapOf("OPENCODE_CONFIG" to AgentPersistentStorage.guestOpenCodeConfigFile(app, runtime, profile))
-            else emptyMap()
+        val configPath = if (AgentPersistentStorage.hostOpenCodeConfigDir(app, profile).resolve("opencode.json").isFile)
+            AgentPersistentStorage.guestOpenCodeConfigFile(app, runtime, profile)
+        else null
+        val env = openCodeExtractionEnvironment(
+            runtime.identity.type, AgentPersistentStorage.guestXdgEnvironment(app, runtime, profile), configPath,
+        )
         execute(listOf(executable, "run", "--model", "opencode/$model", prompt), env)
     }
 
