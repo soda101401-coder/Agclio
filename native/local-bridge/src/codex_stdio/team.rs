@@ -2,6 +2,10 @@ use super::{Codex, Ordering};
 use crate::{services::mcp_team::NativeTeamRootLease, session_runtime::types::SessionKey};
 
 impl Codex {
+    pub(crate) async fn has_team_subscription(&self, thread:&str) -> bool {
+        self.inner.lock().await.subscribed.contains(thread)
+    }
+
     pub(crate) fn native_team_liveness(&self) -> Option<impl Fn() -> bool + Send + Sync + 'static> {
         if self.execution_id().is_none() || self.binding.shared_server_url.is_some() { return None; }
         let running = self.running.clone();

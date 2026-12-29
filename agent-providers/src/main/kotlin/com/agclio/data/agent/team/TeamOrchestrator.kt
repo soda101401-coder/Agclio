@@ -237,19 +237,25 @@ internal class TeamOrchestrator(
         status: TeamSessionStatus,
         rawSummary: String,
         attemptId: String? = null,
-    ) {
-        if (!status.isTerminal) return
-        laneFor(sessionId).withLock {
-            val owner = currentChild(sessionId, attemptId) ?: return@withLock
+    ): TeamSessionStatus? {
+        if (!status.isTerminal) return null
+        return laneFor(sessionId).withLock {
+            val owner = currentChild(sessionId, attemptId) ?: return@withLock null
             // Rust checks the native terminal receipt, decides IDLE vs terminal using its
             // dependency graph, and alone decides whether to notify the parent.
             val receipt = if (status == TeamSessionStatus.UNCONFIRMED) {
                 controlPlane.observeNodePhase(sessionId, TeamSessionStatus.UNCONFIRMED)
             } else {
                 controlPlane.observeTurnFinished(sessionId, status, clipSummary(rawSummary))
-            } ?: return@withLock
+            } ?: return@withLock null
             applyNativeObservation(owner, receipt)
         }
+    }
+
+    /** Consume the existing Rust event/snapshot receipt when a completed native child is dispatched again. */
+    suspend fun observeControlReceipt(receipt: TeamControlNode) {
+        val owner = currentChild(receipt.sessionId, null) ?: return
+        applyNativeObservation(owner, receipt)
     }
 
     /** Delivers a claimed Rust batch to its native parent; only Rust acknowledges mailbox delivery. */

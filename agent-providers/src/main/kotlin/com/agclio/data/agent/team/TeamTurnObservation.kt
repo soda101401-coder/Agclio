@@ -85,6 +85,8 @@ internal class TeamTurnObservation(
     val feed = TeamTurnFeed(client, key, live, owner.dotHeaders())
     private var lastObserved: SessionSnapshot? = null
 
+    fun discardCompletedSnapshot() { lastObserved = null }
+
     suspend fun observe(
         update: suspend (TeamSessionStatus) -> Unit,
         onText: suspend (String) -> Unit,

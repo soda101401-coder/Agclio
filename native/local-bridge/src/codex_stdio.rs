@@ -577,6 +577,7 @@ impl Codex {
     }
 
     async fn call_subscribed(&self, method: &str, mut params: Value, deadline: Instant) -> Value {
+        let completed_epoch=params.as_object_mut().and_then(|p|p.remove("_agclio_team_resume_epoch")).and_then(|v|v.as_u64());
         let android_local = cfg!(target_os = "android") && self.execution_id().is_some() && !self.binding.local_sandbox_enabled;
         // An explicitly restricted turn must not be temporarily widened by the
         // prerequisite resume. Default only the operation that does not specify scope.
@@ -601,7 +602,13 @@ impl Codex {
             };
             if subscribe {
                 if let Some(id) = thread_id(&params) {
-                    let subscribed = self.inner.lock().await.subscribed.contains(id);
+                    let subscribed = {
+                        let state=self.inner.lock().await;
+                        if completed_epoch.is_some_and(|epoch|epoch!=state.account_epoch||!state.subscribed.contains(id)) {
+                            return not_dispatched("Original completed Team subscription or account changed");
+                        }
+                        state.subscribed.contains(id)
+                    };
                     if !subscribed {
                         let mut resume_params = json!({"threadId": id, "excludeTurns": true});
                         local_permission_default("thread/resume", &mut resume_params, android_local && !explicit_scope);

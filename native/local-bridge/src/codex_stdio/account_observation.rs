@@ -8,7 +8,7 @@ impl Session {
             (method == "account/login/start" && value["result"]["type"] == "apiKey") {
             self.account_epoch = self.account_epoch.saturating_add(1);
         }
-        if matches!(method, "account/read" | "account/rateLimits/read") {
+        if matches!(method, "account/read" | "account/rateLimits/read" | "thread/start" | "thread/read") {
             value["_agclio_account_epoch"] = json!(self.account_epoch);
         }
     }

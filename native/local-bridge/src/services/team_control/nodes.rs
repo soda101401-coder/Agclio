@@ -64,14 +64,38 @@ fn native_terminal(plane:&TeamControlPlane,node:&TeamNodeRecord)->Option<(String
     let owner=node.native_owner.as_ref()?;
     let runtime=plane.session_runtime()?;
     let key=SessionKey::validated(&owner.profile,owner.provider,&owner.conversation_id).ok()?;
-    let snapshot=runtime.store().snapshot(&key)?;
-    let receipt=&snapshot.native_ext["teamTurnReceipt"];
-    if receipt["runtimeId"].as_str()!=owner.runtime_id.as_deref(){return None}
-    if owner.provider==ProviderId::Acp {if owner.execution_id.is_none()||receipt["executionId"].as_str()!=owner.execution_id.as_deref(){return None}}
-    else {let observed=receipt["generation"].as_str().map(str::to_owned).or_else(||receipt["generation"].as_u64().map(|v|v.to_string()));if owner.generation.is_none()||observed!=owner.generation{return None}}
-    let turn=receipt["turnId"].as_str().filter(|id|!id.is_empty())?.to_owned();
-    let status=match receipt["status"].as_str()?{"COMPLETED"=>TeamNodeStatus::Completed,"FAILED"=>TeamNodeStatus::Failed,"CANCELLED"=>TeamNodeStatus::Cancelled,_=>return None};
-    Some((turn,status,receipt["summary"].as_str().unwrap_or("").to_owned()))
+    runtime.store().inspect_snapshot(&key,|snapshot|{
+        let receipt=&snapshot.native_ext["teamTurnReceipt"];
+        if receipt["runtimeId"].as_str()!=owner.runtime_id.as_deref(){return None}
+        if owner.provider==ProviderId::Acp {if owner.execution_id.is_none()||receipt["executionId"].as_str()!=owner.execution_id.as_deref(){return None}}
+        else {let observed=receipt["generation"].as_str().map(str::to_owned).or_else(||receipt["generation"].as_u64().map(|v|v.to_string()));if owner.generation.is_none()||observed!=owner.generation{return None}}
+        let turn=receipt["turnId"].as_str().filter(|id|!id.is_empty())?.to_owned();
+        let status=match receipt["status"].as_str()?{"COMPLETED"=>TeamNodeStatus::Completed,"FAILED"=>TeamNodeStatus::Failed,"CANCELLED"=>TeamNodeStatus::Cancelled,_=>return None};
+        Some((turn,status,receipt["summary"].as_str().unwrap_or("").to_owned()))
+    }).flatten()
+}
+
+fn codex_native_phase(plane:&TeamControlPlane,node:&TeamNodeRecord)->Option<TeamNodeStatus> {
+    use crate::session_runtime::types::{ProviderId,SessionKey,RunPhase};
+    let owner=node.native_owner.as_ref()?;
+    if owner.provider!=ProviderId::Codex{return None}
+    let runtime=plane.session_runtime()?;
+    let key=SessionKey::validated(&owner.profile,owner.provider,&owner.conversation_id).ok()?;
+    runtime.store().inspect_snapshot(&key,|snapshot|{
+        let native=&snapshot.native_ext["codexOwner"];
+        let generation=native["generation"].as_u64()?.to_string();
+        if native["runtimeId"].as_str()!=owner.runtime_id.as_deref()||owner.generation.as_deref()!=Some(generation.as_str()){return None}
+        let turn=snapshot.run_state.active_turn_id.as_deref()?;
+        if node.last_native_turn_id.as_deref()==Some(turn){return None}
+        match snapshot.run_state.phase {
+            RunPhase::Running=>Some(TeamNodeStatus::Running),
+            RunPhase::WaitingApproval=>Some(if snapshot.run_state.status_text.as_deref()==Some("waitingOnUserInput") {
+                TeamNodeStatus::WaitingInput
+            }else{TeamNodeStatus::WaitingApproval}),
+            RunPhase::Cancelling=>Some(TeamNodeStatus::CancelRequested),
+            _=>None,
+        }
+    }).flatten()
 }
 
 pub(super) fn reconcile_native_turns(plane:&TeamControlPlane){
@@ -80,6 +104,14 @@ pub(super) fn reconcile_native_turns(plane:&TeamControlPlane){
         if let Some((turn,status,summary))=native_terminal(plane,&node) {
             if node.last_native_turn_id.as_deref()!=Some(turn.as_str()) {
                 let _=apply_node_action(plane,NodeAction::TurnFinished{session_id:node.session_id,status,summary,checkpoint_id:None,immediate_wake:false,suppress_wakeup:node.status==TeamNodeStatus::Interrupted});
+                continue;
+            }
+        }
+        // A resumed Codex thread has no whole-turn Android observer. Its native
+        // run signal is already authoritative: project only actual active phases.
+        if !node.status.is_terminal() {
+            if let Some(status)=codex_native_phase(plane,&node).filter(|status|*status!=node.status) {
+                let _=apply_node_action(plane,NodeAction::Phase{session_id:node.session_id,status,summary:None,triggered_by:None});
             }
         }
     }

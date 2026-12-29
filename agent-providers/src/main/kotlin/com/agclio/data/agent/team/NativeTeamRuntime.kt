@@ -69,6 +69,8 @@ internal interface NativeTeamChild {
     val id: String
     val nativeOwner:TeamNativeOwner? get()=null
     val nativeCapabilities: TeamProviderCapabilities? get() = null
+    /** Retain only an already-admitted native conversation handle, not a running observer/process. */
+    fun retainCompletedBinding(): Boolean = false
     suspend fun run(
         prompt: String,
         update: suspend (TeamSessionStatus) -> Unit,
@@ -318,6 +320,12 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         }
         jobScope.launch {
             controlChannel.events.collect { event ->
+                val nativeReceipt = when (event.kind) {
+                    "node_phase_changed" -> event.payload
+                    "node_turn_finished" -> event.payload.optJSONObject("node")
+                    else -> null
+                }
+                nativeReceipt?.let { orchestrator.observeControlReceipt(TeamControlNode.fromJson(it)) }
                 // Rust may already hold the exclusive dispatch claim. Only wake the
                 // Android host for mail still queued (including a safe fallback).
                 if (event.kind == "wakeup_batch_flushed" ||
@@ -331,6 +339,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         }
         jobScope.launch {
             controlChannel.resyncEvents.collect { snap ->
+                snap.nodes.forEach { orchestrator.observeControlReceipt(it) }
                 // After reconnect/resync, drain any wakeups that flushed while WS was disconnected.
                 val activeRecipients = (roots.keys + children.keys).distinct()
                 for (recipientId in activeRecipients) {
@@ -724,6 +733,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
                     orchestrator.markChildNotStarted(scopedId, request.attemptId)
                     return@launch
                 }
+                var retainCompleted = false
                 try {
                     val updatePhase: suspend (TeamSessionStatus) -> Unit = { phase ->
                         orchestrator.markChildPhase(scopedId, phase, request.attemptId)
@@ -736,8 +746,10 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
                         NativeTeamOutcome(TeamSessionStatus.FAILED)
                     }
                     while (true) {
-                        orchestrator.onChildTurnFinished(scopedId, outcome.status, outcome.summary, request.attemptId)
+                        val observed = orchestrator.onChildTurnFinished(scopedId, outcome.status, outcome.summary, request.attemptId)
                         if (outcome.status != TeamSessionStatus.COMPLETED || !orchestrator.hasActiveDescendants(scopedId)) {
+                            retainCompleted = outcome.status == TeamSessionStatus.COMPLETED && observed in setOf(TeamSessionStatus.COMPLETED, TeamSessionStatus.PENDING, TeamSessionStatus.RUNNING, TeamSessionStatus.IDLE, TeamSessionStatus.WAITING_APPROVAL, TeamSessionStatus.WAITING_INPUT) &&
+                                binding.isLive() && native.nativeOwner == owner && native.retainCompletedBinding()
                             break
                         }
                         val nextOutcome = try {
@@ -758,9 +770,17 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
                     }
                 } finally {
                     withContext(NonCancellable) {
-                        runCatching { native.close() }
-                        children.remove(scopedId, child)
-                        childEnrollment?.let { revoke(it) }
+                        // A recoverable, completed child retains the exact scoped actor and tiny
+                        // native handle only until the owning root retires. No observer stays alive.
+                        val retained = retainCompleted && rootLifecycleMutex.withLock {
+                            roots[request.rootSessionId] === root && children[scopedId] === child &&
+                                binding.isLive() && native.nativeOwner == owner
+                        }
+                        if (!retained) {
+                            runCatching { native.close() }
+                            children.remove(scopedId, child)
+                            childEnrollment?.let { revoke(it) }
+                        }
                     }
                 }
             }

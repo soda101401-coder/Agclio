@@ -264,6 +264,13 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
     ) : NativeTeamChild, DotTurnObserver {
         private val key = SessionKey(binding.profile, ProviderId.CODEX, id)
         override val nativeOwner:TeamNativeOwner? get() = if(binding.isLive() && RustCodexRuntime.isActiveBinding(app,codexBinding)) TeamNativeOwner(key.profile,key.provider.wire,key.conversationId,binding.runtime.id,codexBinding.generation.toString()) else null
+        override fun retainCompletedBinding(): Boolean {
+            if (rootTeam != null || isolatedDotBranch || canceled || nativeOwner == null) return false
+            // The observer coroutine already ended and its stream closed.
+            turnObservation.discardCompletedSnapshot()
+            observedSettings = null
+            return true
+        }
         private val dispatch = TeamDispatchClient({ codexBinding.session.baseUrl }, { mapOf(codexBinding.session.authHeaderName to "1") }, readTimeoutSeconds = 150)
         private val route = mapOf(AgclioSessionClient.CODEX_GENERATION_HEADER to codexBinding.generation.toString())
         private val session = AgclioSessionClient({ codexBinding.session.baseUrl }, { mapOf(codexBinding.session.authHeaderName to "1") })

@@ -118,6 +118,9 @@ impl CodexDriver {
         }
         if !snapshot.native_ext.is_object() { snapshot.native_ext = json!({}); }
         snapshot.native_ext["codexOwner"] = json!({"runtimeId":runtime,"generation":codex.generation()});
+        if known["generation"].as_u64()==Some(codex.generation()) {
+            if let Some(epoch)=known["accountEpoch"].as_u64() { snapshot.native_ext["codexOwner"]["accountEpoch"]=json!(epoch); }
+        }
         // Preserve source/operation history only on the proven original
         // thread/runtime. The original epoch and generation remain unchanged;
         // this never renews a prepared worker or its phone authorization.

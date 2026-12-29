@@ -195,6 +195,12 @@ pub trait ProviderDriver: Send + Sync {
         Box::pin(async move { self.verify_dispatch_owner(ctx,key)?; Ok(ctx.clone()) })
     }
 
+    /// A provider may prove that a prior completed Team session can accept a
+    /// new explicit turn without creating another conversation or changing its owner.
+    fn supports_completed_team_resume(&self) -> bool { false }
+    fn pin_completed_team_owner<'a>(&'a self, _ctx:&'a DriverContext, _key:&'a SessionKey)
+        -> Option<BoxFuture<'a,Result<DriverContext,DriverError>>> { None }
+
     /// Prepare a native runtime once for an explicitly selected independent
     /// voice worker. No thread read or model inference is implied.
     fn pin_voice_worker_runtime<'a>(&'a self, _ctx:&'a DriverContext)->BoxFuture<'a,Result<DriverContext,DriverError>> {

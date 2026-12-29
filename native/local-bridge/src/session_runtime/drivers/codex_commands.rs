@@ -6,6 +6,8 @@ mod auth_action;
 pub(super) mod quota;
 #[path = "codex_automatic_title.rs"]
 mod title;
+#[path = "codex_team_reuse.rs"]
+mod team_reuse;
 
 #[path = "codex_mcp_config.rs"]
 mod mcp_config;
@@ -167,18 +169,14 @@ impl ProviderDriver for CodexDriver {
         pinned.host_requests=None;pinned.team_dispatch=false;pinned.voice_pinned=true;Ok(pinned)
     })}
 
-    fn pin_dispatch_owner<'a>(&'a self,ctx:&'a DriverContext,key:&'a SessionKey)->BoxFuture<'a,Result<DriverContext,DriverError>> {
-        Box::pin(async move {
-            if key.profile!=ctx.profile || key.provider!=ProviderId::Codex || self.store.snapshot(key).is_none(){return Err(DriverError::conflict("Team Codex session is not published"));}
-            if ctx.codex_generation.is_none() {return Err(DriverError::bad_request("Team Codex dispatch requires its admitted native generation"));}
-            let mut scoped=self.session_context(ctx,key,false)?;
-            let codex=self.resolve_codex(&scoped)?;
-            if scoped.codex_generation.is_some_and(|g|g!=codex.generation()){return Err(DriverError::conflict("Team Codex generation changed"));}
-            scoped.codex_generation=Some(codex.generation());
-            let reply=self.rpc(&scoped,"thread/read",json!({"threadId":key.conversation_id}),Duration::from_secs(15)).await?;
-            if extract_rpc_result(&reply)?["thread"]["id"].as_str()!=Some(key.conversation_id.as_str()){return Err(DriverError::conflict("Team Codex thread changed"));}
-            Ok(scoped)
-        })
+    fn pin_dispatch_owner<'a>(&'a self, ctx:&'a DriverContext, key:&'a SessionKey) -> BoxFuture<'a,Result<DriverContext,DriverError>> {
+        Box::pin(team_reuse::pin(self,ctx,key,false))
+    }
+
+    fn supports_completed_team_resume(&self) -> bool { matches!(&self.source,CodexSource::Hosted(_)) }
+    fn pin_completed_team_owner<'a>(&'a self, ctx:&'a DriverContext, key:&'a SessionKey)
+        -> Option<BoxFuture<'a,Result<DriverContext,DriverError>>> {
+        Some(Box::pin(team_reuse::pin(self,ctx,key,true)))
     }
 
     fn id(&self) -> ProviderId {
@@ -459,6 +457,11 @@ impl ProviderDriver for CodexDriver {
             snapshot.native_ext = json!({ "thread": result["thread"], "cwd": result["thread"]["cwd"], "nativeStartSettings":native_start_settings(result) });
             if let Some((codex, launch)) = team {
                 let expected = self.stamp_owner(&codex, &mut snapshot).map_err(|error| DriverError { outcome: None, ..error })?;
+                if snapshot.native_ext["codexOwner"].is_object() {
+                    if let Some(epoch)=reply["account_epoch"].as_u64() {
+                        snapshot.native_ext["codexOwner"]["accountEpoch"]=json!(epoch);
+                    }
+                }
                 let created_key = snapshot.key.clone();
                 let newly_admitted = self.attach_team_projection(&codex, &mut snapshot, result, launch).await;
                 if let Some(published) = self.store.replace_snapshot_at_revision(snapshot, expected) { self.refresh_queue(&codex,&created_key); return Ok(published); }
@@ -570,11 +573,21 @@ impl ProviderDriver for CodexDriver {
             if inputs.is_empty() { return Err(DriverError::bad_request("Codex send requires non-empty input or attachments")); }
             if ctx.team_dispatch && params["teamDeliveryMode"].as_str().is_some_and(|mode| matches!(mode,"queue"|"interrupt")) {
                 let receipt=params["receiptId"].as_str().filter(|id|!id.is_empty()).ok_or_else(||DriverError::bad_request("Missing Team queue receipt id"))?;
-                let queued=self.rpc(ctx,"thread/queue/add",json!({"threadId":key.conversation_id,"clientUserMessageId":receipt,"input":inputs}),Duration::from_secs(30)).await?;
+                let completed_epoch=if params["teamResumeCompleted"]==true {
+                    Some(self.store.inspect_snapshot(key,|s|s.native_ext["codexOwner"]["accountEpoch"].as_u64()).flatten()
+                        .ok_or_else(||DriverError::conflict("Original completed Team account unavailable"))?)
+                } else {None};
+                let mut queue=json!({"threadId":key.conversation_id,"clientUserMessageId":receipt,"input":inputs});
+                if let Some(epoch)=completed_epoch {queue["_agclio_team_resume_epoch"]=json!(epoch);}
+                let queued=self.rpc(ctx,"thread/queue/add",queue,Duration::from_secs(30)).await?;
                 extract_rpc_result(&queued)?;
                 let read=self.rpc(ctx,"thread/read",json!({"threadId":key.conversation_id}),Duration::from_secs(15)).await;
                 let idle=read.as_ref().ok().and_then(|reply|extract_rpc_result(reply).ok()).is_some_and(|r|r["thread"]["id"].as_str()==Some(key.conversation_id.as_str())&&r["thread"]["status"]["type"]=="idle");
-                let wake=if idle { match self.rpc(ctx,"thread/queue/start",json!({"threadId":key.conversation_id}),Duration::from_secs(30)).await {Ok(reply)=>Some(extract_rpc_result(&reply).is_ok()),Err(_)=>Some(false)} }
+                let wake=if idle {
+                    let mut start=json!({"threadId":key.conversation_id});
+                    if let Some(epoch)=completed_epoch {start["_agclio_team_resume_epoch"]=json!(epoch);}
+                    match self.rpc(ctx,"thread/queue/start",start,Duration::from_secs(30)).await {Ok(reply)=>Some(extract_rpc_result(&reply).is_ok()),Err(_)=>Some(false)}
+                }
                 else if params["teamDeliveryMode"]=="interrupt" {Some(self.cancel_turn(ctx,key).await.is_ok())}else{None};
                 return Ok(json!({"accepted":true,"wakeConfirmed":wake,"receiptId":receipt}));
             }

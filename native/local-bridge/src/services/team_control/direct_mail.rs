@@ -1,11 +1,11 @@
 //! Native MCP follow-ups to an already admitted Team session. The same Rust
 //! graph, mailbox claim and provider drivers are used by the host fallback.
-use super::{admission::{self,NativeOwner}, mailbox, model::{DeliveryMode,MailboxMessage,MailboxStatus}, subagent_scheduler::{self,SubagentScheduleAction}, TeamControlPlane, now_ms};
+use super::{admission::{self,NativeOwner}, mailbox, model::{DeliveryMode,MailboxMessage,MailboxStatus,TeamNodeStatus}, subagent_scheduler::{self,SubagentScheduleAction}, TeamControlPlane, now_ms};
 use crate::{services::mcp_team::TeamToolReply, session_runtime::{driver::DriverContext,types::{SessionKey,ProviderId}}};
 use serde_json::{Value,json};
 
 #[derive(Clone)]
-struct Target { owner:NativeOwner, cwd:Option<String> }
+struct Target { owner:NativeOwner, cwd:Option<String>, resume_completed:bool }
 
 fn error_reply(message:String)->TeamToolReply {TeamToolReply{ok:false,text:message,structured:None}}
 fn string_arg(args:&Value,name:&str)->Option<String>{
@@ -35,18 +35,21 @@ fn bound_caller(plane:&TeamControlPlane,binding:&Value)->Option<(String,String,N
 }
 
 fn target_for(plane:&TeamControlPlane,target_id:&str,requested:DeliveryMode)->Option<(Target,DeliveryMode)> {
-    let (owner,path,mode)={
+    let (owner,path,mode,resume_completed)={
         let inner=plane.inner.lock().unwrap_or_else(|e|e.into_inner());
         let n=inner.state.nodes.get(target_id)?;
-        let mode=n.capabilities.resolve_delivery_mode(requested)?;
-        (n.native_owner.clone()?,n.worktree_path.clone(),mode)
+        if n.status.is_terminal()&&n.status!=TeamNodeStatus::Completed{return None;}
+        let completed=n.status==TeamNodeStatus::Completed;
+        let mode=n.capabilities.resolve_delivery_mode(if completed {DeliveryMode::Queue}else{requested})?;
+        (n.native_owner.clone()?,n.worktree_path.clone(),mode,completed)
     };
     let key=SessionKey::validated(&owner.profile,owner.provider,&owner.conversation_id).ok()?;
     let runtime=plane.session_runtime()?;
     let cwd=runtime.store().inspect_snapshot(&key,|s|s.canonical_meta.cwd.clone()).flatten().or(path);
     // A protocol hasn't published a live execution/workspace owner: retain the
     // existing host path rather than guessing a directory or starting a process.
-    let target=Target{owner,cwd};
+    if resume_completed && !runtime.driver(owner.provider).ok()?.supports_completed_team_resume(){return None;}
+    let target=Target{owner,cwd,resume_completed};
     wire_request(&target,mode,"bound mailbox delivery","candidate")?;
     Some((target,mode))
 }
@@ -68,6 +71,7 @@ fn wire_request(target:&Target,mode:DeliveryMode,body:&str,id:&str)->Option<(Val
         ProviderId::Codex=>(json!([{"type":"text","text":body}]),json!({
             "teamDeliveryMode":if mode==DeliveryMode::Interrupt{"interrupt"}else{"queue"},
             "receiptId":id,
+            "teamResumeCompleted":target.resume_completed,
         })),
         ProviderId::Claude=>(input,json!({"teamDeliveryMode":mode_text})),
         ProviderId::Dsh if mode!=DeliveryMode::Interrupt=>(input,json!({"mode":mode_text,"generation":owner.generation,"requestId":id})),
@@ -128,11 +132,18 @@ async fn deliver_claimed(plane:&TeamControlPlane,target:&Target,msg:&MailboxMess
     // The durable claim and its exact target still own delivery at dispatch.
     let owned={
         let inner=plane.inner.lock().unwrap_or_else(|e|e.into_inner());
-        inner.state.nodes.get(&msg.recipient_session_id).is_some_and(|n|!n.status.is_terminal()&&n.native_owner.as_ref()==Some(owner))
+        inner.state.nodes.get(&msg.recipient_session_id).is_some_and(|n|
+            n.native_owner.as_ref()==Some(owner) &&
+                if target.resume_completed {n.status==TeamNodeStatus::Completed&&msg.source_turn==Some(n.turn_count+1)}
+                else {!n.status.is_terminal()})
             &&inner.state.mailbox.iter().any(|m|m.message_id==msg.message_id&&m.status==MailboxStatus::Dispatching)
     };
     if !owned{return DeliveryResult::NotDispatched;}
-    let Ok(mut ctx)=driver.pin_dispatch_owner(&ctx,&key).await else{return DeliveryResult::NotDispatched;};
+    let pinned=if target.resume_completed {
+        let Some(pin)=driver.pin_completed_team_owner(&ctx,&key) else{return DeliveryResult::NotDispatched;};
+        pin.await
+    } else {driver.pin_dispatch_owner(&ctx,&key).await};
+    let Ok(mut ctx)=pinned else{return DeliveryResult::NotDispatched;};
     ctx.team_dispatch=true;ctx.host_requests=None;
     if runtime.ensure_no_voice_dispatch(&key,&ctx).is_err(){return DeliveryResult::NotDispatched;}
     // submit_turn uses native write receipt for ACP instead of waiting for the
@@ -145,6 +156,12 @@ async fn deliver_claimed(plane:&TeamControlPlane,target:&Target,msg:&MailboxMess
     }
 }
 
+fn mark_completed_accepted(node:&mut super::model::TeamNodeRecord, owner:&NativeOwner, msg:&MailboxMessage, ts:u64)->Option<super::model::TeamNodeRecord>{
+    if node.status!=TeamNodeStatus::Completed||node.native_owner.as_ref()!=Some(owner)||msg.source_turn!=node.turn_count.checked_add(1){return None;}
+    node.status=TeamNodeStatus::Pending;node.updated_at_ms=ts;node.last_triggered_by=None;
+    Some(node.clone())
+}
+
 fn settle(plane:&TeamControlPlane,target:&Target,msg:&MailboxMessage,result:DeliveryResult)->Option<MailboxMessage>{
     let ts=now_ms();
     let _save=plane.save_lock.lock().unwrap_or_else(|e|e.into_inner());
@@ -155,14 +172,20 @@ fn settle(plane:&TeamControlPlane,target:&Target,msg:&MailboxMessage,result:Deli
         // Only the exclusive Rust claimant can release this message, and only
         // before invoking a native driver. Let the existing host wake/prepare it.
         let entry=inner.state.mailbox.iter_mut().find(|m|m.message_id==msg.message_id&&m.status==MailboxStatus::Dispatching)?;
-        entry.status=MailboxStatus::Queued;entry.updated_at_ms=ts;let queued=entry.clone();
+        // A completed thread was claimed solely for explicit native recovery.
+        // If that native owner's read refused recovery, never send it via the host fallback.
+        entry.status=if target.resume_completed {MailboxStatus::Cancelled}else{MailboxStatus::Queued};
+        entry.updated_at_ms=ts;let queued=entry.clone();
         if plane.persist_locked_mutation(&mut inner,before,ts).is_ok(){
-            inner.events.emit("mailbox_enqueued",root,json!(queued),ts,Some(&plane.ws_hub));
+            inner.events.emit(if target.resume_completed{"mailbox_cancelled"}else{"mailbox_enqueued"},root,json!(queued),ts,Some(&plane.ws_hub));
         }
         return None;
     }
     let delivered=result==DeliveryResult::Accepted;
     let receipt=mailbox::resolve_dispatching(&mut inner.state.mailbox,&msg.message_id,delivered,ts)?;
+    let resumed=if delivered&&target.resume_completed {
+        inner.state.nodes.get_mut(&msg.recipient_session_id).and_then(|n|mark_completed_accepted(n,&target.owner,msg,ts))
+    } else {None};
     let next=if delivered && inner.state.nodes.get(&msg.recipient_session_id)
         .is_some_and(|n|!n.status.is_terminal()&&n.native_owner.as_ref()==Some(&target.owner)) {
         // Ordinary later messages remain in FIFO order. Completion/wakeup
@@ -172,6 +195,9 @@ fn settle(plane:&TeamControlPlane,target:&Target,msg:&MailboxMessage,result:Deli
         if eligible {mailbox::claim_next_queued(&mut inner.state.mailbox,&msg.recipient_session_id,ts)}else{None}
     }else{None};
     if plane.persist_locked_mutation(&mut inner,before,ts).is_err(){return None;}
+    if let Some(node)=resumed {
+        inner.events.emit("node_phase_changed",root.clone(),json!(node),ts,Some(&plane.ws_hub));
+    }
     inner.events.emit(if delivered{"mailbox_delivered"}else{"mailbox_uncertain"},root.clone(),json!(receipt),ts,Some(&plane.ws_hub));
     if next.is_none()&&delivered {
         // A queued host-only/subscription message may have arrived while the
@@ -208,10 +234,17 @@ pub(crate) async fn try_send_native_mail(plane:&TeamControlPlane,binding:&Value,
     // disconnects after durable enqueue, the owned Rust claim still settles.
     tokio::spawn(async move {
         let direct_owner=direct.as_ref().map(|t|t.owner.clone());
+        let resume=direct.as_ref().is_some_and(|t|t.resume_completed);
         let admission_plane=p.clone();
-        let result=tokio::task::spawn_blocking(move||admission::enqueue_native(&admission_plane,caller,target,epoch,mode,body,&caller_owner,direct_owner.as_ref())).await;
+        let result=tokio::task::spawn_blocking(move||admission::enqueue_native(&admission_plane,caller,target,epoch,mode,body,&caller_owner,direct_owner.as_ref(),resume)).await;
         let reply=match result{Ok(Ok(v))=>v,Ok(Err((_,e)))=>return error_reply(e),Err(_)=>return error_reply("Rust Team mail admission unavailable".into())};
         if let Some(target)=direct {
+            if target.resume_completed {
+                return match finish_completed(p,target,reply).await {
+                    Ok(value)=>TeamToolReply{ok:true,text:"Native Team conversation accepted the follow-up; execution remains native".into(),structured:Some(value)},
+                    Err((_,error))=>error_reply(error),
+                };
+            }
             if let Ok(msg)=serde_json::from_value::<MailboxMessage>(reply["message"].clone()){
                 if msg.status==MailboxStatus::Dispatching{
                     tokio::spawn(run_claims(p,target,msg));
@@ -222,11 +255,55 @@ pub(crate) async fn try_send_native_mail(plane:&TeamControlPlane,binding:&Value,
     }).await.ok().or_else(||Some(error_reply("Rust Team mail admission unavailable".into())))
 }
 
+// The same completed recovery for the already authenticated Android Team admission
+// fallback. No second message transport or separate session manager.
+pub(super) async fn resume_from_host(plane:&TeamControlPlane,caller:&str,target_id:&str,epoch:&str,mode:DeliveryMode,body:&str)
+    -> Option<Result<Value,(axum::http::StatusCode,String)>> {
+    let target=target_for(plane,target_id,mode)?.0;
+    if !target.resume_completed{return None;}
+    let caller_owner={
+        let inner=plane.inner.lock().unwrap_or_else(|e|e.into_inner());
+        match admission::caller_scope(&inner.state,caller,epoch) {
+            Ok((n,_))=>n.native_owner.clone()?,
+            Err(e)=>return Some(Err(e)),
+        }
+    };
+    let plane=plane.clone();let caller=caller.to_owned();let target_id=target_id.to_owned();let epoch=epoch.to_owned();let body=body.to_owned();
+    let owner=target.owner.clone();
+    // Once admitted, finish even if the local HTTP response is dropped.
+    Some(tokio::spawn(async move {
+        let p=plane.clone();
+        let received=tokio::task::spawn_blocking(move||admission::enqueue_native(&p,caller,target_id,epoch,mode,body,&caller_owner,Some(&owner),true)).await
+            .map_err(|_|(axum::http::StatusCode::SERVICE_UNAVAILABLE,"Team recovery admission unavailable".to_owned()))??;
+        finish_completed(plane,target,received).await
+    }).await.unwrap_or_else(|_|Err((axum::http::StatusCode::SERVICE_UNAVAILABLE,"Team recovery outcome unavailable".into()))))
+}
+
+async fn finish_completed(plane:TeamControlPlane,mut target:Target,reply:Value)->Result<Value,(axum::http::StatusCode,String)> {
+    use axum::http::StatusCode;
+    let msg:MailboxMessage=serde_json::from_value(reply["message"].clone()).map_err(|_|(StatusCode::CONFLICT,"Team recovery claim invalid".to_owned()))?;
+    if msg.status!=MailboxStatus::Dispatching{return Err((StatusCode::CONFLICT,"Team recovery was not exclusively admitted".into()));}
+    let result=deliver_claimed(&plane,&target,&msg).await;
+    let p=plane.clone();let t=target.clone();let m=msg.clone();
+    let next=tokio::task::spawn_blocking(move||settle(&p,&t,&m,result)).await.ok().flatten();
+    let receipt={let inner=plane.inner.lock().unwrap_or_else(|e|e.into_inner());inner.state.mailbox.iter().find(|m|m.message_id==msg.message_id).cloned()};
+    if result!=DeliveryResult::Accepted||receipt.as_ref().is_none_or(|m|m.status!=MailboxStatus::Delivered) {
+        return Err((StatusCode::CONFLICT,if result==DeliveryResult::NotDispatched{"Native completed Team thread is no longer recoverable".into()}else{"Native Team recovery outcome is unconfirmed; not replayed".into()}));
+    }
+    // The native turn may have completed before the acceptance transaction.
+    // Reconcile its real receipt once after the completed node becomes pending.
+    let p=plane.clone();let _=tokio::task::spawn_blocking(move||super::nodes::reconcile_native_turns(&p)).await;
+    let reconciled={let inner=plane.inner.lock().unwrap_or_else(|e|e.into_inner());inner.state.nodes.get(&msg.recipient_session_id).is_some_and(|n|n.native_owner.as_ref()==Some(&target.owner)&&(n.status!=TeamNodeStatus::Completed||msg.source_turn.is_some_and(|turn|n.turn_count>=turn)))};
+    if !reconciled {return Err((StatusCode::CONFLICT,"Native follow-up was accepted, but its Team receipt is no longer current".into()));}
+    if let Some(next)=next {target.resume_completed=false;tokio::spawn(run_claims(plane,target,next));}
+    Ok(json!({"message":receipt,"effectiveMode":msg.effective_mode,"nativeAccepted":true,"resumed":true}))
+}
+
 #[cfg(test)]
 mod tests {
  use super::*;
 #[test]fn maps_native_receipts_and_owners(){
- fn target(provider:ProviderId)->Target{Target{owner:NativeOwner{profile:"work".into(),provider,conversation_id:"session".into(),runtime_id:Some("run".into()),generation:Some("19".into()),execution_id:Some("exec-19".into())},cwd:Some("/work".into())}}
+ fn target(provider:ProviderId)->Target{Target{owner:NativeOwner{profile:"work".into(),provider,conversation_id:"session".into(),runtime_id:Some("run".into()),generation:Some("19".into()),execution_id:Some("exec-19".into())},cwd:Some("/work".into()),resume_completed:false}}
  let (i,p)=wire_request(&target(ProviderId::Codex),DeliveryMode::Queue,"test","receipt").unwrap();assert_eq!(i[0]["text"],"test");assert_eq!(p["receiptId"],"receipt");
  assert_eq!(context_for(&target(ProviderId::Codex).owner).unwrap().codex_generation,Some(19));assert!(accepted(ProviderId::Codex,DeliveryMode::Queue,&json!({"accepted":true})));assert!(!accepted(ProviderId::Codex,DeliveryMode::Queue,&json!({})));
  let (_,p)=wire_request(&target(ProviderId::Claude),DeliveryMode::Interrupt,"test","r").unwrap();assert_eq!(p["teamDeliveryMode"],"interrupt");assert!(!accepted(ProviderId::Claude,DeliveryMode::Interrupt,&json!({"written":false})));
@@ -235,5 +312,19 @@ mod tests {
  let (_,p)=wire_request(&target(ProviderId::Opencode),DeliveryMode::Steer,"test","r").unwrap();assert_eq!(p["directory"],"/work");assert!(wire_request(&Target{cwd:None,..target(ProviderId::Opencode)},DeliveryMode::Queue,"test","r").is_none());
  let (_,p)=wire_request(&target(ProviderId::Acp),DeliveryMode::Queue,"test","r").unwrap();assert_eq!(p["clientTxnId"],"r");assert_eq!(context_for(&target(ProviderId::Acp).owner).unwrap().instance_id.as_deref(),Some("exec-19"));assert!(!accepted(ProviderId::Acp,DeliveryMode::Queue,&json!({})));assert!(accepted(ProviderId::Acp,DeliveryMode::Queue,&json!({"written":true})));
 }
+
+ #[test]
+ fn completed_native_acceptance_starts_only_the_same_next_turn() {
+    use super::super::model::{TeamNodeRecord,TeamProviderCapabilities};
+    let owner=NativeOwner{profile:"work".into(),provider:ProviderId::Codex,conversation_id:"child".into(),runtime_id:Some("rt".into()),generation:Some("1".into()),execution_id:None};
+    let mut node=TeamNodeRecord{session_id:"child".into(),root_session_id:"root".into(),parent_session_id:Some("root".into()),depth:1,profile_id:"codex".into(),agent_kind:"CODEX".into(),model_id:"".into(),title:"Child".into(),status:TeamNodeStatus::Completed,turn_count:4,read_only:false,worktree_path:None,binding_epoch:"e".into(),native_owner:Some(owner.clone()),last_native_turn_id:Some("old-turn".into()),last_summary:"old result".into(),error:None,error_code:None,capabilities:TeamProviderCapabilities::default(),checkpoints:vec![],last_triggered_by:None,last_heartbeat_ms:1,created_at_ms:1,updated_at_ms:1};
+    let mut msg=MailboxMessage{message_id:"msg".into(),recipient_session_id:"child".into(),sender_session_id:"root".into(),requested_mode:DeliveryMode::Queue,effective_mode:DeliveryMode::Queue,body:"next".into(),status:MailboxStatus::Dispatching,from_subscription:false,source_turn:Some(4),created_at_ms:2,updated_at_ms:2};
+    assert!(mark_completed_accepted(&mut node,&owner,&msg,3).is_none());assert_eq!(node.status,TeamNodeStatus::Completed);
+    msg.source_turn=Some(5);let mut stale=owner.clone();stale.generation=Some("other".into());
+    assert!(mark_completed_accepted(&mut node,&stale,&msg,3).is_none());
+    assert_eq!(mark_completed_accepted(&mut node,&owner,&msg,3).unwrap().status,TeamNodeStatus::Pending);
+    assert_eq!(node.turn_count,4);assert_eq!(node.last_native_turn_id.as_deref(),Some("old-turn"));assert_eq!(node.last_summary,"old result");
+    assert!(mark_completed_accepted(&mut node,&owner,&msg,4).is_none());
+ }
 
 }
