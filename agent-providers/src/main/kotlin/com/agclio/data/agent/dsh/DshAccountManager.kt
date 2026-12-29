@@ -70,6 +70,8 @@ class DshAccountManager(
 
     private val accountGate = Any()
     private var viewRevision = 0L
+    // A native sign-in lifecycle, distinct from transport identity and repeated same-state views.
+    private var signedInGeneration = 0L
     private var explicitAttempt: String? = null
     private var openedAttempt: String? = null
     private var watchJob: Job? = null
@@ -113,6 +115,7 @@ class DshAccountManager(
         explicitAttempt = null
         openedAttempt = null
         viewRevision = 0L
+        ++signedInGeneration
         initializedForSignedIn = false
         _state.value = State(connected = false)
     }
@@ -185,7 +188,7 @@ class DshAccountManager(
      * then refreshes profile & balance if signed in.
      */
     suspend fun refreshState(forceProfileRefresh: Boolean = true) {
-        val client = rpc ?: return
+        val (client, revision) = synchronized(accountGate) { (rpc ?: return) to viewRevision }
         val view = try {
             client.getAccountState()
         } catch (e: DshRemoteException) {
@@ -197,36 +200,53 @@ class DshAccountManager(
             Log.w(TAG, "account/getState refresh failed: ${e.message}")
             return
         }
-        applyView(client, view)
-        if (view.signedIn && forceProfileRefresh) {
-            refreshProfileAndBalance()
+        val observed = synchronized(accountGate) {
+            if (rpc !== client || !client.current() || viewRevision != revision) return
+            applyView(client, view)
+            signedInGeneration.takeIf { _state.value.signedIn }
         }
+        if (observed != null && forceProfileRefresh) refreshProfileAndBalance(client, observed)
     }
 
+    private fun currentSignedIn(client: DshAccountAccess, generation: Long): Boolean =
+        rpc === client && client.current() && _state.value.signedIn && signedInGeneration == generation
+
     suspend fun refreshProfileAndBalance() {
-        val client = rpc ?: return
-        if (!_state.value.signedIn) return
+        val (client, generation) = synchronized(accountGate) {
+            val native = rpc ?: return
+            if (!currentSignedIn(native, signedInGeneration)) return
+            native to signedInGeneration
+        }
+        refreshProfileAndBalance(client, generation)
+    }
+
+    private suspend fun refreshProfileAndBalance(client: DshAccountAccess, generation: Long) {
         val (profile, balance) = coroutineScope {
             val profileDeferred = async { runCatching { client.getAccountProfile() }.getOrNull() }
             val balanceDeferred = async { runCatching { client.getAccountBalance() }.getOrNull() }
             profileDeferred.await() to balanceDeferred.await()
         }
-        if(rpc!==client||!client.current())return
-        val mergedProfile = profile ?: _state.value.profile
-        val mergedBalance = balance ?: _state.value.balance
-        _state.value = _state.value.copy(
-            profile = mergedProfile,
-            balance = mergedBalance
-        )
+        synchronized(accountGate) {
+            if (!currentSignedIn(client, generation)) return
+            _state.value = _state.value.copy(
+                profile = profile ?: _state.value.profile,
+                balance = balance ?: _state.value.balance,
+            )
+        }
     }
 
     suspend fun refreshBalanceOnly(): DshAccountBalance? {
-        val client = rpc ?: return null
-        if (!_state.value.signedIn) return null
+        val (client, generation) = synchronized(accountGate) {
+            val native = rpc ?: return null
+            if (!currentSignedIn(native, signedInGeneration)) return null
+            native to signedInGeneration
+        }
         val balance = runCatching { client.getAccountBalance() }.getOrNull() ?: return null
-        if(rpc!==client||!client.current())return null
-        _state.value = _state.value.copy(balance = balance)
-        return balance
+        return synchronized(accountGate) {
+            if (!currentSignedIn(client, generation)) return@synchronized null
+            _state.value = _state.value.copy(balance = balance)
+            balance
+        }
     }
 
     /** Optional fallback: configure a manual DeepSeek API key in `$DSH_HOME/.credentials.yaml`. */
@@ -275,6 +295,10 @@ class DshAccountManager(
         val attempt = view.attempt
         val current = _state.value
 
+        if (current.signedIn != view.signedIn) {
+            ++signedInGeneration
+            initializedForSignedIn = false
+        }
         if (view.signedIn) {
             explicitAttempt = null
             _state.value = current.copy(
@@ -293,13 +317,15 @@ class DshAccountManager(
                 // on initial startup when already signed in, establishConnection() is already hydrating
                 // catalog/sessions/extensions so firing onSignedIn() again would double-hammer Node.
                 val transitionedFromSignIn = current.phase == Phase.SIGNING_IN || current.phase == Phase.SIGNED_OUT
+                val generation = signedInGeneration
                 scope.launch {
-                    if(rpc!==client||!client.current())return@launch
+                    if (!synchronized(accountGate) { currentSignedIn(client, generation) }) return@launch
                     if (transitionedFromSignIn) {
                         runCatching { client.initializeDefaultModel() }
                     }
-                    refreshProfileAndBalance()
-                    if (transitionedFromSignIn && rpc===client && client.current()) {
+                    if (!synchronized(accountGate) { currentSignedIn(client, generation) }) return@launch
+                    refreshProfileAndBalance(client, generation)
+                    if (transitionedFromSignIn && synchronized(accountGate) { currentSignedIn(client, generation) }) {
                         onSignedIn?.invoke()
                         onAuthChanged()
                     }
@@ -320,6 +346,8 @@ class DshAccountManager(
                 stage = stage,
                 attemptId = attempt.id,
                 authorizeUrl = attempt.authorizeUrl,
+                profile = null,
+                balance = null,
                 links = view.links ?: current.links,
                 error = null,
                 connected = true,

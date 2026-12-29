@@ -31,6 +31,8 @@ class DshAccountManagerTest {
         val events = Channel<DshAccountView>(Channel.UNLIMITED)
         var reads = 0
         var clicks = 0
+        var balance: suspend () -> DshAccountBalance? = { null }
+        var profile: suspend () -> DshAccountProfile? = { null }
         var signIn: suspend () -> DshAccountView = { error("No user clicked login") }
 
         override fun current() = true
@@ -39,8 +41,8 @@ class DshAccountManagerTest {
         override suspend fun startSignIn(): DshAccountView { clicks++; return signIn() }
         override suspend fun cancelSignIn(id: String) = error("unexpected cancel")
         override suspend fun signOut() = error("unexpected sign-out")
-        override suspend fun getAccountProfile(): DshAccountProfile? = null
-        override suspend fun getAccountBalance(): DshAccountBalance? = null
+        override suspend fun getAccountProfile(): DshAccountProfile? = profile()
+        override suspend fun getAccountBalance(): DshAccountBalance? = balance()
         override suspend fun setProviderKey(apiKey: String, ref: String) = error("unexpected key write")
         override suspend fun clearProviderKey(ref: String) = error("unexpected key clear")
         override suspend fun initializeDefaultModel() = Unit
@@ -125,6 +127,51 @@ class DshAccountManagerTest {
             withTimeout(2_000) { result.await() }.getOrThrow()
             assertTrue(manager.state.value.signedIn)
             assertNull(manager.state.value.browserRequest)
+        } finally { manager.detach() }
+    }
+
+    @Test
+    fun lateBalanceFromPreviousNativeSignInCannotReplaceSignedOutSnapshot() = runBlocking {
+        val client = NativeAccount("runtime-a:1", signedIn)
+        val manager = DshAccountManager(this)
+        val entered = CompletableDeferred<Unit>()
+        val reply = CompletableDeferred<DshAccountBalance?>()
+        try {
+            client.profile = { DshAccountProfile(id = "initial-account") }
+            manager.attachNative(client)
+            withTimeout(2_000) { manager.state.first { it.profile?.id == "initial-account" } }
+            client.balance = { entered.complete(Unit); reply.await() }
+            val result = async { manager.refreshBalanceOnly() }
+            withTimeout(2_000) { entered.await() }
+            client.events.send(signedOut)
+            withTimeout(2_000) { manager.state.first { it.phase == DshAccountManager.Phase.SIGNED_OUT } }
+            reply.complete(DshAccountBalance(recharge = emptyList(), bonus = emptyList()))
+            assertNull(withTimeout(2_000) { result.await() })
+            assertNull(manager.state.value.balance)
+        } finally { manager.detach() }
+    }
+
+    @Test
+    fun lateProfileAndBalanceCannotCrossSignOutAndSignInOnSameNativeConnection() = runBlocking {
+        val client = NativeAccount("runtime-a:1", signedIn)
+        val manager = DshAccountManager(this)
+        val entered = CompletableDeferred<Unit>()
+        val reply = CompletableDeferred<DshAccountProfile?>()
+        try {
+            client.profile = { DshAccountProfile(id = "initial-account") }
+            manager.attachNative(client)
+            withTimeout(2_000) { manager.state.first { it.profile?.id == "initial-account" } }
+            client.profile = { entered.complete(Unit); reply.await() }
+            val oldResult = async { manager.refreshProfileAndBalance() }
+            withTimeout(2_000) { entered.await() }
+            client.events.send(signedOut)
+            withTimeout(2_000) { manager.state.first { it.phase == DshAccountManager.Phase.SIGNED_OUT } }
+            client.profile = { DshAccountProfile(id = "new-account") }
+            client.events.send(signedIn)
+            withTimeout(2_000) { manager.state.first { it.profile?.id == "new-account" } }
+            reply.complete(DshAccountProfile(id = "old-account"))
+            withTimeout(2_000) { oldResult.await() }
+            assertEquals("new-account", manager.state.value.profile?.id)
         } finally { manager.detach() }
     }
 }
