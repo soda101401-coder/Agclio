@@ -561,19 +561,29 @@ fun VideoStudioScreen(
             val activePlan = state.plan
             if (activePlan != null) {
                 val outPos = state.currentOutputMs.coerceAtLeast(0L)
-                VideoVoiceoverSheet(
+                val draftKey = controller.voiceoverDraftKey()
+                key(draftKey) { VideoVoiceoverSheet(
                     initialProvider = state.voiceoverProvider,
                     initialCustomConfig = state.customTtsConfig,
                     initialAzureConfig = state.azureTtsConfig,
                     isSynthesizing = state.isSynthesizingVoiceover,
                     initialScript = state.voiceoverDraftScript,
                     currentOutMs = outPos,
-                    onAttachRecordedVoiceover = controller::attachRecordedVoiceover,
+                    recordedClip = draftKey?.let { controller.recordedVoiceoverDraft(it) },
+                    attachmentError = state.errorMessage,
+                    onRecordedClip = { clip ->
+                        if (draftKey != null) {
+                            controller.saveRecordedVoiceoverDraft(draftKey, clip)
+                        }
+                    },
+                    onAttachRecordedVoiceover = { clip ->
+                        if (draftKey != null) controller.attachRecordedVoiceover(draftKey, clip)
+                    },
                     onSaveCustomConfig = controller::saveCustomTtsConfig,
                     onSaveAzureConfig = controller::saveAzureTtsConfig,
                     onSynthesize = controller::synthesizeVoiceover,
                     onDismiss = controller::dismissSheet,
-                )
+                ) }
             }
         }
         VideoStudioSheet.STICKERS -> {

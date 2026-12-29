@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.setValue
 import com.agclio.core.video.AsrTranscriber
 import com.agclio.core.video.AzureSpeechTtsClient
@@ -48,9 +49,50 @@ class VideoStudioController(
     internal var sliceJob: Job? = null
     internal var saveGalleryJob: Job? = null
     internal var sessionScope: VideoBridgeClient.Scope? = null
+    internal data class VoiceoverDraftKey(val owner: String, val planId: String)
+    private val voiceoverDrafts = mutableStateMapOf<VoiceoverDraftKey, com.agclio.core.video.VideoVoiceoverRecorder.RecordedClip?>()
+    private fun voiceoverDraftPref(key: VoiceoverDraftKey): String =
+        "pending_voiceover_" + java.util.UUID.nameUUIDFromBytes(
+            "${key.owner}\n${key.planId}".toByteArray(Charsets.UTF_8),
+        )
+
+    internal fun recordedVoiceoverDraft(key: VoiceoverDraftKey): com.agclio.core.video.VideoVoiceoverRecorder.RecordedClip? {
+        if (voiceoverDrafts.containsKey(key)) return voiceoverDrafts[key]
+        // Reopen the same project after leaving the screen; no directory scan or inferred owner.
+        return runCatching {
+            val raw = prefs.getString(voiceoverDraftPref(key), null) ?: return null
+            val data = org.json.JSONObject(raw)
+            val name = data.getString("file")
+            require(java.io.File(name).name == name && name.isNotBlank())
+            val file = java.io.File(com.agclio.core.video.VideoMediaFolder.RECORDING.directory(appContext), name)
+            com.agclio.core.video.VideoVoiceoverRecorder.RecordedClip(
+                file, data.getLong("durationMs"), data.getInt("sampleRate"),
+            )
+        }.getOrNull()
+    }
+
+    internal fun saveRecordedVoiceoverDraft(
+        key: VoiceoverDraftKey,
+        clip: com.agclio.core.video.VideoVoiceoverRecorder.RecordedClip?,
+    ) {
+        voiceoverDrafts[key] = clip
+        val editor = prefs.edit()
+        if (clip == null) editor.remove(voiceoverDraftPref(key))
+        else editor.putString(voiceoverDraftPref(key), org.json.JSONObject()
+            .put("file", clip.file.name)
+            .put("durationMs", clip.durationMs)
+            .put("sampleRate", clip.sampleRate).toString())
+        editor.apply()
+    }
+    internal fun voiceoverDraftKey(): VoiceoverDraftKey? {
+        val owner = sessionScope?.owner ?: return null
+        val planId = state.plan?.planId ?: return null
+        return VoiceoverDraftKey(owner, planId)
+    }
     internal var recentScope: VideoBridgeClient.Scope? = null
     private var recentRevision = 0L
     internal val operations = VideoOperationEpoch()
+    internal var recordedVoiceoverMountRevision: Long? = null
     internal var exportRevision = 0L
     private var lastProfile: String? = null
 
@@ -77,6 +119,11 @@ class VideoStudioController(
 
     internal fun beginOperation(): Long {
         val revision = operations.advance()
+        // Retire the exact mounting lane before another project operation owns the busy flags.
+        if (recordedVoiceoverMountRevision != null) {
+            recordedVoiceoverMountRevision = null
+            state = state.copy(isSynthesizingVoiceover = false, isApplyingPatch = false)
+        }
         activeJob?.cancel()
         refreshJob?.cancel()
         if (state.isSeparatingStems) {

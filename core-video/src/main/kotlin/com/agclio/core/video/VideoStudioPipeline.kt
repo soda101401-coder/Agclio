@@ -552,14 +552,19 @@ class VideoStudioPipeline(
         planId: String,
         wavFile: File,
         durationMs: Long,
+        sampleRate: Int,
         outStartMs: Long,
         label: String = "现场录音配音",
         scope: VideoBridgeClient.Scope? = null,
     ): VideoBridgeClient.SessionSnapshot {
         val captured = scope ?: bridgeClient.captureScope()
-        val safeDuration = durationMs.coerceAtLeast(200L)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val bytes = wavFile.length() - 44L
+            require(sampleRate > 0 && validateVoiceoverWav(wavFile, sampleRate, bytes) &&
+                durationMs == bytes * 1000L / (sampleRate * 2L)) { "录音文件不完整，请重新录制" }
+        }
         val probe = MediaProbe(
-            durationMs = safeDuration,
+            durationMs = durationMs,
             width = 0,
             height = 0,
             fps = 0f,
@@ -569,31 +574,22 @@ class VideoStudioPipeline(
             fileName = wavFile.name,
             contentUri = Uri.fromFile(wavFile).toString(),
         )
-        val added = bridgeClient.addAsset(
+        val stableId = "mic_${java.util.UUID.nameUUIDFromBytes(wavFile.canonicalPath.toByteArray(Charsets.UTF_8))}"
+        return mountRecordedVoiceover(
             planId = planId,
+            assetId = stableId,
             probe = probe,
-            kind = AssetKind.AUDIO,
-            label = label,
-            useAsVoiceover = false,
-            scope = captured,
-        )
-        val clip = AudioTrackClip(
-            clipId = "mic_${System.currentTimeMillis()}",
-            assetId = added.asset.assetId,
-            role = AudioTrackRole.VOICEOVER,
-            outStartMs = outStartMs.coerceAtLeast(0L),
-            srcStartMs = 0L,
-            srcEndMs = safeDuration,
-            volume = 1.15f,
-            fadeInMs = 30,
-            fadeOutMs = 60,
-            duckUnderSpeech = false,
-            looping = false,
-        )
-        return bridgeClient.applyPatchSnapshot(
-            planId = planId,
-            patch = EditPatch(expectedVersion = added.snapshot.activeVersion, addAudioTracks = listOf(clip)),
-            scope = captured,
+            outStartMs = outStartMs,
+            read = { bridgeClient.getSession(planId, captured) },
+            plan = { it.plan },
+            register = {
+                bridgeClient.addAsset(planId, probe, AssetKind.AUDIO, assetId = stableId,
+                    label = label, useAsVoiceover = false, scope = captured).snapshot
+            },
+            patch = { version, clip ->
+                bridgeClient.applyPatchSnapshot(planId,
+                    EditPatch(expectedVersion = version, addAudioTracks = listOf(clip)), captured)
+            },
         )
     }
 

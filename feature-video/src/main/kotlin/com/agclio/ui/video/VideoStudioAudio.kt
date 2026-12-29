@@ -430,12 +430,17 @@ internal fun VideoStudioController.deletePersonalBgm(assetId: String) {
     }
 }
 
-internal fun VideoStudioController.attachRecordedVoiceover(wavFile: File, durationMs: Long) {
+internal fun VideoStudioController.attachRecordedVoiceover(
+    key: VideoStudioController.VoiceoverDraftKey,
+    clip: com.agclio.core.video.VideoVoiceoverRecorder.RecordedClip,
+) {
+    if (voiceoverDraftKey() != key || recordedVoiceoverDraft(key) != clip) return
     val plan = state.plan ?: return
     val uri = state.sourceUri ?: return
     val previous = sessionScope ?: return
     if (state.isSynthesizingVoiceover || state.isApplyingPatch) return
     val revision = beginOperation()
+    recordedVoiceoverMountRevision = revision
     state = state.copy(isSynthesizingVoiceover = true, isApplyingPatch = true, errorMessage = null)
     activeJob = scope.launch {
         try {
@@ -444,8 +449,9 @@ internal fun VideoStudioController.attachRecordedVoiceover(wavFile: File, durati
             val outStart = VideoStudioUiLogic.mapSourceToOutputMs(plan, state.currentSourceMs).coerceAtLeast(0L)
             val snapshot = pipeline.attachRecordedVoiceover(
                 planId = plan.planId,
-                wavFile = wavFile,
-                durationMs = durationMs,
+                wavFile = clip.file,
+                durationMs = clip.durationMs,
+                sampleRate = clip.sampleRate,
                 outStartMs = outStart,
                 scope = owner,
             )
@@ -453,7 +459,6 @@ internal fun VideoStudioController.attachRecordedVoiceover(wavFile: File, durati
             check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == plan.planId) {
                 "剪辑工程已切换，请刷新。"
             }
-            state = state.copy(isSynthesizingVoiceover = false, activeSheet = VideoStudioSheet.NONE)
             publish(
                 snapshot = snapshot,
                 owner = owner,
@@ -461,6 +466,8 @@ internal fun VideoStudioController.attachRecordedVoiceover(wavFile: File, durati
                 replaceSource = false,
                 syncNotice = "已挂载现场录音配音 · v${snapshot.activeVersion}",
             )
+            if (recordedVoiceoverDraft(key) == clip) saveRecordedVoiceoverDraft(key, null)
+            state = state.copy(activeSheet = VideoStudioSheet.NONE)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -470,6 +477,13 @@ internal fun VideoStudioController.attachRecordedVoiceover(wavFile: File, durati
                     isApplyingPatch = false,
                     errorMessage = failure.message ?: "挂载录音配音失败",
                 )
+            }
+        } finally {
+            if (recordedVoiceoverMountRevision == revision) {
+                recordedVoiceoverMountRevision = null
+                if (operations.isCurrent(revision)) {
+                    state = state.copy(isSynthesizingVoiceover = false, isApplyingPatch = false)
+                }
             }
         }
     }

@@ -17,7 +17,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import com.agclio.core.video.VideoVoiceoverRecorder
 import kotlinx.coroutines.launch
-import java.io.File
 import java.util.Locale
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -103,7 +102,10 @@ internal fun VideoVoiceoverSheet(
     isSynthesizing: Boolean,
     initialScript: String = "",
     currentOutMs: Long = 0L,
-    onAttachRecordedVoiceover: (File, Long) -> Unit = { _, _ -> },
+    recordedClip: VideoVoiceoverRecorder.RecordedClip?,
+    attachmentError: String?,
+    onRecordedClip: (VideoVoiceoverRecorder.RecordedClip?) -> Unit,
+    onAttachRecordedVoiceover: (VideoVoiceoverRecorder.RecordedClip) -> Unit,
     onSaveCustomConfig: (baseUrl: String, apiKey: String, model: String, voice: String, instructions: String) -> Unit,
     onSaveAzureConfig: (region: String, apiKey: String, voice: String, style: String, pitchSemitones: Float) -> Unit,
     onSynthesize: (VoiceoverSubmitRequest) -> Unit,
@@ -121,15 +123,15 @@ internal fun VideoVoiceoverSheet(
             }
         }
     }
-    var sheetMode by remember { mutableStateOf(VoiceoverSheetMode.AI_TTS) }
+    var sheetMode by remember { mutableStateOf(if (recordedClip != null) VoiceoverSheetMode.DIRECT_MIC else VoiceoverSheetMode.AI_TTS) }
     var selectedProvider by remember(defaultTab) { mutableStateOf(defaultTab) }
 
     val context = LocalContext.current
     val micScope = rememberCoroutineScope()
     val recorder = remember(micScope) { VideoVoiceoverRecorder(micScope) }
     val recStatus by recorder.status.collectAsState()
-    var recordedClip by remember { mutableStateOf<VideoVoiceoverRecorder.RecordedClip?>(null) }
     var micError by remember { mutableStateOf<String?>(null) }
+    var isStoppingRecording by remember { mutableStateOf(false) }
     var isAuditioning by remember { mutableStateOf(false) }
     var auditionPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
 
@@ -142,8 +144,6 @@ internal fun VideoVoiceoverSheet(
 
     val startMicRecording: () -> Unit = {
         stopAudition()
-        recordedClip?.file?.let { runCatching { it.delete() } }
-        recordedClip = null
         micError = null
         val res = recorder.start(context)
         if (res.isFailure) {
@@ -218,12 +218,12 @@ internal fun VideoVoiceoverSheet(
 
     DsSnapBottomSheet(
         onDismiss = onDismiss,
-        dismissible = !isSynthesizing && !recStatus.isRecording,
+        dismissible = !isSynthesizing && !recStatus.isRecording && !isStoppingRecording,
         heightPolicy = DsSheetHeightPolicy.CONTENT_FIT,
     ) { dismiss ->
         SheetHeader(
             title = if (sheetMode == VoiceoverSheetMode.DIRECT_MIC) "直接录音配音" else "配音与录音",
-            onDone = if (isSynthesizing || recStatus.isRecording) null else dismiss,
+            onDone = if (isSynthesizing || recStatus.isRecording || isStoppingRecording) null else dismiss,
         )
         Column(
             modifier = Modifier
@@ -240,7 +240,7 @@ internal fun VideoVoiceoverSheet(
                 ),
                 selected = sheetMode,
                 onSelect = {
-                    if (!isSynthesizing && !recStatus.isRecording) {
+                    if (!isSynthesizing && !recStatus.isRecording && !isStoppingRecording) {
                         stopAudition()
                         sheetMode = it
                     }
@@ -320,9 +320,10 @@ internal fun VideoVoiceoverSheet(
                                 )
                             }
                         }
-                        if (!micError.isNullOrBlank()) {
+                        val recordingError = micError ?: recStatus.error ?: attachmentError
+                        if (!recordingError.isNullOrBlank()) {
                             Text(
-                                text = micError!!,
+                                text = recordingError,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error,
                             )
@@ -333,13 +334,18 @@ internal fun VideoVoiceoverSheet(
                 DsButton(
                     text = if (recStatus.isRecording) "停止录音" else if (recordedClip != null) "重新录制" else "开始录音",
                     onClick = {
+                        if (isStoppingRecording) return@DsButton
                         if (recStatus.isRecording) {
+                            isStoppingRecording = true
                             micScope.launch {
-                                val clip = recorder.stop()
-                                if (clip == null) {
-                                    micError = "录音时长过短（至少 0.2 秒），请重试"
-                                } else {
-                                    recordedClip = clip
+                                try {
+                                    recorder.stop().onSuccess { clip ->
+                                        onRecordedClip(clip)
+                                    }.onFailure { error ->
+                                        micError = error.message ?: "录音失败，请重试"
+                                    }
+                                } finally {
+                                    isStoppingRecording = false
                                 }
                             }
                         } else {
@@ -354,13 +360,13 @@ internal fun VideoVoiceoverSheet(
                             }
                         }
                     },
-                    enabled = !isSynthesizing,
+                    enabled = !isSynthesizing && !isStoppingRecording,
                     kind = if (recStatus.isRecording) DsButtonKind.DANGER else DsButtonKind.PRIMARY,
                     modifier = Modifier.fillMaxWidth(),
                 )
 
                 val readyClip = recordedClip
-                if (readyClip != null && !recStatus.isRecording) {
+                if (readyClip != null && !recStatus.isRecording && !isStoppingRecording) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
@@ -392,15 +398,25 @@ internal fun VideoVoiceoverSheet(
                             text = if (isSynthesizing) "挂载中…" else "挂载到时间轴",
                             onClick = {
                                 stopAudition()
-                                val clipToMount = readyClip
-                                recordedClip = null
-                                onAttachRecordedVoiceover(clipToMount.file, clipToMount.durationMs)
+                                onAttachRecordedVoiceover(readyClip)
                             },
                             enabled = !isSynthesizing,
                             kind = DsButtonKind.PRIMARY,
                             modifier = Modifier.weight(1f),
                         )
                     }
+                    DsButton(
+                        text = "放弃待挂载录音",
+                        onClick = {
+                            stopAudition()
+                            micError = null
+                            // A previous unconfirmed mount may already reference the file. Only clear the draft.
+                            onRecordedClip(null)
+                        },
+                        enabled = !isSynthesizing,
+                        kind = DsButtonKind.TEXT,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             } else {
             DsSlidingSelector(
