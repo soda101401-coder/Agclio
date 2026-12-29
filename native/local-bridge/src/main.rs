@@ -497,6 +497,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     let mut remote_claude_cleanup = None;
     let mut agy_hub_cleanup = None;
     let mut local_opencode_cleanup = None;
+    let mut local_opencode_config = None;
     let mut dsh_cleanup = None;
     let mut acp_cleanup = None;
     let mut team_control_cleanup = None;
@@ -516,6 +517,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         }
         if let Some(core) = host_core.as_ref() {
             let config = opencode_config::ConfigState::local(home_dir.clone());
+            local_opencode_config = Some(config.clone());
             if let Some(proxy) = opencode.as_ref().filter(|proxy| proxy.manages_instances()) {
                 let host = opencode_host::Host::new(PathBuf::from(core), config.clone(), proxy.clone(), shutdown.clone());
                 protected = protected.merge(host.clone().routes());
@@ -609,7 +611,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             let oc_driver = Arc::new(session_runtime::drivers::opencode::OpenCodeDriver::new(
                 opencode_proxy,
                 session_builder.store(),
-            ).with_native_team(native_team.as_ref().map(|(team,_)|team.clone())));
+            ).with_native_team(native_team.as_ref().map(|(team,_)|team.clone())).with_shared_config(local_opencode_config.clone()));
             session_builder = session_builder.register_driver(oc_driver);
             capabilities.push("opencode-native-directory-actions-v1");
             capabilities.push("opencode-native-transfer-v1");

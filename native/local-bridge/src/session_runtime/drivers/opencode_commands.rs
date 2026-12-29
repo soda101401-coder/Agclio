@@ -102,6 +102,14 @@ fn native_turn_receipt(
 }
 
 impl ProviderDriver for OpenCodeDriver {
+    fn handles_shared_mcp_native(&self)->bool{self.shared_config.is_some()&&self.proxy.manages_instances()&&crate::bootstrap::android().is_some()}
+    fn shared_mcp_native<'a>(&'a self,ctx:&'a DriverContext,intent:crate::session_runtime::shared_mcp_native::NativeMcpIntent)->BoxFuture<'a,Result<Value,DriverError>>{
+        Box::pin(async move{
+            let config=self.shared_config.as_ref().ok_or_else(||DriverError::unavailable("OpenCode shared native configuration unavailable"))?;
+            config.shared_mcp(&self.proxy,ctx,intent).await
+        })
+    }
+
     fn install_native_plugin<'a>(&'a self,ctx:&'a DriverContext,directory:&'a str,spec:&'a str)->BoxFuture<'a,Result<Value,DriverError>>{
         Box::pin(async move{self.install_plugin(ctx,directory,spec).await})
     }

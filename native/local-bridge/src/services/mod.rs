@@ -10,6 +10,7 @@ pub(crate) mod storage;
 pub(crate) mod conversation_catalog;
 mod fs_stream;
 mod fs_actions;
+pub(crate) mod runtime_storage_lease;
 pub(crate) use fs_actions::rename_entry;
 pub(crate) mod fs_archive;
 pub(crate) mod project_backup;

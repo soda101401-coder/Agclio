@@ -400,6 +400,7 @@ mod shared_tests {
             expected_name: None,
             expected_owner: Some("gen-a".into()),
             prepare: false,
+            host_metadata: Value::Null,
         }
     }
     fn namespace(revision: i64, value: Value, user: Value, base: Value) -> Value {

@@ -176,7 +176,7 @@ async fn shared_removal_accepts_native_omitted_empty_fields_and_leaves_other_lay
 
 fn shared_intent(op:&str)->NativeMcpIntent{
     NativeMcpIntent{definition:json!({"id":"1234567890abcdef1234567890abcdef","name":"fixture","url":"https://example.invalid/mcp","headers":{}}),
-        operation:op.into(),expected_name:None,expected_owner:Some("generation-a".into()),prepare:false}
+        operation:op.into(),expected_name:None,expected_owner:Some("generation-a".into()),prepare:false,host_metadata:Value::Null}
 }
 
 #[tokio::test]

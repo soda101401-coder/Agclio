@@ -4,7 +4,6 @@ import android.content.Context
 import com.agclio.data.agent.acp.AcpPreferences
 import com.agclio.data.agent.agy.*
 import com.agclio.data.agent.claude.*
-import com.agclio.data.agent.opencode.OpenCodeBridgeClient
 import com.agclio.data.daemon.IdeApiClient
 import com.agclio.data.local.*
 import com.agclio.data.preferences.AuthPreferences
@@ -39,16 +38,7 @@ suspend fun executeSharedMcpNative(context:Context,runtime:RuntimeEnvironment,pr
                 suspend fun manage(op:String,args:JSONObject){requireScope();check(JSONObject(checkNotNull(RustClaudeRuntime.manage(op,args=args,targetRuntimeId=runtime.id,expectedProfile=profile))).optBoolean("success")){"Native Claude MCP operation failed"}}
                 Projection(observation(server!=null,match,match,server?.name),{manage("mcp-add",JSONObject(ClaudeJson.encodeToString(ClaudeMcpAddRequest.serializer(),ClaudeMcpAddRequest(name=def.nativeName,transport=if(def.remote)"http"else"stdio",url=def.url,headers=def.headers,command=def.command.firstOrNull().orEmpty(),args=def.command.drop(1),env=def.env))))},{manage("mcp-remove",JSONObject().put("name",checkNotNull(server).name).put("scope","user"))})
             }
-            AgentKind.OPENCODE->{
-                val expectedJson=JSONObject(expected.toString());suspend fun inspect(name:String)=RustOpenCodeRuntime.config(context,"mcp.inspect",name,expectedJson,runtime.id)
-                var found:String?=null;var matching=false
-                for(name in names){val value=inspect(name);if(value.optBoolean("present")){found=name;matching=value.optBoolean("matching");break}}
-                if(found==null&&operation!="detach"){
-                    check(RuntimeEnvironments.current(context).id==runtime.id);val client=OpenCodeBridgeClient(context=context);val location=client.mcpLocation(null);check(location.runtimeId==runtime.id);val live=client.mcpList(location).getOrThrow();found=names.firstOrNull{name->live.any{it.name==name}}
-                }
-                suspend fun apply(name:String,enable:Boolean){requireScope();check(RustOpenCodeRuntime.config(context,"mcp.apply",name,JSONObject().put("enabled",enable).put("expected",expectedJson),runtime.id).optBoolean("success"))}
-                Projection(observation(found!=null,matching,matching,found),{apply(def.nativeName,true)},{apply(checkNotNull(found),false)})
-            }
+            AgentKind.OPENCODE->error("OpenCode shared MCP uses the native Rust transaction")
             AgentKind.DSH->error("DSH shared MCP uses the native Rust transaction")
             AgentKind.AGY->{
                 check(selection==null||selection.id=="agy"){"Custom ACP is not native AGY"}

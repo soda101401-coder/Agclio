@@ -121,15 +121,15 @@ async fn reveal_native_definition(state:&Catalog,req:&NativeAssignment,def:&Valu
     if receipt["runtimeId"].as_str()!=Some(req.runtime_id.as_str()){return Err(CONFLICT)}
     let after=receipt["definitions"].as_array().ok_or(CONFLICT)?;
     validate_revealed_acp(std::slice::from_ref(def),after).map_err(|_|CONFLICT)?;
-    Ok(after[0].clone())
+    Ok(receipt)
 }
-async fn observe(state:&Catalog,req:&NativeAssignment,def:&Value,operation:&str,previous:Option<&Observation>)->Result<Observation,Failure>{
+async fn observe(state:&Catalog,req:&NativeAssignment,def:&Value,operation:&str,previous:Option<&Observation>,host_metadata:Option<&Value>)->Result<Observation,Failure>{
  if native_core(state,req){
     let runtime=state.runtime.as_ref().ok_or(INVALID)?;
     let value=runtime.dispatch_shared_mcp_native(&req.profile,&req.runtime_id,req.provider,
         crate::session_runtime::shared_mcp_native::NativeMcpIntent{definition:def.clone(),operation:operation.into(),
             expected_name:previous.and_then(|v|v.name.clone()),expected_owner:previous.and_then(|v|v.native_owner.clone()),
-            prepare:operation=="observe"&&(req.operation!="inspect"||req.provider==ProviderId::Dsh)&&!req.builtin_global}).await
+            prepare:operation=="observe"&&(req.operation!="inspect"||req.provider==ProviderId::Dsh)&&!req.builtin_global,host_metadata:host_metadata.map(|receipt|json!({"opencodeConfig":receipt["opencodeConfig"]})).unwrap_or(Value::Null)}).await
         .map_err(|e|(e.status,"Native shared MCP operation unconfirmed"))?;
     let observed:Observation=serde_json::from_value(value).map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"Native shared MCP readback unavailable"))?;
     if observed.native_owner.is_none()||previous.is_some_and(|before|before.native_owner!=observed.native_owner){return Err(CONFLICT)}
@@ -144,12 +144,12 @@ async fn replace_native(state:&Catalog,req:&NativeAssignment,catalog:&mut Value,
  let mut replacement=req.replacement.clone().ok_or(invalid)?;
  if req.id==builtin::BROWSER_ID||replacement["id"]!=def["id"]||replacement["name"]!=def["name"]||replacement["assignments"].as_array().is_some_and(|a|!a.is_empty())||!valid_transport(&replacement)||replacement["url"].as_str().is_some_and(|u|!u.trim().is_empty())!=def["url"].as_str().is_some_and(|u|!u.trim().is_empty()){return Err(invalid)}
  let prefix=format!("{}|AGY|native|",scope_prefix(&req.profile,&req.runtime_id));let grants=def["assignments"].as_array().filter(|a|!a.is_empty()).ok_or(invalid)?;let mut plans=Vec::new();
- for grant in grants{let path=grant.as_str().and_then(|s|s.strip_prefix(&prefix)).filter(|p|p.starts_with('/')&&!p.contains('|')).ok_or(invalid)?;let mut plan=req.clone();plan.target_path=Some(path.to_owned());plan.replacement=Some(replacement.clone());let before=observe(state,&plan,def,"observe",None).await?;if before.path.as_deref()!=Some(path)||!before.present||!before.matching||assignment_key(&plan,&before).as_deref()!=grant.as_str(){return Err(CONFLICT)}plans.push((plan,before));}
+ for grant in grants{let path=grant.as_str().and_then(|s|s.strip_prefix(&prefix)).filter(|p|p.starts_with('/')&&!p.contains('|')).ok_or(invalid)?;let mut plan=req.clone();plan.target_path=Some(path.to_owned());plan.replacement=Some(replacement.clone());let before=observe(state,&plan,def,"observe",None,None).await?;if before.path.as_deref()!=Some(path)||!before.present||!before.matching||assignment_key(&plan,&before).as_deref()!=grant.as_str(){return Err(CONFLICT)}plans.push((plan,before));}
  let mut written=Vec::new();let mut failed=None;
- for (plan,before) in plans{match observe(state,&plan,def,"replace",Some(&before)).await{Ok(after)if after.path==before.path&&after.present&&after.matching=>written.push((plan,after)),_=>{failed=Some((StatusCode::CONFLICT,"Native MCP update unconfirmed; refresh"));break;}}}
+ for (plan,before) in plans{match observe(state,&plan,def,"replace",Some(&before),None).await{Ok(after)if after.path==before.path&&after.present&&after.matching=>written.push((plan,after)),_=>{failed=Some((StatusCode::CONFLICT,"Native MCP update unconfirmed; refresh"));break;}}}
  if failed.is_none(){replacement["assignments"]=def["assignments"].clone();if let Some(v)=def.get("targetScopes"){replacement["targetScopes"]=v.clone();}else if let Some(obj)=replacement.as_object_mut(){obj.remove("targetScopes");}catalog[index]=replacement.clone();match save(state,catalog,revision){Ok(next)=>return Ok(json!({"success":true,"state":"ASSIGNED","revision":next,"nativeScope":true})),Err(e)=>failed=Some(e)}}
  // Roll back only native files whose write was confirmed. An unknown receipt is not retried.
- for (mut plan,after) in written.into_iter().rev(){plan.replacement=Some(def.clone());let _=observe(state,&plan,&replacement,"replace",Some(&after)).await;}
+ for (mut plan,after) in written.into_iter().rev(){plan.replacement=Some(def.clone());let _=observe(state,&plan,&replacement,"replace",Some(&after),None).await;}
  Err(failed.unwrap_or(CONFLICT))
 }
 // The catalog transaction lock is held by the caller. Persist candidate state
@@ -163,8 +163,8 @@ async fn apply_native_assignment(state:&Catalog,req:&NativeAssignment,catalog:&m
     let def=catalog[i].clone();
     if req.operation=="replace"{return replace_native(state,req,catalog,i,revision,&def).await;}
     let revealed=if native_core(state,req){Some(reveal_native_definition(state,req,&def).await?)}else{None};
-    let native_def=revealed.as_ref().unwrap_or(&def);
-    let before=observe(state,req,native_def,"observe",None).await?;
+    let native_def=revealed.as_ref().map(|receipt|&receipt["definitions"][0]).unwrap_or(&def);
+    let before=observe(state,req,native_def,"observe",None,revealed.as_ref()).await?;
     if req.builtin_global&&before.path.is_some(){return Err(CONFLICT)}
     let key=assignment_key(req,&before).ok_or(CONFLICT)?;
     let tracked=granted(&def,&key);
@@ -181,14 +181,14 @@ async fn apply_native_assignment(state:&Catalog,req:&NativeAssignment,catalog:&m
                     if let Some(old)=legacy.as_deref(){set_grant(&mut next[i],old,false);}
                     commit_catalog(state,catalog,revision,next)?;
                 }
-                after=observe(state,req,native_def,"attach",Some(&before)).await?;
+                after=observe(state,req,native_def,"attach",Some(&before),revealed.as_ref()).await?;
                 if assignment_key(req,&after).as_deref()!=Some(key.as_str()) || (after.present&&!after.matching){return Err(CONFLICT)}
             }
         },
         "assign"=>{
             if before.present {
                 if !tracked||!before.matching||!before.removable{return Err(CONFLICT)}
-                after=observe(state,req,native_def,"detach",Some(&before)).await?;
+                after=observe(state,req,native_def,"detach",Some(&before),revealed.as_ref()).await?;
                 if assignment_key(req,&after).as_deref()!=Some(key.as_str())||after.present{return Err(CONFLICT)}
             }
             if tracked||legacy.is_some(){
@@ -199,7 +199,7 @@ async fn apply_native_assignment(state:&Catalog,req:&NativeAssignment,catalog:&m
         },
         "toggle"=>{
             if !tracked||!before.present||!before.matching||before.path.is_none(){return Err(CONFLICT)}
-            after=observe(state,req,native_def,"toggle",Some(&before)).await?;
+            after=observe(state,req,native_def,"toggle",Some(&before),revealed.as_ref()).await?;
             if assignment_key(req,&after).as_deref()!=Some(key.as_str())||!after.present||!after.matching||after.enabled!=Some(req.enabled){return Err(CONFLICT)}
         },
         _=>return Err(INVALID)

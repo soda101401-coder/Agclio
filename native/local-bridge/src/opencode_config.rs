@@ -712,3 +712,6 @@ mod tests {
         assert_eq!(fs::read(config.join(CONFIG)).unwrap(), b"{invalid");
     }
 }
+
+#[path="opencode_shared_mcp.rs"]
+mod shared_mcp;

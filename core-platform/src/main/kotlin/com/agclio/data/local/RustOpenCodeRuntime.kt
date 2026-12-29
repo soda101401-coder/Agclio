@@ -148,6 +148,14 @@ object RustOpenCodeRuntime {
         return AgentPersistentStorage.hostOpenCodeConfigDir(context,profile).absolutePath
     }
 
+    /** Resolve the real APP-owned path and perform existing migration under its environment lease. */
+    suspend fun sharedMcpConfigScope(context: Context, runtime: RuntimeEnvironment, profile: String): JSONObject =
+        RuntimeEnvironments.withUse(runtime) {
+            check(AgentPersistentStorage.activeProfile(context) == profile)
+            JSONObject().put("directory", configDirectory(context, runtime, profile))
+                .put("selectedRuntimeId", RuntimeEnvironments.current(context).id)
+        }
+
     /** The same native environment used by the admitted OpenCode server,
      * minus its private transport credentials. */
     fun nativePluginEnvironment(context:Context,runtime:RuntimeEnvironment,profile:String):Map<String,String> =
@@ -170,7 +178,7 @@ object RustOpenCodeRuntime {
                         headers = binding?.let { mapOf("X-Agclio-OpenCode-Generation" to it.connection.generation) }.orEmpty())
                 }
             // Config reads and provider discovery do not depend on a running CLI.
-            if (action in setOf("providers.list", "mcp.list", "mcp.inspect", "models.fetch")) {
+            if (action in setOf("providers.list", "mcp.list", "models.fetch")) {
                 return@withContext request(LocalServerManager.ensureRustHost(context))
             }
             val instance = instances.instance(runtime.id)

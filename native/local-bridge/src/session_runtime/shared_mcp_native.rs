@@ -10,6 +10,7 @@ pub(crate) struct NativeMcpIntent {
     pub expected_name: Option<String>,
     pub expected_owner: Option<String>,
     pub prepare: bool,
+    pub host_metadata: Value,
 }
 
 impl NativeMcpIntent {
@@ -29,10 +30,12 @@ impl NativeMcpIntent {
             match provider{
                 ProviderId::Codex=>json!({"url":url,"http_headers":headers}),
                 ProviderId::Dsh=>json!({"transport":"streamable-http","enabled":true,"url":url,"headers":headers}),
+                ProviderId::Opencode=>json!({"type":"remote","url":url,"headers":headers}),
                 _=>return Err(DriverError::not_implemented("Native MCP adapter unavailable")),
             }
         } else {
             let command=def["command"].as_array().filter(|v|!v.is_empty()).ok_or_else(||DriverError::bad_request("Missing MCP command"))?;
+            if provider==ProviderId::Opencode{return Ok(json!({"type":"local","command":command,"environment":env}))}
             let mut config=json!({"command":command[0],"args":&command[1..],"env":env});
             if provider==ProviderId::Dsh{
                 config["transport"]=json!("stdio");
@@ -106,7 +109,7 @@ impl super::SessionRuntime {
  use super::*;
  #[test]fn canonical_names_and_wire_fields_keep_native_contracts(){
   let intent=NativeMcpIntent{definition:json!({"name":"novel-memory-example","id":"1234567890abcdef1234567890abcdef","url":"http://127.0.0.1:80/mcp","headers":{"X-test":"fixture"}}),
-   operation:"observe".into(),expected_name:None,expected_owner:None,prepare:false};
+   operation:"observe".into(),expected_name:None,expected_owner:None,prepare:false,host_metadata:Value::Null};
   let (name,legacy)=intent.names().unwrap();assert_eq!(name,"agclio_novel-memory_1234567890ab");assert_eq!(legacy,"agclio_novel-memory-example_1234567890ab");
   assert_eq!(intent.expected(ProviderId::Codex).unwrap(),json!({"url":"http://127.0.0.1:80/mcp","http_headers":{"X-test":"fixture"}}));
   assert_eq!(intent.expected(ProviderId::Dsh).unwrap(),json!({"transport":"streamable-http","enabled":true,"url":"http://127.0.0.1:80/mcp","headers":{"X-test":"fixture"}}));

@@ -6,7 +6,7 @@ use super::{
     reply_err, reply_msg, reply_ok, resolve_profile, NativeConfigRequest, NativeExtensionsState,
 };
 use crate::{
-    services::{fs_actions::open_directory, fs_stream::open_at},
+    services::{fs_actions::open_directory, runtime_storage_lease::shared_lock},
     session_runtime::{host_requests::HostRequest, types::ProviderId},
 };
 use axum::{
@@ -15,12 +15,14 @@ use axum::{
 };
 use serde_json::{json, Value};
 use std::{
-    ffi::OsStr,
     fs::{self, File},
     io,
-    os::{fd::AsRawFd, unix::fs::MetadataExt},
+    os::unix::fs::MetadataExt,
     path::{Component, Path, PathBuf},
 };
+
+#[cfg(test)]
+use std::os::fd::AsRawFd;
 
 struct Scope {
     volumes: Volumes,
@@ -38,29 +40,6 @@ fn invalid() -> io::Error {
 fn identity(file: &File) -> io::Result<String> {
     let m = file.metadata()?;
     Ok(format!("{}:{}", m.dev(), m.ino()))
-}
-
-fn shared_lock(dir: &File, name: &str, create: bool) -> io::Result<File> {
-    let file = open_at(
-        dir,
-        OsStr::new(name),
-        libc::O_RDWR | libc::O_NONBLOCK | if create { libc::O_CREAT } else { 0 },
-        0o600,
-    )?;
-    let meta = file.metadata()?;
-    if !meta.is_file() || meta.nlink() != 1 || meta.uid() != unsafe { libc::geteuid() } {
-        return Err(invalid());
-    }
-    let mut lock: libc::flock = unsafe { std::mem::zeroed() };
-    lock.l_type = libc::F_RDLCK as _;
-    lock.l_whence = libc::SEEK_SET as _;
-    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_OFD_SETLK, &lock) } != 0 {
-        return Err(io::Error::new(
-            io::ErrorKind::WouldBlock,
-            "AGY runtime maintenance is active",
-        ));
-    }
-    Ok(file)
 }
 
 pub(in crate::services) fn lock_runtime_storage(leases: &Path, environment: &str) -> io::Result<(File, File)> {

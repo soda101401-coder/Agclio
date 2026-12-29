@@ -83,6 +83,7 @@ pub struct OpenCodeDriver {
     native_team:Option<crate::services::mcp_team::TeamMcpState>,
     plugin_install_gate:tokio::sync::Mutex<()>,
     proxy: OpenCodeProxy,
+    shared_config: Option<crate::opencode_config::ConfigState>,
     store: SessionStore,
     attached_sse: Arc<Mutex<HashMap<(u16, String, Option<String>), tokio::sync::watch::Receiver<bool>>>>,
     configs: Arc<Mutex<HashMap<SessionKey, OpenCodeSessionConfig>>>,
@@ -93,6 +94,7 @@ impl OpenCodeDriver {
     pub fn new(proxy: OpenCodeProxy, store: SessionStore) -> Self {
         Self {
             proxy,
+            shared_config:None,
             store,
             native_team:None,
             plugin_install_gate:tokio::sync::Mutex::new(()),
@@ -102,6 +104,7 @@ impl OpenCodeDriver {
         }
     }
 
+    pub(crate) fn with_shared_config(mut self,config:Option<crate::opencode_config::ConfigState>)->Self{self.shared_config=config;self}
     pub(crate) fn with_native_team(mut self,team:Option<crate::services::mcp_team::TeamMcpState>)->Self{self.native_team=team;self}
     fn native_team_scope(&self,ctx:&DriverContext,key:&SessionKey,action:&str,params:&Value)->Result<Value,DriverError>{
         if ctx.profile!=key.profile||key.provider!=ProviderId::Opencode{return Err(DriverError::conflict("OpenCode native Team owner mismatch"))}
