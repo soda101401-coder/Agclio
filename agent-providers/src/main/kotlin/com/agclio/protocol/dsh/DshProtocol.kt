@@ -161,84 +161,10 @@ object DshProtocol {
         return runCatching { json.decodeFromJsonElement<DshAccountBalance>(obj) }.getOrNull()
     }
 
-    fun decodeModelCatalog(element: JsonElement): DshModelCatalog {
-        val obj = element as? JsonObject ?: return DshModelCatalog()
-        val defaultSelection = ((obj["default"] as? JsonObject) ?: (obj["defaultModel"] as? JsonObject))?.let { defaultObj ->
-            val provider = defaultObj.str("provider")
-            val model = defaultObj.str("model")
-            if (!provider.isNullOrBlank() && !model.isNullOrBlank()) {
-                DshModelSelection(
-                    provider = provider,
-                    model = model,
-                    reasoningEffort = defaultObj.str("reasoningEffort") ?: defaultObj.str("reasoning_effort")
-                )
-            } else null
-        }
+    /** Rust provides one canonical directory; Kotlin must not interpret native aliases. */
+    fun decodeModelCatalog(element: JsonElement): DshModelCatalog =
+        json.decodeFromJsonElement<DshModelCatalog>(element)
 
-        val rawGroups = (obj["groups"] as? JsonArray) ?: (obj["providers"] as? JsonArray)
-        val providers = rawGroups.orEmpty().mapNotNull { pEl ->
-            val pObj = pEl as? JsonObject ?: return@mapNotNull null
-            val providerId = pObj.str("id") ?: pObj.str("provider") ?: return@mapNotNull null
-            val providerName = pObj.str("name") ?: pObj.str("displayName") ?: providerId
-            val available = pObj.bool("available") ?: true
-            val models = (pObj["models"] as? JsonArray).orEmpty().mapNotNull { mEl ->
-                val mObj = mEl as? JsonObject ?: return@mapNotNull null
-                val modelId = mObj.str("id") ?: return@mapNotNull null
-                val reasoningObj = mObj["reasoning"] as? JsonObject
-                val rawEfforts = (reasoningObj?.get("efforts") as? JsonArray)
-                    ?: (reasoningObj?.get("levels") as? JsonArray)
-                    ?: (mObj["reasoningEfforts"] as? JsonArray)
-                    ?: (mObj["reasoning_efforts"] as? JsonArray)
-                    ?: (mObj["thinkingLevels"] as? JsonArray)
-                    ?: (mObj["effortLevels"] as? JsonArray)
-                val parsedEfforts = rawEfforts.orEmpty().mapNotNull { el ->
-                    when (el) {
-                        is JsonPrimitive -> el.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
-                        is JsonObject -> (el.str("id") ?: el.str("value") ?: el.str("level"))?.trim()?.takeIf { it.isNotBlank() }
-                        else -> null
-                    }
-                }
-                val defaultEffort = reasoningObj?.str("defaultEffort")?.trim()?.takeIf { it.isNotBlank() }
-                    ?: reasoningObj?.str("default_effort")?.trim()?.takeIf { it.isNotBlank() }
-                val rawInputs = (mObj["inputModalities"] as? JsonArray)
-                    ?: (mObj["input_modalities"] as? JsonArray)
-                    ?: (mObj["input"] as? JsonArray)
-                    ?: ((mObj["capabilities"] as? JsonObject)?.get("inputModalities") as? JsonArray)
-                    ?: ((mObj["modalities"] as? JsonObject)?.get("input") as? JsonArray)
-                val inputs = rawInputs.orEmpty()
-                    .mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase() }
-                val explicitSupportsImages = mObj.bool("supportsImages")
-                    ?: mObj.bool("supports_images")
-                    ?: mObj.bool("imageInput")
-                    ?: mObj.bool("image_input")
-                    ?: (mObj["capabilities"] as? JsonObject)?.let { cap ->
-                        cap.bool("image") ?: cap.bool("vision") ?: cap.bool("supportsImages")
-                    }
-                val supportsImages: Boolean? = when {
-                    explicitSupportsImages != null -> explicitSupportsImages
-                    inputs.isNotEmpty() -> inputs.contains("image")
-                    else -> null
-                }
-                val displayName = (mObj.str("name") ?: mObj.str("displayName") ?: mObj.str("label"))
-                    ?.trim()
-                    ?.takeIf { it.isNotBlank() }
-                    ?: modelId
-                DshModelSpec(
-                    providerId = providerId,
-                    providerName = providerName,
-                    modelId = modelId,
-                    displayName = displayName,
-                    contextWindow = mObj.int("contextWindow") ?: mObj.int("context_window"),
-                    maxOutputTokens = mObj.int("maxOutputTokens") ?: mObj.int("max_output_tokens") ?: mObj.int("maxTokens"),
-                    reasoningEfforts = parsedEfforts,
-                    defaultReasoningEffort = defaultEffort,
-                    supportsImages = supportsImages
-                )
-            }
-            DshProviderCatalog(id = providerId, name = providerName, available = available, models = models)
-        }
-        return DshModelCatalog(providers = providers, defaultSelection = defaultSelection)
-    }
 
     private fun parseQueryParam(rawQuery: String?, name: String): String? {
         if (rawQuery.isNullOrBlank()) return null
@@ -363,6 +289,7 @@ data class DshAccountBalance(
 
 // ── Session & Model Models ──────────────────────────────────────────────────
 
+@Serializable
 data class DshModelSelection(
     val provider: String,
     val model: String,
@@ -371,6 +298,7 @@ data class DshModelSelection(
     val compositeId: String get() = "$provider:$model"
 }
 
+@Serializable
 data class DshModelSpec(
     val providerId: String,
     val providerName: String,
@@ -385,6 +313,7 @@ data class DshModelSpec(
     val compositeId: String get() = "$providerId:$modelId"
 }
 
+@Serializable
 data class DshProviderCatalog(
     val id: String,
     val name: String,
@@ -392,9 +321,11 @@ data class DshProviderCatalog(
     val models: List<DshModelSpec> = emptyList()
 )
 
+@Serializable
 data class DshModelCatalog(
     val providers: List<DshProviderCatalog> = emptyList(),
-    val defaultSelection: DshModelSelection? = null
+    val defaultSelection: DshModelSelection? = null,
+    val failedModelProviders: List<String>? = null
 )
 
 data class DshApprovalRequest(

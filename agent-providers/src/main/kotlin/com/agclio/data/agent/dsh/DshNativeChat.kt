@@ -323,12 +323,10 @@ class DshNativeChat(
                 coroutineScope {
                     val controlReply=async { backend.readProviderControls(runtimeId=selected.takeIf{remoteIdentity==null},headers=header(target)) }
                     val controls=controlReply.await().mapCatching{val err=it.catalogError;if(!err.isNullOrBlank()&&it.catalog.configOptions.isEmpty())error(err);it.catalog.configOptions.associateBy{option->option.id}}
-                    val nextCatalog=controls.mapCatching { opts ->
-                        val model=checkNotNull(opts["model"]) { "DSH model catalog missing" }
-                        val all=model.choices.mapNotNull { raw -> val row=raw.objOrNull();val provider=row.str("provider")?:return@mapNotNull null;val id=row.str("modelId")?:return@mapNotNull null;DshModelSpec(provider,row.str("providerLabel")?:provider,id,row.str("label")?:id,row.int("contextWindow"),row.int("maxOutputTokens"),row.array("reasoningEfforts").mapNotNull{it.objOrNull().str("id")},row.str("defaultReasoningEffort"),row.bool("supportsImages")) }
-                        val providers=all.groupBy{it.providerId}.map{(id,models)->DshProviderCatalog(id,models.first().providerName,true,models)}
-                        val selectedModel=(model.value as? JsonPrimitive)?.contentOrNull?.let{cid->all.firstOrNull{it.compositeId==cid}}?.let{modelSpec->DshModelSelection(modelSpec.providerId,modelSpec.modelId,(opts["reasoningEffort"]?.value as? JsonPrimitive)?.contentOrNull)}
-                        DshModelCatalog(providers,selectedModel)
+                    val nextCatalog=controlReply.await().mapCatching { reply ->
+                        val err=reply.catalogError
+                        if(!err.isNullOrBlank()&&reply.catalog.configOptions.isEmpty())error(err)
+                        projectModelDirectory(reply)
                     }
                     val nextPermissions=controls.mapCatching{ opts -> checkNotNull(opts["permissionPreset"]) { "DSH permission directory unavailable" }.choices.mapNotNull{raw->val row=raw.objOrNull();val id=row.str("id")?:return@mapNotNull null;DshPermissionPreset(id,controlLabel(row?.get("localizedLabel"))?:row.str("label")?:id,controlLabel(row?.get("description")).orEmpty())} }
                     val nextAgents=controls.mapCatching{ opts -> checkNotNull(opts["agentPreset"]) { "DSH agent directory unavailable" }.choices.mapNotNull{raw->val row=raw.objOrNull();val id=row.str("id")?:return@mapNotNull null;DshAgentPreset(id,controlLabel(row?.get("localizedLabel"))?:row.str("label")?:id,controlLabel(row?.get("description")).orEmpty(),row.bool("isDefault")==true)} }
@@ -625,9 +623,40 @@ class DshNativeChat(
         Unit
     }.onFailure { it.rethrowCancellation() }
 
-    suspend fun refreshModelCatalog(): Result<DshModelCatalog> = withSettingsOwner("extensions", false) { call ->
-        DshProtocol.decodeModelCatalog(call("list_models", JsonObject(emptyMap()))).also { catalog.value = it }
+    private fun projectModelDirectory(reply: com.agclio.data.session.ProviderControlCatalogResponse): DshModelCatalog {
+        reply.catalog.nativeExt.objOrNull()?.get("dshModelCatalog")?.takeUnless { it is JsonNull }?.let {
+            return DshProtocol.decodeModelCatalog(it)
+        }
+        // Cached/older bridges already expose the normalized common choices. No native wire parsing here.
+        val opts = reply.catalog.configOptions.associateBy { it.id }
+        return run {
+            val model=checkNotNull(opts["model"]) { "DSH model catalog missing" }
+            val all=model.choices.mapNotNull { raw -> val row=raw.objOrNull();val provider=row.str("provider")?:return@mapNotNull null;val id=row.str("modelId")?:return@mapNotNull null;DshModelSpec(provider,row.str("providerLabel")?:provider,id,row.str("label")?:id,row.int("contextWindow"),row.int("maxOutputTokens"),row.array("reasoningEfforts").mapNotNull{it.objOrNull().str("id")},row.str("defaultReasoningEffort"),row.bool("supportsImages")) }
+            val providers=all.groupBy{it.providerId}.map{(id,models)->DshProviderCatalog(id,models.first().providerName,true,models)}
+            val selectedModel=(model.value as? JsonPrimitive)?.contentOrNull?.let{cid->all.firstOrNull{it.compositeId==cid}}?.let{modelSpec->DshModelSelection(modelSpec.providerId,modelSpec.modelId,(opts["reasoningEffort"]?.value as? JsonPrimitive)?.contentOrNull)}
+            DshModelCatalog(providers,selectedModel)
+        }
     }
+
+    suspend fun refreshModelCatalog(): Result<DshModelCatalog> = runCatching {
+        val boundProfile = profile()
+        val selected = runtime()
+        val remoteOrigin = remoteRoute?.identity()?.first
+        val route = RustPublicServices.sharedBridgeScope()
+        val instance = if (remoteOrigin != null) requireNotNull(remoteRoute).ensure() else warm(selected, false)
+        val generation = LocalServerManager.rustHostConnection().generation
+        fun current() = profile() == boundProfile && remoteRoute?.identity()?.first == remoteOrigin &&
+            (if (remoteOrigin == null) runtime() == selected else remoteRoute?.instance() == instance) &&
+            LocalServerManager.rustHostConnection().generation == generation &&
+            RustPublicServices.sharedBridgeScope() == route
+        check(current()) { "DSH model catalog owner changed" }
+        val reply = backend.readProviderControls(runtimeId=selected.takeIf { remoteOrigin == null },
+            headers=header(instance), allowWake=false, refresh=true).getOrThrow()
+        check(current()) { "DSH model catalog owner changed" }
+        val err=reply.catalogError
+        if (!err.isNullOrBlank() && reply.catalog.configOptions.isEmpty()) error(err)
+        projectModelDirectory(reply).also { catalog.value = it }
+    }.onFailure { it.rethrowCancellation() }
 
     fun refreshCommands() {
         val id = currentId() ?: return

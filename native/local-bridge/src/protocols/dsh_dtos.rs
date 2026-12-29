@@ -6,11 +6,13 @@ mod account_and_automation;
 mod account_state;
 mod agent_configuration;
 mod extensions;
+mod model_catalog;
 
 pub use account_and_automation::*;
 pub use account_state::*;
 pub use agent_configuration::*;
 pub use extensions::*;
+pub use model_catalog::*;
 
 use super::obj_str;
 use serde::{Deserialize, Serialize};

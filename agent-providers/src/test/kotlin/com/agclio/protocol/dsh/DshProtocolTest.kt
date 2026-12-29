@@ -111,40 +111,25 @@ class DshProtocolTest {
     }
 
     @Test
-    fun decodeModelCatalogHandlesOfficialGroupsAndNestedReasoning() {
+    fun decodeModelCatalogConsumesCanonicalRustProjection() {
         val raw = DshProtocol.json.parseToJsonElement(
             """{
-              "default": {"provider": "deepseek-account", "model": "deepseek-flash", "reasoningEffort": "medium"},
-              "groups": [
-                {
-                  "id": "deepseek-account",
-                  "name": "DeepSeek 账号",
-                  "models": [
-                    {
-                      "id": "deepseek-flash",
-                      "name": "DeepSeek-V4.1-Flash",
-                      "contextWindow": 1048576,
-                      "maxOutputTokens": 393216,
-                      "inputModalities": ["text", "image"],
-                      "reasoning": {"efforts": ["off", "low", "medium", "high"], "defaultEffort": "medium"}
-                    },
-                    {
-                      "id": "deepseek-v4-pro",
-                      "name": "DeepSeek-V4-Pro",
-                      "reasoning": {"efforts": ["off", "low", "medium", "high"]}
-                    },
-                    {
-                      "id": "deepseek-text-only",
-                      "name": "DeepSeek-Text-Only",
-                      "inputModalities": ["text"]
-                    }
-                  ]
-                }
-              ]
+              "providers": [
+                {"id":"deepseek-account","name":"DeepSeek 账号","available":true,"models":[
+                  {"providerId":"deepseek-account","providerName":"DeepSeek 账号","modelId":"deepseek-flash","displayName":"DeepSeek-V4.1-Flash","contextWindow":1048576,"maxOutputTokens":393216,"reasoningEfforts":["off","low","medium","high"],"defaultReasoningEffort":"medium","supportsImages":true},
+                  {"providerId":"deepseek-account","providerName":"DeepSeek 账号","modelId":"deepseek-v4-pro","displayName":"DeepSeek-V4-Pro","reasoningEfforts":["off","low","medium","high"],"supportsImages":null},
+                  {"providerId":"deepseek-account","providerName":"DeepSeek 账号","modelId":"deepseek-text-only","displayName":"DeepSeek-Text-Only","supportsImages":false}
+                ]},
+                {"id":"offline","name":"Unavailable","available":false,"models":[]}
+              ],
+              "defaultSelection":{"provider":"deepseek-account","model":"deepseek-flash","reasoningEffort":"medium"},
+              "failedModelProviders":["offline"]
             }"""
         )
         val catalog = DshProtocol.decodeModelCatalog(raw)
-        assertEquals(1, catalog.providers.size)
+        assertEquals(2, catalog.providers.size)
+        assertEquals(false, catalog.providers.last().available)
+        assertEquals("deepseek-account:deepseek-flash", catalog.defaultSelection?.compositeId)
         val models = catalog.providers.first().models
         assertEquals(3, models.size)
         assertEquals("deepseek-account:deepseek-flash", models[0].compositeId)

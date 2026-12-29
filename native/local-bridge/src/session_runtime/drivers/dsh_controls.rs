@@ -166,3 +166,50 @@ mod tests {
         }
     }
 }
+
+pub(super) struct DshModelControlProjection {
+    pub(super) model_choices: Vec<Value>,
+    pub(super) effort_choices: Vec<Value>,
+    pub(super) observed_effort: Value,
+    pub(super) model_bound_controls: std::collections::BTreeMap<String, Vec<crate::session_runtime::types::ConfigOption>>,
+    pub(super) model_control_meta: std::collections::BTreeMap<String, crate::session_runtime::types::ModelControlMeta>,
+}
+
+pub(super) fn project_model_controls(model_catalog: &Value, current: &Value, current_id: Option<&str>) -> DshModelControlProjection {
+    let option=|id:&str,category:&str,label:&str,value:Value,choices:Vec<Value>|crate::session_runtime::types::ConfigOption{id:id.into(),category:category.into(),label:label.into(),description:None,control_type:Some("select".into()),value,choices};
+ let mut model_choices=Vec::new(); let mut effort_choices=Vec::new(); let mut model_bound_controls=std::collections::BTreeMap::new(); let mut model_control_meta=std::collections::BTreeMap::new();  let mut observed_effort=current.get("reasoningEffort").or_else(||current.get("reasoning_effort")).cloned().unwrap_or(Value::Null);
+for p in model_catalog["providers"].as_array().into_iter().flatten() {
+    if p["available"]==false { continue; }
+    for m in p["models"].as_array().into_iter().flatten() {
+        let (Some(pid),Some(id))=(m["providerId"].as_str(),m["modelId"].as_str()) else { continue; };
+        let target=format!("{pid}:{id}"); let mut efforts=m["reasoningEffortChoices"].as_array().cloned().unwrap_or_default();
+        let default_effort=m["defaultReasoningEffort"].as_str().map(str::to_owned);
+        if !efforts.is_empty()&&default_effort.is_none(){efforts.insert(0,json!({"id":"default","value":null,"label":"Provider default","nativeSelected":current_id==Some(target.as_str())&&observed_effort.is_null()}));}
+        model_control_meta.insert(target.clone(),crate::session_runtime::types::ModelControlMeta{efforts_known:m["effortsKnown"].as_bool(),thinking_known:None,default_effort:default_effort.clone()});
+        let mut bound=Vec::new(); if !efforts.is_empty(){bound.push(option("reasoningEffort","thought_level","Reasoning",default_effort.clone().map(|e|json!(e)).unwrap_or(Value::Null),efforts.clone()));}
+        model_bound_controls.insert(target.clone(),bound); if current_id==Some(target.as_str()){if observed_effort.is_null(){if let Some(default)=default_effort.as_ref(){observed_effort=json!(default);}}effort_choices=efforts.clone();}
+        model_choices.push(json!({"id":target,"value":target,"label":m["displayName"],"provider":pid,"providerLabel":m["providerName"],"reasoningEfforts":efforts,"defaultReasoningEffort":default_effort,"contextWindow":m["contextWindow"],"modelId":id,"maxOutputTokens":m["maxOutputTokens"],"supportsImages":m["supportsImages"]}));
+    }
+}
+    DshModelControlProjection { model_choices, effort_choices, observed_effort, model_bound_controls, model_control_meta }
+}
+
+#[cfg(test)]
+mod model_directory_projection_tests {
+    use super::*;
+    use crate::protocols::dsh_dtos;
+    #[test]
+    fn model_controls_use_the_same_directory_without_exposing_disabled_groups() {
+        let catalog=dsh_dtos::normalize_model_catalog(&json!({"groups":[
+            {"id":"p","models":[{"id":"m","reasoning":{"efforts":["low","high"],"defaultEffort":"high"}},{"id":"fallback","reasoning":{"efforts":["low"]}}]},
+            {"id":"disabled","available":false,"models":[{"id":"hidden"}]}
+        ],"failures":[]}));
+        let controls=project_model_controls(&catalog,&json!({"provider":"p","model":"m"}),Some("p:m"));
+        assert_eq!(controls.model_choices.iter().map(|m|m["id"].as_str().unwrap()).collect::<Vec<_>>(),vec!["p:m","p:fallback"]);
+        assert_eq!(controls.observed_effort,"high");
+        assert_eq!(controls.effort_choices[1]["id"],"high");
+        assert_eq!(controls.model_control_meta["p:m"].default_effort.as_deref(),Some("high"));
+        assert_eq!(controls.model_bound_controls["p:fallback"][0].choices[0]["id"],"default");
+        assert_eq!(catalog["providers"][1]["models"][0]["modelId"],"hidden");
+    }
+}
