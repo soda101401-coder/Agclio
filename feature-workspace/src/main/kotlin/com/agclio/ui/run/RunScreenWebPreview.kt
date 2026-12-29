@@ -383,6 +383,11 @@ internal fun WebPreviewPanel(
             )
         }
 
+        // Manual interaction stays in the renderer whose page the Agent actually handed over.
+        if (isVisible && WebPreviewBridge.isActiveHost(host)) {
+            state.handoff?.let { RunPreviewHandoffBanner(it, host) }
+        }
+
         // Developer action strip: viewport, picker, env tools, compare, Eruda, errors, detected ports
         Row(
             modifier = Modifier
@@ -741,10 +746,14 @@ internal fun WebPreviewPanel(
                     state.agentAction?.let { act ->
                         AgentActionCanvasOverlay(action = act)
                     }
+                }
+                // The visual overlay preference cannot hide the user's control of a paused Agent.
+                if (isVisible && WebPreviewBridge.isActiveHost(host) && state.handoff == null &&
+                    (settings.agentActionOverlay || state.agentPaused)) {
                     AgentStatusPill(
-                        action = state.agentAction,
+                        action = state.agentAction.takeIf { settings.agentActionOverlay },
                         paused = state.agentPaused,
-                        onTogglePause = { WebPreviewBridge.setAgentPaused(!state.agentPaused) },
+                        onTogglePause = { WebPreviewBridge.setAgentPaused(!state.agentPaused, host) },
                         modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
                     )
                 }

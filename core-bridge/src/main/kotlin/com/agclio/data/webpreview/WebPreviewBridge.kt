@@ -131,7 +131,7 @@ object WebPreviewBridge {
 
     fun isActiveHost(host: WebPreviewHost): Boolean = activeHost === host
 
-    fun attachHost(host: WebPreviewHost) {
+    fun attachHost(host: WebPreviewHost): Unit = synchronized(handoffLock) {
         if (activeHost !== host) {
             val replacesHost = activeHost != null
             completeHandoff(resume = false)
@@ -144,7 +144,7 @@ object WebPreviewBridge {
         _state.update { it.copy(attached = true) }
     }
 
-    fun detachHost(host: WebPreviewHost) {
+    fun detachHost(host: WebPreviewHost): Unit = synchronized(handoffLock) {
         if (activeHost === host) {
             completeHandoff(resume = false)
             activeHost = null
@@ -183,8 +183,8 @@ object WebPreviewBridge {
         _state.update { it.copy(agentDriving = true, lastAgentActivityTs = now) }
     }
 
-    fun openTakeoverSheet(host: WebPreviewHost, tabId: String) {
-        if (!isActiveHost(host)) return
+    fun openTakeoverSheet(host: WebPreviewHost, tabId: String): Unit = synchronized(handoffLock) {
+        if (!isActiveHost(host)) return@synchronized
         _state.update {
             if (it.activeTabId != tabId) it else it.copy(
                 takeoverSheetOpen = true,
@@ -196,11 +196,14 @@ object WebPreviewBridge {
         WebPreviewWait.signal()
     }
 
-    fun closeTakeoverSheet() {
-        _state.update { it.copy(takeoverSheetOpen = false) }
+    fun closeTakeoverSheet(expectedHost: WebPreviewHost? = null): Unit = synchronized(handoffLock) {
+        if (expectedHost == null || activeHost === expectedHost) {
+            _state.update { it.copy(takeoverSheetOpen = false) }
+        }
     }
 
-    fun dismissLivePreview() {
+    fun dismissLivePreview(expectedHost: WebPreviewHost? = null): Unit = synchronized(handoffLock) {
+        if (expectedHost != null && activeHost !== expectedHost) return@synchronized
         completeHandoff(resume = false)
         _state.update {
             it.copy(
@@ -249,7 +252,8 @@ object WebPreviewBridge {
         _state.update { it.copy(agentAction = null) }
     }
 
-    fun setAgentPaused(paused: Boolean) {
+    fun setAgentPaused(paused: Boolean, expectedHost: WebPreviewHost? = null): Unit = synchronized(handoffLock) {
+        if (expectedHost != null && activeHost !== expectedHost) return@synchronized
         _state.update {
             if (it.handoff != null || it.agentPaused == paused) it else it.copy(
                 agentPaused = paused,
@@ -550,7 +554,12 @@ object WebPreviewBridge {
         }
     }
 
-    fun completeHandoff(resume: Boolean = true, expectedId: String? = null): Boolean = synchronized(handoffLock) {
+    fun completeHandoff(
+        resume: Boolean = true,
+        expectedId: String? = null,
+        expectedHost: WebPreviewHost? = null,
+    ): Boolean = synchronized(handoffLock) {
+        if (expectedHost != null && activeHost !== expectedHost) return@synchronized false
         val current = activeHandoffDeferred ?: return@synchronized false
         if (expectedId != null && current.first != expectedId) return@synchronized false
         activeHandoffDeferred = null

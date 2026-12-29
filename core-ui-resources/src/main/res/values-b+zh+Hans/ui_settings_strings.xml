@@ -616,7 +616,7 @@
     <string name="web_preview_setting_before_after_title">修改前后长按对比</string>
     <string name="web_preview_setting_before_after_subtitle">AI 操作前自动保存快照，长按对比按钮即可查看修改前画面</string>
     <string name="web_preview_setting_agent_overlay_title">操作高亮与暂停</string>
-    <string name="web_preview_setting_agent_overlay_subtitle">AI 点击或输入时显示目标光圈、涟漪和顶部暂停胶囊</string>
+    <string name="web_preview_setting_agent_overlay_subtitle">AI 点击或输入时显示目标光圈、涟漪和顶部状态胶囊；暂停后始终可恢复操作</string>
     <string name="web_preview_setting_hmr_pulse_title">热更新闪烁</string>
     <string name="web_preview_setting_hmr_pulse_subtitle">Vite / Next.js 热更新时提示状态并短暂高亮变动区域</string>
     <string name="web_preview_setting_error_banner_title">编译错误横幅</string>

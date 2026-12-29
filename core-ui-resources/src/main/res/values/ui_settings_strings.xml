@@ -616,7 +616,7 @@
     <string name="web_preview_setting_before_after_title">Hold-to-compare snapshot</string>
     <string name="web_preview_setting_before_after_subtitle">Capture a Before frame automatically before AI actions to compare changes</string>
     <string name="web_preview_setting_agent_overlay_title">AI action highlight</string>
-    <string name="web_preview_setting_agent_overlay_subtitle">Show target ring, click ripple and 1-tap Pause pill when AI interacts with the page</string>
+    <string name="web_preview_setting_agent_overlay_subtitle">Show the target ring, click ripple and action pill; a paused Agent remains resumable</string>
     <string name="web_preview_setting_hmr_pulse_title">HMR update flash</string>
     <string name="web_preview_setting_hmr_pulse_subtitle">Flash updated regions and show a subtle pill on Vite/Next hot reloads</string>
     <string name="web_preview_setting_error_banner_title">Build error banner</string>

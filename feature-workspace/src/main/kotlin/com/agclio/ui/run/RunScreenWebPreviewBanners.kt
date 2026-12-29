@@ -2,9 +2,14 @@ package com.agclio.ui.run
 
 import com.agclio.core.resources.R
 import com.agclio.data.webpreview.PickedElementInfo
+import com.agclio.data.webpreview.WebPreviewBridge
+import com.agclio.data.webpreview.WebPreviewHandoffState
+import com.agclio.data.webpreview.WebPreviewHost
 import com.agclio.data.webpreview.ViteErrorOverlayInfo
 import com.agclio.theme.AppColors
 import com.agclio.ui.designsystem.DsIconButton
+import com.agclio.ui.designsystem.DsHintBanner
+import com.agclio.ui.designsystem.DsStatusTone
 import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.dsSoftSelectedFill
 import androidx.compose.foundation.background
@@ -25,6 +30,39 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+/** The user continues interacting with the actual developer WebView beneath this banner. */
+@Composable
+internal fun RunPreviewHandoffBanner(handoff: WebPreviewHandoffState, host: WebPreviewHost) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        DsHintBanner(
+            text = handoff.reason,
+            tone = DsStatusTone.WARNING,
+            actionLabel = stringResource(R.string.agent_browser_handoff_complete_button),
+            onAction = {
+                if (WebPreviewBridge.completeHandoff(true, handoff.id, host)) {
+                    WebPreviewBridge.closeTakeoverSheet(host)
+                }
+            },
+            modifier = Modifier.weight(1f),
+        )
+        DsIconButton(
+            icon = DsRoundedIcons.Close,
+            label = stringResource(R.string.agent_browser_handoff_cancel_button),
+            onClick = {
+                if (WebPreviewBridge.completeHandoff(false, handoff.id, host)) {
+                    WebPreviewBridge.closeTakeoverSheet(host)
+                }
+            },
+            modifier = Modifier.size(32.dp),
+            iconSize = 16.dp,
+        )
+    }
+}
 
 @Composable
 internal fun ViteOverlayBanner(

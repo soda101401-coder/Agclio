@@ -632,6 +632,31 @@ class WebPreviewBridgeTest {
         }
     }
 
+    @Test
+    fun onlyTheRendererReceivingHandoffMaySettleIt() = runBlocking {
+        val developerPreview = TestHandoffHost()
+        val backgroundBrowser = TestHandoffHost()
+        WebPreviewBridge.attachHost(developerPreview)
+        try {
+            val request = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                WebPreviewBridge.requestHandoff("Manual login", 10_000L)
+            }
+            val handoff = checkNotNull(WebPreviewBridge.state.value.handoff)
+            assertFalse(WebPreviewBridge.completeHandoff(true, handoff.id, backgroundBrowser))
+            assertEquals(handoff, WebPreviewBridge.state.value.handoff)
+            assertFalse(request.isCompleted)
+            WebPreviewBridge.dismissLivePreview(backgroundBrowser)
+            WebPreviewBridge.closeTakeoverSheet(backgroundBrowser)
+            assertEquals(handoff, WebPreviewBridge.state.value.handoff)
+            assertTrue(WebPreviewBridge.state.value.takeoverSheetOpen)
+            assertTrue(WebPreviewBridge.completeHandoff(true, handoff.id, developerPreview))
+            assertTrue(request.await().getBoolean("ok"))
+            Unit
+        } finally {
+            WebPreviewBridge.detachHost(developerPreview)
+        }
+    }
+
     private class TestHandoffHost : WebPreviewHost {
         var evaluations = 0
         override suspend fun navigate(url: String) = JSONObject().put("ok", true)

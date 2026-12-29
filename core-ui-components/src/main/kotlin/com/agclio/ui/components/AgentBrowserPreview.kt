@@ -101,12 +101,12 @@ fun AgentBrowserHostBridge() {
     }
 
     val previewState by WebPreviewBridge.state.collectAsStateWithLifecycle()
-    if (previewState.takeoverSheetOpen) {
+    if (previewState.takeoverSheetOpen && WebPreviewBridge.isActiveHost(host)) {
         AgentBrowserTakeoverSheet(
             state = previewState,
             host = host,
             onDismiss = {
-                WebPreviewBridge.closeTakeoverSheet()
+                WebPreviewBridge.closeTakeoverSheet(host)
             },
         )
     }
@@ -124,8 +124,9 @@ fun AgentBrowserInlinePreviewHost(
 ) {
     val state by WebPreviewBridge.state.collectAsStateWithLifecycle()
     val host = BackgroundWebPreviewHostRegistry.current
+    val hostOwnsPreview = host != null && WebPreviewBridge.isActiveHost(host)
     val shouldShow = visible &&
-        host != null &&
+        hostOwnsPreview &&
         !state.takeoverSheetOpen &&
         (state.agentDriving || state.handoff != null) &&
         (state.url.isNotBlank() || state.tabs.isNotEmpty() || state.handoff != null)
@@ -137,7 +138,7 @@ fun AgentBrowserInlinePreviewHost(
         exit = fadeOut(AppMotion.standardTween(AppMotion.Durations.FAST, reduced)),
         modifier = modifier,
     ) {
-        if (host != null) {
+        if (host != null && hostOwnsPreview) {
             AgentBrowserInlinePreviewCard(
                 state = state,
                 host = host,
@@ -306,7 +307,7 @@ private fun AgentBrowserTakeoverSheet(
                             .clip(CircleShape)
                             .background(pillBg)
                             .clickable(role = Role.Button) {
-                                WebPreviewBridge.setAgentPaused(!paused)
+                                WebPreviewBridge.setAgentPaused(!paused, host)
                             }
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -413,12 +414,12 @@ private fun AgentBrowserTakeoverSheet(
                             scope.launch { WebPreviewBridge.setViewport(next) }
                         },
                         onTogglePause = {
-                            WebPreviewBridge.setAgentPaused(!state.agentPaused)
+                            WebPreviewBridge.setAgentPaused(!state.agentPaused, host)
                             showSecondaryMenu = false
                         },
                         onDismissPreview = {
                             showSecondaryMenu = false
-                            WebPreviewBridge.dismissLivePreview()
+                            WebPreviewBridge.dismissLivePreview(host)
                             dismissSheet()
                         },
                         modifier = Modifier
@@ -446,7 +447,7 @@ private fun AgentBrowserTakeoverSheet(
                                     backdropBase = scheme.surfaceContainerHigh.copy(alpha = 0.88f),
                                 )
                                 .clickable(role = Role.Button) {
-                                    WebPreviewBridge.completeHandoff(resume = false, expectedId = handoff.id)
+                                    WebPreviewBridge.completeHandoff(resume = false, expectedId = handoff.id, expectedHost = host)
                                 }
                                 .padding(horizontal = 16.dp, vertical = 11.dp),
                             contentAlignment = Alignment.Center,
@@ -464,7 +465,7 @@ private fun AgentBrowserTakeoverSheet(
                                 .clip(CircleShape)
                                 .background(scheme.primary)
                                 .clickable(role = Role.Button) {
-                                    if (WebPreviewBridge.completeHandoff(resume = true, expectedId = handoff.id)) dismissSheet()
+                                    if (WebPreviewBridge.completeHandoff(resume = true, expectedId = handoff.id, expectedHost = host)) dismissSheet()
                                 }
                                 .padding(horizontal = 20.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
