@@ -4,6 +4,8 @@ use super::*;
 mod auth_action;
 #[path = "codex_account_quota.rs"]
 pub(super) mod quota;
+#[path = "codex_automatic_title.rs"]
+mod title;
 
 #[path = "codex_mcp_config.rs"]
 mod mcp_config;
@@ -423,6 +425,12 @@ impl ProviderDriver for CodexDriver {
             }
             Ok(summaries)
         })
+    }
+
+    fn supports_automatic_title(&self) -> bool { matches!(&self.source, CodexSource::Hosted(_)) }
+
+    fn automatic_title<'a>(&'a self, ctx: &'a DriverContext, key: &'a SessionKey, description: &'a str) -> Option<BoxFuture<'a, Result<Option<String>, DriverError>>> {
+        Some(Box::pin(title::generate(self, ctx, key, description)))
     }
 
     fn create_session<'a>(&'a self, ctx: &'a DriverContext, params: Value) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
