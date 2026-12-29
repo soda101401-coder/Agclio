@@ -1,6 +1,6 @@
 //! DSH's actual settings namespace, inherited rows and generation-pinned MCP writes.
 use super::*;
-use crate::session_runtime::shared_mcp_native::{NativeMcpIntent, matches_config, observation};
+use crate::session_runtime::shared_mcp_native::{NativeMcpIntent, NativeMcpRows, matches_config, observation};
 use std::future::Future;
 const NAMESPACE: &str = "mcp-manager";
 
@@ -241,6 +241,22 @@ pub(super) async fn shared_for_driver(
     .await
 }
 
+/// One native settings/describe and normalized namespace per actual owner.
+pub(super) async fn shared_batch_with<F,Fut>(intents:Vec<NativeMcpIntent>,owner:String,mut rpc:F)->Result<NativeMcpRows,DriverError>
+where F:FnMut(&'static str,Value)->Fut,Fut:Future<Output=Result<Value,DriverError>>{
+    let catalog=rpc("settings/describe",json!({})).await?;
+    let namespace=observed_namespace(&catalog)?;
+    Ok(intents.iter().map(|intent|shared_observation(&namespace,intent,&owner)).collect())
+}
+pub(super) async fn shared_batch_for_driver(driver:&DshDriver,ctx:&DriverContext,intents:Vec<NativeMcpIntent>)->Result<NativeMcpRows,DriverError>{
+    let mut scope=ctx.clone();
+    if !intents.iter().any(|intent|intent.prepare){scope.host_requests=None;}
+    let endpoint=driver.resolve_endpoint(&scope,None).await?;
+    let EndpointOwner::Hosted{runtime_id,generation}=&endpoint.owner else{return Err(DriverError::conflict("Shared DSH MCP needs its actual local runtime"))};
+    if ctx.runtime_id.as_deref()!=Some(runtime_id.as_str()){return Err(DriverError::conflict("Native DSH MCP runtime changed"))}
+    shared_batch_with(intents,generation.clone(),|method,body|driver.call_rpc(&endpoint,method,body)).await
+}
+
 fn dsh_namespace<'a>(catalog: &'a Value, ns: &str) -> Option<&'a Value> {
     catalog["namespaces"]
         .as_array()
@@ -428,6 +444,20 @@ mod shared_tests {
         (result, calls)
     }
 
+    #[tokio::test]
+    async fn shared_batch_reads_one_namespace_and_preserves_rows() {
+        let a=intent("observe");let mut b=a.clone();
+        b.definition["id"]=json!("abcdef1234567890abcdef1234567890");
+        let name=a.names().unwrap().0;
+        let saved=json!({(name):{"url":"https://example.invalid/mcp","transport":"streamable-http","enabled":true}});
+        let snapshot=catalog(namespace(4,saved.clone(),saved,json!({})));
+        let mut calls=0;
+        let mut rows=shared_batch_with(vec![a,b],"gen-a".into(),|method,_|{
+            calls+=1;assert_eq!(method,"settings/describe");std::future::ready(Ok(snapshot.clone()))
+        }).await.unwrap().into_iter();
+        assert_eq!(calls,1);assert_eq!(rows.next().unwrap().unwrap()["matching"],true);
+        assert_eq!(rows.next().unwrap().unwrap()["present"],false);
+    }
     #[tokio::test]
     async fn shared_attach_uses_exact_revision_and_full_receipt_no_additional_read() {
         let intent = intent("attach");

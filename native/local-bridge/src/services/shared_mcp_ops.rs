@@ -111,16 +111,19 @@ fn native_core(state:&Catalog,req:&NativeAssignment)->bool{
         .is_some_and(|driver|driver.handles_shared_mcp_native())
 }
 async fn reveal_native_definition(state:&Catalog,req:&NativeAssignment,def:&Value)->Result<Value,Failure>{
+    reveal_native_definitions(state,req,std::slice::from_ref(def)).await
+}
+async fn reveal_native_definitions(state:&Catalog,req:&NativeAssignment,defs:&[Value])->Result<Value,Failure>{
     // One authenticated host callback proves the actual selected profile and
     // runtime access; Android keeps the Keystore secret. No native business
     // execution crosses this callback.
     let broker=state.broker.as_ref().ok_or((StatusCode::SERVICE_UNAVAILABLE,"Native shared MCP credential host unavailable"))?;
     let receipt=broker.request(HostRequest{provider:req.provider,profile:req.profile.clone(),runtime_id:Some(req.runtime_id.clone()),
-        conversation_id:None,kind:"sharedMcpCredentials".into(),intent:json!({"definitions":[def]})}).await
+        conversation_id:None,kind:"sharedMcpCredentials".into(),intent:json!({"definitions":defs})}).await
         .map_err(|e|(e.status,"Shared MCP credential receipt unavailable"))?;
     if receipt["runtimeId"].as_str()!=Some(req.runtime_id.as_str()){return Err(CONFLICT)}
     let after=receipt["definitions"].as_array().ok_or(CONFLICT)?;
-    validate_revealed_acp(std::slice::from_ref(def),after).map_err(|_|CONFLICT)?;
+    validate_revealed_acp(defs,after).map_err(|_|CONFLICT)?;
     Ok(receipt)
 }
 async fn observe(state:&Catalog,req:&NativeAssignment,def:&Value,operation:&str,previous:Option<&Observation>,host_metadata:Option<&Value>)->Result<Observation,Failure>{
@@ -204,12 +207,64 @@ async fn apply_native_assignment(state:&Catalog,req:&NativeAssignment,catalog:&m
         },
         _=>return Err(INVALID)
     }
+    project_assignment(req,&catalog[i],revision,&after,&key,legacy.is_some())
+}
+fn project_assignment(req:&NativeAssignment,def:&Value,revision:&str,after:&Observation,key:&str,legacy:bool)->Result<Value,Failure>{
     // A user's desired target without an actual native grant is not ownership.
     // Only a confirmed absent config is shown as missing rather than off.
-    let desired_missing=req.operation=="inspect"&&!after.present&&catalog[i]["targetScopes"].as_array().is_some_and(|rows|rows.iter().any(|v|
+    let desired_missing=req.operation=="inspect"&&!after.present&&def["targetScopes"].as_array().is_some_and(|rows|rows.iter().any(|v|
         v["profile"].as_str()==Some(req.profile.as_str())&&v["runtimeId"].as_str()==Some(req.runtime_id.as_str())&&
         v["provider"].as_str()==Some(req.provider.as_str())&&v["workspace"].as_str()==req.workspace.as_deref()&&v["enabled"]==true));
-    Ok(json!({"success":true,"state":state_for(desired_missing||granted(&catalog[i],&key)||(req.operation=="inspect"&&legacy.is_some()&&!after.present),&after),"enabled":after.enabled,"nativeScope":after.path.is_some(),"revision":revision}))
+    Ok(json!({"success":true,"state":state_for(desired_missing||granted(def,key)||(req.operation=="inspect"&&legacy&&!after.present),after),"enabled":after.enabled,"nativeScope":after.path.is_some(),"revision":revision}))
+}
+#[derive(Deserialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+pub(super) struct BatchInspect{profile:String,runtime_id:String,provider:ProviderId,workspace:Option<String>,revision:String,ids:Vec<String>}
+async fn inspect_batch(state:&Catalog,headers:&HeaderMap,batch:BatchInspect)->Result<Value,Failure>{
+    if !exact_profile(headers,&batch.profile)||!scope(&batch.profile,&batch.runtime_id)
+        ||batch.ids.is_empty()||batch.ids.iter().collect::<HashSet<_>>().len()!=batch.ids.len()
+        ||!valid_target(&Target{provider:batch.provider,workspace:batch.workspace.clone()}){return Err(INVALID)}
+    let (mut catalog,mut revision)=load(&state.path).map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"Catalog unavailable"))?;
+    if revision!=batch.revision{return Err((StatusCode::CONFLICT,"Catalog changed; reload"))}
+    let defs=batch.ids.iter().map(|id|index(&catalog,id).map(|i|catalog[i].clone()).ok_or(INVALID)).collect::<Result<Vec<_>,_>>()?;
+    let request=|id:String|NativeAssignment{profile:batch.profile.clone(),runtime_id:batch.runtime_id.clone(),
+        provider:batch.provider,id,operation:"inspect".into(),enabled:false,workspace:batch.workspace.clone(),
+        revision:Some(batch.revision.clone()),replacement:None,target_path:None,builtin_global:false};
+    let row=|id:&str,result:Result<Value,Failure>|{
+        let mut value=result.unwrap_or_else(|(status,_)|json!({"state":failure_state(status),"enabled":null,"nativeScope":false}));
+        value["id"]=json!(id);value
+    };
+    let mut rows=Vec::with_capacity(defs.len());
+    let runtime=state.runtime.as_ref();
+    if runtime.and_then(|r|r.driver(batch.provider).ok()).is_some_and(|d|d.handles_shared_mcp_batch()){
+        let req=request(batch.ids[0].clone());
+        let receipt=reveal_native_definitions(state,&req,&defs).await?;
+        let revealed=receipt["definitions"].as_array().ok_or(CONFLICT)?;
+        let intents=revealed.iter().map(|def|crate::session_runtime::shared_mcp_native::NativeMcpIntent{
+            definition:def.clone(),operation:"observe".into(),expected_name:None,expected_owner:None,
+            prepare:batch.provider==ProviderId::Dsh,host_metadata:json!({"opencodeConfig":receipt["opencodeConfig"]})}).collect();
+        let actual=runtime.ok_or(INVALID)?.dispatch_shared_mcp_batch(&batch.profile,&batch.runtime_id,batch.provider,intents).await
+            .map_err(|e|(e.status,"Native shared MCP batch unconfirmed"))?;
+        if actual.len()!=defs.len(){return Err(CONFLICT)}
+        for ((id,def),value) in batch.ids.iter().zip(&defs).zip(actual){
+            let result=value.map_err(|e|(e.status,"Native shared MCP row unavailable")).and_then(|value|{
+                let after:Observation=serde_json::from_value(value).map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"Native shared MCP readback unavailable"))?;
+                if after.native_owner.is_none(){return Err(CONFLICT)}
+                let req=request(id.clone());
+                let key=assignment_key(&req,&after).ok_or(CONFLICT)?;
+                project_assignment(&req,def,&revision,&after,&key,false)
+            });
+            rows.push(row(id,result));
+        }
+    }else{
+        // Preserve provider-specific legacy observation where there is no equivalent bulk native read.
+        for id in &batch.ids{rows.push(row(id,apply_native_assignment(state,&request(id.clone()),&mut catalog,&mut revision).await));}
+    }
+    if load(&state.path).map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"Catalog unavailable"))?.1!=batch.revision{return Err((StatusCode::CONFLICT,"Catalog changed; reload"))}
+    Ok(json!({"success":true,"revision":revision,"rows":rows}))
+}
+pub(super) async fn native_batch(State(state):State<Catalog>,headers:HeaderMap,Json(batch):Json<BatchInspect>)->Response{
+    match inspect_batch(&state,&headers,batch).await{Ok(v)=>response(StatusCode::OK,v),Err((status,msg))=>failure(status,msg)}
 }
 pub(super) async fn native_assignment(State(state):State<Catalog>,headers:HeaderMap,Json(req):Json<NativeAssignment>)->Response{
     let _lock=if req.operation=="inspect"{None}else{Some(state.lock.clone().lock_owned().await)};
@@ -280,6 +335,20 @@ pub(super) async fn manage(State(state):State<Catalog>,headers:HeaderMap,Json(re
     match run_manage(&state,&headers,request).await{Ok(v)=>response(StatusCode::OK,v),Err((status,msg))=>failure(status,msg)}
 }
 #[cfg(test)]mod tests{use super::*;
+ #[tokio::test]async fn inspect_batch_is_revision_bound_and_does_not_commit(){
+    let tmp=tempfile::tempdir().unwrap();let path=tmp.path().join("shared-mcp.json");
+    let state=Catalog{path:path.clone(),lock:Arc::new(tokio::sync::Mutex::new(())),broker:None,runtime:None,builtin_receipts:Default::default()};
+    let mut headers=HeaderMap::new();headers.insert("x-agclio-persistence-environment","work".parse().unwrap());
+    let id="1234567890abcdef1234567890abcdef";
+    let defs=json!([{"id":id,"name":"fixture","url":"https://example.invalid/mcp","assignments":[]}]);
+    let rev=save(&state,&defs,&load(&path).unwrap().1).unwrap();
+    let req=|revision:String,ids:Vec<String>|BatchInspect{profile:"work".into(),runtime_id:"r".into(),provider:ProviderId::Codex,workspace:None,revision,ids};
+    assert!(inspect_batch(&state,&headers,req("stale".into(),vec![id.into()])).await.is_err());
+    assert!(inspect_batch(&state,&headers,req(rev.clone(),vec![id.into(),id.into()])).await.is_err());
+    let value=inspect_batch(&state,&headers,req(rev.clone(),vec![id.into()])).await.unwrap();
+    assert_eq!(value["rows"][0]["state"],"UNAVAILABLE");
+    assert_eq!(value["revision"],rev);assert_eq!(load(&path).unwrap(),(defs,rev));
+ }
  #[tokio::test]async fn batch_register_and_scope_enable_are_one_catalog_owner(){
     let tmp=tempfile::tempdir().unwrap(); let path=tmp.path().join("shared-mcp.json");
     let state=Catalog{path:path.clone(),lock:Arc::new(tokio::sync::Mutex::new(())),broker:None,runtime:None,builtin_receipts:Default::default()};

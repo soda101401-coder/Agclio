@@ -3,7 +3,7 @@
 use super::{Codex, CodexDriver, DriverContext, DriverError, Duration, Value, extract_rpc_result, json};
 use crate::codex_stdio::config_layer::{UserLayer, user_layer};
 use std::future::Future;
-use crate::session_runtime::shared_mcp_native::{NativeMcpIntent, observation, matches_config as matches_effective};
+use crate::session_runtime::shared_mcp_native::{NativeMcpIntent, NativeMcpRows, observation, matches_config as matches_effective};
 use crate::session_runtime::types::ProviderId;
 
 pub(super) const READ: &str = "mcp/config/read";
@@ -214,6 +214,26 @@ pub(super) async fn shared_for_driver(driver:&CodexDriver,ctx:&DriverContext,int
     let native=driver.resolve_codex(&scope)?;
     let result=shared_on_binding(native,intent).await?;
     driver.resolve_codex(&scope).map_err(|_|{let mut e=DriverError::unavailable("Native MCP owner changed; refresh");e.outcome=Some("unknown");e})?;
+    Ok(result)
+}
+
+/// Evaluate every shared definition against one native user/effective-layer receipt.
+pub(super) async fn shared_batch_with<F,Fut>(intents:Vec<NativeMcpIntent>,owner:String,mut dispatch:F)->Result<NativeMcpRows,DriverError>
+where F:FnMut(&'static str,Value,Duration)->Fut,Fut:Future<Output=Value>{
+    let before=dispatch("config/read",json!({"includeLayers":true}),Duration::from_secs(120)).await;
+    // Reject an unconfirmed native config as a scope failure; each definition
+    // still retains its independent name/config conflict.
+    extract_rpc_result(&before)?;
+    Ok(intents.iter().map(|intent|shared_observation(&before,intent,&owner)).collect())
+}
+pub(super) async fn shared_batch_for_driver(driver:&CodexDriver,ctx:&DriverContext,intents:Vec<NativeMcpIntent>)->Result<NativeMcpRows,DriverError>{
+    let scope=driver.ready_provider_context(ctx,intents.iter().any(|intent|intent.prepare)).await?;
+    let native=driver.resolve_codex(&scope)?;
+    let owner=native.generation().to_string();
+    let result=shared_batch_with(intents,owner.clone(),move|method,params,limit|{
+        let native=native.clone();async move{native.dispatch(method.to_owned(),params,limit).await}
+    }).await?;
+    if driver.resolve_codex(&scope)?.generation().to_string()!=owner{return Err(DriverError::conflict("Native MCP owner changed; refresh"))}
     Ok(result)
 }
 

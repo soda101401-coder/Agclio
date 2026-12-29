@@ -185,6 +185,13 @@ pub trait ProviderDriver: Send + Sync {
         Box::pin(async{Err(DriverError::not_implemented("Native shared MCP adapter unavailable"))})
     }
 
+    /// A native read-only projection can reuse one actual configuration read.
+    fn handles_shared_mcp_batch(&self)->bool{false}
+    fn shared_mcp_batch<'a>(&'a self,_ctx:&'a DriverContext,
+        _intents:Vec<super::shared_mcp_native::NativeMcpIntent>)->BoxFuture<'a,Result<super::shared_mcp_native::NativeMcpRows,DriverError>> {
+        Box::pin(async{Err(DriverError::not_implemented("Native shared MCP batch unavailable"))})
+    }
+
     /// Provider-native package mutation, confirmed by the same native inventory.
     fn install_native_plugin<'a>(&'a self,_ctx:&'a DriverContext,_directory:&'a str,_spec:&'a str)->BoxFuture<'a,Result<Value,DriverError>>{
         Box::pin(async{Err(DriverError::not_implemented("Native provider plugin install unavailable"))})

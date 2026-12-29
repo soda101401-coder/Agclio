@@ -114,7 +114,17 @@ class SharedMcpManager(context:Context,private val agy:AgyMcpManager,private val
         val snap=SharedMcpCatalogStore.read(app);val defs=decodeCatalog(snap.content).filter{definitionName==null||it.name==definitionName};if(defs.isEmpty())return@withLock SharedMcpSnapshot(defs,emptyMap())
         val scope=if(!AuthPreferences.isRemoteEndpoint())scopeId()else null
         val byAgent=if(scope==null)emptyMap()else coroutineScope{
-            AgentKind.entries.associateWith{agent->async{defs.associate{def->def.id to if(agent !in enabledAgents||(agent==AgentKind.AGY&&agyOtherAcpSelected()))null else try{SharedMcpCatalogStore.native(app,snap,"inspect",def.id,agent.name.lowercase(java.util.Locale.ROOT),scope,workspace=agyWorkspace.takeIf{agent==AgentKind.AGY&&agyAcpSelected()})}catch(cancelled:CancellationException){throw cancelled}catch(_:Exception){null}}}}.mapValues{it.value.await()}
+            AgentKind.entries.associateWith{agent->async{
+                if(agent !in enabledAgents||(agent==AgentKind.AGY&&agyOtherAcpSelected()))emptyMap()
+                else try{
+                    val provider=agent.name.lowercase(java.util.Locale.ROOT)
+                    val workspace=agyWorkspace.takeIf{agent==AgentKind.AGY&&agyAcpSelected()}
+                    SharedMcpCatalogStore.nativeInspectBatch(app,snap,defs.map{it.id},provider,scope,workspace)
+                        ?: defs.associate{def->def.id to try{
+                            SharedMcpCatalogStore.native(app,snap,"inspect",def.id,provider,scope,workspace=workspace)
+                        }catch(cancelled:CancellationException){throw cancelled}catch(_:Exception){null}}
+                }catch(cancelled:CancellationException){throw cancelled}catch(_:Exception){emptyMap()}
+            }}.mapValues{it.value.await()}
         }
         if(scope!=null)checkScope(scope);val agyRows=defs.associate{it.id to byAgent[AgentKind.AGY]?.get(it.id)}
         SharedMcpSnapshot(defs,defs.associate{def->def.id to AgentKind.entries.associateWith{agent->byAgent[agent]?.get(def.id)?.optString("state")?.let{runCatching{SharedMcpState.valueOf(it)}.getOrNull()}?:SharedMcpState.UNAVAILABLE}},

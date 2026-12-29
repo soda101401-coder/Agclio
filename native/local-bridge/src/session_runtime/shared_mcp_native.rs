@@ -80,11 +80,26 @@ pub(crate) fn matches_config(expected: &serde_json::Map<String, Value>, effectiv
     }
 }
 
+pub(crate) type NativeMcpRows=Vec<Result<Value,DriverError>>;
+enum Dispatch{Single(NativeMcpIntent),ReadMany(Vec<NativeMcpIntent>)}
+
 impl super::SessionRuntime {
     /// Keep the existing command accounting and provider settings lock.
     pub(crate) async fn dispatch_shared_mcp_native(
         &self, profile:&str, runtime_id:&str, provider:ProviderId, intent:NativeMcpIntent
     )->Result<Value,DriverError>{
+        let mut results=self.dispatch_shared_mcp(profile,runtime_id,provider,Dispatch::Single(intent)).await?;
+        results.pop().ok_or_else(||DriverError::internal("Native MCP receipt unavailable"))?
+    }
+    pub(crate) async fn dispatch_shared_mcp_batch(
+        &self, profile:&str, runtime_id:&str, provider:ProviderId, intents:Vec<NativeMcpIntent>
+    )->Result<NativeMcpRows,DriverError>{
+        if intents.is_empty()||intents.iter().any(|intent|intent.operation!="observe"){
+            return Err(DriverError::bad_request("Native MCP batch is read-only"));
+        }
+        self.dispatch_shared_mcp(profile,runtime_id,provider,Dispatch::ReadMany(intents)).await
+    }
+    async fn dispatch_shared_mcp(&self,profile:&str,runtime_id:&str,provider:ProviderId,command:Dispatch)->Result<NativeMcpRows,DriverError>{
         let _active=self.command_lease();
         if self.is_shutting_down(){return Err(DriverError::unavailable("Bridge is shutting down"))}
         let scope=super::types::SessionKey::validated(profile,provider,
@@ -99,7 +114,11 @@ impl super::SessionRuntime {
         };
         check_profile()?;
         let ctx=super::driver::DriverContext{profile:profile.into(),runtime_id:Some(runtime_id.into()),host_requests:self.host_requests.clone(),..Default::default()};
-        let result=self.driver(provider)?.shared_mcp_native(&ctx,intent).await?;
+        let driver=self.driver(provider)?;
+        let result=match command{
+            Dispatch::Single(intent)=>vec![Ok(driver.shared_mcp_native(&ctx,intent).await?)],
+            Dispatch::ReadMany(intents)=>driver.shared_mcp_batch(&ctx,intents).await?,
+        };
         check_profile().map_err(|mut e|{e.outcome=Some("unknown");e})?;
         Ok(result)
     }

@@ -3,7 +3,7 @@
 use super::*;
 use crate::session_runtime::{
     driver::{DriverContext, DriverError},
-    shared_mcp_native::{NativeMcpIntent, observation},
+    shared_mcp_native::{NativeMcpIntent, NativeMcpRows, observation},
     types::ProviderId,
 };
 
@@ -174,6 +174,16 @@ fn apply(
     Ok(())
 }
 
+// Atomic native settings replacement changes the file identity. Also reject
+// in-place edits while the one live-inventory request was outstanding.
+fn config_stamp(directory:&Path)->Result<Option<(u64,u64,u64,i64,i64)>,DriverError>{
+    match directory.join(CONFIG).metadata(){
+        Ok(meta)=>Ok(Some((meta.dev(),meta.ino(),meta.len(),meta.mtime(),meta.mtime_nsec()))),
+        Err(e) if e.kind()==std::io::ErrorKind::NotFound=>Ok(None),
+        Err(_)=>Err(DriverError::unavailable("OpenCode configuration identity unavailable")),
+    }
+}
+
 fn unknown(message: &str) -> DriverError {
     let mut error = DriverError::unavailable(message);
     error.outcome = Some("unknown");
@@ -217,6 +227,41 @@ impl ConfigState {
             project(config, &intent, &owner, &live)
         })
         .await
+    }
+    pub(crate) async fn shared_mcp_batch(
+        &self, proxy: &OpenCodeProxy, ctx: &DriverContext, intents: Vec<NativeMcpIntent>,
+    ) -> Result<NativeMcpRows, DriverError> {
+        let first=intents.first().ok_or_else(||DriverError::bad_request("Empty MCP batch"))?;
+        let scope=Scope::capture(proxy,ctx,first)?;
+        let leases=crate::bootstrap::persistence_lease_root()
+            .ok_or_else(||DriverError::unavailable("OpenCode runtime lease unavailable"))?;
+        let environment=scope.runtime.strip_prefix("app:linux:").unwrap_or("termux");
+        let lease=Arc::new(crate::services::runtime_storage_lease::lock_runtime_use(&leases,environment)
+            .map_err(|_|DriverError::conflict("OpenCode runtime storage is unavailable"))?);
+        let (config,stamp)=self.scoped_config(&scope,proxy,&lease,|directory,config|{
+            Ok((config.clone(),config_stamp(directory)?))
+        }).await?;
+        let owner=scope.owner();
+        let missing=intents.iter().any(|intent|project(&config,intent,&owner,&[]).is_ok_and(|row|row["present"]==false));
+        let live=if missing {
+            if !scope.selected||ctx.host_requests.as_ref().and_then(|host|host.current_binding())
+                .is_some_and(|binding|binding.profile!=scope.profile||binding.runtime_id!=scope.runtime) {
+                Err(DriverError::conflict("OpenCode selected runtime changed"))
+            }else if scope.generation.is_some(){
+                proxy.mcp_status(&scope.headers()?,false,Some(&scope.profile),&json!({"runtimeId":scope.runtime,"directory":null})).await
+                    .map_err(|_|DriverError::unavailable("Native OpenCode MCP inventory unavailable"))
+            }else{Ok(Vec::new())}
+        }else{Ok(Vec::new())};
+        scope.current(proxy)?;
+        if config_stamp(&scope.directory)?!=stamp{return Err(DriverError::conflict("OpenCode configuration changed during snapshot"))}
+        Ok(intents.iter().map(|intent|{
+            let row=project(&config,intent,&owner,&[])?;
+            if row["present"]==true{return Ok(row)}
+            match &live{
+                Ok(list)=>project(&config,intent,&owner,list),
+                Err(error)=>Err(error.clone()),
+            }
+        }).collect())
     }
     pub(crate) async fn shared_mcp(
         &self,
@@ -313,6 +358,16 @@ mod tests {
             prepare: false,
             host_metadata: Value::Null,
         }
+    }
+    #[test]
+    fn snapshot_stamp_detects_native_file_replacement(){
+        let temp=tempfile::tempdir().unwrap();let directory=temp.path();
+        assert_eq!(config_stamp(directory).unwrap(),None);
+        std::fs::write(directory.join(CONFIG),b"{}").unwrap();
+        let before=config_stamp(directory).unwrap();
+        std::fs::write(directory.join("replacement"),b"{ }").unwrap();
+        std::fs::rename(directory.join("replacement"),directory.join(CONFIG)).unwrap();
+        assert_ne!(config_stamp(directory).unwrap(),before);
     }
     #[test]
     fn shared_row_preserves_sibling_native_config_and_owner() {

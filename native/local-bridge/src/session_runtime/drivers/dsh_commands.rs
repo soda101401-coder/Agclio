@@ -18,6 +18,10 @@ fn goal_projection(reply: &Value) -> Result<Value, DriverError> {
 }
 
 impl ProviderDriver for DshDriver {
+    fn handles_shared_mcp_batch(&self)->bool{true}
+    fn shared_mcp_batch<'a>(&'a self,ctx:&'a DriverContext,intents:Vec<crate::session_runtime::shared_mcp_native::NativeMcpIntent>)->BoxFuture<'a,Result<crate::session_runtime::shared_mcp_native::NativeMcpRows,DriverError>>{
+        Box::pin(mcp_config::shared_batch_for_driver(self,ctx,intents))
+    }
     fn handles_shared_mcp_native(&self) -> bool { true }
     fn shared_mcp_native<'a>(&'a self, ctx: &'a DriverContext, intent: crate::session_runtime::shared_mcp_native::NativeMcpIntent) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(mcp_config::shared_for_driver(self, ctx, intent))

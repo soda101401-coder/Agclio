@@ -227,3 +227,19 @@ async fn invalid_editor_params_never_probe_native_config(){
  let (result,calls)=exercise(json!({"name":"","value":null}),[]).await;
  assert!(result.is_err());assert!(calls.is_empty());
 }
+
+
+#[tokio::test]
+async fn shared_batch_reads_one_user_layer_and_preserves_rows(){
+    let a=NativeMcpIntent{definition:json!({"name":"fixture","id":"1234567890abcdef1234567890abcdef","url":"https://example.invalid/mcp"}),operation:"observe".into(),expected_name:None,expected_owner:None,prepare:false,host_metadata:Value::Null};
+    let mut b=a.clone();b.definition["id"]=json!("abcdef1234567890abcdef1234567890");
+    let name=a.names().unwrap().0;
+    let saved=json!({(name):{"url":"https://example.invalid/mcp"}});
+    let snapshot=layer("1",saved.clone(),saved);
+    let mut calls=0;
+    let mut rows=shared_batch_with(vec![a,b],"gen-a".into(),|method,params,_|{
+        calls+=1;assert_eq!(method,"config/read");assert_eq!(params["includeLayers"],true);std::future::ready(snapshot.clone())
+    }).await.unwrap().into_iter();
+    assert_eq!(calls,1);assert_eq!(rows.next().unwrap().unwrap()["matching"],true);
+    assert_eq!(rows.next().unwrap().unwrap()["present"],false);
+}

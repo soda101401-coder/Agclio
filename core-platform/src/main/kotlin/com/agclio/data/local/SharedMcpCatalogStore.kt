@@ -55,6 +55,20 @@ object SharedMcpCatalogStore {
         snapshot.binding.session.call("/api/local/shared-mcp/manage",payload,1800L,
             headers=mapOf("x-agclio-persistence-environment" to expectedProfile)).also{verifyScope()}
     }}
+    /** One revision-bound snapshot per actual native owner. Null only for an older bridge. */
+    suspend fun nativeInspectBatch(context:Context,snapshot:Snapshot,ids:List<String>,provider:String,runtimeId:String,workspace:String?):Map<String,JSONObject>?=withContext(Dispatchers.IO){
+        val app=context.applicationContext;verify(app,snapshot)
+        if("shared-mcp-native-batch-v1" !in snapshot.binding.session.capabilities)return@withContext null
+        val payload=JSONObject().put("profile",snapshot.profile).put("revision",snapshot.revision)
+            .put("ids",JSONArray(ids)).put("provider",provider).put("runtimeId",runtimeId).put("workspace",workspace?:JSONObject.NULL)
+        val result=snapshot.binding.session.call("/api/local/shared-mcp/native/batch",payload,1800L,
+            headers=mapOf("x-agclio-persistence-environment" to snapshot.profile));verify(app,snapshot)
+        check(result.getString("revision")==snapshot.revision){"Shared MCP catalog changed"}
+        val rows=result.getJSONArray("rows")
+        val decoded=(0 until rows.length()).map{rows.getJSONObject(it)}
+        check(decoded.map{it.getString("id")}==ids){"Invalid shared MCP batch receipt"}
+        decoded.associateBy{it.getString("id")}
+    }
     suspend fun native(context:Context,snapshot:Snapshot,operation:String,id:String,provider:String,runtimeId:String,enabled:Boolean=false,workspace:String?=null,replacement:JSONObject?=null):JSONObject=withContext(Dispatchers.IO){
         val app=context.applicationContext;verify(app,snapshot)
         val payload=JSONObject().put("profile",snapshot.profile).put("revision",snapshot.revision).put("operation",operation).put("id",id).put("provider",provider).put("runtimeId",runtimeId).put("enabled",enabled).put("workspace",workspace?:JSONObject.NULL)

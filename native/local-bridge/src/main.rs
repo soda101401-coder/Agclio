@@ -474,7 +474,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         if bootstrap::persistence_lease_root().is_some() { capabilities.extend(["memory-runtime-scope-v1","checkpoint-runtime-scope-v1","checkpoint-restore-idle-v1","termux-persistence-scope-v1","archive-restore-idle-v1"]); }
         capabilities.extend(["codex-stdio", "codex-dynamic-binding", "codex-instances-v1", "git-runtime-binding", "opencode-config-v1", "opencode-termux-config-v1", "opencode-termux-owner-v2"]);
         if bootstrap::shared_mcp_catalog().is_some() {
-            capabilities.extend(["shared-mcp-catalog-v1", "shared-mcp-credentials-v1", "guest-skills-catalog-v1", "guest-skills-scope-v1"]);
+            capabilities.extend(["shared-mcp-catalog-v1", "shared-mcp-credentials-v1", "shared-mcp-native-batch-v1", "guest-skills-catalog-v1", "guest-skills-scope-v1"]);
         }
         if agy_hub_preview.is_some() { capabilities.push("agy-hub-preview"); }
         if claude_enabled { capabilities.push("claude-stream-preview"); }
