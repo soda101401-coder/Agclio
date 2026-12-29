@@ -1,6 +1,7 @@
 package com.agclio.core.video
 
 import android.content.Context
+import com.agclio.data.backup.remote.RemoteBackupFiles
 import com.agclio.data.backup.remote.RemoteBackupProvider
 import com.agclio.data.backup.remote.RemoteBackupStore
 import java.io.File
@@ -9,7 +10,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Zero-server video draft cloud sync reusing Agclio's encrypted [RemoteBackupStore]
+ * Zero-server video draft cloud sync using the same passphrase-encrypted archive format as [RemoteBackupStore].
+ * Legacy unencrypted ZIPs remain readable; new uploads are encrypted before any storage request.
  * (S3 / Cloudflare R2 / OSS / MinIO + WebDAV / Jianguoyun / Alist-mounted Google Drive / NAS).
  */
 object VideoDraftCloudSync {
@@ -27,7 +29,9 @@ object VideoDraftCloudSync {
         val mode: String, // "full" or "light"
         val sizeBytes: Long,
         val lastModifiedMs: Long,
-    )
+    ) {
+        val encrypted: Boolean get() = RemoteBackupFiles.expectsEncryption(remoteName)
+    }
 
     data class UploadDraftResult(
         val remoteName: String,
@@ -77,15 +81,17 @@ object VideoDraftCloudSync {
         val safeId = planId.trim().filter { it.isLetterOrDigit() || it == '_' || it == '-' }.take(64)
         require(safeId.isNotEmpty()) { "无效草稿 planId" }
         val mode = if (includePrimaryVideo) "full" else "light"
-        return "$REMOTE_PREFIX${safeId}_$mode$REMOTE_SUFFIX"
+        return "$REMOTE_PREFIX${safeId}_$mode$REMOTE_SUFFIX.agclbk"
     }
 
     internal fun parseRemoteFileName(name: String): Pair<String, String>? {
-        if (!name.startsWith(REMOTE_PREFIX) || !name.endsWith(REMOTE_SUFFIX)) return null
-        val stem = name.removePrefix(REMOTE_PREFIX).removeSuffix(REMOTE_SUFFIX)
+        if (!RemoteBackupFiles.isBasename(name)) return null
+        val archiveName = if (RemoteBackupFiles.expectsEncryption(name)) name.dropLast(".agclbk".length) else name
+        if (!archiveName.startsWith(REMOTE_PREFIX) || !archiveName.endsWith(REMOTE_SUFFIX)) return null
+        val stem = archiveName.removePrefix(REMOTE_PREFIX).removeSuffix(REMOTE_SUFFIX)
         return when {
-            stem.endsWith("_full") -> stem.removeSuffix("_full") to "full"
-            stem.endsWith("_light") -> stem.removeSuffix("_light") to "light"
+            stem.endsWith("_full") && stem.length > "_full".length -> stem.removeSuffix("_full") to "full"
+            stem.endsWith("_light") && stem.length > "_light".length -> stem.removeSuffix("_light") to "light"
             stem.isNotBlank() -> stem to "light"
             else -> null
         }
@@ -114,8 +120,10 @@ object VideoDraftCloudSync {
         bridgeClient: VideoBridgeClient,
         planId: String,
         includePrimaryVideo: Boolean = false,
+        passphrase: CharArray,
         scope: VideoBridgeClient.Scope? = null,
     ): UploadDraftResult = withContext(Dispatchers.IO) {
+        require(passphrase.size >= 8) { "备份口令至少 8 位字符" }
         val appContext = context.applicationContext
         val profile = requireProfile(appContext)
         val target = targetInfo(appContext) ?: throw IllegalStateException("未配置云端存储")
@@ -130,8 +138,13 @@ object VideoDraftCloudSync {
                 outputZip = tempZip,
                 includePrimaryVideo = includePrimaryVideo,
             )
-            val remoteName = buildRemoteFileName(packed.planId, includePrimaryVideo)
-            profile.toStorage().upload(remoteName, packed.archiveFile).getOrElse { err ->
+            val remoteName = RemoteBackupStore.uploadEncrypted(
+                storage = profile.toStorage(),
+                sourceArchive = packed.archiveFile,
+                remoteName = buildRemoteFileName(packed.planId, includePrimaryVideo),
+                passphrase = passphrase,
+                scratchDir = scratchDir,
+            ).getOrElse { err ->
                 throw IOException("上传云端草稿失败：${err.message ?: err.javaClass.simpleName}", err)
             }
             UploadDraftResult(
@@ -153,6 +166,7 @@ object VideoDraftCloudSync {
         context: Context,
         bridgeClient: VideoBridgeClient,
         remoteName: String,
+        passphrase: CharArray,
         scope: VideoBridgeClient.Scope? = null,
     ): RestoreDraftResult = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
@@ -162,7 +176,13 @@ object VideoDraftCloudSync {
         val scratchDir = File(appContext.cacheDir, "video_cloud_sync").apply { mkdirs() }
         val tempZip = File(scratchDir, "download_${System.nanoTime()}.agclio-video.zip")
         try {
-            profile.toStorage().download(remoteName, tempZip).getOrElse { err ->
+            RemoteBackupStore.downloadAndDecrypt(
+                storage = profile.toStorage(),
+                remoteName = remoteName,
+                targetArchive = tempZip,
+                passphrase = passphrase,
+                scratchDir = scratchDir,
+            ).getOrElse { err ->
                 throw IOException("下载云端草稿失败：${err.message ?: err.javaClass.simpleName}", err)
             }
             val unpacked = VideoDraftBundleCodec.unpackBundle(appContext, tempZip)

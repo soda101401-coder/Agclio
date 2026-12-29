@@ -185,22 +185,26 @@ class VideoStudioPipeline(
     suspend fun uploadDraftToCloud(
         planId: String,
         includePrimaryVideo: Boolean = false,
+        passphrase: CharArray,
         scope: VideoBridgeClient.Scope? = null,
     ): VideoDraftCloudSync.UploadDraftResult = VideoDraftCloudSync.uploadDraft(
         context = appContext,
         bridgeClient = bridgeClient,
         planId = planId,
         includePrimaryVideo = includePrimaryVideo,
+        passphrase = passphrase,
         scope = scope,
     )
 
     suspend fun restoreDraftFromCloud(
         remoteName: String,
+        passphrase: CharArray,
         scope: VideoBridgeClient.Scope? = null,
     ): VideoDraftCloudSync.RestoreDraftResult = VideoDraftCloudSync.downloadAndRestoreDraft(
         context = appContext,
         bridgeClient = bridgeClient,
         remoteName = remoteName,
+        passphrase = passphrase,
         scope = scope,
     )
 

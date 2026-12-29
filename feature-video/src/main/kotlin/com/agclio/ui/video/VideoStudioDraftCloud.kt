@@ -29,8 +29,8 @@ internal fun VideoStudioController.refreshRemoteDrafts() {
     }
 }
 
-internal fun VideoStudioController.uploadDraftToCloud(planId: String, includePrimaryVideo: Boolean) {
-    if (state.isCloudSyncing) return
+internal fun VideoStudioController.uploadDraftToCloud(planId: String, includePrimaryVideo: Boolean, passphrase: CharArray) {
+    if (state.isCloudSyncing) { passphrase.fill('\u0000'); return }
     val previous = recentScope ?: sessionScope
     val target = pipeline.cloudSyncTargetInfo()
     if (target == null) {
@@ -38,12 +38,13 @@ internal fun VideoStudioController.uploadDraftToCloud(planId: String, includePri
             cloudSyncTarget = null,
             cloudSyncStatus = "请先前往「设置 → 备份与云端」配置 S3 / R2 或 WebDAV",
         )
+        passphrase.fill('\u0000')
         return
     }
     state = state.copy(
         cloudSyncTarget = target,
         isCloudSyncing = true,
-        cloudSyncStatus = if (includePrimaryVideo) "正在打包原视频并上传云端…" else "正在上传轻工程包…",
+        cloudSyncStatus = if (includePrimaryVideo) "正在打包原视频、加密并上传…" else "正在加密并上传轻工程包…",
         errorMessage = null,
     )
     scope.launch {
@@ -53,13 +54,14 @@ internal fun VideoStudioController.uploadDraftToCloud(planId: String, includePri
             val res = pipeline.uploadDraftToCloud(
                 planId = planId,
                 includePrimaryVideo = includePrimaryVideo,
+                passphrase = passphrase,
                 scope = owner,
             )
             val sizeMb = String.format(Locale.US, "%.1f MB", res.sizeBytes / (1024.0 * 1024.0))
             val modeLabel = if (res.mode == "full") "完整包" else "轻工程包"
             state = state.copy(
                 isCloudSyncing = false,
-                cloudSyncStatus = "已上传到 ${res.target.providerLabel} · $modeLabel ($sizeMb)",
+                cloudSyncStatus = "已加密上传到 ${res.target.providerLabel} · $modeLabel ($sizeMb)",
                 syncBannerMessage = "已同步草稿到 ${res.target.providerLabel} · ${res.title}",
             )
             refreshRemoteDrafts()
@@ -71,11 +73,11 @@ internal fun VideoStudioController.uploadDraftToCloud(planId: String, includePri
                 cloudSyncStatus = failure.message ?: "上传云端草稿失败",
             )
         }
-    }
+    }.invokeOnCompletion { passphrase.fill('\u0000') }
 }
 
-internal fun VideoStudioController.restoreDraftFromCloud(remoteName: String) {
-    if (state.isCloudSyncing) return
+internal fun VideoStudioController.restoreDraftFromCloud(remoteName: String, passphrase: CharArray) {
+    if (state.isCloudSyncing) { passphrase.fill('\u0000'); return }
     val previous = recentScope ?: sessionScope
     state = state.copy(
         isCloudSyncing = true,
@@ -86,7 +88,7 @@ internal fun VideoStudioController.restoreDraftFromCloud(remoteName: String) {
         try {
             val owner = if (previous != null) selectedScope(previous) else pipeline.captureScope()
             check(pipeline.isCurrentScope(owner)) { "视频服务所属环境已切换，请重试。" }
-            val restored = pipeline.restoreDraftFromCloud(remoteName = remoteName, scope = owner)
+            val restored = pipeline.restoreDraftFromCloud(remoteName = remoteName, passphrase = passphrase, scope = owner)
             val refreshed = runCatching { pipeline.listSessions(scope = owner) }.getOrDefault(state.recentSessions)
             val primaryUriStr = restored.snapshot.plan.probe.contentUri
             val note = if (restored.missingPrimarySource) {
@@ -117,7 +119,7 @@ internal fun VideoStudioController.restoreDraftFromCloud(remoteName: String) {
                 cloudSyncStatus = failure.message ?: "恢复云端草稿失败",
             )
         }
-    }
+    }.invokeOnCompletion { passphrase.fill('\u0000') }
 }
 
 internal fun VideoStudioController.deleteRemoteDraft(remoteName: String) {

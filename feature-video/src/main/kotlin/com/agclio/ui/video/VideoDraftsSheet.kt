@@ -58,8 +58,8 @@ internal fun VideoDraftsSheet(
     onRenameSession: (planId: String, newTitle: String) -> Unit,
     onDeleteSession: (planId: String) -> Unit,
     onRefreshCloud: () -> Unit = {},
-    onUploadToCloud: (planId: String, includePrimaryVideo: Boolean) -> Unit = { _, _ -> },
-    onRestoreFromCloud: (remoteName: String) -> Unit = {},
+    onUploadToCloud: (planId: String, includePrimaryVideo: Boolean, passphrase: CharArray) -> Unit = { _, _, pass -> pass.fill('\u0000') },
+    onRestoreFromCloud: (remoteName: String, passphrase: CharArray) -> Unit = { _, pass -> pass.fill('\u0000') },
     onDeleteRemote: (remoteName: String) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
@@ -67,6 +67,8 @@ internal fun VideoDraftsSheet(
     var renamingTarget by remember { mutableStateOf<VideoBridgeClient.SessionSummary?>(null) }
     var deletingTarget by remember { mutableStateOf<VideoBridgeClient.SessionSummary?>(null) }
     var uploadingTarget by remember { mutableStateOf<VideoBridgeClient.SessionSummary?>(null) }
+    var pendingEncryptedUpload by remember { mutableStateOf<Pair<VideoBridgeClient.SessionSummary, Boolean>?>(null) }
+    var pendingEncryptedRestore by remember { mutableStateOf<VideoDraftCloudSync.RemoteDraftItem?>(null) }
     var deletingRemoteTarget by remember { mutableStateOf<VideoDraftCloudSync.RemoteDraftItem?>(null) }
 
     LaunchedEffect(activeTab, cloudTarget) {
@@ -130,7 +132,10 @@ internal fun VideoDraftsSheet(
                     remoteDrafts = remoteDrafts,
                     isCloudSyncing = isCloudSyncing,
                     onRefresh = onRefreshCloud,
-                    onRestore = onRestoreFromCloud,
+                    onRestore = { item ->
+                        if (item.encrypted) pendingEncryptedRestore = item
+                        else onRestoreFromCloud(item.remoteName, charArrayOf())
+                    },
                     onDelete = { deletingRemoteTarget = it },
                 )
             }
@@ -179,14 +184,14 @@ internal fun VideoDraftsSheet(
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
             ) {
                 Text(
-                    text = "轻工程包仅含时间线、字幕、配音、拼图与配置（几 MB 秒传）；完整包连同原视频打包，换机可直接导出。",
+                    text = "轻工程包仅含时间线、字幕、配音、拼图与配置；完整包连同原视频打包。两种均先以你的口令加密，换机时输入相同口令恢复。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 DsButton(
                     text = "上传轻工程包（推荐）",
                     onClick = {
-                        onUploadToCloud(target.planId, false)
+                        pendingEncryptedUpload = target to false
                         uploadingTarget = null
                     },
                     kind = DsButtonKind.PRIMARY,
@@ -195,7 +200,7 @@ internal fun VideoDraftsSheet(
                 DsButton(
                     text = "上传完整包（含原视频）",
                     onClick = {
-                        onUploadToCloud(target.planId, true)
+                        pendingEncryptedUpload = target to true
                         uploadingTarget = null
                     },
                     kind = DsButtonKind.SECONDARY,
@@ -209,6 +214,49 @@ internal fun VideoDraftsSheet(
                 )
             }
         }
+    }
+
+    pendingEncryptedUpload?.let { (target, full) ->
+        DsInputDialog(
+            title = "设置草稿加密口令",
+            label = "备份口令（至少 8 位）",
+            supportingText = "口令仅用于本次加密，不会保存在设备或上传到云端。请记住口令，换机恢复时需要使用。",
+            initialValue = "",
+            secret = true,
+            showPasswordDescription = "显示口令",
+            hidePasswordDescription = "隐藏口令",
+            confirmLabel = "加密并上传",
+            dismissLabel = "取消",
+            onDismiss = { pendingEncryptedUpload = null },
+            onConfirm = { value ->
+                val pass = value.trim()
+                if (pass.length < 8) {
+                    com.agclio.ui.components.AppToastHelper.showToast("口令至少需要 8 位字符")
+                    return@DsInputDialog
+                }
+                pendingEncryptedUpload = null
+                onUploadToCloud(target.planId, full, pass.toCharArray())
+            },
+        )
+    }
+
+    pendingEncryptedRestore?.let { target ->
+        DsInputDialog(
+            title = "输入草稿解密口令",
+            label = "备份口令",
+            supportingText = "使用上传时的口令解密草稿。口令不会被保存。",
+            initialValue = "",
+            secret = true,
+            showPasswordDescription = "显示口令",
+            hidePasswordDescription = "隐藏口令",
+            confirmLabel = "下载并恢复",
+            dismissLabel = "取消",
+            onDismiss = { pendingEncryptedRestore = null },
+            onConfirm = { value ->
+                pendingEncryptedRestore = null
+                onRestoreFromCloud(target.remoteName, value.trim().toCharArray())
+            },
+        )
     }
 
     deletingRemoteTarget?.let { target ->
@@ -324,7 +372,7 @@ private fun CloudDraftsList(
     remoteDrafts: List<VideoDraftCloudSync.RemoteDraftItem>,
     isCloudSyncing: Boolean,
     onRefresh: () -> Unit,
-    onRestore: (String) -> Unit,
+    onRestore: (VideoDraftCloudSync.RemoteDraftItem) -> Unit,
     onDelete: (VideoDraftCloudSync.RemoteDraftItem) -> Unit,
 ) {
     if (cloudTarget == null) {
@@ -394,13 +442,13 @@ private fun CloudDraftsList(
                 String.format(Locale.US, "%.0f KB", (item.sizeBytes / 1024.0).coerceAtLeast(1.0))
             }
             val timeLabel = if (item.lastModifiedMs > 0L) dateFormat.format(Date(item.lastModifiedMs)) else ""
-            val sub = listOf(modeLabel, sizeLabel, timeLabel).filter { it.isNotBlank() }.joinToString(" · ")
+            val sub = listOf(modeLabel, if (item.encrypted) "加密格式（恢复时验证）" else "旧版未加密 ZIP", sizeLabel, timeLabel).filter { it.isNotBlank() }.joinToString(" · ")
 
             DsSettingsRow(
                 title = item.planId,
                 subtitle = sub,
                 enabled = !isCloudSyncing,
-                onClick = { onRestore(item.remoteName) },
+                onClick = { onRestore(item) },
                 trailing = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -410,7 +458,7 @@ private fun CloudDraftsList(
                             icon = DsRoundedIcons.Download,
                             label = "下载并恢复",
                             enabled = !isCloudSyncing,
-                            onClick = { onRestore(item.remoteName) },
+                            onClick = { onRestore(item) },
                         )
                         DsIconButton(
                             icon = DsRoundedIcons.Delete,

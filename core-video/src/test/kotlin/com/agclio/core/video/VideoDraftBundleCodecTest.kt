@@ -11,13 +11,15 @@ class VideoDraftBundleCodecTest {
     @Test
     fun buildsAndParsesRemoteDraftFileNamesCleanly() {
         val light = VideoDraftCloudSync.buildRemoteFileName("vp_1700_abcd", includePrimaryVideo = false)
-        assertEquals("vstudio_vp_1700_abcd_light.agclio-video.zip", light)
+        assertEquals("vstudio_vp_1700_abcd_light.agclio-video.zip.agclbk", light)
         assertEquals("vp_1700_abcd" to "light", VideoDraftCloudSync.parseRemoteFileName(light))
 
         val full = VideoDraftCloudSync.buildRemoteFileName("vp_1700_abcd", includePrimaryVideo = true)
-        assertEquals("vstudio_vp_1700_abcd_full.agclio-video.zip", full)
+        assertEquals("vstudio_vp_1700_abcd_full.agclio-video.zip.agclbk", full)
         assertEquals("vp_1700_abcd" to "full", VideoDraftCloudSync.parseRemoteFileName(full))
 
+        assertEquals("vp_1700_abcd" to "light", VideoDraftCloudSync.parseRemoteFileName("vstudio_vp_1700_abcd_light.agclio-video.zip"))
+        assertNull(VideoDraftCloudSync.parseRemoteFileName("vstudio_../outside_full.agclio-video.zip.agclbk"))
         assertNull(VideoDraftCloudSync.parseRemoteFileName("linux-backup-2026.agclbk"))
     }
 
