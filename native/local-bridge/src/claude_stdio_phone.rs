@@ -1,8 +1,8 @@
 //! Claude Agent SDK in-process MCP over the existing native stream-json control channel.
 //! No HTTP hop, credential, global MCP configuration or additional subprocess.
-use super::{control, Host, Instance, Stream, MAX_PENDING, Value, json, watch, Arc, Duration};
+use super::{control, Host, Instance, Stream, MAX_PENDING, Value, json, watch, Duration};
 use crate::session_runtime::{
-    host_requests::{HostRequests, PHONE_MCP_INSTRUCTIONS, phone_mcp_result},
+    host_requests::{DeviceCapability, HostRequests, PHONE_MCP_INSTRUCTIONS, phone_mcp_result},
     store::SessionStore,
     types::{ProviderId, SessionKey},
 };
@@ -93,6 +93,21 @@ struct Owner {
 }
 
 impl Owner {
+    fn device_tools(&self) -> Vec<(DeviceCapability, String, Value)> {
+        device_catalog_tools(self.broker.device_catalog_now(DeviceCapability::Phone, &self.key.profile),
+            self.broker.device_catalog_now(DeviceCapability::Browser, &self.key.profile))
+    }
+
+    fn device_instructions(&self) -> String {
+        let tools = self.device_tools();
+        let mut instructions = Vec::new();
+        if tools.iter().any(|r| r.0 == DeviceCapability::Phone) { instructions.push(PHONE_MCP_INSTRUCTIONS); }
+        if tools.iter().any(|r| r.0 == DeviceCapability::Browser) {
+            instructions.push("Browser workflow: use advertised browser tools for navigation, page inspection, batched actions and user handoff. Do not substitute phone control for browser tools.");
+        }
+        instructions.join("\n")
+    }
+
     fn is_current(&self) -> bool {
         self.store.inspect_snapshot(&self.key, |s| {
             let owner = &s.native_ext["claudeOwner"];
@@ -108,6 +123,7 @@ pub(super) struct State {
     launch_servers: OnceLock<Option<serde_json::Map<String, Value>>>,
     registration: tokio::sync::Mutex<()>,
     attempted: AtomicBool,
+    registered: AtomicBool,
     name: OnceLock<String>,
     owner: Mutex<Option<Owner>>,
     pending: Mutex<BTreeMap<String, watch::Sender<bool>>>,
@@ -138,7 +154,7 @@ impl Host {
         let Some(runtime) = instance.runtime_id.clone() else { return; };
         let owner = Owner { broker: broker.clone(), store: store.clone(), key: key.clone(), runtime, generation };
         if key.provider != ProviderId::Claude || !owner.is_current() || *instance.stop.borrow() { return; }
-        if broker.phone_catalog_now(&key.profile).and_then(|v|v.as_array().map(|a|!a.is_empty())) != Some(true) { return; }
+        if owner.device_tools().is_empty() { return; }
         let Some(mut servers) = instance.phone.launch_servers.get().and_then(|v| v.clone()) else { return; };
         if instance.phone.attempted.load(Ordering::Acquire) { return; }
         let _registration = instance.phone.registration.lock().await;
@@ -156,7 +172,9 @@ impl Host {
         let acknowledged = result.as_ref().is_ok_and(|r| r["subtype"]=="success" &&
             r["response"]["added"].as_array().is_some_and(|items|items.iter().any(|v|v.as_str()==Some(name.as_str()))) &&
             r["response"]["errors"].get(name.as_str()).is_none());
-        if !acknowledged {
+        if acknowledged {
+            instance.phone.registered.store(true, Ordering::Release);
+        } else {
             // Optional tool registration is not a send gate. Unknown native
             // result is never retried on this generation or treated as success.
             instance.phone.owner.lock().unwrap_or_else(|e|e.into_inner()).take();
@@ -166,12 +184,29 @@ impl Host {
 
 fn rpc_response(id: &Value, result: Value) -> Value { json!({"jsonrpc":"2.0","id":id,"result":result}) }
 fn rpc_error(id: &Value, code: i32, message: &str) -> Value { json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}}) }
-fn unavailable() -> Value { json!({"isError":true,"content":[{"type":"text","text":"Phone operation unavailable or outcome unconfirmed. Do not replay."}]}) }
+fn unavailable() -> Value { json!({"isError":true,"content":[{"type":"text","text":"Device operation unavailable or outcome unconfirmed. Do not replay."}]}) }
 fn catalog_tools(catalog: Option<Value>) -> Vec<Value> {
     catalog.and_then(|v|v.as_array().cloned()).unwrap_or_default().into_iter()
         .filter(|s|s["name"].as_str().is_some_and(|n|!n.is_empty()) && s["inputSchema"].is_object())
         .map(|s| json!({"name":s["name"],"description":s["description"].as_str().unwrap_or(""),"inputSchema":s["inputSchema"]}))
         .collect()
+}
+
+fn device_catalog_tools(phone: Option<Value>, browser: Option<Value>) -> Vec<(DeviceCapability, String, Value)> {
+    let mut routes = Vec::new();
+    let mut counts = BTreeMap::<String, usize>::new();
+    for (capability, catalog) in [(DeviceCapability::Phone, phone), (DeviceCapability::Browser, browser)] {
+        for mut spec in catalog_tools(catalog) {
+            let raw = spec["name"].as_str().unwrap_or_default().to_owned();
+            let name = if capability == DeviceCapability::Browser { format!("agclio_browser_{raw}") } else { raw.clone() };
+            *counts.entry(name.clone()).or_default() += 1;
+            spec["name"] = json!(name);
+            routes.push((capability, raw, spec));
+        }
+    }
+    // The SDK exposes these aliases under its existing native server name. Only exact advertised routes execute.
+    routes.retain(|(_, _, spec)| spec["name"].as_str().and_then(|name|counts.get(name)) == Some(&1));
+    routes
 }
 
 impl Instance {
@@ -230,13 +265,20 @@ impl Instance {
         let owner = self.phone.owner();
         match request["method"].as_str() {
             Some("initialize") => rpc_response(id,json!({"protocolVersion":crate::services::mcp_protocol::negotiate_phone_mcp_version(request),
-                "capabilities":{"tools":{}},"serverInfo":{"name":"agclio-phone-native","version":"1"},"instructions":PHONE_MCP_INSTRUCTIONS})),
+                "capabilities":{"tools":{}},"serverInfo":{"name":"agclio-phone-native","version":"1"},"instructions":owner.as_ref().filter(|o|o.is_current()).map(Owner::device_instructions).unwrap_or_default()})),
             Some("notifications/initialized"|"notifications/cancelled"|"ping") => rpc_response(id,json!({})),
-            Some("tools/list") => rpc_response(id,json!({"tools":catalog_tools(owner.filter(Owner::is_current).and_then(|o|o.broker.phone_catalog_now(&o.key.profile)))})),
+            Some("tools/list") => {
+                let tools: Vec<Value> = owner.filter(Owner::is_current).map(|o|o.device_tools().into_iter().map(|(_,_,spec)|spec).collect()).unwrap_or_default();
+                rpc_response(id,json!({"tools":tools}))
+            }
             Some("tools/call") => {
                 let (Some(owner), Some(tool)) = (owner.filter(Owner::is_current),
                     request["params"]["name"].as_str()) else {
                     return rpc_response(id, unavailable());
+                };
+                if !self.phone.registered.load(Ordering::Acquire) { return rpc_response(id,unavailable()); }
+                let Some((capability, raw_tool, _)) = owner.device_tools().into_iter().find(|(_,_,spec)|spec["name"].as_str()==Some(tool)) else {
+                    return rpc_response(id,unavailable());
                 };
                 let args = match &request["params"]["arguments"] { Value::Null => serde_json::Map::new(), Value::Object(args) => args.clone(), _ => return rpc_error(id,-32602,"Invalid arguments") };
                 let Some((turn, mut lease)) = self.stream.lock().await.phone_activity.lease() else { return rpc_response(id,unavailable()); };
@@ -245,7 +287,7 @@ impl Instance {
                 let result = tokio::select! {
                     biased;
                     _ = lease.wait_for(|s|*s) => None,
-                    response = owner.broker.phone_call_owned(&owner.key,&owner.runtime,&native_generation,&turn,tool,Value::Object(args)) => response,
+                    response = owner.broker.device_call_owned(capability,&owner.key,&owner.runtime,&native_generation,&turn,&raw_tool,Value::Object(args)) => response,
                 };
                 if *lease.borrow() || *self.stop.borrow() || !owner.is_current() { return rpc_response(id,unavailable()); }
                 rpc_response(id,result.and_then(phone_mcp_result).unwrap_or_else(unavailable))
@@ -285,4 +327,30 @@ mod tests {
         let list = catalog_tools(Some(json!([{"name":"android_get_status","description":"Status","inputSchema":{"type":"object"},"deferLoading":false},{"name":"bad"}])));
         assert_eq!(list,vec![json!({"name":"android_get_status","description":"Status","inputSchema":{"type":"object"}})]);
     }
+    #[test]
+    fn independently_advertised_browser_tools_keep_raw_owner_route_and_phone_names() {
+        let phone = json!([{"name":"android_get_status","inputSchema":{"type":"object"}}]);
+        let browser = json!([
+            {"name":"web_preview_status","description":"Browser","inputSchema":{"type":"object"}},
+            {"name":"dev_web_preview_status","inputSchema":{"type":"object"}},
+            {"name":"invalid"}
+        ]);
+        let list = device_catalog_tools(Some(phone.clone()), Some(browser.clone()));
+        assert_eq!(list.len(),3);
+        assert_eq!(list[0].0, DeviceCapability::Phone);
+        assert_eq!(list[0].1, "android_get_status");
+        assert_eq!(list[0].2["name"], "android_get_status");
+        assert_eq!(list[1].0, DeviceCapability::Browser);
+        assert_eq!(list[1].1, "web_preview_status");
+        assert_eq!(list[1].2["name"], "agclio_browser_web_preview_status");
+        assert_eq!(list[2].1, "dev_web_preview_status");
+        assert_eq!(list[2].2["name"], "agclio_browser_dev_web_preview_status");
+        let only_browser = device_catalog_tools(None, Some(browser));
+        assert_eq!(only_browser.len(),2);
+        assert!(only_browser.iter().all(|r| r.0 == DeviceCapability::Browser));
+        let collision = device_catalog_tools(Some(json!([{"name":"agclio_browser_web_preview_status","inputSchema":{"type":"object"}}])),
+            Some(json!([{"name":"web_preview_status","inputSchema":{"type":"object"}}])));
+        assert!(collision.is_empty());
+    }
+
 }
