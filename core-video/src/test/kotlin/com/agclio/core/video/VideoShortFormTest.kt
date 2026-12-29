@@ -383,7 +383,7 @@ class VideoShortFormTest {
     }
 
     @Test
-    fun audioBeatAnalyzer_detectsPeriodic120BpmPulsesAndSpeechSpans() {
+    fun audioBeatAnalyzer_detectsPeriodic120BpmPulsesWithoutSpeechSpans() {
         val sampleRate = 16_000
         val totalSamples = sampleRate * 4 // 4 seconds
         val samples = ShortArray(totalSamples)
@@ -403,7 +403,30 @@ class VideoShortFormTest {
         assertNotNull("Expected BPM estimate", profile.bpm)
         assertTrue("Expected BPM near 120, got ${profile.bpm}", profile.bpm!! in 110f..130f)
         assertTrue("Expected non-empty peakTimesMs", profile.peakTimesMs.isNotEmpty())
-        assertTrue("Expected non-empty speechSegments", profile.speechSegments.isNotEmpty())
+        assertTrue("Isolated 80ms pulses are shorter than active-span minimum", profile.speechSegments.isEmpty())
         assertTrue("Expected peakDbfs > -10dB, got ${profile.peakDbfs}", (profile.peakDbfs ?: -96f) > -10f)
+    }
+
+    @Test
+    fun audioBeatAnalyzer_mergesShortPausesAndDropsIsolatedBlips() {
+        val sampleRate = 16_000
+        val samples = ShortArray(sampleRate * 3)
+        fun activeAudio(startMs: Int, endMs: Int) {
+            val start = startMs * sampleRate / 1000
+            val end = endMs * sampleRate / 1000
+            for (i in start until end) {
+                samples[i] = (kotlin.math.sin(2.0 * Math.PI * 220.0 * (i - start) / sampleRate) * 12_000).toInt().toShort()
+            }
+        }
+
+        // A 150ms pause merges; the next 350ms pause splits.
+        activeAudio(200, 600)
+        activeAudio(750, 1_150)
+        activeAudio(1_500, 1_800)
+        // An isolated 80ms pulse must not become a speech span.
+        activeAudio(2_300, 2_380)
+
+        val profile = AudioBeatAnalyzer.analyzeSamples(samples, sampleRate)
+        assertEquals(listOf(listOf(200L, 1_150L), listOf(1_500L, 1_800L)), profile.speechSegments)
     }
 }
