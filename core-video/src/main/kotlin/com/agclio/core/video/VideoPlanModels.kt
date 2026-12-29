@@ -60,6 +60,8 @@ data class ColorGrade(
     val contrast: Float = 0f,
     val saturation: Float = 0f,
     val preset: String? = null,
+    val lutPath: String? = null,
+    val lutIntensity: Float = 1f,
 ) {
     fun resolved(): Triple<Float, Float, Float> {
         val (pb, pc, ps) = when (preset?.trim()) {
@@ -68,6 +70,11 @@ data class ColorGrade(
             "cinematic" -> Triple(-0.03f, 0.18f, -0.14f)
             "vivid" -> Triple(0.04f, 0.12f, 0.28f)
             "bw" -> Triple(0.0f, 0.16f, -1.0f)
+            "film_kodak" -> Triple(0.03f, 0.14f, 0.18f)
+            "fuji_clean" -> Triple(0.05f, 0.06f, 0.08f)
+            "cyber_neon" -> Triple(-0.04f, 0.24f, 0.36f)
+            "matte_fade" -> Triple(0.06f, -0.12f, -0.18f)
+            "golden_hour" -> Triple(0.06f, 0.10f, 0.24f)
             else -> Triple(0.0f, 0.0f, 0.0f)
         }
         return Triple(
@@ -79,7 +86,8 @@ data class ColorGrade(
 
     fun isIdentity(): Boolean {
         val (b, c, s) = resolved()
-        return kotlin.math.abs(b) < 1e-3f && kotlin.math.abs(c) < 1e-3f && kotlin.math.abs(s) < 1e-3f
+        val hasLut = !lutPath.isNullOrBlank() && lutIntensity > 1e-3f
+        return !hasLut && kotlin.math.abs(b) < 1e-3f && kotlin.math.abs(c) < 1e-3f && kotlin.math.abs(s) < 1e-3f
     }
 }
 
@@ -93,6 +101,36 @@ enum class TransitionKind {
 
     @SerialName("flash_white")
     FLASH_WHITE,
+
+    @SerialName("zoom_in")
+    ZOOM_IN,
+
+    @SerialName("zoom_out")
+    ZOOM_OUT,
+
+    @SerialName("slide_left")
+    SLIDE_LEFT,
+
+    @SerialName("slide_right")
+    SLIDE_RIGHT,
+
+    @SerialName("slide_up")
+    SLIDE_UP,
+
+    @SerialName("wipe_left")
+    WIPE_LEFT,
+
+    @SerialName("circle_iris")
+    CIRCLE_IRIS,
+
+    @SerialName("blur_dissolve")
+    BLUR_DISSOLVE,
+
+    @SerialName("glitch_cut")
+    GLITCH_CUT,
+
+    @SerialName("spin_blur")
+    SPIN_BLUR,
 }
 
 @Serializable

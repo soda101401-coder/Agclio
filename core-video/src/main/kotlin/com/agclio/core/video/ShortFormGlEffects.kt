@@ -585,3 +585,199 @@ internal class ClipMotionMatrixTransformation(
         return matrix
     }
 }
+
+
+/**
+ * GPU `gl-transitions`-style per-clip transition shader covering zoom, push-slide,
+ * directional wipe, circle iris, blur dissolve, glitch cut, and whip-spin blur
+ * across both clip intro ([inKind]/[inDurationUs]) and outro ([outKind]/[outDurationUs]).
+ */
+@OptIn(UnstableApi::class)
+internal class ClipTransitionGlEffect(
+    private val clipDurationUs: Long,
+    private val inKind: TransitionKind = TransitionKind.NONE,
+    private val inDurationUs: Long = 0L,
+    private val outKind: TransitionKind = TransitionKind.NONE,
+    private val outDurationUs: Long = 0L,
+) : GlEffect {
+
+    override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram =
+        TransitionShaderProgram(clipDurationUs, inKind, inDurationUs, outKind, outDurationUs, useHdr)
+
+    private class TransitionShaderProgram(
+        private val clipDurationUs: Long,
+        private val inKind: TransitionKind,
+        private val inDurationUs: Long,
+        private val outKind: TransitionKind,
+        private val outDurationUs: Long,
+        useHdr: Boolean,
+    ) : BaseGlShaderProgram(useHdr, /* texturePoolCapacity= */ 1) {
+
+        private val glProgram: GlProgram = try {
+            GlProgram(MaskGlEffect.VERTEX_SHADER, TRANSITION_FRAGMENT_SHADER).apply {
+                setBufferAttribute(
+                    "aFramePosition",
+                    GlUtil.getNormalizedCoordinateBounds(),
+                    GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE,
+                )
+            }
+        } catch (e: Exception) {
+            throw VideoFrameProcessingException("Failed to compile TransitionShaderProgram", e)
+        }
+
+        private var width = 1
+        private var height = 1
+
+        override fun configure(inputWidth: Int, inputHeight: Int): Size {
+            width = inputWidth.coerceAtLeast(1)
+            height = inputHeight.coerceAtLeast(1)
+            return Size(width, height)
+        }
+
+        override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) {
+            try {
+                var activeCode = 0
+                // progress: 0.0 = fully transitioned/obscured edge, 1.0 = clean normal frame
+                var progress = 1f
+                if (inKind != TransitionKind.NONE && inDurationUs > 0L && presentationTimeUs in 0L..inDurationUs) {
+                    activeCode = kindToCode(inKind)
+                    progress = (presentationTimeUs.toFloat() / inDurationUs.toFloat()).coerceIn(0f, 1f)
+                } else if (outKind != TransitionKind.NONE && outDurationUs > 0L && clipDurationUs > 0L) {
+                    val remaining = clipDurationUs - presentationTimeUs
+                    if (remaining in 0L..outDurationUs) {
+                        activeCode = kindToCode(outKind)
+                        progress = (remaining.toFloat() / outDurationUs.toFloat()).coerceIn(0f, 1f)
+                    }
+                }
+                glProgram.use()
+                glProgram.setSamplerTexIdUniform("uTexSampler", inputTexId, 0)
+                glProgram.setIntUniform("uKind", activeCode)
+                glProgram.setFloatUniform("uProgress", progress)
+                glProgram.setFloatsUniform("uTexelSize", floatArrayOf(1f / width.toFloat(), 1f / height.toFloat()))
+                glProgram.bindAttributesAndUniforms()
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            } catch (e: Exception) {
+                throw VideoFrameProcessingException("TransitionShaderProgram drawFrame failed", e)
+            }
+        }
+
+        override fun release() {
+            super.release()
+            try {
+                glProgram.delete()
+            } catch (_: Exception) {
+            }
+        }
+
+        private fun kindToCode(kind: TransitionKind): Int = when (kind) {
+            TransitionKind.ZOOM_IN -> 1
+            TransitionKind.ZOOM_OUT -> 2
+            TransitionKind.SLIDE_LEFT -> 3
+            TransitionKind.SLIDE_RIGHT -> 4
+            TransitionKind.SLIDE_UP -> 5
+            TransitionKind.WIPE_LEFT -> 6
+            TransitionKind.CIRCLE_IRIS -> 7
+            TransitionKind.BLUR_DISSOLVE -> 8
+            TransitionKind.GLITCH_CUT -> 9
+            TransitionKind.SPIN_BLUR -> 10
+            else -> 0
+        }
+    }
+
+    companion object {
+        private const val TRANSITION_FRAGMENT_SHADER = """
+            #version 100
+            precision mediump float;
+            uniform sampler2D uTexSampler;
+            uniform int uKind;
+            uniform float uProgress;
+            uniform vec2 uTexelSize;
+            varying vec2 vTexSamplingCoord;
+
+            float easeOutCubic(float t) {
+                float inv = 1.0 - clamp(t, 0.0, 1.0);
+                return 1.0 - inv * inv * inv;
+            }
+
+            float hash12(vec2 p) {
+                vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+                p3 += dot(p3, p3.yzx + 33.33);
+                return fract((p3.x + p3.y) * p3.z);
+            }
+
+            void main() {
+                vec2 uv = vTexSamplingCoord;
+                if (uKind == 0 || uProgress >= 0.999) {
+                    gl_FragColor = texture2D(uTexSampler, uv);
+                    return;
+                }
+                float p = easeOutCubic(uProgress);
+                float inv = 1.0 - p;
+
+                if (uKind == 1 || uKind == 2) {
+                    // Zoom In (1) / Zoom Out (2) with radial motion blur
+                    float scale = (uKind == 1) ? mix(1.65, 1.0, p) : mix(0.58, 1.0, p);
+                    vec2 zUv = (uv - 0.5) / scale + 0.5;
+                    vec2 dir = (zUv - 0.5) * (0.055 * inv);
+                    vec4 acc = texture2D(uTexSampler, clamp(zUv, 0.001, 0.999)) * 0.34;
+                    acc += texture2D(uTexSampler, clamp(zUv - dir * 0.5, 0.001, 0.999)) * 0.33;
+                    acc += texture2D(uTexSampler, clamp(zUv - dir, 0.001, 0.999)) * 0.33;
+                    gl_FragColor = vec4(acc.rgb * mix(0.35, 1.0, p), acc.a);
+                } else if (uKind == 3 || uKind == 4 || uKind == 5) {
+                    // Slide Left (3), Slide Right (4), Slide Up (5)
+                    vec2 offset = (uKind == 3) ? vec2(inv, 0.0)
+                        : (uKind == 4) ? vec2(-inv, 0.0)
+                        : vec2(0.0, -inv);
+                    vec2 sUv = uv + offset;
+                    if (sUv.x < 0.0 || sUv.x > 1.0 || sUv.y < 0.0 || sUv.y > 1.0) {
+                        gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+                    } else {
+                        vec2 blur = offset * 0.035;
+                        vec4 c = texture2D(uTexSampler, clamp(sUv, 0.001, 0.999)) * 0.5
+                            + texture2D(uTexSampler, clamp(sUv - blur, 0.001, 0.999)) * 0.5;
+                        gl_FragColor = c;
+                    }
+                } else if (uKind == 6) {
+                    // Soft-feather Wipe Left
+                    float mask = smoothstep(p - 0.08, p + 0.02, 1.0 - uv.x);
+                    vec4 c = texture2D(uTexSampler, uv);
+                    gl_FragColor = vec4(c.rgb * (1.0 - mask), c.a);
+                } else if (uKind == 7) {
+                    // Circle Iris
+                    float d = length(uv - vec2(0.5));
+                    float radius = mix(0.0, 0.85, p);
+                    float mask = 1.0 - smoothstep(radius - 0.04, radius + 0.04, d);
+                    vec4 c = texture2D(uTexSampler, uv);
+                    gl_FragColor = vec4(c.rgb * mask, c.a);
+                } else if (uKind == 8) {
+                    // Blur Dissolve
+                    vec2 r = uTexelSize * (12.0 * inv);
+                    vec4 acc = texture2D(uTexSampler, uv) * 0.24;
+                    acc += texture2D(uTexSampler, clamp(uv + vec2(-r.x, 0.0), 0.001, 0.999)) * 0.19;
+                    acc += texture2D(uTexSampler, clamp(uv + vec2( r.x, 0.0), 0.001, 0.999)) * 0.19;
+                    acc += texture2D(uTexSampler, clamp(uv + vec2(0.0, -r.y), 0.001, 0.999)) * 0.19;
+                    acc += texture2D(uTexSampler, clamp(uv + vec2(0.0,  r.y), 0.001, 0.999)) * 0.19;
+                    gl_FragColor = vec4(acc.rgb * mix(0.15, 1.0, p), acc.a);
+                } else if (uKind == 9) {
+                    // Glitch Cut
+                    float band = floor(uv.y * 18.0);
+                    float shift = (hash12(vec2(band, floor(uProgress * 12.0))) - 0.5) * 0.18 * inv;
+                    vec2 gUv = vec2(fract(uv.x + shift), uv.y);
+                    float r = texture2D(uTexSampler, clamp(gUv + vec2(0.02 * inv, 0.0), 0.001, 0.999)).r;
+                    float g = texture2D(uTexSampler, gUv).g;
+                    float b = texture2D(uTexSampler, clamp(gUv - vec2(0.02 * inv, 0.0), 0.001, 0.999)).b;
+                    gl_FragColor = vec4(vec3(r, g, b) * mix(0.4, 1.0, p), 1.0);
+                } else {
+                    // Spin Blur (10)
+                    float angle = inv * 1.15;
+                    float ca = cos(angle);
+                    float sa = sin(angle);
+                    vec2 centered = uv - 0.5;
+                    vec2 rUv = vec2(centered.x * ca - centered.y * sa, centered.x * sa + centered.y * ca) + 0.5;
+                    vec4 c = texture2D(uTexSampler, clamp(rUv, 0.001, 0.999));
+                    gl_FragColor = vec4(c.rgb * mix(0.3, 1.0, p), c.a);
+                }
+            }
+        """
+    }
+}

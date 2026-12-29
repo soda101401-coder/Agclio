@@ -30,6 +30,8 @@ import com.agclio.core.video.OverlayItem
 import com.agclio.core.video.OverlayKind
 import com.agclio.core.video.PipTrackItem
 import com.agclio.core.video.VisualEffectKind
+import com.agclio.core.video.ColorGrade
+import com.agclio.core.video.TransitionKind
 import com.agclio.core.video.VisualEffectSpec
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsButton
@@ -92,6 +94,142 @@ internal fun VisualEffectsSection(
                 onValueChange = { draftIntensity = it },
                 onValueChangeFinished = { onSelectEffect(active.kind, draftIntensity) },
             )
+        }
+    }
+}
+
+private val TRANSITION_OPTIONS: List<Pair<TransitionKind, String>> = listOf(
+    TransitionKind.NONE to "无转场",
+    TransitionKind.FADE_BLACK to "黑场渐隐",
+    TransitionKind.FLASH_WHITE to "闪白切镜",
+    TransitionKind.ZOOM_IN to "放大冲镜",
+    TransitionKind.ZOOM_OUT to "拉远切镜",
+    TransitionKind.SLIDE_LEFT to "左推切镜",
+    TransitionKind.SLIDE_RIGHT to "右推切镜",
+    TransitionKind.SLIDE_UP to "上滑切镜",
+    TransitionKind.WIPE_LEFT to "擦除左扫",
+    TransitionKind.CIRCLE_IRIS to "圆形光圈",
+    TransitionKind.BLUR_DISSOLVE to "模糊溶图",
+    TransitionKind.GLITCH_CUT to "故障切镜",
+    TransitionKind.SPIN_BLUR to "旋转甩镜",
+)
+
+private val COLOR_PRESET_OPTIONS: List<Pair<String?, String>> = listOf(
+    null to "原片色彩",
+    "cinematic" to "电影青橙",
+    "film_kodak" to "柯达胶片",
+    "fuji_clean" to "富士清新",
+    "golden_hour" to "日落黄金",
+    "warm" to "暖阳通透",
+    "cool" to "冷调质感",
+    "vivid" to "鲜明高饱和",
+    "cyber_neon" to "霓虹夜景",
+    "matte_fade" to "褪色暗房",
+    "bw" to "高对比黑白",
+)
+
+@Composable
+internal fun TransitionsAndColorSection(
+    activeTransition: TransitionKind,
+    activeTransitionMs: Int,
+    activeColorGrade: ColorGrade?,
+    onSelectTransition: (TransitionKind, Int) -> Unit,
+    onSelectColorGrade: (ColorGrade?) -> Unit,
+) {
+    var draftTransMs by remember(activeTransition, activeTransitionMs) {
+        mutableFloatStateOf(activeTransitionMs.coerceIn(120, 800).toFloat())
+    }
+    val grade = activeColorGrade ?: ColorGrade()
+    var draftBrightness by remember(grade.brightness) { mutableFloatStateOf(grade.brightness.coerceIn(-0.5f, 0.5f)) }
+    var draftContrast by remember(grade.contrast) { mutableFloatStateOf(grade.contrast.coerceIn(-0.5f, 0.5f)) }
+    var draftSaturation by remember(grade.saturation) { mutableFloatStateOf(grade.saturation.coerceIn(-1f, 1f)) }
+
+    DsSectionHeader("镜头转场库（12 种 GPU 转场）")
+    UniformOptionGrid(
+        options = TRANSITION_OPTIONS,
+        selected = activeTransition,
+        onSelect = { kind -> onSelectTransition(kind, draftTransMs.roundToInt()) },
+    )
+    if (activeTransition != TransitionKind.NONE) {
+        DsCard(
+            containerColor = dsGroupedCardColor(),
+            contentPadding = PaddingValues(0.dp),
+        ) {
+            LabeledSliderRow(
+                label = "转场时长",
+                valueText = "${draftTransMs.roundToInt()}ms",
+                value = draftTransMs,
+                valueRange = 120f..800f,
+                onValueChange = { draftTransMs = it },
+                onValueChangeFinished = { onSelectTransition(activeTransition, draftTransMs.roundToInt()) },
+            )
+        }
+    }
+
+    DsSectionHeader("电影调色与滤镜（10 种预设 + 手动微调）")
+    UniformOptionGrid(
+        options = COLOR_PRESET_OPTIONS,
+        selected = grade.preset,
+        onSelect = { preset ->
+            onSelectColorGrade(
+                if (preset == null && draftBrightness == 0f && draftContrast == 0f && draftSaturation == 0f && grade.lutPath.isNullOrBlank()) {
+                    null
+                } else {
+                    grade.copy(preset = preset)
+                },
+            )
+        },
+    )
+    DsCard(
+        containerColor = dsGroupedCardColor(),
+        contentPadding = PaddingValues(0.dp),
+    ) {
+        LabeledSliderRow(
+            label = "亮度",
+            valueText = "${(draftBrightness * 100f).roundToInt()}",
+            value = draftBrightness,
+            valueRange = -0.5f..0.5f,
+            onValueChange = { draftBrightness = it },
+            onValueChangeFinished = { onSelectColorGrade(grade.copy(brightness = draftBrightness)) },
+        )
+        SheetRowDivider()
+        LabeledSliderRow(
+            label = "对比度",
+            valueText = "${(draftContrast * 100f).roundToInt()}",
+            value = draftContrast,
+            valueRange = -0.5f..0.5f,
+            onValueChange = { draftContrast = it },
+            onValueChangeFinished = { onSelectColorGrade(grade.copy(contrast = draftContrast)) },
+        )
+        SheetRowDivider()
+        LabeledSliderRow(
+            label = "饱和度",
+            valueText = "${(draftSaturation * 100f).roundToInt()}",
+            value = draftSaturation,
+            valueRange = -1f..1f,
+            onValueChange = { draftSaturation = it },
+            onValueChangeFinished = { onSelectColorGrade(grade.copy(saturation = draftSaturation)) },
+        )
+        if (!grade.isIdentity()) {
+            SheetRowDivider()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.xs),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                DsButton(
+                    text = "重置调色",
+                    onClick = {
+                        draftBrightness = 0f
+                        draftContrast = 0f
+                        draftSaturation = 0f
+                        onSelectColorGrade(null)
+                    },
+                    kind = DsButtonKind.TEXT,
+                    size = DsButtonSize.COMPACT,
+                )
+            }
         }
     }
 }

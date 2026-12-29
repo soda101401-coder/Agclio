@@ -441,6 +441,8 @@ fun VideoStudioScreen(
                     captionFontSummary = "$activeBgLabel · $activeFontLabel",
                     onOpenCaptionFontSheet = { controller.openSheet(VideoStudioSheet.CAPTION) },
                     onSelectVisualEffect = controller::setVisualEffect,
+                    onSelectTransition = controller::setClipTransition,
+                    onSelectColorGrade = controller::setColorGrade,
                     onDismiss = controller::dismissSheet,
                 )
             }

@@ -527,8 +527,15 @@ pub fn compile_shot_sheet_to_patch(sheet: &ShotSheet) -> EditPatch {
                 .map(|kind| ClipTransition {
                     kind,
                     duration_ms: match kind {
-                        TransitionKind::FlashWhite => 180,
-                        TransitionKind::FadeBlack => 280,
+                        TransitionKind::FlashWhite | TransitionKind::GlitchCut => 180,
+                        TransitionKind::ZoomIn | TransitionKind::ZoomOut | TransitionKind::SpinBlur => 240,
+                        TransitionKind::FadeBlack
+                        | TransitionKind::SlideLeft
+                        | TransitionKind::SlideRight
+                        | TransitionKind::SlideUp
+                        | TransitionKind::WipeLeft
+                        | TransitionKind::CircleIris
+                        | TransitionKind::BlurDissolve => 300,
                         TransitionKind::None => 0,
                     },
                 });
@@ -577,8 +584,15 @@ pub fn compile_shot_sheet_to_patch(sheet: &ShotSheet) -> EditPatch {
             .map(|kind| ClipTransition {
                 kind,
                 duration_ms: match kind {
-                    TransitionKind::FlashWhite => 180,
-                    TransitionKind::FadeBlack => 280,
+                    TransitionKind::FlashWhite | TransitionKind::GlitchCut => 180,
+                    TransitionKind::ZoomIn | TransitionKind::ZoomOut | TransitionKind::SpinBlur => 240,
+                    TransitionKind::FadeBlack
+                    | TransitionKind::SlideLeft
+                    | TransitionKind::SlideRight
+                    | TransitionKind::SlideUp
+                    | TransitionKind::WipeLeft
+                    | TransitionKind::CircleIris
+                    | TransitionKind::BlurDissolve => 300,
                     TransitionKind::None => 0,
                 },
             });

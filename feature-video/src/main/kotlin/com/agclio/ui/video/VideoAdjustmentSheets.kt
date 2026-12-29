@@ -42,6 +42,8 @@ import com.agclio.core.video.AudioTrackClip
 import com.agclio.core.video.CropRect
 import com.agclio.core.video.OverlayItem
 import com.agclio.core.video.PipTrackItem
+import com.agclio.core.video.ColorGrade
+import com.agclio.core.video.TransitionKind
 import com.agclio.core.video.VisualEffectKind
 import com.agclio.core.video.EditPlan
 import com.agclio.core.video.EditRequest
@@ -222,6 +224,8 @@ internal fun VideoPackagingSheet(
     captionFontSummary: String = "默认样式 · 系统默认",
     onOpenCaptionFontSheet: () -> Unit = {},
     onSelectVisualEffect: (VisualEffectKind?, Float) -> Unit = { _, _ -> },
+    onSelectTransition: (TransitionKind, Int) -> Unit = { _, _ -> },
+    onSelectColorGrade: (ColorGrade?) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     DsSnapBottomSheet(
@@ -267,9 +271,18 @@ internal fun VideoPackagingSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
 
+            val firstSeg = plan.keptSegments.firstOrNull()
             VisualEffectsSection(
-                activeEffects = plan.keptSegments.firstOrNull()?.effects.orEmpty(),
+                activeEffects = firstSeg?.effects.orEmpty(),
                 onSelectEffect = onSelectVisualEffect,
+            )
+
+            TransitionsAndColorSection(
+                activeTransition = firstSeg?.transitionIn?.kind ?: TransitionKind.NONE,
+                activeTransitionMs = firstSeg?.transitionIn?.durationMs ?: 280,
+                activeColorGrade = firstSeg?.colorGrade,
+                onSelectTransition = onSelectTransition,
+                onSelectColorGrade = onSelectColorGrade,
             )
 
             DsCard(

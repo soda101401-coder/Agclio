@@ -397,6 +397,11 @@ object Media3VideoEngine {
                         .adjustSaturation((s * 100f).coerceIn(-100f, 100f))
                         .build()
                 }
+                grade.lutPath?.takeIf { it.isNotBlank() && grade.lutIntensity > 1e-3f }?.let { path ->
+                    CubeLutParser.parseFile(path)?.let { parsedLut ->
+                        videoEffects += CubeLutGlEffect(parsedLut, grade.lutIntensity)
+                    }
+                }
             }
 
             // Per-clip dip-to-black & flash-white transitions
@@ -418,6 +423,25 @@ object Media3VideoEngine {
             } else 0L
             if (flashInUs > 0L || flashOutUs > 0L) {
                 videoEffects += FlashWhiteRgbMatrix(clipDurUs, flashInUs, flashOutUs)
+            }
+            fun isShaderTransition(k: TransitionKind?): Boolean =
+                k != null && k != TransitionKind.NONE && k != TransitionKind.FADE_BLACK && k != TransitionKind.FLASH_WHITE
+            val shaderInKind = seg.transitionIn?.kind?.takeIf(::isShaderTransition) ?: TransitionKind.NONE
+            val shaderInUs = if (shaderInKind != TransitionKind.NONE) {
+                seg.transitionIn!!.durationMs.coerceIn(80, 2000).toLong() * 1000L
+            } else 0L
+            val shaderOutKind = seg.transitionOut?.kind?.takeIf(::isShaderTransition) ?: TransitionKind.NONE
+            val shaderOutUs = if (shaderOutKind != TransitionKind.NONE) {
+                seg.transitionOut!!.durationMs.coerceIn(80, 2000).toLong() * 1000L
+            } else 0L
+            if (shaderInUs > 0L || shaderOutUs > 0L) {
+                videoEffects += ClipTransitionGlEffect(
+                    clipDurationUs = clipDurUs,
+                    inKind = shaderInKind,
+                    inDurationUs = shaderInUs,
+                    outKind = shaderOutKind,
+                    outDurationUs = shaderOutUs,
+                )
             }
 
             val segHasAudio = assetKind == AssetKind.VIDEO &&

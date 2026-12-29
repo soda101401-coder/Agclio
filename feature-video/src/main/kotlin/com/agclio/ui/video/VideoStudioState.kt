@@ -45,6 +45,9 @@ import com.agclio.core.video.CloudAsrClient
 import com.agclio.core.video.LocalSenseVoiceAsrTranscriber
 import com.agclio.core.video.EditPatch
 import com.agclio.core.video.EditPlan
+import com.agclio.core.video.ClipTransition
+import com.agclio.core.video.ColorGrade
+import com.agclio.core.video.TransitionKind
 import com.agclio.core.video.VisualEffectKind
 import com.agclio.core.video.VisualEffectSpec
 import com.agclio.core.video.AudioTrackClip
@@ -1374,6 +1377,37 @@ class VideoStudioController(
                     ClipEditOp.SetClipEffects(
                         segmentIndex = null,
                         effects = effects,
+                    ),
+                ),
+            ),
+        )
+    }
+
+    fun setClipTransition(kind: TransitionKind, durationMs: Int = 280) {
+        val transition = if (kind == TransitionKind.NONE) {
+            null
+        } else {
+            ClipTransition(kind = kind, durationMs = durationMs.coerceIn(100, 1200))
+        }
+        applyPatch(
+            EditPatch(
+                addClipOps = listOf(
+                    ClipEditOp.SetClipTransition(
+                        segmentIndex = null,
+                        transitionIn = transition,
+                    ),
+                ),
+            ),
+        )
+    }
+
+    fun setColorGrade(grade: ColorGrade?) {
+        applyPatch(
+            EditPatch(
+                addClipOps = listOf(
+                    ClipEditOp.SetClipColor(
+                        segmentIndex = null,
+                        colorGrade = grade,
                     ),
                 ),
             ),

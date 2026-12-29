@@ -141,7 +141,7 @@ impl MediaAsset {
 }
 
 /// Per-clip color grading parameters compiled directly to GPU color effects.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ColorGrade {
     /// Brightness offset in `-1.0..=1.0` (`0.0` = neutral).
@@ -156,6 +156,23 @@ pub struct ColorGrade {
     /// Optional named preset (`warm`, `cool`, `cinematic`, `vivid`, `bw`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preset: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lut_path: Option<String>,
+    #[serde(default = "default_one_f32")]
+    pub lut_intensity: f32,
+}
+
+impl Default for ColorGrade {
+    fn default() -> Self {
+        Self {
+            brightness: 0.0,
+            contrast: 0.0,
+            saturation: 0.0,
+            preset: None,
+            lut_path: None,
+            lut_intensity: 1.0,
+        }
+    }
 }
 
 impl ColorGrade {
@@ -166,6 +183,11 @@ impl ColorGrade {
             Some("cinematic") => (-0.03, 0.18, -0.14),
             Some("vivid") => (0.04, 0.12, 0.28),
             Some("bw") => (0.0, 0.16, -1.0),
+            Some("film_kodak") => (0.03, 0.14, 0.18),
+            Some("fuji_clean") => (0.05, 0.06, 0.08),
+            Some("cyber_neon") => (-0.04, 0.24, 0.36),
+            Some("matte_fade") => (0.06, -0.12, -0.18),
+            Some("golden_hour") => (0.06, 0.10, 0.24),
             _ => (0.0, 0.0, 0.0),
         };
         (
@@ -177,7 +199,8 @@ impl ColorGrade {
 
     pub fn is_identity(&self) -> bool {
         let (b, c, s) = self.resolved();
-        b.abs() < 1e-3 && c.abs() < 1e-3 && s.abs() < 1e-3
+        let has_lut = self.lut_path.as_deref().is_some_and(|p| !p.trim().is_empty()) && self.lut_intensity > 1e-3;
+        !has_lut && b.abs() < 1e-3 && c.abs() < 1e-3 && s.abs() < 1e-3
     }
 }
 
@@ -188,6 +211,16 @@ pub enum TransitionKind {
     None,
     FadeBlack,
     FlashWhite,
+    ZoomIn,
+    ZoomOut,
+    SlideLeft,
+    SlideRight,
+    SlideUp,
+    WipeLeft,
+    CircleIris,
+    BlurDissolve,
+    GlitchCut,
+    SpinBlur,
 }
 
 /// How a cropped clip fills the target output frame.
