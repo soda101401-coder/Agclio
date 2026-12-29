@@ -8,7 +8,6 @@ import kotlinx.coroutines.flow.StateFlow
  * All defaults prioritize high-signal feedback with zero build-plugin requirements.
  */
 data class WebPreviewSettings(
-    val agentMcpEnabled: Boolean = true,
     val agentActionOverlay: Boolean = true,
     val hmrPulseAndFlash: Boolean = true,
     val autoErrorBanner: Boolean = true,
@@ -20,7 +19,6 @@ data class WebPreviewSettings(
 
 object WebPreviewPrefs {
     private const val PREFS_NAME = "web_preview_prefs"
-    private const val KEY_AGENT_MCP_ENABLED = "agent_mcp_enabled"
     private const val KEY_AGENT_OVERLAY = "agent_action_overlay"
     private const val KEY_HMR_PULSE_FLASH = "hmr_pulse_and_flash"
     private const val KEY_AUTO_ERROR_BANNER = "auto_error_banner"
@@ -34,7 +32,6 @@ object WebPreviewPrefs {
         defaultValue = WebPreviewSettings(),
         read = { sp ->
             WebPreviewSettings(
-                agentMcpEnabled = true,
                 agentActionOverlay = sp.getBoolean(KEY_AGENT_OVERLAY, true),
                 hmrPulseAndFlash = sp.getBoolean(KEY_HMR_PULSE_FLASH, true),
                 autoErrorBanner = sp.getBoolean(KEY_AUTO_ERROR_BANNER, true),
@@ -45,7 +42,6 @@ object WebPreviewPrefs {
             )
         },
         write = { next ->
-            putBoolean(KEY_AGENT_MCP_ENABLED, next.agentMcpEnabled)
             putBoolean(KEY_AGENT_OVERLAY, next.agentActionOverlay)
             putBoolean(KEY_HMR_PULSE_FLASH, next.hmrPulseAndFlash)
             putBoolean(KEY_AUTO_ERROR_BANNER, next.autoErrorBanner)
