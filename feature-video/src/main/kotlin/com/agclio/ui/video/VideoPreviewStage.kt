@@ -60,8 +60,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -105,6 +107,7 @@ import com.agclio.core.video.speedAtSource
  * - Center-crop `TextureView` transform + GPU punch-in preview matching [Media3VideoEngine]
  * - Live Compose caption rendering aligned with [EditPlan.safeZone] and [CaptionBitmapOverlay]
  */
+@OptIn(UnstableApi::class)
 @Composable
 internal fun VideoPreviewStage(
     sourceUri: Uri,
@@ -300,6 +303,36 @@ internal fun VideoPreviewStage(
     var loadedVoiceoverUri by remember(voiceoverPlayer) { mutableStateOf<Uri?>(null) }
     val latestOutMs by rememberUpdatedState(currentOutMs)
     val latestCompanionTrack by rememberUpdatedState(activeCompanionAudioTrack)
+
+    // Live WYSIWYG GPU effects (beauty, pro color grading, 3D LUT, shader FX, and masks) on ExoPlayer.
+    val previewLookKey = remember(
+        isComparingOriginal,
+        activeSegment?.colorGrade,
+        activeSegment?.effects,
+        activeSegment?.mask,
+        activeSegment?.cropFitMode,
+    ) {
+        if (isComparingOriginal) {
+            null
+        } else {
+            listOf(
+                activeSegment?.colorGrade,
+                activeSegment?.effects,
+                activeSegment?.mask,
+                activeSegment?.cropFitMode,
+            )
+        }
+    }
+    LaunchedEffect(player, previewLookKey) {
+        val effects = if (isComparingOriginal || activeSegment == null) {
+            emptyList()
+        } else {
+            withContext(Dispatchers.IO) {
+                Media3VideoEngine.buildPreviewVideoEffects(activeSegment)
+            }
+        }
+        runCatching { player.setVideoEffects(effects) }
+    }
 
     // Speed follows the live player position in publishPosition.
     LaunchedEffect(player, activeSegment?.muted, activeSegment?.audioDetached, activeSegment?.volume, isComparingOriginal) {

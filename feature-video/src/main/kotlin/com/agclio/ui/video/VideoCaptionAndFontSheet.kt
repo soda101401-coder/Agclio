@@ -315,6 +315,51 @@ internal fun VideoCaptionSheet(
                 }
                 SheetRowDivider()
                 UniformToggleRow(
+                    title = "逐字高亮（卡拉 OK）",
+                    checked = effectiveStyle.wordHighlight,
+                    onCheckedChange = { enabled ->
+                        onUpdateCaptionStyle(effectiveStyle.copy(wordHighlight = enabled))
+                    },
+                )
+                if (effectiveStyle.wordHighlight) {
+                    SheetRowDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "高亮色",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val highlightSwatches = listOf("#FFD166", "#38BDF8", "#4ADE80", "#FB7185", "#FFFFFF")
+                            if (highlightSwatches.none { it.equals(effectiveStyle.highlightColor, ignoreCase = true) }) {
+                                ColorSwatchDot(hex = effectiveStyle.highlightColor, selected = true, onClick = {})
+                            }
+                            highlightSwatches.forEach { hex ->
+                                ColorSwatchDot(
+                                    hex = hex,
+                                    selected = effectiveStyle.highlightColor.equals(hex, ignoreCase = true),
+                                    onClick = { onUpdateCaptionStyle(effectiveStyle.copy(highlightColor = hex)) },
+                                )
+                            }
+                        }
+                    }
+                    SheetRowDivider()
+                    UniformToggleRow(
+                        title = "当前词弹跳放大",
+                        checked = effectiveStyle.wordPop,
+                        onCheckedChange = { enabled ->
+                            onUpdateCaptionStyle(effectiveStyle.copy(wordPop = enabled))
+                        },
+                    )
+                }
+                SheetRowDivider()
+                UniformToggleRow(
                     title = "显示字幕",
                     checked = selectedPreset != CaptionPreset.OFF,
                     onCheckedChange = { enabled ->

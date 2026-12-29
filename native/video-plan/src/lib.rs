@@ -916,6 +916,9 @@ mod tests {
                     round_radius: -0.2,
                     padding: 2.0,
                 }),
+                word_highlight: false,
+                highlight_color: "#FFD166".to_owned(),
+                word_pop: false,
             }),
             ..Default::default()
         });

@@ -161,7 +161,13 @@ internal fun LiveCaptionOverlay(
             base.copy(alpha = bg.alpha.coerceIn(0f, 1f))
         }
     }
-    val highlightColor = Color(0xFFFFD166)
+    val useWordHighlight = captionStyle?.wordHighlight ?: (preset == CaptionPreset.BOLD_CARD)
+    val useWordPop = useWordHighlight && (captionStyle?.wordPop == true)
+    val highlightColor = remember(captionStyle?.highlightColor) {
+        captionStyle?.highlightColor?.let { hex ->
+            runCatching { Color(android.graphics.Color.parseColor(hex.trim())) }.getOrNull()
+        } ?: Color(0xFFFFD166)
+    }
     val containerShape = DsSquircleShape(AgclioDesign.radii.sm)
     val resolvedFontFamily = fontFamily ?: FontFamily.Default
     val outlineColor = remember(captionStyle?.outlineColor) {
@@ -181,6 +187,15 @@ internal fun LiveCaptionOverlay(
     }
     val textSize = if (preset == CaptionPreset.BOLD_CARD) 14.sp else 13.sp
 
+    val joinedText = remember(lines) { lines.joinToString("\n") }
+    val activeRange = remember(joinedText, caption.words, activeWordIdx, useWordHighlight) {
+        if (useWordHighlight && activeWordIdx >= 0 && caption.words.isNotEmpty()) {
+            CaptionBitmapOverlay.findActiveWordRange(joinedText, caption.words, activeWordIdx)
+        } else {
+            null
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -190,24 +205,57 @@ internal fun LiveCaptionOverlay(
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         if (effectiveBg?.style == CaptionBackgroundStyle.PER_LINE && bgTint != null) {
+            var lineOffset = 0
             lines.forEach { line ->
+                val lineStart = lineOffset
+                val lineEnd = lineStart + line.length
+                lineOffset = lineEnd + 1
+                val localStart = activeRange?.let { maxOf(it.first, lineStart) - lineStart }
+                val localEnd = activeRange?.let { minOf(it.last + 1, lineEnd) - lineStart }
                 Box(
                     modifier = Modifier
                         .clip(containerShape)
                         .background(bgTint)
                         .padding(horizontal = 9.dp, vertical = 3.dp),
                 ) {
-                    Text(
-                        text = line,
-                        color = textColor,
-                        textAlign = TextAlign.Center,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = textSize,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = resolvedFontFamily,
-                            shadow = textShadow,
-                        ),
-                    )
+                    if (localStart != null && localEnd != null && localStart < localEnd) {
+                        val annotatedLine = buildAnnotatedString {
+                            if (localStart > 0) append(line.substring(0, localStart))
+                            withStyle(
+                                SpanStyle(
+                                    color = highlightColor,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = if (useWordPop) textSize * CaptionBitmapOverlay.WORD_POP_SCALE else textSize,
+                                ),
+                            ) {
+                                append(line.substring(localStart, localEnd))
+                            }
+                            if (localEnd < line.length) append(line.substring(localEnd))
+                        }
+                        Text(
+                            text = annotatedLine,
+                            color = textColor,
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = textSize,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = resolvedFontFamily,
+                                shadow = textShadow,
+                            ),
+                        )
+                    } else {
+                        Text(
+                            text = line,
+                            color = textColor,
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = textSize,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = resolvedFontFamily,
+                                shadow = textShadow,
+                            ),
+                        )
+                    }
                 }
             }
         } else {
@@ -233,25 +281,31 @@ internal fun LiveCaptionOverlay(
                 modifier = containerModifier,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (captionStyle == null && caption.words.isNotEmpty() && lines.size == 1 && preset == CaptionPreset.BOLD_CARD) {
+                if (activeRange != null) {
                     val annotated = buildAnnotatedString {
-                        caption.words.forEachIndexed { idx, w ->
-                            val isCurrent = idx == activeWordIdx
-                            withStyle(
-                                SpanStyle(
-                                    color = if (isCurrent) highlightColor else textColor,
-                                    fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.Bold,
-                                ),
-                            ) {
-                                append(w.text)
-                            }
+                        if (activeRange.first > 0) {
+                            append(joinedText.substring(0, activeRange.first))
+                        }
+                        withStyle(
+                            SpanStyle(
+                                color = highlightColor,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = if (useWordPop) textSize * CaptionBitmapOverlay.WORD_POP_SCALE else textSize,
+                            ),
+                        ) {
+                            append(joinedText.substring(activeRange.first, activeRange.last + 1))
+                        }
+                        if (activeRange.last + 1 < joinedText.length) {
+                            append(joinedText.substring(activeRange.last + 1))
                         }
                     }
                     Text(
                         text = annotated,
+                        color = textColor,
                         textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontSize = textSize,
+                            fontWeight = FontWeight.Bold,
                             fontFamily = resolvedFontFamily,
                             shadow = textShadow,
                         ),

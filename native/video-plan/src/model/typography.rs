@@ -247,6 +247,16 @@ pub struct CaptionStyleConfig {
     pub soft_fade_ms: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background: Option<CaptionBackground>,
+    #[serde(default)]
+    pub word_highlight: bool,
+    #[serde(default = "default_highlight_color")]
+    pub highlight_color: String,
+    #[serde(default)]
+    pub word_pop: bool,
+}
+
+fn default_highlight_color() -> String {
+    "#FFD166".to_owned()
 }
 
 impl Default for CaptionStyleConfig {
@@ -259,6 +269,9 @@ impl Default for CaptionStyleConfig {
             outline_width: default_outline_width(),
             soft_fade_ms: default_soft_fade_ms(),
             background: None,
+            word_highlight: false,
+            highlight_color: default_highlight_color(),
+            word_pop: false,
         }
     }
 }
@@ -267,6 +280,7 @@ impl CaptionStyleConfig {
     pub fn clamped(self) -> Self {
         let text_color = sanitize_hex_color(self.text_color, default_text_color);
         let outline_color = sanitize_hex_color(self.outline_color, default_outline_color);
+        let highlight_color = sanitize_hex_color(self.highlight_color, default_highlight_color);
         Self {
             layout: self.layout.map(CaptionLayout::clamped),
             text_color,
@@ -275,6 +289,9 @@ impl CaptionStyleConfig {
             outline_width: self.outline_width.clamp(0.0, 1.0),
             soft_fade_ms: self.soft_fade_ms.min(600),
             background: self.background.map(CaptionBackground::clamped),
+            word_highlight: self.word_highlight,
+            highlight_color,
+            word_pop: self.word_pop,
         }
     }
 }

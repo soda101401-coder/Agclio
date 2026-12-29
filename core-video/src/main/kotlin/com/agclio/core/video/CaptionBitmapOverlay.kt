@@ -9,8 +9,12 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.Layout
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextPaint
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import androidx.annotation.OptIn
 import androidx.media3.common.OverlaySettings
 import androidx.media3.common.util.UnstableApi
@@ -41,6 +45,7 @@ class CaptionBitmapOverlay(
 
     private val emptyBitmap: Bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
     private var currentCueIndex: Int = -1
+    private var currentWordIndex: Int = -1
     private var currentBitmap: Bitmap = emptyBitmap
     private var retiredBitmap: Bitmap? = null
 
@@ -82,6 +87,12 @@ class CaptionBitmapOverlay(
 
     private val useOutline: Boolean = captionStyle?.outline ?: (preset == CaptionPreset.CLEAN)
     private val softFadeMs: Int = (captionStyle?.softFadeMs ?: 0).coerceIn(0, 600)
+    private val useWordHighlight: Boolean =
+        captionStyle?.wordHighlight ?: (preset == CaptionPreset.BOLD_CARD)
+    private val useWordPop: Boolean =
+        useWordHighlight && (captionStyle?.wordPop == true)
+    private val highlightColorInt: Int =
+        parseHexColor(captionStyle?.highlightColor ?: "#FFD166", Color.rgb(0xFF, 0xD1, 0x66))
 
     private val fillPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = captionStyle?.let { parseHexColor(it.textColor, Color.WHITE) } ?: when (preset) {
@@ -135,16 +146,22 @@ class CaptionBitmapOverlay(
         val timeMs = presentationTimeUs / 1000L
         val cue = findActiveCue(timeMs)
         val activeIdx = cue?.index ?: -1
-        if (activeIdx == currentCueIndex) {
+        val activeWordIdx = if (cue != null && useWordHighlight && cue.words.isNotEmpty()) {
+            findActiveWordIndex(cue.words, timeMs)
+        } else {
+            -1
+        }
+        if (activeIdx == currentCueIndex && activeWordIdx == currentWordIndex) {
             return currentBitmap
         }
 
         val previous = currentBitmap
         currentCueIndex = activeIdx
+        currentWordIndex = activeWordIdx
         currentBitmap = if (cue == null) {
             emptyBitmap
         } else {
-            renderCueBitmap(cue)
+            renderCueBitmap(cue, activeWordIdx)
         }
 
         val toRecycle = retiredBitmap
@@ -170,13 +187,51 @@ class CaptionBitmapOverlay(
         return null
     }
 
-    private fun renderCueBitmap(cue: CaptionEvent): Bitmap {
+    private fun renderCueBitmap(cue: CaptionEvent, activeWordIdx: Int = -1): Bitmap {
         val text = if (cue.lines.isNotEmpty()) cue.lines.joinToString("\n") else cue.text
         if (text.isBlank()) return emptyBitmap
 
+        val wordRange = if (useWordHighlight && activeWordIdx >= 0 && cue.words.isNotEmpty()) {
+            findActiveWordRange(text, cue.words, activeWordIdx)
+        } else {
+            null
+        }
+        val fillSequence: CharSequence = if (wordRange != null) {
+            SpannableStringBuilder(text).apply {
+                setSpan(
+                    ForegroundColorSpan(highlightColorInt),
+                    wordRange.first,
+                    wordRange.last + 1,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+                if (useWordPop) {
+                    setSpan(
+                        RelativeSizeSpan(WORD_POP_SCALE),
+                        wordRange.first,
+                        wordRange.last + 1,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                    )
+                }
+            }
+        } else {
+            text
+        }
+        val strokeSequence: CharSequence = if (wordRange != null && useWordPop) {
+            SpannableStringBuilder(text).apply {
+                setSpan(
+                    RelativeSizeSpan(WORD_POP_SCALE),
+                    wordRange.first,
+                    wordRange.last + 1,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+            }
+        } else {
+            text
+        }
+
         val sideMarginFrac = maxOf(safeZone.left, safeZone.right)
         val availWidth = singleWidth ?: (frameWidth * (1f - 2f * sideMarginFrac)).roundToInt().coerceAtLeast(160)
-        val fillLayout = StaticLayout.Builder.obtain(text, 0, text.length, fillPaint, availWidth)
+        val fillLayout = StaticLayout.Builder.obtain(fillSequence, 0, fillSequence.length, fillPaint, availWidth)
             .setAlignment(Layout.Alignment.ALIGN_CENTER)
             .setMaxLines(if (singleWidth == null) Int.MAX_VALUE else 1)
             .setLineSpacing(0f, 1.24f)
@@ -192,7 +247,8 @@ class CaptionBitmapOverlay(
         val padFactor = bg?.padding?.coerceIn(0f, 1f) ?: 0.35f
         val extraFadeEdge = if (bg?.style == CaptionBackgroundStyle.GRADIENT_FADE) textSizePx * 0.65f else 0f
         val padX = if (bg != null) textSizePx * (0.28f + 0.44f * padFactor) + extraFadeEdge else textSizePx * 0.28f
-        val padY = if (bg != null) textSizePx * (0.14f + 0.28f * padFactor) else textSizePx * 0.22f
+        val popExtraY = if (useWordPop) textSizePx * 0.12f else 0f
+        val padY = (if (bg != null) textSizePx * (0.14f + 0.28f * padFactor) else textSizePx * 0.22f) + popExtraY
         val strokePad = if (useOutline) strokePaint.strokeWidth else 0f
 
         val bmpW = ceil(maxLineW + (padX + strokePad) * 2f).toInt().coerceIn(4, frameWidth.coerceAtLeast(4))
@@ -257,7 +313,7 @@ class CaptionBitmapOverlay(
         canvas.save()
         canvas.translate(translateX, translateY)
         if (useOutline) {
-            val strokeLayout = StaticLayout.Builder.obtain(text, 0, text.length, strokePaint, availWidth)
+            val strokeLayout = StaticLayout.Builder.obtain(strokeSequence, 0, strokeSequence.length, strokePaint, availWidth)
                 .setAlignment(Layout.Alignment.ALIGN_CENTER)
                 .setMaxLines(if (singleWidth == null) Int.MAX_VALUE else 1)
                 .setLineSpacing(0f, 1.24f)
@@ -285,6 +341,36 @@ class CaptionBitmapOverlay(
     }
 
     companion object {
+        const val WORD_POP_SCALE: Float = 1.16f
+
+        fun findActiveWordIndex(words: List<CaptionWordTiming>, timeMs: Long): Int {
+            if (words.isEmpty()) return -1
+            var lastStarted = -1
+            for (i in words.indices) {
+                val w = words[i]
+                if (timeMs in w.outStartMs until w.outEndMs) return i
+                if (w.outStartMs <= timeMs) lastStarted = i
+            }
+            return lastStarted
+        }
+
+        fun findActiveWordRange(text: String, words: List<CaptionWordTiming>, activeWordIdx: Int): IntRange? {
+            if (activeWordIdx !in words.indices || text.isEmpty()) return null
+            var cursor = 0
+            for (i in 0..activeWordIdx) {
+                val needle = words[i].text.trim()
+                if (needle.isEmpty()) continue
+                val found = text.indexOf(needle, startIndex = cursor)
+                if (found < 0) return null
+                val endExclusive = found + needle.length
+                if (i == activeWordIdx) {
+                    return found until endExclusive
+                }
+                cursor = endExclusive
+            }
+            return null
+        }
+
         internal fun parseHexColor(hex: String, fallback: Int): Int =
             runCatching { Color.parseColor(hex.trim()) }.getOrDefault(fallback)
 

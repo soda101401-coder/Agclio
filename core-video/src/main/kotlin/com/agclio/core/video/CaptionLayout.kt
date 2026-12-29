@@ -38,6 +38,9 @@ data class CaptionStyleConfig(
     val softFadeMs: Int = 120,
     val background: CaptionBackground? = null,
     val layout: CaptionLayout? = null,
+    val wordHighlight: Boolean = false,
+    val highlightColor: String = "#FFD166",
+    val wordPop: Boolean = false,
 )
 
 @Serializable

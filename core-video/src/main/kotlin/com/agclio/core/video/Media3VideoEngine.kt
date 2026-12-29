@@ -315,24 +315,7 @@ object Media3VideoEngine {
                 )
             }
 
-            // Short-form fragment effects (12 GPU shader effects)
-            fun fxIntensity(kind: VisualEffectKind): Float =
-                seg.effects.firstOrNull { it.kind == kind }?.intensity ?: 0f
-            val vignetteIntensity = fxIntensity(VisualEffectKind.VIGNETTE)
-            val explicitBlur = fxIntensity(VisualEffectKind.BLUR_BG)
-            val isBlurBgFit = seg.cropFitMode == CropFitMode.BLUR_BG
-            val blurIntensity = if (isBlurBgFit) maxOf(explicitBlur, 0.72f) else explicitBlur
-            val glitchIntensity = fxIntensity(VisualEffectKind.GLITCH)
-            val chromaticIntensity = fxIntensity(VisualEffectKind.CHROMATIC)
-            val filmGrainIntensity = fxIntensity(VisualEffectKind.FILM_GRAIN)
-            val bloomIntensity = fxIntensity(VisualEffectKind.BLOOM)
-            val vhsIntensity = fxIntensity(VisualEffectKind.VHS)
-            val radialBlurIntensity = fxIntensity(VisualEffectKind.RADIAL_BLUR)
-            val flashBlackIntensity = fxIntensity(VisualEffectKind.FLASH_BLACK)
-            val pixelateIntensity = fxIntensity(VisualEffectKind.PIXELATE)
-            val neonEdgeIntensity = fxIntensity(VisualEffectKind.NEON_EDGE)
-            val retroWarmIntensity = fxIntensity(VisualEffectKind.RETRO_WARM)
-            val sharpWindowForBlurBg = if (isBlurBgFit) {
+            val sharpWindowForBlurBg = if (seg.cropFitMode == CropFitMode.BLUR_BG) {
                 val croppedW = (cropRect?.let { (it.right - it.left).coerceIn(0.05f, 1f) } ?: 1f) *
                     assetProbe.width.coerceAtLeast(1).toFloat()
                 val croppedH = (cropRect?.let { (it.bottom - it.top).coerceIn(0.05f, 1f) } ?: 1f) *
@@ -352,68 +335,7 @@ object Media3VideoEngine {
             } else {
                 null
             }
-            val hasShaderFx = vignetteIntensity > 1e-3f ||
-                blurIntensity > 1e-3f ||
-                glitchIntensity > 1e-3f ||
-                chromaticIntensity > 1e-3f ||
-                filmGrainIntensity > 1e-3f ||
-                bloomIntensity > 1e-3f ||
-                vhsIntensity > 1e-3f ||
-                radialBlurIntensity > 1e-3f ||
-                flashBlackIntensity > 1e-3f ||
-                pixelateIntensity > 1e-3f ||
-                neonEdgeIntensity > 1e-3f ||
-                retroWarmIntensity > 1e-3f
-            if (hasShaderFx) {
-                videoEffects += ShortFormEffectGlEffect(
-                    vignetteIntensity = vignetteIntensity,
-                    blurIntensity = blurIntensity,
-                    cropRectForBlurBg = sharpWindowForBlurBg,
-                    glitchIntensity = glitchIntensity,
-                    chromaticIntensity = chromaticIntensity,
-                    filmGrainIntensity = filmGrainIntensity,
-                    bloomIntensity = bloomIntensity,
-                    vhsIntensity = vhsIntensity,
-                    radialBlurIntensity = radialBlurIntensity,
-                    flashBlackIntensity = flashBlackIntensity,
-                    pixelateIntensity = pixelateIntensity,
-                    neonEdgeIntensity = neonEdgeIntensity,
-                    retroWarmIntensity = retroWarmIntensity,
-                )
-            }
-
-            // Per-clip GPU shader mask
-            seg.mask?.takeIf { it.kind != MaskKind.NONE }?.let { activeMask ->
-                videoEffects += MaskGlEffect(activeMask)
-            }
-
-            // Per-clip GPU color grading
-            seg.colorGrade?.takeIf { !it.isIdentity() }?.let { grade ->
-                val (b, c, s) = grade.resolved()
-                if (abs(b) > 1e-3f) videoEffects += Brightness(b)
-                if (abs(c) > 1e-3f) videoEffects += Contrast(c)
-                if (abs(s) > 1e-3f) {
-                    videoEffects += HslAdjustment.Builder()
-                        .adjustSaturation((s * 100f).coerceIn(-100f, 100f))
-                        .build()
-                }
-                if (grade.hasProOrBeauty()) {
-                    videoEffects += BeautyAndColorGlEffect(
-                        temperature = grade.temperature,
-                        highlights = grade.highlights,
-                        shadows = grade.shadows,
-                        sharpen = grade.sharpen,
-                        skinSmooth = grade.skinSmooth,
-                        skinWhiten = grade.skinWhiten,
-                        skinRosy = grade.skinRosy,
-                    )
-                }
-                grade.lutPath?.takeIf { it.isNotBlank() && grade.lutIntensity > 1e-3f }?.let { path ->
-                    CubeLutParser.parseFile(path)?.let { parsedLut ->
-                        videoEffects += CubeLutGlEffect(parsedLut, grade.lutIntensity)
-                    }
-                }
-            }
+            appendClipVisualLookEffects(seg, videoEffects, sharpWindowForBlurBg)
 
             // Per-clip dip-to-black & flash-white transitions
             val clipDurUs = seg.outputDurationMs.coerceAtLeast(1L) * 1000L
@@ -793,12 +715,117 @@ object Media3VideoEngine {
             globalVideoEffects += OverlayEffect(overlays)
         }
 
+        val hasAnyAudio = mainSequenceHasAudio || detachedClips.isNotEmpty() || otherAudioClips.isNotEmpty()
+        val globalAudioProcessors = if (hasAnyAudio && plan.targetLufs in -30f..-6f) {
+            listOf<AudioProcessor>(LoudnessNormalizerAudioProcessor(targetLufs = plan.targetLufs))
+        } else {
+            emptyList()
+        }
         val builder = Composition.Builder(sequences)
-            .setEffects(Effects(emptyList(), globalVideoEffects))
+            .setEffects(Effects(globalAudioProcessors, globalVideoEffects))
         compositorSettings?.let { builder.setVideoCompositorSettings(it) }
         val hdrMode = hdrModeOverride ?: VideoExportPolicy.forPlan(plan, resolution).hdrMode
         builder.setHdrMode(hdrMode)
         return builder.build()
+    }
+
+    /**
+     * Builds the per-clip GPU visual look effects (12 fragment shader FX, mask, color grading,
+     * pure-GLSL beauty, and `.cube` 3D LUT) so live ExoPlayer preview matches hardware export 1:1.
+     */
+    @OptIn(UnstableApi::class)
+    fun buildPreviewVideoEffects(segment: KeptSegment?): List<Effect> {
+        if (segment == null) return emptyList()
+        val effects = mutableListOf<Effect>()
+        appendClipVisualLookEffects(segment, effects, sharpWindowForBlurBg = null)
+        return effects
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun appendClipVisualLookEffects(
+        seg: KeptSegment,
+        videoEffects: MutableList<Effect>,
+        sharpWindowForBlurBg: CropRect?,
+    ) {
+        fun fxIntensity(kind: VisualEffectKind): Float =
+            seg.effects.firstOrNull { it.kind == kind }?.intensity ?: 0f
+        val vignetteIntensity = fxIntensity(VisualEffectKind.VIGNETTE)
+        val explicitBlur = fxIntensity(VisualEffectKind.BLUR_BG)
+        val isBlurBgFit = seg.cropFitMode == CropFitMode.BLUR_BG
+        val blurIntensity = if (isBlurBgFit) maxOf(explicitBlur, 0.72f) else explicitBlur
+        val glitchIntensity = fxIntensity(VisualEffectKind.GLITCH)
+        val chromaticIntensity = fxIntensity(VisualEffectKind.CHROMATIC)
+        val filmGrainIntensity = fxIntensity(VisualEffectKind.FILM_GRAIN)
+        val bloomIntensity = fxIntensity(VisualEffectKind.BLOOM)
+        val vhsIntensity = fxIntensity(VisualEffectKind.VHS)
+        val radialBlurIntensity = fxIntensity(VisualEffectKind.RADIAL_BLUR)
+        val flashBlackIntensity = fxIntensity(VisualEffectKind.FLASH_BLACK)
+        val pixelateIntensity = fxIntensity(VisualEffectKind.PIXELATE)
+        val neonEdgeIntensity = fxIntensity(VisualEffectKind.NEON_EDGE)
+        val retroWarmIntensity = fxIntensity(VisualEffectKind.RETRO_WARM)
+
+        val hasShaderFx = vignetteIntensity > 1e-3f ||
+            blurIntensity > 1e-3f ||
+            glitchIntensity > 1e-3f ||
+            chromaticIntensity > 1e-3f ||
+            filmGrainIntensity > 1e-3f ||
+            bloomIntensity > 1e-3f ||
+            vhsIntensity > 1e-3f ||
+            radialBlurIntensity > 1e-3f ||
+            flashBlackIntensity > 1e-3f ||
+            pixelateIntensity > 1e-3f ||
+            neonEdgeIntensity > 1e-3f ||
+            retroWarmIntensity > 1e-3f
+        if (hasShaderFx) {
+            videoEffects += ShortFormEffectGlEffect(
+                vignetteIntensity = vignetteIntensity,
+                blurIntensity = blurIntensity,
+                cropRectForBlurBg = sharpWindowForBlurBg,
+                glitchIntensity = glitchIntensity,
+                chromaticIntensity = chromaticIntensity,
+                filmGrainIntensity = filmGrainIntensity,
+                bloomIntensity = bloomIntensity,
+                vhsIntensity = vhsIntensity,
+                radialBlurIntensity = radialBlurIntensity,
+                flashBlackIntensity = flashBlackIntensity,
+                pixelateIntensity = pixelateIntensity,
+                neonEdgeIntensity = neonEdgeIntensity,
+                retroWarmIntensity = retroWarmIntensity,
+            )
+        }
+
+        // Per-clip GPU shader mask
+        seg.mask?.takeIf { it.kind != MaskKind.NONE }?.let { activeMask ->
+            videoEffects += MaskGlEffect(activeMask)
+        }
+
+        // Per-clip GPU color grading, pure-GLSL beauty, and 3D LUT
+        seg.colorGrade?.takeIf { !it.isIdentity() }?.let { grade ->
+            val (b, c, s) = grade.resolved()
+            if (abs(b) > 1e-3f) videoEffects += Brightness(b)
+            if (abs(c) > 1e-3f) videoEffects += Contrast(c)
+            if (abs(s) > 1e-3f) {
+                videoEffects += HslAdjustment.Builder()
+                    .adjustSaturation((s * 100f).coerceIn(-100f, 100f))
+                    .build()
+            }
+            if (grade.hasProOrBeauty()) {
+                videoEffects += BeautyAndColorGlEffect(
+                    temperature = grade.temperature,
+                    highlights = grade.highlights,
+                    shadows = grade.shadows,
+                    sharpen = grade.sharpen,
+                    skinSmooth = grade.skinSmooth,
+                    skinWhiten = grade.skinWhiten,
+                    skinRosy = grade.skinRosy,
+                )
+            }
+            grade.lutPath?.takeIf { it.isNotBlank() && grade.lutIntensity > 1e-3f }?.let { path ->
+                CubeLutParser.parseFile(path)?.let { parsedLut ->
+                    videoEffects += CubeLutGlEffect(parsedLut, grade.lutIntensity)
+                }
+            }
+        }
     }
 
     /**

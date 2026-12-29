@@ -96,6 +96,9 @@ pub(super) fn tool_definitions() -> Value {
                         "outlineColor": { "type": "string", "description": "Stroke hex color (#RRGGBB, default #0C0C0E)." },
                         "outlineWidth": { "type": "number", "description": "Normalized stroke thickness in 0.0..1.0 (default 0.35; hairline ~0.2, bold ~0.6)." },
                         "softFadeMs": { "type": "integer", "description": "Soft alpha fade-in/out duration in ms (0..600, default 120)." },
+                        "wordHighlight": { "type": "boolean", "description": "Enable karaoke-style active-word highlight using word timestamps (default false)." },
+                        "highlightColor": { "type": "string", "description": "Active-word highlight hex color (#RRGGBB, default #FFD166)." },
+                        "wordPop": { "type": "boolean", "description": "Slightly scale up (1.16x) the currently spoken word when wordHighlight is enabled (default false)." },
                         "background": {
                             "type": "object",
                             "description": "Optional subtitle backdrop strip.",
