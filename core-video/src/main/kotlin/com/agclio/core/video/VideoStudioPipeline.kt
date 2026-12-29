@@ -170,6 +170,37 @@ class VideoStudioPipeline(
 
     suspend fun listSessions(scope: VideoBridgeClient.Scope? = null) = bridgeClient.listSessions(scope)
 
+    fun cloudSyncTargetInfo(): VideoDraftCloudSync.RemoteTargetInfo? =
+        VideoDraftCloudSync.targetInfo(appContext)
+
+    suspend fun listRemoteDrafts(): List<VideoDraftCloudSync.RemoteDraftItem> =
+        VideoDraftCloudSync.listRemoteDrafts(appContext)
+
+    suspend fun uploadDraftToCloud(
+        planId: String,
+        includePrimaryVideo: Boolean = false,
+        scope: VideoBridgeClient.Scope? = null,
+    ): VideoDraftCloudSync.UploadDraftResult = VideoDraftCloudSync.uploadDraft(
+        context = appContext,
+        bridgeClient = bridgeClient,
+        planId = planId,
+        includePrimaryVideo = includePrimaryVideo,
+        scope = scope,
+    )
+
+    suspend fun restoreDraftFromCloud(
+        remoteName: String,
+        scope: VideoBridgeClient.Scope? = null,
+    ): VideoDraftCloudSync.RestoreDraftResult = VideoDraftCloudSync.downloadAndRestoreDraft(
+        context = appContext,
+        bridgeClient = bridgeClient,
+        remoteName = remoteName,
+        scope = scope,
+    )
+
+    suspend fun deleteRemoteDraft(remoteName: String) =
+        VideoDraftCloudSync.deleteRemoteDraft(appContext, remoteName)
+
     suspend fun renameSession(
         planId: String,
         title: String?,

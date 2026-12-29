@@ -12,6 +12,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,111 +21,118 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.agclio.core.video.VideoBridgeClient
+import com.agclio.core.video.VideoDraftCloudSync
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsBottomSheet
+import com.agclio.ui.designsystem.DsButton
+import com.agclio.ui.designsystem.DsButtonKind
+import com.agclio.ui.designsystem.DsButtonSize
 import com.agclio.ui.designsystem.DsConfirmDialog
 import com.agclio.ui.designsystem.DsIconButton
 import com.agclio.ui.designsystem.DsInputDialog
 import com.agclio.ui.designsystem.DsRoundedIcons
+import com.agclio.ui.designsystem.DsSegmentOption
 import com.agclio.ui.designsystem.DsSettingsRow
+import com.agclio.ui.designsystem.DsSlidingSelector
+import com.agclio.ui.designsystem.DsSlidingSelectorSize
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private enum class DraftsSheetTab { LOCAL, CLOUD }
 
 /**
- * Full draft box bottom sheet: lists all persisted video editing sessions,
- * supports switching, renaming, and deleting sessions (including externalized
- * contact sheet blobs on disk).
+ * Full draft box bottom sheet: manages local drafts (switch, rename, delete, upload to cloud)
+ * and zero-server cloud drafts synced via Agclio's configured S3/R2 or WebDAV storage.
  */
 @Composable
 internal fun VideoDraftsSheet(
     sessions: List<VideoBridgeClient.SessionSummary>,
     activePlanId: String?,
     isBusy: Boolean,
+    cloudTarget: VideoDraftCloudSync.RemoteTargetInfo? = null,
+    remoteDrafts: List<VideoDraftCloudSync.RemoteDraftItem> = emptyList(),
+    isCloudSyncing: Boolean = false,
+    cloudSyncStatus: String? = null,
     onOpenSession: (VideoBridgeClient.SessionSummary) -> Unit,
     onRenameSession: (planId: String, newTitle: String) -> Unit,
     onDeleteSession: (planId: String) -> Unit,
+    onRefreshCloud: () -> Unit = {},
+    onUploadToCloud: (planId: String, includePrimaryVideo: Boolean) -> Unit = { _, _ -> },
+    onRestoreFromCloud: (remoteName: String) -> Unit = {},
+    onDeleteRemote: (remoteName: String) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
+    var activeTab by remember { mutableStateOf(DraftsSheetTab.LOCAL) }
     var renamingTarget by remember { mutableStateOf<VideoBridgeClient.SessionSummary?>(null) }
     var deletingTarget by remember { mutableStateOf<VideoBridgeClient.SessionSummary?>(null) }
+    var uploadingTarget by remember { mutableStateOf<VideoBridgeClient.SessionSummary?>(null) }
+    var deletingRemoteTarget by remember { mutableStateOf<VideoDraftCloudSync.RemoteDraftItem?>(null) }
+
+    LaunchedEffect(activeTab, cloudTarget) {
+        if (activeTab == DraftsSheetTab.CLOUD && cloudTarget != null && remoteDrafts.isEmpty() && !isCloudSyncing) {
+            onRefreshCloud()
+        }
+    }
+
+    val subtitleText = if (activeTab == DraftsSheetTab.LOCAL) {
+        "本地 ${sessions.size} 个工程"
+    } else if (cloudTarget != null) {
+        "${cloudTarget.providerLabel} · ${cloudTarget.locationLabel}"
+    } else {
+        "未配置云端存储"
+    }
 
     DsBottomSheet(
         onDismiss = onDismiss,
         title = "草稿箱",
-        subtitle = "共 ${sessions.size} 个工程",
+        subtitle = subtitleText,
     ) {
-        if (sessions.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = AgclioDesign.spacing.xl),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-            ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+        ) {
+            DsSlidingSelector(
+                options = listOf(
+                    DsSegmentOption(DraftsSheetTab.LOCAL, "本地草稿"),
+                    DsSegmentOption(DraftsSheetTab.CLOUD, "云端同步"),
+                ),
+                selected = activeTab,
+                onSelect = { activeTab = it },
+                size = DsSlidingSelectorSize.COMPACT,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            if (!cloudSyncStatus.isNullOrBlank()) {
                 Text(
-                    text = "暂无已保存草稿",
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = cloudSyncStatus,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 460.dp),
-            ) {
-                itemsIndexed(
-                    items = sessions,
-                    key = { _, item -> item.planId },
-                ) { index, item ->
-                    val isCurrent = item.planId == activePlanId
-                    val hasSource = !item.contentUri.isNullOrBlank()
-                    val duration = VideoStudioUiLogic.formatShortDuration(item.outputDurationMs)
-                    val subtitle = buildString {
-                        append("v${item.activeVersion} · $duration · ${item.segmentCount} 段")
-                        if (isCurrent) append(" · 当前")
-                        if (!hasSource) append(" · 原视频不可用")
-                    }
 
-                    DsSettingsRow(
-                        title = item.displayTitle,
-                        subtitle = subtitle,
-                        enabled = !isBusy,
-                        onClick = if (hasSource && !isCurrent) {
-                            {
-                                onOpenSession(item)
-                                onDismiss()
-                            }
-                        } else {
-                            null
-                        },
-                        trailing = {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs),
-                            ) {
-                                DsIconButton(
-                                    icon = DsRoundedIcons.Edit,
-                                    label = "重命名",
-                                    enabled = !isBusy,
-                                    onClick = { renamingTarget = item },
-                                )
-                                DsIconButton(
-                                    icon = DsRoundedIcons.Delete,
-                                    label = "删除",
-                                    tint = MaterialTheme.colorScheme.error,
-                                    enabled = !isBusy,
-                                    onClick = { deletingTarget = item },
-                                )
-                            }
-                        },
-                    )
-
-                    if (index < sessions.lastIndex) {
-                        HorizontalDivider(
-                            thickness = AgclioDesign.stroke.hairline,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                        )
-                    }
-                }
+            if (activeTab == DraftsSheetTab.LOCAL) {
+                LocalDraftsList(
+                    sessions = sessions,
+                    activePlanId = activePlanId,
+                    isBusy = isBusy || isCloudSyncing,
+                    onOpenSession = {
+                        onOpenSession(it)
+                        onDismiss()
+                    },
+                    onUploadClick = { uploadingTarget = it },
+                    onRenameClick = { renamingTarget = it },
+                    onDeleteClick = { deletingTarget = it },
+                )
+            } else {
+                CloudDraftsList(
+                    cloudTarget = cloudTarget,
+                    remoteDrafts = remoteDrafts,
+                    isCloudSyncing = isCloudSyncing,
+                    onRefresh = onRefreshCloud,
+                    onRestore = onRestoreFromCloud,
+                    onDelete = { deletingRemoteTarget = it },
+                )
             }
         }
     }
@@ -158,5 +166,269 @@ internal fun VideoDraftsSheet(
             },
             onDismiss = { deletingTarget = null },
         )
+    }
+
+    uploadingTarget?.let { target ->
+        DsBottomSheet(
+            onDismiss = { uploadingTarget = null },
+            title = "同步草稿到云端",
+            subtitle = target.displayTitle,
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+            ) {
+                Text(
+                    text = "轻工程包仅含时间线、字幕、配音、拼图与配置（几 MB 秒传）；完整包连同原视频打包，换机可直接导出。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                DsButton(
+                    text = "上传轻工程包（推荐）",
+                    onClick = {
+                        onUploadToCloud(target.planId, false)
+                        uploadingTarget = null
+                    },
+                    kind = DsButtonKind.PRIMARY,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                DsButton(
+                    text = "上传完整包（含原视频）",
+                    onClick = {
+                        onUploadToCloud(target.planId, true)
+                        uploadingTarget = null
+                    },
+                    kind = DsButtonKind.SECONDARY,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                DsButton(
+                    text = "取消",
+                    onClick = { uploadingTarget = null },
+                    kind = DsButtonKind.TEXT,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+
+    deletingRemoteTarget?.let { target ->
+        DsConfirmDialog(
+            title = "删除云端草稿",
+            message = "将从云端存储移除 ${target.planId}（${if (target.mode == "full") "完整包" else "轻工程包"}），不影响本机草稿。",
+            confirmLabel = "删除",
+            dismissLabel = "取消",
+            destructive = true,
+            onConfirm = {
+                onDeleteRemote(target.remoteName)
+                deletingRemoteTarget = null
+            },
+            onDismiss = { deletingRemoteTarget = null },
+        )
+    }
+}
+
+@Composable
+private fun LocalDraftsList(
+    sessions: List<VideoBridgeClient.SessionSummary>,
+    activePlanId: String?,
+    isBusy: Boolean,
+    onOpenSession: (VideoBridgeClient.SessionSummary) -> Unit,
+    onUploadClick: (VideoBridgeClient.SessionSummary) -> Unit,
+    onRenameClick: (VideoBridgeClient.SessionSummary) -> Unit,
+    onDeleteClick: (VideoBridgeClient.SessionSummary) -> Unit,
+) {
+    if (sessions.isEmpty()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = AgclioDesign.spacing.xl),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = "暂无已保存草稿",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        return
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 420.dp),
+    ) {
+        itemsIndexed(
+            items = sessions,
+            key = { _, item -> item.planId },
+        ) { index, item ->
+            val isCurrent = item.planId == activePlanId
+            val hasSource = !item.contentUri.isNullOrBlank()
+            val duration = VideoStudioUiLogic.formatShortDuration(item.outputDurationMs)
+            val subtitle = buildString {
+                append("v${item.activeVersion} · $duration · ${item.segmentCount} 段")
+                if (isCurrent) append(" · 当前")
+                if (!hasSource) append(" · 原视频不可用")
+            }
+
+            DsSettingsRow(
+                title = item.displayTitle,
+                subtitle = subtitle,
+                enabled = !isBusy,
+                onClick = if (hasSource && !isCurrent) {
+                    { onOpenSession(item) }
+                } else {
+                    null
+                },
+                trailing = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs),
+                    ) {
+                        DsIconButton(
+                            icon = DsRoundedIcons.Upload,
+                            label = "同步到云端",
+                            enabled = !isBusy,
+                            onClick = { onUploadClick(item) },
+                        )
+                        DsIconButton(
+                            icon = DsRoundedIcons.Edit,
+                            label = "重命名",
+                            enabled = !isBusy,
+                            onClick = { onRenameClick(item) },
+                        )
+                        DsIconButton(
+                            icon = DsRoundedIcons.Delete,
+                            label = "删除",
+                            tint = MaterialTheme.colorScheme.error,
+                            enabled = !isBusy,
+                            onClick = { onDeleteClick(item) },
+                        )
+                    }
+                },
+            )
+
+            if (index < sessions.lastIndex) {
+                HorizontalDivider(
+                    thickness = AgclioDesign.stroke.hairline,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CloudDraftsList(
+    cloudTarget: VideoDraftCloudSync.RemoteTargetInfo?,
+    remoteDrafts: List<VideoDraftCloudSync.RemoteDraftItem>,
+    isCloudSyncing: Boolean,
+    onRefresh: () -> Unit,
+    onRestore: (String) -> Unit,
+    onDelete: (VideoDraftCloudSync.RemoteDraftItem) -> Unit,
+) {
+    if (cloudTarget == null) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = AgclioDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+        ) {
+            Text(
+                text = "尚未配置云端存储",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = "请前往「设置 → 备份与云端」配置 Cloudflare R2 / S3 或 WebDAV（支持坚果云、NAS 或 Alist 挂载的谷歌云盘），即可零成本跨设备同步视频草稿。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        return
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End,
+    ) {
+        DsButton(
+            text = if (isCloudSyncing) "同步中…" else "刷新云端",
+            onClick = onRefresh,
+            kind = DsButtonKind.SECONDARY,
+            size = DsButtonSize.COMPACT,
+            enabled = !isCloudSyncing,
+        )
+    }
+
+    if (remoteDrafts.isEmpty()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = AgclioDesign.spacing.lg),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = if (isCloudSyncing) "正在加载云端草稿…" else "云端暂无草稿，可在「本地草稿」点上传按钮同步",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        return
+    }
+
+    val dateFormat = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 380.dp),
+    ) {
+        itemsIndexed(
+            items = remoteDrafts,
+            key = { _, item -> item.remoteName },
+        ) { index, item ->
+            val modeLabel = if (item.mode == "full") "完整包" else "轻工程包"
+            val sizeLabel = if (item.sizeBytes >= 1024 * 1024) {
+                String.format(Locale.US, "%.1f MB", item.sizeBytes / (1024.0 * 1024.0))
+            } else {
+                String.format(Locale.US, "%.0f KB", (item.sizeBytes / 1024.0).coerceAtLeast(1.0))
+            }
+            val timeLabel = if (item.lastModifiedMs > 0L) dateFormat.format(Date(item.lastModifiedMs)) else ""
+            val sub = listOf(modeLabel, sizeLabel, timeLabel).filter { it.isNotBlank() }.joinToString(" · ")
+
+            DsSettingsRow(
+                title = item.planId,
+                subtitle = sub,
+                enabled = !isCloudSyncing,
+                onClick = { onRestore(item.remoteName) },
+                trailing = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs),
+                    ) {
+                        DsIconButton(
+                            icon = DsRoundedIcons.Download,
+                            label = "下载并恢复",
+                            enabled = !isCloudSyncing,
+                            onClick = { onRestore(item.remoteName) },
+                        )
+                        DsIconButton(
+                            icon = DsRoundedIcons.Delete,
+                            label = "删除云端草稿",
+                            tint = MaterialTheme.colorScheme.error,
+                            enabled = !isCloudSyncing,
+                            onClick = { onDelete(item) },
+                        )
+                    }
+                },
+            )
+
+            if (index < remoteDrafts.lastIndex) {
+                HorizontalDivider(
+                    thickness = AgclioDesign.stroke.hairline,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                )
+            }
+        }
     }
 }

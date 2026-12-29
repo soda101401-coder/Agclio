@@ -747,9 +747,17 @@ fun VideoStudioScreen(
                 sessions = state.recentSessions,
                 activePlanId = state.plan?.planId,
                 isBusy = state.isApplyingPatch,
+                cloudTarget = state.cloudSyncTarget,
+                remoteDrafts = state.remoteDrafts,
+                isCloudSyncing = state.isCloudSyncing,
+                cloudSyncStatus = state.cloudSyncStatus,
                 onOpenSession = controller::openSession,
                 onRenameSession = controller::renameSession,
                 onDeleteSession = controller::deleteSession,
+                onRefreshCloud = controller::refreshRemoteDrafts,
+                onUploadToCloud = controller::uploadDraftToCloud,
+                onRestoreFromCloud = controller::restoreDraftFromCloud,
+                onDeleteRemote = controller::deleteRemoteDraft,
                 onDismiss = controller::dismissSheet,
             )
         }

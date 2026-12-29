@@ -537,6 +537,33 @@ class VideoBridgeClient(
         getJson<PlanEnvelope>("${captured.baseUrl}/api/video/sessions/$planId", captured.headers).snapshot()
     }
 
+    suspend fun exportSessionBundleJson(
+        planId: String,
+        scope: Scope? = null,
+    ): String = scoped(scope) { captured ->
+        val req = Request.Builder()
+            .url("${captured.baseUrl}/api/video/sessions/$planId/bundle")
+            .apply { captured.headers.forEach { (k, v) -> header(k, v) } }
+            .get()
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw IOException("导出草稿包失败 (HTTP ${resp.code}): ${raw.take(200)}")
+            raw
+        }
+    }
+
+    suspend fun importSessionBundleJson(
+        recordJson: String,
+        scope: Scope? = null,
+    ): SessionSnapshot = scoped(scope) { captured ->
+        postJson<PlanEnvelope>(
+            "${captured.baseUrl}/api/video/sessions/bundle/import",
+            captured.headers,
+            recordJson,
+        ).snapshot()
+    }
+
     private inline fun <reified T> getJson(url: String, headers: Map<String, String>): T {
         val req = Request.Builder()
             .url(url)

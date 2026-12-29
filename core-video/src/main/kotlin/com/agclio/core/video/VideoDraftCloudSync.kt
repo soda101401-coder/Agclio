@@ -1,0 +1,192 @@
+package com.agclio.core.video
+
+import android.content.Context
+import com.agclio.data.backup.remote.RemoteBackupProvider
+import com.agclio.data.backup.remote.RemoteBackupStore
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * Zero-server video draft cloud sync reusing Agclio's encrypted [RemoteBackupStore]
+ * (S3 / Cloudflare R2 / OSS / MinIO + WebDAV / Jianguoyun / Alist-mounted Google Drive / NAS).
+ */
+object VideoDraftCloudSync {
+    private const val REMOTE_PREFIX = "vstudio_"
+    private const val REMOTE_SUFFIX = ".agclio-video.zip"
+
+    data class RemoteTargetInfo(
+        val providerLabel: String,
+        val locationLabel: String,
+    )
+
+    data class RemoteDraftItem(
+        val remoteName: String,
+        val planId: String,
+        val mode: String, // "full" or "light"
+        val sizeBytes: Long,
+        val lastModifiedMs: Long,
+    )
+
+    data class UploadDraftResult(
+        val remoteName: String,
+        val planId: String,
+        val title: String,
+        val mode: String,
+        val sizeBytes: Long,
+        val bundledMediaCount: Int,
+        val skippedMediaCount: Int,
+        val target: RemoteTargetInfo,
+    )
+
+    data class RestoreDraftResult(
+        val remoteName: String,
+        val snapshot: VideoBridgeClient.SessionSnapshot,
+        val mode: String,
+        val restoredMediaCount: Int,
+        val missingPrimarySource: Boolean,
+    )
+
+    fun targetInfo(context: Context): RemoteTargetInfo? {
+        val profile = RemoteBackupStore.load(context.applicationContext) ?: return null
+        if (!profile.isConfigured()) return null
+        val label = when (profile.provider) {
+            RemoteBackupProvider.S3 -> if (profile.endpoint.contains("r2.cloudflarestorage.com", ignoreCase = true)) {
+                "Cloudflare R2"
+            } else {
+                "S3 对象存储"
+            }
+            RemoteBackupProvider.WEBDAV -> "WebDAV 云盘"
+        }
+        val location = buildString {
+            if (profile.provider == RemoteBackupProvider.S3 && profile.bucket.isNotBlank()) {
+                append(profile.bucket)
+                if (profile.directory.isNotBlank()) append("/").append(profile.directory)
+            } else {
+                append(profile.directory.ifBlank { "/" })
+            }
+        }
+        return RemoteTargetInfo(providerLabel = label, locationLabel = location)
+    }
+
+    internal fun buildRemoteFileName(planId: String, includePrimaryVideo: Boolean): String {
+        val safeId = planId.trim().filter { it.isLetterOrDigit() || it == '_' || it == '-' }.take(64)
+        require(safeId.isNotEmpty()) { "无效草稿 planId" }
+        val mode = if (includePrimaryVideo) "full" else "light"
+        return "$REMOTE_PREFIX${safeId}_$mode$REMOTE_SUFFIX"
+    }
+
+    internal fun parseRemoteFileName(name: String): Pair<String, String>? {
+        if (!name.startsWith(REMOTE_PREFIX) || !name.endsWith(REMOTE_SUFFIX)) return null
+        val stem = name.removePrefix(REMOTE_PREFIX).removeSuffix(REMOTE_SUFFIX)
+        return when {
+            stem.endsWith("_full") -> stem.removeSuffix("_full") to "full"
+            stem.endsWith("_light") -> stem.removeSuffix("_light") to "light"
+            stem.isNotBlank() -> stem to "light"
+            else -> null
+        }
+    }
+
+    suspend fun listRemoteDrafts(context: Context): List<RemoteDraftItem> = withContext(Dispatchers.IO) {
+        val profile = requireProfile(context)
+        val storage = profile.toStorage()
+        val rawItems = storage.list().getOrElse { err ->
+            throw IOException("读取云端草稿列表失败：${err.message ?: err.javaClass.simpleName}", err)
+        }
+        rawItems.mapNotNull { item ->
+            val parsed = parseRemoteFileName(item.name) ?: return@mapNotNull null
+            RemoteDraftItem(
+                remoteName = item.name,
+                planId = parsed.first,
+                mode = parsed.second,
+                sizeBytes = item.sizeBytes,
+                lastModifiedMs = item.lastModifiedMs,
+            )
+        }.sortedByDescending { it.lastModifiedMs }
+    }
+
+    suspend fun uploadDraft(
+        context: Context,
+        bridgeClient: VideoBridgeClient,
+        planId: String,
+        includePrimaryVideo: Boolean = false,
+        scope: VideoBridgeClient.Scope? = null,
+    ): UploadDraftResult = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        val profile = requireProfile(appContext)
+        val target = targetInfo(appContext) ?: throw IllegalStateException("未配置云端存储")
+        val bundleJson = bridgeClient.exportSessionBundleJson(planId, scope)
+
+        val scratchDir = File(appContext.cacheDir, "video_cloud_sync").apply { mkdirs() }
+        val tempZip = File(scratchDir, "upload_${System.nanoTime()}.agclio-video.zip")
+        try {
+            val packed = VideoDraftBundleCodec.packBundle(
+                context = appContext,
+                bundleEnvelopeJson = bundleJson,
+                outputZip = tempZip,
+                includePrimaryVideo = includePrimaryVideo,
+            )
+            val remoteName = buildRemoteFileName(packed.planId, includePrimaryVideo)
+            profile.toStorage().upload(remoteName, packed.archiveFile).getOrElse { err ->
+                throw IOException("上传云端草稿失败：${err.message ?: err.javaClass.simpleName}", err)
+            }
+            UploadDraftResult(
+                remoteName = remoteName,
+                planId = packed.planId,
+                title = packed.title,
+                mode = packed.mode,
+                sizeBytes = packed.archiveSizeBytes,
+                bundledMediaCount = packed.bundledMediaCount,
+                skippedMediaCount = packed.skippedMediaCount,
+                target = target,
+            )
+        } finally {
+            runCatching { tempZip.delete() }
+        }
+    }
+
+    suspend fun downloadAndRestoreDraft(
+        context: Context,
+        bridgeClient: VideoBridgeClient,
+        remoteName: String,
+        scope: VideoBridgeClient.Scope? = null,
+    ): RestoreDraftResult = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        val profile = requireProfile(appContext)
+        require(parseRemoteFileName(remoteName) != null) { "不支持的云端草稿文件名：$remoteName" }
+
+        val scratchDir = File(appContext.cacheDir, "video_cloud_sync").apply { mkdirs() }
+        val tempZip = File(scratchDir, "download_${System.nanoTime()}.agclio-video.zip")
+        try {
+            profile.toStorage().download(remoteName, tempZip).getOrElse { err ->
+                throw IOException("下载云端草稿失败：${err.message ?: err.javaClass.simpleName}", err)
+            }
+            val unpacked = VideoDraftBundleCodec.unpackBundle(appContext, tempZip)
+            val snapshot = bridgeClient.importSessionBundleJson(unpacked.recordJson, scope)
+            RestoreDraftResult(
+                remoteName = remoteName,
+                snapshot = snapshot,
+                mode = unpacked.mode,
+                restoredMediaCount = unpacked.restoredMediaCount,
+                missingPrimarySource = unpacked.missingPrimarySource,
+            )
+        } finally {
+            runCatching { tempZip.delete() }
+        }
+    }
+
+    suspend fun deleteRemoteDraft(context: Context, remoteName: String) = withContext(Dispatchers.IO) {
+        val profile = requireProfile(context)
+        require(parseRemoteFileName(remoteName) != null) { "不支持的云端草稿文件名：$remoteName" }
+        profile.toStorage().delete(remoteName).getOrElse { err ->
+            throw IOException("删除云端草稿失败：${err.message ?: err.javaClass.simpleName}", err)
+        }
+    }
+
+    private fun requireProfile(context: Context) =
+        RemoteBackupStore.load(context.applicationContext)?.takeIf { it.isConfigured() }
+            ?: throw IllegalStateException(
+                "尚未配置远端云存储。请先前往「设置 → 备份与云端」配置 S3 / Cloudflare R2 或 WebDAV（坚果云 / Alist 挂载谷歌云盘）。",
+            )
+}

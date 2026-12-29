@@ -48,6 +48,7 @@ use export_options::ExportBody;
 mod timeline;
 mod range_edits;
 mod bgm_catalog;
+mod draft_bundle;
 mod sfx_catalog;
 mod sticker_catalog;
 mod storyboard;
@@ -200,6 +201,14 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf, ws_hub
         .route(
             "/api/video/sessions/{plan_id}",
             get(get_session).patch(rename_session).delete(delete_session),
+        )
+        .route(
+            "/api/video/sessions/{plan_id}/bundle",
+            get(draft_bundle::export_bundle_http),
+        )
+        .route(
+            "/api/video/sessions/bundle/import",
+            post(draft_bundle::import_bundle_http).layer(DefaultBodyLimit::max(MAX_SESSION_BODY_BYTES)),
         )
         .route(
             "/api/video/sessions/{plan_id}/assets",
