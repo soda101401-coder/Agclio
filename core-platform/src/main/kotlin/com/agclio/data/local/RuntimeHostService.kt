@@ -350,16 +350,23 @@ class RuntimeHostService : Service() {
         val profile = selected.profile
         scope.launch {
             val result = runCatching {
-                selected.confirm(this@RuntimeHostService)
-                check(RuntimeSharedBridgeScope.selected.value?.let {
-                    it.profile == profile && it.runtimeId == selected.runtimeId &&
-                    it.executorRevision == selected.executorRevision && it.installIdentity == selected.installIdentity
-                } == true) { "Android host control scope changed" }
+                // Browser ticket authorizes this host/profile only. A model's runtime
+                // and native turn are bound later by Rust, not the selected Linux UI.
+                if (kind != "browserTicket") {
+                    selected.confirm(this@RuntimeHostService)
+                    check(RuntimeSharedBridgeScope.selected.value?.let {
+                        it.profile == profile && it.runtimeId == selected.runtimeId &&
+                        it.executorRevision == selected.executorRevision && it.installIdentity == selected.installIdentity
+                    } == true) { "Android host control scope changed" }
+                } else {
+                    check(RuntimeSharedBridgeScope.selected.value?.profile == profile) { "Android browser profile changed" }
+                }
                 val body = org.json.JSONObject(payload)
                 when (kind) {
                     "voiceEndpoint" -> owner.bindVoiceEndpoint(profile, body.getString("slot"),
                         body.getString("leaseId"), body.optJSONObject("endpoint"))
                     "phoneTicket" -> owner.phoneTicket(profile)
+                    "browserTicket" -> owner.browserTicket(profile)
                     "voiceDevice" -> owner.publishVoiceDevice(profile, body)
                     "voiceWorkerPrepare", "voiceWorkerSend", "voiceWorkerSource" -> owner.voiceWorker(profile,
                         VoiceWorkerCommand.entries.single { it.hostName == kind }, body.also {
@@ -384,7 +391,8 @@ class RuntimeHostService : Service() {
             }
             withContext(Dispatchers.Main.immediate) {
                 if (!destroyed && reply.binder in clients) respond(reply, data) {
-                    if (bridgeSession !== owner || bridgePhase != RuntimeSharedBridgePhase.RUNNING)
+                    if (bridgeSession !== owner || bridgePhase != RuntimeSharedBridgePhase.RUNNING ||
+                        (kind == "browserTicket" && RuntimeSharedBridgeScope.selected.value?.profile != profile))
                         putString("error", "Android host owner changed before receipt")
                     else result.fold({ putString("payload", it) }, { putString("error", it.message.orEmpty().take(512)) })
                 }

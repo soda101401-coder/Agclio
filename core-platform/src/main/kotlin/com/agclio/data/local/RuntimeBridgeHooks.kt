@@ -25,6 +25,16 @@ object RuntimeBridgeHooks {
     @Volatile var phoneWorkerFocus: ((PhoneFocusScope) -> Boolean)? = null
     fun selectedPhoneFocus() = phoneWorkerFocus ?: phoneTeamFocus ?: phoneFocus
 
+    /** Exact native browser owner from the authenticated Rust browser socket.
+     * The App registry chooses a renderer using only this owner; no phone focus. */
+    data class BrowserSessionOwner(
+        val profile: String, val provider: String, val runtimeId: String,
+        val conversationId: String, val generation: String, val bridgeGeneration: String = "",
+    )
+    @Volatile var browserToolCatalog: (suspend (Context) -> org.json.JSONArray)? = null
+    @Volatile var executeBrowserTool: (suspend (BrowserSessionOwner, String, String, org.json.JSONObject) -> org.json.JSONObject)? = null
+    @Volatile var retireBrowserHost: (suspend (String) -> Unit)? = null
+
     data class SessionHostReceipt(val result: org.json.JSONObject, val releaseIfUnclaimed: suspend () -> Unit = {})
     @Volatile var executeSessionHostCapability: suspend (Context, org.json.JSONObject) -> SessionHostReceipt = { _, _ ->
         throw java.io.IOException("Platform host capability is not registered")

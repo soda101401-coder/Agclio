@@ -269,6 +269,10 @@ object RustLocalBridge {
             if (serviceOwned) serviceOperation("phoneTicket", profile, JSONObject(), 8)
             else call("/api/local/phone/ticket", JSONObject().put("profile", profile), 5, hostControlHeaders())
 
+        internal fun browserTicket(profile: String): JSONObject =
+            if (serviceOwned) serviceOperation("browserTicket", profile, JSONObject(), 8)
+            else call("/api/local/browser/ticket", JSONObject().put("profile", profile), 5, hostControlHeaders())
+
         /** Only the private platform owner can claim or finish a native video export. */
         suspend fun claimVideoJob(workerId: String, kind: String = "export"): JSONObject? =
             kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) {
@@ -470,6 +474,12 @@ object RustLocalBridge {
             .connectTimeout(15, TimeUnit.SECONDS)
             .pingInterval(30, TimeUnit.SECONDS)
             .build()
+    }
+
+    /** Browser handoff can await the user for ten minutes; the native
+     * browser broker owns the deadline, not a phone transport timeout. */
+    internal val browserWsClient: OkHttpClient by lazy {
+        localWsClient.newBuilder().readTimeout(0, TimeUnit.SECONDS).build()
     }
 
     fun packaged(context: Context): Boolean = RustProcessRuntime.packaged(context) && executable(context).canExecute()

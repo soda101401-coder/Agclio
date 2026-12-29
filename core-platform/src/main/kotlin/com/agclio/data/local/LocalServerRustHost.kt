@@ -272,9 +272,13 @@ private fun LocalServerManager.startRustHostLocked(
             val phone = managerScope.launch(Dispatchers.IO) {
                 maintainPhoneSocket(context.applicationContext, session)
             }
+            val browser = managerScope.launch(Dispatchers.IO) {
+                maintainBrowserSocket(context.applicationContext, session)
+            }
             try {
                 monitorRustHostExit(context.applicationContext, session)
             } finally {
+                browser.cancel()
                 phone.cancel()
             }
         }
@@ -343,6 +347,19 @@ private suspend fun LocalServerManager.monitorRustHostExit(
     session: RustLocalBridge.Session,
 ) {
     session.awaitExit()
+    // A detached UI handle or a transient browser socket failure is not Rust
+    // owner retirement. Destroy only renderers of the confirmed dead Bridge.
+    if (session.processExited) RuntimeBridgeHooks.retireBrowserHost?.let { retire ->
+        managerScope.launch(Dispatchers.IO) {
+            try {
+                retire(session.generation)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.w(TAG, "Native browser host retirement failed", failure)
+            }
+        }
+    }
     val exitedUnexpectedly = rustHostLock.withLock {
         if (rustHost === session && session.processExited) {
             teamHost.value = null
