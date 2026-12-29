@@ -30,6 +30,8 @@ import com.agclio.core.video.PRIMARY_ASSET_ID
 import com.agclio.core.video.PipTrackItem
 import com.agclio.core.video.TransformKeyframe
 import com.agclio.core.video.ShortFormPreset
+import com.agclio.core.video.StemApplyMode
+import com.agclio.data.local.AppVoiceModels
 import com.agclio.core.video.ShotCard
 import com.agclio.core.video.ShotSamplingMode
 import com.agclio.core.video.ShotEntryStatus
@@ -150,6 +152,12 @@ data class VideoStudioUiState(
     val customTtsConfig: OpenAiCompatibleTtsConfig = OpenAiCompatibleTtsConfig(),
     val azureTtsConfig: AzureSpeechTtsConfig = AzureSpeechTtsConfig(),
     val isSynthesizingVoiceover: Boolean = false,
+    val isSpleeterInstalled: Boolean = false,
+    val isDownloadingSpleeter: Boolean = false,
+    val spleeterDownloadProgress: Int? = null,
+    val isSeparatingStems: Boolean = false,
+    val stemSeparationProgress: Float? = null,
+    val stemSeparationStatus: String? = null,
 ) {
     val isBusyIngesting: Boolean get() = ingestStage != null
     val isExporting: Boolean
@@ -302,6 +310,7 @@ class VideoStudioController(
             voiceoverProvider = VideoVoiceoverSynthesizer.loadPreferredProvider(appContext),
             customTtsConfig = OpenAiCompatibleTtsClient.loadConfig(appContext),
             azureTtsConfig = AzureSpeechTtsClient.loadConfig(appContext),
+            isSpleeterInstalled = AppVoiceModels.isSpleeterInstalled(appContext),
         ),
     )
         private set
@@ -908,6 +917,144 @@ class VideoStudioController(
 
     fun setVoiceDenoiseStrength(strength: Float) {
         applyPatch(EditPatch(voiceDenoise = true, voiceDenoiseStrength = strength.coerceIn(0f, 1f)))
+    }
+
+    fun downloadSpleeterModel(useMirror: Boolean = false) {
+        if (state.isDownloadingSpleeter) return
+        state = state.copy(
+            isDownloadingSpleeter = true,
+            spleeterDownloadProgress = 0,
+            stemSeparationStatus = "正在下载 Spleeter 分离模型（约 38 MB）…",
+            errorMessage = null,
+        )
+        scope.launch {
+            val ok = AppVoiceModels.ensureSpleeterModel(
+                context = appContext,
+                useMirror = useMirror,
+                onProgress = { pct, _, _ ->
+                    state = state.copy(
+                        spleeterDownloadProgress = pct,
+                        stemSeparationStatus = "正在下载分离模型 $pct%…",
+                    )
+                },
+            )
+            state = state.copy(
+                isSpleeterInstalled = AppVoiceModels.isSpleeterInstalled(appContext),
+                isDownloadingSpleeter = false,
+                spleeterDownloadProgress = null,
+                stemSeparationStatus = if (ok) "分离模型已就绪，可离线拆人声与伴奏" else null,
+                errorMessage = if (ok) null else "下载 Spleeter 模型失败，请检查网络或稍后重试",
+            )
+        }
+    }
+
+    fun removeSpleeterModel() {
+        if (state.isDownloadingSpleeter || state.isSeparatingStems) return
+        scope.launch {
+            AppVoiceModels.removeSpleeterModel(appContext)
+            state = state.copy(
+                isSpleeterInstalled = false,
+                stemSeparationStatus = "已清理分离模型（释放约 38 MB）",
+            )
+        }
+    }
+
+    fun separatePrimaryStems(mode: StemApplyMode) {
+        val currentPlan = state.plan ?: return
+        val sourceUri = state.sourceUri ?: return
+        if (state.isSeparatingStems || state.isDownloadingSpleeter) return
+        if (!AppVoiceModels.isSpleeterInstalled(appContext)) {
+            state = state.copy(errorMessage = "请先下载 Spleeter 人声/伴奏分离模型")
+            return
+        }
+        state = state.copy(
+            isSeparatingStems = true,
+            stemSeparationProgress = 0.02f,
+            stemSeparationStatus = "正在端侧分离人声与伴奏…",
+            errorMessage = null,
+        )
+        scope.launch {
+            runCatching {
+                pipeline.separateStems(
+                    planId = currentPlan.planId,
+                    sourceUri = sourceUri,
+                    onProgress = { frac ->
+                        state = state.copy(
+                            stemSeparationProgress = frac,
+                            stemSeparationStatus = "正在分离人声与伴奏 ${(frac * 100f).toInt()}%…",
+                        )
+                    },
+                )
+            }.onSuccess { separated ->
+                val updatedUris = state.assetUris.toMutableMap().apply {
+                    put(separated.vocalsAssetId, separated.vocalsUri)
+                    put(separated.accompanimentAssetId, separated.accompanimentUri)
+                }
+                state = state.copy(
+                    assetUris = updatedUris,
+                    isSeparatingStems = false,
+                    stemSeparationProgress = null,
+                )
+                val clips = mutableListOf<com.agclio.core.video.AudioTrackClip>()
+                if (mode == StemApplyMode.KEEP_VOCALS_ONLY || mode == StemApplyMode.SPLIT_BOTH_TRACKS) {
+                    clips += com.agclio.core.video.AudioTrackClip(
+                        trackId = "stem_vocals",
+                        assetId = separated.vocalsAssetId,
+                        role = com.agclio.core.video.AudioTrackRole.DETACHED_VOICE,
+                        srcStartMs = 0L,
+                        srcEndMs = separated.durationMs,
+                        outStartMs = 0L,
+                        outEndMs = separated.durationMs,
+                        volume = 1f,
+                        looping = false,
+                        fadeInMs = 20,
+                        fadeOutMs = 20,
+                        duckUnderSpeech = false,
+                    )
+                }
+                if (mode == StemApplyMode.KEEP_BGM_ONLY || mode == StemApplyMode.SPLIT_BOTH_TRACKS) {
+                    clips += com.agclio.core.video.AudioTrackClip(
+                        trackId = "stem_accompaniment",
+                        assetId = separated.accompanimentAssetId,
+                        role = com.agclio.core.video.AudioTrackRole.BGM,
+                        srcStartMs = 0L,
+                        srcEndMs = separated.durationMs,
+                        outStartMs = 0L,
+                        outEndMs = separated.durationMs,
+                        volume = if (mode == StemApplyMode.SPLIT_BOTH_TRACKS) 0.65f else 1f,
+                        looping = false,
+                        fadeInMs = 30,
+                        fadeOutMs = 40,
+                        duckUnderSpeech = mode == StemApplyMode.SPLIT_BOTH_TRACKS,
+                    )
+                }
+                applyPatch(
+                    EditPatch(
+                        addClipOps = listOf(
+                            ClipEditOp.SetClipAudio(segmentIndex = null, muted = true),
+                        ),
+                        removeAudioTrackIds = listOf("stem_vocals", "stem_accompaniment"),
+                        addAudioTracks = clips,
+                    ),
+                )
+                val label = when (mode) {
+                    StemApplyMode.KEEP_VOCALS_ONLY -> "已提取纯人声并静音原背景音"
+                    StemApplyMode.KEEP_BGM_ONLY -> "已提取纯伴奏并消除原人声"
+                    StemApplyMode.SPLIT_BOTH_TRACKS -> "已拆分为纯人声 + 纯伴奏双轨，可在音轨里独立调音量"
+                }
+                state = state.copy(
+                    stemSeparationStatus = label,
+                    syncBannerMessage = label,
+                )
+            }.onFailure { err ->
+                state = state.copy(
+                    isSeparatingStems = false,
+                    stemSeparationProgress = null,
+                    stemSeparationStatus = null,
+                    errorMessage = err.message ?: "人声/伴奏分离失败",
+                )
+            }
+        }
     }
 
     fun setCropPreset(preset: CropPreset, fitMode: CropFitMode? = null) {

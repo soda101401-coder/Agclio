@@ -49,6 +49,7 @@ data class KokoroVoiceOption(
 object AppVoiceModels {
     const val MODEL_ID = "sensevoice-small-int8"
     const val VAD_MODEL_ID = "silero-vad-v5"
+    const val SPLEETER_MODEL_ID = "sherpa-onnx-spleeter-2stems-fp16"
     const val TTS_MODEL_ID = "kokoro-int8-multi-lang-v1_1"
     const val TTS_V10_MODEL_ID = "kokoro-int8-multi-lang-v1_0"
     const val DEFAULT_TTS_VOICE = "zf_001"
@@ -165,6 +166,8 @@ object AppVoiceModels {
             LocalVoiceInstallTarget.TTS_V10 -> TTS_V10_MODEL_ID
         })
     private fun vadDirectory(context: Context): File = File(root(context), VAD_MODEL_ID)
+    private fun spleeterDirectory(context: Context): File = File(root(context), SPLEETER_MODEL_ID)
+    private val spleeterMutation = Mutex()
 
     private data class Asset(val name: String, val bytes: Long, val sha: String)
     private val sense = listOf(
@@ -213,6 +216,11 @@ object AppVoiceModels {
             "/csukuangfj/kokoro-int8-multi-lang-v1_0/resolve/d384ef19c482b7ada4a247f3441a652c9c3a7c87"
     }
     private const val VAD_SOURCE = "/csukuangfj/vad/resolve/fba88cd2e921609e7675c3aaf51e0b9b295da4bc"
+    private const val SPLEETER_SOURCE = "/csukuangfj/sherpa-onnx-spleeter-2stems-fp16/resolve/93ba771920ade509f8cbd6825b1a90856c797e08"
+    private val spleeterAssets = listOf(
+        Asset("vocals.fp16.onnx", 19681017L, "24cef84aedcd1fe87c0b743ef3370ad34dc1fabf6c9014d6128a75a538c7b668"),
+        Asset("accompaniment.fp16.onnx", 19681024L, "d14cea55793cc531a5875f5f4da08207d1c5ab9292e8e0099a104eecb014fcc0"),
+    )
 
     internal fun voicesFor(target: LocalVoiceInstallTarget): List<String> = when (target) {
         LocalVoiceInstallTarget.TTS_V10 -> KOKORO_V10_VOICES
@@ -233,6 +241,92 @@ object AppVoiceModels {
         val dir = vadDirectory(context)
         val model = File(dir, sileroVad.name)
         return model.takeIf { File(dir, READY).isFile && it.length() == sileroVad.bytes }
+    }
+
+    fun isSpleeterInstalled(context: Context): Boolean = spleeterModelFiles(context) != null
+
+    fun spleeterModelFiles(context: Context): Pair<File, File>? {
+        val dir = spleeterDirectory(context)
+        if (!File(dir, READY).isFile) return null
+        val vocals = File(dir, spleeterAssets[0].name)
+        val acc = File(dir, spleeterAssets[1].name)
+        return if (vocals.length() == spleeterAssets[0].bytes && acc.length() == spleeterAssets[1].bytes) {
+            vocals to acc
+        } else {
+            null
+        }
+    }
+
+    suspend fun ensureSpleeterModel(
+        context: Context,
+        useMirror: Boolean = false,
+        onProgress: (percent: Int, downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _, _ -> },
+    ): Boolean = withContext(Dispatchers.IO) {
+        val app = context.applicationContext
+        if (spleeterModelFiles(app) != null) {
+            val total = spleeterAssets.sumOf { it.bytes }
+            onProgress(100, total, total)
+            return@withContext true
+        }
+        spleeterMutation.withLock {
+            if (spleeterModelFiles(app) != null) {
+                val total = spleeterAssets.sumOf { it.bytes }
+                onProgress(100, total, total)
+                return@withLock true
+            }
+            val base = root(app)
+            if (!base.isDirectory && !base.mkdirs()) return@withLock false
+            val stage = File(base, ".spleeter-download-${UUID.randomUUID()}")
+            if (!stage.mkdir()) return@withLock false
+            val totalBytes = spleeterAssets.sumOf { it.bytes }
+            var completedBefore = 0L
+            try {
+                val hosts = if (useMirror) {
+                    listOf("https://hf-mirror.com", "https://huggingface.co")
+                } else {
+                    listOf("https://huggingface.co", "https://hf-mirror.com")
+                }
+                for (asset in spleeterAssets) {
+                    val dest = File(stage, asset.name)
+                    VoiceModelDownload.download(
+                        downloadClient,
+                        hosts.map { it + SPLEETER_SOURCE + "/" + asset.name },
+                        dest,
+                        asset.sha,
+                        asset.bytes,
+                        asset.bytes,
+                        onProgress = { fileDone, _ ->
+                            val done = (completedBefore + fileDone).coerceAtMost(totalBytes)
+                            val pct = ((done * 100L) / totalBytes.coerceAtLeast(1L)).toInt().coerceIn(0, 99)
+                            onProgress(pct, done, totalBytes)
+                        },
+                        onRetry = {},
+                    )
+                    if (dest.length() != asset.bytes) return@withLock false
+                    completedBefore += asset.bytes
+                }
+                File(stage, READY).writeText("verified")
+                val dir = spleeterDirectory(app)
+                if (dir.exists()) dir.deleteRecursively()
+                Files.move(stage.toPath(), dir.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                onProgress(100, totalBytes, totalBytes)
+                true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                false
+            } finally {
+                if (stage.exists()) stage.deleteRecursively()
+            }
+        }
+    }
+
+    suspend fun removeSpleeterModel(context: Context) = withContext(Dispatchers.IO) {
+        val app = context.applicationContext
+        spleeterMutation.withLock {
+            val dir = spleeterDirectory(app)
+            if (dir.exists()) dir.deleteRecursively()
+        }
     }
 
     internal fun resolveTtsSelection(context: Context, requestedVoice: String): Pair<LocalVoiceInstallTarget, Int> {

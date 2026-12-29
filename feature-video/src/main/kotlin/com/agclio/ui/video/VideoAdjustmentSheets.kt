@@ -51,6 +51,7 @@ import com.agclio.core.video.EditRequest
 import com.agclio.core.video.EditStyle
 import com.agclio.core.video.PRIMARY_ASSET_ID
 import com.agclio.core.video.ShortFormPreset
+import com.agclio.core.video.StemApplyMode
 import com.agclio.core.video.ShotCard
 import com.agclio.core.video.ShotKind
 import com.agclio.core.video.ShotSamplingMode
@@ -221,6 +222,15 @@ internal fun VideoPackagingSheet(
     onToggleDucking: (Boolean) -> Unit,
     onToggleVoiceDenoise: (Boolean) -> Unit,
     onSetVoiceDenoiseStrength: (Float) -> Unit,
+    isSpleeterInstalled: Boolean = false,
+    isDownloadingSpleeter: Boolean = false,
+    spleeterDownloadProgress: Int? = null,
+    isSeparatingStems: Boolean = false,
+    stemSeparationProgress: Float? = null,
+    stemSeparationStatus: String? = null,
+    onDownloadSpleeter: () -> Unit = {},
+    onRemoveSpleeter: () -> Unit = {},
+    onSeparateStems: (StemApplyMode) -> Unit = {},
     onClearOverlays: () -> Unit,
     onClearPipTracks: () -> Unit,
     onClearAudioTracks: () -> Unit,
@@ -315,6 +325,91 @@ internal fun VideoPackagingSheet(
                         onValueChange = { draftStrength = it },
                         onValueChangeFinished = { onSetVoiceDenoiseStrength(draftStrength) },
                     )
+                }
+                SheetRowDivider()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "人声与背景音乐分离（Spleeter）",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stemSeparationStatus ?: if (isSpleeterInstalled) {
+                                    "端侧模型已就绪 · 离线拆出纯人声与纯伴奏"
+                                } else {
+                                    "按需下载 FP16 模型（约 38 MB），不占安装包体积"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (!isSpleeterInstalled) {
+                            DsButton(
+                                text = if (isDownloadingSpleeter) {
+                                    "${spleeterDownloadProgress ?: 0}%"
+                                } else {
+                                    "下载模型"
+                                },
+                                onClick = onDownloadSpleeter,
+                                enabled = !isDownloadingSpleeter,
+                                variant = DsButtonVariant.Primary,
+                                size = DsButtonSize.Compact,
+                            )
+                        } else if (!isSeparatingStems) {
+                            DsButton(
+                                text = "删除模型",
+                                onClick = onRemoveSpleeter,
+                                variant = DsButtonVariant.Secondary,
+                                size = DsButtonSize.Compact,
+                            )
+                        }
+                    }
+                    if (isSpleeterInstalled) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                        ) {
+                            DsButton(
+                                text = if (isSeparatingStems) {
+                                    "分离中 ${((stemSeparationProgress ?: 0f) * 100f).toInt()}%"
+                                } else {
+                                    "只留纯人声"
+                                },
+                                onClick = { onSeparateStems(StemApplyMode.KEEP_VOCALS_ONLY) },
+                                enabled = !isSeparatingStems,
+                                variant = DsButtonVariant.Primary,
+                                size = DsButtonSize.Compact,
+                                modifier = Modifier.weight(1f),
+                            )
+                            DsButton(
+                                text = "只留纯伴奏",
+                                onClick = { onSeparateStems(StemApplyMode.KEEP_BGM_ONLY) },
+                                enabled = !isSeparatingStems,
+                                variant = DsButtonVariant.Secondary,
+                                size = DsButtonSize.Compact,
+                                modifier = Modifier.weight(1f),
+                            )
+                            DsButton(
+                                text = "拆成双轨",
+                                onClick = { onSeparateStems(StemApplyMode.SPLIT_BOTH_TRACKS) },
+                                enabled = !isSeparatingStems,
+                                variant = DsButtonVariant.Secondary,
+                                size = DsButtonSize.Compact,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
                 }
                 if (plan.overlays.isNotEmpty() || plan.pipTracks.isNotEmpty() || plan.audioTracks.isNotEmpty()) {
                     SheetRowDivider()

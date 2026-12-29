@@ -25,6 +25,7 @@ androidxCollection = "1.6.0"
 androidxNavigationevent = "1.2.0"
 okio = "3.18.2"
 androidxMedia3 = "1.11.2"
+onnxRuntimeAndroid = "1.20.0"
 
 [libraries]
 androidx-profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "androidxProfileinstaller" }
@@ -62,6 +63,7 @@ androidx-media3-datasource-okhttp = { module = "androidx.media3:media3-datasourc
 androidx-media3-transformer = { module = "androidx.media3:media3-transformer", version.ref = "androidxMedia3" }
 androidx-media3-effect = { module = "androidx.media3:media3-effect", version.ref = "androidxMedia3" }
 androidx-media3-inspector-frame = { module = "androidx.media3:media3-inspector-frame", version.ref = "androidxMedia3" }
+onnxruntime-android = { module = "com.microsoft.onnxruntime:onnxruntime-android", version.ref = "onnxRuntimeAndroid" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "androidGradlePlugin" }

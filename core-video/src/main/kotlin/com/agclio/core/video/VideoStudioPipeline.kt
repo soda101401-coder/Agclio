@@ -391,6 +391,45 @@ class VideoStudioPipeline(
         }
     }
 
+    data class SeparatedStemAssets(
+        val vocalsAssetId: String,
+        val accompanimentAssetId: String,
+        val vocalsUri: Uri,
+        val accompanimentUri: Uri,
+        val durationMs: Long,
+    )
+
+    suspend fun separateStems(
+        planId: String,
+        sourceUri: Uri,
+        onProgress: (Float) -> Unit = {},
+    ): SeparatedStemAssets {
+        val result = StemSeparatorEngine.separate(
+            context = appContext,
+            sourceUri = sourceUri,
+            onProgress = onProgress,
+        )
+        val vocalsAdded = bridgeClient.addAsset(
+            planId = planId,
+            probe = result.vocalsProbe,
+            kind = AssetKind.AUDIO,
+            label = "纯人声（Spleeter）",
+        )
+        val accAdded = bridgeClient.addAsset(
+            planId = planId,
+            probe = result.accompanimentProbe,
+            kind = AssetKind.AUDIO,
+            label = "纯伴奏（Spleeter）",
+        )
+        return SeparatedStemAssets(
+            vocalsAssetId = vocalsAdded.asset.assetId,
+            accompanimentAssetId = accAdded.asset.assetId,
+            vocalsUri = Uri.fromFile(result.vocalsFile),
+            accompanimentUri = Uri.fromFile(result.accompanimentFile),
+            durationMs = result.durationMs,
+        )
+    }
+
     suspend fun getStoryboard(
         planId: String,
         scope: VideoBridgeClient.Scope? = null,
