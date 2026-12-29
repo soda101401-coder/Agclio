@@ -375,7 +375,8 @@ internal fun ChatViewModel.sendNow(
         recoverDraft(id, true)
     }
     if (origin.acpProvider == null && content.trim().equals("/compact", ignoreCase = true) &&
-        (origin.agent == AgentKind.AGY || (origin.agent == AgentKind.CODEX && batchAttachments.isEmpty()))) {
+        (origin.agent == AgentKind.AGY || origin.agent == AgentKind.DSH ||
+            (origin.agent == AgentKind.CODEX && batchAttachments.isEmpty()))) {
         return if (requestContextCompact(currentCompact(), explicitNative = true)) SendMessageResult.SUBMITTED else SendMessageResult.REJECTED
     }
     if (origin.agent == AgentKind.AGY && origin.acpProvider == null &&

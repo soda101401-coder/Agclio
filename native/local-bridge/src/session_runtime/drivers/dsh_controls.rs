@@ -107,13 +107,15 @@ pub(super) fn confirm_card_result(reply: &Value, card_id: &Value) -> Result<(), 
         Some("settled") if reply["decision"]["cardId"] == *card_id && reply["decision"]["phase"].is_string() => {
             let decision = &reply["decision"];
             match decision["phase"].as_str() {
-                Some("failed" | "unconfirmed") => Err(DriverError::conflict(format!("DSH action card {}: {}",
+                Some("failed" | "unconfirmed") => Err(DriverError::internal(format!("DSH action card {}: {}",
                     decision["phase"].as_str().unwrap_or("unknown"), decision["data"]["errorCode"].as_str().unwrap_or("see native decision")))),
                 _ => Ok(()),
             }
         },
-        Some("refused" | "unconfirmed") => Err(DriverError::conflict(format!("DSH action card {}: {}",
-            reply["status"].as_str().unwrap_or("unknown"), reply["reason"].as_str().unwrap_or("no reason")))),
+        Some("refused") => Err(DriverError::conflict(format!("DSH action card refused: {}",
+            reply["reason"].as_str().unwrap_or("no reason")))),
+        Some("unconfirmed") => Err(DriverError::internal(format!("DSH action card outcome unconfirmed: {}",
+            reply["reason"].as_str().unwrap_or("no reason")))),
         _ => Err(DriverError::internal("DSH did not confirm this action card")),
     }
 }

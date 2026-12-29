@@ -566,10 +566,11 @@ fn project_follow_frame(store: &SessionStore, key: &SessionKey, frame: &Value,ow
                 for rec in records {
                     let ev = rec.get("event").unwrap_or(rec);
                     if !deliverables::project(store, key, ev, owner, rec["seq"].as_u64()) {
-                        project_dsh_durable_event(store, key, ev);
+                        project_dsh_record(store, key, ev, false);
                     }
                     project_dsh_team_terminal(store,key,ev,owner);
                 }
+                compact::project_baseline(store, key, records);
             }
             chat.baseline(store,key,frame);
             let running=frame["projections"]["values"]["running"].as_bool().or_else(||frame["projections"]["running"].as_bool())
@@ -615,6 +616,10 @@ mod measured_usage;
 mod usage_follow;
 
 fn project_dsh_durable_event(store: &SessionStore, key: &SessionKey, ev: &Value) {
+    project_dsh_record(store, key, ev, true);
+}
+
+fn project_dsh_record(store: &SessionStore, key: &SessionKey, ev: &Value, live: bool) {
     let data = ev.get("data").unwrap_or(ev);
     match ev["type"].as_str() {
         Some("turn/start") => {
@@ -631,7 +636,13 @@ fn project_dsh_durable_event(store: &SessionStore, key: &SessionKey, ev: &Value)
             };
             store.apply_delta(key, SessionDelta::RunStateChanged { run_state });
         }
-        Some("message/user" | "user/message") => transcript::project_message(store,key,ev,true),
+        Some("compaction/start" | "compaction/summary" | "compaction/end" | "session/end-seed") =>
+            compact::project_event(store, key, ev, live),
+        Some("message/user" | "user/message") => {
+            if !compact::project_checkpoint(store, key, ev) {
+                transcript::project_message(store,key,ev,true);
+            }
+        },
         Some("message/assistant" | "assistant/message") => transcript::project_message(store,key,ev,false),
         _ => project_dsh_event(store, key, ev),
     }
@@ -674,6 +685,8 @@ fn estimate_deepseek_token_pricing(params: &Value) -> Result<Value, DriverError>
 mod commands;
 #[path = "dsh_controls.rs"]
 mod controls;
+#[path = "dsh_compaction.rs"]
+mod compact;
 #[path = "dsh_interaction.rs"]
 mod interaction;
 #[path = "dsh_owner.rs"]

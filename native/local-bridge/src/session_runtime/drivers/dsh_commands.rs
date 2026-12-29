@@ -58,7 +58,7 @@ impl ProviderDriver for DshDriver {
             supports_rename: true,
             supports_archive: true,
             supports_fork: true,
-            supports_compact: false,
+            supports_compact: true,
             supports_revert: false,
             supports_steer: false,
             supports_queue: true,
@@ -526,6 +526,22 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                 return Err(DriverError::bad_request("DSH set_config requires permissionPreset, provider+model, agentPreset, or mode"));
             }
             Ok(Value::Object(results))
+        })
+    }
+
+    fn compact_session<'a>(
+        &'a self,
+        ctx: &'a DriverContext,
+        key: &'a SessionKey,
+        params: Value,
+    ) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(async move {
+            let ep = self.resolve_session_endpoint(ctx, key, Some(&params), false).await?;
+            self.ensure_session_follow(&ep, key).await?;
+            // DSH's optional command plugin owns admission, execution and the durable result.
+            let reply = self.call_rpc(&ep, "commands/execute", compact::command_args(&key.conversation_id)).await?;
+            compact::confirm_command(&reply)?;
+            Ok(reply)
         })
     }
 

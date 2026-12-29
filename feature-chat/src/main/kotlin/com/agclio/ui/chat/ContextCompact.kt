@@ -122,7 +122,10 @@ internal fun ChatViewModel.requestContextCompact(target: ContextCompact?, explic
             agyBackend.requestContextCompaction(target.hubScope) { declined() }
         } else {
             val backend = backendRegistry.backendOf(target.agent)
-            if (target.agent == AgentKind.CODEX && backend is RustAgentChatBackend) {
+            if (target.agent == AgentKind.DSH) {
+                backendRegistry.rustBackend(com.agclio.data.session.ProviderId.DSH)
+                    ?.compactConversation(target.id, onFailure = { reason -> agentUiHooks.onErrorMessage(reason) }) ?: false
+            } else if (target.agent == AgentKind.CODEX && backend is RustAgentChatBackend) {
                 backend.compactConversation(target.id, onFailure = { declined() })
             } else backend.sendMessageWithReceipt("/compact", onNotSent = { declined() }) {}
         }
