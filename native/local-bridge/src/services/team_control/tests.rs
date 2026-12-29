@@ -151,12 +151,12 @@ fn mailbox_enforces_stop_hold_capability_fallback_and_2s_10s_wakeup_batching() {
         child_session_id: id.to_owned(),
         child_title: id.to_owned(),
         agent_label: "CODEX/gpt-5.3".to_owned(),
-        status: TeamNodeStatus::Completed,
+        status: TeamNodeStatus::Running,
         turns: 1,
         read_only: false,
         worktree_path: None,
         checkpoint_id: Some(format!("cp-{id}")),
-        summary: format!("done {id}"),
+        summary: format!("progress {id}"),
         completed_at_ms: ts,
     };
 
@@ -176,7 +176,7 @@ fn mailbox_enforces_stop_hold_capability_fallback_and_2s_10s_wakeup_batching() {
         false,
     );
     assert_eq!(flushed.len(), 1);
-    assert!(flushed[0].body.contains("2 child agents finished in batch"));
+    assert!(flushed[0].body.contains("2 child agent updates in batch"));
     assert!(flushed[0].body.contains("checkpoint=cp-c1"));
     assert!(flushed[0].body.contains("checkpoint=cp-c2"));
 
@@ -503,4 +503,86 @@ async fn claim_survives_crash_before_supervisor_and_ack_is_durable() {
     let id=plane.inner.lock().unwrap().state.mailbox.iter().find(|m|m.status==MailboxStatus::Dispatching).unwrap().message_id.clone();
     assert!(handle_mailbox(State(plane.clone()),Json(MailboxAction::Ack{message_id:id,delivered:true})).await.status().is_success());
     let recovered=store.load_and_recover(101).unwrap().0;assert_eq!(recovered.mailbox[0].status,MailboxStatus::Uncertain);assert_eq!(recovered.mailbox[1].status,MailboxStatus::Delivered);
+}
+
+#[test]
+fn actionable_wakeups_bypass_quiet_wait_and_never_replace_another_turn() {
+    let mut batches = BTreeMap::new();
+    let mut mailbox = Vec::new();
+    let notice = |status, turns, summary: &str| WakeupNotice {
+        child_session_id:"child".into(),child_title:"Child".into(),agent_label:"Codex".into(),
+        status,turns,read_only:false,worktree_path:None,checkpoint_id:None,
+        summary:summary.to_owned(),completed_at_ms:100,
+    };
+    for (turn, status) in [(1,TeamNodeStatus::Completed),(2,TeamNodeStatus::WaitingInput),(3,TeamNodeStatus::Failed)] {
+        mailbox::buffer_wakeup_notice(&mut batches,"parent".into(),notice(status,turn,&format!("result-{turn}")),100);
+    }
+    assert_eq!(batches["parent"].notices.len(),3);
+    let ready=mailbox::drain_ready_wakeup_batches(&mut batches,&mut mailbox,|_|None,100,false);
+    assert_eq!(ready.len(),1);
+    for turn in [1,2,3] {assert!(ready[0].body.contains(&format!("result-{turn}")));}
+    assert!(mailbox::drain_ready_wakeup_batches(&mut batches,&mut mailbox,|_|None,100,false).is_empty());
+}
+
+#[test]
+fn full_mailbox_keeps_each_actionable_result_until_space_exists() {
+    let mut batches=BTreeMap::new();let mut mailbox=Vec::new();
+    for n in 0..MAX_MAILBOX_PER_RECIPIENT {
+        mailbox::enqueue_message(&mut mailbox,"parent".into(),"sender".into(),DeliveryMode::Queue,None,format!("old-{n}"),false,None,1).unwrap();
+    }
+    for turn in [1,2] {
+        mailbox::buffer_wakeup_notice(&mut batches,"parent".into(),WakeupNotice {
+            child_session_id:"worker".into(),child_title:"Worker".into(),agent_label:"Codex".into(),
+            status:TeamNodeStatus::Completed,turns:turn,read_only:false,worktree_path:None,checkpoint_id:None,
+            summary:format!("completed-{turn}"),completed_at_ms:10,
+        },10);
+        assert!(mailbox::drain_ready_wakeup_batches(&mut batches,&mut mailbox,|_|None,10,false).is_empty());
+    }
+    assert_eq!(batches["parent"].notices.len(),2);
+    let old=mailbox::claim_next_queued(&mut mailbox,"parent",11).unwrap();
+    mailbox::resolve_dispatching(&mut mailbox,&old.message_id,true,11).unwrap();
+    let ready=mailbox::drain_ready_wakeup_batches(&mut batches,&mut mailbox,|_|None,11,false);
+    assert_eq!(ready.len(),1);
+    assert!(ready[0].body.contains("completed-1") && ready[0].body.contains("completed-2"));
+    assert!(batches.is_empty());
+}
+
+#[tokio::test]
+async fn native_terminal_receipt_is_immediately_queued_and_duplicate_observer_only_reads() {
+    use crate::session_runtime::{SessionRuntime,types::{ProviderId,SessionKey,SessionSnapshot}};
+    use serde_json::json;
+    let d=TempDir::new().unwrap();
+    let plane=super::TeamControlPlane::new(d.path().to_path_buf(),crate::services::ws_hub::WsHub::new());
+    plane.load_and_recover().unwrap();
+    let runtime=SessionRuntime::builder().build();
+    plane.attach_session_runtime(runtime.clone());
+    let owner=super::admission::NativeOwner{profile:"work".into(),provider:ProviderId::Codex,
+        conversation_id:"worker".into(),runtime_id:Some("rt".into()),generation:Some("7".into()),execution_id:None};
+    let mut child=sample_node("child","root",Some("root"),TeamNodeStatus::Running);
+    child.native_owner=Some(owner);
+    {
+        let mut inner=plane.inner.lock().unwrap();
+        inner.state.nodes.insert("root".into(),sample_node("root","root",None,TeamNodeStatus::Running));
+        inner.state.nodes.insert("child".into(),child);
+    }
+    let key=SessionKey::validated("work",ProviderId::Codex,"worker").unwrap();
+    let mut snapshot=SessionSnapshot::empty(key);
+    snapshot.native_ext=json!({"teamTurnReceipt":{"turnId":"native-turn","status":"COMPLETED","summary":"result","runtimeId":"rt","generation":"7"}});
+    let mut changes=runtime.store().subscribe_run_changes();
+    runtime.store().replace_snapshot(snapshot);
+    assert!(changes.has_changed().unwrap());changes.borrow_and_update();
+    super::nodes::reconcile_native_turns(&plane);
+    {
+        let inner=plane.inner.lock().unwrap();
+        assert_eq!(inner.state.nodes["child"].status,TeamNodeStatus::Completed);
+        assert_eq!(inner.state.mailbox.len(),1);
+        assert!(inner.state.mailbox[0].body.contains("result"));
+        assert!(inner.state.pending_wakeups.is_empty());
+    }
+    let reply=super::nodes::handle_nodes(axum::extract::State(plane.clone()),axum::Json(
+        super::nodes::NodeAction::TurnFinished{session_id:"child".into(),
+            status:TeamNodeStatus::Completed,summary:"old UI observation".into(),checkpoint_id:None,
+            immediate_wake:false,suppress_wakeup:false})).await;
+    assert_eq!(reply.status(),axum::http::StatusCode::OK);
+    assert_eq!(plane.inner.lock().unwrap().state.mailbox.len(),1);
 }

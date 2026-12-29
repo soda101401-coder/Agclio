@@ -175,7 +175,14 @@ fn prune_delivered(mailbox: &mut Vec<MailboxMessage>) {
     });
 }
 
-/// Buffer a child completion notice into the parent's 2s-quiet / 10s-max coalescing window.
+/// Terminal results and blocked requests are actionable immediately. Only low-priority
+/// progress can wait for the quiet window or replace an older progress observation.
+fn immediate_notice(notice: &WakeupNotice) -> bool {
+    use super::model::TeamNodeStatus;
+    notice.status.is_terminal() || matches!(notice.status, TeamNodeStatus::WaitingApproval | TeamNodeStatus::WaitingInput)
+}
+
+/// Buffer native notices durably until the recipient mailbox can accept them.
 pub fn buffer_wakeup_notice(
     pending_wakeups: &mut BTreeMap<String, PendingWakeupBatch>,
     parent_session_id: String,
@@ -186,12 +193,16 @@ pub fn buffer_wakeup_notice(
         .entry(parent_session_id.clone())
         .and_modify(|batch| {
             batch.last_enqueued_ms = batch.last_enqueued_ms.max(now_ms);
-            // Deduplicate if the same child sends multiple updates inside the same batch window.
-            if let Some(existing) = batch
-                .notices
-                .iter_mut()
-                .find(|n| n.child_session_id == notice.child_session_id)
-            {
+            // A full mailbox must not collapse separate completed turns into the most recent
+            // result. Only replace the same actionable observation or a low-priority status.
+            if let Some(existing) = batch.notices.iter_mut().find(|n| {
+                n.child_session_id == notice.child_session_id
+                    && if immediate_notice(&notice) {
+                        n.turns == notice.turns && n.status == notice.status
+                    } else {
+                        !immediate_notice(n)
+                    }
+            }) {
                 *existing = notice.clone();
             } else {
                 batch.notices.push(notice.clone());
@@ -205,8 +216,8 @@ pub fn buffer_wakeup_notice(
         });
 }
 
-/// Drain all parent wakeup batches whose quiet window (2s) or max wait (10s) has elapsed
-/// (or all batches when `force_all` is true), compiling each into one coalesced mailbox message.
+/// Drain actionable batches immediately; low-priority-only batches wait 2s quiet / 10s max.
+/// A ready batch becomes one durable mailbox message, never a direct success claim.
 pub fn drain_ready_wakeup_batches(
     pending_wakeups: &mut BTreeMap<String, PendingWakeupBatch>,
     mailbox: &mut Vec<MailboxMessage>,
@@ -234,6 +245,7 @@ pub fn drain_wakeup_batches_filtered(
                 }
             }
             force_all
+                || batch.notices.iter().any(immediate_notice)
                 || now_ms.saturating_sub(batch.last_enqueued_ms) >= WAKEUP_QUIET_WINDOW_MS
                 || now_ms.saturating_sub(batch.first_enqueued_ms) >= WAKEUP_MAX_WAIT_MS
         })
@@ -255,6 +267,7 @@ pub fn drain_wakeup_batches_filtered(
             "team-control-batch".to_owned()
         };
         let caps = parent_caps_lookup(&parent_id);
+        let source_turn = (batch.notices.len() == 1).then(|| batch.notices[0].turns);
         match enqueue_message(
             mailbox,
             parent_id.clone(),
@@ -263,7 +276,7 @@ pub fn drain_wakeup_batches_filtered(
             caps.as_ref(),
             body,
             true,
-            None,
+            source_turn,
             now_ms,
         ) {
             Ok(enqueued) => flushed.push(enqueued.message),
@@ -281,7 +294,7 @@ pub fn format_wakeup_batch(batch: &PendingWakeupBatch) -> String {
         return format_single_notice(&batch.notices[0]);
     }
     let mut out = format!(
-        "[Team Child Update] {} child agents finished in batch:\n",
+        "[Team Child Update] {} child agent updates in batch:\n",
         batch.notices.len()
     );
     for (idx, notice) in batch.notices.iter().enumerate() {

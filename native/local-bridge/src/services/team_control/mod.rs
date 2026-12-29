@@ -1,7 +1,7 @@
 //! Headless Rust Team Control Plane & Lifecycle Manager.
 //!
 //! Owns durable team tree state, crash-safe atomic persistence,
-//! durable mailbox with Stop-hold & 2s/10s wakeup coalescing, WaitingOn
+//! durable mailbox with immediate actionable wakeups & bounded progress coalescing, WaitingOn
 //! dependency graph with loop suppression, cycle-checked Task DAG, per-node
 //! shadow-git checkpoint refs, and monotonic `{epoch, seq}` cursor replay.
 
@@ -170,19 +170,36 @@ impl TeamControlPlane {
     /// Spawn the background lifecycle supervisor loop (wakeup coalescer + periodic flush).
     pub fn start_supervisor(&self, mut shutdown: watch::Receiver<bool>) -> TeamControlHandle {
         let plane = self.clone();
+        let mut run_changes = self.session_runtime().map(|runtime| runtime.store().subscribe_run_changes());
         let task = tokio::spawn(async move {
             let mut ticker = tokio::time::interval(Duration::from_millis(SUPERVISOR_TICK_MS));
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            // Reconcile the initial snapshot once; subsequent native terminal receipts
+            // use the existing run observation signal, not a periodic native probe.
+            let p=plane.clone();
+            let _=tokio::task::spawn_blocking(move||nodes::reconcile_native_turns(&p)).await;
             loop {
                 tokio::select! {
+                    changed = async {
+                        match run_changes.as_mut() {
+                            Some(receiver) => receiver.changed().await,
+                            None => std::future::pending().await,
+                        }
+                    } => {
+                        if changed.is_err() { run_changes=None; continue; }
+                        let p=plane.clone();
+                        let _=tokio::task::spawn_blocking(move||nodes::reconcile_native_turns(&p)).await;
+                    }
                     _ = ticker.tick() => {
-                        let p = plane.clone();
-                        let _=tokio::task::spawn_blocking(move||{nodes::reconcile_native_turns(&p);p.tick_supervisor(now_ms())}).await;
+                        let p=plane.clone();
+                        let fallback=run_changes.is_none();
+                        let _=tokio::task::spawn_blocking(move||{
+                            if fallback { nodes::reconcile_native_turns(&p); }
+                            p.tick_supervisor(now_ms())
+                        }).await;
                     }
                     changed = shutdown.changed() => {
-                        if changed.is_err() || *shutdown.borrow() {
-                            break;
-                        }
+                        if changed.is_err() || *shutdown.borrow() { break; }
                     }
                 }
             }
@@ -221,43 +238,29 @@ impl TeamControlPlane {
         }
     }
 
-    /// Flush ready 2s/10s wakeup batches and persist dirty state to disk.
+    /// Low-priority flush or retained urgent result retry. Persist before broadcasting.
     pub fn tick_supervisor(&self, ts: u64) -> std::io::Result<usize> {
-        let (flushed_count, snapshot_to_save) = {
-            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            let inner = &mut *guard;
-            let nodes_ref = &inner.state.nodes;
-            let flushed = mailbox::drain_ready_wakeup_batches(
-                &mut inner.state.pending_wakeups,
-                &mut inner.state.mailbox,
-                |parent_id| nodes_ref.get(parent_id).map(|n| n.capabilities.clone()),
-                ts,
-                false,
+        let _save=self.save_lock.lock().unwrap_or_else(|e|e.into_inner());
+        let mut guard=self.inner.lock().unwrap_or_else(|e|e.into_inner());
+        let inner=&mut *guard;
+        let mut flushed_count=0;
+        if !inner.state.pending_wakeups.is_empty() {
+            let before=inner.state.clone();
+            let nodes_ref=&inner.state.nodes;
+            let flushed=mailbox::drain_ready_wakeup_batches(
+                &mut inner.state.pending_wakeups,&mut inner.state.mailbox,
+                |parent_id|nodes_ref.get(parent_id).map(|n|n.capabilities.clone()),ts,false,
             );
-            Self::emit_flushed_wakeups(inner, &flushed, ts, &self.ws_hub);
             if !flushed.is_empty() {
-                inner.mark_dirty();
+                self.persist_locked_mutation(inner,before,ts)?;
+                Self::emit_flushed_wakeups(inner,&flushed,ts,&self.ws_hub);
+                flushed_count=flushed.len();
             }
-            let snapshot = if inner.is_dirty() {
-                inner.state.updated_at_ms = ts;
-                Some((inner.dirty_gen, inner.state.clone()))
-            } else {
-                None
-            };
-            (flushed.len(), snapshot)
-        };
-
-        if let Some((captured_gen, state_snapshot)) = snapshot_to_save {
-            let _save_guard = self.save_lock.lock().unwrap_or_else(|e| e.into_inner());
-            let already_saved = {
-                let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-                captured_gen <= guard.saved_gen
-            };
-            if !already_saved {
-                self.store.save(&state_snapshot)?;
-                let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-                guard.saved_gen = guard.saved_gen.max(captured_gen);
-            }
+        }
+        if inner.is_dirty() {
+            inner.state.updated_at_ms=ts;
+            self.store.save(&inner.state)?;
+            inner.saved_gen=inner.dirty_gen;
         }
         Ok(flushed_count)
     }

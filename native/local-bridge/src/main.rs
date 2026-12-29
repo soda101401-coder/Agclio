@@ -545,10 +545,8 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             if let Err(err) = tc_plane.load_and_recover() {
                 eprintln!("[agclio:main] team control plane recovery warning: {err}");
             }
-            let tc_handle = tc_plane.start_supervisor(shutdown_requested.subscribe());
             protected = protected.merge(tc_plane.routes());
             capabilities.push("team-control-v1");
-            team_control_cleanup = Some(tc_handle);
             team_control_plane = Some(tc_plane);
             native_mcp_work=Some(state.clone());
             Some((state, address))
@@ -757,6 +755,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         residency_host=session_rt.host_requests_handle();
         if let Some(ref tc_plane) = team_control_plane {
             tc_plane.attach_session_runtime(session_rt.clone());
+            team_control_cleanup = Some(tc_plane.start_supervisor(shutdown_requested.subscribe()));
         }
         protected = protected.merge(session_rt.routes());
         if agy_hub_cleanup.is_some() { capabilities.push("agy-native-auth-stream-v2"); }

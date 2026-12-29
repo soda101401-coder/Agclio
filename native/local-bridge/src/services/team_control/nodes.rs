@@ -70,14 +70,19 @@ fn native_terminal(plane:&TeamControlPlane,node:&TeamNodeRecord)->Option<(String
     if owner.provider==ProviderId::Acp {if owner.execution_id.is_none()||receipt["executionId"].as_str()!=owner.execution_id.as_deref(){return None}}
     else {let observed=receipt["generation"].as_str().map(str::to_owned).or_else(||receipt["generation"].as_u64().map(|v|v.to_string()));if owner.generation.is_none()||observed!=owner.generation{return None}}
     let turn=receipt["turnId"].as_str().filter(|id|!id.is_empty())?.to_owned();
-    if node.last_native_turn_id.as_deref()==Some(turn.as_str()){return None}
     let status=match receipt["status"].as_str()?{"COMPLETED"=>TeamNodeStatus::Completed,"FAILED"=>TeamNodeStatus::Failed,"CANCELLED"=>TeamNodeStatus::Cancelled,_=>return None};
     Some((turn,status,receipt["summary"].as_str().unwrap_or("").to_owned()))
 }
 
 pub(super) fn reconcile_native_turns(plane:&TeamControlPlane){
     let nodes={let guard=plane.inner.lock().unwrap_or_else(|e|e.into_inner());guard.state.nodes.values().filter(|n|n.parent_session_id.is_some()&&n.native_owner.is_some()&&(!n.status.is_terminal()||n.status==TeamNodeStatus::Interrupted)).cloned().collect::<Vec<_>>()};
-    for node in nodes {if let Some((_,status,summary))=native_terminal(plane,&node){let _=apply_node_action(plane,NodeAction::TurnFinished{session_id:node.session_id,status,summary,checkpoint_id:None,immediate_wake:false,suppress_wakeup:node.status==TeamNodeStatus::Interrupted});}}
+    for node in nodes {
+        if let Some((turn,status,summary))=native_terminal(plane,&node) {
+            if node.last_native_turn_id.as_deref()!=Some(turn.as_str()) {
+                let _=apply_node_action(plane,NodeAction::TurnFinished{session_id:node.session_id,status,summary,checkpoint_id:None,immediate_wake:false,suppress_wakeup:node.status==TeamNodeStatus::Interrupted});
+            }
+        }
+    }
 }
 
 pub(super) async fn handle_nodes(
@@ -226,7 +231,12 @@ fn apply_node_action(plane:&TeamControlPlane,req:NodeAction)->Response {
             };
 
             let (status,summary,native_turn)=if existing.native_owner.is_some(){
-                let Some((turn,actual,actual_summary))=native_terminal(plane,&existing) else {return err_json(StatusCode::CONFLICT,"Native Team terminal is not confirmed or was already observed");};
+                let Some((turn,actual,actual_summary))=native_terminal(plane,&existing) else {return err_json(StatusCode::CONFLICT,"Native Team terminal is not confirmed");};
+                // The event-driven Rust reconciler and the original host observer may see
+                // the same native turn. Return the committed row; never enqueue it twice.
+                if existing.last_native_turn_id.as_deref()==Some(turn.as_str()) {
+                    return ok_json(json!({"node":existing,"already_observed":true}));
+                }
                 (actual,actual_summary,Some(turn))
             }else{(status,summary,None)};
             let waiting_summary = graph::compute_waiting_on(
@@ -316,14 +326,14 @@ fn apply_node_action(plane:&TeamControlPlane,req:NodeAction)->Response {
                 buffered_for.push(target_parent);
             }
 
-            if immediate_wake && !buffered_for.is_empty() {
+            if !buffered_for.is_empty() {
                 let nodes_ref = &inner.state.nodes;
                 flushed_messages = mailbox::drain_wakeup_batches_filtered(
                     &mut inner.state.pending_wakeups,
                     &mut inner.state.mailbox,
                     |pid| nodes_ref.get(pid).map(|n| n.capabilities.clone()),
                     ts,
-                    true,
+                    immediate_wake,
                     Some(&buffered_for),
                 );
             }

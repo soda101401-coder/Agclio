@@ -191,7 +191,7 @@ impl SessionStore {
         }
     }
 
-    pub(super) fn subscribe_run_changes(&self) -> watch::Receiver<u64> {
+    pub(crate) fn subscribe_run_changes(&self) -> watch::Receiver<u64> {
         self.run_changes.subscribe()
     }
 
