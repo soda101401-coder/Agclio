@@ -9,6 +9,11 @@ pub(super) fn codex_owner_changed(previous: &ProviderAuthStatus, next: &Provider
 
 impl AuthCatalog {
     pub(crate) fn update_observed_quotas(&self, expected: &ProviderAuthStatus, quotas: Vec<QuotaWindow>) -> Option<ProviderAuthStatus> {
+        self.update_observed_quotas_with_summary(expected, quotas, None)
+    }
+
+    /// Atomically publish the native AGY grouped projection with the same account's windows.
+    pub(crate) fn update_observed_quotas_with_summary(&self, expected: &ProviderAuthStatus, quotas: Vec<QuotaWindow>, agy_summary: Option<Value>) -> Option<ProviderAuthStatus> {
         if expected.phase != AuthPhase::SignedIn || quotas.is_empty() || !self.current_status(expected) {
             return None;
         }
@@ -17,6 +22,12 @@ impl AuthCatalog {
         let current=guard.get_mut(&key)?;
         if current != expected || !self.current_status(current) {return None}
         current.quotas=merge_quota_deltas(&current.quotas,quotas);
+        if current.provider == ProviderId::Agy {
+            if let Some(summary) = agy_summary {
+                if !current.native_ext.is_object() { current.native_ext = json!({}); }
+                current.native_ext["agyQuotaSummary"] = summary;
+            }
+        }
         current.updated_at_ms=now_ms();
         let saved=current.clone();
         self.persist_status(&saved);
@@ -46,10 +57,12 @@ mod tests {
         a.runtime_id=Some("linux".into());a.email=Some("one@example.invalid".into());a.phase=AuthPhase::SignedIn;
         let before=catalog.upsert(a.clone());
         let q=QuotaWindow{id:"daily".into(),label:None,used_percent:Some(25.0),remaining_percent:Some(75.0),window_duration_mins:None,resets_at_ms:None,delta_used_percent:None};
-        let saved=catalog.update_observed_quotas(&before,vec![q.clone()]).unwrap();
+        let summary=json!({"groups":[{"groupId":"old","weekly":{"remainingFraction":0.75}}]});
+        let saved=catalog.update_observed_quotas_with_summary(&before,vec![q.clone()],Some(summary.clone())).unwrap();
+        assert_eq!(saved.native_ext["agyQuotaSummary"],summary);
         assert_eq!(saved.quotas[0].used_percent,Some(25.0));
         a.email=Some("two@example.invalid".into());catalog.upsert(a);
-        assert!(catalog.update_observed_quotas(&saved,vec![q]).is_none());
+        assert!(catalog.update_observed_quotas_with_summary(&saved,vec![q],Some(summary)).is_none());
         assert_eq!(catalog.get_for_runtime("default",ProviderId::Agy,Some("linux")).unwrap().email.as_deref(),Some("two@example.invalid"));
     }
 }

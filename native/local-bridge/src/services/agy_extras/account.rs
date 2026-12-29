@@ -172,7 +172,7 @@ fn tiered_label(label: &str) -> (&str, Option<&'static str>, Option<&'static str
     (base.trim(), Some(tier), Some(key))
 }
 
-fn project_quota(response: &Value) -> Option<Value> {
+pub(crate) fn project_quota(response: &Value) -> Option<Value> {
     let groups = response["groups"].as_array()?.iter().map(|group| {
         let name = text(&group["displayName"]);
         let lower = name.to_ascii_lowercase();

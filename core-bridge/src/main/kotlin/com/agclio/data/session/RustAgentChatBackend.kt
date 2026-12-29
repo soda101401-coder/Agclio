@@ -1157,6 +1157,7 @@ class RustAgentChatBackend(
         suspend fun confirmNative() {
             if (nativeAccepted.compareAndSet(false, true)) {
                 localDelivery.finish(submissionTxnId, MessageDeliveryFeedback.Accepted)
+                if (provider == ProviderId.AGY) lastSnapshot.value?.let { localDelivery.reconcileAgy(it, currentConversation.value) }
                 releasePendingCopies()
                 onNativeAccepted()
             }
@@ -1919,7 +1920,10 @@ class RustAgentChatBackend(
         isSupplement: Boolean = false,
     ) {
         if (conversation === currentConversation.value && !conversation.readOnly && conversation.toProviderId() == provider) {
-            localDelivery.stage(currentRoute(), conversation, transaction, text, files, isSupplement = isSupplement)
+            val agyOwner = if (provider == ProviderId.AGY && isSupplement)
+                lastSnapshot.value?.takeIf { focus?.let(::isCurrentFocus) == true && it.key == activeKey &&
+                    it.key.conversationId == conversation.id }?.agySupplementOwner() else null
+            localDelivery.stage(currentRoute(), conversation, transaction, text, files, isSupplement = isSupplement, agyOwner = agyOwner)
         }
     }
 
@@ -2124,6 +2128,7 @@ class RustAgentChatBackend(
         // for the same native owner; an equal-but-renewed card is a different request.
         val snap = incoming.withInteractionIdentities(_pendingApprovals.value, sameApprovalScope)
         lastSnapshot.value = snap
+        if (provider == ProviderId.AGY) localDelivery.reconcileAgy(snap, currentConversation.value)
         observePromotedControls(snap)
         val turnSettledToIdle = previous?.runState?.phase != snap.runState.phase && snap.runState.phase == RunPhase.IDLE
         if(previous?.key!=snap.key || previous.canonicalMeta.runtimeId!=snap.canonicalMeta.runtimeId || previous.bridgeEpoch!=snap.bridgeEpoch || turnSettledToIdle) {

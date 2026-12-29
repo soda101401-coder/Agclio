@@ -17,6 +17,7 @@ internal class NativeSendDelivery(private val current: (RustAgentChatBackend.Rou
         val origin: Conversation,
         val message: ChatMessage,
         val nativeId: String? = null,
+        val agyOwner: AgySupplementOwner? = null,
     ) {
         fun hasOwner(conv: Conversation) = !conv.readOnly && conv.toProviderId() == origin.toProviderId() &&
             (conv.id == nativeId || (conv.id == origin.id && conv.workspaceUri == origin.workspaceUri &&
@@ -33,6 +34,7 @@ internal class NativeSendDelivery(private val current: (RustAgentChatBackend.Rou
         text: String,
         files: List<ChatAttachment>,
         isSupplement: Boolean = false,
+        agyOwner: AgySupplementOwner? = null,
     ) {
         val echoId = nativeDeliveryId(conv.toProviderId(), txn)
         val message = ChatMessage(
@@ -54,7 +56,7 @@ internal class NativeSendDelivery(private val current: (RustAgentChatBackend.Rou
             } else {
                 // Bound memory only; eviction does not affect persisted editor text or Rust.
                 val bounded = if (all.size < 64) all else all - all.keys.first()
-                bounded + (txn to Row(route, conv, message))
+                bounded + (txn to Row(route, conv, message, agyOwner = agyOwner))
             }
         }
     }
@@ -91,6 +93,18 @@ internal class NativeSendDelivery(private val current: (RustAgentChatBackend.Rou
                 )
             ))
         }
+    }
+
+    fun reconcileAgy(snapshot: SessionSnapshot, conversation: Conversation?) {
+        if (conversation == null || conversation.id != snapshot.key.conversationId) return
+        rows.update { all -> all.mapValues { (_, row) ->
+            val owner = row.agyOwner
+            val id = row.message.renderClientId
+            if (owner == null || id == null || !current(row.route) || !row.hasOwner(conversation) ||
+                row.message.deliveryFeedback != MessageDeliveryFeedback.Accepted) row
+            else row.copy(message = row.message.copy(supplementDelivery =
+                snapshot.agySupplementDelivery(owner, id, row.message.supplementDelivery)))
+        } }
     }
 
     fun messages(source: Map<String, Row>, conv: Conversation?, id: String): List<ChatMessage> {

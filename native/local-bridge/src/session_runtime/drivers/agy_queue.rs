@@ -212,7 +212,7 @@ pub(super) fn project_queued_messages(
             _ => "MESSAGE_DELIVERY_STRATEGY_UNSPECIFIED",
         };
         rows.insert(index,json!({
-            "slot":index,"id":id,"text":text,"delivery":strategy,"stepPayload":message["stepPayload"],
+            "slot":index,"id":id,"clientMessageId":replay.as_ref().map(|input|input.client_id.as_str()),"text":text,"delivery":strategy,"stepPayload":message["stepPayload"],
             "attachmentCount":replay.as_ref().map_or(0, |input| input.images.len()+input.media.len()),
             "canDelete":true,"canSendNow":strategy == WHEN_IDLE && replay.is_some()
         }));
@@ -221,6 +221,41 @@ pub(super) fn project_queued_messages(
     patch.insert("agyQueueObservedEpoch".to_owned(), json!(epoch));
     patch.insert("agyQueueComplete".to_owned(),json!(known_slots.len() as u64==total));
     patch.insert("agyQueueKnownSlots".to_owned(),json!(known_slots));
+}
+
+/// Absence cannot be inferred from an incomplete/sparse/undecodable queue or from
+/// the previous turn's idle. Require a pending update on this same native frame.
+pub(super) fn observed_unqueued(snapshot:&SessionSnapshot,update:&Value,turn:&str)->bool{
+    let Some(pending)=update["pendingAgentMessagesUpdate"].as_object()else{return false};
+    // Proto3 legitimately omits scalar zero, but an empty partial frame is
+    // indistinguishable here; absence for a terminal receipt needs explicit count.
+    let Some(total)=pending.get("totalLength").and_then(Value::as_u64)else{return false};
+    let indices=pending.get("indices").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let messages=pending.get("pendingAgentMessages").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    if indices.len() as u64!=total||messages.len() as u64!=total||
+        indices.iter().any(|i|i.as_u64().is_none_or(|n|n>=total))||
+        indices.iter().filter_map(Value::as_u64).collect::<std::collections::BTreeSet<_>>().len()!=indices.len(){return false;}
+    let Some(rows)=snapshot.native_ext["agyQueuedSlots"].as_array()else{return false};
+    snapshot.native_ext["agyQueueObservedEpoch"].as_u64()==Some(snapshot.bridge_epoch)
+        &&snapshot.native_ext["agyQueueComplete"]==true&&rows.len() as u64==total
+        &&rows.iter().all(|row|row["clientMessageId"].as_str().is_some_and(|id|!id.is_empty()&&id!=turn))
+}
+
+pub(super) fn terminal_receipt_patch(snapshot:&SessionSnapshot,update:&Value,receipt:Value,turn:&str,runtime:&str,generation_text:&str)->Map<String,Value>{
+    let receipt_is_new=snapshot.native_ext["teamTurnReceipt"]["turnId"].as_str()!=Some(turn)
+        ||snapshot.native_ext["teamTurnReceipt"]["runtimeId"].as_str()!=Some(runtime)
+        ||snapshot.native_ext["teamTurnReceipt"]["generation"].as_str()!=Some(generation_text);
+    let mut patch=Map::new();
+    if receipt_is_new{patch.insert("teamTurnReceipt".into(),receipt.clone());}
+    // NEXT_INVOCATION can remain pending across idle. Only the same fully-idle native
+    // observation, an exact terminal client ID and complete identified pending rows prove absence.
+    if observed_unqueued(snapshot,update,turn){
+        let marker=json!({"turnId":turn,"runtimeId":runtime,"generation":generation_text});
+        if snapshot.native_ext["agySupplementTerminalUnqueued"]!=marker{
+            patch.insert("agySupplementTerminalUnqueued".into(),marker);
+        }
+    }
+    patch
 }
 
 struct QueuedOperation<'a> { driver: &'a AgyDriver, key: &'a SessionKey, id: &'a str }

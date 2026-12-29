@@ -122,7 +122,13 @@ impl ProviderDriver for AgyDriver {
                 let user_body=json!({"metadata":{}});let quota_body=json!({"forceRefresh":false});
                 let(user,quota)=tokio::join!(self.rpc(&target,"GetUserStatus",&user_body,DEFAULT_RPC_TIMEOUT),self.rpc(&target,"RetrieveUserQuotaSummary",&quota_body,DEFAULT_RPC_TIMEOUT));
                 if let Ok(user)=user{let u=&user["userStatus"];status.account_label=u["name"].as_str().map(str::to_owned);status.email=u["email"].as_str().map(str::to_owned);status.plan=u["planStatus"]["planInfo"]["planName"].as_str().or_else(||u["planInfo"]["planName"].as_str()).map(str::to_owned);}
-                if let Ok(quota)=quota{status.quotas=super::quota_refresh::quota_windows(&quota);}
+                if let Ok(quota)=quota{
+                    status.quotas=super::quota_refresh::quota_windows(&quota);
+                    if let Some(summary)=crate::services::agy_extras::project_native_quota(&quota["response"]){
+                        if !status.native_ext.is_object(){status.native_ext=json!({});}
+                        status.native_ext["agyQuotaSummary"]=summary;
+                    }
+                }
             }
             let current=self.resolve_catalog_target(ctx,&key,&json!({})).await?;
             if current.runtime_binding!=target.runtime_binding || current.base_url!=target.base_url || current.csrf!=target.csrf{return Err(DriverError::conflict("AGY account runtime changed"));}

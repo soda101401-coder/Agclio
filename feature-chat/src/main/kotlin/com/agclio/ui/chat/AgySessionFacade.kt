@@ -193,7 +193,27 @@ class AgySessionFacade(
     }.distinctUntilChanged().stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _quotaSummary = MutableStateFlow<QuotaSummaryResponse?>(null)
-    val quotaSummary: StateFlow<QuotaSummaryResponse?> = _quotaSummary.asStateFlow()
+    val quotaSummary: StateFlow<QuotaSummaryResponse?> = combine(
+        _quotaSummary, RustBridgeControlStore.scopedAuthCatalog, rustBackend.currentConversation,
+        rustBackend.nativeExt, AgentPersistentStorage.observeActiveProfile(application),
+    ) { legacy, catalog, conversation, ext, _ ->
+        val selectedRuntime = accountRuntimeId()
+        val profile = if (AuthPreferences.isRemoteEndpoint()) AgentPersistentStorage.DEFAULT_PROFILE
+            else AgentPersistentStorage.activeProfile(application)
+        // A confirmed chat must not borrow the selected/default Hub while its native binding resolves.
+        val existing = conversation?.takeIf { it.agent == AgentKind.AGY && it.acpProvider == null && !rustBackend.isDraft(it.id) }
+        val boundRuntime = existing?.let { nativeRuntimeId(it.id) }
+        if (existing != null && LocalServerManager.ownsAgyHub() && boundRuntime == null) return@combine null
+        val runtime = boundRuntime ?: selectedRuntime
+        val hub = (ext as? JsonObject)?.get("agyHub") as? JsonObject
+        val generation = if (existing != null && (hub?.get("runtimeId") as? JsonPrimitive)?.contentOrNull == runtime)
+            (hub?.get("generation") as? JsonPrimitive)?.contentOrNull
+        else runtime?.let(LocalServerManager::currentAgyHubRpcBinding)?.generation?.toString()
+        val status = RustBridgeControlStore.currentAuthRow(catalog, ProviderId.AGY, profile, runtime)
+        val legacyVerified = runtime == selectedRuntime && presentedAccountScope == RustPublicServices.sharedBridgeScope() &&
+            presentedAccount?.isCurrentAccount(selectedRuntime) == true
+        projectScopedAgyQuotaSummary(status, generation, legacy.takeIf { legacyVerified }, _agyAuthInfo.value.email.takeIf { legacyVerified })
+    }.distinctUntilChanged().stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
     val quotas: StateFlow<List<ModelQuota>> = combine(
         availableModels, quotaSummary, ModelGroupPrefs.overrides(QuotaAgent.AGY),
         ModelGroupPrefs.pillWindow(QuotaAgent.AGY),

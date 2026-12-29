@@ -49,7 +49,8 @@ pub(super) fn refresh(
         let Ok(raw)=agy_hub_rpc::unary_rpc(&target.base_url,target.framed_header.clone(),&target.csrf,"RetrieveUserQuotaSummary",&json!({"forceRefresh":true}),DEFAULT_RPC_TIMEOUT).await else{return};
         let quotas=quota_windows(&raw);
         if quotas.is_empty()||!resolver.resolve(&ctx,&scope).await.is_ok_and(|live|matches_target(&live)){return}
-        let Some(saved)=catalog.update_observed_quotas(&expected,quotas)else{return};
+        let Some(summary)=crate::services::agy_extras::project_native_quota(&raw["response"])else{return};
+        let Some(saved)=catalog.update_observed_quotas_with_summary(&expected,quotas,Some(summary))else{return};
         let marker=json!({"runtimeId":runtime,"generation":generation,"turnId":receipt["turnId"],"updatedAtMs":saved.updated_at_ms});
         store.apply_delta_if(&key,SessionDelta::NativeExtPatched{patch:json!({"agyQuotaRefresh":marker})},|s|s.is_some_and(|s|owns(s)));
     });

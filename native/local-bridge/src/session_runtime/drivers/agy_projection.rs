@@ -587,7 +587,9 @@ pub(super) fn project_agy_team_receipt(store:&SessionStore,key:&SessionKey,frame
     let user_idx=user.meta["stepIndex"].as_u64().unwrap_or(last);
     let summary=snapshot.messages.iter().filter(|m|m.role=="assistant"&&!m.streaming&&m.meta["stepIndex"].as_u64().is_some_and(|i|i>user_idx&&i<=last)).max_by_key(|m|m.meta["stepIndex"].as_u64()).map(|m|m.text.chars().take(4000).collect::<String>());
     let generation_text=generation.to_string();let receipt=json!({"turnId":turn,"status":terminal,"summary":summary,"runtimeId":runtime,"generation":generation_text});
-    let _=store.apply_delta_if(key,SessionDelta::NativeExtPatched{patch:json!({"teamTurnReceipt":receipt})},|current|current.is_some_and(|s|owns(s)&&s.revision==snapshot.revision&&(s.native_ext["teamTurnReceipt"]["turnId"].as_str()!=Some(turn)||s.native_ext["teamTurnReceipt"]["runtimeId"].as_str()!=Some(runtime)||s.native_ext["teamTurnReceipt"]["generation"].as_str()!=Some(generation_text.as_str()))));
+    let patch=super::queue::terminal_receipt_patch(&snapshot,update,receipt,turn,runtime,&generation_text);
+    if !patch.is_empty(){let _=store.apply_delta_if(key,SessionDelta::NativeExtPatched{patch:Value::Object(patch)},|current|
+        current.is_some_and(|s|owns(s)&&s.revision==snapshot.revision));}
 }
 
 fn project_agent_state_update(

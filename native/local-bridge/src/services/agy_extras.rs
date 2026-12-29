@@ -28,7 +28,7 @@ use crate::session_runtime::host_requests::HostRequests;
 
 #[path = "agy_extras/account.rs"]
 mod account;
-pub(crate) use account::project_models as project_native_models;
+pub(crate) use account::{project_models as project_native_models, project_quota as project_native_quota};
 
 #[path = "agy_extras/workspace_security.rs"]
 mod workspace_security;
