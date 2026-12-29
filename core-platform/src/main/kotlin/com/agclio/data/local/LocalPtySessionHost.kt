@@ -134,9 +134,10 @@ internal fun LocalPtySession.createTerminalSessionImpl(
 private fun LocalPtySession.copyHostedText(text: String) = onCopyTextToClipboard(terminalSession, text)
 private fun LocalPtySession.pasteHostedText() = onPasteTextFromClipboard(terminalSession)
 
-internal fun LocalPtySession.queueHost(action: HostAction) {
-    if (!hostAttached || hostActions.trySend(action).isFailure)
-        _hostStatus.value = "终端输入未发送：连接未确认或队列已满"
+internal fun LocalPtySession.queueHost(action: HostAction): Boolean {
+    val accepted = hostAttached && hostActions.trySend(action).isSuccess
+    if (!accepted) _hostStatus.value = "终端输入未发送：连接未确认或队列已满"
+    return accepted
 }
 
 /** Coalesce adjacent input without changing byte order or crossing resize operations.
@@ -146,12 +147,12 @@ private suspend fun LocalPtySession.drainHostActions(send: suspend (HostAction) 
     while (true) {
         val first = pending ?: hostActions.receiveCatching().getOrNull() ?: break
         pending = null
-        val action = if (first is HostAction.Input) {
+        val action = if (first is HostAction.Input && first.receipt == null) {
             var size = first.bytes.size
             var bytes: java.io.ByteArrayOutputStream? = null
             while (size < RuntimeHostProtocol.MAX_PTY_INPUT) {
                 val next = hostActions.tryReceive().getOrNull() ?: break
-                if (next !is HostAction.Input || size + next.bytes.size > RuntimeHostProtocol.MAX_PTY_INPUT) {
+                if (next !is HostAction.Input || next.receipt != null || size + next.bytes.size > RuntimeHostProtocol.MAX_PTY_INPUT) {
                     pending = next
                     break
                 }
@@ -164,19 +165,28 @@ private suspend fun LocalPtySession.drainHostActions(send: suspend (HostAction) 
             }
             bytes?.let { HostAction.Input(it.toByteArray()) } ?: first
         } else first
+        if ((action as? HostAction.Input)?.receipt?.isCancelled == true) continue
         if (!hostAttached) {
+            (action as? HostAction.Input)?.receipt?.complete(false)
             _hostStatus.value = "连接断开，未发送的终端输入已丢弃"
             continue
         }
         try {
             send(action)
+            (action as? HostAction.Input)?.receipt?.complete(true)
         } catch (cancelled: CancellationException) {
+            (action as? HostAction.Input)?.receipt?.complete(false)
             throw cancelled
         } catch (_: Exception) {
+            (action as? HostAction.Input)?.receipt?.complete(false)
             // Do not submit the trailing bytes of a command after an
             // unconfirmed write; require a fresh user input instead.
+            (pending as? HostAction.Input)?.receipt?.complete(false)
             pending = null
-            while (hostActions.tryReceive().isSuccess) { }
+            while (true) {
+                val dropped = hostActions.tryReceive().getOrNull() ?: break
+                (dropped as? HostAction.Input)?.receipt?.complete(false)
+            }
             _hostStatus.value = "终端操作未确认，剩余输入已丢弃，请检查当前命令"
         }
     }
@@ -357,7 +367,10 @@ internal suspend fun LocalPtySession.stopHostedImpl(): Boolean {
     return withContext(Dispatchers.IO) {
         try {
             RuntimeHostClient.stopPty(context, session)
-            true
+            val terminal = RuntimeHostClient.awaitPtySession(context, session.generation, session.requestId, 15_000) { !it.phase.active }
+            val confirmed = terminal.confirmedTerminalStop()
+            if (!confirmed) _hostStatus.value = "停止结果未确认，请重新连接后核对状态"
+            confirmed
         } catch (failure: Exception) {
             if (failure is CancellationException) throw failure
             _hostStatus.value = "停止请求未确认，请重新连接后核对状态"

@@ -573,7 +573,7 @@ class AndroidLocalBridgeServer private constructor() {
                 put("inputSchema", JSONObject().apply {
                     put("type", "object")
                     put("properties", JSONObject().apply {
-                        put("session_id", JSONObject().apply { put("type", "string"); put("description", "Session ID or name") })
+                        put("session_id", JSONObject().apply { put("type", "string"); put("description", "Exact session ID from terminal_list_sessions; omit to use active session") })
                         put("command", JSONObject().apply { put("type", "string"); put("description", "Command line to execute") })
                         put("control_key", JSONObject().apply { put("type", "string"); put("description", "Optional control key (e.g. CTRL+C, CTRL+D, ENTER)") })
                         put("append_enter", JSONObject().apply { put("type", "boolean"); put("description", "Append Enter key (default true)") })
@@ -609,11 +609,11 @@ class AndroidLocalBridgeServer private constructor() {
             })
             tools.put(JSONObject().apply {
                 put("name", "terminal_kill_process")
-                put("description", "Send a termination signal (SIGINT/Ctrl+C, SIGTERM, or SIGKILL) to stop a running process in the terminal (e.g. npm run dev, python, long tasks).")
+                put("description", "Submit Ctrl+C to a terminal, or SIGTERM/SIGKILL to an available local native process. Submission does not confirm process exit.")
                 put("inputSchema", JSONObject().apply {
                     put("type", "object")
                     put("properties", JSONObject().apply {
-                        put("session_id", JSONObject().apply { put("type", "string"); put("description", "Session ID or name") })
+                        put("session_id", JSONObject().apply { put("type", "string"); put("description", "Exact session ID from terminal_list_sessions; omit to use active session") })
                         put("signal", JSONObject().apply {
                             put("type", "string")
                             put("enum", JSONArray().apply { put("SIGINT"); put("SIGTERM"); put("SIGKILL"); put("CTRL+C") })

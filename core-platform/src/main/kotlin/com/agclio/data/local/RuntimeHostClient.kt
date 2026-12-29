@@ -360,10 +360,10 @@ object RuntimeHostClient {
 
     /** New foreground PTY only after explicit user action; no retries after an uncertain start. */
     internal fun startPty(context: Context, distro: LinuxTerminalRuntime?, policy: LinuxExecPolicy,
-        cwd: String?, rows: Int, cols: Int, termux: Boolean = false): String {
+        cwd: String?, rows: Int, cols: Int, termux: Boolean = false): Pair<String, String> {
         require(!termux || distro == null)
         val current = connect(context)
-        return startForegroundRequest(context, current.generation) {
+        return current.generation to startForegroundRequest(context, current.generation) {
             putExtra("pty", true)
             putExtra("termuxPty", termux)
             putExtra("distro", distro?.name)
@@ -373,6 +373,12 @@ object RuntimeHostClient {
             putExtra("cols", cols)
         }
     }
+
+    internal suspend fun awaitPtySession(context: Context, generation: String, requestId: String,
+        timeoutMs: Long, accepts: (RuntimeHostSession) -> Boolean): RuntimeHostSession? =
+        awaitTerminalHostReceipt(snapshot, generation, requestId, timeoutMs,
+            inspect = { kotlinx.coroutines.runInterruptible(Dispatchers.IO) { inspect(context, requestId) } },
+            accepts = accepts)
 
     private fun ptyCall(context: Context, session: RuntimeHostSession, operation: Int,
         fields: Bundle.() -> Unit): Bundle =

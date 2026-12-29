@@ -5,6 +5,9 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,6 +52,7 @@ object LocalTerminalManager {
     internal val managerScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     internal val hostedCreation = Mutex()
     internal val localCreation = Mutex()
+    internal val terminalClose = Mutex()
 
     internal val _restoreStatus = MutableStateFlow<String?>(null)
     val restoreStatus: StateFlow<String?> = _restoreStatus.asStateFlow()
@@ -153,7 +157,16 @@ object LocalTerminalManager {
         forceShell: String? = null,
         initialCommand: String? = null,
         sessionTitle: String? = null
-    ) = createNewSessionImpl(context, workingDir, forceShell, initialCommand, sessionTitle)
+    ) {
+        managerScope.launch {
+            try { createNewSessionNow(context, workingDir, forceShell, initialCommand, sessionTitle) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                if (_sessions.value.isEmpty()) _restoreStatus.value = failure.message ?: "终端启动未确认"
+                android.widget.Toast.makeText(context.applicationContext, failure.message ?: "终端启动未确认", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     fun selectSession(id: String, context: Context? = null) {
         Log.d(TAG, "[Manager] Selecting session $id (previous=${_activeSessionId.value})")
@@ -184,7 +197,17 @@ object LocalTerminalManager {
         selectSession(current[nextIndex].id, context)
     }
 
-    fun closeSession(id: String) = closeSessionImpl(id)
+    fun closeSession(id: String) {
+        managerScope.launch {
+            try { closeSessionNow(id) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                com.agclio.data.remote.DataUiBridge.showToast(failure.message ?: "终端关闭未确认", true, false)
+            }
+        }
+    }
+
+    internal suspend fun closeSessionNow(id: String) = terminalClose.withLock { closeSessionImpl(id) }
 
     fun closeAll() = closeAllImpl()
 

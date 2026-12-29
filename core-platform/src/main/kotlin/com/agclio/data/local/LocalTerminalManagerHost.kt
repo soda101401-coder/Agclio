@@ -255,45 +255,43 @@ internal suspend fun LocalTerminalManager.openHostTerminalNow(
     target: HostTerminalTarget,
     workingDir: String? = null,
     persistent: Boolean = target == HostTerminalTarget.Android,
-    title: String? = null
-) {
+    title: String? = null,
+    newTab: Boolean = false
+): LocalPtySession? {
     if (persistent && RustProcessRuntime.packaged(app) && (target !is HostTerminalTarget.Linux || target.workspace == null)) {
-        hostedCreation.withLock {
+        return hostedCreation.withLock {
             try {
                 val distro = (target as? HostTerminalTarget.Linux)?.distro
                 val policy = (target as? HostTerminalTarget.Linux)?.policy ?: LinuxExecPolicy.DEFAULT
                 val record = withContext(Dispatchers.IO) {
-                    val requestId = RuntimeHostClient.startPty(
+                    val (generation, requestId) = RuntimeHostClient.startPty(
                         app, distro, policy, workingDir,
                         lastKnownRows, lastKnownCols, termux = target == HostTerminalTarget.Termux
                     )
-                    withTimeoutOrNull(10_000) {
-                        var found: RuntimeHostSession? = null
-                        while (found == null) {
-                            found = RuntimeHostClient.inspect(app, requestId)
-                            if (found == null) delay(100)
-                        }
-                        found
+                    RuntimeHostClient.awaitPtySession(app, generation, requestId, 10_000) {
+                        it.phase == RuntimeHostPhase.RUNNING || !it.phase.active
                     } ?: throw java.io.IOException("终端启动结果未确认；请重新打开终端查询，不会自动重试")
                 }
-                require(record.kind in hostedPtyKinds) {
+                require(record.kind in hostedPtyKinds && record.phase == RuntimeHostPhase.RUNNING) {
                     record.detail ?: "终端启动被拒绝"
                 }
                 val session = hostedTab(app, record, false, workingDir, title)
                 _restoreStatus.value = null
                 _sessions.value = _sessions.value + session
                 _activeSessionId.value = session.id
+                session
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                if (newTab) throw failure
                 val msg = failure.message ?: "终端启动未确认"
                 if (_sessions.value.isEmpty()) _restoreStatus.value = msg
                 else com.agclio.data.remote.DataUiBridge.showToast(msg, true, false)
+                null
             }
         }
-        return
     }
-    val (id, title) = when (target) {
+    val (baseId, defaultTitle) = when (target) {
         HostTerminalTarget.Android -> "android-shell" to "Android · Shell"
         HostTerminalTarget.Termux -> "termux-shell" to "Termux"
         is HostTerminalTarget.Linux -> {
@@ -311,22 +309,25 @@ internal suspend fun LocalTerminalManager.openHostTerminalNow(
                 "${target.distro.title} · $title"
         }
     }
-    localCreation.withLock {
-        if (_sessions.value.any { it.id == id && !it.isExited.value }) {
+    val id = if (newTab) "$baseId-${java.util.UUID.randomUUID()}" else baseId
+    return localCreation.withLock {
+        val live = _sessions.value.firstOrNull { it.id == id && !it.isExited.value }
+        if (live != null) {
             _activeSessionId.value = id
-            return@withLock
+            return@withLock live
         }
         val runtime = if (target is HostTerminalTarget.Linux)
             RuntimeEnvironment.IndependentLinux(app, target.distro, target.policy, target.workspace) else null
         withPreparedLinux(app, runtime, workingDir, null, hostTarget = target) { prepared ->
-            if (_sessions.value.any { it.id == id && !it.isExited.value }) {
+            val already = _sessions.value.firstOrNull { it.id == id && !it.isExited.value }
+            if (already != null) {
                 _activeSessionId.value = id
-                return@withPreparedLinux
+                return@withPreparedLinux already
             }
             val existing = _sessions.value.firstOrNull { it.id == id }
             val session = LocalPtySession(
                 id = id,
-                initialTitle = title,
+                initialTitle = title ?: defaultTitle,
                 context = app,
                 runtime = runtime,
                 hostTarget = target,
@@ -340,6 +341,7 @@ internal suspend fun LocalTerminalManager.openHostTerminalNow(
             existing?.close()
             _sessions.value = _sessions.value.filterNot { it.id == id } + session
             _activeSessionId.value = id
+            session
         }
     }
 }

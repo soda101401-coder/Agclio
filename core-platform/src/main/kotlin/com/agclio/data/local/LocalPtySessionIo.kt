@@ -18,23 +18,46 @@ internal fun LocalPtySession.sendRawToSshImpl(bytes: ByteArray, offset: Int = 0,
     if (count <= 0 || _isExited.value) return
     val copy = bytes.copyOfRange(offset, offset + count)
     sessionScope.launch(Dispatchers.IO) {
-        synchronized(sshWriteLock) {
-            try {
-                if (tmuxParser.isControlModeActive) {
-                    val target = assignedPaneId ?: (tmuxWindowIndex?.let { "$tmuxSessionName:$it" } ?: "")
-                    val hex = TmuxControlParser.encodeToHex(copy)
-                    val cmd = if (target.isNotEmpty()) "send-keys -t $target -H $hex\n" else "send-keys -H $hex\n"
-                    sshOut?.write(cmd.toByteArray(Charsets.UTF_8))
-                } else {
-                    sshOut?.write(copy)
-                }
-                sshOut?.flush()
-            } catch (e: Exception) {
-                Log.e(TAG, "[$id] SSH write error", e)
-            }
-        }
+        try { writeSshBytes(copy, exact = false) }
+        catch (e: Exception) { Log.e(TAG, "[$id] SSH write error", e) }
     }
     scheduleDebouncedInfoUpdate(if (copy.any { it == 0x0A.toByte() || it == 0x0D.toByte() }) 200 else 800)
+}
+
+/** A transport write receipt is not a shell command completion receipt. */
+internal fun LocalPtySession.writeSshBytes(bytes: ByteArray, exact: Boolean): Boolean =
+    synchronized(sshWriteLock) {
+        val stream = sshOut ?: return@synchronized false
+        if (_isExited.value || sshChannel?.isConnected != true) return@synchronized false
+        if (tmuxParser.isControlModeActive) {
+            val target = if (exact) {
+                if (confirmedTmuxServer == null) return@synchronized false
+                assignedPaneId?.takeIf { it.matches(Regex("%[0-9]+")) } ?: return@synchronized false
+            } else assignedPaneId ?: (tmuxWindowIndex?.let { "$tmuxSessionName:$it" } ?: "")
+            val hex = TmuxControlParser.encodeToHex(bytes)
+            val cmd = if (target.isNotEmpty()) "send-keys -t $target -H $hex\n" else "send-keys -H $hex\n"
+            stream.write(cmd.toByteArray(Charsets.UTF_8))
+        } else {
+            if (exact && initialServerIdentity != null) return@synchronized false
+            stream.write(bytes)
+        }
+        stream.flush()
+        true
+    }
+
+internal suspend fun LocalPtySession.writeToolInput(bytes: ByteArray): Boolean {
+    if (isExited.value || bytes.isEmpty()) return false
+    if (externalEmulator) {
+        if (bytes.size > RuntimeHostProtocol.MAX_PTY_INPUT) return false
+        val receipt = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        if (!queueHost(HostAction.Input(bytes, receipt))) return false
+        return try { kotlinx.coroutines.withTimeoutOrNull(20_000) { receipt.await() } == true }
+        finally { if (!receipt.isCompleted) receipt.cancel() }
+    }
+    if (isSsh) return withContext(Dispatchers.IO) { writeSshBytes(bytes, exact = true) }
+    if (!terminalSession.isRunning || terminalSession.pid <= 0) return false
+    terminalSession.write(bytes, 0, bytes.size)
+    return true // accepted by the local PTY input API, not proof command completed
 }
 
 internal fun LocalPtySession.hookEmulatorForSsh(session: TerminalSession) {
@@ -113,6 +136,8 @@ internal fun LocalPtySession.hookEmulatorForSsh(session: TerminalSession) {
 internal suspend fun LocalPtySession.connectSsh() = withContext(Dispatchers.IO) {
     try {
         val winIdx = tmuxWindowIndex ?: 1
+        val exactTarget = terminalTmuxTarget(assignedWindowId, assignedPaneId)?.id
+        val targetArgument = exactTarget ?: "$tmuxSessionName:\$targetWin"
         Log.d(TAG, "[$id] Starting SSH connection to $sshUser@$sshHost:$sshPort (winIdx=$winIdx)...")
         if (sshHost.isBlank() || sshUser.isBlank()) {
             notifySessionClosed(
@@ -125,7 +150,7 @@ internal suspend fun LocalPtySession.connectSsh() = withContext(Dispatchers.IO) 
         jschSession = session
         Log.d(TAG, "[$id] SSH transport connected successfully")
 
-        val tmuxCmd = SshPtyEnvironment.SHELL_PATH +
+        val tmuxCmd = if (rawSsh) SshPtyEnvironment.SHELL_PATH + "exec \${SHELL:-sh}" else SshPtyEnvironment.SHELL_PATH +
                 "stty -echo 2>/dev/null; " +
                 "if command -v tmux >/dev/null 2>&1; then " +
                 "tmux start-server 2>/dev/null; " +
@@ -145,8 +170,8 @@ internal suspend fun LocalPtySession.connectSsh() = withContext(Dispatchers.IO) 
                 "tmux set-window-option -t $tmuxSessionName window-size latest 2>/dev/null; " +
                 "tmux set-option -t $tmuxSessionName mouse on 2>/dev/null; " +
                 "fi; " +
-                "targetWin=\$(if [ -n \"$winIdx\" ] && tmux list-windows -t $tmuxSessionName -F \"#{window_index}\" 2>/dev/null | grep -qx \"$winIdx\"; then echo \"$winIdx\"; else tmux list-windows -t $tmuxSessionName -F \"#{window_index}\" 2>/dev/null | head -n 1; fi); " +
-                "tmux -CC new-session -A -t $tmuxSessionName -s ${tmuxSessionName}_\${targetWin} \\; select-window -t $tmuxSessionName:\$targetWin \\; display-message -p -t $tmuxSessionName:\$targetWin \"AGCLIO_INFO:#{window_index}|#{window_name}|#{pane_current_path}|#{pane_id}|#{alternate_on}|#{mouse_any_flag}|#{mouse_sgr_flag}|#{window_id}\"; " +
+                (if (exactTarget != null) "targetWin='$exactTarget'; " else "targetWin=\$(if [ -n \"$winIdx\" ] && tmux list-windows -t $tmuxSessionName -F \"#{window_index}\" 2>/dev/null | grep -qx \"$winIdx\"; then echo \"$winIdx\"; else tmux list-windows -t $tmuxSessionName -F \"#{window_index}\" 2>/dev/null | head -n 1; fi); ") +
+                "tmux -CC new-session -A -t $tmuxSessionName -s ${tmuxSessionName}_$winIdx \\; select-window -t $targetArgument \\; display-message -p -t $targetArgument \"AGCLIO_INFO:#{window_index}|#{window_name}|#{pane_current_path}|#{pane_id}|#{alternate_on}|#{mouse_any_flag}|#{mouse_sgr_flag}|#{window_id}|#{pid}|#{start_time}\"; " +
                 "else \${SHELL:-sh}; fi"
 
         val channel = session.openChannel("exec") as ChannelExec
@@ -414,6 +439,7 @@ internal fun LocalPtySession.closeImpl() {
     try {
         sshChannel?.disconnect()
         jschSession?.disconnect()
+        if (_isExited.value) return
         val pid = terminalSession.pid
         if (executionId != null) {
             if (pid > 0 && terminalSession.isRunning) android.os.Process.sendSignal(pid, 15)

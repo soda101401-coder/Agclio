@@ -199,6 +199,7 @@ internal fun LocalPtySession.createTmuxParser(): TmuxControlParser = TmuxControl
     },
     onWindowClose = { windowId ->
         val closedWinId = windowId.trim().substringBefore(" ")
+        tmuxClose.complete(closedWinId)
         Log.d(TAG, "[$id] Tmux window closed event: $closedWinId (assignedWin=$assignedWindowId, assignedPane=$assignedPaneId)")
         if (!assignedWindowId.isNullOrBlank() && (closedWinId == assignedWindowId || closedWinId.removePrefix("@") == assignedWindowId?.removePrefix("@"))) {
             notifySessionClosed("进程已退出")
@@ -212,6 +213,7 @@ internal fun LocalPtySession.createTmuxParser(): TmuxControlParser = TmuxControl
     },
     onPaneExited = { paneId ->
         val cleanPane = paneId.trim().substringBefore(" ")
+        tmuxClose.complete(cleanPane)
         val myPane = assignedPaneId?.trim()
         Log.d(TAG, "[$id] Tmux pane exited event: $cleanPane (assigned: $myPane)")
         if (!myPane.isNullOrBlank() && (cleanPane == myPane || cleanPane.removePrefix("%") == myPane.removePrefix("%"))) {
@@ -298,6 +300,13 @@ private fun LocalPtySession.handleAgclioInfo(infoStr: String) {
     val mouseAny = parts.getOrNull(5)?.trim() == "1"
     val mouseSgr = parts.getOrNull(6)?.trim() == "1"
     val winId = parts.getOrNull(7)?.trim()
+    val server = terminalServerIdentity(parts.getOrNull(8), parts.getOrNull(9))
+    if (initialServerIdentity != null && server != initialServerIdentity ||
+        confirmedTmuxServer != null && confirmedTmuxServer != server ||
+        assignedWindowId != null && winId != assignedWindowId) {
+        notifySessionClosed("Remote tmux owner changed; no action replayed")
+        return
+    }
 
     if (assignedPaneId == null && !pId.isNullOrBlank()) {
         assignedPaneId = pId
@@ -311,6 +320,7 @@ private fun LocalPtySession.handleAgclioInfo(infoStr: String) {
         assignedWindowId = winId
     }
 
+    confirmedTmuxServer = server
     val isAlt = altVal == "1"
 
     sessionScope.launch(Dispatchers.Main) {
@@ -377,7 +387,7 @@ internal fun LocalPtySession.requestInfoUpdateImpl() {
                 val target = assignedPaneId ?: (tmuxWindowIndex?.let { "$tmuxSessionName:$it" } ?: "")
                 val targetArg = if (target.isNotEmpty()) "-t $target " else ""
                 val cmd =
-                    "display-message ${targetArg}-p \"AGCLIO_INFO:#{window_index}|#{window_name}|#{pane_current_path}|#{pane_id}|#{alternate_on}|#{mouse_any_flag}|#{mouse_sgr_flag}|#{window_id}\"\n"
+                    "display-message ${targetArg}-p \"AGCLIO_INFO:#{window_index}|#{window_name}|#{pane_current_path}|#{pane_id}|#{alternate_on}|#{mouse_any_flag}|#{mouse_sgr_flag}|#{window_id}|#{pid}|#{start_time}\"\n"
                 sshOut?.write(cmd.toByteArray(Charsets.UTF_8))
                 sshOut?.flush()
             } catch (_: Exception) {

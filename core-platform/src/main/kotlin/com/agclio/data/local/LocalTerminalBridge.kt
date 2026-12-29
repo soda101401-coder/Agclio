@@ -3,6 +3,7 @@ package com.agclio.data.local
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -21,7 +22,7 @@ data class TerminalSessionInfo(
     val ptyCols: Int,
     val ptyRows: Int,
     val lastCommand: String? = null,
-    val isCommandRunning: Boolean = false
+    val isCommandRunning: Boolean? = null
 ) {
     fun toJsonObject(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -34,7 +35,7 @@ data class TerminalSessionInfo(
         put("cols", ptyCols)
         put("rows", ptyRows)
         put("lastCommand", lastCommand ?: JSONObject.NULL)
-        put("isCommandRunning", isCommandRunning)
+        put("isCommandRunning", isCommandRunning ?: JSONObject.NULL)
     }
 }
 
@@ -42,7 +43,7 @@ data class TerminalExecutionRecord(
     val command: String,
     val startedAtMs: Long = System.currentTimeMillis(),
     val startLineOffset: Int = 0,
-    var isRunning: Boolean = true,
+    var isRunning: Boolean? = null,
     var exitCode: Int? = null,
     var finishedAtMs: Long? = null
 )
@@ -84,7 +85,7 @@ class LocalTerminalBridge private constructor() {
                 ptyCols = s.ptyCols,
                 ptyRows = s.ptyRows,
                 lastCommand = lastExec?.command,
-                isCommandRunning = lastExec?.isRunning ?: false
+                isCommandRunning = if (s.exitCode.value != null) false else lastExec?.isRunning
             )
         }
     }
@@ -107,6 +108,13 @@ class LocalTerminalBridge private constructor() {
         return sessions.find { it.id == sessionId } ?: sessions.find { it.name.equals(sessionId, ignoreCase = true) }
     }
 
+    // A supplied mutation target is always the actual session ID. An omitted target
+    // retains the established active-terminal behavior; no title fallback for writes/signals.
+    private fun getMutationSession(sessionId: String?): LocalPtySession? =
+        if (sessionId == null) getSession() else LocalTerminalManager.sessions.value.firstOrNull {
+            sessionId.isNotBlank() && it.id == sessionId
+        }
+
     /**
      * Sends a command or keystrokes to a session.
      */
@@ -115,7 +123,7 @@ class LocalTerminalBridge private constructor() {
         command: String,
         appendEnter: Boolean = true
     ): Result<Boolean> = withContext(Dispatchers.Main) {
-        val session = getSession(sessionId)
+        val session = getMutationSession(sessionId)
             ?: return@withContext Result.failure(Exception("Terminal session not found: $sessionId"))
 
         try {
@@ -124,17 +132,18 @@ class LocalTerminalBridge private constructor() {
                 command = command.trim(),
                 startedAtMs = System.currentTimeMillis(),
                 startLineOffset = transcriptLines,
-                isRunning = true
+                isRunning = null
             )
-            sessionExecutions.computeIfAbsent(session.id) { mutableListOf() }.add(record)
 
             val payload = if (appendEnter && !command.endsWith("\n") && !command.endsWith("\r")) {
                 "$command\n"
             } else {
                 command
             }
-            session.write(payload)
+            check(session.writeToolInput(payload.toByteArray(Charsets.UTF_8))) { "Terminal input delivery unconfirmed" }
+            sessionExecutions.computeIfAbsent(session.id) { mutableListOf() }.add(record)
             Result.success(true)
+        } catch (cancelled: CancellationException) { throw cancelled
         } catch (e: Exception) {
             Log.e(TAG, "Failed to send command to terminal", e)
             Result.failure(e)
@@ -148,29 +157,23 @@ class LocalTerminalBridge private constructor() {
         sessionId: String? = null,
         key: String // "SIGINT" (Ctrl+C), "EOF" (Ctrl+D), "SIGTSTP" (Ctrl+Z), etc.
     ): Result<Boolean> = withContext(Dispatchers.Main) {
-        val session = getSession(sessionId)
+        val session = getMutationSession(sessionId)
             ?: return@withContext Result.failure(Exception("Terminal session not found: $sessionId"))
 
         try {
             val bytes = when (key.uppercase()) {
-                "CTRL+C", "SIGINT" -> {
-                    sessionExecutions[session.id]?.lastOrNull()?.apply {
-                        isRunning = false
-                        finishedAtMs = System.currentTimeMillis()
-                        exitCode = 130
-                    }
-                    byteArrayOf(0x03)
-                }
+                "CTRL+C", "SIGINT" -> byteArrayOf(0x03)
                 "CTRL+D", "EOF" -> byteArrayOf(0x04)
                 "CTRL+Z", "SIGTSTP" -> byteArrayOf(0x1A)
                 "CTRL+\\", "SIGQUIT" -> byteArrayOf(0x1C)
                 "ENTER" -> byteArrayOf(0x0D)
                 "TAB" -> byteArrayOf(0x09)
                 "ESCAPE", "ESC" -> byteArrayOf(0x1B)
-                else -> byteArrayOf(0x03)
+                else -> error("Unsupported control key: $key")
             }
-            session.writeBytes(bytes)
+            check(session.writeToolInput(bytes)) { "Control key delivery unconfirmed" }
             Result.success(true)
+        } catch (cancelled: CancellationException) { throw cancelled
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -197,6 +200,7 @@ class LocalTerminalBridge private constructor() {
                 clean
             }
             Result.success(limited)
+        } catch (cancelled: CancellationException) { throw cancelled
         } catch (e: Exception) {
             Log.e(TAG, "Failed to read terminal transcript", e)
             Result.failure(e)
@@ -226,12 +230,16 @@ class LocalTerminalBridge private constructor() {
                 put("session_title", session.name)
                 put("working_directory", session.workingDirectory)
                 put("last_command", lastExec?.command ?: "")
-                put("is_running", lastExec?.isRunning ?: false)
+                put("is_running", if (session.exitCode.value != null) false else lastExec?.isRunning ?: JSONObject.NULL)
+                put("execution_state", if (session.exitCode.value != null) "session_ended" else if (lastExec == null) "no_command" else "unknown")
+                put("session_closed_or_disconnected", session.isExited.value)
+                put("session_exit_code", session.exitCode.value ?: JSONObject.NULL)
                 put("started_at_ms", lastExec?.startedAtMs ?: 0L)
                 put("exit_code", lastExec?.exitCode ?: JSONObject.NULL)
                 put("output", cleanOutput)
             }
             Result.success(json)
+        } catch (cancelled: CancellationException) { throw cancelled
         } catch (e: Exception) {
             Log.e(TAG, "Failed to get last execution", e)
             Result.failure(e)
@@ -245,51 +253,27 @@ class LocalTerminalBridge private constructor() {
         sessionId: String? = null,
         signal: String = "SIGINT"
     ): Result<Boolean> = withContext(Dispatchers.Main) {
-        val session = getSession(sessionId)
+        val session = getMutationSession(sessionId)
             ?: return@withContext Result.failure(Exception("Terminal session not found: $sessionId"))
 
         try {
             when (signal.uppercase()) {
-                "SIGINT", "CTRL+C", "INT" -> {
-                    // Send standard Interrupt signal 0x03
-                    session.writeBytes(byteArrayOf(0x03))
+                "SIGINT", "CTRL+C", "INT" ->
+                    check(session.writeToolInput(byteArrayOf(0x03))) { "Interrupt key delivery unconfirmed" }
+                "SIGQUIT", "CTRL+\\", "QUIT" ->
+                    check(session.writeToolInput(byteArrayOf(0x1C))) { "Quit key delivery unconfirmed" }
+                "SIGTSTP", "CTRL+Z", "SUSPEND" ->
+                    check(session.writeToolInput(byteArrayOf(0x1A))) { "Suspend key delivery unconfirmed" }
+                "SIGKILL", "KILL", "9", "SIGTERM", "TERM", "15" -> {
+                    check(!session.isSsh && !session.externalEmulator) { "This terminal does not expose a native signal target; use an interrupt key or close the terminal explicitly" }
+                    val pid = session.terminalSession.pid
+                    check(!session.isExited.value && session.terminalSession.isRunning && pid > 0) { "Native terminal process not confirmed" }
+                    android.os.Process.sendSignal(pid, if (signal.uppercase() in setOf("SIGKILL", "KILL", "9")) 9 else 15)
                 }
-                "SIGQUIT", "CTRL+\\", "QUIT" -> {
-                    // Send Quit signal 0x1C
-                    session.writeBytes(byteArrayOf(0x1C))
-                }
-                "SIGTSTP", "CTRL+Z", "SUSPEND" -> {
-                    // Send Suspend signal 0x1A
-                    session.writeBytes(byteArrayOf(0x1A))
-                }
-                "SIGKILL", "KILL", "9" -> {
-                    // Send Ctrl+C first, followed by process termination command
-                    session.writeBytes(byteArrayOf(0x03))
-                    if (!session.isSsh) {
-                        try {
-                            val pid = session.terminalSession.pid
-                            if (pid > 0) {
-                                android.os.Process.sendSignal(pid, 9)
-                            }
-                        } catch (_: Exception) {}
-                    }
-                }
-                "SIGTERM", "TERM", "15" -> {
-                    session.writeBytes(byteArrayOf(0x03))
-                    if (!session.isSsh) {
-                        try {
-                            val pid = session.terminalSession.pid
-                            if (pid > 0) {
-                                android.os.Process.sendSignal(pid, 15)
-                            }
-                        } catch (_: Exception) {}
-                    }
-                }
-                else -> {
-                    session.writeBytes(byteArrayOf(0x03))
-                }
+                else -> error("Unsupported signal: $signal")
             }
             Result.success(true)
+        } catch (cancelled: CancellationException) { throw cancelled
         } catch (e: Exception) {
             Log.e(TAG, "Failed to kill process in terminal session", e)
             Result.failure(e)
@@ -300,12 +284,12 @@ class LocalTerminalBridge private constructor() {
      * Closes and removes the terminal session tab.
      */
     suspend fun closeSession(sessionId: String): Result<Boolean> = withContext(Dispatchers.Main) {
-        val session = getSession(sessionId)
-            ?: return@withContext Result.failure(Exception("Terminal session not found: $sessionId"))
-
         try {
-            LocalTerminalManager.closeSession(session.id)
+            require(sessionId.isNotBlank()) { "Exact terminal session ID required" }
+            LocalTerminalManager.closeSessionNow(sessionId)
             Result.success(true)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Log.e(TAG, "Failed to close terminal session", e)
             Result.failure(e)
@@ -321,34 +305,15 @@ class LocalTerminalBridge private constructor() {
     ): Result<TerminalSessionInfo> = withContext(Dispatchers.Main) {
         val ctx = appContext ?: return@withContext Result.failure(Exception("Context not initialized"))
         try {
-            val initialCount = LocalTerminalManager.sessions.value.size
-            LocalTerminalManager.createNewSession(ctx, workingDir, forceShell)
-
-            // Wait a brief moment for session to be appended
-            var retries = 10
-            while (retries > 0 && LocalTerminalManager.sessions.value.size == initialCount) {
-                kotlinx.coroutines.delay(100)
-                retries--
-            }
-
-            val newSession = LocalTerminalManager.sessions.value.lastOrNull()
-            if (newSession != null) {
-                Result.success(
-                    TerminalSessionInfo(
-                        id = newSession.id,
-                        title = newSession.name,
-                        workingDirectory = newSession.workingDirectory,
-                        isSsh = newSession.isSsh,
-                        tmuxWindowIndex = newSession.tmuxWindowIndex,
-                        assignedPaneId = newSession.assignedPaneId,
-                        isExited = newSession.isExited.value,
-                        ptyCols = newSession.ptyCols,
-                        ptyRows = newSession.ptyRows
-                    )
-                )
-            } else {
-                Result.failure(Exception("Session creation timed out"))
-            }
+            val created = LocalTerminalManager.createNewSessionNow(ctx, workingDir, forceShell, null, null)
+            Result.success(TerminalSessionInfo(
+                id = created.id, title = created.name, workingDirectory = created.workingDirectory,
+                isSsh = created.isSsh, tmuxWindowIndex = created.tmuxWindowIndex,
+                assignedPaneId = created.assignedPaneId, isExited = created.isExited.value,
+                ptyCols = created.ptyCols, ptyRows = created.ptyRows
+            ))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(e)
         }

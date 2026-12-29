@@ -23,7 +23,9 @@ data class TmuxWindowInfo(
     val name: String,
     val path: String? = null,
     val paneId: String? = null,
-    val windowId: String? = null
+    val windowId: String? = null,
+    val serverIdentity: String? = null,
+    val rawShell: Boolean = false
 )
 
 fun formatTmuxTitle(winIndex: Int, winName: String): String {
@@ -98,11 +100,15 @@ class LocalPtySession(
     internal val restoredHosted: Boolean = false,
     private val externalTransport: ExternalPtyTransport? = null,
     preparedLinux: PreparedLinuxPty? = null,
+    internal val initialServerIdentity: String? = null,
+    internal val rawSsh: Boolean = false,
 ) : TerminalSessionClient {
     internal val TAG = "AgclioTerminal"
 
     var assignedPaneId: String? = initialPaneId
     var assignedWindowId: String? = initialWindowId
+    @Volatile internal var confirmedTmuxServer: String? = null
+    internal val tmuxClose = TerminalTmuxClose()
 
     val runtime: RuntimeEnvironment? =
         if (isSsh || externalTransport != null) null else runtime ?: when (hostTarget) {
@@ -152,7 +158,7 @@ class LocalPtySession(
     internal val _hostStatus = MutableStateFlow<String?>(null)
     val hostStatus: StateFlow<String?> = _hostStatus.asStateFlow()
     internal sealed interface HostAction {
-        data class Input(val bytes: ByteArray) : HostAction
+        data class Input(val bytes: ByteArray, val receipt: kotlinx.coroutines.CompletableDeferred<Boolean>? = null) : HostAction
         data class Resize(val rows: Int, val cols: Int) : HostAction
     }
     internal val hostActions = Channel<HostAction>(128)
