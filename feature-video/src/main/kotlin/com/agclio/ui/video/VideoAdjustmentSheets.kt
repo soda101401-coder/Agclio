@@ -42,6 +42,7 @@ import com.agclio.core.video.AudioTrackClip
 import com.agclio.core.video.CropRect
 import com.agclio.core.video.OverlayItem
 import com.agclio.core.video.PipTrackItem
+import com.agclio.core.video.VisualEffectKind
 import com.agclio.core.video.EditPlan
 import com.agclio.core.video.EditRequest
 import com.agclio.core.video.EditStyle
@@ -220,6 +221,7 @@ internal fun VideoPackagingSheet(
     onClearAudioTracks: () -> Unit,
     captionFontSummary: String = "默认样式 · 系统默认",
     onOpenCaptionFontSheet: () -> Unit = {},
+    onSelectVisualEffect: (VisualEffectKind?, Float) -> Unit = { _, _ -> },
     onDismiss: () -> Unit,
 ) {
     DsSnapBottomSheet(
@@ -263,6 +265,11 @@ internal fun VideoPackagingSheet(
                 onClick = onOpenCaptionFontSheet,
                 kind = DsButtonKind.SECONDARY,
                 modifier = Modifier.fillMaxWidth(),
+            )
+
+            VisualEffectsSection(
+                activeEffects = plan.keptSegments.firstOrNull()?.effects.orEmpty(),
+                onSelectEffect = onSelectVisualEffect,
             )
 
             DsCard(

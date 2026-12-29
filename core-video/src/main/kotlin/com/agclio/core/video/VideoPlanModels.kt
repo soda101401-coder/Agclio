@@ -186,6 +186,42 @@ enum class VisualEffectKind {
 
     @SerialName("blur_bg")
     BLUR_BG,
+
+    @SerialName("heartbeat")
+    HEARTBEAT,
+
+    @SerialName("micro_shake")
+    MICRO_SHAKE,
+
+    @SerialName("glitch")
+    GLITCH,
+
+    @SerialName("chromatic")
+    CHROMATIC,
+
+    @SerialName("film_grain")
+    FILM_GRAIN,
+
+    @SerialName("bloom")
+    BLOOM,
+
+    @SerialName("vhs")
+    VHS,
+
+    @SerialName("radial_blur")
+    RADIAL_BLUR,
+
+    @SerialName("flash_black")
+    FLASH_BLACK,
+
+    @SerialName("pixelate")
+    PIXELATE,
+
+    @SerialName("neon_edge")
+    NEON_EDGE,
+
+    @SerialName("retro_warm")
+    RETRO_WARM,
 }
 
 @Serializable

@@ -440,6 +440,7 @@ fun VideoStudioScreen(
                     onClearAudioTracks = controller::clearAudioTracks,
                     captionFontSummary = "$activeBgLabel · $activeFontLabel",
                     onOpenCaptionFontSheet = { controller.openSheet(VideoStudioSheet.CAPTION) },
+                    onSelectVisualEffect = controller::setVisualEffect,
                     onDismiss = controller::dismissSheet,
                 )
             }

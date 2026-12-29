@@ -29,6 +29,8 @@ import com.agclio.core.video.EditPlan
 import com.agclio.core.video.OverlayItem
 import com.agclio.core.video.OverlayKind
 import com.agclio.core.video.PipTrackItem
+import com.agclio.core.video.VisualEffectKind
+import com.agclio.core.video.VisualEffectSpec
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
@@ -39,6 +41,60 @@ import com.agclio.ui.designsystem.DsSectionHeader
 import com.agclio.ui.designsystem.dsGroupedCardColor
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
+
+private val VISUAL_EFFECT_OPTIONS: List<Pair<VisualEffectKind?, String>> = listOf(
+    null to "无特效",
+    VisualEffectKind.GLITCH to "故障干扰",
+    VisualEffectKind.CHROMATIC to "RGB 色散",
+    VisualEffectKind.FILM_GRAIN to "胶片颗粒",
+    VisualEffectKind.BLOOM to "梦幻柔光",
+    VisualEffectKind.VHS to "VHS 复古",
+    VisualEffectKind.RADIAL_BLUR to "径向模糊",
+    VisualEffectKind.FLASH_BLACK to "闪黑卡点",
+    VisualEffectKind.RETRO_WARM to "复古暗房",
+    VisualEffectKind.NEON_EDGE to "霓虹描边",
+    VisualEffectKind.PIXELATE to "像素马赛克",
+    VisualEffectKind.HEARTBEAT to "心跳缩放",
+    VisualEffectKind.MICRO_SHAKE to "手持微震",
+    VisualEffectKind.ZOOM_PUNCH to "推近冲击",
+    VisualEffectKind.SHAKE to "画面震动",
+    VisualEffectKind.VIGNETTE to "暗角氛围",
+)
+
+@Composable
+internal fun VisualEffectsSection(
+    activeEffects: List<VisualEffectSpec>,
+    onSelectEffect: (VisualEffectKind?, Float) -> Unit,
+) {
+    val active = activeEffects.firstOrNull()
+    var draftIntensity by remember(active?.kind, active?.intensity) {
+        mutableFloatStateOf((active?.intensity ?: 0.6f).coerceIn(0.1f, 1f))
+    }
+
+    DsSectionHeader("画面特效库（16 种 GPU 实时特效）")
+    UniformOptionGrid(
+        options = VISUAL_EFFECT_OPTIONS,
+        selected = active?.kind,
+        onSelect = { kind ->
+            onSelectEffect(kind, draftIntensity)
+        },
+    )
+    if (active != null) {
+        DsCard(
+            containerColor = dsGroupedCardColor(),
+            contentPadding = PaddingValues(0.dp),
+        ) {
+            LabeledSliderRow(
+                label = "特效强度",
+                valueText = "${(draftIntensity * 100f).roundToInt()}%",
+                value = draftIntensity,
+                valueRange = 0.1f..1f,
+                onValueChange = { draftIntensity = it },
+                onValueChangeFinished = { onSelectEffect(active.kind, draftIntensity) },
+            )
+        }
+    }
+}
 
 private val SPEED_CURVE_PRESETS = listOf(
     null to "匀速 1.0x",

@@ -45,6 +45,8 @@ import com.agclio.core.video.CloudAsrClient
 import com.agclio.core.video.LocalSenseVoiceAsrTranscriber
 import com.agclio.core.video.EditPatch
 import com.agclio.core.video.EditPlan
+import com.agclio.core.video.VisualEffectKind
+import com.agclio.core.video.VisualEffectSpec
 import com.agclio.core.video.AudioTrackClip
 import com.agclio.core.video.EditRequest
 import com.agclio.core.video.EditStyle
@@ -1358,6 +1360,24 @@ class VideoStudioController(
 
     fun removePipTrack(pipId: String) {
         applyPatch(EditPatch(removePipTrackIds = listOf(pipId)))
+    }
+
+    fun setVisualEffect(kind: VisualEffectKind?, intensity: Float = 0.6f) {
+        val effects = if (kind == null) {
+            emptyList()
+        } else {
+            listOf(VisualEffectSpec(kind = kind, intensity = intensity.coerceIn(0.1f, 1f)))
+        }
+        applyPatch(
+            EditPatch(
+                addClipOps = listOf(
+                    ClipEditOp.SetClipEffects(
+                        segmentIndex = null,
+                        effects = effects,
+                    ),
+                ),
+            ),
+        )
     }
 
     fun setShotSamplingMode(mode: ShotSamplingMode) {

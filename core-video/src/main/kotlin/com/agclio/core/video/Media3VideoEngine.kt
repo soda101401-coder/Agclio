@@ -299,9 +299,12 @@ object Media3VideoEngine {
                 videoEffects += MatrixTransformation { _ -> matrix }
             }
 
-            // Unified transform keyframes + short-form motion effects (zoom_punch / shake)
+            // Unified transform keyframes + short-form motion effects
             val hasMotionEffects = seg.effects.any {
-                it.kind == VisualEffectKind.ZOOM_PUNCH || it.kind == VisualEffectKind.SHAKE
+                it.kind == VisualEffectKind.ZOOM_PUNCH ||
+                    it.kind == VisualEffectKind.SHAKE ||
+                    it.kind == VisualEffectKind.HEARTBEAT ||
+                    it.kind == VisualEffectKind.MICRO_SHAKE
             }
             if (seg.keyframes.isNotEmpty() || hasMotionEffects) {
                 videoEffects += ClipMotionMatrixTransformation(
@@ -312,11 +315,23 @@ object Media3VideoEngine {
                 )
             }
 
-            // Short-form fragment effects: vignette & blur_bg
-            val vignetteIntensity = seg.effects.firstOrNull { it.kind == VisualEffectKind.VIGNETTE }?.intensity ?: 0f
-            val explicitBlur = seg.effects.firstOrNull { it.kind == VisualEffectKind.BLUR_BG }?.intensity ?: 0f
+            // Short-form fragment effects (12 GPU shader effects)
+            fun fxIntensity(kind: VisualEffectKind): Float =
+                seg.effects.firstOrNull { it.kind == kind }?.intensity ?: 0f
+            val vignetteIntensity = fxIntensity(VisualEffectKind.VIGNETTE)
+            val explicitBlur = fxIntensity(VisualEffectKind.BLUR_BG)
             val isBlurBgFit = seg.cropFitMode == CropFitMode.BLUR_BG
             val blurIntensity = if (isBlurBgFit) maxOf(explicitBlur, 0.72f) else explicitBlur
+            val glitchIntensity = fxIntensity(VisualEffectKind.GLITCH)
+            val chromaticIntensity = fxIntensity(VisualEffectKind.CHROMATIC)
+            val filmGrainIntensity = fxIntensity(VisualEffectKind.FILM_GRAIN)
+            val bloomIntensity = fxIntensity(VisualEffectKind.BLOOM)
+            val vhsIntensity = fxIntensity(VisualEffectKind.VHS)
+            val radialBlurIntensity = fxIntensity(VisualEffectKind.RADIAL_BLUR)
+            val flashBlackIntensity = fxIntensity(VisualEffectKind.FLASH_BLACK)
+            val pixelateIntensity = fxIntensity(VisualEffectKind.PIXELATE)
+            val neonEdgeIntensity = fxIntensity(VisualEffectKind.NEON_EDGE)
+            val retroWarmIntensity = fxIntensity(VisualEffectKind.RETRO_WARM)
             val sharpWindowForBlurBg = if (isBlurBgFit) {
                 val croppedW = (cropRect?.let { (it.right - it.left).coerceIn(0.05f, 1f) } ?: 1f) *
                     assetProbe.width.coerceAtLeast(1).toFloat()
@@ -337,11 +352,33 @@ object Media3VideoEngine {
             } else {
                 null
             }
-            if (vignetteIntensity > 1e-3f || blurIntensity > 1e-3f) {
+            val hasShaderFx = vignetteIntensity > 1e-3f ||
+                blurIntensity > 1e-3f ||
+                glitchIntensity > 1e-3f ||
+                chromaticIntensity > 1e-3f ||
+                filmGrainIntensity > 1e-3f ||
+                bloomIntensity > 1e-3f ||
+                vhsIntensity > 1e-3f ||
+                radialBlurIntensity > 1e-3f ||
+                flashBlackIntensity > 1e-3f ||
+                pixelateIntensity > 1e-3f ||
+                neonEdgeIntensity > 1e-3f ||
+                retroWarmIntensity > 1e-3f
+            if (hasShaderFx) {
                 videoEffects += ShortFormEffectGlEffect(
                     vignetteIntensity = vignetteIntensity,
                     blurIntensity = blurIntensity,
                     cropRectForBlurBg = sharpWindowForBlurBg,
+                    glitchIntensity = glitchIntensity,
+                    chromaticIntensity = chromaticIntensity,
+                    filmGrainIntensity = filmGrainIntensity,
+                    bloomIntensity = bloomIntensity,
+                    vhsIntensity = vhsIntensity,
+                    radialBlurIntensity = radialBlurIntensity,
+                    flashBlackIntensity = flashBlackIntensity,
+                    pixelateIntensity = pixelateIntensity,
+                    neonEdgeIntensity = neonEdgeIntensity,
+                    retroWarmIntensity = retroWarmIntensity,
                 )
             }
 

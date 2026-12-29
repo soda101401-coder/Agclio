@@ -137,7 +137,33 @@ object KeyframeInterpolator {
                         rot += sin((phase * 0.85f).toDouble()).toFloat() * (3.5f * intensity * decay)
                     }
                 }
-                VisualEffectKind.VIGNETTE, VisualEffectKind.BLUR_BG -> {
+                VisualEffectKind.HEARTBEAT -> {
+                    val periodMs = (fx.durationMs ?: 750).coerceIn(300, 2_500).toFloat()
+                    val cycle = (timeMs.toFloat() % periodMs) / periodMs
+                    // Double-peak heartbeat pulse: sharp primary beat + softer secondary beat
+                    val beat1 = kotlin.math.exp(-((cycle - 0.14f) * (cycle - 0.14f)) / 0.0045f)
+                    val beat2 = 0.55f * kotlin.math.exp(-((cycle - 0.34f) * (cycle - 0.34f)) / 0.006f)
+                    scale *= 1f + (0.14f * intensity) * (beat1 + beat2)
+                }
+                VisualEffectKind.MICRO_SHAKE -> {
+                    val t = timeMs.toFloat() * 0.006f
+                    val amp = 0.014f * intensity
+                    tx += (sin(t.toDouble()) * 0.65 + sin((t * 2.31).toDouble()) * 0.35).toFloat() * amp
+                    ty += (cos((t * 1.19).toDouble()) * 0.65 + cos((t * 2.77).toDouble()) * 0.35).toFloat() * amp
+                    rot += sin((t * 0.83).toDouble()).toFloat() * (0.9f * intensity)
+                }
+                VisualEffectKind.VIGNETTE,
+                VisualEffectKind.BLUR_BG,
+                VisualEffectKind.GLITCH,
+                VisualEffectKind.CHROMATIC,
+                VisualEffectKind.FILM_GRAIN,
+                VisualEffectKind.BLOOM,
+                VisualEffectKind.VHS,
+                VisualEffectKind.RADIAL_BLUR,
+                VisualEffectKind.FLASH_BLACK,
+                VisualEffectKind.PIXELATE,
+                VisualEffectKind.NEON_EDGE,
+                VisualEffectKind.RETRO_WARM -> {
                     // Handled by fragment shader in ShortFormEffectGlEffect.
                 }
             }

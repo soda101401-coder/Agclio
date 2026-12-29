@@ -172,15 +172,50 @@ internal class ShortFormEffectGlEffect(
     private val vignetteIntensity: Float = 0f,
     private val blurIntensity: Float = 0f,
     private val cropRectForBlurBg: CropRect? = null,
+    private val glitchIntensity: Float = 0f,
+    private val chromaticIntensity: Float = 0f,
+    private val filmGrainIntensity: Float = 0f,
+    private val bloomIntensity: Float = 0f,
+    private val vhsIntensity: Float = 0f,
+    private val radialBlurIntensity: Float = 0f,
+    private val flashBlackIntensity: Float = 0f,
+    private val pixelateIntensity: Float = 0f,
+    private val neonEdgeIntensity: Float = 0f,
+    private val retroWarmIntensity: Float = 0f,
 ) : GlEffect {
 
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram =
-        ShortFormShaderProgram(vignetteIntensity, blurIntensity, cropRectForBlurBg, useHdr)
+        ShortFormShaderProgram(
+            vignetteIntensity = vignetteIntensity,
+            blurIntensity = blurIntensity,
+            cropRectForBlurBg = cropRectForBlurBg,
+            glitchIntensity = glitchIntensity,
+            chromaticIntensity = chromaticIntensity,
+            filmGrainIntensity = filmGrainIntensity,
+            bloomIntensity = bloomIntensity,
+            vhsIntensity = vhsIntensity,
+            radialBlurIntensity = radialBlurIntensity,
+            flashBlackIntensity = flashBlackIntensity,
+            pixelateIntensity = pixelateIntensity,
+            neonEdgeIntensity = neonEdgeIntensity,
+            retroWarmIntensity = retroWarmIntensity,
+            useHdr = useHdr,
+        )
 
     private class ShortFormShaderProgram(
         private val vignetteIntensity: Float,
         private val blurIntensity: Float,
         private val cropRectForBlurBg: CropRect?,
+        private val glitchIntensity: Float,
+        private val chromaticIntensity: Float,
+        private val filmGrainIntensity: Float,
+        private val bloomIntensity: Float,
+        private val vhsIntensity: Float,
+        private val radialBlurIntensity: Float,
+        private val flashBlackIntensity: Float,
+        private val pixelateIntensity: Float,
+        private val neonEdgeIntensity: Float,
+        private val retroWarmIntensity: Float,
         useHdr: Boolean,
     ) : BaseGlShaderProgram(useHdr, /* texturePoolCapacity= */ 1) {
 
@@ -209,8 +244,19 @@ internal class ShortFormEffectGlEffect(
             try {
                 glProgram.use()
                 glProgram.setSamplerTexIdUniform("uTexSampler", inputTexId, 0)
+                glProgram.setFloatUniform("uTimeSec", (presentationTimeUs / 1_000_000.0).toFloat())
                 glProgram.setFloatUniform("uVignette", vignetteIntensity.coerceIn(0f, 1f))
                 glProgram.setFloatUniform("uBlur", blurIntensity.coerceIn(0f, 1f))
+                glProgram.setFloatUniform("uGlitch", glitchIntensity.coerceIn(0f, 1f))
+                glProgram.setFloatUniform("uChromatic", chromaticIntensity.coerceIn(0f, 1f))
+                glProgram.setFloatUniform("uFilmGrain", filmGrainIntensity.coerceIn(0f, 1f))
+                glProgram.setFloatUniform("uBloom", bloomIntensity.coerceIn(0f, 1f))
+                glProgram.setFloatUniform("uVhs", vhsIntensity.coerceIn(0f, 1f))
+                glProgram.setFloatUniform("uRadialBlur", radialBlurIntensity.coerceIn(0f, 1f))
+                glProgram.setFloatUniform("uFlashBlack", flashBlackIntensity.coerceIn(0f, 1f))
+                glProgram.setFloatUniform("uPixelate", pixelateIntensity.coerceIn(0f, 1f))
+                glProgram.setFloatUniform("uNeonEdge", neonEdgeIntensity.coerceIn(0f, 1f))
+                glProgram.setFloatUniform("uRetroWarm", retroWarmIntensity.coerceIn(0f, 1f))
                 glProgram.setFloatsUniform("uTexelSize", floatArrayOf(1f / width.toFloat(), 1f / height.toFloat()))
                 val c = cropRectForBlurBg
                 glProgram.setIntUniform("uHasCropWindow", if (c != null) 1 else 0)
@@ -239,12 +285,29 @@ internal class ShortFormEffectGlEffect(
             #version 100
             precision mediump float;
             uniform sampler2D uTexSampler;
+            uniform float uTimeSec;
             uniform float uVignette;
             uniform float uBlur;
+            uniform float uGlitch;
+            uniform float uChromatic;
+            uniform float uFilmGrain;
+            uniform float uBloom;
+            uniform float uVhs;
+            uniform float uRadialBlur;
+            uniform float uFlashBlack;
+            uniform float uPixelate;
+            uniform float uNeonEdge;
+            uniform float uRetroWarm;
             uniform vec2 uTexelSize;
             uniform int uHasCropWindow;
             uniform vec4 uCropWindow;
             varying vec2 vTexSamplingCoord;
+
+            float hash12(vec2 p) {
+                vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+                p3 += dot(p3, p3.yzx + 33.33);
+                return fract((p3.x + p3.y) * p3.z);
+            }
 
             vec4 sampleClamped(vec2 uv, vec2 lo, vec2 hi) {
                 return texture2D(uTexSampler, clamp(uv, lo, hi));
@@ -272,8 +335,51 @@ internal class ShortFormEffectGlEffect(
             }
 
             void main() {
-                vec2 uvTopLeft = vec2(vTexSamplingCoord.x, 1.0 - vTexSamplingCoord.y);
-                vec4 color = texture2D(uTexSampler, vTexSamplingCoord);
+                vec2 uv = vTexSamplingCoord;
+                vec2 uvTopLeft = vec2(uv.x, 1.0 - uv.y);
+
+                // 1. Pixelate mosaic grid
+                if (uPixelate > 0.001) {
+                    float cells = mix(180.0, 26.0, uPixelate);
+                    vec2 grid = vec2(cells, cells * (uTexelSize.x / max(uTexelSize.y, 1e-5)));
+                    uv = (floor(uv * grid) + 0.5) / grid;
+                }
+
+                // 2. Glitch horizontal slice jitter
+                float glitchShift = 0.0;
+                if (uGlitch > 0.001) {
+                    float band = floor(uv.y * 24.0);
+                    float tick = floor(uTimeSec * 15.0);
+                    float rnd = hash12(vec2(band, tick));
+                    if (rnd > (0.86 - 0.24 * uGlitch)) {
+                        glitchShift = (hash12(vec2(band + 17.0, tick)) - 0.5) * 0.08 * uGlitch;
+                        uv.x = fract(uv.x + glitchShift);
+                    }
+                }
+
+                vec4 color = texture2D(uTexSampler, uv);
+
+                // 3. Radial zoom motion blur
+                if (uRadialBlur > 0.001) {
+                    vec2 dir = (uv - vec2(0.5)) * (0.045 * uRadialBlur);
+                    vec4 acc = color * 0.28;
+                    acc += texture2D(uTexSampler, clamp(uv - dir * 0.35, 0.001, 0.999)) * 0.22;
+                    acc += texture2D(uTexSampler, clamp(uv - dir * 0.70, 0.001, 0.999)) * 0.18;
+                    acc += texture2D(uTexSampler, clamp(uv - dir * 1.05, 0.001, 0.999)) * 0.16;
+                    acc += texture2D(uTexSampler, clamp(uv - dir * 1.40, 0.001, 0.999)) * 0.16;
+                    color = acc;
+                }
+
+                // 4. Chromatic aberration (RGB split) + glitch RGB split
+                float chromaAmt = uChromatic * 0.012 + abs(glitchShift) * 0.45 + uVhs * 0.004;
+                if (chromaAmt > 0.0005) {
+                    vec2 radial = uv - vec2(0.5);
+                    vec2 off = radial * chromaAmt * 2.2 + vec2(chromaAmt * 0.5, 0.0);
+                    float r = texture2D(uTexSampler, clamp(uv + off, 0.001, 0.999)).r;
+                    float b = texture2D(uTexSampler, clamp(uv - off, 0.001, 0.999)).b;
+                    color.r = mix(color.r, r, clamp(uChromatic + uGlitch + uVhs * 0.6, 0.0, 1.0));
+                    color.b = mix(color.b, b, clamp(uChromatic + uGlitch + uVhs * 0.6, 0.0, 1.0));
+                }
 
                 if (uBlur > 0.001) {
                     bool insideSharpWindow = (uHasCropWindow == 1) &&
@@ -298,6 +404,61 @@ internal class ShortFormEffectGlEffect(
                         vec4 blurred = blurSmooth(sampleUv, 3.0 + uBlur * 6.0, lo, hi);
                         color = vec4(blurred.rgb * 0.74, blurred.a);
                     }
+                }
+
+                // 5. Dreamy bloom / halation glow
+                if (uBloom > 0.001) {
+                    vec4 soft = blurSmooth(uv, 4.0 + uBloom * 6.0, vec2(0.001), vec2(0.999));
+                    float lum = dot(soft.rgb, vec3(0.299, 0.587, 0.114));
+                    vec3 glow = max(soft.rgb - vec3(0.52), vec3(0.0)) * (1.25 * uBloom * smoothstep(0.42, 0.95, lum));
+                    color.rgb = clamp(color.rgb + glow, 0.0, 1.0);
+                }
+
+                // 6. Neon Sobel edge overlay
+                if (uNeonEdge > 0.001) {
+                    vec2 t = uTexelSize * 1.6;
+                    float tl = dot(texture2D(uTexSampler, clamp(uv + vec2(-t.x, -t.y), 0.001, 0.999)).rgb, vec3(0.3, 0.59, 0.11));
+                    float tr = dot(texture2D(uTexSampler, clamp(uv + vec2( t.x, -t.y), 0.001, 0.999)).rgb, vec3(0.3, 0.59, 0.11));
+                    float bl = dot(texture2D(uTexSampler, clamp(uv + vec2(-t.x,  t.y), 0.001, 0.999)).rgb, vec3(0.3, 0.59, 0.11));
+                    float br = dot(texture2D(uTexSampler, clamp(uv + vec2( t.x,  t.y), 0.001, 0.999)).rgb, vec3(0.3, 0.59, 0.11));
+                    float gx = (tr + br) - (tl + bl);
+                    float gy = (bl + br) - (tl + tr);
+                    float edge = clamp(sqrt(gx * gx + gy * gy) * 3.2, 0.0, 1.0);
+                    vec3 neon = mix(vec3(0.12, 0.88, 1.0), vec3(1.0, 0.22, 0.78), uv.y);
+                    color.rgb = mix(color.rgb, clamp(color.rgb * 0.55 + neon * edge * 1.4, 0.0, 1.0), uNeonEdge);
+                }
+
+                // 7. Retro warm darkroom curve (lifted blacks + amber highlights)
+                if (uRetroWarm > 0.001) {
+                    vec3 lifted = color.rgb * 0.88 + vec3(0.06, 0.045, 0.025);
+                    vec3 warm = vec3(
+                        min(1.0, lifted.r * 1.08),
+                        min(1.0, lifted.g * 1.01),
+                        lifted.b * 0.86
+                    );
+                    color.rgb = mix(color.rgb, warm, uRetroWarm);
+                }
+
+                // 8. VHS CRT scanlines + subtle tracking flicker
+                if (uVhs > 0.001) {
+                    float scan = sin(uv.y * 520.0 + uTimeSec * 12.0) * 0.5 + 0.5;
+                    float scanDark = mix(1.0, 0.82 + 0.18 * scan, uVhs);
+                    color.rgb *= scanDark;
+                    color.rgb = mix(color.rgb, color.rgb * vec3(1.04, 0.98, 1.05), uVhs * 0.45);
+                }
+
+                // 9. Animated organic film grain
+                if (uFilmGrain > 0.001 || uVhs > 0.001) {
+                    float grainAmt = max(uFilmGrain, uVhs * 0.45);
+                    float n = hash12(uv * vec2(480.0, 480.0) + fract(uTimeSec * 37.0) * 100.0) - 0.5;
+                    color.rgb = clamp(color.rgb + vec3(n * 0.18 * grainAmt), 0.0, 1.0);
+                }
+
+                // 10. Rhythmic dip-to-black beat flash
+                if (uFlashBlack > 0.001) {
+                    float beat = fract(uTimeSec * 2.0);
+                    float dip = smoothstep(0.0, 0.12, beat) * (1.0 - smoothstep(0.12, 0.26, beat));
+                    color.rgb *= (1.0 - dip * 0.88 * uFlashBlack);
                 }
 
                 if (uVignette > 0.001) {

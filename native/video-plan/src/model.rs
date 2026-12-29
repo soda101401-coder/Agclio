@@ -377,6 +377,18 @@ pub enum VisualEffectKind {
     Shake,
     Vignette,
     BlurBg,
+    Heartbeat,
+    MicroShake,
+    Glitch,
+    Chromatic,
+    FilmGrain,
+    Bloom,
+    Vhs,
+    RadialBlur,
+    FlashBlack,
+    Pixelate,
+    NeonEdge,
+    RetroWarm,
 }
 
 /// Short-form visual effect applied to a clip on GPU.
