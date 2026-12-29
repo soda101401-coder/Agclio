@@ -84,8 +84,8 @@ object LocalSkillsService {
 
     private val configKeys = setOf("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME")
 
-    suspend fun list(agent: String, expectedRuntimeId: String? = null): String? =
-        request("/list", JSONObject().put("agent", agent).toString(), expectedRuntimeId)
+    suspend fun list(agent: String, expectedRuntimeId: String? = null, expectedProfile: String? = null): String? =
+        request("/list", JSONObject().put("agent", agent).toString(), expectedRuntimeId, expectedProfile)
 
     suspend fun request(path: String, body: String, expectedRuntimeId: String? = null, expectedProfile:String?=null): String? = withContext(Dispatchers.IO) {
         if (AuthPreferences.isRemoteEndpoint()) {

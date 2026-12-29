@@ -84,6 +84,7 @@ internal fun SharedMcpContent(
     val owner = manager.readOwner(agyWorkspace)
     val readState = settingsReadDisplay(SharedMcpSettingsRead.projection, owner)
     val snapshot = readState?.snapshot
+    val prefetched = LocalExtensionRouteRead.current
     var requested by remember { mutableStateOf<Pair<com.agclio.data.agent.extensions.SharedMcpReadOwner, Int>?>(null) }
     var busy by remember(owner) { mutableStateOf(false) }
     var importBusy by remember(owner) { mutableStateOf(false) }
@@ -133,7 +134,7 @@ internal fun SharedMcpContent(
         val previous = requested
         requested = owner to inventoryRevision
         val force = previous != null && previous.first == owner && previous.second != inventoryRevision
-        if (previous == null && SharedMcpSettingsRead.projection.states.value[owner]?.snapshot != null) return@LaunchedEffect
+        if (!needsExtensionEntryRead(ExtensionRouteRead.Mcp(owner), prefetched, force)) return@LaunchedEffect
         busy = snapshot == null
         failed = false
         try { refresh(force) }

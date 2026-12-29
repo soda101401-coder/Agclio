@@ -16,6 +16,7 @@ import com.agclio.data.session.ScopedReadProjection
 import com.agclio.data.session.ScopedReadState
 import com.agclio.ui.designsystem.rememberDeferredDuringRouteMotion
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -82,21 +83,22 @@ internal object SkillsSettingsRead {
     data class Owner(val agent: AgentKind?, val target: AgentSkillsClient.Target, val scope: String, val profile: String?)
     val projection = ScopedReadProjection<Owner, AgentSkillsListResponse>(capacity = 8)
 
-    fun target(runtime: RuntimeEnvironment) = AgentSkillsClient.Target(
+    fun target(context: Context, runtime: RuntimeEnvironment) = AgentSkillsClient.Target(
         if (AuthPreferences.isRemoteEndpoint()) null else runtime.id,
         if (AuthPreferences.isRemoteEndpoint()) AuthPreferences.currentBridgeHttpUrl.trimEnd('/') else null,
+        if (AuthPreferences.isRemoteEndpoint()) null else AgentPersistentStorage.activeProfileOrNull(context),
     )
 
     fun owner(context: Context, agent: AgentKind?, target: AgentSkillsClient.Target): Owner {
         val scope = RustPublicServices.sharedBridgeScope() + (target.runtimeId?.let {
             "\u0000" + RustPublicServices.memoryScope(it) + "\u0000" + LinuxEnvironmentManager.executorChanges.value
         } ?: "")
-        return Owner(agent, target, scope, target.runtimeId?.let { runCatching { SharedMcpCatalogStore.currentProfile(context) }.getOrNull() })
+        return Owner(agent, target, scope, target.profile)
     }
 
     suspend fun refresh(context: Context, owner: Owner, force: Boolean = false) = projection.refresh(owner, force) {
         val app = context.applicationContext
-        fun current() = SkillsSettingsRead.owner(app, owner.agent, target(RuntimeEnvironments.current(app))) == owner
+        fun current() = SkillsSettingsRead.owner(app, owner.agent, target(app, RuntimeEnvironments.current(app))) == owner
         if (!current()) Result.failure(IllegalStateException("Skills scope changed"))
         else AgentSkillsClient.list(owner.agent, owner.target).mapCatching { response ->
             check(current()) { "Skills scope changed" }
@@ -119,6 +121,49 @@ internal object SharedMcpSettingsRead {
         }
 }
 
+/** The active route prefetches this exact read owner. Independent sheets have no route owner. */
+internal sealed interface ExtensionRouteRead {
+    data class Skills(val owner: SkillsSettingsRead.Owner) : ExtensionRouteRead
+    data class Mcp(val owner: SharedMcpReadOwner) : ExtensionRouteRead
+}
+internal val LocalExtensionRouteRead = compositionLocalOf<ExtensionRouteRead?> { null }
+
+internal fun extensionRouteRead(
+    section: SettingsSection, context: Context, runtime: RuntimeEnvironment,
+    sharedMcpManager: SharedMcpManager, claudePage: com.agclio.ui.claude.ClaudeSettingsPage,
+    codexPage: com.agclio.ui.codex.CodexSettingsPage, openCodePage: com.agclio.ui.opencode.OpenCodeSettingsPage,
+    dshPage: com.agclio.ui.dsh.DshSettingsPage, providerReady: (AgentKind) -> Boolean,
+): ExtensionRouteRead? {
+    fun skills(agent: AgentKind?) = ExtensionRouteRead.Skills(
+        SkillsSettingsRead.owner(context, agent, SkillsSettingsRead.target(context, runtime)))
+    fun mcp() = ExtensionRouteRead.Mcp(sharedMcpManager.readOwner())
+    return when (section) {
+        SettingsSection.SHARED_SKILLS -> skills(null)
+        SettingsSection.SHARED_MCP -> mcp()
+        SettingsSection.CLAUDE_PAGE -> if (providerReady(AgentKind.CLAUDE)) when (claudePage) {
+            com.agclio.ui.claude.ClaudeSettingsPage.MCP -> mcp()
+            com.agclio.ui.claude.ClaudeSettingsPage.SKILLS -> skills(AgentKind.CLAUDE)
+            else -> null
+        } else null
+        SettingsSection.CODEX_PAGE -> if (providerReady(AgentKind.CODEX)) when (codexPage) {
+            com.agclio.ui.codex.CodexSettingsPage.MCP -> mcp()
+            com.agclio.ui.codex.CodexSettingsPage.SKILLS -> skills(AgentKind.CODEX)
+            else -> null
+        } else null
+        SettingsSection.OPENCODE_PAGE -> if (providerReady(AgentKind.OPENCODE)) when (openCodePage) {
+            com.agclio.ui.opencode.OpenCodeSettingsPage.MCP -> mcp()
+            com.agclio.ui.opencode.OpenCodeSettingsPage.SKILLS -> skills(AgentKind.OPENCODE)
+            else -> null
+        } else null
+        SettingsSection.DSH_PAGE -> if (providerReady(AgentKind.DSH) && dshPage == com.agclio.ui.dsh.DshSettingsPage.MCP) mcp() else null
+        else -> null
+    }
+}
+
+/** Cached content stays visible; only an exact same-route request may replace entry refresh. */
+internal fun needsExtensionEntryRead(owner: ExtensionRouteRead, prefetched: ExtensionRouteRead?, changed: Boolean = false) =
+    changed || owner != prefetched
+
 @Composable
 internal fun PrefetchSettingsRoute(
     isActive: Boolean,
@@ -127,48 +172,24 @@ internal fun PrefetchSettingsRoute(
     runtime: RuntimeEnvironment,
     sharedMcpManager: SharedMcpManager,
     mcpManager: com.agclio.data.agent.agy.AgyMcpManager,
-    claudePage: com.agclio.ui.claude.ClaudeSettingsPage,
-    codexPage: com.agclio.ui.codex.CodexSettingsPage,
-    openCodePage: com.agclio.ui.opencode.OpenCodeSettingsPage,
-    dshPage: com.agclio.ui.dsh.DshSettingsPage,
+    extensionRead: ExtensionRouteRead?,
     nativeAgyMcp: Boolean,
     ownerEpoch: String,
-    providerReady: (AgentKind) -> Boolean,
 ) {
     // Trigger only the selected route's existing read, in parallel with navigation.
     // No animation-settled dependency and no speculative CLI launch or sibling-page scan.
     LaunchedEffect(isActive, currentSection, runtime.identity, ownerEpoch, sharedMcpManager,
-        claudePage, codexPage, openCodePage, dshPage, nativeAgyMcp) {
+        extensionRead, nativeAgyMcp) {
         if (!isActive) return@LaunchedEffect
-        val target = SkillsSettingsRead.target(runtime)
-        suspend fun skills(agent: AgentKind?) {
-            SkillsSettingsRead.refresh(context, SkillsSettingsRead.owner(context, agent, target))
-        }
-        suspend fun sharedMcp() {
-            SharedMcpSettingsRead.refresh(sharedMcpManager, sharedMcpManager.readOwner())
+        when (extensionRead) {
+            is ExtensionRouteRead.Skills -> { SkillsSettingsRead.refresh(context, extensionRead.owner); return@LaunchedEffect }
+            is ExtensionRouteRead.Mcp -> { SharedMcpSettingsRead.refresh(sharedMcpManager, extensionRead.owner); return@LaunchedEffect }
+            null -> Unit
         }
         when (currentSection) {
             SettingsSection.AGENT_MEMORY -> MemorySettingsRead.refresh(context, MemorySettingsRead.owner(context))
-            SettingsSection.SHARED_SKILLS -> skills(null)
-            SettingsSection.SHARED_MCP -> sharedMcp()
             SettingsSection.SHARED_TOOLS -> SharedToolsRouteProjection.prefetch(context, runtime)
             SettingsSection.MCP -> if (!nativeAgyMcp) mcpManager.loadMcpServers() else Unit
-            SettingsSection.CLAUDE_PAGE -> if (providerReady(AgentKind.CLAUDE)) when (claudePage) {
-                com.agclio.ui.claude.ClaudeSettingsPage.MCP -> sharedMcp()
-                com.agclio.ui.claude.ClaudeSettingsPage.SKILLS -> skills(AgentKind.CLAUDE)
-                else -> Unit
-            } else Unit
-            SettingsSection.CODEX_PAGE -> if (providerReady(AgentKind.CODEX)) when (codexPage) {
-                com.agclio.ui.codex.CodexSettingsPage.MCP -> sharedMcp()
-                com.agclio.ui.codex.CodexSettingsPage.SKILLS -> skills(AgentKind.CODEX)
-                else -> Unit
-            } else Unit
-            SettingsSection.OPENCODE_PAGE -> if (providerReady(AgentKind.OPENCODE)) when (openCodePage) {
-                com.agclio.ui.opencode.OpenCodeSettingsPage.MCP -> sharedMcp()
-                com.agclio.ui.opencode.OpenCodeSettingsPage.SKILLS -> skills(AgentKind.OPENCODE)
-                else -> Unit
-            } else Unit
-            SettingsSection.DSH_PAGE -> if (providerReady(AgentKind.DSH) && dshPage == com.agclio.ui.dsh.DshSettingsPage.MCP) sharedMcp() else Unit
             else -> Unit
         }
     }

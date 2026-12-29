@@ -9,7 +9,6 @@ import com.agclio.data.agent.extensions.SharedMcpManager
 import com.agclio.data.agent.opencode.OpenCodeSessionFacade
 import com.agclio.data.local.RuntimeEnvironments
 import com.agclio.data.preferences.AuthPreferences
-import com.agclio.data.skills.AgentSkillsClient
 import com.agclio.domain.model.AgentKind
 import com.agclio.ui.codex.CodexPluginEntry
 import com.agclio.ui.designsystem.DsRoundedIcons
@@ -59,11 +58,9 @@ internal fun ExtensionDiscoveryScreen(
     val openCodexSource = { source: String ->
         onOpenCodexSource(CodexPluginEntry.Source(source, runtime.id, codexRemote, endpoint))
     }
-    val skillsTarget = remember(runtime.id, remote, endpoint) {
-        AgentSkillsClient.Target(
-            runtimeId = if (remote) null else runtime.id,
-            remoteUrl = if (remote) endpoint.trimEnd('/') else null
-        )
+    val skillsEpoch = observedSettingsReadEpoch(context)
+    val skillsTarget = remember(runtime.id, remote, endpoint, skillsEpoch) {
+        SkillsSettingsRead.target(context, runtime)
     }
 
     key(skillsTarget, enabledAgents) {

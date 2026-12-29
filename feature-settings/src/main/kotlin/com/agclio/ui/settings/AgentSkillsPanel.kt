@@ -125,10 +125,10 @@ internal fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boole
     val auth = remember(context) { AuthPreferences.getInstance(context) }
     val remote by remember(auth) { auth.observeRemoteMode() }.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentRemoteMode)
     val endpoint by auth.agyBridgeHttpUrl.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentBridgeHttpUrl)
-    val target = remember(runtime.id, remote, endpoint) {
-        AgentSkillsClient.Target(if (remote) null else runtime.id, if (remote) endpoint.trimEnd('/') else null)
-    }
     val epoch = observedSettingsReadEpoch(context)
+    val target = remember(runtime.id, remote, endpoint, epoch) {
+        SkillsSettingsRead.target(context, runtime)
+    }
     val owner = remember(context, agent, target, epoch) { SkillsSettingsRead.owner(context, agent, target) }
     key(owner) {
         AgentSkillsScopedContent(agent,accent,showAdd,showInstalled,owner,inventoryRevision,onChanged,onBusyChanged)
@@ -150,6 +150,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
         else it.message ?: context.getString(R.string.agent_skills_panel_read_failed)
     }
     val loading = readState?.refreshing ?: true
+    val prefetched = LocalExtensionRouteRead.current
     var requestedRevision by remember { mutableStateOf<Int?>(null) }
     val busy = remember { mutableStateMapOf<String, String>() } // skill id → update | remove
     var confirmRemove by remember { mutableStateOf<AgentSkillDto?>(null) }
@@ -184,7 +185,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
     val directoryPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()){inspectLocal(it,true)}
     fun captureLocalOwner():Boolean{
         val runtime=skillsTarget.runtimeId?:return false;if(skillsTarget.remoteUrl!=null||inspecting||installing)return false
-        fileOwner=runtime to runCatching{LocalSkillImportStage.captureProfile(context)}.getOrElse{return false};return true
+        fileOwner=runtime to (skillsTarget.profile ?: runCatching{LocalSkillImportStage.captureProfile(context)}.getOrElse{return false});return true
     }
 
     suspend fun reload(force: Boolean = true) {
@@ -193,7 +194,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
     LaunchedEffect(owner, inventoryRevision) {
         val force = requestedRevision != null && requestedRevision != inventoryRevision
         requestedRevision = inventoryRevision
-        if (force || SkillsSettingsRead.projection.states.value[owner]?.snapshot == null) reload(force)
+        if (needsExtensionEntryRead(ExtensionRouteRead.Skills(owner), prefetched, force)) reload(force)
     }
 
     fun find() {

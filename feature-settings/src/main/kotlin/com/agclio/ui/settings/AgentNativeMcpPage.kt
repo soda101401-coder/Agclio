@@ -75,7 +75,7 @@ internal fun AgentNativeMcpPage(
     val owner = manager.readOwner()
     val readState = settingsReadDisplay(SharedMcpSettingsRead.projection, owner)
     val snapshot = readState?.snapshot
-    var requestedOwner by remember { mutableStateOf<com.agclio.data.agent.extensions.SharedMcpReadOwner?>(null) }
+    val prefetched = LocalExtensionRouteRead.current
     var busy by remember(owner, agent) { mutableStateOf(false) }
     var failed by remember(owner, agent) { mutableStateOf(false) }
     var showAddMenu by remember(owner, agent) { mutableStateOf(false) }
@@ -116,9 +116,7 @@ internal fun AgentNativeMcpPage(
     }
 
     LaunchedEffect(owner, agent) {
-        val firstEntry = requestedOwner == null
-        requestedOwner = owner
-        if (firstEntry && SharedMcpSettingsRead.projection.states.value[owner]?.snapshot != null) return@LaunchedEffect
+        if (!needsExtensionEntryRead(ExtensionRouteRead.Mcp(owner), prefetched)) return@LaunchedEffect
         busy = snapshot == null
         failed = false
         try {

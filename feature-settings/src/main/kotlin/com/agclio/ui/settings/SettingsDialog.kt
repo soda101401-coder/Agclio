@@ -188,12 +188,16 @@ fun SettingsDialog(
     fun providerReady(kind: com.agclio.domain.model.AgentKind): Boolean =
         hasChosenAgents && kind in enabledAgents
 
+    val readEpoch = observedSettingsReadEpoch(activationContext)
+    val extensionRead = if (isActive) extensionRouteRead(
+        currentSection, activationContext, activationRuntime, sharedMcpManager,
+        claudePage, codexPage, openCodePage, dshPage, ::providerReady,
+    ) else null
     PrefetchSettingsRoute(
         isActive, currentSection, activationContext, activationRuntime, sharedMcpManager, mcpManager,
-        claudePage, codexPage, openCodePage, dshPage,
+        extensionRead,
         if (currentSection == SettingsSection.MCP) agySettingsUseAcp ?: usesNativeAgySettings() else false,
-        observedSettingsReadEpoch(activationContext),
-        ::providerReady,
+        readEpoch,
     )
 
     // The existing parent contract determines the destinations; only committed Back changes it.
@@ -303,7 +307,10 @@ fun SettingsDialog(
                     agentKind = brandAgent,
                 )
                 val topBarActions = remember { SettingsTopBarActionsState() }
-                CompositionLocalProvider(LocalSettingsTopBarActions provides topBarActions) {
+                CompositionLocalProvider(
+                    LocalSettingsTopBarActions provides topBarActions,
+                    LocalExtensionRouteRead provides extensionRead.takeIf { isActive && section == currentSection },
+                ) {
                 val sectionContent: @Composable () -> Unit = {
                     when (section) {
                         SettingsSection.MAIN -> MainSettingsMenuScreen(

@@ -97,7 +97,7 @@ private data class SimpleReply(val success: Boolean = false, val error: String? 
 object AgentSkillsClient {
     const val SHARED_AGENTS_TARGET_ID = "agents"
 
-    data class Target(val runtimeId: String?, val remoteUrl: String?)
+    data class Target(val runtimeId: String?, val remoteUrl: String?, val profile: String? = null)
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
     private val _changes = kotlinx.coroutines.flow.MutableSharedFlow<AgentKind>(extraBufferCapacity = 8)
@@ -142,13 +142,13 @@ object AgentSkillsClient {
 
     private suspend inline fun <reified T> post(path: String, body: kotlinx.serialization.json.JsonObject,
         slow: Boolean = true, target: Target? = null): T {
-        val local = if (target?.remoteUrl != null) null else LocalSkillsService.request(path, body.toString(), target?.runtimeId)
+        val local = if (target?.remoteUrl != null) null else LocalSkillsService.request(path, body.toString(), target?.runtimeId, target?.profile)
         return json.decodeFromString(local ?: send(Request.Builder().url(url(path, target))
             .post(body.toString().toRequestBody(jsonType)).build(), slow))
     }
 
     suspend fun list(agent: AgentKind?, target: Target? = null): Result<AgentSkillsListResponse> = runCatching {
-        val local = if (target?.remoteUrl != null) null else LocalSkillsService.list(agentId(agent), target?.runtimeId)
+        val local = if (target?.remoteUrl != null) null else LocalSkillsService.list(agentId(agent), target?.runtimeId, target?.profile)
         val res: AgentSkillsListResponse = json.decodeFromString(local ?:
             send(Request.Builder().url(url("/?agent=" + agentId(agent), target)).get().build(), slow = false))
         if (!res.success) error(res.error ?: "Could not list the skills")
@@ -175,7 +175,7 @@ object AgentSkillsClient {
     private suspend fun <T> runLocalSkillWrite(agent: AgentKind?, target: Target?, operation: suspend () -> T): T {
         val runtimeId = target?.runtimeId
         return if (runtimeId == null || target?.remoteUrl != null) operation() else
-            ComponentTasks.awaitOwned("skills:write:$runtimeId:${agentId(agent)}", "A skill download is already running.", operation)
+            ComponentTasks.awaitOwned("skills:write:$runtimeId:${target.profile.orEmpty()}:${agentId(agent)}", "A skill download is already running.", operation)
     }
 
     /** [paths]: repository folders of the skills to add (empty = all); [replace]: also replace different skills of the same name. */
