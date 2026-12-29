@@ -53,6 +53,21 @@ enum class TabDiskUpdateResult {
     CONFLICT_DETECTED
 }
 
+/** A disk receipt updates a clean destination, never a buffer edited while its write was in flight. */
+internal fun OpenTab.projectSaveAsReceipt(
+    expected: OpenTab?, written: String, hash: String, ownerScope: String?
+): OpenTab {
+    if (editorScope != ownerScope || isReadOnly) return this
+    if (content == written && originalContent == written && originalHash == hash && !isModified && !diskConflict) return this
+    if (expected == null || isModified || diskConflict || content != expected.content ||
+        originalContent != expected.originalContent ||
+        (expected.originalHash.isNotBlank() && originalHash != expected.originalHash)) {
+        return copy(diskConflict = true, diskContentOnConflict = written)
+    }
+    return copy(content = written, originalContent = written, originalHash = hash,
+        isModified = false, diskConflict = false, diskContentOnConflict = "")
+}
+
 object IdeDaemonManager {
 
     private const val TAG = "IdeDaemonManager"
@@ -244,9 +259,9 @@ object IdeDaemonManager {
     }
 
     fun updateTabContent(path: String, newContent: String) {
-        scope.launch(Dispatchers.Default) {
-            updateTabContentInternal(path, newContent)
-        }
+        // Editor changes are already debounced by CodeEditorView. Keep delivery ordered
+        // with an explicit flush/save receipt instead of scheduling older text later.
+        updateTabContentInternal(path, newContent)
     }
 
     /** Synchronous tab content update used by explicit flush points (save, close, disk reload). */
@@ -269,6 +284,46 @@ object IdeDaemonManager {
                     tab.copy(content = newContent, isModified = isMod)
                 } else tab
             }
+        }
+    }
+
+    /** Apply the exact destination receipt to the current tab state, including tabs
+     * which became dirty or were opened while the I/O was in flight. */
+    fun applySaveAsReceipt(path: String, name: String, expectedTarget: OpenTab?, written: String,
+        hash: String, ownerScope: String, homeMarker: String?, select: Boolean
+    ): Boolean {
+        if (RustPublicServices.editorConnectionScope() != ownerScope) return false
+        var applied = true
+        _openTabs.update { tabs ->
+            applied = true
+            if (tabs.none { it.path == path }) {
+                if (!select) tabs else tabs + OpenTab(path, name, written, written,
+                    originalHash = hash, homeMarker = homeMarker, editorScope = ownerScope,
+                    isReadOnly = path.startsWith("/@agclio-guest/") && path.split('/').getOrNull(4) == "system")
+            } else tabs.map { tab ->
+                if (tab.path != path) tab else {
+                    val next = tab.projectSaveAsReceipt(expectedTarget, written, hash, ownerScope)
+                    applied = next.editorScope == ownerScope && !next.diskConflict &&
+                        next.content == written && next.originalHash == hash
+                    next
+                }
+            }
+        }
+        if (select && _openTabs.value.any { it.path == path && it.editorScope == ownerScope }) _activeTabPath.value = path
+        return applied
+    }
+
+    /** Closing the copied source must not discard edits made after Save As started. */
+    fun closeTabAfterSaveAs(expected: OpenTab): Boolean {
+        while (true) {
+            val current = _openTabs.value
+            val live = current.firstOrNull { it.path == expected.path } ?: return true
+            if (live != expected) return false
+            val remaining = current.filterNot { it.path == expected.path }
+            if (!_openTabs.compareAndSet(current, remaining)) continue
+            if (!live.isDiff && !live.isExternal) _closedEditorTabs.tryEmit(live.path)
+            if (_activeTabPath.value == expected.path) _activeTabPath.value = remaining.firstOrNull()?.path
+            return true
         }
     }
 

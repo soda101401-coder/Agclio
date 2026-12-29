@@ -259,37 +259,92 @@ internal fun IdeScreenDialogs(
                 } else {
                     "$cleanFolder/$cleanFileName"
                 }
-                // A close request can refer to a background tab, not the active editor.
-                val liveContent = if (activeTabPath == tabToSave.path && currentEditorView?.currentFilePath() == tabToSave.path) {
-                    currentEditorView.flushPendingContent()?.also {
-                        IdeDaemonManager.updateTabContentImmediate(tabToSave.path, it)
+                // A background source or destination may still have a pending editor buffer.
+                fun flushOpenEditor() {
+                    val editing = currentEditorView?.currentFilePath()
+                    if (editing != null && (editing == tabToSave.path || editing == fullPath)) {
+                        currentEditorView?.flushPendingContent()?.let { IdeDaemonManager.updateTabContentImmediate(editing, it) }
                     }
-                } else null
-                val contentToSave = liveContent
-                    ?: IdeDaemonManager.openTabs.value.find { it.path == tabToSave.path }?.content
-                    ?: tabToSave.content
-                val closeOnSuccess = closeAfterSaveAs
-
-                android.util.Log.d("IdeScreen", "[SaveAs] Saving external file: targetFullPath='$fullPath', folder='$cleanFolder', file='$cleanFileName', contentLength=${contentToSave.length}")
-
-                coroutineScope.launch {
-                    val res = IdeApiClient.saveFileDetailed(
-                        path = fullPath,
-                        content = contentToSave,
-                        expectedHash = "",
-                        force = true
-                    )
-                    if (res is FileSaveResult.Success) {
-                        IdeDaemonManager.closeTab(tabToSave.path)
-                        if (!closeOnSuccess) {
-                            IdeDaemonManager.openOrSelectTab(fullPath, cleanFileName, contentToSave, res.hash)
-                            IdeDaemonManager.markTabSaved(fullPath, res.hash, contentToSave)
+                }
+                flushOpenEditor()
+                val source = IdeDaemonManager.openTabs.value.find { it.path == tabToSave.path }
+                if (source == null) {
+                    AppToastHelper.showToast(context.getString(R.string.ide_screen_failed_save_file), ChatToastType.ERROR)
+                    return@FileExplorerDialog
+                }
+                val target = IdeDaemonManager.openTabs.value.find { it.path == fullPath }
+                val ownerScope = com.agclio.data.local.RustPublicServices.editorConnectionScope()
+                val homeMarker = target?.homeMarker ?: com.agclio.data.local.RustPublicServices.homeMutationMarker(
+                    listOf(fullPath).filter { it != "~" && !it.startsWith("~/") })
+                if (source.path == fullPath) {
+                    // A Save As to the same path is a normal conditional save, not a copied buffer.
+                    val content = source.content
+                    val closeOnSuccess = closeAfterSaveAs
+                    coroutineScope.launch {
+                        if (com.agclio.data.local.RustPublicServices.editorConnectionScope() != ownerScope ||
+                            IdeDaemonManager.openTabs.value.find { it.path == fullPath } != source) return@launch
+                        val res = IdeApiClient.saveFileDetailed(fullPath, content, source.originalHash.ifBlank {
+                            com.agclio.data.daemon.computeSha256(source.originalContent) }, force = false)
+                        if (res is FileSaveResult.Success) {
+                            flushOpenEditor()
+                            if (com.agclio.data.local.RustPublicServices.editorConnectionScope() != ownerScope) {
+                                AppToastHelper.showToast(context.getString(R.string.ide_screen_save_error, "写入已完成，但编辑环境已切换，请刷新"), ChatToastType.ERROR)
+                                return@launch
+                            }
+                            val current = IdeDaemonManager.openTabs.value.find { it.path == fullPath }
+                            if (current?.editorScope != ownerScope) return@launch
+                            IdeDaemonManager.markTabSaved(fullPath, res.hash, content)
+                            val saved = IdeDaemonManager.openTabs.value.find { it.path == fullPath }
+                            if (closeOnSuccess && saved != null && !saved.isModified) IdeDaemonManager.closeTabAfterSaveAs(saved)
+                            onClearSaveAsDialog()
+                            onRefreshProjects()
+                        } else {
+                            AppToastHelper.showToast(context.getString(R.string.ide_screen_failed_save_file), ChatToastType.ERROR)
                         }
-                        onClearSaveAsDialog()
-                        onRefreshProjects()
-                        AppToastHelper.showToast(context.getString(R.string.ide_screen_saved_to_path, fullPath), ChatToastType.SUCCESS)
-                    } else if (res is FileSaveResult.Error) {
-                        AppToastHelper.showToast(context.getString(R.string.ide_screen_save_error, res.message), ChatToastType.ERROR, longDuration = true)
+                    }
+                    return@FileExplorerDialog
+                }
+                if (target != null && (target.isModified || target.diskConflict || target.isReadOnly ||
+                        target.editorScope != ownerScope)) {
+                    AppToastHelper.showToast(context.getString(R.string.ide_screen_save_error, "目标文件已有未保存编辑或不可覆盖"), ChatToastType.ERROR)
+                    return@FileExplorerDialog
+                }
+                val contentToSave = source.content
+                val closeOnSuccess = closeAfterSaveAs
+                coroutineScope.launch {
+                    if (com.agclio.data.local.RustPublicServices.editorConnectionScope() != ownerScope ||
+                        IdeDaemonManager.openTabs.value.find { it.path == fullPath } != target) {
+                        AppToastHelper.showToast(context.getString(R.string.ide_screen_save_error, "目标文件已变化，请重新选择"), ChatToastType.ERROR)
+                        return@launch
+                    }
+                    val expectedHash = target?.let { it.originalHash.ifBlank { com.agclio.data.daemon.computeSha256(it.originalContent) } }
+                    val res = IdeApiClient.saveFileDetailed(path = fullPath, content = contentToSave,
+                        expectedHash = expectedHash, force = target == null)
+                    when (res) {
+                        is FileSaveResult.Success -> {
+                            flushOpenEditor()
+                            if (com.agclio.data.local.RustPublicServices.editorConnectionScope() != ownerScope) {
+                                AppToastHelper.showToast(context.getString(R.string.ide_screen_save_error, "写入已完成，但编辑环境已切换，请刷新"), ChatToastType.ERROR)
+                                return@launch
+                            }
+                            val targetApplied = IdeDaemonManager.applySaveAsReceipt(fullPath, cleanFileName, target,
+                                contentToSave, res.hash, ownerScope, homeMarker, select = !closeOnSuccess)
+                            val sourceClosed = targetApplied && IdeDaemonManager.closeTabAfterSaveAs(source)
+                            onClearSaveAsDialog()
+                            onRefreshProjects()
+                            if (targetApplied && sourceClosed) {
+                                AppToastHelper.showToast(context.getString(R.string.ide_screen_saved_to_path, fullPath), ChatToastType.SUCCESS)
+                            } else {
+                                AppToastHelper.showToast(context.getString(R.string.ide_screen_saved_to_path, fullPath) +
+                                    "；新的未保存编辑已保留，请检查标签页。", ChatToastType.ERROR, longDuration = true)
+                            }
+                        }
+                        is FileSaveResult.Conflict -> {
+                            AppToastHelper.showToast(context.getString(R.string.ide_screen_save_error, res.message), ChatToastType.ERROR, longDuration = true)
+                        }
+                        is FileSaveResult.Error -> {
+                            AppToastHelper.showToast(context.getString(R.string.ide_screen_save_error, res.message), ChatToastType.ERROR, longDuration = true)
+                        }
                     }
                 }
             },
