@@ -11,7 +11,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
 /** Only offer variations advertised by the selected model's own Rust/native catalog. */
-internal fun projectModelBoundDraftControls(catalog: ProviderControlCatalog, selectedModel: String, draftDefaults: Boolean = true): List<ConfigOption> {
+fun projectModelBoundDraftControls(catalog: ProviderControlCatalog, selectedModel: String, draftDefaults: Boolean = true): List<ConfigOption> {
     val options = catalog.configOptions
     if (catalog.provider !in setOf(ProviderId.CLAUDE, ProviderId.CODEX, ProviderId.OPENCODE, ProviderId.DSH, ProviderId.AGY)) return options
     fun JsonElement?.obj() = this as? JsonObject

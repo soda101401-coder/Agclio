@@ -161,9 +161,11 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
         }
     }
 
-    fun setDotReasoningTier(optionId: String, choiceId: String) {
+    fun setDotReasoningTier(optionId: String, choiceId: String, owner: TeamDotReasoningOwner? = null) {
         update { prev ->
             prev.copy(
+                dotAgent = owner?.agent ?: prev.dotAgent,
+                dotModelId = owner?.modelId ?: prev.dotModelId,
                 dotReasoningOptionId = optionId,
                 dotReasoningChoiceId = choiceId,
             )

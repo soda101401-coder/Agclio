@@ -41,7 +41,7 @@ internal class OpenCodeTeamProvider(private val app:Application):NativeTeamProvi
         val model=request.profile.modelId.ifBlank{client.providerControls(binding.profile,ProviderId.OPENCODE,runtimeId=conn.runtimeId,extraHeaders=headers,cwd=cwd).getOrThrow().catalog.configOptions.firstOrNull{it.id=="model"}?.value?.jsonPrimitive?.contentOrNull.orEmpty()}
         val created=client.createSession(binding.profile,ProviderId.OPENCODE,buildJsonObject{
             put("id",childId);if(request.title.isNotBlank())put("title",request.title);put("location",buildJsonObject{put("directory",cwd)})
-            backend.modelRefJson(model,request.reasoningEffort)?.let{put("model",it)}
+            backend.modelRefJson(model,nativeOpenCodeTeamVariant(request.reasoningEffort))?.let{put("model",it)}
             if(request.readOnly)put("agent","plan")
             if(request.dotImMode)put("permissions",buildJsonArray{add(buildJsonObject{put("action","*");put("resource","*");put("effect","deny")})})
         },headers).getOrThrow()
@@ -154,3 +154,7 @@ internal class OpenCodeTeamProvider(private val app:Application):NativeTeamProvi
         }
     }
 }
+
+/** Provider catalog's reset id denotes no variant, including the old UI alias. */
+internal fun nativeOpenCodeTeamVariant(value: String?): String? =
+    value?.takeIf { it.isNotBlank() && it != "default" && it != "default-model-variant" }

@@ -269,7 +269,7 @@ internal fun DotSettingsPage(
                     stringResource(R.string.team_dot_reasoning_auto)
                 } else {
                     opt.choices.firstOrNull { it.id == opt.selectedChoiceId }?.let { it.label.ifBlank { it.id } }
-                        ?: stringResource(R.string.team_dot_reasoning_auto)
+                        ?: stringResource(R.string.composer_control_unconfirmed)
                 }
                 " · $tier"
             }.orEmpty()

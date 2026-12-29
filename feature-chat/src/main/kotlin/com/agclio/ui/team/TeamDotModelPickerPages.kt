@@ -380,8 +380,8 @@ internal fun DotProviderModelsPage(
     onSelectModel: (TeamDotModelOption) -> Unit,
     onToggleGroupMember: (TeamDotModelOption) -> Unit,
     onTogglePinnedModel: (TeamDotModelOption) -> Unit,
-    onSelectReasoningTier: (String, String) -> Unit,
-    onSelectAutoReasoning: () -> Unit,
+    onSelectReasoningTier: (TeamDotReasoningOption, String) -> Unit,
+    onSelectAutoReasoning: (TeamDotReasoningOption) -> Unit,
 ) {
     val isGroup = state.mode == TeamDotMode.GROUP_CHAT
     val selectedMemberIds = remember(state.groupMembers) {
@@ -467,7 +467,7 @@ internal fun DotProviderModelsPage(
                 selected = state.isAutoReasoning,
                 showDivider = reasoningOption.choices.isNotEmpty(),
                 dividerStartIndent = AgclioDesign.spacing.screenHorizontal,
-                onClick = onSelectAutoReasoning,
+                onClick = { onSelectAutoReasoning(reasoningOption) },
             )
             reasoningOption.choices.forEachIndexed { idx, choice ->
                 DotFlatSelectableRow(
@@ -476,7 +476,7 @@ internal fun DotProviderModelsPage(
                     selected = !state.isAutoReasoning && choice.id == reasoningOption.selectedChoiceId,
                     showDivider = idx < reasoningOption.choices.lastIndex,
                     dividerStartIndent = AgclioDesign.spacing.screenHorizontal,
-                    onClick = { onSelectReasoningTier(reasoningOption.optionId, choice.id) },
+                    onClick = { onSelectReasoningTier(reasoningOption, choice.id) },
                 )
             }
             if (state.isAutoReasoning) {

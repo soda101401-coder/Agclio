@@ -587,7 +587,7 @@ object RustBridgeControlStore {
     fun providerIdFor(kind: AgentKind): ProviderId = kind.toProviderId()
 
     /** Account identity for response fences only; never use this to infer live session readiness. */
-    internal fun controlAccountBinding(profile: String, provider: ProviderId, runtime: String?): String? {
+    fun controlAccountBinding(profile: String, provider: ProviderId, runtime: String?): String? {
         val row = _scopedAuthCatalog.value.controlRow(RustPublicServices.sharedBridgeScope(), currentScopeKey(),
             profile.removePrefix("shared:"), provider, runtime) ?: return null
         val ext = row.nativeExt as? JsonObject

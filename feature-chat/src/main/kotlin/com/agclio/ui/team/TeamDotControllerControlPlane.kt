@@ -22,7 +22,10 @@ import com.agclio.data.files.AttachedFiles
 import com.agclio.data.files.FileExplorerApi
 import com.agclio.data.files.ImageShrinker
 import com.agclio.data.local.RuntimeEnvironments
+import com.agclio.data.local.AgentPersistentStorage
+import com.agclio.data.session.RustBridgeControlStore
 import com.agclio.data.local.RustPublicServices
+import com.agclio.data.local.localTeamHosts
 import com.agclio.data.preferences.AuthPreferences
 import com.agclio.domain.model.ChatAttachment
 import com.agclio.ui.components.AppToastHelper
@@ -48,6 +51,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -176,19 +180,24 @@ internal fun TeamDotController.onControlEvent(event: TeamControlEvent) {
 
 internal fun TeamDotController.observeReasoningControl() {
     scope.launch {
-        combine(
-            prefs.config,
-            viewModel.enabledAgents,
-            coordinatorAgent,
-        ) { cfg, enabled, coord ->
+        val catalogChanges = combine(AgentKind.entries.map {
+            viewModel.backendRegistry.backendOf(it).availableModels
+        }) { Unit }
+        val target = combine(prefs.config, viewModel.enabledAgents, coordinatorAgent, catalogChanges) { cfg, enabled, coord, _ ->
             val pool = enabled.ifEmpty { setOf(coord) }
-            val agent = cfg.dotAgent?.takeIf { it in pool }
-                ?: coord.takeIf { it in pool }
-                ?: pool.first()
+            val agent = cfg.dotAgent?.takeIf { it in pool } ?: coord.takeIf { it in pool } ?: pool.first()
             val modelId = if (cfg.dotAgent == agent) cfg.dotModelId else ""
-            agent to modelId
-        }.distinctUntilChanged().flatMapLatest { (agent, modelId) ->
-            TeamDotModelRouter.observeReasoningControl(viewModel, agent, modelId)
+            val models = viewModel.availableModelsFor(agent)
+            Triple(agent, modelId.ifBlank { models.firstOrNull()?.id.orEmpty() }, models)
+        }.distinctUntilChanged()
+        combine(target, viewModel.runtimeSelection, AgentPersistentStorage.observeActiveProfile(appContext),
+            RustPublicServices.localTeamHosts, RustBridgeControlStore.scopedAuthCatalog) { (agent, model, models), _, _, _, _ ->
+            TeamDotModelRouter.reasoningOwner(appContext, viewModel, agent, model) to models
+        }.distinctUntilChanged().flatMapLatest { (owner, _) ->
+            flow<TeamDotReasoningOption?> {
+                if (owner == null || reasoningOption.value?.owner != owner) emit(null)
+                if (owner != null) emit(TeamDotModelRouter.readReasoningControl(appContext, viewModel, owner))
+            }
         }.collect { reasoningOption.value = it }
     }
 }
@@ -383,7 +392,10 @@ private fun TeamDotController.projectUiState(
         coordinatorModelId = activeModelOption?.modelId.orEmpty(),
         coordinatorDisplayName = coordDisplay,
         modelOptions = modelOptions,
-        reasoningOption = extras.reasoningOption,
+        reasoningOption = extras.reasoningOption?.projectDotSelection(
+            TeamDotModelRouter.reasoningOwner(appContext, viewModel, activeCoord, selectedModelId),
+            extras.config.dotReasoningOptionId, extras.config.dotReasoningChoiceId,
+        ),
         isAutoReasoning = extras.config.dotReasoningChoiceId.isBlank(),
         dotWorkProfile = extras.config.dotWorkProfile,
         dotBuiltInEnabled = extras.config.dotBuiltInEnabled,

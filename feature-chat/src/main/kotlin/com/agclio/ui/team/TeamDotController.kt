@@ -156,12 +156,20 @@ internal class TeamDotController(
         coordinatorAgent.value = option.agentKind
     }
 
-    fun selectReasoningTier(optionId: String, choiceId: String) {
-        if (optionId.isBlank() || choiceId.isBlank()) return
-        prefs.setDotReasoningTier(optionId, choiceId)
+    private fun reasoningChoiceOwner(option: TeamDotReasoningOption): Boolean {
+        val agent = activeAgent()
+        val owner = TeamDotModelRouter.reasoningOwner(appContext, viewModel, agent, activeModelId(agent))
+        val live = reasoningOption.value ?: return false
+        return owner == option.owner && live.owner == owner && live.optionId == option.optionId
     }
 
-    fun selectAutoReasoningTier() {
+    fun selectReasoningTier(option: TeamDotReasoningOption, choiceId: String) {
+        if (!reasoningChoiceOwner(option) || reasoningOption.value?.choices?.none { it.id == choiceId } != false) return
+        prefs.setDotReasoningTier(option.optionId, choiceId, option.owner)
+    }
+
+    fun selectAutoReasoningTier(option: TeamDotReasoningOption) {
+        if (!reasoningChoiceOwner(option)) return
         prefs.setDotReasoningTier("", "")
     }
 

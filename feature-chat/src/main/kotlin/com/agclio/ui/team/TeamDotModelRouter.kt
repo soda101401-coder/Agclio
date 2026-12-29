@@ -1,27 +1,24 @@
 package com.agclio.ui.team
 
-import com.agclio.data.agent.AgentChatOptionsBackend
 import com.agclio.data.agent.AgentControl
 import com.agclio.data.agent.AgentControlCategory
-import com.agclio.data.agent.AgentControlChoice
 import com.agclio.data.agent.AgentControlType
 import com.agclio.domain.model.AgentKind
+import com.agclio.data.agent.acp.AcpPreferences
+import com.agclio.data.local.AgentPersistentStorage
+import com.agclio.data.local.RuntimeEnvironments
+import com.agclio.data.local.RustPublicServices
+import com.agclio.data.local.localTeamHosts
+import com.agclio.data.preferences.AuthPreferences
+import com.agclio.data.session.AgclioSessionClient
+import com.agclio.data.session.RustBridgeControlStore
+import com.agclio.data.session.projectModelBoundDraftControls
+import com.agclio.data.session.toAgentControl
+import android.content.Context
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import com.agclio.ui.chat.ChatViewModel
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
-
-/**
- * Reasoning/thinking tier choice exposed for a specific Dot model.
- * Strictly excludes permissions, approvals, and developer mode knobs.
- */
-internal data class TeamDotReasoningOption(
-    val optionId: String,
-    val label: String,
-    val selectedChoiceId: String,
-    val choices: List<AgentControlChoice>,
-)
 
 /**
  * Shared zero-LLM-cost task complexity detector and reasoning-tier resolver used by both
@@ -98,32 +95,47 @@ internal object TeamDotModelRouter {
         return options
     }
 
-    /**
-     * Observes ONLY the reasoning/thinking tier control for [agentKind] + [modelId].
-     * All permission, sandbox, and developer mode controls are stripped out.
-     */
-    fun observeReasoningControl(
-        viewModel: ChatViewModel,
-        agentKind: AgentKind,
-        modelId: String,
-    ): Flow<TeamDotReasoningOption?> {
-        val backend = viewModel.nativeChatOptionsBackend(null, agentKind)
-            ?: return flowOf(null)
-        val effectiveModelId = modelId.ifBlank {
-            whenever(agentKind, viewModel)
-        }
-        if (effectiveModelId.isBlank()) return flowOf(null)
-        return backend.observeChatOptions(effectiveModelId)
-            .map { controls -> controls.firstOrNull { isExposedReasoningControl(it) }?.toDotReasoningOption() }
-            .distinctUntilChanged()
+    /** Dot owns its selected model and its Team runtime, not the focused developer chat. */
+    fun reasoningOwner(context: Context, viewModel: ChatViewModel, agent: AgentKind, modelId: String): TeamDotReasoningOwner? {
+        if (AuthPreferences.isRemoteEndpoint()) return null
+        // ACP config options must be negotiated on its own session, not borrowed from a native CLI.
+        if (AcpPreferences.get(context).selection(agent).isNotBlank()) return null
+        val host = RustPublicServices.localTeamHosts.value?.takeIf { it.isAlive } ?: return null
+        val runtime = RuntimeEnvironments.current(context)
+        val profile = AgentPersistentStorage.activeProfile(context)
+        val effectiveModel = modelId.ifBlank { viewModel.availableModelsFor(agent).firstOrNull()?.id.orEmpty() }
+        if (effectiveModel.isBlank()) return null
+        val provider = RustBridgeControlStore.providerIdFor(agent)
+        return TeamDotReasoningOwner(agent, effectiveModel, profile, runtime.id, runtime.identity,
+            host, RustBridgeControlStore.controlAccountBinding(profile, provider, runtime.id))
     }
 
-    private fun whenever(agentKind: AgentKind, viewModel: ChatViewModel): String = when (agentKind) {
-        AgentKind.AGY -> viewModel.agyAvailableModels.value.firstOrNull()?.id.orEmpty()
-        AgentKind.CODEX -> viewModel.codexBackend.availableModels.value.firstOrNull()?.id.orEmpty()
-        AgentKind.CLAUDE -> viewModel.claudeBackend.availableModels.value.firstOrNull()?.id.orEmpty()
-        AgentKind.OPENCODE -> viewModel.openCodeBackend.availableModels.value.firstOrNull()?.id.orEmpty()
-        AgentKind.DSH -> viewModel.dshBackend.availableModels.value.firstOrNull()?.id.orEmpty()
+    suspend fun readReasoningControl(context: Context, viewModel: ChatViewModel, owner: TeamDotReasoningOwner): TeamDotReasoningOption? {
+        val host = RustPublicServices.localTeamHosts.value ?: return null
+        fun current() = host === owner.host && host.isAlive &&
+            reasoningOwner(context, viewModel, owner.agent, owner.modelId) == owner
+        if (!current()) return null
+        val provider = RustBridgeControlStore.providerIdFor(owner.agent)
+        val client = AgclioSessionClient({ host.baseUrl }, { mapOf(host.authHeaderName to "1") })
+        // Use the existing native directory. A visible Dot model panel must not wake a sleeping CLI.
+        val cached = client.providerControls(owner.profile, provider, runtimeId = owner.runtimeId,
+            allowWake = false, cacheOnly = true).getOrNull()
+        if (!current()) return null
+        val receipt = cached?.takeIf { it.success && it.source in setOf("atRestCached", "native") }
+            ?: client.providerControls(owner.profile, provider, runtimeId = owner.runtimeId,
+                allowWake = false).getOrNull()
+            ?: return null
+        if (!current() || !receipt.success || receipt.source !in setOf("native", "atRestCached")) return null
+        val catalog = receipt.catalog
+        val exactModel = catalog.configOptions.firstOrNull { it.id == "model" }?.choices.orEmpty().any { choice ->
+            val row = choice as? JsonObject
+            val keys = if (row == null) listOf(choice) else listOf(row["id"], row["value"], row["catalogKey"])
+            keys.any { (it as? JsonPrimitive)?.contentOrNull == owner.modelId }
+        } || owner.modelId in catalog.modelBoundControls
+        if (!exactModel) return null
+        val control = projectModelBoundDraftControls(catalog, owner.modelId)
+            .map { it.toAgentControl() }.firstOrNull(::isExposedReasoningControl) ?: return null
+        return TeamDotReasoningOption(owner, control.id, control.label, "", control.choices)
     }
 
     /**
@@ -175,13 +187,6 @@ internal object TeamDotModelRouter {
         control.semantic == AgentControlCategory.REASONING &&
             control.type != AgentControlType.READ_ONLY &&
             control.choices.size >= 2
-
-    private fun AgentControl.toDotReasoningOption(): TeamDotReasoningOption = TeamDotReasoningOption(
-        optionId = id,
-        label = label,
-        selectedChoiceId = transition?.targetId ?: selectedId ?: choices.firstOrNull()?.id.orEmpty(),
-        choices = choices,
-    )
 
     private fun fastModelLatencyScore(modelId: String, displayName: String): Int {
         val key = "${modelId.lowercase()} ${displayName.lowercase()}"
