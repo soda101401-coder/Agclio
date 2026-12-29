@@ -4,6 +4,7 @@ import com.agclio.data.agent.team.DotGroupTurnResult
 import com.agclio.data.agent.team.DotGroupExecutionUpdate
 import com.agclio.data.session.ToolRecord
 import com.agclio.data.agent.team.NativeTeamRuntime
+import com.agclio.data.agent.team.TeamWorkSurface
 import com.agclio.domain.model.ChatAttachment
 import com.agclio.data.agent.team.DotPersonalMemoryInput
 import com.agclio.core.resources.R
@@ -558,6 +559,11 @@ internal class GroupChatRouter(
                         reasoningEffort = groupContext.reasoningEffort,
                         pureChat = config.dotWorkProfile == DotWorkProfile.PURE_CHAT,
                         useFixedGroupWorkspace = true,
+                        workSurface = when (TeamDotGroupPreset.fromId(config.groupPresetId)) {
+                            TeamDotGroupPreset.VIDEO_TEAM -> TeamWorkSurface.VIDEO
+                            TeamDotGroupPreset.NOVEL_TEAM -> TeamWorkSurface.NOVEL
+                            TeamDotGroupPreset.GENERAL -> null
+                        },
                         personalConversation = !publicDiscussion,
                         personalMemory = if (!publicDiscussion && personalUserTurn)
                             DotPersonalMemoryInput(user.id, user.text) else null,

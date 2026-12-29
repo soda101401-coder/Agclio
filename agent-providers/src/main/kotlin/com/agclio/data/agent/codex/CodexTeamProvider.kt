@@ -21,6 +21,8 @@ import com.agclio.data.agent.team.TeamSessionStatus
 import com.agclio.data.agent.team.TeamTurnObservation
 import com.agclio.data.agent.team.DotTurnObserver
 import com.agclio.data.agent.team.resolveValidatedTeamCwd
+import com.agclio.data.agent.team.workflowMcpEntry
+import com.agclio.data.agent.team.requiredCodexWorkflow
 import com.agclio.data.local.RustCodexRuntime
 import com.agclio.data.local.RustPublicServices
 import com.agclio.data.local.localTeamHosts
@@ -162,7 +164,8 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
         val model = request.profile.modelId.takeIf { it.isNotBlank() }
         val normalizedEffort = request.reasoningEffort?.trim()?.takeIf(String::isNotBlank)
         val dotConfig = if (request.dotImMode) client.dotPureChatConfig(codexBinding, cwd).getOrThrow() else null
-        if (request.isolatedDotBranch && !request.dotImMode && !request.readOnly) {
+        val workflow = if (request.dotImMode) null else workflowMcpEntry(app, AgentKind.CODEX, request.workSurface)
+        if (workflow == null && request.isolatedDotBranch && !request.dotImMode && !request.readOnly) {
             client.ensureVideoMcpAttached(app, codexBinding, cwd).onFailure {
                 Log.w("CodexTeamProvider", "Unable to attach video studio MCP", it)
             }
@@ -192,16 +195,21 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
                     put("approvalPolicy", "never")
                     put("config", dotConfig)
                 } else {
-                    (enrollment?.endpoint ?: request.teamMcpEndpoint)?.let { endpoint ->
-                        put("config", buildJsonObject {
+                    val config = buildJsonObject {
+                        (enrollment?.endpoint ?: request.teamMcpEndpoint)?.let { endpoint ->
                             put("mcp_servers.agclio_team", buildJsonObject {
                                 put("url", endpoint.url)
                                 put("http_headers", buildJsonObject {
                                     endpoint.headers.forEach { (name, value) -> put(name, value) }
                                 })
                             })
-                        })
+                        }
+                        workflow?.let { entry ->
+                            val (key, value) = requiredCodexWorkflow(entry)
+                            put(key, value)
+                        }
                     }
+                    if (config.isNotEmpty()) put("config", config)
                 }
             }
             check(codexBinding.profile == binding.profile) { "Codex Team profile changed" }

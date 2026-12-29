@@ -3,6 +3,7 @@ package com.agclio.data.agent.team
 import android.app.Application
 import com.agclio.data.agent.acp.AcpPreferences
 import com.agclio.data.agent.codex.CodexTeamProvider
+import com.agclio.data.agent.claude.ClaudeTeamProvider
 import com.agclio.data.local.AgentPersistentStorage
 import com.agclio.data.local.LocalAgentLifecycleSignal
 import com.agclio.data.local.RuntimeEnvironments
@@ -59,6 +60,7 @@ class DotGroupRuntime internal constructor(
         val cwd: String,
         val nativeRoot: Boolean,
         val personalConversation: Boolean,
+        val workSurface: TeamWorkSurface?,
         var lastActiveMs: Long = System.currentTimeMillis(),
         var turnCount: Int = 0,
         var estimatedChars: Int = 0,
@@ -178,6 +180,7 @@ class DotGroupRuntime internal constructor(
         attachments: List<ChatAttachment> = emptyList(),
         useFixedGroupWorkspace: Boolean = false,
         soloWork: Boolean = false,
+        workSurface: TeamWorkSurface? = null,
         personalMemory: DotPersonalMemoryInput? = null,
         personalConversation: Boolean = personalMemory != null,
         onSession: suspend (String) -> Unit,
@@ -208,7 +211,9 @@ class DotGroupRuntime internal constructor(
         // A work-mode group member can use the same verified Codex root contract as Solo.
         // Other adapters retain their direct native tools; do not grant delegation to a provider
         // that has no authoritative root permission receipt.
-        val nativeRoot = !pureChat && (soloWork || useFixedGroupWorkspace) && provider is CodexTeamProvider
+        val activeWorkSurface = workSurface.takeUnless { pureChat }
+        val nativeRoot = !pureChat && (soloWork || useFixedGroupWorkspace) &&
+            (provider is CodexTeamProvider || (provider is ClaudeTeamProvider && activeWorkSurface == TeamWorkSurface.NOVEL))
         val cwd = if (pureChat || nativeRoot || useFixedGroupWorkspace) {
             try {
                 AgentPersistentStorage.dotGroupWorkspace(app, runtime, profileId)
@@ -240,7 +245,7 @@ class DotGroupRuntime internal constructor(
                     cached.modelId == modelId && cached.acpProviderId == acpProviderId &&
                     cached.effort == effort && cached.pureChat == pureChat &&
                     cached.cwd == cwd && cached.nativeRoot == nativeRoot &&
-                    cached.personalConversation == personalConversation
+                    cached.personalConversation == personalConversation && cached.workSurface == activeWorkSurface
                 if (!sameConfig && !closeSession(slot, automatic = true)) {
                     return@withMemberTurn DotGroupTurnResult.Failed(cached?.child?.id,
                         "The current team is still working or its state is unconfirmed. Try the new settings after it finishes.")
@@ -295,13 +300,16 @@ class DotGroupRuntime internal constructor(
                         isolatedDotBranch = true,
                         readOnly = false,
                         reasoningEffort = effort,
+                        workSurface = activeWorkSurface,
                     )
                     val child = if (nativeRoot && provider is CodexTeamProvider) {
-                        provider.prepareDotRoot(binding, request, team, requireEnrollment = !useFixedGroupWorkspace)
+                        provider.prepareDotRoot(binding, request, team, requireEnrollment = !useFixedGroupWorkspace || activeWorkSurface == TeamWorkSurface.NOVEL)
+                    } else if (nativeRoot && provider is ClaudeTeamProvider) {
+                        provider.prepareDotRoot(binding, request, team)
                     } else provider.prepare(binding, request)
                     sessionId = child.id
                     DotIsolatedSessionRegistry.get(app).register(child.id)
-                    session = MemberSession(child, runtime.id, profileId, modelId, acpProviderId, effort, pureChat, cwd, nativeRoot, personalConversation)
+                    session = MemberSession(child, runtime.id, profileId, modelId, acpProviderId, effort, pureChat, cwd, nativeRoot, personalConversation, activeWorkSurface)
                     slot.session = session
                     if (!ownsSlot()) return@withMemberTurn DotGroupTurnResult.Aborted(child.id)
                     promptSize = prompt.length

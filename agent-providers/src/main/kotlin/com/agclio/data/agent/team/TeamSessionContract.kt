@@ -150,6 +150,9 @@ data class TeamToolResult(
     val structured: JsonObject? = null,
 )
 
+/** Explicit built-in Dot workflow surface, separate from CLI/provider identity. */
+enum class TeamWorkSurface { VIDEO, NOVEL }
+
 data class TeamChildSpawnRequest(
     val parentSessionId: String,
     val rootSessionId: String,
@@ -165,6 +168,7 @@ data class TeamChildSpawnRequest(
     val attemptId: String? = null,
     internal val bindingEpoch: String? = null,
     internal val teamMcpEndpoint: RustPublicServices.TeamMcpEndpoint? = null,
+    val workSurface: TeamWorkSurface? = null,
 )
 
 /** A provider's preflight refused before it could create or start a child. */

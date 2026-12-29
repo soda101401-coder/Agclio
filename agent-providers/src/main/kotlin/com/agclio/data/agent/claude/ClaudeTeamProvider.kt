@@ -7,6 +7,8 @@ import com.agclio.data.agent.team.NativeTeamChild
 import com.agclio.data.agent.team.TeamNativeOwner
 import com.agclio.data.agent.team.NativeTeamOutcome
 import com.agclio.data.agent.team.NativeTeamProvider
+import com.agclio.data.agent.team.NativeTeamRuntime
+import com.agclio.data.agent.team.workflowMcpEntry
 import com.agclio.data.agent.team.TeamChildSpawnRequest
 import com.agclio.data.agent.team.TeamDeliveryMode
 import com.agclio.data.agent.team.TeamMemberProfile
@@ -131,7 +133,42 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
         }
     }
 
-    override suspend fun prepare(binding: TeamRuntimeBinding, request: TeamChildSpawnRequest): NativeTeamChild {
+    override suspend fun prepare(binding: TeamRuntimeBinding, request: TeamChildSpawnRequest): NativeTeamChild =
+        prepare(binding, request, null, null)
+
+    internal suspend fun prepareDotRoot(
+        binding: TeamRuntimeBinding,
+        request: TeamChildSpawnRequest,
+        team: NativeTeamRuntime,
+    ): NativeTeamChild {
+        val host = LocalServerManager.ensureRustHost(app)
+        val enrollment = team.enroll(host) ?: error("Claude native Team MCP is unavailable")
+        var child: Child? = null
+        try {
+            val ready = prepare(binding, request, team, enrollment)
+            child = ready
+            team.registerRoot(
+                ready.id, AgentKind.CLAUDE, request.profile.modelId, request.title,
+                enrollment, binding, canDispatch = ready::canDispatchAsRoot,
+                isIdleForRetirement = ready::isIdleForRetirement, nativeOwner = ready.nativeOwner,
+                deliver = ready::message,
+            )
+            return ready
+        } catch (failure: Throwable) {
+            withContext(NonCancellable) {
+                runCatching { child?.close() }
+                if (child == null) team.revoke(enrollment)
+            }
+            throw failure
+        }
+    }
+
+    private suspend fun prepare(
+        binding: TeamRuntimeBinding,
+        request: TeamChildSpawnRequest,
+        rootTeam: NativeTeamRuntime?,
+        enrollment: NativeTeamRuntime.Enrollment?,
+    ): Child {
         check(binding.isLive() && enabled(AgentKind.CLAUDE) && RustClaudeRuntime.managesLocal()) {
             "Claude native provider or runtime is unavailable."
         }
@@ -140,18 +177,22 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
         if (request.isolatedDotBranch || request.dotImMode) {
             com.agclio.data.agent.team.DotIsolatedSessionRegistry.get(app).register(childId)
         }
+        val workflow = if (request.dotImMode) null else workflowMcpEntry(app, AgentKind.CLAUDE, request.workSurface)
+        val teamEndpoint = enrollment?.endpoint ?: request.teamMcpEndpoint
+        val mcpConfig = if (request.dotImMode || (workflow == null && teamEndpoint == null)) null
+            else buildTeamMcpConfig(teamEndpoint, workflow)
         val spawn = BridgeConfigFrame(
             cwd = cwd,
             model = request.profile.modelId.ifBlank { "default" },
             permission_mode = if (request.readOnly) "plan" else "acceptEdits",
             effort = nativeTeamReasoningEffort(request.reasoningEffort),
             thinking = "on",
-            mcp_config = if (request.dotImMode) null else request.teamMcpEndpoint?.let { buildTeamMcpConfig(it) },
+            mcp_config = mcpConfig,
             disallowed_tools = if (request.dotImMode) listOf("*") else null,
             disable_slash_commands = if (request.dotImMode) true else null,
             setting_sources = if (request.dotImMode) "user" else null,
         )
-        val child = Child(childId, spawn, binding)
+        val child = Child(childId, spawn, binding, rootTeam, enrollment)
         child.prepareNative()
         return child
     }
@@ -160,6 +201,8 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
         override val id: String,
         private val spawn: BridgeConfigFrame,
         private val binding: TeamRuntimeBinding,
+        private val rootTeam: NativeTeamRuntime?,
+        private val rootEnrollment: NativeTeamRuntime.Enrollment?,
     ) : NativeTeamChild, DotTurnObserver {
         @Volatile private var canceled = false
         private val cleanedUp = AtomicBoolean(false)
@@ -173,6 +216,7 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
             private set
         private var dispatch: TeamDispatchClient? = null
         private var lastObserved: SessionSnapshot? = null
+        @Volatile private var latestOwned: SessionSnapshot? = null
         private fun route(): Map<String, String> = mapOf("x-agclio-team-generation" to checkNotNull(owner).generation.toString())
         private fun runtimeHeaders(): Map<String, String> = mapOf(AgclioSessionClient.INSTANCE_ID_HEADER to binding.runtime.id)
         private fun liveOwner() = owner?.isCurrent() == true && binding.isLive()
@@ -220,15 +264,22 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
                 // Claude publishes its receipt before projecting the rest of the same Rust event.
                 turnFeed = TeamTurnFeed(sessionClient, key, ::liveOwner, runtimeHeaders(), reconcileTerminal = true)
                 lastObserved = opened
+                latestOwned = opened
                 dispatch = TeamDispatchClient({ host.baseUrl }, { mapOf(host.authHeaderName to "1") }, readTimeoutSeconds = 150)
                 if (spawn.mcp_config != null) {
                     val observed = sessionClient.nativeAction(key, "mcp_status", buildJsonObject { put("live", true) }, runtimeId = binding.runtime.id).getOrThrow() as? JsonObject
                     val payload = observed?.get("response") as? JsonObject
-                    val native = (observed?.get("subtype") as? JsonPrimitive)?.contentOrNull == "success" && (payload?.get("mcpServers") as? kotlinx.serialization.json.JsonArray)?.any { row ->
-                        val item = row as? JsonObject
-                        (item?.get("name") as? JsonPrimitive)?.contentOrNull == "agclio_team" && (item?.get("status") as? JsonPrimitive)?.contentOrNull == "connected"
-                    } == true
-                    check(native && exact.isCurrent()) { "Claude native Team MCP is not connected" }
+                    val expected = (spawn.mcp_config["mcpServers"] as? JsonObject)?.keys.orEmpty()
+                    val connected = (payload?.get("mcpServers") as? kotlinx.serialization.json.JsonArray)
+                        .orEmpty().mapNotNull { row ->
+                            val item = row as? JsonObject
+                            if ((item?.get("status") as? JsonPrimitive)?.contentOrNull == "connected")
+                                (item?.get("name") as? JsonPrimitive)?.contentOrNull else null
+                        }.toSet()
+                    val native = (observed?.get("subtype") as? JsonPrimitive)?.contentOrNull == "success"
+                    check(native && connected.containsAll(expected) && exact.isCurrent()) {
+                        "Claude native MCP is not connected: ${(expected - connected).joinToString()}"
+                    }
                 }
             } catch (failure: Throwable) {
                 withContext(NonCancellable) { runCatching { owner?.takeIf { it.isCurrent() }?.control("stop") } }
@@ -311,6 +362,7 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
                     if (!belongs(snapshot) || snapshot.bridgeEpoch != initial.bridgeEpoch) {
                         return@consume TeamTurnFeed.Decision.Settled(failure(lastAssistantText))
                     }
+                    latestOwned = snapshot
                     val receipt = receiptOf(snapshot)
                     val turnId = (receipt?.get("turnId") as? JsonPrimitive)?.contentOrNull
                     val terminal = receipt != null && !turnId.isNullOrBlank() && turnId != baselineTurnId
@@ -356,6 +408,28 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
             }
         }
 
+        fun canDispatchAsRoot(): Boolean {
+            val snapshot = latestOwned ?: return false
+            if (rootTeam == null || canceled || !liveOwner() || !belongs(snapshot)) return false
+            val mode = (snapshot.configOptions.firstOrNull { it.id == "permission_mode" }?.value as? JsonPrimitive)?.contentOrNull
+                ?: ((snapshot.nativeExt as? JsonObject)?.get("permissionMode") as? JsonPrimitive)?.contentOrNull
+            // Match the actual native write-capable mode used for this root. Plan/read-only
+            // roots cannot dispatch children merely because a launch requested write access.
+            return mode == "acceptEdits"
+        }
+
+        suspend fun isIdleForRetirement(): Boolean {
+            val feed = turnFeed ?: return false
+            return try {
+                val snapshot = feed.initialSnapshot()
+                belongs(snapshot) && snapshot.runState.phase == RunPhase.IDLE
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+        }
+
         private fun cleanup() {
             cleanedUp.compareAndSet(false, true)
         }
@@ -380,6 +454,11 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
                 runCatching { owner?.takeIf { it.isCurrent() }?.control("stop") }
             }
             cleanup()
+            val team = rootTeam
+            val enrollment = rootEnrollment
+            if (team != null && enrollment != null && !team.stopRoot(id, enrollment)) {
+                team.revoke(enrollment)
+            }
         }
 
         override suspend fun cancel(): Boolean {
@@ -393,8 +472,12 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
     }
 }
 
-private fun buildTeamMcpConfig(endpoint: com.agclio.data.local.RustPublicServices.TeamMcpEndpoint): JsonObject = buildJsonObject {
+private fun buildTeamMcpConfig(
+    endpoint: com.agclio.data.local.RustPublicServices.TeamMcpEndpoint?,
+    workflow: Pair<String, JsonObject>?,
+): JsonObject = buildJsonObject {
     put("mcpServers", buildJsonObject {
-        put("agclio_team", com.agclio.data.agent.extensions.teamMcpConfig(endpoint, AgentKind.CLAUDE))
+        endpoint?.let { put("agclio_team", com.agclio.data.agent.extensions.teamMcpConfig(it, AgentKind.CLAUDE)) }
+        workflow?.let { (name, config) -> put(name, config) }
     })
 }
