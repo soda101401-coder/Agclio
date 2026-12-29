@@ -20,7 +20,8 @@ pub(super) fn build(
         tracks,
         req.caption_preset,
         limit,
-        layout.is_some(),
+        &req.caption_break_before,
+        &req.token_corrections,
     );
     if req.show_bilingual_captions && !req.caption_translations.is_empty() {
         for cue in &mut captions {

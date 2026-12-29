@@ -278,15 +278,7 @@ internal object VideoMediaTranscriber {
         if (rawPath.startsWith("content://") || rawPath.startsWith("file://")) {
             // Own exports have no external SAF grant. Match the URI emitted by the export host.
             if (spec.listen != null) {
-                val uri = Uri.parse(rawPath)
-                val name = uri.lastPathSegment
-                if (!name.isNullOrBlank() && name == File(name).name) {
-                    val dir = VideoExportHost.exportDirectory(context).canonicalFile
-                    val output = File(dir, name).canonicalFile
-                    if (output.parentFile == dir && output.isFile &&
-                        FileProvider.getUriForFile(context, context.packageName + ".fileprovider", output) == uri
-                    ) return Uri.fromFile(output)
-                }
+                VideoSourceAccess.ownExport(context, rawPath)?.let { return it }
             }
             return VideoSourceAccess.authorized(context, rawPath)
         }

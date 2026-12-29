@@ -14,6 +14,7 @@ pub(super) async fn commit_patches(
     patches: Vec<EditPatch>,
     preserve_layout: bool,
 ) -> Result<(PlanSnapshot, Option<EditPlan>), EditError> {
+    let store = state.store_dir.clone();
     transact(state, plan_id, move |loaded| {
         let mut record =
             loaded.ok_or_else(|| edit_error(StatusCode::NOT_FOUND, "Session not found"))?;
@@ -26,14 +27,29 @@ pub(super) async fn commit_patches(
             )
         })?;
         for patch in range_edits::resolve_patches(patches, active)? {
+            for id in patch.merge_token_corrections.keys()
+                .chain(patch.token_corrections.iter().flat_map(|m| m.keys()))
+                .chain(patch.caption_break_before.iter().flatten()) {
+                if !active.tokens.iter().any(|t| t.id == *id) {
+                    return Err(edit_error(StatusCode::BAD_REQUEST,format!("Unknown caption token {id}")));
+                }
+            }
+            for index in patch.merge_caption_translations.keys()
+                .chain(patch.caption_translations.iter().flat_map(|m| m.keys())) {
+                if !active.captions.iter().any(|cue| cue.index == *index)
+                    && !next_req.translation_anchors.contains_key(index) {
+                    return Err(edit_error(StatusCode::BAD_REQUEST, format!("Unknown caption index {index}")));
+                }
+            }
             next_req.apply_patch(patch);
         }
         if preserve_layout {
             next_req.preserve_locked_layout(&record.active_request());
         }
+        assets::register_catalog(&mut record, &next_req, &store)?;
         let next_version = record.versions.len() as u32 + 1;
         let transcript = effective_transcript(&record, &next_req);
-        let plan = build_plan_with_assets(
+        let mut plan = build_plan_with_assets(
             record.plan_id.clone(),
             next_version,
             &record.probe,
@@ -41,6 +57,8 @@ pub(super) async fn commit_patches(
             transcript,
             &next_req,
         );
+        remap_translations(active, &mut plan, &mut next_req);
+        assets::validate_tracks(&plan, active)?;
         let parent = Some(record.active_version);
         record.requests.push(next_req);
         record.versions.push(plan);
@@ -54,6 +72,49 @@ pub(super) async fn commit_patches(
         Ok((record, snap, previous))
     })
     .await
+}
+
+/// Cue numbers are display positions in the pre-edit version. Never shift a translation to unrelated words.
+fn remap_translations(old: &EditPlan, new: &mut EditPlan, req: &mut EditRequest) {
+    let mut anchors = std::mem::take(&mut req.translation_anchors);
+    if req.caption_translations.is_empty() { return; }
+    for cue in &old.captions {
+        anchors.insert(cue.index, cue.token_ids.clone());
+    }
+    anchors.retain(|index, _| req.caption_translations.contains_key(index));
+    if new.caption_preset == agclio_video_plan::CaptionPreset::Off {
+        req.translation_anchors = anchors;
+        return;
+    }
+    let mut translations = std::mem::take(&mut req.caption_translations);
+    let indices: BTreeMap<_, _> = anchors.into_iter().map(|(index, ids)| (ids, index)).collect();
+    for cue in &mut new.captions {
+        cue.secondary_text = None;
+        if let Some(text) = indices.get(&cue.token_ids).and_then(|index| translations.remove(index)) {
+            if req.show_bilingual_captions { cue.secondary_text = Some(text.clone()); }
+            req.translation_anchors.insert(cue.index, cue.token_ids.clone());
+            req.caption_translations.insert(cue.index, text);
+        }
+    }
+    if !translations.is_empty() {
+        new.stats.warnings.push(format!("{} translated cues no longer match the edited words. Review captionSheet and retranslate.",translations.len()));
+    }
+}
+
+pub(super) fn caption_sheet(plan: &EditPlan) -> Value {
+    let mut sheet = numbered_cues(&plan.captions);
+    sheet["planId"] = json!(plan.plan_id);
+    sheet["version"] = json!(plan.version);
+    sheet["timeline"] = json!("output");
+    sheet
+}
+
+pub(super) fn numbered_cues(captions: &[agclio_video_plan::CaptionEvent]) -> Value {
+    let rows: Vec<_> = captions.iter().map(|c| json!([c.index,c.out_start_ms,c.out_end_ms,c.text])).collect();
+    let words: Vec<_> = captions.iter().map(|c| json!({
+        "index":c.index, "words":c.words, "translation":c.secondary_text
+    })).collect();
+    json!({"timeline":"source","captions":rows,"details":words})
 }
 
 #[cfg(test)]

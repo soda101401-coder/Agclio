@@ -159,6 +159,8 @@ struct RenameSessionBody {
 #[serde(rename_all = "camelCase")]
 pub(super) struct AddAssetBody {
     #[serde(default)]
+    pub(super) dub_version: Option<u32>,
+    #[serde(default)]
     pub(super) asset_id: Option<String>,
     #[serde(default)]
     pub(super) kind: AssetKind,
@@ -362,8 +364,10 @@ fn persist_record_blocking(store_dir: &Path, record: &SessionRecord) -> io::Resu
     let tmp = store_dir.join(format!(".{}.{}.tmp", record.plan_id, generate_plan_id()));
     let result = (|| -> io::Result<()> {
         let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-        serde_json::to_writer(&mut file, record).map_err(io::Error::other)?;
-        file.flush()?;
+        let mut writer = io::BufWriter::new(&mut file);
+        summaries::write_record(&mut writer, record)?;
+        writer.flush()?;
+        drop(writer);
         file.sync_all()?;
         fs::rename(&tmp, &target)?;
         Ok(())
@@ -531,98 +535,11 @@ pub(super) fn effective_transcript<'a>(
 }
 
 
-async fn add_asset_core(
-    state: &VideoStudioState,
-    plan_id: &str,
-    body: AddAssetBody,
-) -> Result<(PlanSnapshot, MediaAsset), EditError> {
-    transact(state, plan_id, move |loaded| {
-        let mut record = loaded.ok_or_else(|| edit_error(StatusCode::NOT_FOUND, "Session not found"))?;
-        let raw_id = body
-            .asset_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .unwrap_or_else(|| format!("asset_{}", record.assets.len() + 1));
-        if raw_id == PRIMARY_ASSET_ID || !valid_plan_id(&raw_id) {
-            return Err(edit_error(StatusCode::BAD_REQUEST, "Invalid assetId (must be alphanumeric/_/- and not 'primary')"));
-        }
-        let asset = MediaAsset {
-            asset_id: raw_id.clone(),
-            kind: body.kind,
-            probe: body.probe,
-            label: body.label,
-            audio_profile: body.audio_profile,
-        };
-        if let Some(existing) = record.assets.iter_mut().find(|a| a.asset_id == raw_id) {
-            *existing = asset.clone();
-        } else {
-            record.assets.push(asset.clone());
-        }
-        if let Some(ref asset_transcript) = body.transcript {
-            record.asset_transcripts.insert(raw_id.clone(), asset_transcript.clone());
-        }
-        if body.use_as_voiceover {
-            let parent = record.active_version;
-            let mut next_req = record.active_request();
-            let vo_patch = EditPatch {
-                add_clip_ops: vec![ClipEditOp::SetClipAudio {
-                    segment_index: None,
-                    volume: Some(0.0),
-                    muted: Some(true),
-                }],
-                remove_audio_track_ids: vec!["voiceover_primary".to_owned()],
-                add_audio_tracks: vec![AudioTrackClip {
-                    clip_id: "voiceover_primary".to_owned(),
-                    asset_id: raw_id.clone(),
-                    role: AudioTrackRole::Voiceover,
-                    src_start_ms: 0,
-                    src_end_ms: (asset.probe.duration_ms > 0).then_some(asset.probe.duration_ms),
-                    out_start_ms: 0,
-                    out_end_ms: None,
-                    volume: 1.0,
-                    looping: false,
-                    fade_in_ms: 40,
-                    fade_out_ms: 80,
-                    duck_under_speech: false,
-                    word_anchor: None,
-                }],
-                ..Default::default()
-            };
-            next_req.apply_patch(vo_patch);
-            let next_version = record.versions.len() as u32 + 1;
-            let transcript = effective_transcript(&record, &next_req);
-            let next_plan = build_plan_with_assets(
-                record.plan_id.clone(),
-                next_version,
-                &record.probe,
-                &record.assets,
-                transcript,
-                &next_req,
-            );
-            record.requests.push(next_req);
-            record.versions.push(next_plan);
-            record.parent_versions.resize(next_version.saturating_sub(1) as usize, None);
-            record.parent_versions.push(Some(parent));
-            record.active_version = next_version;
-        } else if let Some(active_plan) = record.versions.iter_mut().find(|p| p.version == record.active_version) {
-            if let Some(existing) = active_plan.assets.iter_mut().find(|a| a.asset_id == raw_id) {
-                *existing = asset.clone();
-            } else {
-                if active_plan.assets.is_empty() {
-                    active_plan.assets.push(MediaAsset::primary(&record.probe));
-                }
-                active_plan.assets.push(asset.clone());
-            }
-            active_plan.stats.asset_count = active_plan.assets.len();
-        }
-        record.updated_at_ms = chrono::Utc::now().timestamp_millis();
-        let snap = snapshot(&record, record.active_version)?;
-        Ok((record, snap, asset))
-    })
-    .await
-}
+mod summaries;
+use summaries::*;
+mod assets;
+mod dubbing;
+use assets::add_asset_core;
 
 async fn activate_core(state: &VideoStudioState, id: &str, version: Option<u32>) -> Result<(PlanSnapshot, u32), EditError> {
     transact(state, id, move |loaded| {
@@ -635,58 +552,6 @@ async fn activate_core(state: &VideoStudioState, id: &str, version: Option<u32>)
         record.updated_at_ms = chrono::Utc::now().timestamp_millis();
         Ok((record, snap, previous))
     }).await
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SessionSummary {
-    plan_id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    title: Option<String>,
-    file_name: String,
-    content_uri: Option<String>,
-    active_version: u32,
-    version_count: usize,
-    source_duration_ms: u64,
-    output_duration_ms: u64,
-    saved_ms: u64,
-    saved_ratio: f32,
-    segment_count: usize,
-    style: agclio_video_plan::EditStyle,
-    aspect_ratio: agclio_video_plan::AspectRatio,
-    caption_preset: agclio_video_plan::CaptionPreset,
-    updated_at_ms: i64,
-}
-
-fn session_summary_from(rec: &SessionRecord) -> SessionSummary {
-    let active = rec.active_plan();
-    SessionSummary {
-        plan_id: rec.plan_id.clone(),
-        title: rec.title.clone(),
-        file_name: rec.probe.file_name.clone(),
-        content_uri: rec.probe.content_uri.clone(),
-        active_version: rec.active_version,
-        version_count: rec.versions.len(),
-        source_duration_ms: active
-            .map(|p| p.stats.source_duration_ms)
-            .unwrap_or(rec.probe.duration_ms),
-        output_duration_ms: active
-            .map(|p| p.stats.output_duration_ms)
-            .unwrap_or(rec.probe.duration_ms),
-        saved_ms: active.map(|p| p.stats.saved_ms).unwrap_or(0),
-        saved_ratio: active.map(|p| p.stats.saved_ratio).unwrap_or(0.0),
-        segment_count: active.map(|p| p.stats.segment_count).unwrap_or(0),
-        style: active
-            .map(|p| p.style)
-            .unwrap_or(agclio_video_plan::EditStyle::Natural),
-        aspect_ratio: active
-            .map(|p| p.aspect_ratio)
-            .unwrap_or(agclio_video_plan::AspectRatio::Portrait9x16),
-        caption_preset: active
-            .map(|p| p.caption_preset)
-            .unwrap_or(agclio_video_plan::CaptionPreset::Clean),
-        updated_at_ms: rec.updated_at_ms,
-    }
 }
 
 async fn rename_session_core(
@@ -764,33 +629,6 @@ async fn delete_session_core(
     })
     .await
     .map_err(|e| edit_error(StatusCode::INTERNAL_SERVER_ERROR, format!("Delete transaction failed: {e}")))?
-}
-
-async fn list_session_summaries(state: &VideoStudioState) -> Vec<SessionSummary> {
-    let store_dir = state.store_dir.clone();
-    let disk_ids = tokio::task::spawn_blocking(move || list_record_ids_blocking(&store_dir))
-        .await
-        .unwrap_or_else(|_| Ok(Vec::new()))
-        .unwrap_or_default();
-
-    let mut ids: std::collections::BTreeSet<String> = disk_ids.into_iter().collect();
-    {
-        let guard = state.sessions.lock().await;
-        ids.extend(guard.keys().cloned());
-    }
-
-    let mut summaries = Vec::with_capacity(ids.len());
-    for id in ids {
-        if let Ok(Some(rec)) = load_or_get_session(state, &id).await {
-            summaries.push(session_summary_from(&rec));
-        }
-    }
-    summaries.sort_by(|a, b| {
-        b.updated_at_ms
-            .cmp(&a.updated_at_ms)
-            .then_with(|| b.plan_id.cmp(&a.plan_id))
-    });
-    summaries
 }
 
 async fn resolve_target_plan_id(state: &VideoStudioState, args: &Value) -> Result<String, String> {

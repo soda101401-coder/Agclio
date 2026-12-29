@@ -63,6 +63,8 @@ internal data class ClaimedVoiceoverJob(
     val jobId: String,
     val planId: String,
     val voiceoverScript: String,
+    val alignToCaptions: Boolean = false,
+    val plan: EditPlan? = null,
     val voiceoverSpeaker: String? = null,
     val voiceoverSpeed: Float? = null,
     val voiceoverPitch: Float? = null,
@@ -304,31 +306,7 @@ object VideoExportHost {
 
     private suspend fun render(context: Context, spec: ClaimedVideoJob, owned: AtomicReference<Output?>): Artifact = withContext(Dispatchers.IO) {
         val sourceUri = VideoSourceAccess.authorized(context, spec.plan.probe.contentUri)
-        val referencedAssetIds = buildSet {
-            spec.plan.keptSegments.forEach { if (!it.isPrimaryAsset) add(it.assetId) }
-            spec.plan.audioTracks.forEach { if (it.assetId != PRIMARY_ASSET_ID) add(it.assetId) }
-            spec.plan.pipTracks.forEach { if (it.assetId != PRIMARY_ASSET_ID) add(it.assetId) }
-            spec.plan.overlays.forEach { ov ->
-                ov.assetId?.takeIf { it.isNotBlank() && it != PRIMARY_ASSET_ID }?.let(::add)
-            }
-        }
-        val assetUris = buildMap<String, Uri> {
-            put(PRIMARY_ASSET_ID, sourceUri)
-            for (asset in spec.plan.assets) {
-                if (asset.assetId in referencedAssetIds) {
-                    put(asset.assetId, VideoSourceAccess.authorizedRegisteredAsset(context, asset.probe.contentUri))
-                }
-            }
-            VideoStickerLibrary.ensurePlanStickersDownloaded(context, spec.plan)
-            VideoBrollLibrary.ensurePlanBrollsDownloaded(context, spec.plan)
-            for (refId in referencedAssetIds) {
-                if (!containsKey(refId)) {
-                    (VideoSfxLibrary.resolveUriIfBuiltin(context, refId)
-                        ?: VideoBgmLibrary.resolveUriIfPersonalBgm(context, refId)
-                        ?: VideoStickerLibrary.resolveUriIfCatalogSticker(context, refId))?.let { put(refId, it) }
-                }
-            }
-        }
+        val assetUris = VideoPlanSources.resolve(context, spec.plan, sourceUri)
         val dir = exportDirectory(context).apply { mkdirs() }
         val output = File.createTempFile("agclio_export_", ".mp4", dir)
         val srtFile = File(dir, output.nameWithoutExtension + ".srt")
@@ -350,7 +328,7 @@ object VideoExportHost {
             check(complete.outputFile == output && output.isFile && output.length() > 0) { "导出文件不存在或为空" }
             val duration = complete.durationMs
             check(duration > 0) { "导出文件没有可核验的时长" }
-            val qa = VideoExportQa.inspect(output, spec.plan, duration)
+            val qa = requireNotNull(complete.qa) { "缺少成品质检回执" }
             check(qa.passed) { qa.failureReason ?: "导出成品机械质检未通过" }
             val hasSrt = spec.includeSrt && !spec.srt.isNullOrBlank()
             if (hasSrt) check(complete.srtFile == srtFile && srtFile.isFile && srtFile.length() > 0) {
@@ -383,12 +361,13 @@ object VideoExportHost {
         spec: ClaimedVoiceoverJob,
         owned: AtomicReference<Output?>,
     ): JSONObject = withContext(Dispatchers.IO) {
-        val dir = File(context.filesDir, "video_voiceovers").apply { mkdirs() }
+        val dir = VideoMediaFolder.VOICEOVER.directory(context).apply { mkdirs() }
         val wavFile = File(dir, "vo_${spec.planId}_${System.currentTimeMillis()}.wav")
         owned.set(Output(wavFile, null))
         val synthesized = VideoVoiceoverSynthesizer.synthesizeScriptAuto(
             context = context,
             script = spec.voiceoverScript,
+            alignPlan = if (spec.alignToCaptions) requireNotNull(spec.plan) else null,
             outputFile = wavFile,
             voice = spec.voiceoverSpeaker?.takeIf { it.isNotBlank() },
             speed = spec.voiceoverSpeed?.coerceIn(0.7f, 1.5f) ?: 1.05f,

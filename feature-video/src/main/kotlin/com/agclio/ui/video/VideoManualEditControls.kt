@@ -524,6 +524,7 @@ internal fun MountedTracksInspectorSection(
                 val expanded = expandedKey == key
                 val roleLabel = when (track.role) {
                     AudioTrackRole.BGM -> "BGM"
+                    AudioTrackRole.DUBBING -> "逐句配音"
                     AudioTrackRole.VOICEOVER -> "配音"
                     AudioTrackRole.SFX -> "音效"
                     AudioTrackRole.DETACHED_VOICE -> "分离人声"

@@ -1,0 +1,253 @@
+package com.agclio.ui.video
+
+import android.content.Intent
+import android.net.Uri
+import com.agclio.core.video.AssetKind
+import com.agclio.core.video.BrollCatalogItem
+import com.agclio.core.video.ClipEditOp
+import com.agclio.core.video.EditPatch
+import com.agclio.core.video.LocalSenseVoiceAsrTranscriber
+import com.agclio.core.video.OverlayEntranceAnim
+import com.agclio.core.video.OverlayItem
+import com.agclio.core.video.OverlayKind
+import com.agclio.core.video.OverlayPosition
+import com.agclio.core.video.PipTrackItem
+import com.agclio.core.video.StickerCatalogEntry
+import com.agclio.core.video.VideoBrollLibrary
+import com.agclio.core.video.VideoStickerLibrary
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+internal fun VideoStudioController.addAuxiliaryAsset(uri: Uri, kind: AssetKind, useAsVoiceover: Boolean = false) {
+    val plan = state.plan ?: return
+    val primaryUri = state.sourceUri ?: return
+    val previous = sessionScope ?: return
+    if (state.isAddingAsset) return
+    val revision = beginOperation()
+    runCatching {
+        appContext.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    val asrSettings = state
+    state = state.copy(isAddingAsset = true, errorMessage = null)
+    activeJob = scope.launch {
+        try {
+            val owner = selectedScope(previous)
+            if (!operations.isCurrent(revision)) return@launch
+            val (primaryAsr, fallbackAsr, shouldTranscribe) = withContext(Dispatchers.IO) {
+                val localReady = LocalSenseVoiceAsrTranscriber(appContext).takeIf { it.isAvailable() }
+                if (kind == AssetKind.AUDIO || useAsVoiceover) {
+                    val (pref, backup) = buildAsrPair(asrSettings)
+                    Triple(pref, backup, true)
+                } else if (kind == AssetKind.VIDEO && localReady != null) {
+                    // Transcribe auxiliary video clips locally for free so multi-clip talking-head edits have full dialogue.
+                    Triple(localReady, null, true)
+                } else {
+                    Triple(null, null, false)
+                }
+            }
+            val added = withContext(Dispatchers.IO) {
+                pipeline.addAssetFromUri(
+                    planId = plan.planId,
+                    uri = uri,
+                    kind = if (useAsVoiceover) AssetKind.AUDIO else kind,
+                    transcribeAudio = shouldTranscribe,
+                    useAsVoiceover = useAsVoiceover,
+                    asrTranscriber = primaryAsr,
+                    fallbackAsrTranscriber = fallbackAsr,
+                    scope = owner,
+                )
+            }
+            if (!operations.isCurrent(revision)) return@launch
+            check(pipeline.isCurrentScope(owner) && added.snapshot.plan.planId == plan.planId) { "剪辑工程已切换，请刷新。" }
+            val label = added.asset.label ?: added.asset.assetId
+            val notice = when {
+                useAsVoiceover -> "已导入主配音并完成本地转写 · $label"
+                kind == AssetKind.AUDIO -> "已导入音频并完成本地转写 · $label"
+                else -> "已加入素材池 · $label"
+            }
+            publish(
+                snapshot = added.snapshot,
+                owner = owner,
+                uri = primaryUri,
+                replaceSource = false,
+                syncNotice = notice,
+            )
+            if (kind == AssetKind.VIDEO) {
+                indexAssetPool(onlyAssetId = added.asset.assetId)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (operations.isCurrent(revision)) {
+                state = state.copy(
+                    isAddingAsset = false,
+                    errorMessage = failure.message ?: "添加素材失败",
+                )
+            }
+        }
+    }
+}
+
+internal fun VideoStudioController.saveBrollConfig(pexelsKey: String, pixabayKey: String) {
+    val saved = VideoBrollLibrary.saveConfig(appContext, pexelsKey, pixabayKey)
+    state = state.copy(
+        brollConfig = saved,
+        syncBannerMessage = if (saved.hasLiveProvider) {
+            "已保存免费在线空镜 Key 并同步给智能体"
+        } else {
+            "已清除在线空镜 Key，使用内置精选空镜"
+        },
+    )
+}
+
+internal fun VideoStudioController.insertStockBroll(item: BrollCatalogItem, asPip: Boolean) {
+    val plan = state.plan ?: return
+    val uri = state.sourceUri ?: return
+    val previous = sessionScope ?: return
+    if (state.isInsertingBroll || state.isApplyingPatch) return
+    val revision = beginOperation()
+    state = state.copy(isInsertingBroll = true, errorMessage = null)
+    activeJob = scope.launch {
+        try {
+            val owner = selectedScope(previous)
+            if (!operations.isCurrent(revision)) return@launch
+            val cached = VideoBrollLibrary.ensureDownloaded(appContext, item)
+                ?: error("下载空镜「${item.title}」失败，请检查网络后重试")
+            if (!operations.isCurrent(revision)) return@launch
+            val added = withContext(Dispatchers.IO) {
+                pipeline.addAssetFromUri(
+                    planId = plan.planId,
+                    uri = Uri.fromFile(cached),
+                    kind = item.kind,
+                    label = item.title,
+                    transcribeAudio = false,
+                    useAsVoiceover = false,
+                    scope = owner,
+                )
+            }
+            if (!operations.isCurrent(revision)) return@launch
+            val outTotal = plan.stats.outputDurationMs.coerceAtLeast(1000L)
+            val outStart = VideoStudioUiLogic.mapSourceToOutputMs(plan, state.currentSourceMs)
+                .coerceIn(0L, (outTotal - 500L).coerceAtLeast(0L))
+            val clipDur = item.durationMs.coerceIn(2000L, 4000L)
+            val outEnd = (outStart + clipDur).coerceAtMost(outTotal)
+            val patch = if (asPip) {
+                EditPatch(
+                    addPipTracks = listOf(
+                        PipTrackItem(
+                            pipId = "pip_broll_${System.currentTimeMillis()}",
+                            assetId = added.asset.assetId,
+                            outStartMs = outStart,
+                            outEndMs = outEnd,
+                            x = 0.72f,
+                            y = 0.26f,
+                            scale = 0.36f,
+                            muted = true,
+                        ),
+                    ),
+                )
+            } else {
+                EditPatch(
+                    addClipOps = listOf(
+                        ClipEditOp.InsertBroll(
+                            assetId = added.asset.assetId,
+                            outStartMs = outStart,
+                            outEndMs = outEnd,
+                            keepPrimaryAudio = true,
+                        ),
+                    ),
+                )
+            }
+            val snapshot = withContext(Dispatchers.IO) {
+                pipeline.applyPatchSnapshot(plan.planId, patch.copy(expectedVersion = added.snapshot.activeVersion), scope = owner)
+            }
+            if (!operations.isCurrent(revision)) return@launch
+            check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == plan.planId) {
+                "剪辑工程已切换，请刷新。"
+            }
+            state = state.copy(isInsertingBroll = false, activeSheet = VideoStudioSheet.NONE)
+            publish(
+                snapshot = snapshot,
+                owner = owner,
+                uri = uri,
+                replaceSource = false,
+                syncNotice = if (asPip) {
+                    "已叠入空镜画中画 · ${item.title}"
+                } else {
+                    "已插入空镜切镜（保留原声）· ${item.title}"
+                },
+            )
+        } catch (e: Throwable) {
+            if (e is CancellationException) throw e
+            if (operations.isCurrent(revision)) {
+                state = state.copy(
+                    isInsertingBroll = false,
+                    errorMessage = e.message ?: "插入空镜失败",
+                )
+            }
+        }
+    }
+}
+
+internal fun VideoStudioController.addCatalogSticker(entry: StickerCatalogEntry) {
+    val plan = state.plan ?: return
+    val uri = state.sourceUri ?: return
+    val previous = sessionScope ?: return
+    if (state.isApplyingPatch) return
+    val revision = beginOperation()
+    state = state.copy(isApplyingPatch = true, errorMessage = null)
+    activeJob = scope.launch {
+        try {
+            val owner = selectedScope(previous)
+            if (!operations.isCurrent(revision)) return@launch
+            val cached = VideoStickerLibrary.ensureDownloaded(appContext, entry.assetId)
+                ?: error("下载贴纸「${entry.title}」失败，请检查网络后重试")
+            check(cached.isFile)
+            if (!operations.isCurrent(revision)) return@launch
+            val outTotal = plan.stats.outputDurationMs.coerceAtLeast(1000L)
+            val outStart = VideoStudioUiLogic.mapSourceToOutputMs(plan, state.currentSourceMs)
+                .coerceIn(0L, (outTotal - 500L).coerceAtLeast(0L))
+            val outEnd = (outStart + 2500L).coerceAtMost(outTotal)
+            val overlay = OverlayItem(
+                overlayId = "stk_${System.currentTimeMillis()}",
+                kind = OverlayKind.STICKER,
+                text = entry.title,
+                outStartMs = outStart,
+                outEndMs = outEnd,
+                position = OverlayPosition.CENTER,
+                assetId = entry.assetId,
+                x = 0.5f,
+                y = 0.36f,
+                scale = 0.28f,
+                entranceAnim = OverlayEntranceAnim.POP,
+            )
+            val snapshot = pipeline.applyPatchSnapshot(
+                planId = plan.planId,
+                patch = EditPatch(expectedVersion = plan.version, addOverlays = listOf(overlay)),
+                scope = owner,
+            )
+            if (!operations.isCurrent(revision)) return@launch
+            check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == plan.planId) {
+                "剪辑工程已切换，请刷新。"
+            }
+            publish(
+                snapshot = snapshot,
+                owner = owner,
+                uri = uri,
+                replaceSource = false,
+                syncNotice = "已添加贴纸「${entry.title}」· v${snapshot.activeVersion}",
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (operations.isCurrent(revision)) {
+                state = state.copy(
+                    isApplyingPatch = false,
+                    errorMessage = failure.message ?: "添加贴纸失败",
+                )
+            }
+        }
+    }
+}

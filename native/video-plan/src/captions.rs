@@ -8,6 +8,7 @@ use crate::rules::is_clause_end;
 #[derive(Debug, Clone, Copy)]
 struct PrimaryTimeSpan<'a> {
     segment: Option<&'a KeptSegment>,
+    rates: &'a [crate::speed::SpeedChange],
     src_start_ms: u64,
     src_end_ms: u64,
     out_start_ms: u64,
@@ -21,6 +22,18 @@ impl PrimaryTimeSpan<'_> {
         if let Some(seg) = self.segment {
             return seg.output_at_source(clamped).min(self.out_end_ms);
         }
+        if let Some(first) = self.rates.first() {
+            let mut cursor = self.src_start_ms;
+            let mut speed = first.speed;
+            let mut elapsed = 0.0;
+            for change in self.rates.iter().skip(1).take_while(|c| c.src_ms < clamped) {
+                elapsed += change.src_ms.saturating_sub(cursor) as f64 / speed.clamp(0.25, 4.) as f64;
+                cursor = change.src_ms;
+                speed = change.speed;
+            }
+            elapsed += clamped.saturating_sub(cursor) as f64 / speed.clamp(0.25, 4.) as f64;
+            return (self.out_start_ms + elapsed.round() as u64).min(self.out_end_ms);
+        }
         let speed = self.speed.clamp(0.25, 4.0) as f64;
         let offset = ((clamped - self.src_start_ms) as f64 / speed).round() as u64;
         (self.out_start_ms + offset).min(self.out_end_ms)
@@ -29,7 +42,7 @@ impl PrimaryTimeSpan<'_> {
 
 fn collect_primary_spans<'a>(
     segments: &'a [KeptSegment],
-    audio_tracks: &[AudioTrackClip],
+    audio_tracks: &'a [AudioTrackClip],
 ) -> Vec<PrimaryTimeSpan<'a>> {
     let total_out_ms = segments.iter().map(|s| s.out_end_ms).max().unwrap_or(0);
     let vo_spans: Vec<PrimaryTimeSpan<'a>> = audio_tracks
@@ -52,7 +65,7 @@ fn collect_primary_spans<'a>(
                 return None;
             }
             Some(PrimaryTimeSpan {
-                segment: None,
+                segment: None, rates: &[],
                 src_start_ms: clip.src_start_ms,
                 src_end_ms: src_end,
                 out_start_ms: clip.out_start_ms,
@@ -69,7 +82,7 @@ fn collect_primary_spans<'a>(
     for seg in segments {
         if seg.is_primary_asset() && seg.src_end_ms > seg.src_start_ms {
             spans.push(PrimaryTimeSpan {
-                segment: Some(seg),
+                segment: Some(seg), rates: &[],
                 src_start_ms: seg.src_start_ms,
                 src_end_ms: seg.src_end_ms,
                 out_start_ms: seg.out_start_ms,
@@ -88,7 +101,7 @@ fn collect_primary_spans<'a>(
                     let out_dur = (out_end - clip.out_start_ms) as f32;
                     let speed = (src_dur / out_dur).clamp(0.25, 4.0);
                     spans.push(PrimaryTimeSpan {
-                        segment: None,
+                        segment: None, rates: &clip.speed_changes,
                         src_start_ms: clip.src_start_ms,
                         src_end_ms: src_end,
                         out_start_ms: clip.out_start_ms,
@@ -243,7 +256,7 @@ fn join_tokens_text(tokens: &[&Token]) -> String {
         }
         out.push_str(piece);
     }
-    strip_trailing_cjk_punct(&out)
+    out
 }
 
 /// Generates output-timeline caption events from kept tokens & kept segments.
@@ -264,7 +277,7 @@ pub fn build_captions_with_audio(
     preset: CaptionPreset,
     max_units_per_line: usize,
 ) -> Vec<CaptionEvent> {
-    build_events(tokens, segments, audio_tracks, preset, max_units_per_line, false)
+    build_events(tokens, segments, audio_tracks, preset, max_units_per_line, &Default::default(), &Default::default())
 }
 
 /// Builds source-timeline caption events directly from a raw word-timed transcript
@@ -279,14 +292,14 @@ pub fn build_transcript_captions(
         return Vec::new();
     }
     let span = PrimaryTimeSpan {
-        segment: None,
+        segment: None, rates: &[],
         src_start_ms: 0,
         src_end_ms: span_end_ms,
         out_start_ms: 0,
         out_end_ms: span_end_ms,
         speed: 1.0,
     };
-    build_events_in_spans(tokens, &[span], CaptionPreset::Clean, max_units_per_line, false)
+    build_events_in_spans(tokens, &[span], CaptionPreset::Clean, max_units_per_line, &Default::default(), &Default::default())
 }
 
 /// Renders a raw word-timed transcript directly to standard SubRip (`.srt`) text.
@@ -300,10 +313,11 @@ pub fn render_transcript_srt(
 
 pub(crate) fn build_events(
     tokens: &[Token], segments: &[KeptSegment], audio_tracks: &[AudioTrackClip],
-    preset: CaptionPreset, max_units_per_line: usize, single: bool,
+    preset: CaptionPreset, max_units_per_line: usize, breaks: &std::collections::BTreeSet<usize>,
+    corrections: &std::collections::BTreeMap<usize, String>,
 ) -> Vec<CaptionEvent> {
     let spans = collect_primary_spans(segments, audio_tracks);
-    build_events_in_spans(tokens, &spans, preset, max_units_per_line, single)
+    build_events_in_spans(tokens, &spans, preset, max_units_per_line, breaks, corrections)
 }
 
 fn build_events_in_spans(
@@ -311,17 +325,19 @@ fn build_events_in_spans(
     spans: &[PrimaryTimeSpan<'_>],
     preset: CaptionPreset,
     max_units_per_line: usize,
-    single: bool,
+    breaks: &std::collections::BTreeSet<usize>,
+    corrections: &std::collections::BTreeMap<usize, String>,
 ) -> Vec<CaptionEvent> {
     if preset == CaptionPreset::Off || spans.is_empty() {
         return Vec::new();
     }
 
-    let max_cue_units = if single { max_units_per_line.max(1) as f32 } else { (max_units_per_line.max(6) * 2) as f32 };
+    let max_cue_units = max_units_per_line.max(1) as f32;
     let mut kept: Vec<(&Token, u64, u64)> = tokens
         .iter()
         .filter(|t| {
             !t.deleted
+                && !t.text.trim().is_empty()
                 && t.kind != TokenKind::Silence
                 && t.reason.as_deref() != Some("partial_range_cut")
         })
@@ -343,7 +359,7 @@ fn build_events_in_spans(
 
     let flush = |bucket: &mut Vec<(&Token, u64, u64)>,
                  events: &mut Vec<CaptionEvent>,
-                 max_units_per_line: usize| {
+                 _max_units_per_line: usize| {
         if bucket.is_empty() {
             return;
         }
@@ -354,14 +370,17 @@ fn build_events_in_spans(
         }
         let tok_refs: Vec<&Token> = bucket.iter().map(|(t, _, _)| *t).collect();
         let mut text = join_tokens_text(&tok_refs);
-        if single && text.contains(['\r', '\n']) {
+        if !tok_refs.last().is_some_and(|t| corrections.contains_key(&t.id)) {
+            text = strip_trailing_cjk_punct(&text);
+        }
+        if text.contains(['\r', '\n']) {
             text = text.split_whitespace().collect::<Vec<_>>().join(" ");
         }
         if text.is_empty() {
             bucket.clear();
             return;
         }
-        let lines = if single { vec![text.clone()] } else { wrap_caption_lines(&text, max_units_per_line) };
+        let lines = vec![text.clone()];
         let mut token_ids = bucket.iter().map(|(t, _, _)| t.id).collect();
         let mut words = bucket
             .iter()
@@ -372,7 +391,7 @@ fn build_events_in_spans(
                 out_end_ms: (*we).max(*ws),
             })
             .collect();
-        if single {
+        {
             if let Some(last) = events.last_mut().filter(|c| c.out_start_ms == out_start) {
                 last.text.push_str(&text);
                 last.lines = vec![last.text.clone()];
@@ -405,8 +424,8 @@ fn build_events_in_spans(
         };
 
         if !bucket.is_empty()
-            && (gap_break || bucket_units + tok_units > max_cue_units)
-            && (!single || tok_out_start > bucket[0].1)
+            && (breaks.contains(&tok.id) || gap_break || bucket_units + tok_units > max_cue_units)
+            && tok_out_start > bucket[0].1
         {
             flush(&mut bucket, &mut events, max_units_per_line);
             bucket_units = 0.0;
@@ -423,7 +442,7 @@ fn build_events_in_spans(
     }
 
     flush(&mut bucket, &mut events, max_units_per_line);
-    if single {
+    {
         let mut end = spans.iter().map(|s| s.out_end_ms).max().unwrap_or(0);
         for event in events.iter_mut().rev() {
             event.out_end_ms = event.out_end_ms.min(end);

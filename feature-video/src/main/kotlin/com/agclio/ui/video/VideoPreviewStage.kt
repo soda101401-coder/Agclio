@@ -1,6 +1,10 @@
 package com.agclio.ui.video
 
 import android.graphics.Matrix
+import com.agclio.core.video.AssetKind
+import com.agclio.core.video.VideoPlanSources
+import com.agclio.core.video.spokenStyle
+import kotlinx.coroutines.CancellationException
 import android.net.Uri
 import android.view.TextureView
 import androidx.compose.animation.AnimatedVisibility
@@ -98,6 +102,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import com.agclio.core.video.outputAtSource
+import com.agclio.core.video.detachedSegment
+import com.agclio.core.video.sourceAtOutput
 import com.agclio.core.video.speedAtSource
 
 /**
@@ -166,7 +172,23 @@ internal fun VideoPreviewStage(
     var textureViewRef by remember(player) { mutableStateOf<TextureView?>(null) }
 
     val useClippedPlaylist = !isComparingOriginal && plan.keptSegments.isNotEmpty()
-    val segmentTopology = plan.keptSegments.map { Triple(it.assetId, it.srcStartMs, it.srcEndMs) }
+    var assetUris by remember(plan.assets, sourceUri) { mutableStateOf(mapOf(com.agclio.core.video.PRIMARY_ASSET_ID to sourceUri)) }
+    var sourceError by remember(plan.planId, sourceUri) { mutableStateOf<String?>(null) }
+    LaunchedEffect(plan, sourceUri, isVisible, isComparingOriginal) {
+        if (!isVisible || isComparingOriginal) return@LaunchedEffect
+        try {
+            assetUris = VideoPlanSources.resolve(context, plan, sourceUri)
+            sourceError = null
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            player.pause()
+            sourceError = error.message ?: "预览素材不可用"
+        }
+    }
+    val segmentTopology = remember(plan.keptSegments, assetUris) {
+        plan.keptSegments.map { Triple("${it.assetId}:${assetUris[it.assetId]}", it.srcStartMs, it.srcEndMs) }
+    }
     val playlistKey = remember(sourceUri, useClippedPlaylist, segmentTopology) {
         Triple(sourceUri, useClippedPlaylist, segmentTopology)
     }
@@ -228,7 +250,10 @@ internal fun VideoPreviewStage(
         loadedPlaylist = null
         if (useClippedPlaylist) {
             val items = plan.keptSegments.map { seg ->
-                val segUri = VideoStudioUiLogic.resolveAssetUri(plan, sourceUri, seg.assetId)
+                val segUri = if (seg.isPrimaryAsset) sourceUri else assetUris[seg.assetId] ?: return@LaunchedEffect
+                if (plan.assets.any { it.assetId == seg.assetId && it.kind == AssetKind.IMAGE }) {
+                    return@map MediaItem.Builder().setUri(segUri).setImageDurationMs(seg.outputDurationMs).build()
+                }
                 MediaItem.Builder().setUri(segUri).setClippingConfiguration(
                     MediaItem.ClippingConfiguration.Builder()
                         .setStartPositionMs(seg.srcStartMs).setEndPositionMs(seg.srcEndMs).build()
@@ -290,9 +315,7 @@ internal fun VideoPreviewStage(
         if (isComparingOriginal || plan.captionPreset == CaptionPreset.OFF) {
             null
         } else {
-            if (plan.captionStyle?.layout != null) {
-                plan.captions.firstOrNull { currentOutMs in it.outStartMs until it.outEndMs }
-            } else VideoStudioUiLogic.findActiveCaption(plan, currentOutMs)
+            VideoStudioUiLogic.findActiveCaption(plan, currentOutMs)
         }
     }
     val activeOverlays = remember(plan, currentOutMs, isComparingOriginal) {
@@ -311,21 +334,22 @@ internal fun VideoPreviewStage(
             null
         } else {
             plan.audioTracks.firstOrNull { clip ->
-                (clip.role == AudioTrackRole.VOICEOVER || clip.role == AudioTrackRole.DETACHED_VOICE) &&
+                (clip.role == AudioTrackRole.DUBBING || clip.role == AudioTrackRole.VOICEOVER || clip.role == AudioTrackRole.DETACHED_VOICE) &&
                     clip.volume > 0.01f &&
                     currentOutMs >= clip.outStartMs &&
-                    (clip.outEndMs?.let { currentOutMs <= it } ?: true)
+                    currentOutMs < (clip.outEndMs ?: Long.MAX_VALUE)
             }
         }
     }
-    val activeCompanionAudioUri = remember(plan, sourceUri, activeCompanionAudioTrack?.assetId) {
-        activeCompanionAudioTrack?.let { VideoStudioUiLogic.resolveAssetUri(plan, sourceUri, it.assetId) }
+    val activeCompanionAudioUri = remember(assetUris, activeCompanionAudioTrack?.assetId) {
+        activeCompanionAudioTrack?.let { assetUris[it.assetId] }
     }
     var loadedVoiceoverUri by remember(voiceoverPlayer) { mutableStateOf<Uri?>(null) }
 
+    if (isVisible && !isComparingOriginal) PreviewSfx(plan, assetUris, currentOutMs, actualPlaying)
     BindPreviewBgmPlayer(
         plan = plan,
-        sourceUri = sourceUri,
+        assetUris = assetUris,
         currentOutMs = currentOutMs,
         actualPlaying = actualPlaying,
         isVisible = isVisible,
@@ -388,8 +412,10 @@ internal fun VideoPreviewStage(
         fun syncOnce() {
             val clip = latestCompanionTrack ?: return
             voiceoverPlayer.volume = clip.volume.coerceIn(0f, 2f)
-            val targetVoMs = (clip.srcStartMs + (latestOutMs - clip.outStartMs).coerceAtLeast(0L))
-                .let { pos -> clip.srcEndMs?.let { end -> pos.coerceAtMost(end) } ?: pos }
+            val detached = clip.detachedSegment()
+            val targetVoMs = detached?.sourceAtOutput(latestOutMs)
+                ?: clip.srcStartMs + (latestOutMs - clip.outStartMs).coerceAtLeast(0L)
+            voiceoverPlayer.setPlaybackSpeed(detached?.speedAtSource(targetVoMs) ?: 1f)
             if (kotlin.math.abs(voiceoverPlayer.currentPosition - targetVoMs) > 220L) {
                 voiceoverPlayer.seekTo(targetVoMs)
             }
@@ -411,8 +437,10 @@ internal fun VideoPreviewStage(
         if (actualPlaying || !isVisible || isComparingOriginal) return@LaunchedEffect
         val clip = activeCompanionAudioTrack ?: return@LaunchedEffect
         if (loadedVoiceoverUri != activeCompanionAudioUri) return@LaunchedEffect
-        val targetVoMs = (clip.srcStartMs + (currentOutMs - clip.outStartMs).coerceAtLeast(0L))
-            .let { pos -> clip.srcEndMs?.let { end -> pos.coerceAtMost(end) } ?: pos }
+        val detached = clip.detachedSegment()
+        val targetVoMs = detached?.sourceAtOutput(currentOutMs)
+            ?: clip.srcStartMs + (currentOutMs - clip.outStartMs).coerceAtLeast(0L)
+        voiceoverPlayer.setPlaybackSpeed(detached?.speedAtSource(targetVoMs) ?: 1f)
         if (kotlin.math.abs(voiceoverPlayer.currentPosition - targetVoMs) > 120L) {
             voiceoverPlayer.seekTo(targetVoMs)
         }
@@ -552,19 +580,21 @@ internal fun VideoPreviewStage(
                     },
             )
 
-            // Optional 9:16 platform safe-zone overlay guide
-            if (showSafeZone) {
-                SafeZoneGuideOverlay(plan = plan)
+            if (isVisible && !isComparingOriginal) {
+                val mainId = activeSegment?.assetId
+                if (mainId != null && plan.assets.any { it.assetId == mainId && it.kind == AssetKind.IMAGE }) {
+                    assetUris[mainId]?.let { PreviewImage(it) }
+                }
+                activePipTracks.forEach { pip ->
+                    val asset = plan.assets.firstOrNull { it.assetId == pip.assetId } ?: return@forEach
+                    val uri = assetUris[pip.assetId] ?: return@forEach
+                    androidx.compose.runtime.key(pip.pipId) {
+                        PreviewPip(pip, asset, uri, currentOutMs, actualPlaying, maxWidth, maxHeight)
+                    }
+                }
+                sourceError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
-
-            // Live PiP placement & mask geometry preview
-            activePipTracks.forEach { pip ->
-                LivePipPreviewBadge(
-                    pip = pip,
-                    stageWidth = maxWidth,
-                    stageHeight = maxHeight,
-                )
-            }
+            if (showSafeZone) SafeZoneGuideOverlay(plan = plan)
 
             // Live title / callout / sticker overlays synced to output time
             val typography = plan.captionStyle
@@ -578,6 +608,11 @@ internal fun VideoPreviewStage(
             }
             activeOverlays.forEach { overlay ->
                 if (template != null && overlay.kind == OverlayKind.TITLE) return@forEach
+                if (overlay.kind == OverlayKind.IMAGE || overlay.kind == OverlayKind.STICKER) {
+                    val uri = overlay.assetId?.let(assetUris::get) ?: return@forEach
+                    PreviewSticker(overlay, uri, currentOutMs, maxWidth, maxHeight)
+                    return@forEach
+                }
                 LiveShortFormOverlay(
                     overlay = overlay,
                     currentOutMs = currentOutMs,
@@ -585,17 +620,11 @@ internal fun VideoPreviewStage(
                 )
             }
 
-            // Live Compose caption overlay positioned proportionally inside safeZone.bottom
             if (activeCaption != null && template == null) {
-                LiveCaptionOverlay(
-                    caption = activeCaption,
-                    currentOutMs = currentOutMs,
-                    preset = plan.captionPreset,
-                    captionStyle = plan.captionStyle,
-                    fontFamily = customFontFamily,
-                    bottomPad = (stageHeight * plan.safeZone.bottom.coerceIn(0.04f, 0.55f))
-                        .coerceAtLeast(12.dp),
-                    modifier = Modifier.align(Alignment.BottomCenter),
+                TemplateLayers(
+                    style = plan.spokenStyle(), fontId = plan.captionFontId, applyFontToTitles = false,
+                    preset = plan.captionPreset, safe = plan.safeZone, cue = activeCaption, timeMs = currentOutMs,
+                    title = null,
                 )
             }
 
@@ -753,43 +782,6 @@ internal fun SafeZoneGuideOverlay(plan: EditPlan) {
                 width = 1.5.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)),
             ),
-        )
-    }
-}
-
-@Composable
-private fun LivePipPreviewBadge(
-    pip: PipTrackItem,
-    stageWidth: Dp,
-    stageHeight: Dp,
-) {
-    val boxW = (stageWidth * pip.scale.coerceIn(0.18f, 0.52f)).coerceAtLeast(48.dp)
-    val boxH = if (pip.mask?.kind == MaskKind.CIRCLE) boxW else boxW * 1.25f
-    val shape = when (pip.mask?.kind) {
-        MaskKind.CIRCLE -> CircleShape
-        else -> DsSquircleShape(AgclioDesign.radii.md)
-    }
-    val offsetX = (stageWidth * pip.x.coerceIn(0.12f, 0.88f) - boxW / 2f).coerceIn(4.dp, (stageWidth - boxW).coerceAtLeast(4.dp))
-    val offsetY = (stageHeight * pip.y.coerceIn(0.12f, 0.88f) - boxH / 2f).coerceIn(4.dp, (stageHeight - boxH).coerceAtLeast(4.dp))
-
-    Box(
-        modifier = Modifier
-            .padding(start = offsetX, top = offsetY)
-            .size(width = boxW, height = boxH)
-            .graphicsLayer {
-                alpha = pip.opacity.coerceIn(0.2f, 1f)
-                rotationZ = pip.rotationDegrees
-            }
-            .clip(shape)
-            .background(Color(0xB8181C24))
-            .border(1.2.dp, Color.White.copy(alpha = 0.65f), shape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = "PiP · ${pip.assetId}",
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
-            color = Color.White,
-            textAlign = TextAlign.Center,
         )
     }
 }

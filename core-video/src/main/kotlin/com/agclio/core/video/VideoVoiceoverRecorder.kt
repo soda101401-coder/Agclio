@@ -23,7 +23,7 @@ import kotlin.math.sqrt
 
 /**
  * Native Android microphone voiceover recorder writing clean 16-bit mono RIFF WAV files
- * directly under `filesDir/video-voiceovers/`, emitting live RMS amplitude (0..1) and
+ * directly under `filesDir/video_imports/video-voiceovers/`, emitting live RMS amplitude (0..1) and
  * elapsed duration for in-app dubbing UI. Zero third-party dependencies.
  */
 class VideoVoiceoverRecorder(
@@ -66,7 +66,7 @@ class VideoVoiceoverRecorder(
         val (recorder, sampleRate, minBufBytes) = createRecorder()
             ?: return Result.failure(IllegalStateException("无法初始化麦克风录音器"))
 
-        val outDir = File(context.applicationContext.filesDir, "video-voiceovers").apply { mkdirs() }
+        val outDir = VideoMediaFolder.RECORDING.directory(context.applicationContext).apply { mkdirs() }
         val outFile = File(outDir, "mic_${System.currentTimeMillis()}.wav")
 
         return try {

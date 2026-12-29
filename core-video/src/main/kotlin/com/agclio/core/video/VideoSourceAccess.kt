@@ -1,5 +1,6 @@
 package com.agclio.core.video
 
+import androidx.core.content.FileProvider
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -13,6 +14,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+
+/** Generated assets used to live directly below filesDir. Keep those draft URIs readable in place. */
+enum class VideoMediaFolder(private val nameOnDisk: String) {
+    COVER("video-covers"),
+    RECORDING("video-voiceovers"),
+    VOICEOVER("video_voiceovers"),
+    STEMS("video-stems");
+
+    fun directory(context: Context) = File(context.filesDir, "video_imports/$nameOnDisk")
+    internal fun originalDirectory(context: Context) = File(context.filesDir, nameOnDisk)
+}
 
 /** One source authority for export and frame extraction. */
 internal object VideoSourceAccess {
@@ -31,6 +43,19 @@ internal object VideoSourceAccess {
         return broll?.let(Uri::fromFile) ?: authorized(context, raw)
     }
 
+    fun ownExport(context: Context, rawPath: String): Uri? {
+        val uri = Uri.parse(rawPath)
+        val name = uri.lastPathSegment
+        if (!name.isNullOrBlank() && name == File(name).name) {
+            val dir = VideoExportHost.exportDirectory(context).canonicalFile
+            val output = File(dir, name).canonicalFile
+            if (output.parentFile == dir && output.isFile &&
+                FileProvider.getUriForFile(context, context.packageName + ".fileprovider", output) == uri
+            ) return Uri.fromFile(output)
+        }
+        return null
+    }
+
     fun authorized(context: Context, raw: String?): Uri {
         val uri = Uri.parse(requireNotNull(raw) { "视频工程没有源文件 URI" })
         when (uri.scheme) {
@@ -43,7 +68,9 @@ internal object VideoSourceAccess {
             "file" -> {
                 val file = File(requireNotNull(uri.path)).canonicalFile
                 val imports = listOf(File(context.filesDir, "video_imports"), File(context.cacheDir, "video_imports"))
-                check(imports.any { file.toPath().startsWith(it.canonicalFile.toPath()) } && file.isFile) {
+                val imported = imports.any { file.toPath().startsWith(it.canonicalFile.toPath()) }
+                val legacy = VideoMediaFolder.entries.any { file.parentFile == it.originalDirectory(context) }
+                check((imported || legacy) && file.isFile) {
                     "源视频不是已导入的本地文件或已不存在"
                 }
                 return Uri.fromFile(file)

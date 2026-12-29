@@ -56,6 +56,7 @@ internal data class ClaimedFrameJob(
     val rangeStartMs: Long? = null,
     val rangeEndMs: Long? = null,
     val assetId: String? = null,
+    val exportUri: String? = null,
 ) {
     internal val targetSecondaryAsset: MediaAsset?
         get() = assetId?.takeIf { it.isNotBlank() && it != PRIMARY_ASSET_ID }
@@ -131,11 +132,15 @@ internal object VideoFrameReader {
 
     suspend fun read(context: Context, spec: ClaimedFrameJob): JSONObject = withContext(Dispatchers.Default) {
         val source = withContext(Dispatchers.IO) {
-            val secondary = spec.targetSecondaryAsset
-            if (secondary == null) {
-                VideoSourceAccess.authorized(context, spec.plan.probe.contentUri)
-            } else {
-                VideoSourceAccess.authorizedRegisteredAsset(context, secondary.probe.contentUri)
+            val asset = spec.targetSecondaryAsset
+            when {
+                spec.exportUri != null -> {
+                    require(asset?.probe?.contentUri == spec.exportUri)
+                    requireNotNull(VideoSourceAccess.ownExport(context, spec.exportUri)) { "导出文件已失效" }
+                }
+                asset == null -> VideoSourceAccess.authorized(context, spec.plan.probe.contentUri)
+                asset.probe.contentUri != null -> VideoSourceAccess.authorizedRegisteredAsset(context, asset.probe.contentUri)
+                else -> requireNotNull(VideoBrollLibrary.resolveStock(context, asset.assetId)) { "未找到空镜素材" }
             }
         }
         val frameBitmaps = Collections.newSetFromMap(IdentityHashMap<Bitmap, Boolean>())
@@ -250,9 +255,13 @@ internal object VideoFrameReader {
             continuation.invokeOnCancellation { cancel(false) }
             addListener({
                 if (continuation.isActive) {
-                    try { continuation.resume(get()) }
-                    catch (failure: ExecutionException) { continuation.resumeWithException(failure.cause ?: failure) }
-                    catch (failure: Exception) { continuation.resumeWithException(failure) }
+                    try {
+                        continuation.resume(get())
+                    } catch (failure: ExecutionException) {
+                        continuation.resumeWithException(failure.cause ?: failure)
+                    } catch (failure: Exception) {
+                        continuation.resumeWithException(failure)
+                    }
                 }
             }, java.util.concurrent.Executor { it.run() })
         }

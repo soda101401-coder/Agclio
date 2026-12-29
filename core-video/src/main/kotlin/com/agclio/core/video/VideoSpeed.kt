@@ -49,3 +49,16 @@ fun KeptSegment.sourceAtOutput(outMs: Long): Long {
     }
     return (start + (left * rate).roundToLong()).coerceAtMost(srcEndMs)
 }
+
+/** Old drafts retained both endpoints but no rate changes. */
+fun AudioTrackClip.detachedSegment(): KeptSegment? {
+    if (role != AudioTrackRole.DETACHED_VOICE) return null
+    val end = srcEndMs ?: return null
+    val outputEnd = outEndMs ?: return null
+    val average = (end - srcStartMs).toFloat() / (outputEnd - outStartMs).coerceAtLeast(1)
+    return KeptSegment(
+        0, srcStartMs, end, outStartMs, outputEnd,
+        speed = speedChanges.firstOrNull()?.speed ?: average.coerceIn(0.25f, 4f),
+        speedChanges = speedChanges.drop(1),
+    )
+}

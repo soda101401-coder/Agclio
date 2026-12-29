@@ -108,10 +108,13 @@ object VideoBrollLibrary {
             category = BrollCategory.TECH_WORK,
             kind = AssetKind.IMAGE,
             tags = listOf("办公", "电脑", "效率", "desk", "laptop"),
-            thumbnailUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/5/59/MacBook_Pro_on_wooden_desk.jpg/640px-MacBook_Pro_on_wooden_desk.jpg",
-            downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/5/59/MacBook_Pro_on_wooden_desk.jpg/1920px-MacBook_Pro_on_wooden_desk.jpg",
-            source = "Wikimedia Commons · 原链接失效",
-            license = "授权未核实",
+            thumbnailUrl = "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/11/Macbook_Pro_On_Desk_%2828217827677%29.jpg/330px-Macbook_Pro_On_Desk_%2828217827677%29.jpg",
+            downloadUrl = "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/11/Macbook_Pro_On_Desk_%2828217827677%29.jpg/1280px-Macbook_Pro_On_Desk_%2828217827677%29.jpg",
+            width = 1280,
+            height = 768,
+            source = "Wikimedia Commons · rawpixel",
+            license = "CC0 1.0",
+            sourcePageUrl = "https://commons.wikimedia.org/wiki/File:Macbook_Pro_On_Desk_%2828217827677%29.jpg",
         ),
         BrollCatalogItem(
             assetId = "broll_tech_code",
@@ -119,10 +122,13 @@ object VideoBrollLibrary {
             category = BrollCategory.TECH_WORK,
             kind = AssetKind.IMAGE,
             tags = listOf("代码", "编程", "AI", "code", "tech"),
-            thumbnailUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/6/62/Code_on_screen.jpg/640px-Code_on_screen.jpg",
-            downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/6/62/Code_on_screen.jpg/1920px-Code_on_screen.jpg",
-            source = "Wikimedia Commons · 原链接失效",
-            license = "授权未核实",
+            thumbnailUrl = "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ef/Programming_code.jpg/330px-Programming_code.jpg",
+            downloadUrl = "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ef/Programming_code.jpg/1280px-Programming_code.jpg",
+            width = 1280,
+            height = 960,
+            source = "Wikimedia Commons · Martin Vorel",
+            license = "CC BY-SA 4.0",
+            sourcePageUrl = "https://commons.wikimedia.org/wiki/File:Programming_code.jpg",
         ),
         BrollCatalogItem(
             assetId = "broll_tech_server",
@@ -130,10 +136,13 @@ object VideoBrollLibrary {
             category = BrollCategory.TECH_WORK,
             kind = AssetKind.IMAGE,
             tags = listOf("算力", "服务器", "云计算", "server", "cloud"),
-            thumbnailUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/8/86/Server_room_rack.jpg/640px-Server_room_rack.jpg",
-            downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/8/86/Server_room_rack.jpg/1920px-Server_room_rack.jpg",
-            source = "Wikimedia Commons · 原链接失效",
-            license = "授权未核实",
+            thumbnailUrl = "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b3/Datacenter_Server_Racks_%2822370909788%29.jpg/330px-Datacenter_Server_Racks_%2822370909788%29.jpg",
+            downloadUrl = "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b3/Datacenter_Server_Racks_%2822370909788%29.jpg/1280px-Datacenter_Server_Racks_%2822370909788%29.jpg",
+            width = 1280,
+            height = 853,
+            source = "Wikimedia Commons · Carl Lender",
+            license = "CC BY 2.0",
+            sourcePageUrl = "https://commons.wikimedia.org/wiki/File:Datacenter_Server_Racks_%2822370909788%29.jpg",
         ),
         BrollCatalogItem(
             assetId = "broll_nature_mountain",
@@ -261,12 +270,12 @@ object VideoBrollLibrary {
     }
 
     fun resolveUriIfCachedBroll(context: Context, assetId: String?): Uri? {
-        if (assetId.isNullOrBlank() || !assetId.startsWith("broll_")) return null
+        if (assetId.isNullOrBlank() || !assetId.startsWith("broll_") || File(assetId).name != assetId) return null
         val dir = File(context.applicationContext.filesDir, VIDEO_BROLL_CACHE_DIRECTORY)
         val mp4 = File(dir, "$assetId.mp4")
-        if (mp4.isFile && mp4.length() > 1024L) return Uri.fromFile(mp4)
+        if (mp4.length() > 1024L) registeredBrollFile(context.filesDir, mp4)?.let { return Uri.fromFile(it) }
         val jpg = File(dir, "$assetId.jpg")
-        if (jpg.isFile && jpg.length() > 512L) return Uri.fromFile(jpg)
+        if (jpg.length() > 512L) registeredBrollFile(context.filesDir, jpg)?.let { return Uri.fromFile(it) }
         return null
     }
 
@@ -309,14 +318,55 @@ object VideoBrollLibrary {
         }
     }
 
-    suspend fun ensurePlanBrollsDownloaded(context: Context, plan: EditPlan) = withContext(Dispatchers.IO) {
-        val referencedIds = buildSet {
-            plan.keptSegments.forEach { if (it.assetId.startsWith("broll_")) add(it.assetId) }
-            plan.pipTracks.forEach { if (it.assetId.startsWith("broll_")) add(it.assetId) }
+    internal suspend fun resolveStock(context: Context, id: String): Uri? {
+        resolveUriIfCachedBroll(context, id)?.let { return it }
+        val item = findCuratedById(id) ?: lookupStock(context, id) ?: return null
+        return ensureDownloaded(context, item)?.let(Uri::fromFile)
+    }
+
+    // Resolve a fresh signed download URL from the provider. A draft cannot supply an arbitrary network URL.
+    private fun lookupStock(context: Context, id: String): BrollCatalogItem? {
+        val parts = Regex("broll_(pexels|pixabay)_([vp])_([0-9]+)").matchEntire(id) ?: return null
+        val (provider, kind, number) = parts.destructured
+        val cfg = loadConfig(context)
+        val video = kind == "v"
+        val endpoint = when {
+            provider == "pixabay" && cfg.pixabayApiKey.isNotBlank() ->
+                "https://pixabay.com/api/videos/?key=${URLEncoder.encode(cfg.pixabayApiKey, "UTF-8")}&id=$number"
+            provider == "pexels" && cfg.pexelsApiKey.isNotBlank() ->
+                if (video) "https://api.pexels.com/videos/videos/$number" else "https://api.pexels.com/v1/photos/$number"
+            else -> return null
         }
-        for (id in referencedIds) {
-            val curated = findCuratedById(id) ?: continue
-            ensureDownloaded(context, curated)
+        val conn = URL(endpoint).openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = 8000
+            conn.readTimeout = 10000
+            conn.instanceFollowRedirects = false
+            if (provider == "pexels") conn.setRequestProperty("Authorization", cfg.pexelsApiKey)
+            if (conn.responseCode !in 200..299) return null
+            val data = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            val url = when {
+                provider == "pixabay" -> {
+                    val files = data.getJSONArray("hits").getJSONObject(0).getJSONObject("videos")
+                    listOf("medium", "small", "large").firstNotNullOfOrNull { size ->
+                        files.optJSONObject(size)?.optString("url")?.takeIf { it.isNotBlank() }
+                    }
+                }
+                video -> {
+                    val files = data.getJSONArray("video_files")
+                    (0 until files.length()).map { files.getJSONObject(it) }
+                        .filter { it.optString("file_type").contains("mp4") && it.optString("link").isNotBlank() }
+                        .minByOrNull { kotlin.math.abs(it.optInt("width") - 1080) }?.optString("link")
+                }
+                else -> data.getJSONObject("src").getString("large2x")
+            } ?: return null
+            return BrollCatalogItem(id, id, BrollCategory.CITY_LIFE,
+                if (video) AssetKind.VIDEO else AssetKind.IMAGE, emptyList(), "", url, source = provider,
+                license = if (provider == "pixabay") "Pixabay Content License" else "Pexels License")
+        } catch (_: Exception) {
+            return null
+        } finally {
+            conn.disconnect()
         }
     }
 
@@ -332,6 +382,7 @@ object VideoBrollLibrary {
             }
             try {
                 if (conn.responseCode !in 200..299) return@runCatching null
+                if (conn.contentType?.startsWith("text/", ignoreCase = true) == true) return@runCatching null
                 conn.inputStream.use { input ->
                     FileOutputStream(tmp).use { output -> input.copyTo(output) }
                 }

@@ -1,6 +1,5 @@
 //! Wikimedia Commons B-roll catalog shared by Agent MCP `video_session(action="search_broll")`.
-//! Catalog entries carry their actual file licenses. Pexels live discovery is optional;
-//! Pixabay configuration is shared with the Android picker and is not queried by this route.
+//! Live Pexels and Pixabay results are resolved by provider ID on Android.
 
 use super::*;
 use std::time::Duration;
@@ -33,23 +32,23 @@ pub(super) struct BrollCatalogItem {
     pub source_page_url: Option<String>,
 }
 
-struct StaticBrollEntry {
-    asset_id: &'static str,
-    title: &'static str,
+pub(super) struct StaticBrollEntry {
+    pub(super) asset_id: &'static str,
+    pub(super) title: &'static str,
     category: &'static str,
     tags: &'static [&'static str],
     thumbnail_url: &'static str,
     download_url: &'static str,
-    width: u32,
-    height: u32,
+    pub(super) width: u32,
+    pub(super) height: u32,
     source: &'static str,
     license: &'static str,
     source_page_url: Option<&'static str>,
 }
 
 /// Curated Wikimedia Commons stills with per-file source and license.
-/// Catalog IDs are not registered project assets.
-const CURATED_BROLL: &[StaticBrollEntry] = &[
+/// An edit registers referenced IDs in its new snapshot.
+pub(super) const CURATED_BROLL: &[StaticBrollEntry] = &[
     // 城市生活 (city_life)
     StaticBrollEntry {
         asset_id: "broll_city_night",
@@ -96,39 +95,39 @@ const CURATED_BROLL: &[StaticBrollEntry] = &[
         title: "极简桌面办公",
         category: "tech_work",
         tags: &["办公", "电脑", "桌面", "效率", "desk", "laptop", "work", "office"],
-        thumbnail_url: "https://upload.wikimedia.org/wikipedia/commons/thumb/5/59/MacBook_Pro_on_wooden_desk.jpg/640px-MacBook_Pro_on_wooden_desk.jpg",
-        download_url: "https://upload.wikimedia.org/wikipedia/commons/thumb/5/59/MacBook_Pro_on_wooden_desk.jpg/1920px-MacBook_Pro_on_wooden_desk.jpg",
-        width: 1920,
-        height: 1280,
-        source: "Wikimedia Commons (broken source link)",
-        license: "License not verified",
-        source_page_url: None,
+        thumbnail_url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/11/Macbook_Pro_On_Desk_%2828217827677%29.jpg/330px-Macbook_Pro_On_Desk_%2828217827677%29.jpg",
+        download_url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/11/Macbook_Pro_On_Desk_%2828217827677%29.jpg/1280px-Macbook_Pro_On_Desk_%2828217827677%29.jpg",
+        width: 1280,
+        height: 768,
+        source: "Wikimedia Commons · rawpixel",
+        license: "CC0 1.0",
+        source_page_url: Some("https://commons.wikimedia.org/wiki/File:Macbook_Pro_On_Desk_%2828217827677%29.jpg"),
     },
     StaticBrollEntry {
         asset_id: "broll_tech_code",
         title: "代码与开发屏幕",
         category: "tech_work",
         tags: &["代码", "编程", "AI", "科技", "code", "programming", "developer", "tech"],
-        thumbnail_url: "https://upload.wikimedia.org/wikipedia/commons/thumb/6/62/Code_on_screen.jpg/640px-Code_on_screen.jpg",
-        download_url: "https://upload.wikimedia.org/wikipedia/commons/thumb/6/62/Code_on_screen.jpg/1920px-Code_on_screen.jpg",
-        width: 1920,
-        height: 1280,
-        source: "Wikimedia Commons (broken source link)",
-        license: "License not verified",
-        source_page_url: None,
+        thumbnail_url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ef/Programming_code.jpg/330px-Programming_code.jpg",
+        download_url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ef/Programming_code.jpg/1280px-Programming_code.jpg",
+        width: 1280,
+        height: 960,
+        source: "Wikimedia Commons · Martin Vorel",
+        license: "CC BY-SA 4.0",
+        source_page_url: Some("https://commons.wikimedia.org/wiki/File:Programming_code.jpg"),
     },
     StaticBrollEntry {
         asset_id: "broll_tech_server",
         title: "数据中心机房",
         category: "tech_work",
         tags: &["算力", "服务器", "AI", "云计算", "server", "datacenter", "cloud"],
-        thumbnail_url: "https://upload.wikimedia.org/wikipedia/commons/thumb/8/86/Server_room_rack.jpg/640px-Server_room_rack.jpg",
-        download_url: "https://upload.wikimedia.org/wikipedia/commons/thumb/8/86/Server_room_rack.jpg/1920px-Server_room_rack.jpg",
-        width: 1920,
-        height: 1280,
-        source: "Wikimedia Commons (broken source link)",
-        license: "License not verified",
-        source_page_url: None,
+        thumbnail_url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b3/Datacenter_Server_Racks_%2822370909788%29.jpg/330px-Datacenter_Server_Racks_%2822370909788%29.jpg",
+        download_url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b3/Datacenter_Server_Racks_%2822370909788%29.jpg/1280px-Datacenter_Server_Racks_%2822370909788%29.jpg",
+        width: 1280,
+        height: 853,
+        source: "Wikimedia Commons · Carl Lender",
+        license: "CC BY 2.0",
+        source_page_url: Some("https://commons.wikimedia.org/wiki/File:Datacenter_Server_Racks_%2822370909788%29.jpg"),
     },
     // 自然空镜 (nature_mood)
     StaticBrollEntry {
@@ -392,6 +391,29 @@ pub(super) async fn search_broll_payload(
         }
     }
 
+    items.truncate(limit);
+    if let Some(q) = q_raw.filter(|_| items.len() < limit && media_kind != "image" && !cfg.pixabay_api_key.is_empty()) {
+        let more = pixabay(&cfg.pixabay_api_key, q, limit - items.len(), orientation).await;
+        if !more.is_empty() {
+            live_provider = Some(if items.is_empty() { "pixabay" } else { "pexels,pixabay" });
+            items.extend(more);
+        }
+    }
+    // Keep provider metadata only. The host resolves actual media by provider ID.
+    let dir = state.store_dir.join("stock");
+    for item in &items {
+        let path = dir.join(format!("{}.json", item.asset_id));
+        let result = async {
+            tokio::fs::create_dir_all(&dir).await?;
+            let tmp = dir.join(generate_plan_id());
+            let meta = json!([item.title,item.kind,item.width,item.height,item.duration_ms]);
+            tokio::fs::write(&tmp, meta.to_string()).await?;
+            tokio::fs::rename(tmp, path).await
+        }.await;
+        if let Err(error) = result {
+            return json!({"error":format!("Cannot register stock metadata: {error}")});
+        }
+    }
     if items.len() < limit {
         let q_lower = q_raw.map(str::to_lowercase);
         for entry in CURATED_BROLL {
@@ -442,4 +464,33 @@ pub(super) async fn search_broll_payload(
         "usageHint": "Use video_plan(addClipOps=[{op:'insert_broll', assetId:'<assetId>', outStartMs:..., outEndMs:..., keepPrimaryAudio:true}]) or addPipTracks=[{pipId:'pip_broll_1', assetId:'<assetId>', outStartMs:..., outEndMs:...}]. Android auto-downloads curated broll_* assets on demand.",
         "items": items
     })
+}
+
+async fn pixabay(key: &str, q: &str, limit: usize, orientation: Option<&str>) -> Vec<BrollCatalogItem> {
+    let Ok(client) = reqwest::Client::builder().timeout(Duration::from_secs(10)).build() else { return vec![] };
+    let count = limit.max(3).to_string();
+    let Ok(resp) = client.get("https://pixabay.com/api/videos/")
+        .query(&[("key",key),("q",q),("per_page",count.as_str())]).send().await else { return vec![] };
+    let Ok(body) = resp.json::<Value>().await else { return vec![] };
+    body["hits"].as_array().into_iter().flatten().filter_map(|hit| {
+        let id = hit["id"].as_u64()?;
+        let file = ["medium","small","large"].into_iter().map(|k| &hit["videos"][k])
+            .find(|v| v["url"].as_str().is_some_and(|u| !u.is_empty()))?;
+        let width = file["width"].as_u64()? as u32;
+        let height = file["height"].as_u64()? as u32;
+        if matches!(orientation,Some("portrait")) && height <= width ||
+           matches!(orientation,Some("landscape")) && width <= height ||
+           matches!(orientation,Some("square")) && width != height { return None; }
+        Some(BrollCatalogItem {
+            asset_id: format!("broll_pixabay_v_{id}"), title: format!("Pixabay · {q} #{id}"),
+            category: "stock".into(), kind: "video".into(),
+            tags: hit["tags"].as_str().unwrap_or(q).split(',').map(|s|s.trim().to_owned()).collect(),
+            thumbnail_url: file["thumbnail"].as_str().unwrap_or_default().into(),
+            download_url: file["url"].as_str()?.into(), width, height,
+            duration_ms: hit["duration"].as_u64()? * 1000,
+            source: "Pixabay".into(),
+            source_page_url: hit["pageURL"].as_str().map(str::to_owned),
+            license: "Pixabay Content License".into(),
+        })
+    }).take(limit).collect()
 }

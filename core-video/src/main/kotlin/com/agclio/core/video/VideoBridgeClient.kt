@@ -39,6 +39,7 @@ class VideoBridgeClient(
 
     @Serializable
     private data class AddAssetPayload(
+        val dubVersion: Int? = null,
         val assetId: String? = null,
         val kind: AssetKind = AssetKind.VIDEO,
         val probe: MediaProbe,
@@ -313,9 +314,11 @@ class VideoBridgeClient(
         useAsVoiceover: Boolean = false,
         audioProfile: AudioProfile? = null,
         scope: Scope? = null,
+        dubVersion: Int? = null,
     ): AddedAssetResult = scoped(scope) { captured ->
         val payload = json.encodeToString(
             AddAssetPayload(
+                dubVersion = dubVersion,
                 assetId = assetId,
                 kind = kind,
                 probe = probe,

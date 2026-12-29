@@ -28,6 +28,33 @@ async fn host_claims_fixed_version_once_and_reports_actual_file() {
     assert_eq!(done.status,JobStatus::Completed);
     assert_eq!(state.host_work.load(Ordering::Acquire),0);
     assert_eq!(done.artifact.unwrap().file_uri,artifact.file_uri);
+    let record=required_record(&state,"p").await.unwrap();
+    assert!(review_export(&state,&record,&job.job_id,Some(2),None,Sampling::Nearest).await.is_err());
+    let reader=state.clone();
+    let export_id=job.job_id.clone();
+    let waiting=tokio::spawn(async move {
+        review_export(&reader,&record,&export_id,Some(1),Some(vec![500]),Sampling::Nearest).await
+    });
+    let frames=tokio::time::timeout(std::time::Duration::from_secs(1),async {
+        loop {
+            if let Some(claim)=claim_core(&state,ClaimBody{worker_id:"review".into(),job_id:None,kind:JobKind::Frames}).await.unwrap() {
+                break claim;
+            }
+            tokio::task::yield_now().await;
+        }
+    }).await.unwrap();
+    assert_eq!(frames.export_uri.as_deref(),Some(artifact.file_uri.as_str()));
+    assert_eq!(frames.view.version,1);
+    let visual=VisualReceipt{plan_id:"p".into(),version:1,mime_type:"image/jpeg".into(),
+        image_data:FIXTURE_JPEG.into(),width:8,height:8,sampling:Sampling::Nearest,
+        frames:vec![FrameInfo{index:0,requested_output_ms:500,requested_source_ms:500,
+            actual_source_ms:510,actual_output_ms:Some(510),x:0,y:0,width:8,height:8}],
+        scenes:vec![],asset_id:frames.asset_id};
+    finish_core(&state,&frames.view.job_id,FinishBody{worker_id:"review".into(),
+        status:JobStatus::Completed,artifact:None,voiceover:None,transcribe:None,
+        visual:Some(visual),error:None}).await.unwrap();
+    assert_eq!(waiting.await.unwrap().unwrap().frames[0].actual_output_ms,Some(510));
+    assert_eq!(state.host_work.load(Ordering::Acquire),0);
     assert_eq!(cancel_core(&state,&job.job_id).await.unwrap().status,JobStatus::Completed);
 }
 #[tokio::test]
@@ -165,6 +192,7 @@ async fn multi_asset_frame_read_targets_registered_secondary_asset() {
         content_uri: Some("content://agclio/broll/1".into()),
     };
     add_asset_core(&state, "p", AddAssetBody {
+        dub_version: None,
         asset_id: Some("broll_1".into()),
         kind: agclio_video_plan::AssetKind::Video,
         probe: broll_probe,

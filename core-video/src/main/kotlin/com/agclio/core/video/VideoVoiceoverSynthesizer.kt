@@ -145,7 +145,14 @@ object VideoVoiceoverSynthesizer {
         instructions: String? = null,
         customConfig: OpenAiCompatibleTtsConfig? = null,
         azureConfig: AzureSpeechTtsConfig? = null,
+        alignPlan: EditPlan? = null,
     ): VoiceoverResult {
+        if (alignPlan != null) {
+            return alignedDubbing(alignPlan, script, outputFile, speed) { line, rate, part ->
+                synthesizeScriptAuto(context, line, part, voice, rate, 0L, language, provider,
+                    pitchSemitones, style, instructions, customConfig, azureConfig)
+            }
+        }
         val resolvedCustom = customConfig ?: OpenAiCompatibleTtsClient.loadConfig(context)
         val resolvedAzure = azureConfig ?: AzureSpeechTtsClient.loadConfig(context)
         val effectiveProvider = provider ?: loadPreferredProvider(context)

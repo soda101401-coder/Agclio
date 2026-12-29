@@ -14,25 +14,44 @@ internal fun singleLineCues(
     for (cue in cues) {
         val text = cue.text.replace(Regex("[\\r\\n]+"), " ").trim()
         if (text.isEmpty()) continue
-        val duration = cue.outEndMs - cue.outStartMs
+        if (cue.outEndMs <= cue.outStartMs) continue
         if (paint.measureText(text) <= width) {
             add(cue.copy(index = size + 1, text = text, lines = listOf(text)))
             continue
         }
+        val timed = mutableMapOf<Int, Long>()
+        var cursor = 0
+        for (word in cue.words) {
+            val at = text.indexOf(word.text, cursor)
+            if (at < 0 || word.text.isEmpty()) continue
+            if (at > 0 && word.outStartMs in (cue.outStartMs + 1) until cue.outEndMs) timed[at] = word.outStartMs
+            cursor = at + word.text.length
+        }
+        var time = cue.outStartMs
         val breaks = BreakIterator.getLineInstance().apply { setText(text) }
         var start = 0
         while (start < text.length) {
             val count = paint.breakText(text, start, text.length, true, width, null)
             val fit = (start + count).coerceAtLeast(text.offsetByCodePoints(start, 1))
             val boundary = if (fit == text.length) fit else breaks.preceding(fit + 1)
-            val end = if (boundary > start) boundary else fit
+            val end = if (fit == text.length) fit else timed.keys.lastOrNull { it > start && it <= fit && timed.getValue(it) > time }
+                ?: if (boundary > start) boundary else fit
             val piece = text.substring(start, end).trim()
             if (piece.isNotEmpty()) {
-                add(cue.copy(
-                    index = size + 1, text = piece, lines = listOf(piece),
-                    outStartMs = cue.outStartMs + duration * start / text.length,
-                    outEndMs = cue.outStartMs + duration * end / text.length,
-                ))
+                val next = timed.entries.firstOrNull { it.key >= end && it.value > time }
+                val until = when {
+                    end == text.length -> cue.outEndMs
+                    next != null -> time + (next.value - time) * (end - start) / (next.key - start)
+                    else -> time + (cue.outEndMs - time) * (end - start) / (text.length - start)
+                }.coerceAtMost(cue.outEndMs)
+                if (until > time) {
+                    add(cue.copy(
+                        index = size + 1, text = piece, lines = listOf(piece),
+                        outStartMs = time, outEndMs = until,
+                        words = cue.words.filter { it.outEndMs > time && it.outStartMs < until },
+                    ))
+                    time = until
+                }
             }
             start = end
         }

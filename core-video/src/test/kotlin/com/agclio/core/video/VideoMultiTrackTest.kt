@@ -6,6 +6,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VideoMultiTrackTest {
+    @Test
+    fun detachedVoiceRetainsRateChangesAndLegacyEndpoints() {
+        val voice = AudioTrackClip(
+            "voice", PRIMARY_ASSET_ID, AudioTrackRole.DETACHED_VOICE,
+            srcStartMs = 4000, srcEndMs = 10000, outStartMs = 3000, outEndMs = 8000,
+            speedChanges = listOf(SpeedChange(4000, 2f), SpeedChange(6000, 1f)),
+        )
+        val segment = requireNotNull(voice.detachedSegment())
+        assertEquals(6000L, segment.sourceAtOutput(4000L))
+        assertEquals(1f, segment.speedAtSource(6000L), 0f)
+        assertEquals(5000L, segment.outputAtSource(7000L))
+        val legacy = requireNotNull(voice.copy(speedChanges = emptyList()).detachedSegment())
+        assertEquals(7000L, legacy.sourceAtOutput(5500L))
+    }
+
 
     @Test
     fun clippedSpeedChangesUseAbsoluteSourceTimeAndRestoreRate() {

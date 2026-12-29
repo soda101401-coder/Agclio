@@ -47,7 +47,7 @@ internal class StickerBitmapOverlay(
             return invisibleBitmap
         }
         cachedBitmap?.let { if (!it.isRecycled) return it }
-        val loaded = decodeMaskedBitmap() ?: return invisibleBitmap
+        val loaded = checkNotNull(decodeMaskedBitmap()) { "无法解码图片图层 $uri" }
         cachedBitmap = loaded
         return loaded
     }
@@ -133,20 +133,5 @@ internal class StickerBitmapOverlay(
         canvas.drawBitmap(scaled, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
         scaled.recycle()
         return out
-    }
-
-    companion object {
-        fun anchorForPosition(position: OverlayPosition, customX: Float?, customY: Float?): Pair<Float, Float> {
-            val defaultPair = when (position) {
-                OverlayPosition.TOP -> 0.5f to 0.18f
-                OverlayPosition.CENTER -> 0.5f to 0.5f
-                OverlayPosition.BOTTOM -> 0.5f to 0.72f
-                OverlayPosition.TOP_LEFT -> 0.22f to 0.18f
-                OverlayPosition.TOP_RIGHT -> 0.78f to 0.18f
-                OverlayPosition.BOTTOM_LEFT -> 0.22f to 0.72f
-                OverlayPosition.BOTTOM_RIGHT -> 0.78f to 0.72f
-            }
-            return (customX ?: defaultPair.first) to (customY ?: defaultPair.second)
-        }
     }
 }

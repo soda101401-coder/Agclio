@@ -148,7 +148,8 @@ object VideoExportQa {
             assetHasAudio && !seg.muted && !seg.audioDetached && seg.volume > 0.01f
         }
         val extraAudioHasTrack = plan.audioTracks.any { it.volume > 0.01f }
-        return mainTrackHasAudio || extraAudioHasTrack
+        val pipAudio = plan.pipTracks.any { !it.muted && it.volume > 0.01f && assetAudioMap[it.assetId] == true }
+        return mainTrackHasAudio || extraAudioHasTrack || pipAudio
     }
 
     /**
@@ -178,12 +179,17 @@ object VideoExportQa {
         }
 
         var containerDurationMs = 0L
+        val observations = mutableListOf<String>()
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(outputFile.absolutePath)
             containerDurationMs = retriever
                 .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                 ?.toLongOrNull() ?: 0L
+            if (containerDurationMs > 0L) {
+                runCatching { sampleFrames(retriever, containerDurationMs, observations) }
+                    .onFailure { observations += "无法完成画面抽检，请查看成片" }
+            }
         } catch (_: Exception) {
             containerDurationMs = 0L
         } finally {
@@ -191,12 +197,36 @@ object VideoExportQa {
         }
 
         val actualDurationMs = if (containerDurationMs > 0L) containerDurationMs else reportedDurationMs
-        return evaluate(
+        val result = evaluate(
             plan = plan,
             fileSizeBytes = sizeBytes,
             actualDurationMs = actualDurationMs,
             hasVideoTrack = hasVideo,
             hasAudioTrack = hasAudio,
         )
+
+        return result.copy(warnings = result.warnings + observations + plan.stats.warnings)
+    }
+
+    /** Sparse warnings are review hints. Fades, stills and static title cards can be intentional. */
+    private fun sampleFrames(reader: MediaMetadataRetriever, duration: Long, notes: MutableList<String>) {
+        var prior: IntArray? = null
+        var repeat = 0
+        val count = (duration / 500).coerceIn(1, 8).toInt()
+        for (i in 0 until count) {
+            val ms = duration * (2 * i + 1) / (2 * count)
+            val image = reader.getScaledFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST, 96, 96)
+            if (image == null) {
+                notes += "${ms}ms 附近无法解码，请复查"
+                continue
+            }
+            val pixels = try { VideoSceneAnalyzer.signature(image) } finally { image.recycle() }
+            if (pixels.all { (it and 255) < 12 && (it shr 8 and 255) < 12 && (it shr 16 and 255) < 12 }) {
+                notes += "${ms}ms 附近抽样接近黑屏，请复查"
+            }
+            repeat = if (prior?.contentEquals(pixels) == true) repeat + 1 else 0
+            if (repeat == 2) notes += "${ms}ms 前连续三个抽样画面相同，请检查静帧"
+            prior = pixels
+        }
     }
 }

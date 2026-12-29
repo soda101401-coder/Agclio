@@ -4,9 +4,9 @@ pub(super) const VIDEO_MCP_INSTRUCTIONS: &str = "agclio-video fast workflow:\n\
 - Start in ONE call: call video_storyboard(action=\"get_edit_brief\", includeContactSheets=true) to get active version, layout lock, packed transcript, narrationBeats, BGM profile, shot cards, timeline summary, and 3x3 contact sheets together (omit planId to target latest active session).\n\
 - Batch edits in ONE call: after reading contact sheets, call video_storyboard(action=\"upsert_shots\", shots=[...], sheet={...}, compile=true) or set_sheet(sheet={...}, compile=true) to label, arrange, and compile a new version atomically; use video_plan(patches=[...]) for multi-step tweaks.\n\
 - Listen to tone, sound events or a mix with video_session(action=\"listen_audio\", startMs=12000, endMs=18000). Use assetId for source media or pass the exported fileUri as filePath for a mix. Clients without audio input use includeAudio=false for local analysis.\n\
-- Voiceover, bilingual subtitles & dubbing: video_session(action=\"synthesize_voiceover\") generates controllable TTS voiceover (OpenAI-compatible self-hosted Qwen3-TTS/VoxCPM2, Azure Speech with style/pitch, or local Kokoro fallback); for bilingual/overseas dubbing, read numbered cues via video_transcript(captionSheet=true), write translated secondary lines via video_plan(captionTranslations={\"1\":\"...\"}, showBilingualCaptions=true), and optionally synthesize target-language dubbing via synthesize_voiceover. video_session(action=\"transcribe_media\") extracts full audio and runs offline SenseVoice speech-to-text to return clean text, timed transcript, ready-to-use SRT subtitles, and extracted audio file path.\n\
+- Voiceover, bilingual subtitles & dubbing: video_session(action=\"synthesize_voiceover\") generates controllable TTS voiceover (OpenAI-compatible self-hosted Qwen3-TTS/VoxCPM2, Azure Speech with style/pitch, or local Kokoro fallback); for bilingual/overseas dubbing, read numbered cues via video_transcript(captionSheet=true), write translated secondary lines via video_plan(captionTranslations={\"1\":\"...\"}, showBilingualCaptions=true), then use video_session(action=\"synthesize_voiceover\", alignToCaptions=true) to dub each cue in its original time window. video_session(action=\"transcribe_media\") extracts full audio and runs offline SenseVoice speech-to-text to return clean text, timed transcript, ready-to-use SRT subtitles, and extracted audio file path.\n\
 - Export in ONE call: call video_export(..., waitSeconds=45) so Android Media3 finishes and returns the verified artifact + QA without polling loops (pass waitSeconds=0 only for fire-and-forget).\n\
-- Other tools: video_trends reads Trend Browser snapshots; video_inspect fetches on-demand source frames/scenes; video_transcript reads detailed transcripts or captionSheet; video_session also handles list/latest/add_asset/undo/select_version.";
+- Other tools: video_trends reads Trend Browser snapshots; video_inspect fetches source frames/scenes or rendered frames via exportJobId; video_transcript reads detailed transcripts or captionSheet; video_session also handles list/latest/add_asset/undo/select_version.";
 
 pub(super) fn tool_definitions() -> Value {
     Value::Array(vec![
@@ -40,6 +40,7 @@ pub(super) fn tool_definitions() -> Value {
                     "srtOutputPath": { "type": "string", "description": "Optional explicit file path where transcribe_media should write the generated .srt subtitle file (defaults to sibling <name>.srt when writable, else local studio subtitles folder)." },
                     "version": { "type": "integer", "description": "1-based version number to activate when action is select_version." },
                     "asset": { "type": "object", "description": "Media asset to register when action is add_asset ({assetId, kind: video|image|audio, probe, label, audioProfile})." },
+                    "alignToCaptions": {"type":"boolean","description":"For synthesize_voiceover, use all current captionTranslations in their original output time windows, preserving gaps. Overrides script. Shorten any reported overlong cue and retry."},
                     "script": { "type": "string", "description": "Narration script text to synthesize into a 24kHz WAV voiceover + exact sentence-timed transcript and attach as primary voiceover (uses configured official Microsoft Azure Speech online TTS first, falling back to local Kokoro)." },
                     "speaker": { "type": "string", "description": "Optional voice ID for synthesize_voiceover, e.g. Azure neural voices (zh-CN-XiaoxiaoNeural, zh-CN-YunxiNeural, zh-CN-YunjianNeural, zh-CN-YunyangNeural) or local Kokoro voice ID; omit to use the user's configured default voice." },
                     "speed": { "type": "number", "description": "Optional speech speed multiplier (0.7..1.5, default 1.05) for synthesize_voiceover." },
@@ -61,6 +62,7 @@ pub(super) fn tool_definitions() -> Value {
                     "startMs": { "type": "integer", "description": "Output timeline range start." },
                     "endMs": { "type": "integer", "description": "Exclusive output range end." },
                     "maxSegments": { "type": "integer", "description": "Page size (default 32, max 256). Follow nextStartMs." },
+                    "exportJobId": {"type":"string","description":"Read actual rendered MP4 frames from a completed export of this plan. Omit frameTimesMs to sample the timeline and layer midpoints. Never mix with assetId or sceneOverview."},
                     "frameTimesMs": { "type": "array", "items":{"type":"integer"}, "description":"Optional 1–12 output times for one actual source-frame contact sheet; omitted means no decoding." },
                     "sceneOverview":{"type":"boolean","description":"Return one bounded coarse visual survey with approximate scene intervals and up to 12 representative source frames. Uses startMs/endMs; no frameTimesMs needed."},
                     "sampling": { "type": "string", "enum":["sync","nearest"], "description":"Explicit source frame seek strategy, defaults to sync for quick overview." },
@@ -138,6 +140,9 @@ pub(super) fn tool_definitions() -> Value {
                     "timeline":{"type":"string","enum":["source","output"]}
                 }}},
                 "clearRangeEdits":{"type":"boolean"},
+                "mergeTokenCorrections": {"type":"object","additionalProperties":{"type":"string"},"description":"Batch text and punctuation fixes by tokenId from captionSheet.details. Empty string hides a word without cutting media. Pass expectedVersion."},
+                "tokenCorrections": {"type":"object","additionalProperties":{"type":"string"},"description":"Replace all token-level text corrections."},
+                "captionBreakBefore": {"type":"array","items":{"type":"integer"},"description":"Replace explicit breaks before these token IDs. Use [] to restore automatic segmentation."},
                 "mergeReplaceTerms": { "type": "object", "additionalProperties": { "type": "string" } },
                 "overridePauseMs": { "type": "integer" },
                 "clearOverridePauseMs": { "type": "boolean" },

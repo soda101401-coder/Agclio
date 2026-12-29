@@ -1,10 +1,8 @@
 use super::mcp_schema::{tool_definitions, VIDEO_MCP_INSTRUCTIONS};
 use super::*;
-
 pub(super) fn mcp_ok(id: Value, result: Value) -> Response {
     Json(json!({ "jsonrpc": "2.0", "id": id, "result": result })).into_response()
 }
-
 fn mcp_err(id: Value, code: i64, message: impl Into<String>) -> Response {
     Json(json!({
         "jsonrpc": "2.0",
@@ -13,7 +11,6 @@ fn mcp_err(id: Value, code: i64, message: impl Into<String>) -> Response {
     }))
     .into_response()
 }
-
 pub(super) fn mcp_tool_text(id: Value, text: String, is_error: bool) -> Response {
     mcp_ok(
         id,
@@ -114,11 +111,8 @@ pub(super) async fn handle_mcp_tool(
                 let media_type = args.get("mediaType").and_then(Value::as_str);
                 let orientation = args.get("orientation").and_then(Value::as_str);
                 let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(8) as usize;
-                mcp_tool_json(
-                    id,
-                    &broll_catalog::search_broll_payload(state, query, category, media_type, orientation, limit).await,
-                    false,
-                )
+                let payload = broll_catalog::search_broll_payload(state, query, category, media_type, orientation, limit).await;
+                mcp_tool_json(id, &payload, payload.get("error").is_some())
             }
             "add_asset" => {
                 let plan_id = match resolve_target_plan_id(state, &args).await {
@@ -145,69 +139,7 @@ pub(super) async fn handle_mcp_tool(
                 }
             }
             "listen_audio" | "transcribe_media" => transcribe::handle_transcribe_media_mcp(state, id, args).await,
-            "synthesize_voiceover" => {
-                let plan_id = match resolve_target_plan_id(state, &args).await {
-                    Ok(pid) => pid,
-                    Err(err) => return mcp_tool_text(id, err, true),
-                };
-                let script = args.get("script").and_then(Value::as_str).unwrap_or("").trim().to_owned();
-                if script.is_empty() {
-                    return mcp_tool_text(id, "Missing non-empty script for synthesize_voiceover".to_owned(), true);
-                }
-                let speaker = args.get("speaker").and_then(Value::as_str).map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
-                let speed = args.get("speed").and_then(Value::as_f64).map(|v| (v as f32).clamp(0.7, 1.5));
-                let pitch = args.get("pitch").and_then(Value::as_f64).map(|v| (v as f32).clamp(-6.0, 6.0));
-                let style = args.get("style").and_then(Value::as_str).map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
-                let instructions = args.get("instructions").and_then(Value::as_str).map(|s| s.trim().chars().take(400).collect::<String>()).filter(|s| !s.is_empty());
-                let rec = match required_record(state, &plan_id).await {
-                    Ok(r) => r,
-                    Err((_, err)) => return mcp_tool_text(id, err, true),
-                };
-                let Some(plan) = rec.active_plan().cloned() else {
-                    return mcp_tool_text(id, "Active video version missing".to_owned(), true);
-                };
-                let receipt = match jobs::synthesize_voiceover(state, plan, script, speaker, speed, pitch, style, instructions).await {
-                    Ok(r) => r,
-                    Err((_, err)) => return mcp_tool_text(id, err, true),
-                };
-                let body = AddAssetBody {
-                    asset_id: None,
-                    kind: AssetKind::Audio,
-                    probe: receipt.probe,
-                    label: receipt.label.or_else(|| Some("AI 配音".to_owned())),
-                    transcript: Some(receipt.transcript.clone()),
-                    use_as_voiceover: true,
-                    audio_profile: receipt.audio_profile.clone(),
-                };
-                match add_asset_core(state, &plan_id, body).await {
-                    Ok((snap, asset)) => {
-                        let beats = agclio_video_plan::extract_narration_beats(
-                            &receipt.transcript,
-                            &snap.plan.audio_tracks,
-                            450,
-                        );
-                        let (usable_shot_count, usable_shots) =
-                            storyboard::usable_shot_summaries_core(state, &plan_id)
-                                .await
-                                .unwrap_or((0, Vec::new()));
-                        mcp_tool_json(
-                            id,
-                            &json!({
-                                "planId": snap.plan_id,
-                                "activeVersion": snap.active_version,
-                                "asset": asset,
-                                "durationMs": asset.probe.duration_ms,
-                                "narrationBeatCount": beats.len(),
-                                "narrationBeats": beats,
-                                "usableShotCount": usable_shot_count,
-                                "usableShots": usable_shots,
-                            }),
-                            false,
-                        )
-                    }
-                    Err((_, err)) => mcp_tool_text(id, err, true),
-                }
-            }
+            "synthesize_voiceover" => dubbing::synthesize(state, id, args).await,
             "undo" | "select_version" => {
                 let plan_id = match resolve_target_plan_id(state, &args).await {
                     Ok(pid) => pid,
@@ -316,6 +248,7 @@ pub(super) async fn handle_mcp_tool(
                 start_ms: Option<u64>,
                 end_ms: Option<u64>,
                 max_segments: Option<usize>,
+                export_job_id: Option<String>,
                 frame_times_ms: Option<Vec<u64>>,
                 #[serde(default)]
                 sampling: timeline::Sampling,
@@ -331,6 +264,21 @@ pub(super) async fn handle_mcp_tool(
                 Ok(record) => record,
                 Err((_, err)) => return mcp_tool_text(id, err, true),
             };
+            if let Some(job) = req.export_job_id {
+                if req.asset_id.is_some() || req.scene_overview || req.sampling == timeline::Sampling::Scene {
+                    return mcp_tool_text(id, "Use exportJobId with optional frameTimesMs only".into(),true);
+                }
+                return match jobs::review_export(state,&record,&job,req.version,req.frame_times_ms,req.sampling).await {
+                    Ok(receipt) => {
+                        let (image,mut meta) = receipt.into_mcp_parts();
+                        if let Some(obj) = meta.as_object_mut() { obj.remove("assetId"); }
+                        meta["visual"] = json!("Rendered export frames at measured presentation timestamps");
+                        meta["exportJobId"] = json!(job);
+                        mcp_ok(id,json!({"isError":false,"content":[{"type":"text","text":meta.to_string()},image]}))
+                    }
+                    Err((_,message)) => mcp_tool_text(id,message,true),
+                };
+            }
             let snap = match snapshot(&record, req.version.unwrap_or(record.active_version)) {
                 Ok(snap) => snap,
                 Err((_, err)) => return mcp_tool_text(id, err, true),
@@ -445,16 +393,7 @@ pub(super) async fn handle_mcp_tool(
                         return mcp_tool_text(id, "Version not found".into(), true);
                     };
                     if args.get("captionSheet").and_then(Value::as_bool) == Some(true) {
-                        let rows: Vec<_> = plan
-                            .captions
-                            .iter()
-                            .map(|c| json!([c.index, c.out_start_ms, c.out_end_ms, c.text]))
-                            .collect();
-                        return mcp_tool_json(
-                            id,
-                            &json!({"planId": plan.plan_id, "version": version, "captions": rows}),
-                            false,
-                        );
+                        return mcp_tool_json(id, &layout_edits::caption_sheet(plan), false);
                     }
                     let start = args.get("startMs").and_then(Value::as_u64).unwrap_or(0);
                     let end = args.get("endMs").and_then(Value::as_u64).unwrap_or(plan.probe.duration_ms);

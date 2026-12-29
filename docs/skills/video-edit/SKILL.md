@@ -25,6 +25,15 @@ description: Edit short-form vertical videos (talking-head, feed ads, script-to-
 
 先从 `video_inspect` 读取 `request.captionStyle.layout`。已锁定时沿用画幅、字体、字号、字形和位置，使用 `kind="title"` 更新标题内容和时段，按 `showTitle` 决定是否展示。口播单行，POV 和说明文案可分行，画面保持一个视觉重点。未锁定时按用户构图通过 `video_plan(layoutPreset="portrait" | "split" | "landscape")` 选排版。split 将字幕置于中线，双画面由视频轨道单独编排。用 `video_transcript(captionSheet=true, version=...)` 复核当前成片字幕，行格式为 [编号, 开始毫秒, 结束毫秒, 文字]。
 
+识别后从 `captionSheet` 读取完整编号原稿，工程剪辑使用 `outputCaptionSheet` 或固定版本的 `video_transcript(captionSheet=true)`。从 `details[].words[].tokenId` 取词 ID，批量提交 `video_plan(expectedVersion=3, mergeTokenCorrections={"12":"真的？","15":"当然。"}, captionBreakBefore=[15])`。断句列表整体替换，保留仍有效的断点。口播固定字号，超宽按词时码分时显示，竖屏最宽 80%，横屏 70%。剪切、断句后复读字幕稿，按新编号补全失配译文。
+
+逐句配音前先补全 `captionTranslations`，再用 `video_session(action="synthesize_voiceover", alignToCaptions=true)`。按返回的句号和目标时长缩短过长译文，重读版本后再合成。后续改变节奏或译文时重新核对配音。
+
+## 素材与成片复核
+
+- 用 `video_session(action="search_broll")` 返回的真实素材 ID 插入空镜。逐项核对 `source` 与 `license`，保留署名要求。在线素材需设备端配置对应服务。素材入库后使用新版本号。同一时间最多一路视频画中画，重叠时移动或裁剪时间段，图片可另叠。
+- 完成导出后先看 `artifact.qa.warnings`，再用 `video_inspect(planId=..., version=..., exportJobId=..., sampling="nearest")` 查看渲染后成片。可用 `frameTimesMs` 指定 1–12 个成片时间点。重点复查字幕边界、画中画、转场与警告时间点。用 `video_session(action="listen_audio", filePath=artifact.fileUri, startMs=..., endMs=...)` 抽听混音。抽样无法覆盖全部画面，发现问题后修订对应版本并重新导出复核。
+
 ## 七工具标准流程
 
 1. **`video_session`**：

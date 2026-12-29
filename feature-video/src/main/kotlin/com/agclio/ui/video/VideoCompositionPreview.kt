@@ -44,8 +44,7 @@ import androidx.media3.transformer.CompositionPlayer
 import com.agclio.core.video.AspectRatio
 import com.agclio.core.video.EditPlan
 import com.agclio.core.video.Media3VideoEngine
-import com.agclio.core.video.VideoBrollLibrary
-import com.agclio.core.video.VideoStickerLibrary
+import com.agclio.core.video.VideoPlanSources
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.DsSquircleShape
@@ -149,9 +148,9 @@ internal fun VideoCompositionPreviewStage(
             .coerceIn(0L, plan.stats.outputDurationMs.coerceAtLeast(0L))
         val result = withContext(Dispatchers.IO) {
             runCatching {
-                VideoStickerLibrary.ensurePlanStickersDownloaded(context, plan)
-                VideoBrollLibrary.ensurePlanBrollsDownloaded(context, plan)
+                val assets = VideoPlanSources.resolve(context, plan, sourceUri)
                 Media3VideoEngine.buildPreviewComposition(
+                    assetUris = assets,
                     sourceUri = sourceUri,
                     plan = plan,
                     context = context,

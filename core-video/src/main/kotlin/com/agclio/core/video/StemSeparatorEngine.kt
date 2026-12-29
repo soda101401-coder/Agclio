@@ -48,7 +48,7 @@ data class StemSeparationResult(
  * - Computes `n_fft = 4096`, `hop = 1024`, periodic Hann window, center reflect-padded STFT
  * - Runs `[2, 1, 512, 1024]` magnitude chunks through `vocals.fp16.onnx` & `accompaniment.fp16.onnx`
  * - Applies Wiener ratio masks (`v^2 / (v^2 + a^2 + 1e-10)`) and overlap-add ISTFT
- * - Saves persistent 44.1 kHz 16-bit stereo WAV stems under `filesDir/video-stems/`
+ * - Saves persistent 44.1 kHz 16-bit stereo WAV stems under `filesDir/video_imports/video-stems/`
  */
 object StemSeparatorEngine {
     const val TARGET_SAMPLE_RATE = 44_100
@@ -161,7 +161,7 @@ object StemSeparatorEngine {
         val accCh0 = applyMaskAndIstft(stft0, accPred, 0, sampleCount, hannWindow)
         val accCh1 = applyMaskAndIstft(stft1, accPred, channelSize, sampleCount, hannWindow)
 
-        val outDir = File(app.filesDir, "video-stems").apply { mkdirs() }
+        val outDir = VideoMediaFolder.STEMS.directory(app).apply { mkdirs() }
         val vocalsFile = File(outDir, "${stemPrefix}_vocals.wav")
         val accFile = File(outDir, "${stemPrefix}_accompaniment.wav")
         writeStereo16BitWav(vocalsFile, vocalsCh0, vocalsCh1, TARGET_SAMPLE_RATE)

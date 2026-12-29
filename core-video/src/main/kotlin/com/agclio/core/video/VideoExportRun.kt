@@ -1,7 +1,6 @@
 package com.agclio.core.video
 
 import android.content.Context
-import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -164,20 +163,9 @@ internal object VideoExportRun {
             }
         }
     }.map { state ->
-        if (state is ExportState.Completed && state.durationMs <= 0) {
-            val duration = withContext(Dispatchers.IO) { readOutputDurationMs(state.outputFile) }
-            if (duration > 0) state.copy(durationMs = duration)
-            else ExportState.Failed("导出文件没有可核验的时长")
-        } else state
-    }
-
-    private fun readOutputDurationMs(file: File): Long {
-        val metadata = MediaMetadataRetriever()
-        return try {
-            metadata.setDataSource(file.absolutePath)
-            metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-        } catch (_: Exception) {
-            0L
-        } finally { metadata.release() }
+        if (state !is ExportState.Completed) return@map state
+        val qa = withContext(Dispatchers.IO) { VideoExportQa.inspect(state.outputFile, plan, state.durationMs) }
+        if (qa.passed) state.copy(durationMs = qa.actualDurationMs, qa = qa)
+        else ExportState.Failed(qa.failureReason ?: "导出成品质检失败")
     }
 }

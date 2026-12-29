@@ -114,3 +114,14 @@ data class TypographyTemplate(
         fun decode(raw: String) = runCatching { Json.decodeFromString(serializer(), raw) }.getOrNull()
     }
 }
+
+/** Default speech placement is independent of creative title/overlay layout. */
+fun EditPlan.spokenStyle(): CaptionStyleConfig {
+    val style = captionStyle ?: if (captionPreset == CaptionPreset.BOLD_CARD) {
+        CaptionStyleConfig(textColor = "#FFD166", background = CaptionBackground(style = CaptionBackgroundStyle.BLOCK))
+    } else CaptionStyleConfig(outline = captionPreset == CaptionPreset.CLEAN)
+    if (style.layout != null) return style
+    val wide = aspectRatio == AspectRatio.LANDSCAPE_16X9 ||
+        (aspectRatio == AspectRatio.ORIGINAL && probe.width > probe.height)
+    return style.copy(layout = CaptionLayout.initial(if (wide) LayoutPreset.LANDSCAPE else LayoutPreset.PORTRAIT))
+}

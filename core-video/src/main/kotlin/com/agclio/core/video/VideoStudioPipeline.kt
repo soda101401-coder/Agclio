@@ -233,7 +233,14 @@ class VideoStudioPipeline(
         val captured = scope ?: bridgeClient.captureScope()
         val durable = VideoSourceAccess.ensureDurableSourceUri(appContext, uri)
         val effectiveUri = durable.uri
-        val probe = SafMediaProber.probe(appContext, effectiveUri)
+        val probe = if (kind == AssetKind.IMAGE) {
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            appContext.contentResolver.openInputStream(effectiveUri)?.use {
+                android.graphics.BitmapFactory.decodeStream(it, null, bounds)
+            }
+            require(bounds.outWidth > 0 && bounds.outHeight > 0) { "图片无法解码" }
+            MediaProbe(0, bounds.outWidth, bounds.outHeight, hasAudio = false, contentUri = effectiveUri.toString())
+        } else SafMediaProber.probe(appContext, effectiveUri)
         val shouldAnalyzeAudio = (transcribeAudio || useAsVoiceover || kind == AssetKind.AUDIO) && probe.hasAudio
         val (transcript, audioProfile) = if (shouldAnalyzeAudio) {
             analyzeAndTranscribeAudio(
@@ -386,15 +393,17 @@ class VideoStudioPipeline(
         instructions: String? = null,
         customConfig: OpenAiCompatibleTtsConfig? = null,
         azureConfig: AzureSpeechTtsConfig? = null,
+        alignPlan: EditPlan? = null,
         scope: VideoBridgeClient.Scope? = null,
     ): VideoBridgeClient.AddedAssetResult {
         val captured = scope ?: bridgeClient.captureScope()
-        val dir = File(appContext.filesDir, "video_voiceovers").apply { mkdirs() }
+        val dir = VideoMediaFolder.VOICEOVER.directory(appContext).apply { mkdirs() }
         val wavFile = File(dir, "vo_${planId}_${System.currentTimeMillis()}.wav")
         val synthesized = try {
             VideoVoiceoverSynthesizer.synthesizeScriptAuto(
                 context = appContext,
                 script = script,
+                alignPlan = alignPlan,
                 outputFile = wavFile,
                 voice = voice,
                 speed = speed,
@@ -415,6 +424,7 @@ class VideoStudioPipeline(
             bridgeClient.addAsset(
                 planId = planId,
                 probe = synthesized.probe,
+                dubVersion = alignPlan?.version,
                 kind = AssetKind.AUDIO,
                 label = voiceLabel,
                 transcript = synthesized.transcript,
@@ -431,8 +441,7 @@ class VideoStudioPipeline(
     data class SeparatedStemAssets(
         val vocalsAssetId: String,
         val accompanimentAssetId: String,
-        val vocalsUri: Uri,
-        val accompanimentUri: Uri,
+        val activeVersion: Int,
         val durationMs: Long,
     )
 
@@ -465,8 +474,7 @@ class VideoStudioPipeline(
         return SeparatedStemAssets(
             vocalsAssetId = vocalsAdded.asset.assetId,
             accompanimentAssetId = accAdded.asset.assetId,
-            vocalsUri = Uri.fromFile(result.vocalsFile),
-            accompanimentUri = Uri.fromFile(result.accompanimentFile),
+            activeVersion = accAdded.snapshot.activeVersion,
             durationMs = result.durationMs,
         )
     }
@@ -531,7 +539,7 @@ class VideoStudioPipeline(
         }
         return bridgeClient.applyPatchSnapshot(
             planId = planId,
-            patch = EditPatch(clipOps = ops),
+            patch = EditPatch(expectedVersion = added.snapshot.activeVersion, addClipOps = ops),
             scope = captured,
         )
     }
@@ -580,7 +588,7 @@ class VideoStudioPipeline(
         )
         return bridgeClient.applyPatchSnapshot(
             planId = planId,
-            patch = EditPatch(addAudioTracks = listOf(clip)),
+            patch = EditPatch(expectedVersion = added.snapshot.activeVersion, addAudioTracks = listOf(clip)),
             scope = captured,
         )
     }
@@ -594,7 +602,7 @@ class VideoStudioPipeline(
         val captured = scope ?: bridgeClient.captureScope()
         return bridgeClient.applyPatchSnapshot(
             planId = planId,
-            patch = EditPatch(clipOps = listOf(ClipEditOp.DeleteSegment(segmentIndex = 0))),
+            patch = EditPatch(expectedVersion = plan.version, addClipOps = listOf(ClipEditOp.DeleteSegment(segmentIndex = 0))),
             scope = captured,
         )
     }
@@ -720,8 +728,7 @@ class VideoStudioPipeline(
         } else {
             null
         }
-        VideoStickerLibrary.ensurePlanStickersDownloaded(appContext, plan)
-        VideoBrollLibrary.ensurePlanBrollsDownloaded(appContext, plan)
+        val resolved = VideoPlanSources.resolve(appContext, plan, sourceUri)
         return Media3VideoEngine.exportPlan(
             context = appContext,
             sourceUri = sourceUri,
@@ -729,6 +736,7 @@ class VideoStudioPipeline(
             outputFile = outputFile,
             resolution = resolution,
             srtContent = srt,
+            assetUris = resolved,
             aiInterpolation = aiInterpolation,
         )
     }

@@ -1,9 +1,7 @@
 package com.agclio.core.video
 
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.JsonClassDiscriminator
 
 /** Canonical asset identifier for the primary source video of an edit session. */
 const val PRIMARY_ASSET_ID: String = "primary"
@@ -350,6 +348,9 @@ enum class AudioTrackRole {
     @SerialName("voiceover")
     VOICEOVER,
 
+    @SerialName("dubbing")
+    DUBBING,
+
     @SerialName("sfx")
     SFX,
 
@@ -380,6 +381,7 @@ data class AudioTrackClip(
     val fadeInMs: Int = 300,
     val fadeOutMs: Int = 500,
     val duckUnderSpeech: Boolean = true,
+    val speedChanges: List<SpeedChange> = emptyList(),
     val wordAnchor: WordAnchor? = null,
 )
 
@@ -449,149 +451,6 @@ data class OverlayItem(
     val keyframes: List<TransformKeyframe> = emptyList(),
     val wordAnchor: WordAnchor? = null,
 )
-
-@OptIn(ExperimentalSerializationApi::class)
-@Serializable
-@JsonClassDiscriminator("op")
-sealed interface ClipEditOp {
-    @Serializable
-    @SerialName("append_clip")
-    data class AppendClip(
-        val assetId: String,
-        val srcStartMs: Long = 0L,
-        val srcEndMs: Long? = null,
-        val speed: Float = 1f,
-        val volume: Float = 1f,
-        val muted: Boolean = false,
-        val colorGrade: ColorGrade? = null,
-        val transitionIn: ClipTransition? = null,
-        val transitionOut: ClipTransition? = null,
-    ) : ClipEditOp
-
-    @Serializable
-    @SerialName("insert_broll")
-    data class InsertBroll(
-        val assetId: String,
-        val outStartMs: Long,
-        val outEndMs: Long,
-        val srcStartMs: Long = 0L,
-        val srcEndMs: Long? = null,
-        val keepPrimaryAudio: Boolean = true,
-        val transitionIn: ClipTransition? = null,
-        val transitionOut: ClipTransition? = null,
-    ) : ClipEditOp
-
-    @Serializable
-    @SerialName("set_clip_speed")
-    data class SetClipSpeed(
-        val segmentIndex: Int? = null,
-        val speed: Float,
-    ) : ClipEditOp
-
-    @Serializable
-    @SerialName("set_speed_range")
-    data class SetSpeedRange(
-        val startMs: Long,
-        val endMs: Long,
-        val speed: Float,
-        val segmentIndex: Int? = null,
-    ) : ClipEditOp
-
-    @Serializable
-    @SerialName("set_speed_curve")
-    data class SetSpeedCurve(
-        val segmentIndex: Int,
-        val startMs: Long? = null,
-        val endMs: Long? = null,
-        val preset: String? = null,
-        val focusMs: Long? = null,
-        val intensity: Float? = null,
-        val nodes: List<SpeedNode> = emptyList(),
-    ) : ClipEditOp
-
-    @Serializable
-    @SerialName("set_clip_audio")
-    data class SetClipAudio(
-        val segmentIndex: Int? = null,
-        val volume: Float? = null,
-        val muted: Boolean? = null,
-    ) : ClipEditOp
-
-    @Serializable
-    @SerialName("set_clip_color")
-    data class SetClipColor(
-        val segmentIndex: Int? = null,
-        val colorGrade: ColorGrade? = null,
-    ) : ClipEditOp
-
-    @Serializable
-    @SerialName("set_clip_transform")
-    data class SetClipTransform(
-        val segmentIndex: Int? = null,
-        val scale: Float? = null,
-        val focusX: Float? = null,
-        val focusY: Float? = null,
-        val rotationDegrees: Int? = null,
-        val flipHorizontal: Boolean? = null,
-        val flipVertical: Boolean? = null,
-    ) : ClipEditOp
-
-    @Serializable
-    @SerialName("set_clip_transition")
-    data class SetClipTransition(
-        val segmentIndex: Int? = null,
-        val transitionIn: ClipTransition? = null,
-        val transitionOut: ClipTransition? = null,
-    ) : ClipEditOp
-
-    @Serializable
-    @SerialName("split_segment")
-    data class SplitSegment(
-        val segmentIndex: Int,
-        val offsetMs: Long,
-    ) : ClipEditOp
-
-    @Serializable
-    @SerialName("delete_segment")
-    data class DeleteSegment(
-        val segmentIndex: Int,
-    ) : ClipEditOp
-
-    @Serializable
-    @SerialName("reorder_segments")
-    data class ReorderSegments(
-        val order: List<Int>,
-    ) : ClipEditOp
-
-    @Serializable
-    @SerialName("set_clip_crop")
-    data class SetClipCrop(
-        val segmentIndex: Int? = null,
-        val cropRect: CropRect? = null,
-        val cropFitMode: CropFitMode? = null,
-    ) : ClipEditOp
-
-    @Serializable
-    @SerialName("set_clip_mask")
-    data class SetClipMask(
-        val segmentIndex: Int? = null,
-        val mask: MaskSpec? = null,
-    ) : ClipEditOp
-
-    @Serializable
-    @SerialName("set_clip_effects")
-    data class SetClipEffects(
-        val segmentIndex: Int? = null,
-        val effects: List<VisualEffectSpec> = emptyList(),
-    ) : ClipEditOp
-
-    @Serializable
-    @SerialName("set_clip_keyframes")
-    data class SetClipKeyframes(
-        val segmentIndex: Int? = null,
-        val keyframes: List<TransformKeyframe> = emptyList(),
-    ) : ClipEditOp
-}
 
 @Serializable
 enum class TokenKind {
@@ -710,6 +569,8 @@ data class EditRequest(
     val cutTokenIds: List<Int> = emptyList(),
     val restoreTokenIds: List<Int> = emptyList(),
     val replaceTerms: Map<String, String> = emptyMap(),
+    val tokenCorrections: Map<Int, String> = emptyMap(),
+    val captionBreakBefore: Set<Int> = emptySet(),
     val overridePauseMs: Long? = null,
     val overrideMinCutMs: Long? = null,
     val overrideMaxCaptionChars: Int? = null,
@@ -726,6 +587,7 @@ data class EditRequest(
     val applyFontToTitles: Boolean = true,
     val captionStyle: CaptionStyleConfig? = null,
     val captionTranslations: Map<Int, String> = emptyMap(),
+    val translationAnchors: Map<Int, List<Int>> = emptyMap(),
     val showBilingualCaptions: Boolean = true,
 )
 
@@ -748,6 +610,9 @@ data class EditPatch(
     val addRestoreTokenIds: List<Int> = emptyList(),
     val replaceTerms: Map<String, String>? = null,
     val mergeReplaceTerms: Map<String, String> = emptyMap(),
+    val tokenCorrections: Map<Int, String>? = null,
+    val mergeTokenCorrections: Map<Int, String> = emptyMap(),
+    val captionBreakBefore: Set<Int>? = null,
     val overridePauseMs: Long? = null,
     val clearOverridePauseMs: Boolean = false,
     val overrideMinCutMs: Long? = null,
@@ -896,3 +761,16 @@ data class PackedTranscript(
     val lineCount: Int,
     val silenceThresholdMs: Long,
 )
+
+fun overlayAnchorForPosition(position: OverlayPosition, customX: Float?, customY: Float?): Pair<Float, Float> {
+    val defaultPair = when (position) {
+        OverlayPosition.TOP -> 0.5f to 0.18f
+        OverlayPosition.CENTER -> 0.5f to 0.5f
+        OverlayPosition.BOTTOM -> 0.5f to 0.72f
+        OverlayPosition.TOP_LEFT -> 0.22f to 0.18f
+        OverlayPosition.TOP_RIGHT -> 0.78f to 0.18f
+        OverlayPosition.BOTTOM_LEFT -> 0.22f to 0.72f
+        OverlayPosition.BOTTOM_RIGHT -> 0.78f to 0.72f
+    }
+    return (customX ?: defaultPair.first) to (customY ?: defaultPair.second)
+}

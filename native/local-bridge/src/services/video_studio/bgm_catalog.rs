@@ -34,7 +34,7 @@ fn catalog_path(store_dir: &Path) -> PathBuf {
     store_dir.join("bgm_library.json")
 }
 
-fn load_entries_blocking(store_dir: &Path) -> Vec<PersonalBgmEntry> {
+pub(super) fn load_entries_blocking(store_dir: &Path) -> Vec<PersonalBgmEntry> {
     let path = catalog_path(store_dir);
     let Ok(bytes) = fs::read(&path) else {
         return Vec::new();

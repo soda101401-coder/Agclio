@@ -35,6 +35,7 @@ struct Entry {
 pub(super) enum JobKind { #[default] Export, Frames, Voiceover, Transcribe }
 
 struct VoiceoverWork {
+    align: bool,
     script: String,
     speaker: Option<String>,
     speed: Option<f32>,
@@ -120,6 +121,7 @@ pub(super) struct JobView {
 
 
 struct FrameWork {
+    export_uri:Option<String>,
     samples:Vec<Sample>,
     sampling:Sampling,
     result:Option<oneshot::Sender<Result<VisualReceipt,EditError>>>,
@@ -172,7 +174,7 @@ fn validate_visual(entry:&Entry,v:&VisualReceipt)->Result<(),EditError>{
     let bad=||edit_error(StatusCode::BAD_REQUEST,"Frame receipt disagrees with fixed version or contact-sheet geometry");
     let plan=entry.plan.as_ref().ok_or_else(bad)?;
     let frames=entry.frames.as_ref().ok_or_else(bad)?;
-    if v.plan_id!=entry.view.plan_id||v.version!=entry.view.version||v.mime_type!="image/jpeg"||
+    if v.asset_id != frames.asset_id || v.plan_id!=entry.view.plan_id||v.version!=entry.view.version||v.mime_type!="image/jpeg"||
         v.width==0||v.height==0||v.width>1600||v.height>1600||
         v.image_data.len()>1_600_000||!v.image_data.starts_with("/9j/")||
         v.sampling!=frames.sampling||v.frames.is_empty(){return Err(bad());}
@@ -242,6 +244,40 @@ impl Drop for FrameWait {
     }
 }
 
+/// An inspected export is ephemeral. Only this project's completed job can supply its URI.
+pub(super) async fn review_export(
+    state: &VideoStudioState, record: &SessionRecord, job_id: &str, version: Option<u32>,
+    times: Option<Vec<u64>>, sampling: Sampling,
+) -> Result<VisualReceipt, EditError> {
+    let view = get_core(state, job_id).await?;
+    if view.kind != JobKind::Export || view.plan_id != record.plan_id || view.status != JobStatus::Completed
+        || version.is_some_and(|v| v != view.version) {
+        return Err(edit_error(StatusCode::CONFLICT,"No completed export for this plan and version"));
+    }
+    let artifact = view.artifact.ok_or_else(missing)?;
+    let mut plan = record.plan(view.version).cloned().ok_or_else(missing)?;
+    let dur = artifact.duration_ms;
+    let id = format!("export:{job_id}");
+    let mut output = MediaAsset::primary(&plan.probe);
+    output.asset_id = id.clone();
+    output.probe.duration_ms = dur;
+    output.probe.content_uri = Some(artifact.file_uri.clone());
+    plan.assets.insert(0,output);
+    let times = times.unwrap_or_else(|| {
+        let mut points = std::collections::BTreeSet::new();
+        for i in 0u128..6 { points.insert((dur as u128 * (2*i+1) / 12) as u64); }
+        for (start,end) in plan.pip_tracks.iter().map(|p|(p.out_start_ms,p.out_end_ms))
+            .chain(plan.overlays.iter().map(|o|(o.out_start_ms,o.out_end_ms)))
+            .chain(plan.captions.iter().map(|c|(c.out_start_ms,c.out_end_ms))) {
+            if points.len() >= 12 { break; }
+            if start < end && end <= dur { points.insert(start+(end-start)/2); }
+        }
+        points.into_iter().collect()
+    });
+    let samples = timeline::asset_samples(&plan,&id,&times)?;
+    queue_frames(state,plan,samples,sampling,None,Some(id),Some(artifact.file_uri)).await
+}
+
 /// One model request waits on a real private host receipt rather than polling a decoder.
 pub(super) async fn read_frames(state:&VideoStudioState,plan:EditPlan,times:Vec<u64>,sampling:Sampling,asset_id:Option<String>)->Result<VisualReceipt,EditError>{
     let target_asset = asset_id.as_deref().map(str::trim).filter(|id| !id.is_empty() && *id != agclio_video_plan::PRIMARY_ASSET_ID).map(str::to_owned);
@@ -250,7 +286,7 @@ pub(super) async fn read_frames(state:&VideoStudioState,plan:EditPlan,times:Vec<
     } else {
         timeline::samples(&plan, &times)?
     };
-    queue_frames(state,plan,samples,sampling,None,target_asset).await
+    queue_frames(state,plan,samples,sampling,None,target_asset,None).await
 }
 pub(super) async fn read_scenes(state:&VideoStudioState,plan:EditPlan,start:u64,end:u64,asset_id:Option<String>)->Result<VisualReceipt,EditError>{
     let target_asset = asset_id.as_deref().map(str::trim).filter(|id| !id.is_empty() && *id != agclio_video_plan::PRIMARY_ASSET_ID).map(str::to_owned);
@@ -259,9 +295,9 @@ pub(super) async fn read_scenes(state:&VideoStudioState,plan:EditPlan,start:u64,
     } else {
         timeline::scene_samples(&plan, start, end)?
     };
-    queue_frames(state,plan,samples,Sampling::Scene,Some((start,end)),target_asset).await
+    queue_frames(state,plan,samples,Sampling::Scene,Some((start,end)),target_asset,None).await
 }
-async fn queue_frames(state:&VideoStudioState,plan:EditPlan,samples:Vec<Sample>,sampling:Sampling,range:Option<(u64,u64)>,asset_id:Option<String>)->Result<VisualReceipt,EditError>{
+async fn queue_frames(state:&VideoStudioState,plan:EditPlan,samples:Vec<Sample>,sampling:Sampling,range:Option<(u64,u64)>,asset_id:Option<String>,export_uri:Option<String>)->Result<VisualReceipt,EditError>{
     if state.host_requests.is_none(){return Err(edit_error(StatusCode::SERVICE_UNAVAILABLE,"Android visual host is unavailable"));}
     let (tx,rx)=oneshot::channel();
     let view=JobView{job_id:generate_plan_id(),kind:JobKind::Frames,plan_id:plan.plan_id.clone(),version:plan.version,
@@ -272,7 +308,7 @@ async fn queue_frames(state:&VideoStudioState,plan:EditPlan,samples:Vec<Sample>,
         let (updates, _) = watch::channel(view.clone());
         q.pending.push_back(view.job_id.clone());
         q.entries.insert(view.job_id.clone(),Entry{view:view.clone(),plan:Some(plan),worker:None,work:None,
-            frames:Some(FrameWork{samples,sampling,result:Some(tx),range,asset_id}),voiceover:None,transcribe:None,updates});
+            frames:Some(FrameWork{export_uri,samples,sampling,result:Some(tx),range,asset_id}),voiceover:None,transcribe:None,updates});
     }
     let mut guard=FrameWait{state:state.clone(),id:view.job_id.clone(),armed:true};
     state.ws_hub.broadcast_v1("default","video.frames.requested",&view);
@@ -287,98 +323,8 @@ async fn queue_frames(state:&VideoStudioState,plan:EditPlan,samples:Vec<Sample>,
     }
 }
 
-/// Requests offline TTS voiceover synthesis on the connected Android host (`VideoVoiceoverSynthesizer`)
-/// and waits for the real synthesized WAV URI, probe, exact sentence-timed transcript, and audio profile.
-pub(super) async fn synthesize_voiceover(
-    state: &VideoStudioState,
-    plan: EditPlan,
-    script: String,
-    speaker: Option<String>,
-    speed: Option<f32>,
-    pitch: Option<f32>,
-    style: Option<String>,
-    instructions: Option<String>,
-) -> Result<VoiceoverReceipt, EditError> {
-    if state.host_requests.is_none() {
-        return Err(edit_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Android voiceover host is unavailable",
-        ));
-    }
-    let trimmed = script.trim().to_owned();
-    if trimmed.is_empty() {
-        return Err(edit_error(StatusCode::BAD_REQUEST, "Voiceover script cannot be empty"));
-    }
-    let (tx, rx) = oneshot::channel();
-    let view = JobView {
-        job_id: generate_plan_id(),
-        kind: JobKind::Voiceover,
-        plan_id: plan.plan_id.clone(),
-        version: plan.version,
-        resolution: "audio".into(),
-        include_srt: false,
-        ai_interpolation: false,
-        output_duration_ms: plan.stats.output_duration_ms,
-        status: JobStatus::Queued,
-        artifact: None,
-        error: None,
-    };
-    {
-        let mut q = state.jobs.inner.lock().await;
-        let (updates, _) = watch::channel(view.clone());
-        q.pending.push_back(view.job_id.clone());
-        q.entries.insert(
-            view.job_id.clone(),
-            Entry {
-                view: view.clone(),
-                plan: Some(plan),
-                worker: None,
-                work: None,
-                frames: None,
-                voiceover: Some(VoiceoverWork {
-                    script: trimmed,
-                    speaker,
-                    speed,
-                    pitch,
-                    style,
-                    instructions,
-                    result: Some(tx),
-                }),
-                transcribe: None,
-                updates,
-            },
-        );
-    }
-    let mut guard = FrameWait {
-        state: state.clone(),
-        id: view.job_id.clone(),
-        armed: true,
-    };
-    state
-        .ws_hub
-        .broadcast_v1("default", "video.voiceover.requested", &view);
-    match tokio::time::timeout(std::time::Duration::from_secs(90), rx).await {
-        Ok(Ok(result)) => {
-            guard.armed = false;
-            result
-        }
-        Ok(Err(_)) => {
-            guard.armed = false;
-            Err(edit_error(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "Voiceover synthesis job was cancelled",
-            ))
-        }
-        Err(_) => {
-            let _ = cancel_core(state, &view.job_id).await;
-            guard.armed = false;
-            Err(edit_error(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "Android did not finish voiceover synthesis before timeout",
-            ))
-        }
-    }
-}
+mod voiceover;
+pub(super) use voiceover::synthesize_voiceover;
 
 /// Requests offline-first full audio extraction + speech-to-text transcription on the connected
 /// Android host (`VideoMediaTranscriber`) and returns the extracted audio path + timed transcript.
@@ -551,6 +497,8 @@ struct ClaimedJob {
     plan:Option<EditPlan>,
     srt:Option<String>,
     #[serde(skip_serializing_if="Option::is_none")]
+    export_uri:Option<String>,
+    #[serde(skip_serializing_if="Option::is_none")]
     frame_times_ms:Option<Vec<u64>>,
     #[serde(skip_serializing_if="Option::is_none")]
     samples:Option<Vec<Sample>>,
@@ -564,6 +512,7 @@ struct ClaimedJob {
     asset_id:Option<String>,
     #[serde(skip_serializing_if="Option::is_none")]
     voiceover_script:Option<String>,
+    align_to_captions:bool,
     #[serde(skip_serializing_if="Option::is_none")]
     voiceover_speaker:Option<String>,
     #[serde(skip_serializing_if="Option::is_none")]
@@ -596,6 +545,7 @@ fn claimed(entry:&Entry)->Result<ClaimedJob,EditError>{
         .then(||plan.as_ref().map(|p|render_srt(&p.captions)))
         .flatten();
     Ok(ClaimedJob{view:entry.view.clone(),plan,srt,
+        export_uri:entry.frames.as_ref().and_then(|f|f.export_uri.clone()),
         frame_times_ms:entry.frames.as_ref().map(|f|f.samples.iter().map(|s|s.requested_output_ms).collect()),
         samples:entry.frames.as_ref().map(|f|f.samples.clone()),
         sampling:entry.frames.as_ref().map(|f|f.sampling),
@@ -603,6 +553,7 @@ fn claimed(entry:&Entry)->Result<ClaimedJob,EditError>{
         range_end_ms:entry.frames.as_ref().and_then(|f|f.range.map(|r|r.1)),
         asset_id:entry.frames.as_ref().and_then(|f|f.asset_id.clone())
             .or_else(||entry.transcribe.as_ref().and_then(|t|t.request.asset_id.clone())),
+        align_to_captions:entry.voiceover.as_ref().is_some_and(|v|v.align),
         voiceover_script:entry.voiceover.as_ref().map(|v|v.script.clone()),
         voiceover_speaker:entry.voiceover.as_ref().and_then(|v|v.speaker.clone()),
         voiceover_speed:entry.voiceover.as_ref().and_then(|v|v.speed),

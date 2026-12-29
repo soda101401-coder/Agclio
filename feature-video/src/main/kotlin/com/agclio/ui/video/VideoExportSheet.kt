@@ -134,7 +134,7 @@ internal fun VideoExportSheet(
                 is Media3VideoEngine.ExportState.Completed -> {
                     DsProgress(
                         progress = 1f,
-                        label = "导出完成并通过核验",
+                        label = "导出完成 · 已核验时长和音视频轨道",
                         tone = DsStatusTone.SUCCESS,
                         showPercent = true,
                     )
@@ -159,6 +159,7 @@ internal fun VideoExportSheet(
                             if (isNotEmpty()) append(" · ")
                             append("含 SRT")
                         }
+                        exportState.qa?.warnings.orEmpty().forEach { append("\n").append(it) }
                     }
                     if (qaSummary.isNotBlank()) {
                         Text(
