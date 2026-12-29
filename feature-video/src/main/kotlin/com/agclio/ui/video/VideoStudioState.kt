@@ -99,6 +99,17 @@ enum class CropPreset {
     LOWER_SUBJECT,
 }
 
+enum class PreviewRenderEngine(val prefValue: String, val label: String) {
+    COMPOSITION_WYSIWYG("composition_wysiwyg", "同源硬件（所见即所得）"),
+    EXOPLAYER_COMPAT("exoplayer_compat", "轻量兼容（低延迟）"),
+    ;
+
+    companion object {
+        fun fromPref(raw: String?): PreviewRenderEngine =
+            entries.firstOrNull { it.prefValue == raw } ?: COMPOSITION_WYSIWYG
+    }
+}
+
 enum class VideoStudioSheet {
     NONE,
     ASPECT,
@@ -173,6 +184,7 @@ data class VideoStudioUiState(
     val voiceoverDraftScript: String = "",
     val brollConfig: BrollConfig = BrollConfig(),
     val isInsertingBroll: Boolean = false,
+    val previewEngine: PreviewRenderEngine = PreviewRenderEngine.COMPOSITION_WYSIWYG,
     val isSpleeterInstalled: Boolean = false,
     val isDownloadingSpleeter: Boolean = false,
     val spleeterDownloadProgress: Int? = null,
@@ -339,6 +351,7 @@ class VideoStudioController(
             customTtsConfig = OpenAiCompatibleTtsClient.loadConfig(appContext),
             azureTtsConfig = AzureSpeechTtsClient.loadConfig(appContext),
             brollConfig = VideoBrollLibrary.loadConfig(appContext),
+            previewEngine = PreviewRenderEngine.fromPref(prefs.getString(KEY_PREVIEW_ENGINE, null)),
             isSpleeterInstalled = AppVoiceModels.isSpleeterInstalled(appContext),
         ),
     )
@@ -2168,6 +2181,27 @@ class VideoStudioController(
         }
     }
 
+    fun setPreviewEngine(engine: PreviewRenderEngine) {
+        prefs.edit().putString(KEY_PREVIEW_ENGINE, engine.prefValue).apply()
+        state = state.copy(
+            previewEngine = engine,
+            syncBannerMessage = if (engine == PreviewRenderEngine.COMPOSITION_WYSIWYG) {
+                "已切换为 Media3 同源硬件预览（所见即所得）"
+            } else {
+                "已切换为轻量兼容预览模式"
+            },
+        )
+    }
+
+    fun fallbackPreviewToCompat(reason: String) {
+        if (state.previewEngine == PreviewRenderEngine.EXOPLAYER_COMPAT) return
+        prefs.edit().putString(KEY_PREVIEW_ENGINE, PreviewRenderEngine.EXOPLAYER_COMPAT.prefValue).apply()
+        state = state.copy(
+            previewEngine = PreviewRenderEngine.EXOPLAYER_COMPAT,
+            syncBannerMessage = "当前机型同源预览受限，已自动回退轻量兼容预览（$reason）",
+        )
+    }
+
     fun saveBrollConfig(pexelsKey: String, pixabayKey: String) {
         val saved = VideoBrollLibrary.saveConfig(appContext, pexelsKey, pixabayKey)
         state = state.copy(
@@ -2661,6 +2695,7 @@ class VideoStudioController(
         private const val KEY_ASR_API_KEY = "asr_api_key"
         private const val KEY_ASR_MODEL = "asr_model"
         private const val KEY_PREFER_CLOUD_ASR = "prefer_cloud_asr"
+        private const val KEY_PREVIEW_ENGINE = "preview_render_engine"
     }
 }
 

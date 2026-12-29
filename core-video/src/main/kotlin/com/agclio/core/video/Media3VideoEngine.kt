@@ -194,6 +194,25 @@ object Media3VideoEngine {
     }
 
     /**
+     * Builds a fast 720p WYSIWYG [Composition] for live `CompositionPlayer` preview
+     * (disables heavy RIFE frame interpolation while keeping all GPU looks, transitions,
+     * masks, PiP, stickers, bilingual captions, and audio mixes identical to export).
+     */
+    fun buildPreviewComposition(
+        sourceUri: Uri,
+        plan: EditPlan,
+        context: Context,
+        assetUris: Map<String, Uri> = emptyMap(),
+    ): Composition = buildComposition(
+        sourceUri = sourceUri,
+        plan = plan,
+        resolution = ExportResolution.P720,
+        assetUris = assetUris,
+        context = context,
+        interpolationModel = null,
+    )
+
+    /**
      * Builds a Media3 `1.11.2` [Composition] representing [plan] for single-pass hardware export
      * (and WYSIWYG `CompositionPlayer` preview).
      */

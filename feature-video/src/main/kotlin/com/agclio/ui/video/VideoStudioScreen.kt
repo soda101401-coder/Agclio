@@ -288,6 +288,8 @@ fun VideoStudioScreen(
                         onSeekConsumed = { seekRequestMs = null },
                         onComparingChanged = controller::setComparingOriginal,
                         onPlaybackTick = { ms, playing -> controller.updatePlaybackState(activePlan.planId, activePlan.version, activeUri, ms, playing) },
+                        previewEngine = state.previewEngine,
+                        onFallbackToCompat = controller::fallbackPreviewToCompat,
                         modifier = Modifier.weight(0.46f),
                     )
                     }
@@ -386,6 +388,7 @@ fun VideoStudioScreen(
                 scale = firstSeg?.scale ?: 1f,
                 flipHorizontal = firstSeg?.flipHorizontal ?: false,
                 flipVertical = firstSeg?.flipVertical ?: false,
+                previewEngine = state.previewEngine,
                 showSafeZone = state.showSafeZone,
                 isAutoReframing = state.isAutoReframing,
                 onSelectAspect = controller::setAspectRatio,
@@ -402,6 +405,7 @@ fun VideoStudioScreen(
                 onToggleFlipVertical = { enabled ->
                     controller.setFlipTransform(flipVertical = enabled)
                 },
+                onSelectPreviewEngine = controller::setPreviewEngine,
                 onRunAutoReframe = { controller.runAutoReframe(AspectRatio.PORTRAIT_9X16) },
                 onToggleSafeZone = controller::setShowSafeZone,
                 onDismiss = controller::dismissSheet,

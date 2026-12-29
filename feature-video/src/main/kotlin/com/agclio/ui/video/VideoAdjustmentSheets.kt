@@ -94,6 +94,7 @@ internal fun VideoAspectSheet(
     scale: Float = 1f,
     flipHorizontal: Boolean = false,
     flipVertical: Boolean = false,
+    previewEngine: PreviewRenderEngine = PreviewRenderEngine.COMPOSITION_WYSIWYG,
     showSafeZone: Boolean,
     isAutoReframing: Boolean,
     onSelectAspect: (AspectRatio) -> Unit,
@@ -102,6 +103,7 @@ internal fun VideoAspectSheet(
     onApplyCustomCrop: (CropRect?, Float) -> Unit = { _, _ -> },
     onToggleFlipHorizontal: (Boolean) -> Unit = {},
     onToggleFlipVertical: (Boolean) -> Unit = {},
+    onSelectPreviewEngine: (PreviewRenderEngine) -> Unit = {},
     onRunAutoReframe: () -> Unit,
     onToggleSafeZone: (Boolean) -> Unit,
     onDismiss: () -> Unit,
@@ -219,6 +221,19 @@ internal fun VideoAspectSheet(
                     onCheckedChange = onToggleSafeZone,
                 )
             }
+
+            DsSectionHeader("预览渲染引擎")
+            DsSlidingSelector(
+                options = listOf(
+                    DsSegmentOption(PreviewRenderEngine.COMPOSITION_WYSIWYG, "同源硬件"),
+                    DsSegmentOption(PreviewRenderEngine.EXOPLAYER_COMPAT, "轻量兼容"),
+                ),
+                selected = previewEngine,
+                onSelect = onSelectPreviewEngine,
+                modifier = Modifier.fillMaxWidth(),
+                equalWidth = true,
+                size = DsSlidingSelectorSize.Standard,
+            )
 
             FreeCropControlsSection(
                 cropRect = cropRect,

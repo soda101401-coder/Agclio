@@ -121,8 +121,29 @@ internal fun VideoPreviewStage(
     onSeekConsumed: () -> Unit,
     onComparingChanged: (Boolean) -> Unit,
     onPlaybackTick: (sourceMs: Long, isPlaying: Boolean) -> Unit,
+    previewEngine: PreviewRenderEngine = PreviewRenderEngine.COMPOSITION_WYSIWYG,
+    onFallbackToCompat: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    if (previewEngine == PreviewRenderEngine.COMPOSITION_WYSIWYG &&
+        !isComparingOriginal &&
+        plan.keptSegments.isNotEmpty()
+    ) {
+        VideoCompositionPreviewStage(
+            sourceUri = sourceUri,
+            plan = plan,
+            currentSourceMs = currentSourceMs,
+            isVisible = isVisible,
+            showSafeZone = showSafeZone,
+            seekRequestMs = seekRequestMs,
+            onSeekConsumed = onSeekConsumed,
+            onComparingChanged = onComparingChanged,
+            onPlaybackTick = onPlaybackTick,
+            onFallbackToCompat = onFallbackToCompat,
+            modifier = modifier,
+        )
+        return
+    }
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val latestPlan by rememberUpdatedState(plan)
