@@ -134,6 +134,7 @@ class AutomationAccessibilityService : AccessibilityService() {
             observers.forEach { it.onHumanTouchInterrupt() }
         }
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && event.displayId == Display.DEFAULT_DISPLAY) {
+            com.agclio.data.automation.background.ExperimentalPhoneSession.onMainForegroundChanged(event.packageName?.toString().orEmpty())
             event.packageName?.toString()?.let { foregroundPackage = it }
             event.className?.toString()?.let { foregroundClass = it }
         }

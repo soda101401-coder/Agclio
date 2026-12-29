@@ -11,7 +11,7 @@ internal enum class DisplayAudioMode(val shellName: String, val androidMode: Int
 }
 
 internal enum class DisplayAudioScope { PACKAGE, UID }
-internal data class DisplayAudioTarget(val packageName: String, val uid: Int)
+internal data class DisplayAudioTarget(val packageName: String, val uid: Int, val installedAt: Long = 0)
 internal data class DisplayAudioModes(
     val packageMode: DisplayAudioMode?,
     val uidMode: DisplayAudioMode?,
@@ -61,6 +61,8 @@ internal fun parseDisplayAudioModes(output: String, platformDefault: DisplayAudi
 internal class DisplayAudioMuteLedger(
     private val read: (DisplayAudioTarget) -> DisplayAudioModes?,
     private val write: (DisplayAudioTarget, DisplayAudioScope, DisplayAudioMode) -> Unit,
+    private val persist: (List<DisplayAudioRecord>) -> Boolean = { true },
+    private val replaced: (DisplayAudioTarget) -> Boolean = { false },
 ) {
     private data class Change(
         val owner: Any,
@@ -77,13 +79,23 @@ internal class DisplayAudioMuteLedger(
     }
 
     private val changes = mutableListOf<Change>()
+    private fun save() = persist(changes.map { DisplayAudioRecord(it.target, it.scope, it.original) })
+
+    fun recover(records: List<DisplayAudioRecord>) {
+        // Retired records are never treated as a new display owner's state.
+        val retired = Any()
+        for (record in records) if (changes.none { it.scope == record.scope && it.target == record.target }) {
+            changes += Change(retired, record.target, record.scope, record.original)
+        }
+        restoreAll()
+    }
     val pendingCount: Int get() = changes.size
 
     fun mute(owner: Any, target: DisplayAudioTarget, foregroundUid: Int?): Boolean {
         val observed = read(target) ?: return false
         changes.firstOrNull { it.matches(target) }?.let { existing ->
             val current = observed.mode(existing.scope)
-            if (current != null && current != DisplayAudioMode.IGNORE) changes.remove(existing)
+            if (current != null && current != DisplayAudioMode.IGNORE) { changes.remove(existing); save() }
             return existing.owner === owner && current == DisplayAudioMode.IGNORE
         }
         val scope = observed.effectiveScope()
@@ -93,9 +105,17 @@ internal class DisplayAudioMuteLedger(
         // Don't lose an uncertain write receipt. If the readback is known unchanged, discard it.
         val change = Change(owner, target, scope, original)
         changes += change
+        if (!save()) { changes.remove(change); return false }
+        // Disk commit may be slow; do not overwrite a mode changed while recording it.
+        val before = read(target)
+        if (before == null || before.effectiveScope() != scope || before.mode(scope) != original) {
+            changes.remove(change)
+            save()
+            return false
+        }
         write(target, scope, DisplayAudioMode.IGNORE)
         val after = read(target)?.mode(scope)
-        if (after != null && after != DisplayAudioMode.IGNORE) changes.remove(change)
+        if (after != null && after != DisplayAudioMode.IGNORE) { changes.remove(change); save() }
         return after == DisplayAudioMode.IGNORE
     }
 
@@ -106,15 +126,44 @@ internal class DisplayAudioMuteLedger(
 
     private fun restoreWhere(predicate: (Change) -> Boolean) {
         for (change in changes.filter(predicate)) {
+            if (replaced(change.target)) {
+                changes.remove(change)
+                save()
+                continue
+            }
             val current = read(change.target)?.mode(change.scope) ?: continue
             if (current != DisplayAudioMode.IGNORE) {
                 // Concurrent user/system change or already restored: no longer our written value.
                 changes.remove(change)
+                save()
                 continue
             }
             write(change.target, change.scope, change.original)
             val after = read(change.target)?.mode(change.scope)
-            if (after != null && after != DisplayAudioMode.IGNORE) changes.remove(change)
+            if (after != null && after != DisplayAudioMode.IGNORE) { changes.remove(change); save() }
+        }
+    }
+}
+
+/** APP-private durable compensation receipt, written before mutating global AppOps. */
+internal data class DisplayAudioRecord(
+    val target: DisplayAudioTarget, val scope: DisplayAudioScope, val original: DisplayAudioMode,
+) {
+    companion object {
+        fun encode(records: List<DisplayAudioRecord>) = records.joinToString("\n") {
+            listOf(it.target.packageName, it.target.uid, it.target.installedAt, it.scope.name, it.original.name).joinToString("\t")
+        }
+        fun decode(raw: String): List<DisplayAudioRecord>? {
+            if (raw.isEmpty()) return emptyList()
+            return raw.lines().map { row ->
+                val fields = row.split('\t')
+                if (fields.size != 5 || !Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$").matches(fields[0])) return null
+                val uid = fields[1].toIntOrNull()?.takeIf { it >= 0 } ?: return null
+                val install = fields[2].toLongOrNull()?.takeIf { it > 0 } ?: return null
+                val scope = DisplayAudioScope.entries.firstOrNull { it.name == fields[3] } ?: return null
+                val original = DisplayAudioMode.entries.firstOrNull { it.name == fields[4] && it != DisplayAudioMode.IGNORE && it != DisplayAudioMode.DENY } ?: return null
+                DisplayAudioRecord(DisplayAudioTarget(fields[0], uid, install), scope, original)
+            }.takeIf { it.distinctBy { record -> if (record.scope == DisplayAudioScope.UID) record.target.uid else record.target }.size == it.size }
         }
     }
 }

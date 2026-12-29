@@ -2,7 +2,6 @@ package com.agclio.data.adb
 
 import android.content.ComponentName
 import android.content.Context
-import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
 import android.view.Surface
@@ -16,7 +15,7 @@ internal class ShizukuBackgroundDisplayClient(
     private val onLost: () -> Unit,
 ) {
     private val session = ShizukuUserServiceSession(context, ShizukuBackgroundDisplayService::class.java, "background_display")
-    private val owner = Binder()
+    private val owner = DisplayAudioJournal(context)
     private val death = IBinder.DeathRecipient { onLost() }
     @Volatile private var remote: IBinder? = null
 
@@ -35,12 +34,13 @@ internal class ShizukuBackgroundDisplayClient(
             }) { readInt() }
         }
 
-    suspend fun launch(displayId: Int, target: ComponentName) = withContext(Dispatchers.IO) {
+    suspend fun launch(displayId: Int, target: ComponentName, muteAudio: Boolean) = withContext(Dispatchers.IO) {
         check(ShizukuAutomation.status() == ShizukuAutomation.Status.READY) { "Shizuku authorization ended." }
         val binder = requireNotNull(remote?.takeIf { it.isBinderAlive }) { "Independent display service disconnected." }
         call(binder, ShizukuBackgroundDisplayService.LAUNCH, {
             writeInt(displayId)
             writeTypedObject(target, 0)
+            writeInt(if (muteAudio) 1 else 0)
         }) { Unit }
     }
 
@@ -61,6 +61,15 @@ internal class ShizukuBackgroundDisplayClient(
             writeInt(if (enabled) 1 else 0)
             writeString(packageName)
         }) { Unit }
+    }
+
+    suspend fun foregroundChanged(displayId: Int, packageName: String) = withContext(Dispatchers.IO) {
+        val binder = remote?.takeIf { it.isBinderAlive } ?: return@withContext
+        call(binder, ShizukuBackgroundDisplayService.FOREGROUND, { writeInt(displayId); writeString(packageName) }) { Unit }
+    }
+
+    suspend fun recover() = session.use { binder ->
+        call(binder, ShizukuBackgroundDisplayService.RECOVER, {}) { Unit }
     }
 
     suspend fun close() = withContext(NonCancellable) {

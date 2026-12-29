@@ -69,6 +69,7 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
         com.agclio.crash.CrashHandler.install(this)
         // the crash screen's own process needs none of the startup below
         if (com.agclio.crash.CrashHandler.isCrashProcess(this)) return
+        com.agclio.data.automation.background.ExperimentalPhoneSession.attachAudioRecovery(this)
         com.agclio.data.local.LinuxBrowserBridge.attach(this)
         com.agclio.data.local.GitHubNetworkHelper.observeNetworkChanges(this)
         // Configure build metadata, ports, runtime hooks, and inspector callbacks before hydration

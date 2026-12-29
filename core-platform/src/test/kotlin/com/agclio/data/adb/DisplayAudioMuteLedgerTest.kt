@@ -119,4 +119,66 @@ class DisplayAudioMuteLedgerTest {
         assertEquals(DisplayAudioMode.FOREGROUND, f.modes.uidMode)
         assertEquals(0, f.ledger.pendingCount)
     }
+    @Test fun crashJournalIsWrittenBeforeMutationAndRecoveredByNewLedger() {
+        val target = DisplayAudioTarget("com.example.target", 10123, 456L)
+        var modes = DisplayAudioModes(DisplayAudioMode.DEFAULT, null, DisplayAudioMode.ALLOW)
+        var journal = emptyList<DisplayAudioRecord>()
+        var failCommit = true
+        var failRestore = false
+        fun ledger() = DisplayAudioMuteLedger(
+            read = { modes },
+            write = { _, _, value -> if (value == DisplayAudioMode.IGNORE || !failRestore) {
+                assertTrue(journal.isNotEmpty())
+                modes = modes.copy(packageMode = value)
+            } },
+            persist = { if (failCommit) false else { journal = it; true } },
+        )
+        assertFalse(ledger().mute(owner, target, null))
+        assertEquals(DisplayAudioMode.DEFAULT, modes.packageMode)
+        failCommit = false
+        assertTrue(ledger().mute(owner, target, null))
+        assertEquals(DisplayAudioMode.IGNORE, modes.packageMode)
+        val persisted = DisplayAudioRecord.decode(DisplayAudioRecord.encode(journal))!!
+        failRestore = true
+        ledger().recover(persisted)
+        assertEquals(persisted, journal)
+        failRestore = false
+        ledger().recover(persisted)
+        assertEquals(DisplayAudioMode.DEFAULT, modes.packageMode)
+        assertTrue(journal.isEmpty())
+    }
+
+    @Test fun crashRecoveryDoesNotUndoExternalModeOrReplacedInstall() {
+        val target = DisplayAudioTarget("com.example.target", 10123, 456L)
+        val record = DisplayAudioRecord(target, DisplayAudioScope.PACKAGE, DisplayAudioMode.ALLOW)
+        var writes = 0
+        val ledger = DisplayAudioMuteLedger(
+            read = { DisplayAudioModes(DisplayAudioMode.FOREGROUND, null, DisplayAudioMode.ALLOW) },
+            write = { _, _, _ -> writes++ },
+        )
+        ledger.recover(listOf(record))
+        assertEquals(0, writes)
+        assertEquals(0, ledger.pendingCount)
+        val replaced = DisplayAudioMuteLedger(read = { null }, write = { _, _, _ -> writes++ })
+        replaced.recover(listOf(record))
+        assertEquals(0, writes)
+        assertEquals(1, replaced.pendingCount)
+        val confirmedReplacement = DisplayAudioMuteLedger(read = { null }, write = { _, _, _ -> writes++ }, replaced = { true })
+        confirmedReplacement.recover(listOf(record))
+        assertEquals(0, confirmedReplacement.pendingCount)
+        assertEquals(0, writes)
+        assertNull(DisplayAudioRecord.decode("com.example.target\t10123\t0\tPACKAGE\tALLOW"))
+    }
+    @Test fun modeChangedWhilePersistingNeverGetsOverwritten() {
+        var current = DisplayAudioMode.ALLOW
+        var writes = 0
+        val ledger = DisplayAudioMuteLedger(
+            read = { DisplayAudioModes(current, null, DisplayAudioMode.ALLOW) },
+            write = { _, _, _ -> writes++ },
+            persist = { current = DisplayAudioMode.FOREGROUND; true },
+        )
+        assertFalse(ledger.mute(owner, app, null))
+        assertEquals(DisplayAudioMode.FOREGROUND, current)
+        assertEquals(0, writes)
+    }
 }

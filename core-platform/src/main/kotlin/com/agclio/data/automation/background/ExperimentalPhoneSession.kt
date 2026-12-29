@@ -18,6 +18,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Display
 import androidx.core.content.ContextCompat
+import com.agclio.data.adb.DisplayAudioJournal
 import com.agclio.data.adb.ShizukuAutomation
 import com.agclio.data.adb.ShizukuBackgroundDisplayClient
 import com.agclio.data.adb.ShizukuBackgroundDisplayService
@@ -131,6 +132,36 @@ object ExperimentalPhoneSession {
             (state.value as? State.Ready)?.scope == scope
     }
 
+    internal fun onMainForegroundChanged(packageName: String) {
+        val run = active ?: return
+        val displayId = run.scope?.displayId ?: return
+        if (run.closed.get() || (!mutableMuteAudio.value && !DisplayAudioJournal(run.context).pending())) return
+        lifecycle.launch {
+            if (active === run) runCatching { run.bridge.foregroundChanged(displayId, packageName) }
+        }
+    }
+
+    private val recoveryAttached = AtomicBoolean()
+    fun attachAudioRecovery(context: Context) {
+        if (!recoveryAttached.compareAndSet(false, true)) return
+        val app = context.applicationContext
+        Shizuku.addBinderReceivedListenerSticky { recoverPendingAudio(app) }
+        Shizuku.addRequestPermissionResultListener { _, _ -> recoverPendingAudio(app) }
+    }
+
+    private fun recoverPendingAudio(app: Context) {
+        lifecycle.launch {
+            releaseFence.withLock {
+                if (active == null && DisplayAudioJournal(app).pending() && ShizukuAutomation.status() == ShizukuAutomation.Status.READY) {
+                    val bridge = ShizukuBackgroundDisplayClient(app) {}
+                    try { bridge.recover() } catch (failure: Exception) {
+                        Log.w("AndroidPhoneHost", "Independent display audio recovery remains unconfirmed: " + failure.javaClass.simpleName)
+                    } finally { bridge.close() }
+                }
+            }
+        }
+    }
+
     fun syncMutePreference(context: Context) {
         if (!mutePrefLoaded.compareAndSet(false, true)) return
         val saved = context.applicationContext
@@ -149,7 +180,7 @@ object ExperimentalPhoneSession {
         val run = active ?: return
         val scope = run.scope ?: return
         lifecycle.launch {
-            runCatching { run.bridge.setMute(scope.displayId, next, scope.targetPackage) }
+            runCatching { run.bridge.setMute(scope.displayId, next && AutomationControl.accessibilityRunning.value, scope.targetPackage) }
         }
     }
 
@@ -214,7 +245,7 @@ object ExperimentalPhoneSession {
         try {
             syncMutePreference(app)
             registerLifecycle(run)
-            val displayId = run.bridge.create(run.reader.surface, spec.width, spec.height, spec.density, mutableMuteAudio.value)
+            val displayId = run.bridge.create(run.reader.surface, spec.width, spec.height, spec.density, mutableMuteAudio.value && AutomationControl.accessibilityRunning.value)
             ensureActive(run)
             val display = requireNotNull(run.manager.getDisplay(displayId)) { "The created display is not accessible." }
             check(displayId != Display.DEFAULT_DISPLAY && display.isValid &&
@@ -284,12 +315,12 @@ object ExperimentalPhoneSession {
             run.presentation = null
             val start = SystemClock.elapsedRealtime()
             if (page == null) {
-                run.bridge.launch(scope.displayId, target)
+                run.bridge.launch(scope.displayId, target, mutableMuteAudio.value && AutomationControl.accessibilityRunning.value)
             } else {
                 // Keep the caller's ordinary app permissions for links and settings actions.
                 val options = ActivityOptions.makeBasic().setLaunchDisplayId(scope.displayId)
                 run.context.startActivity(page.addFlags(ShizukuBackgroundDisplayService.INDEPENDENT_TASK_FLAGS), options.toBundle())
-                if (mutableMuteAudio.value) {
+                if (mutableMuteAudio.value && AutomationControl.accessibilityRunning.value) {
                     lifecycle.launch { runCatching { run.bridge.setMute(scope.displayId, true, target.packageName) } }
                 }
             }
@@ -434,6 +465,9 @@ object ExperimentalPhoneSession {
         run.accessibilityJob = lifecycle.launch {
             AutomationControl.accessibilityRunning.collect { running ->
                 if (active !== run) return@collect
+                if (!running) {
+                    run.scope?.displayId?.let { runCatching { run.bridge.setMute(it, false) } }
+                }
                 if (!running && run.scope?.targetPackage?.isNotEmpty() == true) {
                     lose(run.generation, "Accessibility service disconnected.")
                 }
@@ -517,6 +551,7 @@ object ExperimentalPhoneSession {
             }
         } finally {
             run.released.complete(Unit)
+            recoverPendingAudio(run.context)
         }
     }
 
