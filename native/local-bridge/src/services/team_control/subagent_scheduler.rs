@@ -114,7 +114,7 @@ fn is_terminal_status(status: &str) -> bool {
     matches!(status, "COMPLETED" | "FAILED" | "CANCELLED" | "INTERRUPTED")
 }
 
-fn execute_action(
+pub(super) fn execute_action(
     plane: &TeamControlPlane,
     action: SubagentScheduleAction,
 ) -> Result<Value, (StatusCode, String)> {

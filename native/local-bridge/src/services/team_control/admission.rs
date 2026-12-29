@@ -45,6 +45,17 @@ async fn pin_owner(plane:&TeamControlPlane,owner:&NativeOwner)->Result<(),Failur
  let driver=runtime.driver(owner.provider).map_err(|err|(err.status,err.message))?;driver.pin_dispatch_owner(&ctx,&key).await.map_err(|err|(err.status,err.message))?;Ok(())
 }
 fn mutate(plane:&TeamControlPlane,action:Action,max_depth:Option<u32>)->Result<Value,Failure>{
+ mutate_with_claim(plane,action,max_depth,None)
+}
+
+/// A native mailbox writer can reserve its own delivery in the same durable
+/// transaction as enqueue. The HTTP/host admission route never requests a claim.
+pub(super) fn enqueue_native(plane:&TeamControlPlane,caller:String,target:String,epoch:String,
+ mode:DeliveryMode,body:String,direct_owner:Option<&NativeOwner>)->Result<Value,Failure>{
+ mutate_with_claim(plane,Action::EnqueueSend{caller,target,epoch,mode,body},None,direct_owner)
+}
+
+fn mutate_with_claim(plane:&TeamControlPlane,action:Action,max_depth:Option<u32>,direct_owner:Option<&NativeOwner>)->Result<Value,Failure>{
  let _save=plane.save_lock.lock().unwrap_or_else(|e|e.into_inner());let mut inner=plane.inner.lock().unwrap_or_else(|e|e.into_inner());let before=inner.state.clone();let ts=now_ms();let state=&mut inner.state;
  let mut event=None;
  let value=match action {
@@ -81,8 +92,13 @@ fn mutate(plane:&TeamControlPlane,action:Action,max_depth:Option<u32>)->Result<V
   Action::EnqueueSend{caller,target,epoch,mode,body}=>{
    let (sender,_)=caller_scope(state,&caller,&epoch)?;let root=sender.root_session_id.clone();if !descendant(state,&caller,&target,&epoch){return Err(conflict("Target is outside caller's team descendants"))}if body.trim().is_empty(){return Err(bad("Missing Team message"))}
    let n=state.nodes.get(&target).filter(|n|!n.status.is_terminal()).ok_or_else(||conflict("Target is terminal"))?;let caps=n.capabilities.clone();let turns=n.turn_count;let outstanding=state.mailbox.iter().filter(|m|m.recipient_session_id==target&&matches!(m.status,MailboxStatus::Queued|MailboxStatus::Held|MailboxStatus::Dispatching)).count() as u32;if turns.saturating_add(outstanding)>=16{return Err(conflict("Team turn capacity reached"))}
-   let enqueued=mailbox::enqueue_message(&mut state.mailbox,target,caller,mode,Some(&caps),body,false,Some(turns+1),ts).map_err(|msg|(StatusCode::BAD_REQUEST,msg))?;
-   event=Some(("mailbox_enqueued",root,json!(enqueued.message)));json!({"message":enqueued.message,"effectiveMode":enqueued.message.effective_mode})
+   // A native dispatch can claim only its exact current owner and never overtake
+   // a held, queued, in-flight, or unconfirmed earlier message.
+   let claim_direct=direct_owner.is_some_and(|owner|n.native_owner.as_ref()==Some(owner)) &&
+     !state.mailbox.iter().any(|m|m.recipient_session_id==target&&matches!(m.status,MailboxStatus::Queued|MailboxStatus::Held|MailboxStatus::Dispatching|MailboxStatus::Uncertain));
+   let enqueued=mailbox::enqueue_message(&mut state.mailbox,target.clone(),caller,mode,Some(&caps),body,false,Some(turns+1),ts).map_err(|msg|(StatusCode::BAD_REQUEST,msg))?;
+   let message=if claim_direct {mailbox::claim_next_queued(&mut state.mailbox,&target,ts).unwrap_or(enqueued.message)}else{enqueued.message};
+   event=Some(("mailbox_enqueued",root,json!(message)));json!({"message":message,"effectiveMode":message.effective_mode})
   }
   Action::ResolveCancel{caller,target,epoch}=>{caller_scope(state,&caller,&epoch)?;if !descendant(state,&caller,&target,&epoch){return Err(conflict("Target is outside caller's team descendants"))}let mut ids=Vec::new();postorder(state,&target,&epoch,&mut ids);return Ok(json!({"sessionIds":ids}))}
   Action::Status{caller,epoch,target}=>{
@@ -117,4 +133,22 @@ pub(super) async fn handle(State(plane):State<TeamControlPlane>,Json(action):Jso
   assert_eq!(mutate(&plane,status(&root_b.session_id),None).unwrap()["hasActiveDescendants"],false);
   drop(plane);
  let recovered=TeamControlPlane::new(d.path().to_path_buf(),WsHub::new());recovered.load_and_recover().unwrap();let g=recovered.inner.lock().unwrap();assert_eq!(g.state.attempts["a1"].state,"uncertain");assert_eq!(g.state.nodes.len(),3);assert!(g.state.nodes.values().all(|n|n.status==TeamNodeStatus::Interrupted));}
+ #[test]
+ fn native_enqueue_claim_is_atomic_and_does_not_overtake_other_mail() {
+   let d=tempfile::tempdir().unwrap();let plane=TeamControlPlane::new(d.path().to_path_buf(),WsHub::new());
+   plane.load_and_recover().unwrap();let a=owner("work",ProviderId::Codex);let b=owner("work",ProviderId::Claude);
+   let parent=root(&a,"e");let mut child=root(&b,"e");child.root_session_id=parent.session_id.clone();child.parent_session_id=Some(parent.session_id.clone());child.depth=1;
+   mutate(&plane,Action::RegisterRoot{node:parent.clone(),owner:a,receipt_scope:"a".repeat(64)},None).unwrap();
+   {let mut inner=plane.inner.lock().unwrap();inner.state.nodes.insert(child.session_id.clone(),child.clone());}
+   let send=||enqueue_native(&plane,parent.session_id.clone(),child.session_id.clone(),"e".into(),DeliveryMode::Queue,"follow up".into(),Some(&b)).unwrap();
+   let first=send();assert_eq!(first["message"]["status"],"DISPATCHING");
+   let second=send();assert_eq!(second["message"]["status"],"QUEUED");
+   let mut inner=plane.inner.lock().unwrap();
+   assert!(mailbox::claim_next_queued(&mut inner.state.mailbox,&child.session_id,9).is_none());
+   let id=first["message"]["message_id"].as_str().unwrap();
+   assert_eq!(mailbox::resolve_dispatching(&mut inner.state.mailbox,id,true,10).unwrap().status,MailboxStatus::Delivered);
+   assert!(mailbox::resolve_dispatching(&mut inner.state.mailbox,id,true,11).is_none());
+   assert_eq!(mailbox::claim_next_queued(&mut inner.state.mailbox,&child.session_id,12).unwrap().message_id,second["message"]["message_id"].as_str().unwrap());
+ }
+
 }
