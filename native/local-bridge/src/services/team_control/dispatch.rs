@@ -16,6 +16,8 @@ pub(super) struct DispatchRequest {
     action: DispatchAction,
     #[serde(default)]
     dot_memory: Option<Value>,
+    #[serde(default)]
+    group_attempt: Option<super::dot_group_queue::GroupDispatchRef>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -77,7 +79,32 @@ pub(super) async fn handle_dispatch(
             let (input, memory) = runtime.prepare_team_dot_memory(&ctx, &key, input, req.dot_memory).await;
             let result=match runtime.stage_team_attachment_input(&key,&input,&attachments,&mut params).await{
                 Ok((native_input,txn,snapshot))=>{
+                    // Bind the existing reservation to the actual pinned native owner
+                    // before the one irreversible send. Never issue a second send after
+                    // an ambiguous group journal response.
+                    let group_binding=if let Some(reference)=req.group_attempt.as_ref(){
+                        let binding=runtime.store().inspect_snapshot(&key,|s|super::group_native_receipt::bind(&ctx,&key,s)).flatten();
+                        let admitted=binding.ok_or_else(||crate::session_runtime::driver::DriverError::conflict("Group member native owner unavailable"))
+                            .and_then(|binding|{super::dot_store::bind_native_group(&plane,reference,binding.clone())?;Ok(binding)});
+                        match admitted {
+                            Ok(binding)=>Some(binding),
+                            Err(error)=>{
+                                let result=Err(error);
+                                runtime.settle_team_attachment_input(&key,txn,snapshot,&result).await;
+                                runtime.finish_team_dot_memory(memory,&result);
+                                return err_response(result.unwrap_err());
+                            }
+                        }
+                    }else{None};
                     let result=driver.send_turn(&ctx,&key,native_input.unwrap_or(input),attachments,params,timeout_ms).await;
+                    if let (Some(reference),Some(binding),Ok(receipt))=(req.group_attempt.as_ref(),group_binding.as_ref(),&result){
+                        let evidence=super::group_native_receipt::evidence(key.provider,receipt);
+                        if let Err(error)=super::dot_store::record_native_group(&plane,reference,binding,evidence){
+                            // The native request has already occurred. Do not return a
+                            // retryable failure or issue another native request.
+                            eprintln!("group native receipt journal: {}",error.message);
+                        }
+                    }
                     runtime.settle_team_attachment_input(&key,txn,snapshot,&result).await;
                     result
                 }

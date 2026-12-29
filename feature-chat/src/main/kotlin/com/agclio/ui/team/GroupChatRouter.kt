@@ -490,11 +490,7 @@ internal class GroupChatRouter(
         }
         var attemptState = "unknown"
         var nativeSessionId: String? = null
-        val acceptedLogged = java.util.concurrent.atomic.AtomicBoolean(false)
-        suspend fun recordObserved() {
-            val native = nativeSessionId ?: return
-            if (acceptedLogged.compareAndSet(false, true)) claim.observed(attempt, native)
-        }
+        var nativeReceiptSettled = false
         val streamingBubble = TeamDotThreadItem.DotBubble(
             id = "group-${UUID.randomUUID()}",
             text = "",
@@ -548,8 +544,9 @@ internal class GroupChatRouter(
             }
         }
         try {
-            val result = try {
+            var result = try {
                 val runNative: suspend () -> DotGroupTurnResult = {
+                    withContext(claim.nativeDispatch(attempt, member.memberId)) {
                     runtime.dotGroup.runMemberTurn(
                         roomId = roomId,
                         memberId = member.memberId,
@@ -577,7 +574,6 @@ internal class GroupChatRouter(
                                 if (TeamDotGroupProtocol.sanitizeStreamingText(text).isNotBlank()) {
                                     synchronized(publicationLock) { observeNativeReply() }
                                 }
-                                recordObserved()
                             }
                         },
                         onExecution = if (config.dotWorkProfile == DotWorkProfile.WORK) { state ->
@@ -592,9 +588,9 @@ internal class GroupChatRouter(
                                 }
                                 publishExecution(streamingBubble.id, GroupExecutionPublication(roomId, member, state))
                             }
-                            if (state.tools.isNotEmpty()) recordObserved()
                         } else null,
                     )
+                    }
                 }
                 (if (config.dotWorkProfile == DotWorkProfile.PURE_CHAT) {
                     withTimeoutOrNull(MEMBER_TURN_TIMEOUT_MS) { runNative() }
@@ -613,6 +609,11 @@ internal class GroupChatRouter(
                 // Do not replay any turn that had a native session before the missing receipt.
                 is DotGroupTurnResult.Aborted -> if (nativeSessionId == null) "cancelled" else "unknown"
                 is DotGroupTurnResult.Failed -> if (nativeSessionId == null) "failed" else "unknown"
+            }
+            val confirmed = claim.settle(attempt, attemptState, nativeSessionId)
+            nativeReceiptSettled = confirmed != null
+            if (result is DotGroupTurnResult.Completed && confirmed != "completed") {
+                result = DotGroupTurnResult.Failed(nativeSessionId, "The native member completion could not be confirmed")
             }
             when (result) {
                 is DotGroupTurnResult.Completed -> {
@@ -679,7 +680,7 @@ internal class GroupChatRouter(
             }
             throw e
         } finally {
-            withContext(NonCancellable) { claim.settle(attempt, attemptState, nativeSessionId) }
+            if (!nativeReceiptSettled) withContext(NonCancellable) { claim.settle(attempt, attemptState, nativeSessionId) }
             synchronized(publicationLock) {
                 if (!receiptSettled) markMemberReceipt(user.id, member.memberId,
                     if (observedReply) GroupReadStatus.READ else priorReceipt)

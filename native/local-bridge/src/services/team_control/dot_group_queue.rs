@@ -34,11 +34,44 @@ struct Attempt {
     state: AttemptState,
     #[serde(default)]
     session_id: String,
+    #[serde(default, skip_serializing_if="Option::is_none")]
+    native: Option<GroupNativeBinding>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct GroupNativeBinding {
+    pub(super) profile: String,
+    pub(super) provider: String,
+    pub(super) session_id: String,
+    pub(super) runtime_id: String,
+    pub(super) generation: Option<String>,
+    pub(super) execution_id: Option<String>,
+    pub(super) bridge_epoch: u64,
+    pub(super) baseline_turn: Option<String>,
+    #[serde(default)]
+    pub(super) expected_turn: Option<String>,
+    #[serde(default)]
+    pub(super) transport_confirmed: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(super) struct GroupDispatchRef {
+    pub(super) room_id: String,
+    pub(super) message_id: String,
+    pub(super) worker: String,
+    pub(super) claim_id: String,
+    pub(super) attempt_id: String,
+    pub(super) member_id: String,
+}
+
+pub(super) struct NativeDispatchEvidence {
+    pub(super) state: AttemptState,
+    pub(super) expected_turn: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum AttemptState { Reserved, Accepted, Completed, Failed, Cancelled, Unknown }
+pub(super) enum AttemptState { Reserved, Dispatched, Accepted, Completed, Failed, Cancelled, Unknown }
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case")]
@@ -89,7 +122,39 @@ impl GroupQueue {
         self.waves.iter_mut().find(|w| w.state == WaveState::Claimed && w.worker == worker && w.claim_id == claim)
     }
 
+    /// Only the existing protected native dispatch can bind a reserved attempt.
+    /// Reusing the same token cannot submit to the CLI twice.
+    pub(super) fn bind_native(&mut self, reference: &GroupDispatchRef, binding: GroupNativeBinding) -> bool {
+        let Some(wave)=self.claim_mut(&reference.worker,&reference.claim_id).filter(|w|w.message_id==reference.message_id) else{return false};
+        let Some(attempt)=wave.attempts.get_mut(&reference.attempt_id).filter(|a|a.member_id==reference.member_id&&a.state==AttemptState::Reserved&&a.native.is_none()) else{return false};
+        attempt.session_id=binding.session_id.clone();
+        attempt.native=Some(binding);
+        self.revision=self.revision.saturating_add(1);
+        true
+    }
+
+    /// Evidence originates in the actual native driver result, not a UI bubble.
+    pub(super) fn record_native(&mut self, reference: &GroupDispatchRef, binding: &GroupNativeBinding, evidence: NativeDispatchEvidence) -> bool {
+        let Some(attempt)=self.waves.iter_mut().find(|w|w.worker==reference.worker&&w.claim_id==reference.claim_id&&w.message_id==reference.message_id)
+            .and_then(|w|w.attempts.get_mut(&reference.attempt_id)).filter(|a|a.member_id==reference.member_id&&a.native.as_ref()==Some(binding)) else{return false};
+        if !matches!(attempt.state,AttemptState::Reserved|AttemptState::Unknown){return false}
+        let native=attempt.native.as_mut().expect("bound attempt");
+        native.expected_turn=evidence.expected_turn;
+        native.transport_confirmed=true;
+        // An acknowledgement after cancellation or restart cannot turn an unknown
+        // delivery into a live attempt. A real terminal result can still reconcile it.
+        if attempt.state!=AttemptState::Unknown||matches!(evidence.state,AttemptState::Completed|AttemptState::Failed|AttemptState::Cancelled) {
+            attempt.state=evidence.state;
+        }
+        self.revision=self.revision.saturating_add(1);
+        true
+    }
+
     pub(super) fn apply(&mut self, command: Command) -> io::Result<Value> {
+        self.apply_verified(command, |_|None)
+    }
+
+    pub(super) fn apply_verified(&mut self, command: Command, verify: impl Fn(&GroupNativeBinding)->Option<AttemptState>) -> io::Result<Value> {
         let mut changed = false;
         let result = match command {
             Command::Claim { worker, claim_id } => {
@@ -119,34 +184,33 @@ impl GroupQueue {
                 if let Some(wave) = self.claim_mut(&worker, &claim_id) {
                     // An ambiguous reservation response is never authorization to deliver twice.
                     if !wave.attempts.contains_key(&attempt_id) {
-                        wave.attempts.insert(attempt_id, Attempt { member_id, state: AttemptState::Reserved, session_id: String::new() });
+                        wave.attempts.insert(attempt_id, Attempt { member_id, state: AttemptState::Reserved, session_id: String::new(), native: None });
                         reserved = true;
                         changed = true;
                     }
                 }
                 json!({"reserved": reserved})
             }
-            Command::Observe { worker, claim_id, attempt_id, session_id } => {
-                if let Some(attempt) = self.claim_mut(&worker, &claim_id).and_then(|w| w.attempts.get_mut(&attempt_id)) {
-                    if matches!(attempt.state, AttemptState::Reserved | AttemptState::Accepted) {
-                        attempt.state = AttemptState::Accepted;
-                        attempt.session_id = session_id;
-                        changed = true;
-                    }
-                }
-                json!({})
-            }
-            Command::Settle { worker, claim_id, attempt_id, state, session_id } => {
+            // Older clients may send this based on visible text. It is never native evidence.
+            Command::Observe { .. } => json!({}),
+            Command::Settle { worker, claim_id, attempt_id, state, session_id: _ } => {
+                let mut settled = None;
                 if let Some(attempt) = self.waves.iter_mut().find(|w| w.worker == worker && w.claim_id == claim_id)
                     .and_then(|w| w.attempts.get_mut(&attempt_id)) {
-                    if matches!(attempt.state, AttemptState::Reserved | AttemptState::Accepted | AttemptState::Unknown) &&
-                        !matches!(state, AttemptState::Reserved | AttemptState::Accepted) {
-                        attempt.state = state;
-                        if !session_id.is_empty() { attempt.session_id = session_id; }
-                        changed = true;
+                    if matches!(attempt.state, AttemptState::Reserved | AttemptState::Dispatched | AttemptState::Accepted | AttemptState::Unknown) {
+                        let actual=if let Some(native)=attempt.native.as_ref() {
+                            verify(native).filter(|s|matches!(s,AttemptState::Completed|AttemptState::Failed|AttemptState::Cancelled)).unwrap_or(AttemptState::Unknown)
+                        } else if attempt.state==AttemptState::Reserved&&matches!(state,AttemptState::Failed|AttemptState::Cancelled) {
+                            // No native dispatch was issued; a proven host preparation failure may end.
+                            state
+                        } else {AttemptState::Unknown};
+                        if attempt.state!=actual {
+                            attempt.state=actual; changed=true;
+                        }
                     }
+                    settled=Some(attempt.state);
                 }
-                json!({})
+                json!({"attemptState":settled})
             }
             Command::Finish { worker, claim_id, successful, abandoned } => {
                 let mut finished = false;
@@ -181,7 +245,7 @@ impl GroupQueue {
 impl Wave {
     fn unknown_unsettled(&mut self) {
         for attempt in self.attempts.values_mut() {
-            if matches!(attempt.state, AttemptState::Reserved | AttemptState::Accepted) {
+            if matches!(attempt.state, AttemptState::Reserved | AttemptState::Dispatched | AttemptState::Accepted) {
                 attempt.state = AttemptState::Unknown;
             }
         }
@@ -229,11 +293,52 @@ mod tests {
         claim(&mut q, "worker", "claim");
         assert_eq!(reserve(&mut q, "worker", "claim", "a", "m1")["reserved"], true);
         assert_eq!(reserve(&mut q, "worker", "claim", "b", "m2")["reserved"], true);
+        let reference=reference("first","a","m1");
+        let binding=binding("session-a");
+        assert!(q.bind_native(&reference,binding.clone()));
+        assert!(q.record_native(&reference,&binding,NativeDispatchEvidence{state:AttemptState::Completed,expected_turn:Some("native-turn".into())}));
         command(&mut q,json!({"operation":"settle","worker":"worker","claim_id":"claim","attempt_id":"a","state":"completed"}));
         q.cancel();
         assert!(!q.pending());
         assert!(q.waves[0].attempts["a"].state == AttemptState::Completed);
         assert!(q.waves[0].attempts["b"].state == AttemptState::Unknown);
         assert!(q.waves[1].state == WaveState::Cancelled);
+    }
+
+    #[test]
+    fn group_terminal_cannot_be_claimed_by_ui_without_native_binding() {
+        let mut q=GroupQueue::default();
+        q.enqueue("first".into()); claim(&mut q,"worker","claim");
+        reserve(&mut q,"worker","claim","attempt","member");
+        command(&mut q,json!({"operation":"settle","worker":"worker","claim_id":"claim","attempt_id":"attempt","state":"completed","session_id":"guessed"}));
+        assert_eq!(q.waves[0].attempts["attempt"].state,AttemptState::Unknown);
+    }
+
+    fn reference(message: &str, attempt: &str, member: &str) -> GroupDispatchRef {
+        GroupDispatchRef{room_id:"room".into(),message_id:message.into(),worker:"worker".into(),claim_id:"claim".into(),attempt_id:attempt.into(),member_id:member.into()}
+    }
+    fn binding(id: &str) -> GroupNativeBinding {
+        GroupNativeBinding{profile:"default".into(),provider:"codex".into(),session_id:id.into(),runtime_id:"runtime".into(),generation:Some("1".into()),execution_id:None,bridge_epoch:1,baseline_turn:Some("previous-turn".into()),expected_turn:None,transport_confirmed:false}
+    }
+
+    #[test]
+    fn native_attempt_is_exactly_bound_and_cannot_be_replayed_or_terminalized_by_ui() {
+        let mut q=GroupQueue::default();
+        q.enqueue("first".into()); claim(&mut q,"worker","claim");
+        reserve(&mut q,"worker","claim","attempt","member");
+        let reference=reference("first","attempt","member");
+        let binding=binding("native");
+        assert!(!q.bind_native(&super::tests::reference("different","attempt","member"),binding.clone()));
+        assert!(!q.bind_native(&super::tests::reference("first","attempt","other"),binding.clone()));
+        assert!(q.bind_native(&reference,binding.clone()));
+        assert!(!q.bind_native(&reference,binding.clone()));
+        assert!(q.record_native(&reference,&binding,NativeDispatchEvidence{state:AttemptState::Dispatched,expected_turn:Some("new-turn".into())}));
+        let response=q.apply_verified(serde_json::from_value(json!({"operation":"settle","worker":"worker","claim_id":"claim","attempt_id":"attempt","state":"completed","session_id":"fake"})).unwrap(),|native|{
+            assert_eq!(native.expected_turn.as_deref(),Some("new-turn"));None
+        }).unwrap();
+        assert_eq!(response["attemptState"],"unknown");
+        assert_eq!(q.waves[0].attempts["attempt"].session_id,"native");
+        let response=q.apply_verified(serde_json::from_value(json!({"operation":"settle","worker":"worker","claim_id":"claim","attempt_id":"attempt","state":"unknown"})).unwrap(),|_|Some(AttemptState::Completed)).unwrap();
+        assert_eq!(response["attemptState"],"completed");
     }
 }

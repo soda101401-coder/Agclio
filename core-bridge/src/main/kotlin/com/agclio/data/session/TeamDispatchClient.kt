@@ -17,6 +17,21 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+
+
+/** Carries the existing Dot journal reservation through the real Team dispatch. */
+data class GroupNativeDispatch(
+    val roomId: String, val messageId: String, val worker: String, val claimId: String,
+    val attemptId: String, val memberId: String,
+) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<GroupNativeDispatch>
+    fun toJson(): JsonObject = buildJsonObject {
+        put("room_id", roomId); put("message_id", messageId); put("worker", worker)
+        put("claim_id", claimId); put("attempt_id", attemptId); put("member_id", memberId)
+    }
+}
 
 /**
  * Thin Kotlin client for the Rust `TeamControlPlane` routes,
@@ -54,10 +69,12 @@ class TeamDispatchClient(
     ): Result<JsonElement> = withContext(Dispatchers.IO) {
         runCatching {
             val memory = currentCoroutineContext()[TeamDotMemoryDispatch]?.take(key)
+            val group = currentCoroutineContext()[GroupNativeDispatch]
             val body = buildJsonObject {
                 putDispatchTarget(key)
                 put("action", "send")
                 memory?.let { put("dot_memory", it) }
+                group?.let { put("group_attempt", it.toJson()) }
                 put("input", input)
                 if (attachments.isNotEmpty()) put("attachments", JsonArray(attachments.map {
                     SessionRuntimeJson.encodeToJsonElement(SessionAttachment.serializer(), it)

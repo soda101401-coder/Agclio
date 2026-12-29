@@ -23,6 +23,7 @@ mod chat_routing;
 mod chat_context;
 mod dot_store;
 mod dot_group_queue;
+mod group_native_receipt;
 mod subagent_scheduler;
 pub mod store;
 

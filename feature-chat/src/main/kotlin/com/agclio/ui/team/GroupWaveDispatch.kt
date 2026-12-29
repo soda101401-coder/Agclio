@@ -135,13 +135,12 @@ internal class GroupDispatchClaim(
             ?.optBoolean("reserved") == true }
     }
 
-    suspend fun observed(attemptId: String, sessionId: String) {
-        op("observe", JSONObject().put("attempt_id", attemptId).put("session_id", sessionId))
-    }
+    fun nativeDispatch(attemptId: String, memberId: String) =
+        com.agclio.data.session.GroupNativeDispatch(roomId, messageId, worker, claimId, attemptId, memberId)
 
-    suspend fun settle(attemptId: String, state: String, sessionId: String?) {
+    suspend fun settle(attemptId: String, state: String, sessionId: String?): String? =
         op("settle", JSONObject().put("attempt_id", attemptId).put("state", state).put("session_id", sessionId.orEmpty()))
-    }
+            ?.optString("attemptState")?.takeIf { it.isNotBlank() && it != "null" }
 
     suspend fun finish(success: Boolean, abandoned: Boolean) {
         val result = op("finish", JSONObject().put("successful", success).put("abandoned", abandoned))

@@ -6,7 +6,8 @@
 //! retention, and crash-recovery reconciliation (`STREAMING`/`QUEUED` -> `ABORTED`).
 
 use super::{TeamControlPlane, err_json, ok_json};
-use super::dot_group_queue::{Command, GroupQueue};
+use super::dot_group_queue::{Command, GroupQueue, GroupDispatchRef, GroupNativeBinding, NativeDispatchEvidence};
+use crate::session_runtime::{driver::DriverError, types::{ProviderId, SessionKey}};
 use axum::{Json, extract::State, http::StatusCode, response::Response};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -310,6 +311,34 @@ fn reconcile_interrupted_messages(messages: &mut Vec<Value>) -> usize {
     recovered
 }
 
+
+fn mutate_native_group(
+    plane:&TeamControlPlane, reference:&GroupDispatchRef, update:impl FnOnce(&mut GroupQueue)->bool,
+)->Result<bool,DriverError> {
+    let tid=validate_thread_id(&reference.room_id).map_err(|(_,message)|DriverError::bad_request(message))?;
+    plane.store.with_home_lock(|home|{
+        let path=thread_path(home,tid);
+        let mut document=read_document(&path,json!([]))?;
+        let changed=update(&mut document.group_queue);
+        if changed {save_document(&path,&document)?;}
+        Ok(changed)
+    }).map_err(|_|DriverError::internal("Group native dispatch journal is unconfirmed"))
+}
+
+pub(super) fn bind_native_group(
+    plane:&TeamControlPlane, reference:&GroupDispatchRef, binding:GroupNativeBinding,
+)->Result<(),DriverError>{
+    if mutate_native_group(plane,reference,|queue|queue.bind_native(reference,binding))?{Ok(())}
+    else{Err(DriverError::conflict("Group member dispatch was already bound or its claim changed"))}
+}
+
+pub(super) fn record_native_group(
+    plane:&TeamControlPlane,reference:&GroupDispatchRef,binding:&GroupNativeBinding,evidence:NativeDispatchEvidence,
+)->Result<(),DriverError>{
+    if mutate_native_group(plane,reference,|queue|queue.record_native(reference,binding,evidence))?{Ok(())}
+    else{Err(DriverError::conflict("Group member native dispatch receipt is unconfirmed"))}
+}
+
 fn execute_action(
     plane: &TeamControlPlane,
     action: DotStoreAction,
@@ -409,7 +438,12 @@ fn execute_action(
             plane.store.with_home_lock(|home| {
                 let path = thread_path(home, tid);
                 let mut document = read_document(&path, json!([]))?;
-                let result = document.group_queue.apply(command)?;
+                let result = document.group_queue.apply_verified(command,|binding|{
+                    let runtime=plane.session_runtime()?;
+                    let provider=ProviderId::parse(&binding.provider)?;
+                    let key=SessionKey::validated(&binding.profile,provider,&binding.session_id).ok()?;
+                    runtime.store().inspect_snapshot(&key,|snapshot|super::group_native_receipt::terminal(binding,snapshot)).flatten()
+                })?;
                 if result["changed"] == true { save_document(&path, &document)?; }
                 Ok(result)
             }).map_err(|err| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to settle group dispatch: {err}")))
