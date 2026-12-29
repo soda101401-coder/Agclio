@@ -5,35 +5,34 @@ import com.agclio.data.remote.AndroidAutomationMcpPreset
 import com.agclio.domain.model.AgentKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
-import java.net.URI
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
-internal fun hasPhoneMcpBinding(config: JsonObject, name: String? = config.string("name")): Boolean {
-    if (name == AndroidAutomationMcpPreset.SERVER || name == "android" || name?.startsWith("agclio_android_") == true) return true
-    return listOf("serverUrl", "url", "httpUrl").any { field ->
-        val uri = config.string(field)?.let { runCatching { URI(it) }.getOrNull() }
-        uri?.host in setOf("127.0.0.1", "localhost", "[::1]", "::1") && uri?.path?.trimEnd('/') == "/android"
-    }
+internal fun hasPhoneMcpBinding(config: JsonObject, expected: SharedMcpDefinition? = null): Boolean {
+    if ((config["enabled"] as? JsonPrimitive)?.contentOrNull == "false") return false
+    val url = listOf("serverUrl", "url", "httpUrl").firstNotNullOfOrNull { config.string(it) } ?: return false
+    val fields = listOf("headers", "http_headers", "httpHeaders").firstNotNullOfOrNull { config[it] as? JsonObject } ?: return false
+    val headers = fields.mapValues { (_, value) -> (value as? JsonPrimitive)?.contentOrNull ?: return false }
+    if (!AndroidAutomationMcpPreset.isAppPreset(url, headers)) return false
+    return expected == null || (expected.url == url &&
+        expected.headers.entries.all { (key, value) -> headers.entries.any { it.key.equals(key, true) && it.value == value } })
 }
 
 private fun JsonObject.string(key: String): String? = str(key)
 
 /**
- * Syncs the built-in Android automation MCP entry across every enabled local native backend that
- * cannot receive process-only session grants (AGY Hub, Claude, OpenCode, DSH) plus generic ACP
- * providers. Local Codex uses native dynamic tools through the Rust host.
- *
- * @return true when every requested target is actually configured, false when a backend is still
- * unavailable or a write failed and the caller should retry.
+ * Compatibility only: keep the app-owned device transport for native sessions where a scoped
+ * registration has not been confirmed. Session-owned Rust adapters handle the native tool
+ * lifetime; local Codex no longer needs a persisted fallback. Never touch custom definitions.
+ * A failed native write is left to the next real lifecycle event, not a retry timer.
  */
 suspend fun SharedMcpManager.syncPhoneAutomation(
     enabled: Boolean,
     preset: AndroidAutomationMcpPreset?,
     targetAgents: Set<AgentKind>,
 ): Boolean {
-    val snap = snapshot()
-    val existing = snap.definitions.firstOrNull {
-        AndroidAutomationMcpPreset.isAppPreset(it.url, it.headers) || it.name == AndroidAutomationMcpPreset.SERVER
-    }
+    val snap = snapshot(definitionName = AndroidAutomationMcpPreset.SERVER)
+    val existing = snap.definitions.firstOrNull()
     if (existing != null && !AndroidAutomationMcpPreset.isAppPreset(existing.url, existing.headers)) return true
     if (!enabled) {
         if (existing == null) return true
@@ -63,7 +62,7 @@ suspend fun SharedMcpManager.syncPhoneAutomation(
             return false
         }
         def = updated
-        currentSnap = snapshot()
+        currentSnap = snapshot(definitionName = AndroidAutomationMcpPreset.SERVER)
     }
     if (def == null) {
         val created = SharedMcpDefinition(
@@ -79,6 +78,7 @@ suspend fun SharedMcpManager.syncPhoneAutomation(
             return false
         }
         def = created
+        currentSnap = snapshot(definitionName = AndroidAutomationMcpPreset.SERVER)
     }
     val activeDef = checkNotNull(def)
     val diskTargets = buildSet {
@@ -133,7 +133,7 @@ suspend fun SharedMcpManager.syncPhoneAutomation(
             failed = true
         }
     }
-    val after = snapshot()
+    val after = snapshot(definitionName = AndroidAutomationMcpPreset.SERVER)
     val states = after.states[activeDef.id].orEmpty()
     val pending = diskTargets.filterNot { it in skipped }.any { agent ->
         val state = states[agent]

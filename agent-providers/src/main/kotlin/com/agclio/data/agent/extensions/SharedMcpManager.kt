@@ -107,11 +107,11 @@ class SharedMcpManager(context:Context,private val agy:AgyMcpManager,private val
                 AgentKind.CODEX->checkNotNull(codex).configuredMcpServers().getOrThrow().mapValues{it.value as? JsonObject}
                 AgentKind.OPENCODE->checkNotNull(openCode).client.mcpList().getOrThrow().associate{it.name to it.config}
                 AgentKind.DSH->checkNotNull(dsh).configuredMcpServers().getOrThrow()
-            };checkScope(scope);entries.any{(name,config)->name!=def.nativeName&&name!=def.legacyNativeName&&config?.let{hasPhoneMcpBinding(it,name)}==true}
+            };checkScope(scope);entries.any{(name,config)->name!=def.nativeName&&name!=def.legacyNativeName&&config?.let{hasPhoneMcpBinding(it,def)}==true}
         }catch(cancelled:CancellationException){throw cancelled}catch(_:Exception){false}
     }}
-    suspend fun snapshot(agyWorkspace:String?=null):SharedMcpSnapshot=withContext(Dispatchers.IO){mutex.withLock{
-        val snap=SharedMcpCatalogStore.read(app);val defs=decodeCatalog(snap.content);if(defs.isEmpty())return@withLock SharedMcpSnapshot(defs,emptyMap())
+    suspend fun snapshot(agyWorkspace:String?=null,definitionName:String?=null):SharedMcpSnapshot=withContext(Dispatchers.IO){mutex.withLock{
+        val snap=SharedMcpCatalogStore.read(app);val defs=decodeCatalog(snap.content).filter{definitionName==null||it.name==definitionName};if(defs.isEmpty())return@withLock SharedMcpSnapshot(defs,emptyMap())
         val scope=if(!AuthPreferences.isRemoteEndpoint())scopeId()else null
         val byAgent=if(scope==null)emptyMap()else coroutineScope{
             AgentKind.entries.associateWith{agent->async{defs.associate{def->def.id to if(agent !in enabledAgents||(agent==AgentKind.AGY&&agyOtherAcpSelected()))null else try{SharedMcpCatalogStore.native(app,snap,"inspect",def.id,agent.name.lowercase(java.util.Locale.ROOT),scope,workspace=agyWorkspace.takeIf{agent==AgentKind.AGY&&agyAcpSelected()})}catch(cancelled:CancellationException){throw cancelled}catch(_:Exception){null}}}}.mapValues{it.value.await()}
