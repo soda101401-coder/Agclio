@@ -58,11 +58,14 @@ object VideoDraftCloudSync {
                 "S3 对象存储"
             }
             RemoteBackupProvider.WEBDAV -> "WebDAV 云盘"
+            RemoteBackupProvider.GOOGLE_DRIVE -> "Google Drive"
         }
         val location = buildString {
             if (profile.provider == RemoteBackupProvider.S3 && profile.bucket.isNotBlank()) {
                 append(profile.bucket)
                 if (profile.directory.isNotBlank()) append("/").append(profile.directory)
+            } else if (profile.provider == RemoteBackupProvider.GOOGLE_DRIVE) {
+                append(profile.directory.ifBlank { "Agclio" })
             } else {
                 append(profile.directory.ifBlank { "/" })
             }
@@ -187,6 +190,6 @@ object VideoDraftCloudSync {
     private fun requireProfile(context: Context) =
         RemoteBackupStore.load(context.applicationContext)?.takeIf { it.isConfigured() }
             ?: throw IllegalStateException(
-                "尚未配置远端云存储。请先前往「设置 → 备份与云端」配置 S3 / Cloudflare R2 或 WebDAV（坚果云 / Alist 挂载谷歌云盘）。",
+                "尚未配置远端云存储。请先前往「设置 → 备份与云端」配置 Google Drive、S3 / Cloudflare R2 或 WebDAV。",
             )
 }

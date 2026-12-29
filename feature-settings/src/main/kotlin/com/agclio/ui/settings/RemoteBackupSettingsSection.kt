@@ -23,12 +23,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import com.agclio.data.backup.remote.GoogleDriveOAuth
 import com.agclio.data.backup.remote.RemoteBackupItem
 import com.agclio.data.backup.remote.RemoteBackupProfile
 import com.agclio.data.backup.remote.RemoteBackupProvider
 import com.agclio.data.backup.remote.RemoteBackupStore
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.components.AppToastHelper
+import com.agclio.ui.designsystem.DsButton
+import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsConfirmDialog
 import com.agclio.ui.designsystem.DsFormFieldRow
 import com.agclio.ui.designsystem.DsHintBanner
@@ -67,6 +70,7 @@ internal fun RemoteBackupSettingsSection(cardBg: Color) {
     val targetSubtitle = when {
         !configured -> "未配置"
         profile?.provider == RemoteBackupProvider.S3 -> "S3 · ${profile?.bucket}"
+        profile?.provider == RemoteBackupProvider.GOOGLE_DRIVE -> "Google Drive · ${profile?.directory?.ifBlank { "Agclio" }}"
         else -> "WebDAV · ${profile?.directory?.ifBlank { "/" }}"
     }
 
@@ -134,6 +138,7 @@ private fun RemoteBackupConfigSheet(
     var sessionToken by remember { mutableStateOf(initial.sessionToken) }
     var pathStyle by remember { mutableStateOf(initial.pathStyle) }
     var testing by remember { mutableStateOf(false) }
+    var authorizingGoogle by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     var showClearConfirm by remember { mutableStateOf(false) }
 
@@ -179,6 +184,7 @@ private fun RemoteBackupConfigSheet(
             options = listOf(
                 DsSegmentOption(RemoteBackupProvider.S3, "S3 / R2"),
                 DsSegmentOption(RemoteBackupProvider.WEBDAV, "WebDAV"),
+                DsSegmentOption(RemoteBackupProvider.GOOGLE_DRIVE, "Google Drive"),
             ),
             selected = provider,
             onSelect = {
@@ -197,70 +203,127 @@ private fun RemoteBackupConfigSheet(
                 tone = if (ok) DsStatusTone.SUCCESS else DsStatusTone.DANGER,
             )
         }
-        if (testing) {
-            DsLoadingRow("正在测试连接…")
+        if (testing || authorizingGoogle) {
+            DsLoadingRow(if (authorizingGoogle) "等待浏览器完成 Google 授权…" else "正在测试连接…")
         }
 
-        DsFormFieldRow(
-            label = if (provider == RemoteBackupProvider.S3) "Endpoint URL" else "WebDAV 地址",
-            value = endpoint,
-            onValueChange = { endpoint = it; testResult = null },
-            placeholder = if (provider == RemoteBackupProvider.S3) "https://s3.amazonaws.com" else "https://dav.example.com/dav",
-            imeAction = ImeAction.Next,
-        )
-        if (provider == RemoteBackupProvider.S3) {
+        if (provider == RemoteBackupProvider.GOOGLE_DRIVE) {
             DsFormFieldRow(
-                label = "Bucket",
-                value = bucket,
-                onValueChange = { bucket = it; testResult = null },
-                placeholder = "my-backups",
+                label = "云盘目录",
+                value = directory,
+                onValueChange = { directory = it; testResult = null },
+                placeholder = "Agclio",
                 imeAction = ImeAction.Next,
             )
             DsFormFieldRow(
-                label = "Region",
-                value = region,
-                onValueChange = { region = it; testResult = null },
-                placeholder = "auto",
+                label = "OAuth Client ID",
+                value = usernameOrKey,
+                onValueChange = { usernameOrKey = it; testResult = null },
+                placeholder = "xxx.apps.googleusercontent.com",
                 imeAction = ImeAction.Next,
             )
-        }
-        DsFormFieldRow(
-            label = if (provider == RemoteBackupProvider.S3) "前缀目录" else "远程目录",
-            value = directory,
-            onValueChange = { directory = it; testResult = null },
-            placeholder = "agclio-backups",
-            imeAction = ImeAction.Next,
-        )
-        DsFormFieldRow(
-            label = if (provider == RemoteBackupProvider.S3) "Access Key" else "用户名",
-            value = usernameOrKey,
-            onValueChange = { usernameOrKey = it; testResult = null },
-            imeAction = ImeAction.Next,
-        )
-        DsPasswordFormFieldRow(
-            label = if (provider == RemoteBackupProvider.S3) "Secret Key" else "密码",
-            value = passwordOrSecret,
-            onValueChange = { passwordOrSecret = it; testResult = null },
-            showDescription = "显示密钥",
-            hideDescription = "隐藏密钥",
-            showDivider = provider == RemoteBackupProvider.S3,
-            imeAction = if (provider == RemoteBackupProvider.S3) ImeAction.Next else ImeAction.Done,
-        )
-        if (provider == RemoteBackupProvider.S3) {
             DsPasswordFormFieldRow(
-                label = "Session Token（可选）",
-                value = sessionToken,
-                onValueChange = { sessionToken = it },
-                showDescription = "显示令牌",
-                hideDescription = "隐藏令牌",
-                showDivider = false,
+                label = "Client Secret（桌面端凭证填）",
+                value = passwordOrSecret,
+                onValueChange = { passwordOrSecret = it; testResult = null },
+                showDescription = "显示密钥",
+                hideDescription = "隐藏密钥",
+                showDivider = true,
                 imeAction = ImeAction.Done,
             )
             DsSettingsRow(
-                title = "Path-Style 访问",
-                subtitle = "MinIO、Ceph RGW 或自建 S3 建议开启",
-                trailing = { DsSwitch(checked = pathStyle, onCheckedChange = { pathStyle = it }) },
+                title = "授权状态",
+                subtitle = if (sessionToken.isNotBlank()) "已获取离线同步令牌（仅 drive.file 目录）" else "尚未授权，点击下方按钮在浏览器完成登录",
             )
+            DsButton(
+                text = if (sessionToken.isNotBlank()) "重新授权 Google Drive" else "打开浏览器授权 Google Drive",
+                onClick = {
+                    authorizingGoogle = true
+                    testResult = null
+                    scope.launch {
+                        val res = GoogleDriveOAuth.authorizeInBrowser(
+                            context = context,
+                            clientId = usernameOrKey.trim(),
+                            clientSecret = passwordOrSecret.trim(),
+                        )
+                        authorizingGoogle = false
+                        res.onSuccess { token ->
+                            sessionToken = token.refreshToken
+                            if (directory.isBlank()) directory = "Agclio"
+                            testResult = true to "Google Drive 授权成功，请点右上角保存"
+                        }.onFailure { err ->
+                            testResult = false to (err.message ?: "Google Drive 授权失败")
+                        }
+                    }
+                },
+                kind = DsButtonKind.PRIMARY,
+                enabled = usernameOrKey.isNotBlank() && !authorizingGoogle && !testing,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = AgclioDesign.spacing.xs),
+            )
+        } else {
+            DsFormFieldRow(
+                label = if (provider == RemoteBackupProvider.S3) "Endpoint URL" else "WebDAV 地址",
+                value = endpoint,
+                onValueChange = { endpoint = it; testResult = null },
+                placeholder = if (provider == RemoteBackupProvider.S3) "https://s3.amazonaws.com" else "https://dav.example.com/dav",
+                imeAction = ImeAction.Next,
+            )
+            if (provider == RemoteBackupProvider.S3) {
+                DsFormFieldRow(
+                    label = "Bucket",
+                    value = bucket,
+                    onValueChange = { bucket = it; testResult = null },
+                    placeholder = "my-backups",
+                    imeAction = ImeAction.Next,
+                )
+                DsFormFieldRow(
+                    label = "Region",
+                    value = region,
+                    onValueChange = { region = it; testResult = null },
+                    placeholder = "auto",
+                    imeAction = ImeAction.Next,
+                )
+            }
+            DsFormFieldRow(
+                label = if (provider == RemoteBackupProvider.S3) "前缀目录" else "远程目录",
+                value = directory,
+                onValueChange = { directory = it; testResult = null },
+                placeholder = "agclio-backups",
+                imeAction = ImeAction.Next,
+            )
+            DsFormFieldRow(
+                label = if (provider == RemoteBackupProvider.S3) "Access Key" else "用户名",
+                value = usernameOrKey,
+                onValueChange = { usernameOrKey = it; testResult = null },
+                imeAction = ImeAction.Next,
+            )
+            DsPasswordFormFieldRow(
+                label = if (provider == RemoteBackupProvider.S3) "Secret Key" else "密码",
+                value = passwordOrSecret,
+                onValueChange = { passwordOrSecret = it; testResult = null },
+                showDescription = "显示密钥",
+                hideDescription = "隐藏密钥",
+                showDivider = provider == RemoteBackupProvider.S3,
+                imeAction = if (provider == RemoteBackupProvider.S3) ImeAction.Next else ImeAction.Done,
+            )
+            if (provider == RemoteBackupProvider.S3) {
+                DsPasswordFormFieldRow(
+                    label = "Session Token（可选）",
+                    value = sessionToken,
+                    onValueChange = { sessionToken = it },
+                    showDescription = "显示令牌",
+                    hideDescription = "隐藏令牌",
+                    showDivider = false,
+                    imeAction = ImeAction.Done,
+                )
+                DsSettingsRow(
+                    title = "Path-Style 访问",
+                    subtitle = "MinIO、Ceph RGW 或自建 S3 建议开启",
+                    trailing = { DsSwitch(checked = pathStyle, onCheckedChange = { pathStyle = it }) },
+                )
+            }
         }
 
         DsSettingsRow(

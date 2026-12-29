@@ -16,6 +16,7 @@ import org.json.JSONObject
 enum class RemoteBackupProvider {
     S3,
     WEBDAV,
+    GOOGLE_DRIVE,
 }
 
 data class RemoteBackupProfile(
@@ -35,6 +36,8 @@ data class RemoteBackupProfile(
                 usernameOrAccessKey.isNotBlank() && passwordOrSecretKey.isNotBlank()
         RemoteBackupProvider.WEBDAV ->
             endpoint.isNotBlank() && usernameOrAccessKey.isNotBlank() && passwordOrSecretKey.isNotBlank()
+        RemoteBackupProvider.GOOGLE_DRIVE ->
+            usernameOrAccessKey.isNotBlank() && sessionToken.isNotBlank()
     }
 
     fun toStorage(): BackupRemoteStorage = when (provider) {
@@ -56,6 +59,14 @@ data class RemoteBackupProfile(
                 directory = directory,
                 username = usernameOrAccessKey,
                 password = passwordOrSecretKey,
+            )
+        )
+        RemoteBackupProvider.GOOGLE_DRIVE -> GoogleDriveBackupStorage(
+            GoogleDriveBackupConfig(
+                clientId = usernameOrAccessKey,
+                clientSecret = passwordOrSecretKey,
+                refreshToken = sessionToken,
+                folderName = directory.ifBlank { "Agclio" },
             )
         )
     }
