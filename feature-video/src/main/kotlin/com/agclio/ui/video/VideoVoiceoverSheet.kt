@@ -32,6 +32,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.agclio.core.video.AzureSpeechTtsClient
 import com.agclio.core.video.AzureSpeechTtsConfig
+import com.agclio.core.video.OpenAiCompatibleTtsClient
+import com.agclio.core.video.OpenAiCompatibleTtsConfig
+import com.agclio.core.video.VideoVoiceoverSynthesizer
+import com.agclio.core.video.VoiceoverProvider
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsBlockScanIndicator
 import com.agclio.ui.designsystem.DsButton
@@ -48,28 +52,97 @@ import com.agclio.ui.designsystem.DsSquircleShape
 import com.agclio.ui.designsystem.dsGroupedCardColor
 import com.agclio.ui.designsystem.dsRowPressHighlight
 
+internal data class VoiceoverSubmitRequest(
+    val provider: VoiceoverProvider,
+    val script: String,
+    val speed: Float,
+    // Custom OpenAI-compatible fields
+    val customBaseUrl: String,
+    val customApiKey: String,
+    val customModel: String,
+    val customVoice: String,
+    val customInstructions: String,
+    // Azure Speech fields
+    val azureRegion: String,
+    val azureApiKey: String,
+    val azureVoice: String,
+    val azureStyle: String,
+    val azurePitchSemitones: Float,
+    // Local Kokoro fields
+    val localVoice: String,
+)
+
 @Composable
 internal fun VideoVoiceoverSheet(
-    initialConfig: AzureSpeechTtsConfig,
+    initialProvider: VoiceoverProvider,
+    initialCustomConfig: OpenAiCompatibleTtsConfig,
+    initialAzureConfig: AzureSpeechTtsConfig,
     isSynthesizing: Boolean,
-    onSaveConfig: (region: String, apiKey: String, voice: String) -> Unit,
-    onSynthesize: (script: String, region: String, apiKey: String, voice: String, speed: Float) -> Unit,
+    onSaveCustomConfig: (baseUrl: String, apiKey: String, model: String, voice: String, instructions: String) -> Unit,
+    onSaveAzureConfig: (region: String, apiKey: String, voice: String, style: String, pitchSemitones: Float) -> Unit,
+    onSynthesize: (VoiceoverSubmitRequest) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var region by remember(initialConfig.region) {
-        mutableStateOf(initialConfig.region.ifBlank { AzureSpeechTtsConfig.DEFAULT_REGION })
+    val defaultTab = remember(initialProvider, initialCustomConfig.isConfigured, initialAzureConfig.isConfigured) {
+        when (initialProvider) {
+            VoiceoverProvider.CUSTOM_OPENAI -> VoiceoverProvider.CUSTOM_OPENAI
+            VoiceoverProvider.AZURE -> VoiceoverProvider.AZURE
+            VoiceoverProvider.LOCAL_KOKORO -> VoiceoverProvider.LOCAL_KOKORO
+            VoiceoverProvider.AUTO -> when {
+                initialCustomConfig.isConfigured -> VoiceoverProvider.CUSTOM_OPENAI
+                initialAzureConfig.isConfigured -> VoiceoverProvider.AZURE
+                else -> VoiceoverProvider.CUSTOM_OPENAI
+            }
+        }
     }
-    var apiKey by remember(initialConfig.apiKey) { mutableStateOf(initialConfig.apiKey) }
-    var selectedVoice by remember(initialConfig.voice) {
-        mutableStateOf(initialConfig.voice.ifBlank { AzureSpeechTtsConfig.DEFAULT_VOICE })
+    var selectedProvider by remember(defaultTab) { mutableStateOf(defaultTab) }
+
+    // Custom OpenAI-compatible state
+    var customBaseUrl by remember(initialCustomConfig.baseUrl) { mutableStateOf(initialCustomConfig.baseUrl) }
+    var customApiKey by remember(initialCustomConfig.apiKey) { mutableStateOf(initialCustomConfig.apiKey) }
+    var customModel by remember(initialCustomConfig.model) {
+        mutableStateOf(initialCustomConfig.model.ifBlank { OpenAiCompatibleTtsConfig.DEFAULT_MODEL })
     }
-    var speed by remember { mutableFloatStateOf(1.05f) }
-    var script by remember { mutableStateOf("") }
-    var showConfigEditor by remember(initialConfig.isConfigured) {
-        mutableStateOf(!initialConfig.isConfigured)
+    var customVoice by remember(initialCustomConfig.voice) {
+        mutableStateOf(initialCustomConfig.voice.ifBlank { OpenAiCompatibleTtsConfig.DEFAULT_VOICE })
+    }
+    var customInstructions by remember(initialCustomConfig.instructions) {
+        mutableStateOf(initialCustomConfig.instructions)
+    }
+    var showCustomConfig by remember(initialCustomConfig.isConfigured) {
+        mutableStateOf(!initialCustomConfig.isConfigured)
     }
 
-    val isReady = apiKey.trim().isNotEmpty() && region.trim().isNotEmpty()
+    // Azure Speech state
+    var azureRegion by remember(initialAzureConfig.region) {
+        mutableStateOf(initialAzureConfig.region.ifBlank { AzureSpeechTtsConfig.DEFAULT_REGION })
+    }
+    var azureApiKey by remember(initialAzureConfig.apiKey) { mutableStateOf(initialAzureConfig.apiKey) }
+    var azureVoice by remember(initialAzureConfig.voice) {
+        mutableStateOf(initialAzureConfig.voice.ifBlank { AzureSpeechTtsConfig.DEFAULT_VOICE })
+    }
+    var azureStyle by remember(initialAzureConfig.style) { mutableStateOf(initialAzureConfig.style) }
+    var azurePitch by remember(initialAzureConfig.pitchSemitones) {
+        mutableFloatStateOf(initialAzureConfig.pitchSemitones)
+    }
+    var showAzureConfig by remember(initialAzureConfig.isConfigured) {
+        mutableStateOf(!initialAzureConfig.isConfigured)
+    }
+
+    // Local Kokoro state
+    var localVoice by remember { mutableStateOf("zf_xiaobei") }
+
+    // Shared script & speed state
+    var speed by remember { mutableFloatStateOf(1.05f) }
+    var script by remember { mutableStateOf("") }
+
+    val customReady = customBaseUrl.trim().isNotEmpty()
+    val azureReady = azureApiKey.trim().isNotEmpty() && azureRegion.trim().isNotEmpty()
+    val canSynthesize = when (selectedProvider) {
+        VoiceoverProvider.CUSTOM_OPENAI -> customReady
+        VoiceoverProvider.AZURE -> azureReady
+        VoiceoverProvider.LOCAL_KOKORO, VoiceoverProvider.AUTO -> true
+    }
     val charCount = script.trim().length
 
     DsSnapBottomSheet(
@@ -77,7 +150,7 @@ internal fun VideoVoiceoverSheet(
         dismissible = !isSynthesizing,
         heightPolicy = DsSheetHeightPolicy.CONTENT_FIT,
     ) { dismiss ->
-        SheetHeader(title = "微软在线配音", onDone = if (isSynthesizing) null else dismiss)
+        SheetHeader(title = "AI 配音", onDone = if (isSynthesizing) null else dismiss)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -86,101 +159,81 @@ internal fun VideoVoiceoverSheet(
                 .padding(bottom = AgclioDesign.spacing.xl),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
-            DsCard(
-                containerColor = dsGroupedCardColor(),
-                contentPadding = PaddingValues(0.dp),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .dsRowPressHighlight()
-                        .clickable(
-                            enabled = !isSynthesizing,
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { showConfigEditor = !showConfigEditor }
-                        .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = if (isReady) {
-                                "微软语音已就绪 · ${region.trim()}"
-                            } else {
-                                "先配置微软语音服务"
-                            },
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = "免费层每月 50 万字，写好文案即可生成配音并同步字幕",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Text(
-                        text = if (showConfigEditor) "收起" else "配置",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                        color = MaterialTheme.colorScheme.primary,
+            DsSlidingSelector(
+                options = listOf(
+                    DsSegmentOption(VoiceoverProvider.CUSTOM_OPENAI, "通用接口"),
+                    DsSegmentOption(VoiceoverProvider.AZURE, "微软语音"),
+                    DsSegmentOption(VoiceoverProvider.LOCAL_KOKORO, "本地离线"),
+                ),
+                selected = selectedProvider,
+                onSelect = { if (!isSynthesizing) selectedProvider = it },
+                modifier = Modifier.fillMaxWidth(),
+                equalWidth = true,
+                size = DsSlidingSelectorSize.Slim,
+            )
+
+            when (selectedProvider) {
+                VoiceoverProvider.CUSTOM_OPENAI -> {
+                    CustomTtsSection(
+                        baseUrl = customBaseUrl,
+                        apiKey = customApiKey,
+                        model = customModel,
+                        voice = customVoice,
+                        instructions = customInstructions,
+                        showConfigEditor = showCustomConfig,
+                        isSynthesizing = isSynthesizing,
+                        onToggleConfig = { showCustomConfig = !showCustomConfig },
+                        onBaseUrlChange = { customBaseUrl = it },
+                        onApiKeyChange = { customApiKey = it },
+                        onModelChange = { customModel = it },
+                        onVoiceChange = { customVoice = it },
+                        onInstructionsChange = { customInstructions = it },
+                        onApplyPreset = { preset ->
+                            customBaseUrl = preset.baseUrl
+                            customModel = preset.model
+                            customVoice = preset.voice
+                        },
+                        onSaveConfig = {
+                            onSaveCustomConfig(customBaseUrl, customApiKey, customModel, customVoice, customInstructions)
+                            if (customBaseUrl.trim().isNotEmpty()) {
+                                showCustomConfig = false
+                            }
+                        },
                     )
                 }
 
-                if (showConfigEditor) {
-                    SheetRowDivider()
-                    BorderlessFormFieldRow(
-                        label = "服务区域",
-                        value = region,
-                        placeholder = "eastasia / southeastasia / eastus",
-                        onValueChange = { region = it },
+                VoiceoverProvider.AZURE -> {
+                    AzureTtsSection(
+                        region = azureRegion,
+                        apiKey = azureApiKey,
+                        selectedVoice = azureVoice,
+                        selectedStyle = azureStyle,
+                        pitchSemitones = azurePitch,
+                        showConfigEditor = showAzureConfig,
+                        isSynthesizing = isSynthesizing,
+                        onToggleConfig = { showAzureConfig = !showAzureConfig },
+                        onRegionChange = { azureRegion = it },
+                        onApiKeyChange = { azureApiKey = it },
+                        onVoiceChange = { azureVoice = it },
+                        onStyleChange = { azureStyle = it },
+                        onPitchChange = { azurePitch = it },
+                        onSaveConfig = {
+                            onSaveAzureConfig(azureRegion, azureApiKey, azureVoice, azureStyle, azurePitch)
+                            if (azureApiKey.trim().isNotEmpty() && azureRegion.trim().isNotEmpty()) {
+                                showAzureConfig = false
+                            }
+                        },
                     )
-                    SheetRowDivider()
-                    BorderlessFormFieldRow(
-                        label = "API 密钥",
-                        value = apiKey,
-                        placeholder = "输入微软语音服务密钥",
-                        secret = true,
-                        onValueChange = { apiKey = it },
+                }
+
+                VoiceoverProvider.LOCAL_KOKORO, VoiceoverProvider.AUTO -> {
+                    LocalKokoroSection(
+                        selectedVoiceId = localVoice,
+                        enabled = !isSynthesizing,
+                        onSelect = { localVoice = it },
                     )
-                    SheetRowDivider()
-                    BorderlessFormFieldRow(
-                        label = "音色名称",
-                        value = selectedVoice,
-                        placeholder = AzureSpeechTtsConfig.DEFAULT_VOICE,
-                        onValueChange = { selectedVoice = it },
-                    )
-                    SheetRowDivider()
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
-                    ) {
-                        DsButton(
-                            text = "仅保存 API 配置",
-                            onClick = {
-                                onSaveConfig(region, apiKey, selectedVoice)
-                                if (apiKey.trim().isNotEmpty() && region.trim().isNotEmpty()) {
-                                    showConfigEditor = false
-                                }
-                            },
-                            kind = DsButtonKind.SECONDARY,
-                            size = DsButtonSize.COMPACT,
-                            enabled = !isSynthesizing && isReady,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
                 }
             }
-
-            DsSectionHeader("选择音色")
-            AzureVoiceGrid(
-                selectedVoiceId = selectedVoice,
-                enabled = !isSynthesizing,
-                onSelect = { selectedVoice = it },
-            )
 
             DsSectionHeader("语速")
             DsSlidingSelector(
@@ -191,24 +244,22 @@ internal fun VideoVoiceoverSheet(
                     DsSegmentOption(1.25f, "1.25x"),
                 ),
                 selected = speed,
-                onSelect = { speed = it },
+                onSelect = { if (!isSynthesizing) speed = it },
                 modifier = Modifier.fillMaxWidth(),
                 equalWidth = true,
                 size = DsSlidingSelectorSize.Slim,
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                DsSectionHeader("配音文案")
-                Text(
-                    text = "$charCount 字",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            DsSectionHeader(
+                title = "配音文案",
+                trailingAction = {
+                    Text(
+                        text = "$charCount 字",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
+            )
             val inputShape = DsSquircleShape(AgclioDesign.radii.md)
             Box(
                 modifier = Modifier
@@ -250,7 +301,7 @@ internal fun VideoVoiceoverSheet(
                 ) {
                     DsBlockScanIndicator(color = MaterialTheme.colorScheme.primary, blockCount = 4)
                     Text(
-                        text = "正在调用微软语音合成并自动上轨…",
+                        text = "正在合成配音并自动同步字幕上轨…",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -260,12 +311,442 @@ internal fun VideoVoiceoverSheet(
             DsButton(
                 text = if (isSynthesizing) "正在合成配音…" else "一键生成配音并上轨",
                 onClick = {
-                    onSynthesize(script.trim(), region, apiKey, selectedVoice, speed)
+                    onSynthesize(
+                        VoiceoverSubmitRequest(
+                            provider = selectedProvider,
+                            script = script.trim(),
+                            speed = speed,
+                            customBaseUrl = customBaseUrl,
+                            customApiKey = customApiKey,
+                            customModel = customModel,
+                            customVoice = customVoice,
+                            customInstructions = customInstructions,
+                            azureRegion = azureRegion,
+                            azureApiKey = azureApiKey,
+                            azureVoice = azureVoice,
+                            azureStyle = azureStyle,
+                            azurePitchSemitones = azurePitch,
+                            localVoice = localVoice,
+                        ),
+                    )
                 },
                 kind = DsButtonKind.PRIMARY,
-                enabled = !isSynthesizing && isReady && charCount > 0,
+                enabled = !isSynthesizing && canSynthesize && charCount > 0,
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+    }
+}
+
+@Composable
+private fun CustomTtsSection(
+    baseUrl: String,
+    apiKey: String,
+    model: String,
+    voice: String,
+    instructions: String,
+    showConfigEditor: Boolean,
+    isSynthesizing: Boolean,
+    onToggleConfig: () -> Unit,
+    onBaseUrlChange: (String) -> Unit,
+    onApiKeyChange: (String) -> Unit,
+    onModelChange: (String) -> Unit,
+    onVoiceChange: (String) -> Unit,
+    onInstructionsChange: (String) -> Unit,
+    onApplyPreset: (com.agclio.core.video.OpenAiTtsPreset) -> Unit,
+    onSaveConfig: () -> Unit,
+) {
+    val isReady = baseUrl.trim().isNotEmpty()
+    DsCard(
+        containerColor = dsGroupedCardColor(),
+        contentPadding = PaddingValues(0.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .dsRowPressHighlight()
+                .clickable(
+                    enabled = !isSynthesizing,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { onToggleConfig() }
+                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = if (isReady) "通用接口已就绪 · ${voice.ifBlank { "default" }}" else "配置自托管或云端兼容接口",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "支持 Qwen3-TTS / VoxCPM2（vLLM-Omni）及 OpenAI 兼容服务",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                text = if (showConfigEditor) "收起" else "配置",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+
+        if (showConfigEditor) {
+            SheetRowDivider()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+            ) {
+                OpenAiCompatibleTtsClient.CURATED_PRESETS.forEach { preset ->
+                    DsButton(
+                        text = preset.displayName.removeSuffix(" 自托管").removeSuffix(" 兼容接口"),
+                        onClick = { onApplyPreset(preset) },
+                        kind = DsButtonKind.SECONDARY,
+                        size = DsButtonSize.COMPACT,
+                        enabled = !isSynthesizing,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            SheetRowDivider()
+            BorderlessFormFieldRow(
+                label = "接口地址",
+                value = baseUrl,
+                placeholder = "http://192.168.x.x:8000",
+                onValueChange = onBaseUrlChange,
+            )
+            SheetRowDivider()
+            BorderlessFormFieldRow(
+                label = "模型名称",
+                value = model,
+                placeholder = OpenAiCompatibleTtsConfig.DEFAULT_MODEL,
+                onValueChange = onModelChange,
+            )
+            SheetRowDivider()
+            BorderlessFormFieldRow(
+                label = "音色名称",
+                value = voice,
+                placeholder = "Vivian / alloy",
+                onValueChange = onVoiceChange,
+            )
+            SheetRowDivider()
+            BorderlessFormFieldRow(
+                label = "API 密钥",
+                value = apiKey,
+                placeholder = "自托管可留空",
+                secret = true,
+                onValueChange = onApiKeyChange,
+            )
+            SheetRowDivider()
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
+            ) {
+                DsButton(
+                    text = "保存接口配置",
+                    onClick = onSaveConfig,
+                    kind = DsButtonKind.SECONDARY,
+                    size = DsButtonSize.COMPACT,
+                    enabled = !isSynthesizing && isReady,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+
+    DsSectionHeader("音色与情绪指令（可选）")
+    val instShape = DsSquircleShape(AgclioDesign.radii.md)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp, max = 120.dp)
+            .clip(instShape)
+            .background(dsGroupedCardColor())
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                shape = instShape,
+            )
+            .padding(AgclioDesign.spacing.md),
+    ) {
+        if (instructions.isEmpty()) {
+            Text(
+                text = "如：沉稳温暖的年轻男声，语速轻快，重点词微扬…",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+            )
+        }
+        BasicTextField(
+            value = instructions,
+            onValueChange = { onInstructionsChange(it.take(400)) },
+            enabled = !isSynthesizing,
+            textStyle = MaterialTheme.typography.bodySmall.copy(
+                color = MaterialTheme.colorScheme.onSurface,
+            ),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun AzureTtsSection(
+    region: String,
+    apiKey: String,
+    selectedVoice: String,
+    selectedStyle: String,
+    pitchSemitones: Float,
+    showConfigEditor: Boolean,
+    isSynthesizing: Boolean,
+    onToggleConfig: () -> Unit,
+    onRegionChange: (String) -> Unit,
+    onApiKeyChange: (String) -> Unit,
+    onVoiceChange: (String) -> Unit,
+    onStyleChange: (String) -> Unit,
+    onPitchChange: (Float) -> Unit,
+    onSaveConfig: () -> Unit,
+) {
+    val isReady = apiKey.trim().isNotEmpty() && region.trim().isNotEmpty()
+    DsCard(
+        containerColor = dsGroupedCardColor(),
+        contentPadding = PaddingValues(0.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .dsRowPressHighlight()
+                .clickable(
+                    enabled = !isSynthesizing,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { onToggleConfig() }
+                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = if (isReady) "微软语音已就绪 · ${region.trim()}" else "先配置微软语音服务",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "免费层每月 50 万字，支持情绪风格与音调微调",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                text = if (showConfigEditor) "收起" else "配置",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+
+        if (showConfigEditor) {
+            SheetRowDivider()
+            BorderlessFormFieldRow(
+                label = "服务区域",
+                value = region,
+                placeholder = "eastasia / southeastasia / eastus",
+                onValueChange = onRegionChange,
+            )
+            SheetRowDivider()
+            BorderlessFormFieldRow(
+                label = "API 密钥",
+                value = apiKey,
+                placeholder = "输入微软语音服务密钥",
+                secret = true,
+                onValueChange = onApiKeyChange,
+            )
+            SheetRowDivider()
+            BorderlessFormFieldRow(
+                label = "音色名称",
+                value = selectedVoice,
+                placeholder = AzureSpeechTtsConfig.DEFAULT_VOICE,
+                onValueChange = onVoiceChange,
+            )
+            SheetRowDivider()
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
+            ) {
+                DsButton(
+                    text = "保存微软配置",
+                    onClick = onSaveConfig,
+                    kind = DsButtonKind.SECONDARY,
+                    size = DsButtonSize.COMPACT,
+                    enabled = !isSynthesizing && isReady,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+
+    DsSectionHeader("选择音色")
+    AzureVoiceGrid(
+        selectedVoiceId = selectedVoice,
+        enabled = !isSynthesizing,
+        onSelect = onVoiceChange,
+    )
+
+    DsSectionHeader("情绪风格")
+    AzureStyleGrid(
+        selectedStyleId = selectedStyle,
+        enabled = !isSynthesizing,
+        onSelect = onStyleChange,
+    )
+
+    DsSectionHeader("音调")
+    DsSlidingSelector(
+        options = listOf(
+            DsSegmentOption(-2f, "低沉 -2"),
+            DsSegmentOption(0f, "原声"),
+            DsSegmentOption(2f, "清亮 +2"),
+        ),
+        selected = when {
+            pitchSemitones <= -1f -> -2f
+            pitchSemitones >= 1f -> 2f
+            else -> 0f
+        },
+        onSelect = { if (!isSynthesizing) onPitchChange(it) },
+        modifier = Modifier.fillMaxWidth(),
+        equalWidth = true,
+        size = DsSlidingSelectorSize.Slim,
+    )
+}
+
+@Composable
+private fun LocalKokoroSection(
+    selectedVoiceId: String,
+    enabled: Boolean,
+    onSelect: (String) -> Unit,
+) {
+    val chipShape = DsSquircleShape(AgclioDesign.radii.md)
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
+        Text(
+            text = "纯本地 24kHz 离线合成，无需联网或配置密钥。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+        ) {
+            VideoVoiceoverSynthesizer.LOCAL_KOKORO_VOICES.forEach { voice ->
+                val selected = voice.id == selectedVoiceId
+                val container = if (selected) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                } else {
+                    dsGroupedCardColor()
+                }
+                val borderColor = if (selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(chipShape)
+                        .background(container)
+                        .border(1.dp, borderColor, chipShape)
+                        .clickable(
+                            enabled = enabled,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { onSelect(voice.id) }
+                        .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = voice.displayName,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = voice.styleHint,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AzureStyleGrid(
+    selectedStyleId: String,
+    enabled: Boolean,
+    onSelect: (String) -> Unit,
+) {
+    val rows = remember { AzureSpeechTtsClient.CURATED_STYLES.chunked(3) }
+    val chipShape = DsSquircleShape(AgclioDesign.radii.md)
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
+        rows.forEach { triple ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+            ) {
+                triple.forEach { style ->
+                    val selected = style.id.equals(selectedStyleId.trim(), ignoreCase = true)
+                    val container = if (selected) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                    } else {
+                        dsGroupedCardColor()
+                    }
+                    val borderColor = if (selected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(chipShape)
+                            .background(container)
+                            .border(1.dp, borderColor, chipShape)
+                            .clickable(
+                                enabled = enabled,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { onSelect(style.id) }
+                            .padding(vertical = AgclioDesign.spacing.sm),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = style.displayName,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -327,9 +808,6 @@ private fun AzureVoiceGrid(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                }
-                if (pair.size == 1) {
-                    Box(modifier = Modifier.weight(1f))
                 }
             }
         }

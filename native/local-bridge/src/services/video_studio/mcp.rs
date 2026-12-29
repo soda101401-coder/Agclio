@@ -134,6 +134,9 @@ pub(super) async fn handle_mcp_tool(
                 }
                 let speaker = args.get("speaker").and_then(Value::as_str).map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
                 let speed = args.get("speed").and_then(Value::as_f64).map(|v| (v as f32).clamp(0.7, 1.5));
+                let pitch = args.get("pitch").and_then(Value::as_f64).map(|v| (v as f32).clamp(-6.0, 6.0));
+                let style = args.get("style").and_then(Value::as_str).map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+                let instructions = args.get("instructions").and_then(Value::as_str).map(|s| s.trim().chars().take(400).collect::<String>()).filter(|s| !s.is_empty());
                 let rec = match required_record(state, &plan_id).await {
                     Ok(r) => r,
                     Err((_, err)) => return mcp_tool_text(id, err, true),
@@ -141,7 +144,7 @@ pub(super) async fn handle_mcp_tool(
                 let Some(plan) = rec.active_plan().cloned() else {
                     return mcp_tool_text(id, "Active video version missing".to_owned(), true);
                 };
-                let receipt = match jobs::synthesize_voiceover(state, plan, script, speaker, speed).await {
+                let receipt = match jobs::synthesize_voiceover(state, plan, script, speaker, speed, pitch, style, instructions).await {
                     Ok(r) => r,
                     Err((_, err)) => return mcp_tool_text(id, err, true),
                 };

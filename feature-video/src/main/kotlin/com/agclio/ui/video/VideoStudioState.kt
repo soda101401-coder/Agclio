@@ -16,6 +16,10 @@ import com.agclio.core.video.AsrTranscriber
 import com.agclio.core.video.AssetKind
 import com.agclio.core.video.AzureSpeechTtsClient
 import com.agclio.core.video.AzureSpeechTtsConfig
+import com.agclio.core.video.OpenAiCompatibleTtsClient
+import com.agclio.core.video.OpenAiCompatibleTtsConfig
+import com.agclio.core.video.VideoVoiceoverSynthesizer
+import com.agclio.core.video.VoiceoverProvider
 import com.agclio.core.video.ClipEditOp
 import com.agclio.core.video.CropFitMode
 import com.agclio.core.video.CropRect
@@ -137,6 +141,8 @@ data class VideoStudioUiState(
     val isSlicingExport: Boolean = false,
     val importedFonts: List<ImportedFont> = emptyList(),
     val isImportingFont: Boolean = false,
+    val voiceoverProvider: VoiceoverProvider = VoiceoverProvider.AUTO,
+    val customTtsConfig: OpenAiCompatibleTtsConfig = OpenAiCompatibleTtsConfig(),
     val azureTtsConfig: AzureSpeechTtsConfig = AzureSpeechTtsConfig(),
     val isSynthesizingVoiceover: Boolean = false,
 ) {
@@ -288,6 +294,8 @@ class VideoStudioController(
             asrApiKey = KeystoreSecretPrefs.getOrMigratePlaintext(appContext, prefs, KEY_ASR_API_KEY, SECRET_NAMESPACE, KEY_ASR_API_KEY),
             asrModel = prefs.getString(KEY_ASR_MODEL, "whisper-1") ?: "whisper-1",
             preferCloudAsr = prefs.getBoolean(KEY_PREFER_CLOUD_ASR, false),
+            voiceoverProvider = VideoVoiceoverSynthesizer.loadPreferredProvider(appContext),
+            customTtsConfig = OpenAiCompatibleTtsClient.loadConfig(appContext),
             azureTtsConfig = AzureSpeechTtsClient.loadConfig(appContext),
         ),
     )
@@ -1091,36 +1099,91 @@ class VideoStudioController(
         }
     }
 
-    fun saveAzureTtsConfig(region: String, apiKey: String, voice: String) {
-        val saved = AzureSpeechTtsClient.saveConfig(appContext, region, apiKey, voice)
+    fun saveCustomTtsConfig(
+        baseUrl: String,
+        apiKey: String,
+        model: String,
+        voice: String,
+        instructions: String,
+    ) {
+        val saved = OpenAiCompatibleTtsClient.saveConfig(appContext, baseUrl, apiKey, model, voice, instructions)
+        VideoVoiceoverSynthesizer.savePreferredProvider(appContext, VoiceoverProvider.CUSTOM_OPENAI)
         state = state.copy(
-            azureTtsConfig = saved,
+            voiceoverProvider = VoiceoverProvider.CUSTOM_OPENAI,
+            customTtsConfig = saved,
             syncBannerMessage = if (saved.isConfigured) {
-                "已保存微软 Azure 语音配置 · ${saved.region}"
+                "已保存通用配音配置 · ${saved.voice}"
             } else {
-                "已更新 Azure 语音配置"
+                "已更新通用配音配置"
             },
         )
     }
 
-    fun synthesizeVoiceover(
-        script: String,
+    fun saveAzureTtsConfig(
         region: String,
         apiKey: String,
         voice: String,
-        speed: Float,
+        style: String = "",
+        pitchSemitones: Float = 0f,
     ) {
+        val saved = AzureSpeechTtsClient.saveConfig(appContext, region, apiKey, voice, style, pitchSemitones)
+        VideoVoiceoverSynthesizer.savePreferredProvider(appContext, VoiceoverProvider.AZURE)
+        state = state.copy(
+            voiceoverProvider = VoiceoverProvider.AZURE,
+            azureTtsConfig = saved,
+            syncBannerMessage = if (saved.isConfigured) {
+                "已保存微软语音配置 · ${saved.region}"
+            } else {
+                "已更新微软语音配置"
+            },
+        )
+    }
+
+    internal fun synthesizeVoiceover(req: VoiceoverSubmitRequest) {
         val plan = state.plan ?: return
         val uri = state.sourceUri ?: return
         val previous = sessionScope ?: return
         if (state.isSynthesizingVoiceover || state.isApplyingPatch) return
-        val cleanScript = script.trim()
+        val cleanScript = req.script.trim()
         if (cleanScript.isEmpty()) return
 
-        val savedConfig = AzureSpeechTtsClient.saveConfig(appContext, region, apiKey, voice)
+        VideoVoiceoverSynthesizer.savePreferredProvider(appContext, req.provider)
+        val savedCustom = if (req.provider == VoiceoverProvider.CUSTOM_OPENAI) {
+            OpenAiCompatibleTtsClient.saveConfig(
+                appContext,
+                req.customBaseUrl,
+                req.customApiKey,
+                req.customModel,
+                req.customVoice,
+                req.customInstructions,
+            )
+        } else {
+            state.customTtsConfig
+        }
+        val savedAzure = if (req.provider == VoiceoverProvider.AZURE) {
+            AzureSpeechTtsClient.saveConfig(
+                appContext,
+                req.azureRegion,
+                req.azureApiKey,
+                req.azureVoice,
+                req.azureStyle,
+                req.azurePitchSemitones,
+            )
+        } else {
+            state.azureTtsConfig
+        }
+
+        val voiceForProvider = when (req.provider) {
+            VoiceoverProvider.CUSTOM_OPENAI -> savedCustom.voice
+            VoiceoverProvider.AZURE -> savedAzure.voice
+            VoiceoverProvider.LOCAL_KOKORO, VoiceoverProvider.AUTO -> req.localVoice
+        }
+
         val revision = beginOperation()
         state = state.copy(
-            azureTtsConfig = savedConfig,
+            voiceoverProvider = req.provider,
+            customTtsConfig = savedCustom,
+            azureTtsConfig = savedAzure,
             isSynthesizingVoiceover = true,
             errorMessage = null,
         )
@@ -1131,9 +1194,14 @@ class VideoStudioController(
                 val added = pipeline.synthesizeAndAttachVoiceover(
                     planId = plan.planId,
                     script = cleanScript,
-                    voice = savedConfig.voice,
-                    speed = speed,
-                    azureConfig = savedConfig,
+                    voice = voiceForProvider,
+                    speed = req.speed,
+                    provider = req.provider,
+                    pitchSemitones = if (req.provider == VoiceoverProvider.AZURE) savedAzure.pitchSemitones else null,
+                    style = if (req.provider == VoiceoverProvider.AZURE) savedAzure.style.ifBlank { null } else null,
+                    instructions = if (req.provider == VoiceoverProvider.CUSTOM_OPENAI) savedCustom.instructions.ifBlank { null } else null,
+                    customConfig = savedCustom,
+                    azureConfig = savedAzure,
                     scope = owner,
                 )
                 if (!operations.isCurrent(revision)) return@launch
@@ -1154,7 +1222,7 @@ class VideoStudioController(
                 if (operations.isCurrent(revision)) {
                     state = state.copy(
                         isSynthesizingVoiceover = false,
-                        errorMessage = failure.message ?: "微软在线配音合成失败",
+                        errorMessage = failure.message ?: "AI 配音合成失败",
                     )
                 }
             }

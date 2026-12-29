@@ -1207,3 +1207,49 @@ async fn rename_and_delete_session_cleans_up_json_and_contact_sheet_blobs() {
     let err = delete_session_core(&state, "vp_draft_mgmt").await.unwrap_err();
     assert_eq!(err.0, StatusCode::NOT_FOUND);
 }
+
+
+#[tokio::test]
+async fn voiceover_job_forwards_pitch_style_and_instructions_to_host_claim() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = test_state(dir.path());
+    seed(&state, "vp_vo_controls").await;
+
+    let state_bg = state.clone();
+    let handle = tokio::spawn(async move {
+        mcp::handle_mcp_tool(
+            &state_bg,
+            json!(99),
+            "video_session",
+            json!({
+                "action": "synthesize_voiceover",
+                "planId": "vp_vo_controls",
+                "script": "这是一条带音色与情绪控制的配音测试。",
+                "speaker": "Vivian",
+                "speed": 1.15,
+                "pitch": 2.0,
+                "style": "excited",
+                "instructions": "轻快自然的年轻女声，重点词稍微上扬"
+            }),
+        )
+        .await
+    });
+
+    // Wait briefly for the voiceover job to enqueue, then claim it as the Android host.
+    let mut claimed = None;
+    for _ in 0..40 {
+        if let Some(job) = jobs::claim_for_test(&state, "worker_vo_ctrl", jobs::JobKind::Voiceover).await {
+            claimed = Some(job);
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let job_json = claimed.expect("expected voiceover job");
+    assert_eq!(job_json["voiceoverSpeaker"], "Vivian");
+    assert_eq!(job_json["voiceoverStyle"], "excited");
+    assert_eq!(job_json["voiceoverInstructions"], "轻快自然的年轻女声，重点词稍微上扬");
+    let pitch = job_json["voiceoverPitch"].as_f64().unwrap();
+    assert!((pitch - 2.0).abs() < 0.01);
+
+    handle.abort();
+}

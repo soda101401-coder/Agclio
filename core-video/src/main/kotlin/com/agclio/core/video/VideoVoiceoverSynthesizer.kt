@@ -20,7 +20,43 @@ import kotlinx.coroutines.withContext
  * - Exact sentence-level timed [Token]s derived directly from synthesized PCM sample counts,
  *   serving as the timeline backbone for short-form script-to-montage editing and captions.
  */
+enum class VoiceoverProvider {
+    AUTO,
+    CUSTOM_OPENAI,
+    AZURE,
+    LOCAL_KOKORO,
+}
+
+data class LocalKokoroVoice(
+    val id: String,
+    val displayName: String,
+    val styleHint: String,
+)
+
 object VideoVoiceoverSynthesizer {
+    private const val PREFS_NAME = "agclio_video_voiceover_prefs"
+    private const val KEY_PROVIDER = "preferred_provider"
+
+    val LOCAL_KOKORO_VOICES: List<LocalKokoroVoice> = listOf(
+        LocalKokoroVoice("zf_xiaobei", "晓北（离线女声）", "清晰自然 · 纯本地"),
+        LocalKokoroVoice("zm_yunxi", "云希（离线男声）", "沉稳叙事 · 纯本地"),
+    )
+
+    fun loadPreferredProvider(context: Context): VoiceoverProvider {
+        val raw = context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_PROVIDER, null)
+            .orEmpty()
+        return VoiceoverProvider.entries.firstOrNull { it.name == raw } ?: VoiceoverProvider.AUTO
+    }
+
+    fun savePreferredProvider(context: Context, provider: VoiceoverProvider) {
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_PROVIDER, provider.name)
+            .apply()
+    }
 
     const val SAMPLE_RATE_HZ: Int = 24_000
     const val CHANNELS: Int = 1
@@ -32,6 +68,7 @@ object VideoVoiceoverSynthesizer {
         val contentUri: String,
         val probe: MediaProbe,
         val transcript: Transcript,
+        val providerLabel: String = "AI 配音",
     )
 
     /**
@@ -102,39 +139,165 @@ object VideoVoiceoverSynthesizer {
         speed: Float = 1.05f,
         pauseBetweenSentencesMs: Long = 160L,
         language: String = "zh",
+        provider: VoiceoverProvider? = null,
+        pitchSemitones: Float? = null,
+        style: String? = null,
+        instructions: String? = null,
+        customConfig: OpenAiCompatibleTtsConfig? = null,
         azureConfig: AzureSpeechTtsConfig? = null,
     ): VoiceoverResult {
+        val resolvedCustom = customConfig ?: OpenAiCompatibleTtsClient.loadConfig(context)
         val resolvedAzure = azureConfig ?: AzureSpeechTtsClient.loadConfig(context)
-        return if (resolvedAzure.isConfigured) {
-            synthesizeScriptAzure(
-                script = script,
-                outputFile = outputFile,
-                azureConfig = resolvedAzure,
-                voiceOverride = voice,
-                speed = speed,
-                pauseBetweenSentencesMs = pauseBetweenSentencesMs,
-                language = language,
-            )
-        } else {
-            val localVoice = voice?.takeIf { it.isNotBlank() && !AzureSpeechTtsClient.isAzureVoiceId(it) }
-                ?: "zf_xiaobei"
-            try {
-                synthesizeScript(
-                    context = context,
+        val effectiveProvider = provider ?: loadPreferredProvider(context)
+
+        val chosen = when (effectiveProvider) {
+            VoiceoverProvider.CUSTOM_OPENAI -> VoiceoverProvider.CUSTOM_OPENAI
+            VoiceoverProvider.AZURE -> VoiceoverProvider.AZURE
+            VoiceoverProvider.LOCAL_KOKORO -> VoiceoverProvider.LOCAL_KOKORO
+            VoiceoverProvider.AUTO -> when {
+                resolvedCustom.isConfigured -> VoiceoverProvider.CUSTOM_OPENAI
+                resolvedAzure.isConfigured -> VoiceoverProvider.AZURE
+                else -> VoiceoverProvider.LOCAL_KOKORO
+            }
+        }
+
+        return when (chosen) {
+            VoiceoverProvider.CUSTOM_OPENAI -> {
+                require(resolvedCustom.isConfigured) { "请先配置通用配音接口地址（如自托管 Qwen3-TTS / VoxCPM2 或 OpenAI 兼容地址）" }
+                synthesizeScriptCustomOpenAi(
                     script = script,
                     outputFile = outputFile,
-                    voice = localVoice,
+                    config = resolvedCustom,
+                    voiceOverride = voice,
                     speed = speed,
+                    instructionsOverride = instructions,
                     pauseBetweenSentencesMs = pauseBetweenSentencesMs,
                     language = language,
                 )
-            } catch (err: Exception) {
-                throw IllegalStateException(
-                    "尚未配置微软 Azure 语音 API（每月免费 50 万字），且本地离线配音不可用：${err.message ?: "未安装模型"}",
-                    err,
+            }
+            VoiceoverProvider.AZURE -> {
+                require(resolvedAzure.isConfigured) { "请先配置微软 Azure 语音服务区域与密钥" }
+                synthesizeScriptAzure(
+                    script = script,
+                    outputFile = outputFile,
+                    azureConfig = resolvedAzure,
+                    voiceOverride = voice,
+                    speed = speed,
+                    pitchSemitones = pitchSemitones ?: resolvedAzure.pitchSemitones,
+                    styleOverride = style,
+                    pauseBetweenSentencesMs = pauseBetweenSentencesMs,
+                    language = language,
                 )
             }
+            VoiceoverProvider.LOCAL_KOKORO, VoiceoverProvider.AUTO -> {
+                val localVoice = voice?.takeIf {
+                    it.isNotBlank() && !AzureSpeechTtsClient.isAzureVoiceId(it)
+                } ?: "zf_xiaobei"
+                try {
+                    synthesizeScript(
+                        context = context,
+                        script = script,
+                        outputFile = outputFile,
+                        voice = localVoice,
+                        speed = speed,
+                        pauseBetweenSentencesMs = pauseBetweenSentencesMs,
+                        language = language,
+                    )
+                } catch (err: Exception) {
+                    throw IllegalStateException(
+                        "尚未配置在线/自托管配音接口，且本地离线配音不可用：${err.message ?: "未安装模型"}",
+                        err,
+                    )
+                }
+            }
         }
+    }
+
+    /**
+     * Synthesizes [script] via any OpenAI-compatible `/v1/audio/speech` server (self-hosted
+     * Qwen3-TTS / VoxCPM2 / CosyVoice 3 or cloud API) with exact sentence-level timing.
+     */
+    suspend fun synthesizeScriptCustomOpenAi(
+        script: String,
+        outputFile: File,
+        config: OpenAiCompatibleTtsConfig,
+        voiceOverride: String? = null,
+        speed: Float = 1.05f,
+        instructionsOverride: String? = null,
+        pauseBetweenSentencesMs: Long = 160L,
+        language: String = "zh",
+    ): VoiceoverResult = withContext(Dispatchers.IO) {
+        val sentences = splitScriptSentences(script)
+        require(sentences.isNotEmpty()) { "配音文案不能为空" }
+
+        val pcmBuffer = ByteArrayOutputStream()
+        val tokens = mutableListOf<Token>()
+        val pauseBytes = ByteArray(
+            ((pauseBetweenSentencesMs.coerceIn(0L, 1_500L) * SAMPLE_RATE_HZ / 1000L) * BYTES_PER_SAMPLE).toInt(),
+        )
+
+        var cursorBytes = 0L
+        sentences.forEachIndexed { idx, sentence ->
+            val startMs = pcmBytesToDurationMs(cursorBytes)
+            val sentencePcm = OpenAiCompatibleTtsClient.synthesizeSentencePcm(
+                config = config,
+                text = sentence,
+                voiceOverride = voiceOverride,
+                speed = speed.coerceIn(0.6f, 1.8f),
+                instructionsOverride = instructionsOverride,
+            )
+            val alignedLen = sentencePcm.size and 1.inv()
+            if (alignedLen > 0) {
+                pcmBuffer.write(sentencePcm, 0, alignedLen)
+                cursorBytes += alignedLen.toLong()
+            }
+            val endMs = pcmBytesToDurationMs(cursorBytes).coerceAtLeast(startMs + 100L)
+            tokens += Token(
+                id = idx,
+                text = sentence,
+                startMs = startMs,
+                endMs = endMs,
+                kind = TokenKind.WORD,
+                deleted = false,
+                confidence = 1.0f,
+                timingAccuracy = "custom_tts_exact",
+            )
+            if (idx < sentences.lastIndex && pauseBytes.isNotEmpty()) {
+                pcmBuffer.write(pauseBytes)
+                cursorBytes += pauseBytes.size.toLong()
+            }
+        }
+
+        val pcmBytes = pcmBuffer.toByteArray()
+        check(pcmBytes.isNotEmpty()) { "通用配音接口未生成有效音频数据" }
+
+        outputFile.parentFile?.mkdirs()
+        FileOutputStream(outputFile).use { fos ->
+            fos.write(buildWavHeader(pcmBytes.size))
+            fos.write(pcmBytes)
+        }
+
+        val durationMs = pcmBytesToDurationMs(pcmBytes.size.toLong()).coerceAtLeast(1L)
+        val uriString = Uri.fromFile(outputFile).toString()
+        val probe = MediaProbe(
+            durationMs = durationMs,
+            width = 0,
+            height = 0,
+            fps = 0f,
+            hasAudio = true,
+            isHdr = false,
+            rotationDegrees = 0,
+            fileName = outputFile.name,
+            contentUri = uriString,
+        )
+        val voiceTag = voiceOverride?.trim()?.ifEmpty { null } ?: config.voice.trim().ifEmpty { "自定义" }
+        VoiceoverResult(
+            wavFile = outputFile,
+            contentUri = uriString,
+            probe = probe,
+            transcript = Transcript(language = language, tokens = tokens),
+            providerLabel = "通用配音 · $voiceTag",
+        )
     }
 
     /**
@@ -147,6 +310,8 @@ object VideoVoiceoverSynthesizer {
         azureConfig: AzureSpeechTtsConfig,
         voiceOverride: String? = null,
         speed: Float = 1.05f,
+        pitchSemitones: Float = azureConfig.pitchSemitones,
+        styleOverride: String? = null,
         pauseBetweenSentencesMs: Long = 160L,
         language: String = "zh",
     ): VoiceoverResult = withContext(Dispatchers.IO) {
@@ -170,6 +335,8 @@ object VideoVoiceoverSynthesizer {
                 voiceOverride = voiceOverride,
                 speed = speed.coerceIn(0.6f, 1.8f),
                 pauseBetweenSentencesMs = pauseBetweenSentencesMs,
+                pitchSemitones = pitchSemitones,
+                styleOverride = styleOverride,
             )
             // Ensure 16-bit PCM sample alignment (even byte count).
             val alignedLen = batchPcm.size and 1.inv()
@@ -231,11 +398,14 @@ object VideoVoiceoverSynthesizer {
             fileName = outputFile.name,
             contentUri = uriString,
         )
+        val resolvedVoice = voiceOverride?.takeIf { AzureSpeechTtsClient.isAzureVoiceId(it) } ?: azureConfig.voice
+        val voiceName = AzureSpeechTtsClient.CURATED_VOICES.firstOrNull { it.id == resolvedVoice }?.displayName ?: resolvedVoice
         VoiceoverResult(
             wavFile = outputFile,
             contentUri = uriString,
             probe = probe,
             transcript = Transcript(language = language, tokens = tokens),
+            providerLabel = "微软配音 · $voiceName",
         )
     }
 
@@ -316,11 +486,13 @@ object VideoVoiceoverSynthesizer {
             fileName = outputFile.name,
             contentUri = uriString,
         )
+        val voiceName = LOCAL_KOKORO_VOICES.firstOrNull { it.id == voice }?.displayName ?: voice
         VoiceoverResult(
             wavFile = outputFile,
             contentUri = uriString,
             probe = probe,
             transcript = Transcript(language = language, tokens = tokens),
+            providerLabel = "本地配音 · $voiceName",
         )
     }
 }

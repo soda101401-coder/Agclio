@@ -4,7 +4,7 @@ pub(super) const VIDEO_MCP_INSTRUCTIONS: &str = "agclio-video fast workflow:\n\
 - Start in ONE call: call video_storyboard(action=\"get_edit_brief\", includeContactSheets=true) to get active version, layout lock, packed transcript, narrationBeats, BGM profile, shot cards, timeline summary, and 3x3 contact sheets together (omit planId to target latest active session).\n\
 - Batch edits in ONE call: after reading contact sheets, call video_storyboard(action=\"upsert_shots\", shots=[...], sheet={...}, compile=true) or set_sheet(sheet={...}, compile=true) to label, arrange, and compile a new version atomically; use video_plan(patches=[...]) for multi-step tweaks.\n\
 - Listen to tone, sound events or a mix with video_session(action=\"listen_audio\", startMs=12000, endMs=18000). Use assetId for source media or pass the exported fileUri as filePath for a mix. Clients without audio input use includeAudio=false for local analysis.\n\
-- Voiceover & offline transcription: video_session(action=\"synthesize_voiceover\") generates Azure/local TTS voiceover; video_session(action=\"transcribe_media\") extracts full audio from any session asset or standalone local video/audio filePath and runs offline SenseVoice speech-to-text to return clean text, timed transcript, and extracted audio file path.\n\
+- Voiceover & offline transcription: video_session(action=\"synthesize_voiceover\") generates controllable TTS voiceover (OpenAI-compatible self-hosted Qwen3-TTS/VoxCPM2, Azure Speech with style/pitch, or local Kokoro fallback); video_session(action=\"transcribe_media\") extracts full audio from any session asset or standalone local video/audio filePath and runs offline SenseVoice speech-to-text to return clean text, timed transcript, and extracted audio file path.\n\
 - Export in ONE call: call video_export(..., waitSeconds=45) so Android Media3 finishes and returns the verified artifact + QA without polling loops (pass waitSeconds=0 only for fire-and-forget).\n\
 - Other tools: video_trends reads Trend Browser snapshots; video_inspect fetches on-demand source frames/scenes; video_transcript reads detailed transcripts or captionSheet; video_session also handles list/latest/add_asset/undo/select_version.";
 
@@ -34,7 +34,10 @@ pub(super) fn tool_definitions() -> Value {
                     "asset": { "type": "object", "description": "Media asset to register when action is add_asset ({assetId, kind: video|image|audio, probe, label, audioProfile})." },
                     "script": { "type": "string", "description": "Narration script text to synthesize into a 24kHz WAV voiceover + exact sentence-timed transcript and attach as primary voiceover (uses configured official Microsoft Azure Speech online TTS first, falling back to local Kokoro)." },
                     "speaker": { "type": "string", "description": "Optional voice ID for synthesize_voiceover, e.g. Azure neural voices (zh-CN-XiaoxiaoNeural, zh-CN-YunxiNeural, zh-CN-YunjianNeural, zh-CN-YunyangNeural) or local Kokoro voice ID; omit to use the user's configured default voice." },
-                    "speed": { "type": "number", "description": "Optional speech speed multiplier (0.7..1.5, default 1.05) for synthesize_voiceover." }
+                    "speed": { "type": "number", "description": "Optional speech speed multiplier (0.7..1.5, default 1.05) for synthesize_voiceover." },
+                    "pitch": { "type": "number", "description": "Optional pitch adjustment in semitones (-6.0..6.0, default 0) for synthesize_voiceover (supported on Azure Speech)." },
+                    "style": { "type": "string", "description": "Optional speaking style for synthesize_voiceover, e.g. narration-relaxed, cheerful, excited, newscast, calm (Azure Speech)." },
+                    "instructions": { "type": "string", "description": "Optional natural-language timbre/emotion/rhythm instruction for synthesize_voiceover (OpenAI-compatible models such as Qwen3-TTS VoiceDesign, VoxCPM2, gpt-4o-mini-tts)." }
                 },
                 "required": ["action"]
             }

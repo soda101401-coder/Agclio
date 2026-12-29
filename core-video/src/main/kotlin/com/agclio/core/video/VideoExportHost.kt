@@ -65,6 +65,9 @@ internal data class ClaimedVoiceoverJob(
     val voiceoverScript: String,
     val voiceoverSpeaker: String? = null,
     val voiceoverSpeed: Float? = null,
+    val voiceoverPitch: Float? = null,
+    val voiceoverStyle: String? = null,
+    val voiceoverInstructions: String? = null,
 ) {
     fun validate(): ClaimedVoiceoverJob {
         require(jobId.isNotBlank() && planId.isNotBlank() && voiceoverScript.isNotBlank()) {
@@ -385,6 +388,9 @@ object VideoExportHost {
             outputFile = wavFile,
             voice = spec.voiceoverSpeaker?.takeIf { it.isNotBlank() },
             speed = spec.voiceoverSpeed?.coerceIn(0.7f, 1.5f) ?: 1.05f,
+            pitchSemitones = spec.voiceoverPitch?.coerceIn(-6f, 6f),
+            style = spec.voiceoverStyle?.takeIf { it.isNotBlank() },
+            instructions = spec.voiceoverInstructions?.takeIf { it.isNotBlank() },
         )
         val audioProfile = AudioBeatAnalyzer.analyzeWav(synthesized.wavFile)
         JSONObject().apply {
@@ -395,7 +401,7 @@ object VideoExportHost {
             if (audioProfile != null) {
                 put("audioProfile", JSONObject(VideoBridgeClient.json.encodeToString(audioProfile)))
             }
-            put("label", "AI 配音")
+            put("label", synthesized.providerLabel)
         }
     }
 }

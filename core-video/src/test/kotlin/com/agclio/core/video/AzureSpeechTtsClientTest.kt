@@ -126,4 +126,65 @@ class AzureSpeechTtsClientTest {
         assertTrue(aligned.timings[1].first in 2480L..2520L)
         assertEquals(3100L, aligned.timings[1].second)
     }
+
+    @Test
+    fun formatsAzurePitchAndExpressAsStyleInSsml() {
+        assertEquals(null, AzureSpeechTtsClient.formatProsodyPitch(0f))
+        assertEquals("+2st", AzureSpeechTtsClient.formatProsodyPitch(2f))
+        assertEquals("-1.5st", AzureSpeechTtsClient.formatProsodyPitch(-1.5f))
+
+        val ssml = AzureSpeechTtsClient.buildSsml(
+            text = "欢迎来到直播间！",
+            voiceName = "zh-CN-XiaoxiaoNeural",
+            speed = 1.1f,
+            pitchSemitones = 2f,
+            style = "excited",
+        )
+        assertTrue(ssml.contains("xmlns:mstts='http://www.w3.org/2001/mstts'"))
+        assertTrue(ssml.contains("<mstts:express-as style='excited'>"))
+        assertTrue(ssml.contains("pitch='+2st'"))
+    }
+
+    @Test
+    fun normalizesOpenAiCompatibleUrlsRequestsAndResamples48kWav() {
+        assertEquals(
+            "http://127.0.0.1:8000/v1/audio/speech",
+            OpenAiCompatibleTtsClient.buildEndpointUrl("http://127.0.0.1:8000/"),
+        )
+        assertEquals(
+            "https://api.openai.com/v1/audio/speech",
+            OpenAiCompatibleTtsClient.buildEndpointUrl("https://api.openai.com/v1"),
+        )
+        val req = OpenAiCompatibleTtsClient.buildRequestJson(
+            text = "今天分享三个实用技巧。",
+            model = "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
+            voice = "Vivian",
+            speed = 1.1f,
+            instructions = "轻快自然的年轻女声",
+        )
+        assertTrue(req.contains("\"response_format\":\"pcm\""))
+        assertTrue(req.contains("轻快自然的年轻女声"))
+
+        // Build a synthetic 48 kHz mono 16-bit WAV (480 samples = 10ms) and verify resample to 24 kHz (240 samples = 480 bytes).
+        val srcSamples = 480
+        val dataBytes = srcSamples * 2
+        val wav = java.nio.ByteBuffer.allocate(44 + dataBytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray(Charsets.US_ASCII))
+            putInt(36 + dataBytes)
+            put("WAVE".toByteArray(Charsets.US_ASCII))
+            put("fmt ".toByteArray(Charsets.US_ASCII))
+            putInt(16)
+            putShort(1)
+            putShort(1)
+            putInt(48_000)
+            putInt(48_000 * 2)
+            putShort(2)
+            putShort(16)
+            put("data".toByteArray(Charsets.US_ASCII))
+            putInt(dataBytes)
+            repeat(srcSamples) { putShort(1000) }
+        }.array()
+        val normalized = OpenAiCompatibleTtsClient.normalizeTo24kMonoPcm(wav)
+        assertEquals(240 * 2, normalized.size)
+    }
 }

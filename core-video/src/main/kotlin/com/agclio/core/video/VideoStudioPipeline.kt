@@ -271,11 +271,16 @@ class VideoStudioPipeline(
         }
     }
 
-    suspend fun synthesizeAndAttachVoiceover(
+        suspend fun synthesizeAndAttachVoiceover(
         planId: String,
         script: String,
         voice: String? = null,
         speed: Float = 1.05f,
+        provider: VoiceoverProvider? = null,
+        pitchSemitones: Float? = null,
+        style: String? = null,
+        instructions: String? = null,
+        customConfig: OpenAiCompatibleTtsConfig? = null,
         azureConfig: AzureSpeechTtsConfig? = null,
         scope: VideoBridgeClient.Scope? = null,
     ): VideoBridgeClient.AddedAssetResult {
@@ -289,6 +294,11 @@ class VideoStudioPipeline(
                 outputFile = wavFile,
                 voice = voice,
                 speed = speed,
+                provider = provider,
+                pitchSemitones = pitchSemitones,
+                style = style,
+                instructions = instructions,
+                customConfig = customConfig,
                 azureConfig = azureConfig,
             )
         } catch (err: Exception) {
@@ -296,11 +306,7 @@ class VideoStudioPipeline(
             throw err
         }
         val audioProfile = runCatching { AudioBeatAnalyzer.analyzeWav(synthesized.wavFile) }.getOrNull()
-        val voiceLabel = AzureSpeechTtsClient.CURATED_VOICES
-            .firstOrNull { it.id == (voice ?: azureConfig?.voice) }
-            ?.displayName
-            ?.let { "微软配音 · $it" }
-            ?: "在线 AI 配音"
+        val voiceLabel = synthesized.providerLabel
         return try {
             bridgeClient.addAsset(
                 planId = planId,

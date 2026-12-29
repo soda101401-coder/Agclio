@@ -480,9 +480,12 @@ fun VideoStudioScreen(
         VideoStudioSheet.VOICEOVER -> {
             if (state.plan != null) {
                 VideoVoiceoverSheet(
-                    initialConfig = state.azureTtsConfig,
+                    initialProvider = state.voiceoverProvider,
+                    initialCustomConfig = state.customTtsConfig,
+                    initialAzureConfig = state.azureTtsConfig,
                     isSynthesizing = state.isSynthesizingVoiceover,
-                    onSaveConfig = controller::saveAzureTtsConfig,
+                    onSaveCustomConfig = controller::saveCustomTtsConfig,
+                    onSaveAzureConfig = controller::saveAzureTtsConfig,
                     onSynthesize = controller::synthesizeVoiceover,
                     onDismiss = controller::dismissSheet,
                 )

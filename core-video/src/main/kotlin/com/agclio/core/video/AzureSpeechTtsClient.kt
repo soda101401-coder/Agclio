@@ -22,10 +22,17 @@ data class AzureSpeechVoice(
     val styleHint: String,
 )
 
+data class AzureSpeechStyle(
+    val id: String,
+    val displayName: String,
+)
+
 data class AzureSpeechTtsConfig(
     val region: String = DEFAULT_REGION,
     val apiKey: String = "",
     val voice: String = DEFAULT_VOICE,
+    val style: String = "",
+    val pitchSemitones: Float = 0f,
 ) {
     val isConfigured: Boolean
         get() = apiKey.trim().isNotEmpty() && region.trim().isNotEmpty()
@@ -46,7 +53,9 @@ object AzureSpeechTtsClient {
     private const val PREFS_NAME = "agclio_video_azure_tts"
     private const val SECRET_NAMESPACE = "video_azure_tts"
     private const val KEY_REGION = "region"
-    private const val KEY_VOICE = "voice"
+        private const val KEY_VOICE = "voice"
+    private const val KEY_STYLE = "style"
+    private const val KEY_PITCH = "pitch_semitones"
     private const val KEY_API_KEY = "api_key"
 
     private const val OUTPUT_FORMAT_24K_PCM = "raw-24khz-16bit-mono-pcm"
@@ -61,6 +70,15 @@ object AzureSpeechTtsClient {
         AzureSpeechVoice("zh-CN-YunxiaNeural", "云夏", "清亮少年男声 · 故事动漫"),
         AzureSpeechVoice("zh-CN-liaoning-XiaobeiNeural", "晓北", "东北方言女声 · 幽默口播"),
         AzureSpeechVoice("zh-CN-shaanxi-XiaoniNeural", "晓妮", "陕西方言女声 · 趣味解说"),
+    )
+
+    val CURATED_STYLES: List<AzureSpeechStyle> = listOf(
+        AzureSpeechStyle("", "默认"),
+        AzureSpeechStyle("narration-relaxed", "轻松解说"),
+        AzureSpeechStyle("cheerful", "热情活泼"),
+        AzureSpeechStyle("excited", "激昂带货"),
+        AzureSpeechStyle("newscast", "专业播报"),
+        AzureSpeechStyle("calm", "沉稳冷静"),
     )
 
     private val httpClient: OkHttpClient by lazy {
@@ -89,21 +107,46 @@ object AzureSpeechTtsClient {
             SECRET_NAMESPACE,
             KEY_API_KEY,
         ).trim()
-        return AzureSpeechTtsConfig(region = region, apiKey = apiKey, voice = voice)
+        val style = prefs.getString(KEY_STYLE, "")?.trim().orEmpty()
+        val pitchSemitones = prefs.getFloat(KEY_PITCH, 0f).coerceIn(-6f, 6f)
+        return AzureSpeechTtsConfig(
+            region = region,
+            apiKey = apiKey,
+            voice = voice,
+            style = style,
+            pitchSemitones = pitchSemitones,
+        )
     }
 
-    fun saveConfig(context: Context, region: String, apiKey: String, voice: String): AzureSpeechTtsConfig {
+    fun saveConfig(
+        context: Context,
+        region: String,
+        apiKey: String,
+        voice: String,
+        style: String = "",
+        pitchSemitones: Float = 0f,
+    ): AzureSpeechTtsConfig {
         val app = context.applicationContext
         val cleanRegion = normalizeRegion(region).ifEmpty { AzureSpeechTtsConfig.DEFAULT_REGION }
         val cleanVoice = voice.trim().ifEmpty { AzureSpeechTtsConfig.DEFAULT_VOICE }
+        val cleanStyle = style.trim()
+        val cleanPitch = pitchSemitones.coerceIn(-6f, 6f)
         val cleanKey = apiKey.trim()
         KeystoreSecretPrefs.set(app, SECRET_NAMESPACE, KEY_API_KEY, cleanKey)
         app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putString(KEY_REGION, cleanRegion)
             .putString(KEY_VOICE, cleanVoice)
+            .putString(KEY_STYLE, cleanStyle)
+            .putFloat(KEY_PITCH, cleanPitch)
             .remove(KEY_API_KEY)
             .apply()
-        return AzureSpeechTtsConfig(region = cleanRegion, apiKey = cleanKey, voice = cleanVoice)
+        return AzureSpeechTtsConfig(
+            region = cleanRegion,
+            apiKey = cleanKey,
+            voice = cleanVoice,
+            style = cleanStyle,
+            pitchSemitones = cleanPitch,
+        )
     }
 
     /** Normalizes an Azure region slug (e.g. `East Asia` -> `eastasia`) or preserves a full HTTPS URL. */
@@ -141,6 +184,19 @@ object AzureSpeechTtsClient {
         }
     }
 
+    /** Formats a pitch offset in semitones (`-6.0..+6.0`) as SSML `<prosody pitch="...">`, or null when neutral. */
+    internal fun formatProsodyPitch(pitchSemitones: Float): String? {
+        val clamped = pitchSemitones.coerceIn(-6f, 6f)
+        if (abs(clamped) < 0.25f) return null
+        val roundedHalf = (clamped * 2f).roundToInt() / 2f
+        val text = if (roundedHalf % 1f == 0f) {
+            roundedHalf.toInt().toString()
+        } else {
+            String.format(java.util.Locale.US, "%.1f", roundedHalf)
+        }
+        return if (roundedHalf > 0f) "+${text}st" else "${text}st"
+    }
+
     internal fun escapeXml(text: String): String = buildString(text.length + 16) {
         for (ch in text) {
             when (ch) {
@@ -173,8 +229,20 @@ object AzureSpeechTtsClient {
     private const val MAX_SENTENCES_PER_BATCH = 4
     private const val MAX_CHARS_PER_BATCH = 260
 
-    internal fun buildSsml(text: String, voiceName: String, speed: Float = 1.0f): String =
-        buildBatchSsml(listOf(text), voiceName = voiceName, speed = speed, pauseBetweenSentencesMs = 0L)
+    internal fun buildSsml(
+        text: String,
+        voiceName: String,
+        speed: Float = 1.0f,
+        pitchSemitones: Float = 0f,
+        style: String? = null,
+    ): String = buildBatchSsml(
+        sentences = listOf(text),
+        voiceName = voiceName,
+        speed = speed,
+        pauseBetweenSentencesMs = 0L,
+        pitchSemitones = pitchSemitones,
+        style = style,
+    )
 
     /**
      * Groups sentences into small batches (up to [maxSentencesPerBatch] sentences and
@@ -214,10 +282,14 @@ object AzureSpeechTtsClient {
         voiceName: String,
         speed: Float = 1.0f,
         pauseBetweenSentencesMs: Long = 160L,
+        pitchSemitones: Float = 0f,
+        style: String? = null,
     ): String {
         val cleanVoice = voiceName.trim().ifEmpty { AzureSpeechTtsConfig.DEFAULT_VOICE }
         val locale = inferVoiceLocale(cleanVoice)
         val rate = formatProsodyRate(speed)
+        val pitchAttr = formatProsodyPitch(pitchSemitones)?.let { " pitch='$it'" }.orEmpty()
+        val cleanStyle = style?.trim().orEmpty()
         val breakMs = pauseBetweenSentencesMs.coerceIn(0L, 1_500L)
         val body = buildString {
             sentences.forEachIndexed { idx, s ->
@@ -227,10 +299,15 @@ object AzureSpeechTtsClient {
                 }
             }
         }
-        return "<speak version='1.0' xml:lang='$locale'>" +
-            "<voice name='${escapeXml(cleanVoice)}'>" +
-            "<prosody rate='$rate'>$body</prosody>" +
-            "</voice></speak>"
+        val prosody = "<prosody rate='$rate'$pitchAttr>$body</prosody>"
+        val inner = if (cleanStyle.isNotEmpty()) {
+            "<mstts:express-as style='${escapeXml(cleanStyle)}'>$prosody</mstts:express-as>"
+        } else {
+            prosody
+        }
+        val ns = if (cleanStyle.isNotEmpty()) " xmlns:mstts='http://www.w3.org/2001/mstts'" else ""
+        return "<speak version='1.0'$ns xml:lang='$locale'>" +
+            "<voice name='${escapeXml(cleanVoice)}'>$inner</voice></speak>"
     }
 
     /**
@@ -445,12 +522,16 @@ object AzureSpeechTtsClient {
         text: String,
         voiceOverride: String? = null,
         speed: Float = 1.0f,
+        pitchSemitones: Float = config.pitchSemitones,
+        styleOverride: String? = null,
     ): ByteArray = synthesizeBatchPcm(
         config = config,
         sentences = listOf(text),
         voiceOverride = voiceOverride,
         speed = speed,
         pauseBetweenSentencesMs = 0L,
+        pitchSemitones = pitchSemitones,
+        styleOverride = styleOverride,
     )
 
     /**
@@ -463,16 +544,21 @@ object AzureSpeechTtsClient {
         voiceOverride: String? = null,
         speed: Float = 1.0f,
         pauseBetweenSentencesMs: Long = 160L,
+        pitchSemitones: Float = config.pitchSemitones,
+        styleOverride: String? = null,
     ): ByteArray = withContext(Dispatchers.IO) {
         val apiKey = config.apiKey.trim()
         require(apiKey.isNotEmpty()) { "请先配置 Azure 语音服务 API Key" }
         val url = buildEndpointUrl(config.region)
         val voice = voiceOverride?.takeIf { isAzureVoiceId(it) } ?: config.voice
+        val effectiveStyle = styleOverride?.trim()?.ifEmpty { null } ?: config.style.trim().ifEmpty { null }
         val ssml = buildBatchSsml(
             sentences = sentences,
             voiceName = voice,
             speed = speed,
             pauseBetweenSentencesMs = pauseBetweenSentencesMs,
+            pitchSemitones = pitchSemitones,
+            style = effectiveStyle,
         )
 
         var attempt = 0

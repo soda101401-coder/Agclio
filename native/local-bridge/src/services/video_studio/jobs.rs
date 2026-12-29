@@ -38,6 +38,9 @@ struct VoiceoverWork {
     script: String,
     speaker: Option<String>,
     speed: Option<f32>,
+    pitch: Option<f32>,
+    style: Option<String>,
+    instructions: Option<String>,
     result: Option<oneshot::Sender<Result<VoiceoverReceipt, EditError>>>,
 }
 
@@ -292,6 +295,9 @@ pub(super) async fn synthesize_voiceover(
     script: String,
     speaker: Option<String>,
     speed: Option<f32>,
+    pitch: Option<f32>,
+    style: Option<String>,
+    instructions: Option<String>,
 ) -> Result<VoiceoverReceipt, EditError> {
     if state.host_requests.is_none() {
         return Err(edit_error(
@@ -333,6 +339,9 @@ pub(super) async fn synthesize_voiceover(
                     script: trimmed,
                     speaker,
                     speed,
+                    pitch,
+                    style,
+                    instructions,
                     result: Some(tx),
                 }),
                 transcribe: None,
@@ -560,6 +569,12 @@ struct ClaimedJob {
     #[serde(skip_serializing_if="Option::is_none")]
     voiceover_speed:Option<f32>,
     #[serde(skip_serializing_if="Option::is_none")]
+    voiceover_pitch:Option<f32>,
+    #[serde(skip_serializing_if="Option::is_none")]
+    voiceover_style:Option<String>,
+    #[serde(skip_serializing_if="Option::is_none")]
+    voiceover_instructions:Option<String>,
+    #[serde(skip_serializing_if="Option::is_none")]
     transcribe_source_uri:Option<String>,
     #[serde(skip_serializing_if="Option::is_none")]
     transcribe_file_path:Option<String>,
@@ -591,6 +606,9 @@ fn claimed(entry:&Entry)->Result<ClaimedJob,EditError>{
         voiceover_script:entry.voiceover.as_ref().map(|v|v.script.clone()),
         voiceover_speaker:entry.voiceover.as_ref().and_then(|v|v.speaker.clone()),
         voiceover_speed:entry.voiceover.as_ref().and_then(|v|v.speed),
+        voiceover_pitch:entry.voiceover.as_ref().and_then(|v|v.pitch),
+        voiceover_style:entry.voiceover.as_ref().and_then(|v|v.style.clone()),
+        voiceover_instructions:entry.voiceover.as_ref().and_then(|v|v.instructions.clone()),
         transcribe_source_uri:entry.transcribe.as_ref().and_then(|t|t.request.source_uri.clone()),
         transcribe_file_path:entry.transcribe.as_ref().and_then(|t|t.request.file_path.clone()),
         transcribe_language:entry.transcribe.as_ref().map(|t|t.request.language.clone()),
