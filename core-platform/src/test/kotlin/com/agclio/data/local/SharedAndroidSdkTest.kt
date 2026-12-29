@@ -25,7 +25,7 @@ class SharedAndroidSdkTest {
         return root.canonicalFile
     }
 
-    @Test fun sdkImportIsIndependentOfStoreAndExecutor() {
+    @Test fun sdkImportUsesZeroCopyReadOnlyStoreLinksAndPrunesLegacyCopies() {
         val store = File(temp.root, "components")
         val ubuntu = temp.newFolder("ubuntu")
         val debian = temp.newFolder("debian")
@@ -37,24 +37,30 @@ class SharedAndroidSdkTest {
             "build-tools/36.0.0/source.properties"))
         val platform = release(store, SharedTool.ANDROID_PLATFORM_36, "r1", emptyList())
         File(platform, SharedTool.ANDROID_PLATFORM_36.entryPath).setExecutable(false)
-        assertNull(SharedAndroidSdk.localLayout(ubuntu))
+        // Seed a legacy physical duplicate inside guest rootfs to verify automatic reclamation.
+        val legacyCopy = File(ubuntu, "opt/agclio/sdk-components/android-platform-36/linux-arm64/r1/dummy").apply {
+            parentFile!!.mkdirs()
+            writeText("legacy-copy")
+        }
+        assertNull(SharedAndroidSdk.localLayout(ubuntu, store))
         val view = SharedAndroidSdk.installFromStore(store, ubuntu)
-        assertEquals(view, SharedAndroidSdk.localLayout(ubuntu))
-        assertTrue(view.mounts.isEmpty())
+        assertEquals(view, SharedAndroidSdk.localLayout(ubuntu, store))
+        assertEquals(listOf(SharedTools.Mount(store.canonicalFile.absolutePath, SharedTools.STORE_GUEST_ROOT, pathEntry = "")), view.mounts)
+        assertFalse(legacyCopy.exists())
         val aapt = File(view.hostRoot, "build-tools/36.0.0/aapt2")
         assertTrue(Files.isSymbolicLink(aapt.toPath()))
-        assertTrue(aapt.canonicalFile.toPath().startsWith(ubuntu.toPath()))
-        assertFalse(Files.readSymbolicLink(aapt.toPath()).isAbsolute)
+        assertEquals(
+            "${SharedTools.STORE_GUEST_ROOT}/android-build-tools/linux-arm64/platform-tools-36.0.0/bin/aapt2",
+            Files.readSymbolicLink(aapt.toPath()).toString(),
+        )
         for (policy in LinuxExecPolicy.entries) {
             val bound = SharedTools.binding(store, LinuxTerminalRuntime.UBUNTU, policy, guestRoot = ubuntu)
             assertEquals(view, bound.sdk)
-            assertTrue(bound.encodedMounts().isEmpty())
+            assertEquals(1, bound.mounts.size)
             assertTrue(bound.compatibleWith(policy, RuntimeLibc.GLIBC))
             bound.requireComponents(LinuxExecutorRequirements(sharedSdk = true))
         }
-        assertNull(SharedAndroidSdk.localLayout(debian))
-        release(store, SharedTool.ANDROID_PLATFORM_36, "r2", emptyList())
-        assertEquals(view, SharedAndroidSdk.localLayout(ubuntu))
+        assertNull(SharedAndroidSdk.localLayout(debian, store))
         val ndk = "ndk/28.2.13676358"
         release(store, SharedTool.ANDROID_NDK_28, "28.2.13676358-v1.0.0-build2-fixture",
             listOf("$ndk/ndk-build", "$ndk/build/cmake/android.toolchain.cmake"))
@@ -62,12 +68,13 @@ class SharedAndroidSdkTest {
         assertEquals("${updated.guestRoot}/$ndk", updated.guestNdkBuild)
         assertEquals("-DCMAKE_TOOLCHAIN_FILE=${updated.guestNdkBuild}/build/cmake/android.toolchain.cmake",
             updated.cmakeToolchainArgument())
-        assertEquals(updated, SharedAndroidSdk.localLayout(ubuntu))
+        assertEquals(updated, SharedAndroidSdk.localLayout(ubuntu, store))
         assertNotEquals(view.hostRoot, updated.hostRoot)
-        assertTrue(view.hostRoot.isDirectory)
-        assertEquals(updated, SharedAndroidSdk.localLayout(ubuntu))
+        // Old view directory is pruned so stale SDK views do not accumulate.
+        assertFalse(view.hostRoot.exists())
+        assertEquals(updated, SharedAndroidSdk.localLayout(ubuntu, store))
+        // Removing store invalidates zero-copy layout resolution.
         assertTrue(store.deleteRecursively())
-        assertTrue(aapt.canExecute())
-        assertEquals(updated, SharedAndroidSdk.localLayout(ubuntu))
+        assertNull(SharedAndroidSdk.localLayout(ubuntu, store))
     }
 }

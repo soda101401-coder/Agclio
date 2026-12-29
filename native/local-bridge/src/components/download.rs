@@ -102,7 +102,11 @@ where
             }
             if verify_cached_archive(&cache, &rel.sha, limit)? {
                 log("Reusing verified download; extracting");
-                return extract(&cache);
+                let result = extract(&cache);
+                if result.is_ok() {
+                    let _ = fs::remove_file(&cache);
+                }
+                return result;
             }
             fs::remove_file(&cache).map_err(|e| e.to_string())?;
         }
@@ -179,5 +183,9 @@ where
         let _ = fs::remove_file(&partial);
         return Err(err);
     }
-    extract(&cache)
+    let result = extract(&cache);
+    if result.is_ok() {
+        let _ = fs::remove_file(&cache);
+    }
+    result
 }

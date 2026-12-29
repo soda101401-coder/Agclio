@@ -71,8 +71,16 @@ private suspend fun <T> SharedTools.inspectSelectedEnvironment(
 internal fun SharedTools.environmentRequest(context:Context, env:SharedTools.EnvironmentTarget):JSONObject {
     val distro=checkNotNull(env.distro){"Shared tool inventory requires an independent Linux runtime"}
     val root=LinuxEnvironmentManager.rootfs(context,distro).canonicalFile
-    return JSONObject().put("runtimeId",env.id).put("root",root.absolutePath).put("abi",env.abi)
+    val request=JSONObject().put("runtimeId",env.id).put("root",root.absolutePath).put("abi",env.abi)
         .put("libc",env.libc.name.lowercase()).put("crestBacking",LinuxSystemBindings.executorOwner(root)==LinuxExecutor.CREST.name)
+    if (env.libc == RuntimeLibc.GLIBC) {
+        val store=root(context)
+        if (java.nio.file.Files.exists(store.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS) &&
+            store.isDirectory && store.canonicalFile == store.absoluteFile) {
+            request.put("componentsRoot", store.canonicalFile.absolutePath)
+        }
+    }
+    return request
 }
 
 internal suspend fun SharedTools.environmentCommand(context:Context,env:SharedTools.EnvironmentTarget,request:JSONObject=environmentRequest(context,env)):JSONObject {
@@ -90,8 +98,14 @@ internal suspend fun SharedTools.readEnvironment(context:Context,env:SharedTools
     fun paths(key:String):Map<SharedTool,String>{val obj=data.getJSONObject(key);return SharedTool.entries.mapNotNull{tool->text(obj,tool.id)?.let{tool to it}}.toMap()}
     val items=data.getJSONArray("tools")
     val tools=(0 until items.length()).map{i->val item=items.getJSONObject(i);SharedTools.EnvToolStatus(env.id,item.getString("toolId"),item.getBoolean("installed"),text(item,"path"),text(item,"version"),item.getBoolean("compatible"),item.getBoolean("managedImport"),text(item,"hostPath"))}
+    val storeDir=root(context)
+    val storeMounts=if (env.libc == RuntimeLibc.GLIBC &&
+        java.nio.file.Files.exists(storeDir.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS) &&
+        storeDir.isDirectory && storeDir.canonicalFile == storeDir.absoluteFile) {
+        listOf(SharedTools.Mount(storeDir.canonicalFile.absolutePath, STORE_GUEST_ROOT, pathEntry = ""))
+    } else emptyList()
     val sdk=data.optJSONObject("sdk")?.let{obj->SharedAndroidSdk.Layout(File(obj.getString("hostRoot")),obj.getString("guestRoot"),emptyList(),text(obj,"guestNdkCompiler"),text(obj,"guestNdkBuild"))}
-    val binding=SharedTools.Binding(emptyList(),sdk,paths("portablePaths"),paths("nativePaths"),data.getString("path"))
+    val binding=SharedTools.Binding(storeMounts,sdk,paths("portablePaths"),paths("nativePaths"),data.getString("path"))
     return SharedEnvironmentView(env.id,tools,binding)
 }
 

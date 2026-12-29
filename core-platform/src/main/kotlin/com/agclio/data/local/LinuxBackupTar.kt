@@ -29,6 +29,7 @@ internal object LinuxBackupTar {
     // Reserved application-managed mount/projection locations, not arbitrary
     // user-installed binaries under HOME or /usr. /dev,/proc,/sys are virtual.
     val excluded = listOf("dev", "proc", "sys", "opt/agclio/cli", "opt/agclio/tools",
+        "opt/agclio/components", "opt/agclio/sdk-components",
         "opt/agclio/kernel-cli", "opt/agclio/kernel-tools", "opt/agclio/managed-hub",
         "opt/agclio/bridge", "opt/agclio/projects", "opt/agclio/agent-data", "opt/agclio/agent-cache",
         "run/agclio-bridge")

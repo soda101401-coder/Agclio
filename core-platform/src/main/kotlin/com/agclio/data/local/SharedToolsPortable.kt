@@ -116,6 +116,10 @@ private suspend fun SharedTools.importPortableReleaseIntoGuest(
             verifyPortableNodeRuntime(app, runtime, guestReleaseDir, tool)
         }
         activateEnvironmentTool(app,distro,tool,importedVersion)
+        LinuxPreparationGate.withLock(app, distro) {
+            val guestRoot = LinuxEnvironmentManager.rootfs(app, distro).canonicalFile
+            ManagedCliProjection.pruneOtherReleases(File(guestRoot, "opt/agclio/kernel-tools/${tool.id}"), importedVersion)
+        }
         importedVersion
     }
 }
@@ -165,7 +169,7 @@ internal fun SharedTools.importAllStoreToolsToCurrentEnvironmentImpl(context: Co
             tool != SharedTool.ANDROID_BUILD_TOOLS &&
             tool != SharedTool.GIT &&
             activeRelease(storeRoot, tool) != null &&
-            localPortableRelease(guestRoot, tool) == null &&
+            localPortableRelease(guestRoot, tool, storeRoot) == null &&
             NativeToolPackages.verifiedGuestTool(guestRoot, runtime.distro, tool) == null
     }
     if (pending.isEmpty()) return
@@ -190,7 +194,7 @@ internal fun SharedTools.importAllStoreToolsToCurrentEnvironmentImpl(context: Co
     }
 }
 
-internal fun SharedTools.localPortableReleaseImpl(root: File, tool: SharedTool): File? = runCatching {
+internal fun SharedTools.localPortableReleaseImpl(root: File, tool: SharedTool, storeRoot: File? = null): File? = runCatching {
     if (tool.sdkData || tool == SharedTool.ANDROID_BUILD_TOOLS) return@runCatching null
     val dir = File(root.canonicalFile, "opt/agclio/kernel-tools/${tool.id}")
     if (dir.canonicalFile != dir.absoluteFile) return@runCatching null
@@ -199,6 +203,25 @@ internal fun SharedTools.localPortableReleaseImpl(root: File, tool: SharedTool):
         return@runCatching null
     val version = marker.readText().trim().takeIf(segment::matches) ?: return@runCatching null
     val release = File(dir, version)
+    val releasePath = release.toPath()
+    if (Files.isSymbolicLink(releasePath)) {
+        val link = Files.readSymbolicLink(releasePath).toString()
+        val prefix = "$STORE_GUEST_ROOT/"
+        if (storeRoot != null && link.startsWith(prefix)) {
+            val rel = link.removePrefix(prefix)
+            if (rel.isNotEmpty() && !rel.startsWith("/") && !rel.split('/').contains("..")) {
+                val storeCanon = storeRoot.canonicalFile
+                val backed = File(storeCanon, rel)
+                if (backed.canonicalFile == backed.absoluteFile &&
+                    backed.toPath().startsWith(storeCanon.toPath()) &&
+                    File(backed, tool.entryPath).canExecute()
+                ) {
+                    return@runCatching backed
+                }
+            }
+        }
+        return@runCatching null
+    }
     release.takeIf { it.canonicalFile == it.absoluteFile && File(it, tool.entryPath).canExecute() }
 }.getOrNull()
 

@@ -55,24 +55,21 @@ object SharedAndroidSdk {
     suspend fun prepare(context: Context, runtimeId: String): SdkStatus = withContext(Dispatchers.IO) {
         val runtime = RuntimeEnvironments.byId(context, runtimeId) as? RuntimeEnvironment.IndependentLinux
         val root = runtime?.let { LinuxEnvironmentManager.rootfs(context, it.distro) }
-        val snapshot = selection(SharedTools.root(context))
-        SdkStatus(assembled = root?.let(::localLayout) != null, missing = snapshot.missing)
+        val store = SharedTools.root(context)
+        val snapshot = selection(store)
+        SdkStatus(assembled = root?.let { localLayout(it, store) } != null, missing = snapshot.missing)
     }
 
-    /** Import once, then use the selected local view with either Linux executor. */
+    /** Zero-copy import: link SDK view directly to the shared read-only component store and remove legacy copies. */
     internal fun installFromStore(store: File, guestRoot: File): Layout {
-        val snapshot = selection(store)
+        val storeCanon = store.canonicalFile
+        val snapshot = selection(storeCanon)
         require(snapshot.missing.isEmpty()) { "Missing SDK components: " + snapshot.missing.joinToString { it.title } }
         val root = guestRoot.canonicalFile
         val local = File(root, GUEST_STORE.removePrefix("/"))
         require(local.canonicalFile == local.absoluteFile)
         Files.createDirectories(local.toPath())
-        val releases = snapshot.releases.mapValues { (tool, source) ->
-            val target = File(local, source.relativeTo(store.canonicalFile).invariantSeparatorsPath)
-            ManagedCliProjection.materializeRelease(root, source, target, tool.entryPath, sdkData = tool.sdkData)
-            target
-        }
-        val view = compose(local, releases)
+        val view = compose(local, storeCanon, snapshot.releases)
         val parent = view.hostRoot.parentFile!!
         val stage = Files.createTempFile(parent.toPath(), ".sdk-selected-", ".tmp")
         try {
@@ -80,6 +77,19 @@ object SharedAndroidSdk {
             Files.move(stage, File(parent, "selected").toPath(), StandardCopyOption.ATOMIC_MOVE,
                 StandardCopyOption.REPLACE_EXISTING)
         } finally { Files.deleteIfExists(stage) }
+        // Reclaim legacy physical SDK copies and stale view directories in the guest rootfs.
+        local.listFiles().orEmpty().forEach { entry ->
+            if (entry.name != ".sdk-views" && !Files.isSymbolicLink(entry.toPath()) && entry.isDirectory) {
+                entry.deleteRecursively()
+            }
+        }
+        parent.listFiles().orEmpty().forEach { entry ->
+            if (entry.name != "selected" && entry.name != view.hostRoot.name &&
+                !entry.name.startsWith(".") && !Files.isSymbolicLink(entry.toPath()) && entry.isDirectory
+            ) {
+                entry.deleteRecursively()
+            }
+        }
         return view
     }
 
@@ -109,8 +119,25 @@ object SharedAndroidSdk {
         check(complete) { "SDK component removal incomplete" }
     }
 
+    private fun resolveViewTarget(view: File, relative: String, storeRoot: File?): File? {
+        val entry = File(view, relative)
+        val path = entry.toPath()
+        if (Files.isSymbolicLink(path)) {
+            val link = Files.readSymbolicLink(path).toString()
+            val prefix = "${SharedTools.STORE_GUEST_ROOT}/"
+            if (link.startsWith(prefix)) {
+                val storeCanon = storeRoot?.canonicalFile ?: return null
+                val rel = link.removePrefix(prefix)
+                if (rel.isEmpty() || rel.startsWith("/") || rel.split('/').contains("..")) return null
+                val backed = File(storeCanon, rel)
+                return backed.takeIf { it.canonicalFile == it.absoluteFile && it.toPath().startsWith(storeCanon.toPath()) }
+            }
+        }
+        return entry.takeIf { it.exists() }
+    }
+
     /** No store access or layout creation on the normal launch path. */
-    internal fun localLayout(guestRoot: File): Layout? = runCatching {
+    internal fun localLayout(guestRoot: File, storeRoot: File? = null): Layout? = runCatching {
         val local = File(guestRoot.canonicalFile, GUEST_STORE.removePrefix("/"))
         val parent = File(local, ".sdk-views")
         val marker = File(parent, "selected")
@@ -120,18 +147,23 @@ object SharedAndroidSdk {
         val key = marker.readText().takeIf { it.matches(Regex("[a-f0-9]{64}")) } ?: return@runCatching null
         val view = File(parent, key)
         if (view.canonicalFile != view.absoluteFile || !view.isDirectory) return@runCatching null
+        val aapt = resolveViewTarget(view, "build-tools/$BUILD_VERSION/aapt2", storeRoot)
+        if (aapt == null || !aapt.canExecute()) return@runCatching null
         val path = "$GUEST_STORE/.sdk-views/$key"
-        val ndkBuild = File(view, "ndk/$NDK_VERSION").isDirectory
+        val ndkBuild = resolveViewTarget(view, "ndk/$NDK_VERSION", storeRoot)?.isDirectory == true
         val ndk = if (ndkBuild) "$path/ndk/$NDK_VERSION"
-            else if (File(view, "ndk-compiler/$NDK_VERSION").isDirectory) "$path/ndk-compiler/$NDK_VERSION" else null
-        Layout(view, path, emptyList(), ndk, ndk.takeIf { ndkBuild })
+            else if (resolveViewTarget(view, "ndk-compiler/$NDK_VERSION", storeRoot)?.isDirectory == true) "$path/ndk-compiler/$NDK_VERSION" else null
+        val mounts = if (storeRoot != null && storeRoot.isDirectory) {
+            listOf(SharedTools.Mount(storeRoot.canonicalFile.absolutePath, SharedTools.STORE_GUEST_ROOT, pathEntry = ""))
+        } else emptyList()
+        Layout(view, path, mounts, ndk, ndk.takeIf { ndkBuild })
     }.getOrNull()
 
-    private fun compose(root: File, releases: Map<SharedTool, File>): Layout = synchronized(lock) {
+    private fun compose(root: File, storeRoot: File, releases: Map<SharedTool, File>): Layout = synchronized(lock) {
         val store = File(checkNotNull(root.parentFile).canonicalFile, root.name)
         require(Files.isDirectory(store.toPath(), NOFOLLOW_LINKS) && store.canonicalFile == store.absoluteFile)
         val identity = releases.entries.sortedBy { it.key.id }
-            .joinToString("\n", prefix = "sdk-layout-v2\n") { (tool, release) -> "${tool.id}:${release.name}" }
+            .joinToString("\n", prefix = "sdk-layout-v3-ro\n") { (tool, release) -> "${tool.id}:${release.name}" }
         val key = sha256Hex(identity)
         val parent = File(store, ".sdk-views")
         Files.createDirectories(parent.toPath())
@@ -141,6 +173,7 @@ object SharedAndroidSdk {
         fun link(tool: SharedTool, relative: String, destination: String) {
             val source = File(releases.getValue(tool), relative)
             require(source.canonicalFile == source.absoluteFile &&
+                source.toPath().startsWith(storeRoot.toPath()) &&
                 (Files.isRegularFile(source.toPath(), NOFOLLOW_LINKS) ||
                     Files.isDirectory(source.toPath(), NOFOLLOW_LINKS))) { "Missing SDK resource: ${tool.id}/$relative" }
             require(links.put(destination, source) == null)
@@ -169,9 +202,11 @@ object SharedAndroidSdk {
             link(SharedTool.ANDROID_NDK_28, "ndk/$NDK_VERSION", destination)
         }
 
-        // Relative links preserve the same positions on host and guest.
-        fun relativeTarget(destination: String, source: File): Path =
-            File(view, destination).toPath().parent.relativize(source.toPath())
+        // Guest-absolute links resolve through the single read-only /opt/agclio/components bind mount.
+        fun guestStoreTarget(source: File): Path {
+            val rel = source.canonicalFile.relativeTo(storeRoot).invariantSeparatorsPath
+            return java.nio.file.Paths.get("${SharedTools.STORE_GUEST_ROOT}/$rel")
+        }
 
         if (!Files.exists(view.toPath(), NOFOLLOW_LINKS)) {
             val stage = Files.createTempDirectory(parent.toPath(), ".sdk-stage-")
@@ -179,7 +214,7 @@ object SharedAndroidSdk {
                 links.forEach { (destination, source) ->
                     val target = stage.resolve(destination)
                     Files.createDirectories(target.parent)
-                    Files.createSymbolicLink(target, relativeTarget(destination, source))
+                    Files.createSymbolicLink(target, guestStoreTarget(source))
                 }
                 Files.move(stage, view.toPath(), StandardCopyOption.ATOMIC_MOVE)
             } finally {
@@ -194,12 +229,12 @@ object SharedAndroidSdk {
         for ((destination, source) in links) {
             val target = File(view, destination).toPath()
             require(Files.isSymbolicLink(target) &&
-                Files.readSymbolicLink(target) == relativeTarget(destination, source) &&
-                target.toFile().canonicalFile == source) { "SDK view link mismatch: $destination" }
+                Files.readSymbolicLink(target) == guestStoreTarget(source)) { "SDK view link mismatch: $destination" }
         }
         fun guest(file: File): String = "$GUEST_STORE/${file.relativeTo(store).invariantSeparatorsPath}"
         val ndkPath = if (ndkRelease == null) null else
             "${guest(view)}/${if (ndkBuild) "ndk" else "ndk-compiler"}/$NDK_VERSION"
-        Layout(view, guest(view), emptyList(), ndkPath, ndkPath.takeIf { ndkBuild })
+        val mounts = listOf(SharedTools.Mount(storeRoot.absolutePath, SharedTools.STORE_GUEST_ROOT, pathEntry = ""))
+        Layout(view, guest(view), mounts, ndkPath, ndkPath.takeIf { ndkBuild })
     }
 }

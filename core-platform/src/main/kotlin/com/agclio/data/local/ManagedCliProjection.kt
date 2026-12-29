@@ -27,8 +27,86 @@ internal object ManagedCliProjection {
         require(segment.matches(id) && segment.matches(release.name))
         val root = LinuxEnvironmentManager.rootfs(context, distro).canonicalFile
         val relative = "opt/agclio/kernel-tools/$id/${release.name}"
-        materializeRelease(root, release, File(root, relative), entry)
+        linkRelease(root, SharedTools.root(context), release, File(root, relative), entry)
         "/$relative"
+    }
+
+    /** Zero-copy projection: point the guest release at the shared read-only store mount and retire any legacy copy. */
+    internal fun linkRelease(
+        root: File,
+        storeRoot: File,
+        source: File,
+        target: File,
+        entry: String,
+        sdkData: Boolean = false,
+    ) {
+        val base = root.canonicalFile.toPath()
+        val storeCanon = storeRoot.canonicalFile
+        val sourceCanon = source.canonicalFile
+        val entryPath = File(entry).toPath()
+        require(!entryPath.isAbsolute && entryPath == entryPath.normalize() && !entry.startsWith(".."))
+        require(sourceCanon == source.absoluteFile &&
+            Files.isDirectory(sourceCanon.toPath(), NOFOLLOW_LINKS) &&
+            sourceCanon.toPath().startsWith(storeCanon.toPath()))
+        val marker = ".agclio-source-sha256"
+        val sourceMarker = File(sourceCanon, marker)
+        require(Files.isRegularFile(sourceMarker.toPath(), NOFOLLOW_LINKS) &&
+            sourceMarker.length() in 64L..65L && sourceMarker.readText().trim().matches(Regex("[a-f0-9]{64}")))
+        val sourceEntry = File(sourceCanon, entry)
+        require(sourceEntry.canonicalFile == sourceEntry.absoluteFile &&
+            Files.isRegularFile(sourceEntry.toPath(), NOFOLLOW_LINKS) &&
+            (if (sdkData) sourceEntry.length() > 0 else sourceEntry.canExecute()))
+        val parent = checkNotNull(target.parentFile)
+        Files.createDirectories(parent.toPath())
+        val parentCanon = parent.canonicalFile
+        require(parentCanon == parent.absoluteFile && parentCanon.toPath().startsWith(base))
+        val targetPath = File(parentCanon, target.name).toPath()
+        val relative = sourceCanon.relativeTo(storeCanon).invariantSeparatorsPath
+        val guestTarget = java.nio.file.Paths.get("${SharedTools.STORE_GUEST_ROOT}/$relative")
+        if (Files.isSymbolicLink(targetPath) && Files.readSymbolicLink(targetPath) == guestTarget) {
+            return
+        }
+        val stage = Files.createTempFile(parentCanon.toPath(), ".link-", ".tmp")
+        Files.delete(stage)
+        var retired: Path? = null
+        try {
+            Files.createSymbolicLink(stage, guestTarget)
+            if (Files.exists(targetPath, NOFOLLOW_LINKS)) {
+                if (Files.isDirectory(targetPath, NOFOLLOW_LINKS)) {
+                    val aside = Files.createTempDirectory(parentCanon.toPath(), ".retire-")
+                    Files.delete(aside)
+                    Files.move(targetPath, aside, ATOMIC_MOVE)
+                    retired = aside
+                } else {
+                    Files.delete(targetPath)
+                }
+            }
+            Files.move(stage, targetPath, ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            retired?.toFile()?.deleteRecursively()
+            retired = null
+        } finally {
+            Files.deleteIfExists(stage)
+            if (retired != null && Files.notExists(targetPath, NOFOLLOW_LINKS)) {
+                runCatching { Files.move(retired, targetPath, ATOMIC_MOVE) }
+            }
+        }
+    }
+
+    /** Remove stale older versions (symlinks or legacy physical copies) in a guest tool directory. */
+    internal fun pruneOtherReleases(toolDir: File, keepVersion: String) {
+        if (!toolDir.isDirectory || Files.isSymbolicLink(toolDir.toPath())) return
+        val dirCanon = toolDir.canonicalFile
+        if (dirCanon != toolDir.absoluteFile) return
+        dirCanon.listFiles().orEmpty().forEach { entry ->
+            val name = entry.name
+            if (name == keepVersion || name == "selected" || name.startsWith(".")) return@forEach
+            val path = entry.toPath()
+            if (Files.isSymbolicLink(path)) {
+                Files.deleteIfExists(path)
+            } else if (Files.isDirectory(path, NOFOLLOW_LINKS)) {
+                entry.deleteRecursively()
+            }
+        }
     }
 
     internal fun materializeRelease(root: File, source: File, target: File, entry: String, sdkData: Boolean = false) {

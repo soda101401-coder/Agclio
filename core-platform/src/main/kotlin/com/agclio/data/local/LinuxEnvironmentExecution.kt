@@ -271,7 +271,7 @@ internal fun LinuxEnvironmentManager.selectExecutorImpl(context: Context, distro
         val mappedRequirements = if (requirements.sharedTools.isEmpty()) requirements else
             requirements.copy(sharedTools = requirements.sharedTools -
                 (NativeToolPackages.verifiedGuestTools(root, distro).keys +
-                    requirements.sharedTools.filterTo(mutableSetOf()) { SharedTools.localPortableRelease(root, it) != null }))
+                    requirements.sharedTools.filterTo(mutableSetOf()) { SharedTools.localPortableRelease(root, it, SharedTools.root(context)) != null }))
         LinuxExecutorSelector.select(availability, preference, mappedRequirements) { executor ->
         var hostReady: Boolean? = null
         try {
@@ -624,11 +624,13 @@ internal fun LinuxEnvironmentManager.launchPlan(
         tools.guestRoot(SharedTool.GIT).takeIf(String::isNotEmpty)?.let {
             put("GIT_EXEC_PATH", "$it/libexec/git-core")
             put("GIT_TEMPLATE_DIR", "$it/share/git-core/templates")
-            val bundledCa = File(root, "${it.removePrefix("/")}/ssl/cacert.pem")
+            val gitHostRoot = SharedTools.localPortableRelease(root, SharedTool.GIT, SharedTools.root(context))
+                ?: File(root, it.removePrefix("/"))
+            val bundledCa = File(gitHostRoot, "ssl/cacert.pem")
             if (bundledCa.isFile && bundledCa.length() > 0L && bundledCa.canRead()) {
                 put("GIT_SSL_CAINFO", "$it/ssl/cacert.pem")
             }
-            val bundledLib = File(root, "${it.removePrefix("/")}/lib")
+            val bundledLib = File(gitHostRoot, "lib")
             if (bundledLib.isDirectory) {
                 val existingLd = request.environment["LD_LIBRARY_PATH"].orEmpty()
                 put("LD_LIBRARY_PATH", if (existingLd.isBlank()) "$it/lib" else "$it/lib:$existingLd")
@@ -658,15 +660,16 @@ internal fun LinuxEnvironmentManager.launchPlan(
         "BROWSER" to (identity["BROWSER"] ?: LinuxBrowserBridge.GUEST_DIR + "/open-url")
     )
     val guestCwd = request.workingDirectory ?: if (workspace.isEmpty()) finalIdentity.getValue("HOME") else "/workspace"
+    val readOnlyMounts = (tools.mounts + tools.sdk?.mounts.orEmpty()).distinctBy { it.guest }
     if (mode == LinuxExecutorMode.BURROW_NORMAL) {
         return burrowPlan(context, root, request.argv, workspace, projects, guestCwd,
             finalIdentity, browserDirectory = browserDirectory, agentDataMounts = agentMounts,
-            readOnlyMounts = tools.mounts + tools.sdk?.mounts.orEmpty())
+            readOnlyMounts = readOnlyMounts)
     }
     if (mode == LinuxExecutorMode.ROOT_NORMAL) {
         return rootChrootPlan(context, root, request.argv, workspace, projects, guestCwd,
             finalIdentity, browserDirectory = browserDirectory, agentDataMounts = agentMounts,
-            readOnlyMounts = tools.mounts + tools.sdk?.mounts.orEmpty())
+            readOnlyMounts = readOnlyMounts)
     }
     val crest = distro.crestExecutable(context)
     val useRewrite = mode == LinuxExecutorMode.CREST_NORMAL &&
@@ -677,7 +680,7 @@ internal fun LinuxEnvironmentManager.launchPlan(
             agentMounts.forEach { (hostPath, guestPath) -> add("$hostPath:$guestPath") }
             if (mappedWorkspace.isNotEmpty()) add("$mappedWorkspace:/workspace")
             browserDirectory?.let { add("${it.absolutePath}:${LinuxBrowserBridge.GUEST_DIR}") }
-            (tools.mounts + tools.sdk?.mounts.orEmpty()).forEach { add("${it.source}:${it.guest}:ro") }
+            readOnlyMounts.forEach { add("${it.source}:${it.guest}:ro") }
         }
         val args = buildCrestLaunchArgs(
             executablePath = crest.absolutePath,

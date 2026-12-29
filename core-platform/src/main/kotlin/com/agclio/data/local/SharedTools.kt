@@ -57,6 +57,7 @@ data class SharedToolInventory(val active: String?, val releases: List<SharedToo
 /** Shared component UI and Android environment integration for the native repository. */
 object SharedTools {
     internal const val TARGET = "linux-arm64"
+    internal const val STORE_GUEST_ROOT = "/opt/agclio/components"
     internal val segment = Regex("[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}")
     internal val lock = ComponentTasks.lock
     internal val _states = MutableStateFlow<Map<SharedTool, SharedToolState>>(emptyMap())
@@ -141,7 +142,7 @@ object SharedTools {
             val missing = requirements.sharedTools.filter { it !in nativeTools && guestRoot(it).isBlank() }
             require(missing.isEmpty()) { "Required shared components unavailable: " + missing.joinToString { it.id } }
         }
-        fun path(base: String): String = plannedPath ?: (privateTools.filterKeys { it !in nativeTools }.values.map { "$it/bin" } + mounts.map(Mount::pathEntry) + listOfNotNull(sdk?.let { "${it.guestRoot}/build-tools/36.0.0" }) + base).joinToString(":")
+        fun path(base: String): String = plannedPath ?: (privateTools.filterKeys { it !in nativeTools }.values.map { "$it/bin" } + mounts.mapNotNull { it.pathEntry.takeIf(String::isNotBlank) } + listOfNotNull(sdk?.let { "${it.guestRoot}/build-tools/36.0.0" }) + base).joinToString(":")
         fun encodedMounts(): String = (mounts + sdk?.mounts.orEmpty()).joinToString("\n") { "${it.source}:${it.guest}" }
         fun guestRoot(tool: SharedTool): String = if (tool in nativeTools) "" else privateTools[tool] ?: mounts.firstOrNull {
             it.guest == "/opt/agclio/tools/${tool.id}"
@@ -171,7 +172,8 @@ object SharedTools {
     /** Offline-imports all already-downloaded store tools missing from the current glibc Linux environment. */
     fun importAllStoreToolsToCurrentEnvironment(context: Context) = importAllStoreToolsToCurrentEnvironmentImpl(context)
 
-    internal fun localPortableRelease(root: File, tool: SharedTool): File? = localPortableReleaseImpl(root, tool)
+    internal fun localPortableRelease(root: File, tool: SharedTool, storeRoot: File? = null): File? =
+        localPortableReleaseImpl(root, tool, storeRoot)
 
     internal fun capturePortableRelease(store: File, tool: SharedTool, source: File): String =
         capturePortableReleaseImpl(store, tool, source)
