@@ -289,3 +289,54 @@ async fn session_transcribe_updates_primary_transcript_and_creates_new_version()
     assert_eq!(rec.active_version, 2);
     assert_eq!(rec.transcript.tokens[0].text, "全新离线识别文案");
 }
+
+#[tokio::test]
+async fn model_media_listen_uses_the_native_attachment_receipt_and_same_audio_job() {
+    use crate::services::attachment_resources as resources;
+    use crate::session_runtime::types::{ProviderId,SessionKey,SessionAttachment};
+    use base64::Engine;
+    let dir=tempfile::tempdir().unwrap();
+    let state=test_state(dir.path());
+    // Small real PCM16 WAV fixture, not a transcript masquerading as audio.
+    let pcm=[0u8;32];
+    let mut wav=b"RIFF".to_vec();
+    wav.extend_from_slice(&(36+pcm.len() as u32).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&16000u32.to_le_bytes());wav.extend_from_slice(&32000u32.to_le_bytes());
+    wav.extend_from_slice(&2u16.to_le_bytes());wav.extend_from_slice(&16u16.to_le_bytes());
+    wav.extend_from_slice(b"data");wav.extend_from_slice(&(pcm.len() as u32).to_le_bytes());wav.extend_from_slice(&pcm);
+    let path=dir.path().join("supplied.wav");std::fs::write(&path,&wav).unwrap();
+    let attachments=[SessionAttachment{id:"user-audio".into(),name:"supplied.wav".into(),path:path.to_str().unwrap().into(),mime_type:Some("audio/wav".into()),reference:true,..Default::default()}];
+    let mut params=json!({});
+    for (provider,room) in [(ProviderId::Codex,"ordinary"),(ProviderId::Agy,"team-member")]{
+        let key=SessionKey::validated("work",provider,room.to_owned()).unwrap();
+        let mut input=json!("listen");
+        let keys=resources::media::prepare_prompt(&state.home_dir,&state.workspace_root,&attachments,&params,&mut input);
+        assert_eq!(keys.len(),1);
+        let token=input.as_str().unwrap().split("fileRef=").last().unwrap().lines().next().unwrap().to_owned();
+        let txn=resources::stage_native_media(Some(&state.home_dir),&key,None,&attachments,&mut params,false,keys).await.unwrap();
+        let rejected=mcp::handle_mcp_tool(&state,json!(1),"media_listen",json!({"fileRef":path.to_str(),"startMs":0,"endMs":1})).await;
+        let bytes=axum::body::to_bytes(rejected.into_body(),4096).await.unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&bytes).unwrap()["result"]["isError"],true);
+        let copy=state.clone();let call_token=token.clone();
+        let waiting=tokio::spawn(async move{mcp::handle_mcp_tool(&copy,json!(2),"media_listen",json!({"fileRef":call_token,"startMs":0,"endMs":1})).await});
+        let job=tokio::time::timeout(std::time::Duration::from_secs(1),async{loop{
+            if let Some(c)=jobs::claim_for_test(&state,"ear",jobs::JobKind::Transcribe).await{break c;}
+            tokio::task::yield_now().await;
+        }}).await.unwrap();
+        assert_eq!(job["scopedMedia"]["path"],path.to_str().unwrap());
+        assert_eq!(job["transcribeSaveAudio"],false);
+        let data=base64::engine::general_purpose::STANDARD.encode(&wav);
+        let receipt:TranscribeReceipt=serde_json::from_value(json!({"transcript":{"tokens":[]},"durationMs":1,"listen":{"startMs":0,"wavBase64":data}})).unwrap();
+        jobs::finish_transcribe_for_test(&state,job["jobId"].as_str().unwrap(),"ear",receipt).await;
+        let reply=axum::body::to_bytes(waiting.await.unwrap().into_body(),4096).await.unwrap();
+        let result:Value=serde_json::from_slice(&reply).unwrap();
+        let audio=&result["result"]["content"][1];
+        assert_eq!(audio["mimeType"],"audio/wav");
+        assert_eq!(base64::engine::general_purpose::STANDARD.decode(audio["data"].as_str().unwrap()).unwrap(),wav);
+        resources::abort_native(Some(&state.home_dir),txn,true).await;
+        assert!(resources::media::resolve(&state.home_dir,&state.workspace_root,&token).is_none());
+    }
+}

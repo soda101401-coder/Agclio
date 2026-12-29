@@ -81,6 +81,7 @@ pub(super) struct TranscribeRequest {
     pub asset_id: Option<String>,
     pub source_uri: Option<String>,
     pub file_path: Option<String>,
+    pub scoped_source: Option<crate::services::attachment_resources::media::ScopedMediaFile>,
     pub language: String,
     pub save_audio: bool,
     pub prefer_offline: bool,
@@ -217,6 +218,26 @@ pub(super) async fn update_session_transcript_core(
     Ok(snap)
 }
 
+// The fileRef is a capability from the native send, not a self-asserted
+// session ID or a raw filesystem pathname.
+pub(super) async fn handle_media_listen(state:&VideoStudioState,id:Value,args:Value)->Response{
+    let range=match ListenRange::parse(&args){Ok(v)=>v,Err(e)=>return mcp::mcp_tool_text(id,e.into(),true)};
+    let Some(token)=args["fileRef"].as_str() else{return mcp::mcp_tool_text(id,"Use the fileRef supplied with the attachment".into(),true)};
+    let Some(source)=crate::services::attachment_resources::media::resolve(&state.home_dir,&state.workspace_root,token) else{
+        return mcp::mcp_tool_text(id,"Media attachment no longer available".into(),true);
+    };
+    let req=TranscribeRequest{plan_id:None,asset_id:None,source_uri:None,file_path:Some(source.path.clone()),scoped_source:Some(source),
+        language:args["language"].as_str().filter(|s|!s.trim().is_empty()).unwrap_or("zh").to_owned(),save_audio:false,prefer_offline:true,listen:Some(range)};
+    perform_listen(state,id,None,req,range).await
+}
+
+async fn perform_listen(state:&VideoStudioState,id:Value,plan:Option<EditPlan>,req:TranscribeRequest,range:ListenRange)->Response{
+    match jobs::transcribe_media(state,plan,req).await{
+        Ok(receipt)=>range.respond(id,receipt),
+        Err((_,err))=>mcp::mcp_tool_text(id,err,true),
+    }
+}
+
 pub(super) async fn handle_transcribe_media_mcp(
     state: &VideoStudioState,
     id: Value,
@@ -314,20 +335,19 @@ pub(super) async fn handle_transcribe_media_mcp(
         asset_id: asset_id.clone(),
         source_uri: source_uri_opt,
         file_path: file_path.clone(),
+        scoped_source: None,
         language,
         save_audio: listen.is_none() && save_audio,
         listen,
         prefer_offline,
     };
 
+    if let Some(range)=listen {return perform_listen(state,id,plan_opt,req,range).await;}
     let receipt = match jobs::transcribe_media(state, plan_opt, req).await {
         Ok(r) => r,
         Err((_, err)) => return mcp::mcp_tool_text(id, err, true),
     };
 
-    if let Some(range) = listen {
-        return range.respond(id, receipt);
-    }
     let plain_text = assemble_plain_text(&receipt.transcript, &receipt.plain_text);
     let packed = pack_transcript(&receipt.transcript, 500);
     let word_count = receipt

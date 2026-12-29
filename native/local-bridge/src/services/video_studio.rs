@@ -124,6 +124,7 @@ impl SessionRecord {
 #[derive(Clone)]
 struct VideoStudioState {
     home_dir: PathBuf,
+    workspace_root: PathBuf,
     store_dir: PathBuf,
     ws_hub: WsHub,
     sessions: Arc<Mutex<HashMap<String, SessionRecord>>>,
@@ -175,7 +176,7 @@ pub(super) struct AddAssetBody {
     pub(super) audio_profile: Option<AudioProfile>,
 }
 
-pub(super) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf, ws_hub: WsHub, host_requests: Option<HostRequests>, host_work: Arc<AtomicUsize>) -> Router<S> {
+pub(super) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf, workspace_root: PathBuf, ws_hub: WsHub, host_requests: Option<HostRequests>, host_work: Arc<AtomicUsize>) -> Router<S> {
     let store_dir = home_dir.join(".agclio").join("video-studio");
     let skill_home = home_dir.clone();
     // Provision the built-in `video-edit` skill asynchronously off the Tokio worker thread.
@@ -185,6 +186,7 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf, ws_hub
 
     let state = VideoStudioState {
         home_dir,
+        workspace_root,
         store_dir,
         ws_hub,
         sessions: Arc::new(Mutex::new(HashMap::new())),

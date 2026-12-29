@@ -83,13 +83,15 @@ object AudioTrackExtractor {
         sourceDurationMs: Long? = null,
         startMs: Long = 0,
         endMs: Long? = null,
+        sourceFd: java.io.FileDescriptor? = null,
     ): Result = withContext(Dispatchers.IO) {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         var raf: RandomAccessFile? = null
         var succeeded = false
         try {
-            extractor.setDataSource(context.applicationContext, uri, null)
+            if (sourceFd != null) extractor.setDataSource(sourceFd)
+            else extractor.setDataSource(context.applicationContext, uri, null)
             var audioTrackIndex = -1
             var audioFormat: MediaFormat? = null
             for (i in 0 until extractor.trackCount) {
@@ -106,15 +108,17 @@ object AudioTrackExtractor {
             }
 
             extractor.selectTrack(audioTrackIndex)
+            val actualDuration = sourceDurationMs ?: if (sourceFd != null && audioFormat.containsKey(MediaFormat.KEY_DURATION))
+                audioFormat.getLong(MediaFormat.KEY_DURATION).takeIf { it > 0 }?.div(1000) else null
             val end = endMs?.let { requested ->
                 require(startMs >= 0 && requested > startMs && requested <= Long.MAX_VALUE / 1000)
-                minOf(requested, sourceDurationMs ?: requested).also {
+                minOf(requested, actualDuration ?: requested).also {
                     require(it > startMs) { "试听起点超出素材时长" }
                 }
             }
             val originUs = if (end == null) 0L else startMs * 1000
             val stopUs = end?.times(1000L)
-            val durationLimit = end?.minus(startMs) ?: sourceDurationMs
+            val durationLimit = end?.minus(startMs) ?: actualDuration
             if (originUs > 0L) extractor.seekTo(originUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
             val mime = audioFormat.getString(MediaFormat.KEY_MIME)
                 ?: return@withContext Result.NoAudioTrack

@@ -339,6 +339,7 @@ pub(super) async fn transcribe_media(
             "Android transcription host is unavailable",
         ));
     }
+    let scoped = request.scoped_source.is_some();
     let (tx, rx) = oneshot::channel();
     let view = JobView {
         job_id: generate_plan_id(),
@@ -379,9 +380,10 @@ pub(super) async fn transcribe_media(
         id: view.job_id.clone(),
         armed: true,
     };
-    state
-        .ws_hub
-        .broadcast_v1("default", "video.transcribe.requested", &view);
+    // The existing default event is only a host wake signal for scoped files;
+    // never publish the model file capability or job id to unrelated rooms.
+    if scoped { state.ws_hub.broadcast_v1("default","video.transcribe.requested",&json!({})); }
+    else { state.ws_hub.broadcast_v1("default","video.transcribe.requested",&view); }
     match tokio::time::timeout(std::time::Duration::from_secs(300), rx).await {
         Ok(Ok(result)) => {
             guard.armed = false;
@@ -528,6 +530,8 @@ struct ClaimedJob {
     #[serde(skip_serializing_if="Option::is_none")]
     transcribe_file_path:Option<String>,
     #[serde(skip_serializing_if="Option::is_none")]
+    scoped_media:Option<crate::services::attachment_resources::media::ScopedMediaFile>,
+    #[serde(skip_serializing_if="Option::is_none")]
     transcribe_language:Option<String>,
     #[serde(skip_serializing_if="Option::is_none")]
     transcribe_save_audio:Option<bool>,
@@ -562,6 +566,7 @@ fn claimed(entry:&Entry)->Result<ClaimedJob,EditError>{
         voiceover_instructions:entry.voiceover.as_ref().and_then(|v|v.instructions.clone()),
         transcribe_source_uri:entry.transcribe.as_ref().and_then(|t|t.request.source_uri.clone()),
         transcribe_file_path:entry.transcribe.as_ref().and_then(|t|t.request.file_path.clone()),
+        scoped_media:entry.transcribe.as_ref().and_then(|t|t.request.scoped_source.clone()),
         transcribe_language:entry.transcribe.as_ref().map(|t|t.request.language.clone()),
         transcribe_save_audio:entry.transcribe.as_ref().map(|t|t.request.save_audio),
         listen:entry.transcribe.as_ref().and_then(|t|t.request.listen),

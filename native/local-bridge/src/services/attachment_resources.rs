@@ -54,7 +54,7 @@ impl Index {
             Operation::List{owner}=>{validate_owner(&owner)?;listed=Some(self.owners.iter().find(|r|r.owner==owner).map(|r|r.keys.clone()).unwrap_or_default());},
             Operation::References=>{},
         }
-        Ok(json!({"success":true,"references":listed.unwrap_or_else(||self.refs())}))
+        Ok(json!({"success":true,"references":listed.unwrap_or_else(||self.refs()).into_iter().filter(|k|!media::is_media_ref(k)).collect::<BTreeSet<_>>()}))
     }
 }
 fn load_index(home:&Path)->io::Result<(PathBuf,fs::File,Index)> {
@@ -65,6 +65,7 @@ fn load_index(home:&Path)->io::Result<(PathBuf,fs::File,Index)> {
     Ok((path,lock,index))
 }
 mod preview;
+pub(crate) mod media;
 pub(crate) use preview::{capture_preview, serve_preview};
 
 fn transact(home:&Path,request:Request)->io::Result<Value>{
@@ -74,7 +75,7 @@ fn transact(home:&Path,request:Request)->io::Result<Value>{
     let removed_previews=match &request.operation{Operation::Release{owner}=>index.owners.iter().filter(|r|r.owner==*owner).flat_map(|r|r.keys.iter()).filter_map(|k|k.strip_prefix("native-preview:")).map(str::to_owned).collect::<Vec<_>>(),_=>vec![]};
     let mut result=index.apply(request)?;
     if gc {
-        let mut refs=index.refs(); refs.extend(persisted_team_blob_refs(home)?); result["references"]=json!(refs);
+        let mut refs=index.refs(); refs.extend(persisted_team_blob_refs(home)?); result["references"]=json!(refs.into_iter().filter(|k|!media::is_media_ref(k)).collect::<BTreeSet<_>>());
     }
     if write{super::storage::write_json_atomic(&path,&index)?;}
     if !removed_previews.is_empty(){let refs=index.refs();for id in removed_previews { if id.len()==64&&id.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f'))&&!refs.contains(&format!("native-preview:{id}")){let _=fs::remove_file(home.join("chat_resource_index/previews").join(id));}}}
@@ -148,8 +149,11 @@ fn keys(home:&Path,attachments:&[SessionAttachment],params:&mut Value)->io::Resu
 fn native_call(home:&Path,op:Operation)->io::Result<Value>{transact(home,Request{operation:op,legacy:BTreeMap::new()})}
 async fn native_async(home:PathBuf,op:Operation)->io::Result<Value>{tokio::task::spawn_blocking(move||native_call(&home,op)).await.map_err(io::Error::other)?}
 pub(crate) async fn stage_native(home:Option<&PathBuf>,key:&SessionKey,snapshot:Option<&SessionSnapshot>,attachments:&[SessionAttachment],params:&mut Value,creating:bool)->io::Result<Option<NativeTxn>>{
+    stage_native_media(home,key,snapshot,attachments,params,creating,BTreeSet::new()).await
+}
+pub(crate) async fn stage_native_media(home:Option<&PathBuf>,key:&SessionKey,snapshot:Option<&SessionSnapshot>,attachments:&[SessionAttachment],params:&mut Value,creating:bool,media_refs:BTreeSet<String>)->io::Result<Option<NativeTxn>>{
     let Some(home)=home else { if let Some(obj)=params.as_object_mut(){obj.remove("hostResourceKeys");}return Ok(None);};
-    let keys=keys(home,attachments,params)?;if keys.is_empty(){return Ok(None);}
+    let mut keys=keys(home,attachments,params)?;keys.extend(media_refs);if keys.is_empty(){return Ok(None);}
     static SEQ:std::sync::atomic::AtomicU64=std::sync::atomic::AtomicU64::new(0);
     let txn=format!("native-{}-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos(),SEQ.fetch_add(1,std::sync::atomic::Ordering::Relaxed));
     let mut owner=native_owner(key,snapshot);if creating{owner.host="pending-create".into();}

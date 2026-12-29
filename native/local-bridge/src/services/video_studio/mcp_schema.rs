@@ -1,6 +1,7 @@
 use serde_json::{json, Value};
 
-pub(super) const VIDEO_MCP_INSTRUCTIONS: &str = "agclio-video fast workflow:\n\
+pub(super) const VIDEO_MCP_INSTRUCTIONS: &str = "For a supplied chat media attachment, use media_listen(fileRef, startMs, endMs) only if you need to inspect a bounded audio excerpt; no video project is needed. Prefer native media input when available.\n\
+For video editing work only, follow this fast workflow:\n\
 - Start in ONE call: call video_storyboard(action=\"get_edit_brief\", includeContactSheets=true) to get active version, layout lock, packed transcript, narrationBeats, BGM profile, shot cards, timeline summary, and 3x3 contact sheets together (omit planId to target latest active session).\n\
 - Batch edits in ONE call: after reading contact sheets, call video_storyboard(action=\"upsert_shots\", shots=[...], sheet={...}, compile=true) or set_sheet(sheet={...}, compile=true) to label, arrange, and compile a new version atomically; use video_plan(patches=[...]) for multi-step tweaks.\n\
 - Listen to tone, sound events or a mix with video_session(action=\"listen_audio\", startMs=12000, endMs=18000). Use assetId for source media or pass the exported fileUri as filePath for a mix. Clients without audio input use includeAudio=false for local analysis.\n\
@@ -10,6 +11,11 @@ pub(super) const VIDEO_MCP_INSTRUCTIONS: &str = "agclio-video fast workflow:\n\
 
 pub(super) fn tool_definitions() -> Value {
     Value::Array(vec![
+        json!({
+            "name":"media_listen",
+            "description":"Listen to an actual audio interval of a supplied audio/video attachment, without creating a video editing project. Use the opaque fileRef supplied with the attachment. Returns WAV audio (16 kHz mono), optional local transcript and sound analysis. Native media can be consumed directly where supported.",
+            "inputSchema":{"type":"object","properties":{"fileRef":{"type":"string"},"startMs":{"type":"integer","minimum":0},"endMs":{"type":"integer","minimum":1},"includeAudio":{"type":"boolean","default":true},"language":{"type":"string"}},"required":["fileRef","startMs","endMs"],"additionalProperties":false}
+        }),
         json!(
         {
             "name": "video_session",

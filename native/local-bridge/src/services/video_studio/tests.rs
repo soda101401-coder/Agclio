@@ -4,6 +4,7 @@ use agclio_video_plan::{build_plan, Token, TokenKind};
 pub(super) fn test_state(dir: &Path) -> VideoStudioState {
     VideoStudioState {
         home_dir: dir.to_path_buf(),
+        workspace_root: dir.to_path_buf(),
         store_dir: dir.join(".agclio").join("video-studio"),
         ws_hub: WsHub::new(),
         sessions: Arc::new(Mutex::new(HashMap::new())),

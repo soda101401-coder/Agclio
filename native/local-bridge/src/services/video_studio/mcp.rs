@@ -65,6 +65,7 @@ pub(super) async fn handle_mcp_tool(
     tool_name: &str,
     args: Value,
 ) -> Response {
+    if tool_name == "media_listen" { return transcribe::handle_media_listen(state,id,args).await; }
     if tool_name == "video_trends" {
         return match trends::handle_mcp_trends(state, args).await {
             Ok(text) => mcp_tool_text(id, text, false),

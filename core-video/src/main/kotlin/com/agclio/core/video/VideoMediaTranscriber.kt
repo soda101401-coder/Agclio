@@ -21,12 +21,36 @@ import org.json.JSONObject
 internal data class ListenRange(val startMs: Long, val endMs: Long, val includeAudio: Boolean = true)
 
 @Serializable
+internal data class ScopedMediaFile(val path: String, val dev: Long, val ino: Long, val size: Long,
+    val mtime: Long, val mtimeNsec: Long, val evidence: String) {
+    fun verify(fd: java.io.FileDescriptor) {
+        val stat = android.system.Os.fstat(fd)
+        check(android.system.OsConstants.S_ISREG(stat.st_mode) && stat.st_dev == dev && stat.st_ino == ino &&
+            stat.st_size == size && stat.st_mtim.tv_sec == mtime && stat.st_mtim.tv_nsec == mtimeNsec) {
+            "Media attachment changed since the original send"
+        }
+    }
+    fun open(): java.io.FileDescriptor {
+        val fd = android.system.Os.open(path, android.system.OsConstants.O_RDONLY or
+            android.system.OsConstants.O_NOFOLLOW or android.system.OsConstants.O_NONBLOCK, 0)
+        try {
+            verify(fd)
+            return fd
+        } catch (failure: Throwable) {
+            android.system.Os.close(fd)
+            throw failure
+        }
+    }
+}
+
+@Serializable
 internal data class ClaimedTranscribeJob(
     val jobId: String,
     val planId: String = "standalone",
     val assetId: String? = null,
     val transcribeSourceUri: String? = null,
     val transcribeFilePath: String? = null,
+    val scopedMedia: ScopedMediaFile? = null,
     val transcribeLanguage: String = "zh",
     val transcribeSaveAudio: Boolean = true,
     val transcribePreferOffline: Boolean = true,
@@ -37,6 +61,7 @@ internal data class ClaimedTranscribeJob(
         require(!transcribeSourceUri.isNullOrBlank() || !transcribeFilePath.isNullOrBlank()) {
             "音频转写任务缺少源文件 URI 或文件路径"
         }
+        scopedMedia?.let { require(listen != null && transcribeFilePath == it.path) { "Invalid scoped media read" } }
         listen?.let {
             require(it.startMs >= 0 && it.endMs - it.startMs in 1L..15_000L) { "试听范围应在 15 秒以内" }
         }
@@ -71,7 +96,8 @@ internal object VideoMediaTranscriber {
     ): TranscribeExecution = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
         val sourceUri = resolveSourceUri(appContext, spec)
-        val probe = runCatching { SafMediaProber.probe(appContext, sourceUri) }.getOrNull()
+        // Scoped files are opened once and decoded by their verified descriptor, not re-opened by URI.
+        val probe = if (spec.scopedMedia == null) runCatching { SafMediaProber.probe(appContext, sourceUri) }.getOrNull() else null
         val language = spec.transcribeLanguage.ifBlank { "zh" }
 
         // Pre-warm the cached batch SenseVoice recognizer while probing / decoding audio.
@@ -116,7 +142,9 @@ internal object VideoMediaTranscriber {
         }
 
         var keepOutput = false
+        var scopedFd: java.io.FileDescriptor? = null
         try {
+            scopedFd = spec.scopedMedia?.open()
             when (
                 val extracted = AudioTrackExtractor.extractTo16kMonoWav(
                     context = appContext,
@@ -125,7 +153,8 @@ internal object VideoMediaTranscriber {
                     sourceDurationMs = probe?.durationMs?.takeIf { it > 0L },
                     startMs = spec.listen?.startMs ?: 0L,
                     endMs = spec.listen?.endMs,
-                )
+                    sourceFd = scopedFd,
+                ).also { scopedFd?.let { fd -> checkNotNull(spec.scopedMedia).verify(fd) } }
             ) {
                 AudioTrackExtractor.Result.NoAudioTrack -> {
                     throw IllegalStateException("源文件中未检测到可提取的音轨")
@@ -209,6 +238,7 @@ internal object VideoMediaTranscriber {
                 }
             }
         } finally {
+            scopedFd?.let { runCatching { android.system.Os.close(it) } }
             if (!keepOutput) {
                 runCatching { targetWav.delete() }
             }
@@ -268,6 +298,7 @@ internal object VideoMediaTranscriber {
     }
 
     private fun resolveSourceUri(context: Context, spec: ClaimedTranscribeJob): Uri {
+        spec.scopedMedia?.let { return Uri.fromFile(File(it.path)) }
         val rawUri = spec.transcribeSourceUri?.trim()
         if (!rawUri.isNullOrEmpty()) {
             return VideoSourceAccess.authorized(context, rawUri)

@@ -290,7 +290,22 @@ pub(super) async fn submit_linked(
     let ctx=if voice_txn.is_some(){match driver.pin_voice_owner(&ctx,&key,&params).await{Ok(v)=>v,Err(e)=>return Err(e)}}else{ctx};
     let home=runtime.store.sync().map(|s|s.home_dir());
     let resource_snapshot=runtime.store.snapshot(&key);
-    let resource=match resources::stage_native(home,&key,resource_snapshot.as_ref(),&attachments,&mut params,false).await{Ok(v)=>v,Err(e)=>return Err(DriverError::bad_request(e.to_string()))};
+    // Optional reference to an actual attached local media file; native media inputs stay untouched.
+    let mut media_input=None;
+    let media_refs=if attachments.iter().any(|att|att.mime_type.as_deref().is_some_and(|m|m.starts_with("audio/")||m.starts_with("video/"))) &&
+        runtime.host_requests.as_ref().is_some_and(|h|h.has_android_binding()) &&
+        resources::media::is_local_owner(&key,resource_snapshot.as_ref()){
+        match (home,runtime.workspace_root.as_deref()){
+            (Some(home),Some(workspace))=>{
+                let mut prepared=input.clone();
+                let refs=resources::media::prepare_prompt(home,workspace,&attachments,&params,&mut prepared);
+                if !refs.is_empty(){media_input=Some(prepared);}
+                refs
+            }
+            _=>Default::default(),
+        }
+    }else{Default::default()};
+    let resource=match resources::stage_native_media(home,&key,resource_snapshot.as_ref(),&attachments,&mut params,false,media_refs).await{Ok(v)=>v,Err(e)=>return Err(DriverError::bad_request(e.to_string()))};
     if let Err(e)=runtime.voice.turns.admit_send(&runtime.store,&key,voice_txn.as_deref(),&ctx){resources::abort_native(home,resource,true).await;return Err(e);}
     if !runtime.voice.turns.allow_dispatch(&ctx.profile,voice_txn.as_deref()){resources::abort_native(home,resource,true).await;return Err(DriverError::conflict("Voice transaction ended before send"));}
     // The durable admission must precede the first possible native write.
@@ -308,7 +323,7 @@ pub(super) async fn submit_linked(
         runtime.memory_jobs.reserve(runtime,&key,txn,config,&input).await
     }else{None}}else{None};
     match driver
-        .submit_turn(&ctx, &key, input, attachments, params, timeout_ms)
+        .submit_turn(&ctx, &key, media_input.unwrap_or(input), attachments, params, timeout_ms)
         .await
     {
         Ok(result) => {
