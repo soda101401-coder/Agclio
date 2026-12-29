@@ -294,6 +294,7 @@ class AuthPreferences(context: Context) {
     }
 
     private val syncPrefs = context.getSharedPreferences("anti_gem_sync_prefs", Context.MODE_PRIVATE)
+    private val hostSecrets = AuthHostSecretPrefs(context.applicationContext, syncPrefs)
 
     init {
         if (processStateHydrated.compareAndSet(false, true)) {
@@ -303,8 +304,9 @@ class AuthPreferences(context: Context) {
             if (!savedBridgeHttp.isNullOrBlank()) currentBridgeHttpUrl = savedBridgeHttp
             currentRemoteMode = syncPrefs.getBoolean("remote_mode", false)
             currentRemoteTunnel = syncPrefs.getBoolean("remote_tunnel", false)
-            currentSshPrivateKey = syncPrefs.getString("ssh_private_key", "") ?: ""
-            currentSshKeyPassphrase = syncPrefs.getString("ssh_key_passphrase", "") ?: ""
+            val sshSecrets = hostSecrets.sshValues()
+            currentSshPrivateKey = sshSecrets.first
+            currentSshKeyPassphrase = sshSecrets.second
 
             var token = syncPrefs.getString("security_token", null)
             if (token.isNullOrBlank() || token.length != TOKEN_LENGTH) {
@@ -312,8 +314,10 @@ class AuthPreferences(context: Context) {
                 syncPrefs.edit().putString("security_token", token).apply()
             }
             currentSecurityToken = token
-            currentEdgeHeaderName = syncPrefs.getString("edge_header_name", null)?.takeIf { it.isNotBlank() } ?: DEFAULT_EDGE_HEADER_NAME
-            currentEdgeHeaderValue = syncPrefs.getString("edge_header_value", "") ?: ""
+            val edgeSecrets = hostSecrets.edgeValues()
+            currentEdgeHeaderName = edgeSecrets.first.ifBlank { DEFAULT_EDGE_HEADER_NAME }
+            currentEdgeHeaderValue = edgeSecrets.second
+            CoroutineScope(Dispatchers.IO).launch { hostSecrets.migrateLegacy() }
             cachedThemeMode = syncPrefs.getString("app_theme_mode", null)
             cachedSshSettings = readSshSettingsFromSyncPrefs()
         }
@@ -388,9 +392,14 @@ class AuthPreferences(context: Context) {
     fun getEdgeHeaderSync(): Pair<String, String> = currentEdgeHeaderName to currentEdgeHeaderValue
 
     fun saveEdgeHeaderSync(name: String, value: String) {
-        currentEdgeHeaderName = name.trim().ifBlank { DEFAULT_EDGE_HEADER_NAME }
-        currentEdgeHeaderValue = value.trim()
-        syncPrefs.edit().putString("edge_header_name", currentEdgeHeaderName).putString("edge_header_value", currentEdgeHeaderValue).commit()
+        val cleanName = name.trim().ifBlank { DEFAULT_EDGE_HEADER_NAME }
+        val cleanValue = value.trim()
+        hostSecrets.saveEdge(cleanName, cleanValue) {
+            currentEdgeHeaderName = cleanName
+            currentEdgeHeaderValue = cleanValue
+        }
+        // Retain the existing event-driven header observers after the verified save.
+        syncPrefs.edit().putLong("edge_header_revision", System.nanoTime()).apply()
     }
 
     val groupChatsByWorkspace: Flow<Boolean> = context.dataStore.data.map { it[GROUP_CHATS_BY_WORKSPACE] ?: false }
@@ -509,7 +518,7 @@ class AuthPreferences(context: Context) {
     /** Observe the effective headers for the selected remote connection. */
     fun observeRemoteRequestHeaders(): Flow<Pair<String, Pair<String, String>?>> =
         observeSyncPreference("security_token", { currentFramedHeader to edgeHeader() },
-            "edge_header_name", "edge_header_value", "remote_mode", "remote_tunnel")
+            "edge_header_name", "edge_header_value", "edge_header_revision", "remote_mode", "remote_tunnel")
 
     private fun <T> observeSyncPreference(name: String, read: () -> T, vararg additionalNames: String): Flow<T> = callbackFlow {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -599,12 +608,11 @@ class AuthPreferences(context: Context) {
     }
 
     fun saveSshKeySync(privateKey: String, passphrase: String) {
-        currentSshPrivateKey = privateKey.trim()
-        currentSshKeyPassphrase = passphrase
-        syncPrefs.edit()
-            .putString("ssh_private_key", currentSshPrivateKey)
-            .putString("ssh_key_passphrase", passphrase)
-            .commit()
+        val cleanKey = privateKey.trim()
+        hostSecrets.saveSsh(cleanKey, passphrase) {
+            currentSshPrivateKey = cleanKey
+            currentSshKeyPassphrase = passphrase
+        }
     }
 
     /** Paths ON THE SERVER (blank = automatic: the bridge the app installs, `agy`/`claude` found by the bridge). */

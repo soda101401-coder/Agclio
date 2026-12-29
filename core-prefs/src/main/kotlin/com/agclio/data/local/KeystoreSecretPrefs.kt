@@ -12,7 +12,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Hardware-backed AES-256-GCM secret store backed by AndroidKeyStore.
+ * AES-256-GCM secret store backed by AndroidKeyStore (platform-selected security level).
  * Binds each ciphertext to its (namespace, key) pair via GCM AAD so
  * stored secrets cannot be transplanted across slots.
  */
@@ -74,7 +74,7 @@ object KeystoreSecretPrefs {
         val sp = prefs(context)
         val slot = storageKey(namespace, key)
         if (trimmed.isEmpty()) {
-            sp.edit().remove(slot).apply()
+            check(sp.edit().remove(slot).commit() && !sp.contains(slot)) { "Failed to remove saved secret" }
             return
         }
         val secret = checkNotNull(secretKey(create = true)) {
@@ -87,7 +87,19 @@ object KeystoreSecretPrefs {
         check(iv.size == GCM_IV_LENGTH) { "Unexpected GCM IV length: ${iv.size}" }
         val ciphertext = cipher.doFinal(trimmed.toByteArray(Charsets.UTF_8))
         val envelope = byteArrayOf(ENVELOPE_VERSION) + iv + ciphertext
-        sp.edit().putString(slot, Base64.encodeToString(envelope, Base64.NO_WRAP)).apply()
+        val encoded = Base64.encodeToString(envelope, Base64.NO_WRAP)
+        require(encoded.length <= MAX_ENVELOPE_BYTES) { "Secret exceeds supported encrypted envelope size" }
+        val previous = sp.getString(slot, null)
+        if (!sp.edit().putString(slot, encoded).commit() || get(context, namespace, key) != trimmed) {
+            // Failed disk writes can update the process-local cache. Restore the
+            // previous value best-effort; callers must not scrub legacy data.
+            runCatching {
+                val editor = sp.edit()
+                if (previous == null) editor.remove(slot) else editor.putString(slot, previous)
+                editor.commit()
+            }
+            error("Failed to persist and verify saved secret")
+        }
     }
 
     /**
@@ -103,18 +115,27 @@ object KeystoreSecretPrefs {
         key: String,
     ): String {
         val existing = get(context, namespace, key)
+        val legacyRaw = legacyPrefs.getString(legacyKey, null)
+        val legacy = legacyRaw?.trim().orEmpty()
         if (existing.isNotEmpty()) {
-            if (legacyPrefs.contains(legacyKey)) {
-                legacyPrefs.edit().remove(legacyKey).apply()
+            if (legacyRaw != null && legacy == existing) {
+                runCatching {
+                    set(context, namespace, key, existing)
+                    if (legacyPrefs.getString(legacyKey, null) == legacyRaw) legacyPrefs.edit().remove(legacyKey).commit()
+                }
             }
             return existing
         }
-        val legacy = legacyPrefs.getString(legacyKey, "")?.trim().orEmpty()
-        if (legacy.isEmpty()) return ""
+        if (legacy.isEmpty() || hasSavedEnvelope(context, namespace, key)) return legacy
         runCatching {
             set(context, namespace, key, legacy)
-            legacyPrefs.edit().remove(legacyKey).apply()
+            if (legacyPrefs.getString(legacyKey, null) == legacyRaw) legacyPrefs.edit().remove(legacyKey).commit()
         }
         return legacy
     }
+
+    /** A temporarily inaccessible ciphertext must not be overwritten by a stale legacy value. */
+    @Synchronized
+    fun hasSavedEnvelope(context: Context, namespace: String, key: String): Boolean =
+        prefs(context).contains(storageKey(namespace, key))
 }
