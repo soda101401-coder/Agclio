@@ -122,6 +122,8 @@ object WebPreviewBridge {
     private var docEpoch: Int = 0
     @Volatile
     private var viewportExplicitlySet: Boolean = false
+    @Volatile
+    private var viewportAppliedHost: WebPreviewHost? = null
 
     fun registerBackgroundHostProvider(provider: (suspend () -> WebPreviewHost?)?) {
         backgroundHostProvider = provider
@@ -134,6 +136,7 @@ object WebPreviewBridge {
             val replacesHost = activeHost != null
             completeHandoff(resume = false)
             activeHost = host
+            viewportAppliedHost = null
             onPageStarted()
             _state.update { it.copy(tabs = emptyList(), activeTabId = "", agentPaused = false,
                 agentControlEpoch = it.agentControlEpoch + if (replacesHost) 1 else 0, takeoverSheetOpen = false) }
@@ -145,6 +148,7 @@ object WebPreviewBridge {
         if (activeHost === host) {
             completeHandoff(resume = false)
             activeHost = null
+            viewportAppliedHost = null
             viewportExplicitlySet = false
             onPageStarted()
             _state.update {
@@ -413,14 +417,20 @@ object WebPreviewBridge {
             parseWebPreviewViewport(viewport) ?: return errorJson("Unsupported viewport '$viewport'. Use mobile, tablet, or desktop.")
         }
         val desiredViewport = requestedViewport ?: if (!viewportExplicitlySet) defaultViewportForUrl(normalized) else null
-        if (requestedViewport != null) viewportExplicitlySet = true
         markAgentActivity()
         val host = ensureHost()
         if (host != null) {
-            if (desiredViewport != null && desiredViewport != _state.value.viewport) {
-                _state.update { it.copy(viewport = desiredViewport) }
-                host.applyViewport(desiredViewport, reload = false)
+            val target = desiredViewport ?: _state.value.viewport
+            // The bridge retains its viewport across hosts, but a new renderer needs its own mode.
+            if (viewportAppliedHost !== host || target != _state.value.viewport) {
+                viewportAppliedHost = null
+                val applied = host.applyViewport(target, reload = false)
+                if (!applied.optBoolean("ok", false)) return applied
+                if (!isActiveHost(host)) return previewOwnerChanged()
+                _state.update { it.copy(viewport = target) }
+                viewportAppliedHost = host
             }
+            if (requestedViewport != null) viewportExplicitlySet = true
             val res = host.navigate(normalized)
             if (res.optBoolean("ok", false)) res.put("viewport", _state.value.viewport.name.lowercase())
             if (includeSnapshot && res.optBoolean("ok", false) && res.optBoolean("loaded", true) &&
@@ -431,6 +441,7 @@ object WebPreviewBridge {
             }
             return res
         }
+        if (requestedViewport != null) viewportExplicitlySet = true
         if (desiredViewport != null) _state.update { it.copy(viewport = desiredViewport) }
         requestOpen(normalized)
         return JSONObject().put("ok", true).put("loaded", false).put("url", normalized)
@@ -559,7 +570,10 @@ object WebPreviewBridge {
         viewportExplicitlySet = true
         _state.update { it.copy(viewport = target) }
         val host = ensureHost() ?: return JSONObject().put("ok", true).put("viewport", target.name.lowercase())
-        return host.setViewport(target)
+        viewportAppliedHost = null
+        val applied = host.setViewport(target)
+        if (applied.optBoolean("ok", false) && isActiveHost(host)) viewportAppliedHost = host
+        return applied
     }
 
     suspend fun getConsole(level: String?, limit: Int): JSONObject {

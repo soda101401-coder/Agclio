@@ -232,25 +232,37 @@ class WebPreviewBridgeTest {
     @Test
     fun navigate_autoSelectsDesktopForPublicWebAndAllowsExplicitOverride() = runBlocking {
         val applied = mutableListOf<Pair<WebPreviewViewport, Boolean>>()
+        var renderedViewport = WebPreviewViewport.MOBILE
+        var navigations = 0
+        var failViewport = false
         val fakeHost = object : WebPreviewHost {
-            override suspend fun navigate(url: String) = JSONObject().put("ok", true).put("url", url)
+            override suspend fun navigate(url: String): JSONObject {
+                navigations++
+                return JSONObject().put("ok", true).put("url", url)
+            }
             override suspend fun reload() = JSONObject().put("ok", true)
             override suspend fun evaluateJson(script: String) = JSONObject().put("ok", true)
             override suspend fun captureScreenshot(savePath: String?) = JSONObject().put("ok", true)
             override suspend fun setViewport(viewport: WebPreviewViewport) = applyViewport(viewport, reload = true)
             override suspend fun applyViewport(viewport: WebPreviewViewport, reload: Boolean): JSONObject {
                 applied.add(viewport to reload)
+                if (failViewport) return JSONObject().put("ok", false).put("error", "Renderer not ready")
+                renderedViewport = viewport
                 return JSONObject().put("ok", true).put("viewport", viewport.name.lowercase())
             }
         }
+        // The bridge retains the last viewport, but a newly attached renderer starts mobile.
+        WebPreviewBridge.updateState { it.copy(viewport = WebPreviewViewport.DESKTOP) }
         WebPreviewBridge.attachHost(fakeHost)
         try {
             val webRes = WebPreviewBridge.navigate("https://example.com", includeSnapshot = false)
             assertEquals("desktop", webRes.optString("viewport"))
+            assertEquals(WebPreviewViewport.DESKTOP, renderedViewport)
             assertEquals(listOf(WebPreviewViewport.DESKTOP to false), applied)
 
             val localRes = WebPreviewBridge.navigate("http://localhost:5173", includeSnapshot = false)
             assertEquals("mobile", localRes.optString("viewport"))
+            assertEquals(WebPreviewViewport.MOBILE, renderedViewport)
             assertEquals(listOf(WebPreviewViewport.DESKTOP to false, WebPreviewViewport.MOBILE to false), applied)
 
             val pinnedRes = WebPreviewBridge.navigate("http://localhost:5173", includeSnapshot = false, viewport = "desktop")
@@ -260,6 +272,17 @@ class WebPreviewBridgeTest {
             // Once explicitly pinned, subsequent navigations keep the chosen viewport until switched.
             val keptRes = WebPreviewBridge.navigate("http://localhost:3000", includeSnapshot = false)
             assertEquals("desktop", keptRes.optString("viewport"))
+            assertEquals(WebPreviewViewport.DESKTOP, renderedViewport)
+            assertEquals(listOf(WebPreviewViewport.DESKTOP to false, WebPreviewViewport.MOBILE to false,
+                WebPreviewViewport.DESKTOP to false), applied)
+            assertEquals(4, navigations)
+
+            failViewport = true
+            val failed = WebPreviewBridge.navigate("https://example.com", includeSnapshot = false, viewport = "tablet")
+            assertFalse(failed.optBoolean("ok"))
+            assertEquals("Renderer not ready", failed.optString("error"))
+            assertEquals(4, navigations)
+            assertEquals(WebPreviewViewport.DESKTOP, WebPreviewBridge.state.value.viewport)
         } finally {
             WebPreviewBridge.detachHost(fakeHost)
             WebPreviewBridge.dismissLivePreview()
@@ -450,13 +473,17 @@ class WebPreviewBridgeTest {
     fun failedNavigationAndTabSwitchNeverReturnOldSnapshotOrRunSecondAction() = runBlocking {
         var shots = 0
         var clicks = 0
+        var navigations = 0
         val tab1 = WebPreviewTabSummary("tab-1", "https://a.example", "", false, true)
         val tab2 = WebPreviewTabSummary("tab-2", "https://b.example", "", false, true)
         val host = object : WebPreviewHost {
-            override suspend fun navigate(url: String) = JSONObject().put("ok", false).put("loaded", false)
+            override suspend fun navigate(url: String): JSONObject {
+                navigations++
+                return JSONObject().put("ok", false).put("loaded", false)
+            }
             override suspend fun reload() = JSONObject()
             override suspend fun captureScreenshot(savePath: String?) = JSONObject()
-            override suspend fun setViewport(viewport: WebPreviewViewport) = JSONObject()
+            override suspend fun setViewport(viewport: WebPreviewViewport) = JSONObject().put("ok", true)
             override suspend fun evaluateJson(script: String): JSONObject {
                 if (".snapshot(" in script) {
                     shots++
@@ -477,6 +504,7 @@ class WebPreviewBridgeTest {
             val failed = WebPreviewBridge.navigate("https://failed.example")
             assertFalse(failed.optBoolean("ok"))
             assertFalse(failed.has("snapshot"))
+            assertEquals(1, navigations)
             assertEquals(1, shots)
             val click = WebPreviewActionStep("click", ref = "@e1", settle = false)
             val batch = WebPreviewBridge.actBatch(listOf(click, click))
