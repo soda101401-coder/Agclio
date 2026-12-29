@@ -178,7 +178,7 @@ internal fun TeamDotVideoContextBar(
     modifier: Modifier = Modifier,
 ) {
     val spacing = AgclioDesign.spacing
-    val shape = DsSquircleShape(AgclioDesign.radius.md)
+    val shape = DsSquircleShape(AgclioDesign.radii.md)
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -196,7 +196,7 @@ internal fun TeamDotVideoContextBar(
         Box(
             modifier = Modifier
                 .size(30.dp)
-                .clip(DsSquircleShape(AgclioDesign.radius.sm))
+                .clip(DsSquircleShape(AgclioDesign.radii.sm))
                 .background(MaterialTheme.colorScheme.primaryContainer),
             contentAlignment = Alignment.Center,
         ) {

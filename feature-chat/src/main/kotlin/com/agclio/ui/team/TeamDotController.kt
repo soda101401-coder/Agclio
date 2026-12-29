@@ -1,5 +1,6 @@
 package com.agclio.ui.team
 
+import com.agclio.core.resources.R
 import com.agclio.core.voice.CascadedCallSummarySnapshot
 import com.agclio.data.agent.AgentChatOptionsBackend
 import com.agclio.data.agent.team.DotGroupTurnResult
