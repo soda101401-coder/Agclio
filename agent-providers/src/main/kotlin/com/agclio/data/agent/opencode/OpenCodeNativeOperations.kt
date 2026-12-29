@@ -318,12 +318,16 @@ internal suspend fun OpenCodeSessionFacade.confirmNativeMoveImpl(review: NativeM
 internal suspend fun OpenCodeSessionFacade.readNativePluginsImpl(
     previous: NativePluginInventory? = null,
     checkUpdates: Boolean = false,
+    observedLocation: OpenCodeBridgeClient.McpLocation? = null,
 ): Result<NativePluginInventory> = withContext(Dispatchers.IO) {
     runCatching {
         val directory = nativeTransferDirectory() ?: error("请先选择工作区。")
-        val location = previous?.location ?: client.mcpLocation(directory)
+        val location = observedLocation ?: previous?.location ?: client.mcpLocation(directory)
         check(location.directory == directory) { "工作区已切换，请刷新插件目录。" }
+        // An event's pinned location may never fall back to a new binding or native mutation.
+        if (observedLocation != null) { check(!checkUpdates); client.verifyLocation(location) }
         val items = client.listNativePlugins(location, checkUpdates).getOrThrow()
+        if (observedLocation != null) client.verifyLocation(location)
         check(nativeTransferDirectory() == directory) { "工作区已切换，请刷新插件目录。" }
         NativePluginInventory(directory, items, location.isNativeConnected, location.isNativeConnected, location)
     }.onFailure { if (it is CancellationException) throw it }

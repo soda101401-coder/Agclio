@@ -2,12 +2,18 @@ package com.agclio.data.agent.opencode
 
 import com.agclio.data.session.SessionSnapshot
 import com.agclio.data.session.ProviderId
+import com.agclio.data.session.NativeInventorySignal
+import com.agclio.data.session.recoverNativeInventoryStream
+import com.agclio.data.local.AgentPersistentStorage
+import com.agclio.data.local.sharedBridgeScope
+import com.agclio.data.preferences.AuthPreferences
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.CancellationException
 import com.agclio.data.session.nativeAuthMessages
 import com.agclio.data.local.RustOpenCodeRuntime
 import com.agclio.data.local.RuntimeEnvironments
 import com.agclio.data.local.RustPublicServices
 import com.agclio.data.local.hasSharedBridgeCapability
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -73,19 +79,24 @@ fun OpenCodeSessionFacade.observeNativeSettingsInventoryChanges(field:String):Fl
         if (binding == null) flowOf<OpenCodeInventoryChange>()
         else if (!RustPublicServices.hasSharedBridgeCapability("opencode-native-inventory-stream-v1"))
             observeNativeInventoryChanges(field)
-        else flow {
-            val profile = binding.profile ?: return@flow
+        else {
+            val profile = binding.profile ?: return@flatMapLatest flowOf<OpenCodeInventoryChange>()
+            val scope = RustPublicServices.sharedBridgeScope()
+            val endpoint = AuthPreferences.currentBridgeHttpUrl
+            val legacyWire = !RustPublicServices.hasSharedBridgeCapability("opencode-native-inventory-ready-v1")
             fun current() = RuntimeEnvironments.current(application).id == binding.runtimeId &&
+                AgentPersistentStorage.activeProfileOrNull(application) == profile &&
+                RustPublicServices.sharedBridgeScope() == scope && AuthPreferences.currentBridgeHttpUrl == endpoint &&
                 RustOpenCodeRuntime.activeChatConnections(application).any { it == binding }
-            try {
-                nativeAuthMessages(ProviderId.OPENCODE,"inventory-watch",profile,binding.runtimeId,
+            recoverNativeInventoryStream(
+                current = ::current,
+                connect = { nativeAuthMessages(ProviderId.OPENCODE,"inventory-watch",profile,binding.runtimeId,
                     extraHeaders=mapOf("x-agclio-opencode-generation" to binding.generation),
-                    mayDispatch=::current,providerEvents=true).collect { frame ->
-                    if (!current()) return@collect
-                    parseInventoryFrame(frame,field,binding.runtimeId,binding.generation,home)?.let { emit(it) }
-                }
-            } catch (cancelled:CancellationException) { throw cancelled }
-              catch (_:Exception) { /* Binding change or page re-entry supplies the next owner; no polling. */ }
+                    mayDispatch=::current,providerEvents=true,includeTransportOpened=legacyWire).mapNotNull { frame ->
+                    openCodeInventorySignal(frame,field,binding.runtimeId,binding.generation,home,legacyWire)
+                } },
+                resync = { OpenCodeInventoryChange("resync",binding.runtimeId,binding.generation,null,"resync",home) },
+            )
         }
     })
 }
@@ -98,3 +109,36 @@ internal fun parseInventoryFrame(frame:JsonObject,field:String,runtime:String,ge
     val id = text("id") ?: return null
     return OpenCodeInventoryChange(id,runtime,generation,text("directory"),text("eventType"),home)
 }
+
+internal fun openCodeInventorySignal(frame: JsonObject, field:String, runtime:String, generation:String, home:String,
+    legacyWire:Boolean):NativeInventorySignal<OpenCodeInventoryChange>? {
+    fun text(key:String)=(frame[key] as? JsonPrimitive)?.contentOrNull
+    // The older bridge only acknowledged the WS subscription, not upstream readiness.
+    // Retain its pinned catch-up read; newer bridges always wait for the real SSE Ready.
+    if (legacyWire && text("type")=="transport_opened") return NativeInventorySignal.Ready
+    if (text("type")=="stopped") return NativeInventorySignal.Stop
+    if (text("type")=="ready") {
+        return if (text("runtimeId")==runtime && text("generation")==generation) NativeInventorySignal.Ready
+        else NativeInventorySignal.Stop
+    }
+    return parseInventoryFrame(frame,field,runtime,generation,home)?.let { NativeInventorySignal.Invalidated(it) }
+}
+
+/** Passive selection for an event: location is pinned to its currently observed owner. */
+suspend fun OpenCodeSessionFacade.observedInventoryLocation(change:OpenCodeInventoryChange,
+    directory:String?=null):OpenCodeBridgeClient.McpLocation? =
+    try {
+        client.mcpLocation(directory,existingObservedOnly=true).takeIf {
+            (!it.isNative || it.isNativeConnected) && change.matches(it)
+        }
+    } catch(cancelled:CancellationException) { throw cancelled } catch(_:Exception) { null }
+
+suspend fun OpenCodeSessionFacade.matchesObservedPluginInventory(change:OpenCodeInventoryChange):Boolean =
+    nativeTransferDirectory()?.let { observedInventoryLocation(change,it) } != null
+
+suspend fun OpenCodeSessionFacade.readObservedPluginInventory(change:OpenCodeInventoryChange):Result<OpenCodeSessionFacade.NativePluginInventory?> =
+    runCatching {
+        val directory=nativeTransferDirectory() ?: return@runCatching null
+        val location=observedInventoryLocation(change,directory) ?: return@runCatching null
+        readNativePluginsImpl(observedLocation=location).getOrThrow()
+    }.onFailure { if (it is CancellationException) throw it }

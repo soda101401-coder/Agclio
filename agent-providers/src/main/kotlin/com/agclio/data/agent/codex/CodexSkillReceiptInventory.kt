@@ -2,12 +2,13 @@ package com.agclio.data.agent.codex
 
 import com.agclio.data.local.RustCodexRuntime
 import com.agclio.data.session.ProviderId
+import com.agclio.data.session.NativeInventorySignal
+import com.agclio.data.session.recoverNativeInventoryStream
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -118,6 +119,27 @@ internal fun isCodexSkillInventoryInvalidation(frame: JsonObject): Boolean =
     frame.receiptScalar("type") == "bridge_line" &&
         (frame["data"] as? JsonObject)?.receiptScalar("method") == "skills/changed"
 
+/** Only a real native attachment proves the live subscription is registered. */
+internal fun <T> codexSkillInventorySignal(event: CodexSocketEvent, generation: Long, change: () -> T): NativeInventorySignal<T>? =
+    when (event) {
+        is CodexSocketEvent.Closed -> if (event.disabled || event.outdated) NativeInventorySignal.Stop else null
+        is CodexSocketEvent.Frame -> {
+            val frame = event.frame
+            val state = frame["state"] as? JsonObject
+            if (frame.receiptScalar("type") == "bridge_state" && state != null) {
+                val actualGeneration = state.receiptScalar("generation")?.toLongOrNull()
+                when {
+                    actualGeneration != null && generation != actualGeneration -> NativeInventorySignal.Stop
+                    state["running"] == JsonPrimitive(false) || frame.receiptScalar("event") == "exited" -> NativeInventorySignal.Stop
+                    frame.receiptScalar("event") == "attached" && actualGeneration == generation &&
+                        state["running"] == JsonPrimitive(true) -> NativeInventorySignal.Ready
+                    else -> null
+                }
+            } else if (isCodexSkillInventoryInvalidation(frame)) NativeInventorySignal.Invalidated(change()) else null
+        }
+        CodexSocketEvent.Opened -> null
+    }
+
 private fun CodexSessionFacade.selectedSkillBinding(settingsTarget: String): RustCodexRuntime.Binding? =
     RustCodexRuntime.existingBinding(application, settingsTarget)?.takeIf {
         settingsTarget == mcpSettingsTarget() && it.runtime.id == settingsTarget
@@ -127,13 +149,16 @@ private fun CodexSessionFacade.selectedSkillBinding(settingsTarget: String): Rus
 fun CodexSessionFacade.observeNativeSkillInventoryChanges(settingsTarget: String): Flow<CodexSkillInventoryChange> =
     RustCodexRuntime.bindingRevision.map { selectedSkillBinding(settingsTarget) }.distinctUntilChanged()
         .flatMapLatest { binding ->
-            if (binding == null) flowOf<CodexSkillInventoryChange>() else flow {
-                client.eventsOnBinding(-1L, binding).collect { event ->
-                    if (event is CodexSocketEvent.Frame && isCodexSkillInventoryInvalidation(event.frame) &&
-                        selectedSkillBinding(settingsTarget)?.bindingId == binding.bindingId) {
-                        emit(CodexSkillInventoryChange(binding, nativePluginSettingsCwd(binding)))
-                    }
-                }
+            if (binding == null) flowOf<CodexSkillInventoryChange>() else {
+                fun current() = selectedSkillBinding(settingsTarget) === binding
+                fun change() = CodexSkillInventoryChange(binding, nativePluginSettingsCwd(binding))
+                recoverNativeInventoryStream(
+                    current = ::current,
+                    connect = { client.eventsOnBinding(-1L, binding).mapNotNull { event ->
+                        codexSkillInventorySignal(event, binding.generation, ::change)
+                    } },
+                    resync = ::change,
+                )
             }
         }.conflate()
 

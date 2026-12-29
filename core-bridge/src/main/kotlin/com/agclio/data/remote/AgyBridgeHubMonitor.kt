@@ -88,7 +88,7 @@ internal suspend fun AgyBridgeService.checkServerHealthImpl(httpBaseUrl: String)
         }
     }
 
-internal fun AgyBridgeService.hubSocketMessages(request: Request, selected: () -> Boolean): Flow<JSONObject> = callbackFlow {
+internal fun AgyBridgeService.hubSocketMessages(request: Request, selected: () -> Boolean, includeTransportOpened: Boolean = false): Flow<JSONObject> = callbackFlow {
     val activeSocket = java.util.concurrent.atomic.AtomicReference<WebSocket?>(null)
     val finished = java.util.concurrent.atomic.AtomicBoolean(false)
     fun isActive(ws: WebSocket): Boolean = activeSocket.compareAndSet(null, ws) || activeSocket.get() === ws
@@ -98,6 +98,10 @@ internal fun AgyBridgeService.hubSocketMessages(request: Request, selected: () -
         }
     }
     val socket = boundWsClient.newWebSocket(request, object : WebSocketListener() {
+        override fun onOpen(webSocket: WebSocket, response: Response) {
+            if (includeTransportOpened && isActive(webSocket)) trySend(JSONObject().put("type","transport_opened"))
+        }
+
         override fun onMessage(webSocket: WebSocket, text: String) {
             if (!isActive(webSocket)) return
             try {

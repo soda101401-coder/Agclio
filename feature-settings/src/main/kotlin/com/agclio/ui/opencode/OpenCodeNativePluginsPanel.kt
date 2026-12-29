@@ -8,6 +8,10 @@ import com.agclio.ui.designsystem.DsEmptyState
 import com.agclio.data.agent.opencode.OpenCodeBridgeClient
 import com.agclio.data.agent.opencode.OpenCodeSessionFacade
 import com.agclio.data.agent.opencode.observeNativeSettingsInventoryChanges
+import com.agclio.data.agent.opencode.matchesObservedPluginInventory
+import com.agclio.data.agent.opencode.readObservedPluginInventory
+import com.agclio.data.session.collectConflatedInventoryChanges
+import kotlinx.coroutines.flow.first
 import com.agclio.data.daemon.IdeDaemonManager
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.components.AppToastHelper
@@ -87,12 +91,13 @@ private fun OpenCodeNativePluginsContent(backend: OpenCodeSessionFacade, canInst
         }
     }
     LaunchedEffect(backend,project?.path) {
-        backend.observeNativeSettingsInventoryChanges("openCodePluginChange").collect { change ->
-            val previous=inventory ?: return@collect
-            if (busy || !change.matches(previous)) return@collect
+        backend.observeNativeSettingsInventoryChanges("openCodePluginChange").collectConflatedInventoryChanges(
+            matches = { backend.matchesObservedPluginInventory(it) },
+            awaitIdle = { snapshotFlow { pageOperation.busy.value }.first { !it } },
+        ) { change ->
             pageOperation.run {
-                backend.readNativePlugins(previous).onSuccess { fresh ->
-                    if (inventory === previous) inventory=fresh
+                backend.readObservedPluginInventory(change).onSuccess { fresh ->
+                    if (fresh != null) { inventory=fresh; failure=null }
                 }.onFailure { error ->
                     if (error is CancellationException) throw error
                     failure=error.message

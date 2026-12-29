@@ -7,6 +7,12 @@ import com.agclio.data.agent.extensions.SharedMcpSnapshot
 import com.agclio.data.agent.extensions.SharedMcpState
 import com.agclio.data.agent.opencode.OpenCodeSessionFacade
 import com.agclio.data.agent.opencode.observeNativeSettingsInventoryChanges
+import com.agclio.data.agent.opencode.observedInventoryLocation
+import com.agclio.data.session.collectConflatedInventoryChanges
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.agclio.domain.model.AgentKind
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.components.BrandLogoBadge
@@ -86,8 +92,9 @@ internal fun AgentNativeMcpPage(
     var importBusy by remember(owner, agent) { mutableStateOf(false) }
     var inspectingId by remember(owner, agent) { mutableStateOf<String?>(null) }
 
-    suspend fun refresh(force: Boolean = true) {
-        SharedMcpSettingsRead.refresh(manager, owner, force).getOrThrow()
+    val inventoryRead = remember(owner,agent) { Mutex() }
+    suspend fun refresh(force: Boolean = true) = inventoryRead.withLock {
+        SharedMcpSettingsRead.refresh(manager, owner, force).getOrThrow().let { Unit }
     }
 
     fun runMutation(action: suspend () -> Unit) {
@@ -132,13 +139,16 @@ internal fun AgentNativeMcpPage(
 
     LaunchedEffect(owner,agent,openCode) {
         if (openCode==null) return@LaunchedEffect
-        openCode.observeNativeSettingsInventoryChanges("openCodeMcpChange").collect { change ->
-            if (busy || importBusy) return@collect
-            // Only re-read the selected native location; do not wake a stopped CLI.
-            val location=try { openCode.client.mcpLocation(null,existingObservedOnly=true) }
-            catch (cancelled:CancellationException){throw cancelled}
-            catch (_:Exception){return@collect}
-            if (!change.matches(location) || manager.readOwner()!=owner) return@collect
+        openCode.observeNativeSettingsInventoryChanges("openCodeMcpChange").collectConflatedInventoryChanges(
+            matches = { manager.readOwner()==owner && openCode.observedInventoryLocation(it)!=null },
+            awaitIdle = {
+                snapshotFlow { busy || importBusy }.first { !it }
+                inventoryRead.withLock { }
+            },
+        ) { change ->
+            // Revalidate the actual running owner after the busy window, then read once.
+            if (manager.readOwner()!=owner || openCode.observedInventoryLocation(change)==null)
+                return@collectConflatedInventoryChanges
             try { refresh() } catch (cancelled:CancellationException){throw cancelled}
             catch (_:Exception){failed=true}
         }

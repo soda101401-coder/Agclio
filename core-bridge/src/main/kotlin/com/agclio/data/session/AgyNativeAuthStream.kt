@@ -21,7 +21,7 @@ import org.json.JSONObject
 
 /** Pinned authenticated native auth stream. Driver validates provider-specific owner and frames. */
 fun nativeAuthMessages(provider:ProviderId,action:String,profile:String,runtimeId:String?,generation:String?=null,
-    extraHeaders:Map<String,String> = emptyMap(),mayDispatch:()->Boolean={true},providerEvents:Boolean=false):Flow<JsonObject> {
+    extraHeaders:Map<String,String> = emptyMap(),mayDispatch:()->Boolean={true},providerEvents:Boolean=false,includeTransportOpened:Boolean=false):Flow<JsonObject> {
     val route=RustPublicServices.sharedBridgeScope()
     val base=AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
     fun current()=mayDispatch()&&route==RustPublicServices.sharedBridgeScope()&&base==AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
@@ -34,7 +34,7 @@ fun nativeAuthMessages(provider:ProviderId,action:String,profile:String,runtimeI
         val builder=Request.Builder().url(url).apply{extraHeaders.forEach{(k,v)->header(k,v)}}.header(AgclioV2ServicesClient.PROFILE_HEADER,profile)
         val request=RustPublicServices.routeSharedBridge(builder.build(),route,AgclioSessionClient.CAPABILITY)
         check(current()){ "Native authentication scope changed" }
-        AgyBridgeService.instance.hubSocketMessages(request,::current).collect{message->
+        AgyBridgeService.instance.hubSocketMessages(request,::current,includeTransportOpened).collect{message->
             check(current()){ "Native authentication scope changed" }
             emit(SessionRuntimeJson.parseToJsonElement(message.toString()) as JsonObject)
         }

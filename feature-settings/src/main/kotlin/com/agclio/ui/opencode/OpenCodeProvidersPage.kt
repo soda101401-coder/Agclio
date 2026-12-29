@@ -1,7 +1,10 @@
 package com.agclio.ui.opencode
 
 import com.agclio.data.agent.opencode.observeNativeSettingsInventoryChanges
-import kotlinx.coroutines.flow.collect
+import com.agclio.data.agent.opencode.observedInventoryLocation
+import com.agclio.data.session.collectConflatedInventoryChanges
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 import com.agclio.ui.designsystem.DsAction
 import com.agclio.ui.designsystem.DsInsetDivider
@@ -98,6 +101,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.agclio.data.agent.opencode.OpenCodeAuth
 import com.agclio.data.agent.opencode.OpenCodeBridgeClient
+import com.agclio.data.agent.opencode.OpenCodeInventoryChange
 import com.agclio.data.agent.opencode.OpenCodeCustomProvider
 import com.agclio.data.agent.opencode.OpenCodeSessionFacade
 import com.agclio.data.preferences.AuthPreferences
@@ -204,13 +208,15 @@ private fun OpenCodeProvidersContent(
     var signingIn by remember { mutableStateOf<OpenCodeAuth.Integration?>(null) }
     var showAll by remember { mutableStateOf(false) }
 
-    suspend fun reload(target: OpenCodeBridgeClient.McpLocation? = null) {
+    val inventoryRead = remember(backend) { Mutex() }
+    suspend fun reloadInventory(target: OpenCodeBridgeClient.McpLocation? = null, change:OpenCodeInventoryChange?=null) {
         loading = true
         try {
             val location = target ?: backend.client.providerLocation()
             val freshIntegrations = backend.client.integrations(location).getOrThrow()
             val freshCredentials = backend.client.credentials(location).getOrThrow()
             currentCoroutineContext().ensureActive()
+            if (change != null && !backend.client.sameServer(backend.observedInventoryLocation(change),location)) return
             providerLocation = location
             integrations = freshIntegrations
             credentials = freshCredentials
@@ -221,14 +227,21 @@ private fun OpenCodeProvidersContent(
             error = failure.message
         } finally { loading = false }
     }
+    suspend fun reload(target: OpenCodeBridgeClient.McpLocation? = null) =
+        inventoryRead.withLock { reloadInventory(target) }
     LaunchedEffect(Unit) { reload() }
     LaunchedEffect(backend) {
-        backend.observeNativeSettingsInventoryChanges("openCodeCatalogChange").collect { change ->
-            val location = providerLocation ?: return@collect
-            if (!change.matches(location)) return@collect
-            backend.refreshSettingsFromNativeChange(change)
-            if (change.eventType in setOf("config.updated","provider.updated",
-                    "integration.updated","credential.updated","credential.switched","resync")) reload(location)
+        backend.observeNativeSettingsInventoryChanges("openCodeCatalogChange").collectConflatedInventoryChanges(
+            matches = { backend.observedInventoryLocation(it) != null },
+            awaitIdle = { inventoryRead.withLock { } },
+        ) { change ->
+            inventoryRead.withLock {
+                val location = backend.observedInventoryLocation(change) ?: return@withLock
+                backend.refreshSettingsFromNativeChange(change)
+                // The page displays both models and integration/credential status. A coalesced
+                // catalog notification refreshes both so a model event cannot erase an auth event.
+                reloadInventory(location,change)
+            }
         }
     }
     val completed = providerLocation?.let { location ->

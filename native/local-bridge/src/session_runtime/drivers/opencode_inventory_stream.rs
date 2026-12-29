@@ -12,6 +12,13 @@ pub(super) struct SseFeed {
 pub(super) async fn serve(driver:Arc<OpenCodeDriver>,ctx:DriverContext,action:String,ws:WebSocketUpgrade)->Response {
     if action!="inventory-watch" {return crate::session_runtime::err_response(DriverError::not_implemented("Unsupported OpenCode provider stream"))}
     let admit=||->Result<_,DriverError>{
+        // A retired owner is a terminal conflict, not a transient 503 to retry.
+        let requested_generation=ctx.opencode_generation.as_deref().ok_or_else(||DriverError::conflict("OpenCode inventory generation unavailable"))?;
+        let requested_runtime=ctx.runtime_selection().ok_or_else(||DriverError::conflict("OpenCode inventory runtime unavailable"))?;
+        if driver.proxy.generation_for_runtime(requested_runtime).as_deref()!=Some(requested_generation)
+            ||driver.proxy.profile_for_generation(requested_generation).as_deref()!=Some(ctx.profile.as_str()) {
+            return Err(DriverError::conflict("OpenCode inventory owner stopped or changed"))
+        }
         let resolved=driver.resolved_context(&ctx,None)?;
         let generation=resolved.opencode_generation.as_deref().ok_or_else(||DriverError::unavailable("OpenCode native generation unavailable"))?;
         let runtime=resolved.runtime_selection().ok_or_else(||DriverError::unavailable("OpenCode runtime unavailable"))?;
@@ -31,28 +38,44 @@ pub(super) async fn serve(driver:Arc<OpenCodeDriver>,ctx:DriverContext,action:St
     };
     let (mut events,mut ready,runtime,generation)=match admit(){Ok(v)=>v,Err(e)=>return crate::session_runtime::err_response(e)};
     ws.on_upgrade(move|mut socket|async move{
+        let current=||driver.proxy.generation_for_runtime(&runtime).as_deref()==Some(generation.as_str())
+            &&driver.proxy.profile_for_generation(&generation).as_deref()==Some(ctx.profile.as_str());
+        // The receiver is already registered on this exact feed; acknowledge readiness,
+        // not merely an HTTP WS handshake, so a reconnect can re-read missed inventory.
+        let mut announced=*ready.borrow_and_update();
+        let ready_frame=json!({"type":"ready","runtimeId":runtime,"generation":generation});
+        let stopped_frame=json!({"type":"stopped","runtimeId":runtime,"generation":generation});
+        if announced && (!current() || socket.send(Message::Text(ready_frame.to_string().into())).await.is_err()) {return}
         let mut disconnected=false;
         loop {
             tokio::select!{
                 inbound=socket.recv()=>{if matches!(inbound,None|Some(Err(_))|Some(Ok(Message::Close(_)))){break}},
                 state=ready.changed()=>{
-                    if state.is_err(){break}
+                    if state.is_err(){
+                        if !current(){let _=socket.send(Message::Text(stopped_frame.to_string().into())).await;}
+                        break
+                    }
                     let connected=*ready.borrow_and_update();
                     if !connected {disconnected=true}
-                    else if disconnected {
+                    else if !announced || disconnected {
+                        if !current(){break}
+                        let frame=if announced {json!({"type":"resync","runtimeId":runtime,"generation":generation})}
+                            else {ready_frame.clone()};
+                        announced=true;
                         disconnected=false;
-                        if driver.proxy.generation_for_runtime(&runtime).as_deref()!=Some(generation.as_str()) {break}
-                        let reset=json!({"type":"resync","runtimeId":runtime,"generation":generation});
-                        if socket.send(Message::Text(reset.to_string().into())).await.is_err(){break}
+                        if socket.send(Message::Text(frame.to_string().into())).await.is_err(){break}
                     }
                 },
                 event=events.recv()=>{
                     let value=match event {
                         Ok(v)=>v,
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(_))=>json!({"type":"resync","runtimeId":runtime,"generation":generation}),
-                        Err(_)=>break,
+                        Err(_)=>{
+                            if !current(){let _=socket.send(Message::Text(stopped_frame.to_string().into())).await;}
+                            break
+                        },
                     };
-                    if driver.proxy.generation_for_runtime(&runtime).as_deref()!=Some(generation.as_str()) {break}
+                    if !current(){break}
                     if socket.send(Message::Text(value.to_string().into())).await.is_err(){break}
                 }
             }
