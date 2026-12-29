@@ -9,14 +9,15 @@ import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
-internal fun rememberAgyReplyFork(
+internal fun rememberNativeReplyFork(
     viewModel: ChatViewModel,
     conversationId: String?,
     messages: List<ChatMessage>,
+    isReadOnlyChat: Boolean,
 ): (String) -> (() -> Unit)? {
     val currentConv by viewModel.currentConversation.collectAsStateWithLifecycle()
-    val hubConversationId = remember(conversationId, currentConv) {
-        if (conversationId != null) null
+    val hubConversationId = remember(conversationId, currentConv, isReadOnlyChat) {
+        if (conversationId != null || isReadOnlyChat) null
         else currentConv?.takeIf {
             it.agent == AgentKind.AGY &&
                 it.acpProvider == null &&
@@ -25,16 +26,28 @@ internal fun rememberAgyReplyFork(
         }?.id
     }
 
-    return remember<(String) -> (() -> Unit)?>(viewModel, hubConversationId, messages) {
+    val codexConversationId = currentConv?.takeIf {
+        !isReadOnlyChat && !it.readOnly && it.agent == AgentKind.CODEX && it.acpProvider == null
+    }?.id
+
+    return remember<(String) -> (() -> Unit)?>(viewModel, hubConversationId, codexConversationId, messages) {
         { replyId ->
             if (hubConversationId != null) {
                 resolveAgyHubReplyStepIndex(messages, replyId)?.let { targetStepIndex ->
                     { viewModel.forkAgyConversation(hubConversationId, targetStepIndex) }
                 }
+            } else if (codexConversationId != null) {
+                resolveCodexReplyForkTurnId(messages, replyId)?.let { lastTurnId ->
+                    { viewModel.forkCodexReplyThroughTurn(codexConversationId, lastTurnId) }
+                }
             } else null
         }
     }
 }
+
+internal fun resolveCodexReplyForkTurnId(messages: List<ChatMessage>, replyId: String): String? =
+    messages.lastOrNull { it.id == replyId && it.role == MessageRole.ASSISTANT && !it.isStreaming }
+        ?.nativeTurnId?.takeIf(String::isNotBlank)
 
 private fun resolveAgyHubReplyStepIndex(messages: List<ChatMessage>, replyId: String): Int? {
     for (index in messages.lastIndex downTo 0) {

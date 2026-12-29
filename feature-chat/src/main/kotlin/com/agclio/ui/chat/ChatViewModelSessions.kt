@@ -465,6 +465,15 @@ internal fun ChatViewModel.forkConversationImpl(id: String) {
     backendRegistry.forkConversation(target)
 }
 
+internal fun ChatViewModel.forkCodexReplyThroughTurn(id: String, lastTurnId: String) {
+    val target = store.currentConversation.value?.takeIf { it.id == id && !it.readOnly && it.agent == AgentKind.CODEX && it.acpProvider == null } ?: return
+    val backend = backendRegistry.rustBackendFor(target) ?: return
+    saveCurrentAttachments()
+    backendRegistry.detachAllExceptProvider(target.toProviderId())
+    restoreAttachmentsFor(null)
+    backend.forkCodexConversationThroughTurn(id, lastTurnId)
+}
+
 internal fun ChatViewModel.reconnectChatControlsImpl() {
     val chat = store.currentConversation.value?.takeUnless { it.readOnly } ?: return
     val owner = backendRegistry.rustBackendFor(chat) ?: return

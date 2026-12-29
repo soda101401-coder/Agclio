@@ -38,7 +38,7 @@ internal fun RustAgentChatBackend.deleteNativeConversation(id: String) {
     }
 }
 
-internal fun RustAgentChatBackend.forkNativeConversation(id: String) {
+internal fun RustAgentChatBackend.forkNativeConversation(id: String, params: JsonElement = JsonObject(emptyMap())) {
     ProviderCapabilityGuard.unsupportedReason(
         provider,
         currentCapabilities(),
@@ -53,7 +53,7 @@ internal fun RustAgentChatBackend.forkNativeConversation(id: String) {
     val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
     scope.launch {
         if (!isCurrentRoute(route)) return@launch
-        client.forkSession(key, extraHeaders = headersForSession(key))
+        client.forkSession(key, params = params, extraHeaders = headersForSession(key))
             .onSuccess { forked ->
                 if (!isCurrentRoute(route)) return@onSuccess
                 if (focus === owner && draftId == originalDraft &&

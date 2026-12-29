@@ -115,7 +115,7 @@ internal fun ChatTimeline(
     val expandedToolRuns = state.expandedToolRuns
     val isAgyChat = state.isAgyChat
     val isReadOnlyChat = state.isReadOnlyChat
-    val forkAgyReply = rememberAgyReplyFork(viewModel, currentConv?.takeUnless { isReadOnlyChat || it.acpProvider == null }?.id, messages)
+    val forkFromReply = rememberNativeReplyFork(viewModel, currentConv?.takeUnless { isReadOnlyChat || it.acpProvider == null }?.id, messages, isReadOnlyChat)
     val isLoadingConversation by viewModel.isLoadingConversation.collectAsStateWithLifecycle()
     val isNetworkConnected by viewModel.isNetworkConnectedState.collectAsStateWithLifecycle()
     val conversationError = state.conversationError
@@ -536,7 +536,7 @@ internal fun ChatTimeline(
                                                         messagesProvider = messagesProvider,
                                                         onQuote = if (isReadOnlyChat) null else callbacks.onQuote,
                                                         onSwipeQuote = callbacks.onSwipeQuote,
-                                                        resolveForkFromHere = forkAgyReply,
+                                                        resolveForkFromHere = forkFromReply,
                                                         content = blockView
                                                     )
                                                 }
