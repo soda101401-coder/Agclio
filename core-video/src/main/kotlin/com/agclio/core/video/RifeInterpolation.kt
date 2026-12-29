@@ -43,7 +43,7 @@ internal object SlowMotion {
         val target = plan.probe.fps.coerceIn(15f, 60f).roundToInt()
         return plan.keptSegments.any { segment ->
             val asset = if (segment.isPrimaryAsset) null else plan.assets.firstOrNull { it.assetId == segment.assetId }
-            eligible(segment.speed, asset?.probe?.fps ?: plan.probe.fps, target, asset?.kind == AssetKind.IMAGE)
+            eligible(segment.minimumSpeed, asset?.probe?.fps ?: plan.probe.fps, target, asset?.kind == AssetKind.IMAGE)
         }
     }
 }

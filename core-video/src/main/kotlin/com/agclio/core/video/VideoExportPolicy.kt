@@ -30,7 +30,7 @@ internal data class VideoExportPolicy(
                 plan.pipTracks.isNotEmpty() ||
                 (single != null && (
                     !single.isPrimaryAsset ||
-                        abs(single.speed - 1f) > 1e-3f ||
+                        single.speedChanges.isNotEmpty() || single.speed != 1f ||
                         abs(single.volume - 1f) > 1e-3f ||
                         single.muted ||
                         single.audioDetached ||

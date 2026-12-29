@@ -44,6 +44,8 @@ import com.agclio.core.video.EditPlan
 import com.agclio.core.video.EditRequest
 import com.agclio.core.video.EditStyle
 import com.agclio.core.video.KeptSegment
+import com.agclio.core.video.outputAtSource
+import com.agclio.core.video.sourceAtOutput
 import com.agclio.core.video.Media3VideoEngine
 import com.agclio.core.video.TokenKind
 import com.agclio.core.video.VideoBridgeClient
@@ -152,7 +154,7 @@ object VideoStudioUiLogic {
         for (seg in plan.keptSegments) {
             if (srcMs < seg.srcStartMs) return seg.outStartMs
             if (srcMs <= seg.srcEndMs) {
-                return seg.outStartMs + (srcMs - seg.srcStartMs)
+                return seg.outputAtSource(srcMs).coerceAtMost(seg.outEndMs)
             }
         }
         return plan.keptSegments.last().outEndMs
@@ -163,8 +165,7 @@ object VideoStudioUiLogic {
         val clamped = outMs.coerceAtLeast(0L)
         for (seg in plan.keptSegments) {
             if (clamped <= seg.outEndMs) {
-                val offset = (clamped - seg.outStartMs).coerceAtLeast(0L)
-                return (seg.srcStartMs + offset).coerceAtMost(seg.srcEndMs)
+                return seg.sourceAtOutput(clamped)
             }
         }
         return plan.keptSegments.last().srcEndMs

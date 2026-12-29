@@ -95,7 +95,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToLong
+import com.agclio.core.video.outputAtSource
+import com.agclio.core.video.speedAtSource
 
 /**
  * Hardware-decoded Media3 ExoPlayer preview stage with:
@@ -163,18 +164,16 @@ internal fun VideoPreviewStage(
             val seg = segs[index]
             activeSegmentIndex = index
             val localSrcOffset = player.currentPosition.coerceAtLeast(0L)
-            val speed = seg.speed.coerceIn(0.25f, 4f)
-            val localOutOffset = if (kotlin.math.abs(speed - 1f) < 1e-4f) {
-                localSrcOffset
-            } else {
-                (localSrcOffset.toDouble() / speed.toDouble()).roundToLong()
-            }
-            liveOutputMs = (seg.outStartMs + localOutOffset).coerceIn(seg.outStartMs, seg.outEndMs)
+            liveOutputMs = seg.outputAtSource(seg.srcStartMs + localSrcOffset).coerceAtMost(seg.outEndMs)
             (seg.srcStartMs + localSrcOffset).coerceIn(seg.srcStartMs, seg.srcEndMs)
         } else {
             val pos = player.currentPosition.coerceIn(0L, latestPlan.probe.durationMs)
             liveOutputMs = VideoStudioUiLogic.mapSourceToOutputMs(latestPlan, pos)
             pos
+        }
+        val speed = if (latestKey.second) segs.getOrNull(activeSegmentIndex)?.speedAtSource(position) ?: 1f else 1f
+        if (kotlin.math.abs(player.playbackParameters.speed - speed) > 1e-3f) {
+            player.setPlaybackSpeed(speed)
         }
         latestOnTick(position, latestVisible && player.isPlaying)
     }
@@ -222,7 +221,7 @@ internal fun VideoPreviewStage(
         publishPosition()
     }
 
-    LaunchedEffect(player, isVisible) {
+    LaunchedEffect(player, isVisible, plan.version) {
         if (!isVisible && player.playWhenReady) player.pause()
         publishPosition()
     }
@@ -302,16 +301,12 @@ internal fun VideoPreviewStage(
     val latestOutMs by rememberUpdatedState(currentOutMs)
     val latestCompanionTrack by rememberUpdatedState(activeCompanionAudioTrack)
 
-    // Mirror per-segment mute, audioDetached, volume, and speed in preview.
-    LaunchedEffect(player, activeSegment?.muted, activeSegment?.audioDetached, activeSegment?.volume, activeSegment?.speed, isComparingOriginal) {
+    // Speed follows the live player position in publishPosition.
+    LaunchedEffect(player, activeSegment?.muted, activeSegment?.audioDetached, activeSegment?.volume, isComparingOriginal) {
         player.volume = when {
             isComparingOriginal -> 1f
             activeSegment?.muted == true || activeSegment?.audioDetached == true -> 0f
             else -> (activeSegment?.volume ?: 1f).coerceIn(0f, 1.5f)
-        }
-        val targetSpeed = if (isComparingOriginal) 1f else (activeSegment?.speed ?: 1f).coerceIn(0.25f, 4f)
-        if (kotlin.math.abs(player.playbackParameters.speed - targetSpeed) > 1e-3f) {
-            player.setPlaybackSpeed(targetSpeed)
         }
     }
 

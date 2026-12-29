@@ -6,7 +6,8 @@ use crate::model::{
 use crate::rules::is_clause_end;
 
 #[derive(Debug, Clone, Copy)]
-struct PrimaryTimeSpan {
+struct PrimaryTimeSpan<'a> {
+    segment: Option<&'a KeptSegment>,
     src_start_ms: u64,
     src_end_ms: u64,
     out_start_ms: u64,
@@ -14,21 +15,24 @@ struct PrimaryTimeSpan {
     speed: f32,
 }
 
-impl PrimaryTimeSpan {
+impl PrimaryTimeSpan<'_> {
     fn map(&self, src_ms: u64) -> u64 {
         let clamped = src_ms.clamp(self.src_start_ms, self.src_end_ms);
+        if let Some(seg) = self.segment {
+            return seg.output_at_source(clamped).min(self.out_end_ms);
+        }
         let speed = self.speed.clamp(0.25, 4.0) as f64;
         let offset = ((clamped - self.src_start_ms) as f64 / speed).round() as u64;
         (self.out_start_ms + offset).min(self.out_end_ms)
     }
 }
 
-fn collect_primary_spans(
-    segments: &[KeptSegment],
+fn collect_primary_spans<'a>(
+    segments: &'a [KeptSegment],
     audio_tracks: &[AudioTrackClip],
-) -> Vec<PrimaryTimeSpan> {
+) -> Vec<PrimaryTimeSpan<'a>> {
     let total_out_ms = segments.iter().map(|s| s.out_end_ms).max().unwrap_or(0);
-    let vo_spans: Vec<PrimaryTimeSpan> = audio_tracks
+    let vo_spans: Vec<PrimaryTimeSpan<'a>> = audio_tracks
         .iter()
         .filter(|clip| clip.role == AudioTrackRole::Voiceover && clip.volume > 0.01)
         .filter_map(|clip| {
@@ -48,6 +52,7 @@ fn collect_primary_spans(
                 return None;
             }
             Some(PrimaryTimeSpan {
+                segment: None,
                 src_start_ms: clip.src_start_ms,
                 src_end_ms: src_end,
                 out_start_ms: clip.out_start_ms,
@@ -64,6 +69,7 @@ fn collect_primary_spans(
     for seg in segments {
         if seg.is_primary_asset() && seg.src_end_ms > seg.src_start_ms {
             spans.push(PrimaryTimeSpan {
+                segment: Some(seg),
                 src_start_ms: seg.src_start_ms,
                 src_end_ms: seg.src_end_ms,
                 out_start_ms: seg.out_start_ms,
@@ -82,6 +88,7 @@ fn collect_primary_spans(
                     let out_dur = (out_end - clip.out_start_ms) as f32;
                     let speed = (src_dur / out_dur).clamp(0.25, 4.0);
                     spans.push(PrimaryTimeSpan {
+                        segment: None,
                         src_start_ms: clip.src_start_ms,
                         src_end_ms: src_end,
                         out_start_ms: clip.out_start_ms,

@@ -399,6 +399,27 @@ sealed interface ClipEditOp {
     ) : ClipEditOp
 
     @Serializable
+    @SerialName("set_speed_range")
+    data class SetSpeedRange(
+        val startMs: Long,
+        val endMs: Long,
+        val speed: Float,
+        val segmentIndex: Int? = null,
+    ) : ClipEditOp
+
+    @Serializable
+    @SerialName("set_speed_curve")
+    data class SetSpeedCurve(
+        val segmentIndex: Int,
+        val startMs: Long? = null,
+        val endMs: Long? = null,
+        val preset: String? = null,
+        val focusMs: Long? = null,
+        val intensity: Float? = null,
+        val nodes: List<SpeedNode> = emptyList(),
+    ) : ClipEditOp
+
+    @Serializable
     @SerialName("set_clip_audio")
     data class SetClipAudio(
         val segmentIndex: Int? = null,
@@ -689,6 +710,7 @@ data class KeptSegment(
     val mask: MaskSpec? = null,
     val effects: List<VisualEffectSpec> = emptyList(),
     val keyframes: List<TransformKeyframe> = emptyList(),
+    val speedChanges: List<SpeedChange> = emptyList(),
 ) {
     val durationMs: Long get() = (srcEndMs - srcStartMs).coerceAtLeast(0L)
     val outputDurationMs: Long get() = (outEndMs - outStartMs).coerceAtLeast(0L)

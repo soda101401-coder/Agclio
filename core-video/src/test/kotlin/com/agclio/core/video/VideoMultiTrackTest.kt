@@ -8,6 +8,20 @@ import org.junit.Test
 class VideoMultiTrackTest {
 
     @Test
+    fun clippedSpeedChangesUseAbsoluteSourceTimeAndRestoreRate() {
+        val segment = KeptSegment(
+            index = 1, srcStartMs = 4000, srcEndMs = 10000, outStartMs = 3000, outEndMs = 8000,
+            speed = 2f, speedChanges = listOf(SpeedChange(6000, 1f)),
+        )
+        assertEquals(2f, segment.speedAtSource(5999), 0f)
+        assertEquals(1f, segment.speedAtSource(6000), 0f)
+        assertEquals(3500L, segment.outputAtSource(5000))
+        assertEquals(7000L, segment.sourceAtOutput(5000))
+        assertEquals(8000L, segment.outputAtSource(10000))
+        assertEquals(10000L, segment.sourceAtOutput(8000))
+    }
+
+    @Test
     fun multiTrackPlanAndClipOpsRoundTripWithRustWireContract() {
         val rustJson = """
             {

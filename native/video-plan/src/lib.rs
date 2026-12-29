@@ -22,6 +22,7 @@ pub mod pack;
 pub mod planner;
 pub mod rules;
 pub mod shots;
+pub mod speed;
 pub mod timeline_ranges;
 
 pub use anchors::{resolve_anchor_span, resolve_word_anchors, WordAnchor};

@@ -833,11 +833,12 @@ pub(super) async fn get_edit_brief_core(
                     s.out_end_ms,
                     s.src_start_ms,
                     s.src_end_ms,
-                    s.speed
+                    s.speed,
+                    s.speed_changes.len()
                 ])
             })
             .collect();
-        payload["timelineFormat"] = json!("[idx,assetId,outStartMs,outEndMs,srcStartMs,srcEndMs,speed]");
+        payload["timelineFormat"] = json!("[idx,assetId,outStartMs,outEndMs,srcStartMs,srcEndMs,speed,speedChangeCount]");
         payload["timelineSegments"] = json!(segs);
         if active.kept_segments.len() > 64 {
             payload["timelineTruncated"] = json!(true);

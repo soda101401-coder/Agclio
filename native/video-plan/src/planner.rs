@@ -430,6 +430,7 @@ pub fn build_plan_with_assets(
             focus_y: EYE_LINE_FOCUS_Y,
             audio_fade_ms,
             speed: 1.0,
+            speed_changes: Vec::new(),
             volume: 1.0,
             muted: false,
             rotation_degrees: 0,
@@ -609,13 +610,8 @@ fn recompute_timeline(segments: &mut [KeptSegment]) -> u64 {
         seg.speed = seg.speed.clamp(0.25, 4.0);
         seg.volume = seg.volume.clamp(0.0, 2.0);
         let raw_dur = seg.src_end_ms.saturating_sub(seg.src_start_ms);
-        let out_dur = if raw_dur == 0 {
-            0
-        } else if (seg.speed - 1.0).abs() < 1e-4 {
-            raw_dur
-        } else {
-            ((raw_dur as f64) / (seg.speed as f64)).round().max(1.0) as u64
-        };
+        let out_dur = (seg.output_at_source(seg.src_end_ms) - seg.out_start_ms)
+            .max(u64::from(raw_dur > 0));
         seg.out_start_ms = cursor;
         seg.out_end_ms = cursor + out_dur;
         cursor += out_dur;
@@ -632,20 +628,22 @@ fn split_segment_at_out_offset(
         return None;
     }
     let raw_dur = seg.src_end_ms.saturating_sub(seg.src_start_ms);
-    let src_offset = ((offset_ms as f64) * (seg.speed.clamp(0.25, 4.0) as f64))
-        .round()
-        .clamp(1.0, (raw_dur.saturating_sub(1)).max(1) as f64) as u64;
-    let split_src = seg.src_start_ms + src_offset;
+    let split_src = seg.source_at_output(seg.out_start_ms + offset_ms)
+        .clamp(seg.src_start_ms + 1, seg.src_start_ms + raw_dur.saturating_sub(1).max(1));
     if split_src <= seg.src_start_ms || split_src >= seg.src_end_ms {
         return None;
     }
 
     let mut left = seg.clone();
     left.src_end_ms = split_src;
+    left.trim_speed();
+    left.out_end_ms = seg.out_start_ms + offset_ms;
     left.transition_out = None;
 
     let mut right = seg.clone();
     right.src_start_ms = split_src;
+    right.trim_speed();
+    right.out_start_ms = left.out_end_ms;
     right.transition_in = None;
 
     Some((left, right))
@@ -704,6 +702,7 @@ fn apply_clip_ops(
                     focus_y: EYE_LINE_FOCUS_Y,
                     audio_fade_ms: 24,
                     speed: speed.clamp(0.25, 4.0),
+                    speed_changes: Vec::new(),
                     volume: volume.clamp(0.0, 2.0),
                     muted: *muted || !asset.probe.has_audio,
                     rotation_degrees: 0,
@@ -828,6 +827,7 @@ fn apply_clip_ops(
                             focus_y: EYE_LINE_FOCUS_Y,
                             audio_fade_ms: 24,
                             speed: broll_speed,
+                            speed_changes: Vec::new(),
                             volume: if *keep_primary_audio { 0.0 } else { 1.0 },
                             muted: *keep_primary_audio || !asset.probe.has_audio,
                             rotation_degrees: 0,
@@ -848,6 +848,16 @@ fn apply_clip_ops(
                 }
                 *segments = next_segments;
             }
+            ClipEditOp::SetSpeedRange(range) => {
+                if let Err(reason) = range.apply(segments, assets) {
+                    warnings.push(format!("Ignored set_speed_range: {reason}"));
+                }
+            }
+            ClipEditOp::SetSpeedCurve(curve) => {
+                if let Err(reason) = curve.apply(segments, assets) {
+                    warnings.push(format!("Ignored set_speed_curve: {reason}"));
+                }
+            }
             ClipEditOp::SetClipSpeed {
                 segment_index,
                 speed,
@@ -857,6 +867,7 @@ fn apply_clip_ops(
                     Some(idx) => {
                         if let Some(seg) = segments.get_mut(*idx) {
                             seg.speed = clamped;
+                            seg.speed_changes.clear();
                         } else {
                             warnings.push(format!("Ignored set_clip_speed for out-of-range segmentIndex {idx}."));
                         }
@@ -864,6 +875,7 @@ fn apply_clip_ops(
                     None => {
                         for seg in segments.iter_mut() {
                             seg.speed = clamped;
+                            seg.speed_changes.clear();
                         }
                     }
                 }
@@ -1146,6 +1158,7 @@ fn apply_clip_ops(
                             focus_y: 0.38,
                             rotation_degrees: 0,
                             speed: seg_speed,
+                            speed_changes: Vec::new(),
                             volume: if muted { 0.0 } else { 1.0 },
                             muted,
                             audio_detached: false,

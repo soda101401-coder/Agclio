@@ -52,17 +52,8 @@ pub(super) fn resolve_patches(patches:Vec<EditPatch>,active:&EditPlan)->Result<V
                     let start=s.out_start_ms.max(edit.start_ms);
                     let end=s.out_end_ms.min(edit.end_ms);
                     if start >= end { return None; }
-                    let speed = s.speed.clamp(0.25, 4.0) as f64;
-                    let src_start = if (s.speed - 1.0).abs() < 1e-4 {
-                        s.src_start_ms + (start - s.out_start_ms)
-                    } else {
-                        (s.src_start_ms + (((start - s.out_start_ms) as f64) * speed).round() as u64).min(s.src_end_ms)
-                    };
-                    let src_end = if (s.speed - 1.0).abs() < 1e-4 {
-                        s.src_start_ms + (end - s.out_start_ms)
-                    } else {
-                        (s.src_start_ms + (((end - s.out_start_ms) as f64) * speed).round() as u64).min(s.src_end_ms)
-                    };
+                    let src_start = s.source_at_output(start);
+                    let src_end = s.source_at_output(end);
                     (src_start < src_end).then(|| TimelineRangeEdit::source(edit.action, src_start, src_end))
                 }).collect();
             if pieces.is_empty(){return Err(edit_error(StatusCode::BAD_REQUEST,"Output range does not intersect a retained primary segment"));}

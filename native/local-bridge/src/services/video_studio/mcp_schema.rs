@@ -120,7 +120,7 @@ pub(super) fn tool_definitions() -> Value {
                 _ => unreachable!(),
             };
             if let Value::Object(extra) = json!({
-                "addClipOps": { "type": "array", "items": { "type": "object" }, "description": "Ordered multi-clip/B-roll/speed/audio/color/transform/crop/mask/effects/keyframes/transition/split/delete/reorder operations." },
+                "addClipOps": { "type": "array", "items": { "type": "object" }, "description": "Ordered multi-clip/B-roll/speed/audio/color/transform/crop/mask/effects/keyframes/transition/split/delete/reorder operations. set_clip_speed: segmentIndex and speed (0.25–4). set_speed_range: startMs,endMs,speed in current output time, relative to segment when segmentIndex supplied. set_speed_curve: segmentIndex, optional local startMs/endMs, preset (montage,hero_time,bullet,jump_cut,flash_in,flash_out) with optional focusMs or nodes [{offsetMs,speed}] spanning the interval from 0 to duration. Offsets are relative to interval start. intensity 0–1. Check timeline duration and warnings." },
                 "clearClipOps": { "type": "boolean" },
                 "addAudioTracks": { "type": "array", "items": { "type": "object" }, "description": "Upsert independent audio tracks (BGM/voiceover/SFX) with looping, volume, fades, and duckUnderSpeech." },
                 "removeAudioTrackIds": { "type": "array", "items": { "type": "string" } },

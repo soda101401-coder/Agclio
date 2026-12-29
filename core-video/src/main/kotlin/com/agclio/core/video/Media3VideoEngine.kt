@@ -79,10 +79,15 @@ object Media3VideoEngine {
         data class Failed(val message: String, val cause: Throwable? = null) : ExportState
     }
 
-    /** Constant speed multiplier provider for Media3 1.11.2 `EditedMediaItem.Builder.setSpeed`. */
-    private class ConstantSpeedProvider(private val speed: Float) : SpeedProvider {
-        override fun getSpeed(timeUs: Long): Float = speed
-        override fun getNextSpeedChangeTimeUs(timeUs: Long): Long = C.TIME_UNSET
+    private class SegmentSpeedProvider(private val segment: KeptSegment) : SpeedProvider {
+        override fun getSpeed(timeUs: Long): Float =
+            segment.speedAtSource(segment.srcStartMs + timeUs / 1000L)
+
+        override fun getNextSpeedChangeTimeUs(timeUs: Long): Long {
+            val index = segment.nextChangeIndex(segment.srcStartMs + timeUs / 1000L)
+            val next = segment.speedChanges.getOrNull(index) ?: return C.TIME_UNSET
+            return (next.srcMs - segment.srcStartMs) * 1000L
+        }
     }
 
     /** GPU dip-to-black fade-in / fade-out matrix along a clip's presentation timeline. */
@@ -394,7 +399,7 @@ object Media3VideoEngine {
             }
 
             if (interpolationModel != null &&
-                SlowMotion.eligible(seg.speed, assetProbe.fps, targetFps, assetKind == AssetKind.IMAGE)
+                SlowMotion.eligible(seg.minimumSpeed, assetProbe.fps, targetFps, assetKind == AssetKind.IMAGE)
             ) {
                 videoEffects += RifeInterpolation(interpolationModel, targetFps, interpolatedFrames)
             }
@@ -406,12 +411,11 @@ object Media3VideoEngine {
                 itemBuilder
                     .setDurationUs(seg.outputDurationMs.coerceAtLeast(100L) * 1000L)
                     .setFrameRate(targetFps)
-            } else if (abs(seg.speed - 1f) > 1e-3f) {
-                val clampedSpeed = seg.speed.coerceIn(0.25f, 4f)
+            } else if (seg.speedChanges.isNotEmpty() || seg.speed != 1f) {
                 itemBuilder
                     .setDurationUs(seg.durationMs.coerceAtLeast(1L) * 1000L)
                     .setFrameRate(targetFps)
-                    .setSpeed(ConstantSpeedProvider(clampedSpeed))
+                    .setSpeed(SegmentSpeedProvider(seg))
             }
 
             itemBuilder.build()

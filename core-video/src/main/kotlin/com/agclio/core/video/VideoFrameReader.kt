@@ -28,8 +28,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
-import kotlin.math.abs
-import kotlin.math.roundToLong
 
 @Serializable
 internal data class VisualSample(
@@ -41,16 +39,9 @@ internal data class VisualSample(
     val outputStartMs: Long,
 ) {
     /** An actual sync/near frame may belong to the cut material; never invent an output time. */
-    fun outputTime(actualSourceMs: Long, speed: Float = 1f): Long? =
+    fun outputTime(actualSourceMs: Long, segment: KeptSegment? = null): Long? =
         actualSourceMs.takeIf { it >= sourceStartMs && it < sourceEndMs }
-            ?.let { src ->
-                val delta = src - sourceStartMs
-                if (abs(speed - 1f) < 1e-4f) {
-                    outputStartMs + delta
-                } else {
-                    outputStartMs + (delta.toDouble() / speed.coerceIn(0.25f, 4f).toDouble()).roundToLong()
-                }
-            }
+            ?.let { src -> segment?.outputAtSource(src) ?: (outputStartMs + (src - sourceStartMs)) }
 }
 
 @Serializable
@@ -118,16 +109,8 @@ internal data class ClaimedFrameJob(
                 it.srcStartMs == sample.sourceStartMs && it.srcEndMs == sample.sourceEndMs &&
                     it.outStartMs == sample.outputStartMs && sample.requestedOutputMs < it.outEndMs
             }
-            val sourceMatches = if (seg == null) {
-                false
-            } else if (abs(seg.speed - 1f) < 1e-4f) {
-                sample.outputTime(sample.requestedSourceMs) == sample.requestedOutputMs
-            } else {
-                val offsetOut = sample.requestedOutputMs - seg.outStartMs
-                val scaled = (offsetOut.toDouble() * seg.speed.coerceIn(0.25f, 4f).toDouble()).roundToLong()
-                val expectedSource = (seg.srcStartMs + scaled).coerceAtMost((seg.srcEndMs - 1L).coerceAtLeast(seg.srcStartMs))
-                sample.requestedSourceMs == expectedSource
-            }
+            val sourceMatches = seg != null && sample.requestedOutputMs >= seg.outStartMs &&
+                sample.requestedSourceMs == seg.sourceAtOutput(sample.requestedOutputMs).coerceAtMost(seg.srcEndMs - 1)
             require(sample.index == i && frameTimesMs[i] == sample.requestedOutputMs &&
                 sample.requestedOutputMs >= 0 && sample.requestedSourceMs >= sample.sourceStartMs &&
                 sample.requestedSourceMs < sample.sourceEndMs && sourceMatches) {
@@ -177,18 +160,18 @@ internal object VideoFrameReader {
                 frameBitmaps.add(frame.bitmap)
                 decoded[requestedSourceMs] = frame
             }
-            val speedBySample = spec.samples.associate { s ->
-                val seg = spec.plan.keptSegments.firstOrNull {
+            val segmentBySample = spec.samples.associate { s ->
+                val seg = if (spec.assetId != null) null else spec.plan.keptSegments.firstOrNull {
                     it.srcStartMs == s.sourceStartMs && it.srcEndMs == s.sourceEndMs && it.outStartMs == s.outputStartMs
                 }
-                s.index to (seg?.speed ?: 1f)
+                s.index to seg
             }
             val scenes = if (spec.sampling == "scene") {
                 val signatures = IdentityHashMap<Bitmap, IntArray>()
                 val evidence = spec.samples.mapNotNull { sample ->
                     val frame = decoded.getValue(sample.requestedSourceMs)
-                    val speed = speedBySample[sample.index] ?: 1f
-                    val outputPts = sample.outputTime(frame.presentationTimeMs, speed) ?: return@mapNotNull null
+                    val segment = segmentBySample[sample.index]
+                    val outputPts = sample.outputTime(frame.presentationTimeMs, segment) ?: return@mapNotNull null
                     VideoSceneAnalyzer.Sample(
                         index = sample.index, sourcePtsMs = frame.presentationTimeMs, outputPtsMs = outputPts,
                         segmentSourceStartMs = sample.sourceStartMs, segmentSourceEndMs = sample.sourceEndMs,
@@ -218,8 +201,8 @@ internal object VideoFrameReader {
                 val y = (position / columns) * CELL_HEIGHT
                 canvas.drawBitmap(frame.bitmap, null, Rect(x, y, x + CELL_WIDTH, y + IMAGE_HEIGHT), paint)
                 val actualSource = frame.presentationTimeMs
-                val speed = speedBySample[sample.index] ?: 1f
-                val actualOutput = sample.outputTime(actualSource, speed)
+                val segment = segmentBySample[sample.index]
+                val actualOutput = sample.outputTime(actualSource, segment)
                 paint.color = Color.WHITE
                 paint.textSize = 13f
                 canvas.drawText("#${sample.index + 1}  cut req ${stamp(sample.requestedOutputMs)}",

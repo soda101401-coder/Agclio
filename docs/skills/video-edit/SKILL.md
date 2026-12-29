@@ -44,6 +44,9 @@ description: Edit short-form vertical videos (talking-head, feed ads, script-to-
      - `set_clip_mask`：GPU 蒙版（`mask: {kind: "circle"|"rounded_rect"|"linear_gradient"|"split_screen", centerX, centerY, width, height, cornerRadius, feather, angleDegrees, splitRatio, invert}`）。
      - `set_clip_effects`：短视频动效与滤镜（`effects: [{kind: "zoom_punch"|"shake"|"vignette"|"blur_bg", intensity, durationMs}]`）。
      - `set_clip_transition`：转场（`fade_black` 黑场淡入淡出 / `flash_white` 白闪强转场）。
+     - 局部变速先读取 `video_inspect` 的版本和片段，带上 `expectedVersion`。在 `addClipOps` 里用 `{"op":"set_speed_range","startMs":2000,"endMs":6000,"speed":2}` 将当前成片第 2 至 6 秒加速到 2 倍。加上 `segmentIndex` 时起止时间从该片段开头算。操作按顺序执行，后续坐标使用变速后的时间轴。
+     - 曲线示例 `{"op":"set_speed_curve","segmentIndex":3,"preset":"hero_time","focusMs":1800,"intensity":0.8}`。可选片段内 `startMs/endMs`，默认整段。预设有蒙太奇 montage、英雄时刻 hero_time、子弹时间 bullet、跳切 jump_cut、闪进 flash_in、闪出 flash_out。动作点 `focusMs` 从选区开头算，强度 0–1，默认 1。
+     - 自定义曲线用 `nodes` 替换预设和动作点。例 4 秒选区用 `[{"offsetMs":0,"speed":1},{"offsetMs":1800,"speed":0.5},{"offsetMs":4000,"speed":2}]`。节点从 0 递增到选区时长，速度为绝对倍率 0.25–4。检查警告和新时长，按新时间抽帧复核。整段重新设恒速会清除该段曲线。
      - `set_clip_speed`（`0.25x–4.0x`）/ `set_clip_audio`（任意片段静音或调音量，配合 `addAudioTracks` 实现 A 的音频配 B 的画面）/ `set_clip_color`（`warm`/`cool`/`cinematic`/`vivid`/`bw`）/ `set_clip_transform`。
    - **2 路画中画（`addPipTracks` / `removePipTrackIds`）**：`{pipId, assetId, srcStartMs, srcEndMs, outStartMs, outEndMs, x, y, scale, rotationDegrees, opacity, muted, cropRect, mask, keyframes}`。静态图片画中画自动走零硬解叠加层；视频画中画在移动端限制最多 1 路并发以防解码器 OOM。
    - **独立音轨与自动闪避（`addAudioTracks` / `ducking`）**：任意素材音频、离线 AI 配音（`voiceover`）、循环 BGM（`bgm`）、音效（`sfx`），人声说话时 BGM 自动闪避。

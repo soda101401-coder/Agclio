@@ -718,6 +718,8 @@ pub enum ClipEditOp {
         segment_index: Option<usize>,
         speed: f32,
     },
+    SetSpeedRange(crate::speed::SpeedRange),
+    SetSpeedCurve(crate::speed::SpeedCurve),
     /// Adjust volume (`0.0..2.0`) and/or mute flag for one segment or all segments.
     SetClipAudio {
         #[serde(default, rename = "segmentIndex")]
@@ -1459,6 +1461,8 @@ pub struct KeptSegment {
     /// Playback speed multiplier (`0.25..=4.0`, default `1.0`).
     #[serde(default = "default_one_f32", skip_serializing_if = "is_default_one_f32")]
     pub speed: f32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub speed_changes: Vec<crate::speed::SpeedChange>,
     /// Audio linear gain multiplier (`0.0..=2.0`, default `1.0`).
     #[serde(default = "default_one_f32", skip_serializing_if = "is_default_one_f32")]
     pub volume: f32,
