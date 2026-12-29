@@ -147,6 +147,11 @@ fun VideoStudioScreen(
     ) { uri ->
         if (uri != null) controller.addAuxiliaryAsset(uri, AssetKind.IMAGE)
     }
+    val pickCoverImageLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) controller.setCoverCustomImage(uri)
+    }
     val importFontLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -457,9 +462,36 @@ fun VideoStudioScreen(
                     onClearAudioTracks = controller::clearAudioTracks,
                     captionFontSummary = "$activeBgLabel · $activeFontLabel",
                     onOpenCaptionFontSheet = { controller.openSheet(VideoStudioSheet.CAPTION) },
+                    hasIntroCover = controller.hasIntroCover(activePlan),
+                    onOpenCoverSheet = { controller.openSheet(VideoStudioSheet.COVER) },
                     onSelectVisualEffect = controller::setVisualEffect,
                     onSelectTransition = controller::setClipTransition,
                     onSelectColorGrade = controller::setColorGrade,
+                    onDismiss = controller::dismissSheet,
+                )
+            }
+        }
+        VideoStudioSheet.COVER -> {
+            val activePlan = state.plan
+            val activeUri = state.sourceUri
+            if (activePlan != null && activeUri != null) {
+                val selectedFontPath = state.importedFonts
+                    .firstOrNull { it.fontId == activePlan.captionFontId }
+                    ?.filePath
+                VideoCoverSheet(
+                    plan = activePlan,
+                    sourceUri = activeUri,
+                    initialPositionMs = state.currentSourceMs,
+                    customFontPath = selectedFontPath,
+                    customImageUri = state.coverCustomImageUri,
+                    hasIntroCover = controller.hasIntroCover(activePlan),
+                    isSavingCover = state.isSavingCover,
+                    coverStatusMessage = state.coverStatusMessage,
+                    onPickCustomImage = { pickCoverImageLauncher.launch(arrayOf("image/*")) },
+                    onClearCustomImage = { controller.setCoverCustomImage(null) },
+                    onSaveCoverToGallery = controller::saveCoverToGallery,
+                    onApplyIntroCover = controller::applyCoverAsIntroFrame,
+                    onRemoveIntroCover = controller::removeCoverIntroFrame,
                     onDismiss = controller::dismissSheet,
                 )
             }
@@ -572,6 +604,8 @@ fun VideoStudioScreen(
                 includeSrt = state.exportIncludeSrt,
                 exportState = state.exportState,
                 savedMessage = state.savedToGalleryMessage,
+                hasIntroCover = controller.hasIntroCover(state.plan),
+                onOpenCoverSheet = { controller.openSheet(VideoStudioSheet.COVER) },
                 onResolutionChange = controller::setExportResolution,
                 onIncludeSrtChange = controller::setExportIncludeSrt,
                 onStartExport = controller::startExport,

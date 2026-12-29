@@ -3,6 +3,7 @@ package com.agclio.ui.video
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
@@ -30,7 +31,9 @@ import com.agclio.core.video.PRIMARY_ASSET_ID
 import com.agclio.core.video.PipTrackItem
 import com.agclio.core.video.TransformKeyframe
 import com.agclio.core.video.ShortFormPreset
+import com.agclio.core.video.CoverSpec
 import com.agclio.core.video.StemApplyMode
+import com.agclio.core.video.VideoCoverRenderer
 import com.agclio.data.local.AppVoiceModels
 import com.agclio.core.video.ShotCard
 import com.agclio.core.video.ShotSamplingMode
@@ -93,6 +96,7 @@ enum class VideoStudioSheet {
     ASPECT,
     CAPTION,
     PACKAGING,
+    COVER,
     PACING,
     ASSETS,
     VOICEOVER,
@@ -162,6 +166,9 @@ data class VideoStudioUiState(
     val isSeparatingStems: Boolean = false,
     val stemSeparationProgress: Float? = null,
     val stemSeparationStatus: String? = null,
+    val isSavingCover: Boolean = false,
+    val coverStatusMessage: String? = null,
+    val coverCustomImageUri: Uri? = null,
 ) {
     val isBusyIngesting: Boolean get() = ingestStage != null
     val isExporting: Boolean
@@ -1971,6 +1978,150 @@ class VideoStudioController(
                     saved.exceptionOrNull()?.message ?: "保存相册失败"
                 },
             )
+        }
+    }
+
+    fun hasIntroCover(plan: EditPlan? = state.plan): Boolean =
+        plan != null && pipeline.hasIntroCoverSegment(plan)
+
+    fun setCoverCustomImage(uri: Uri?) {
+        state = state.copy(coverCustomImageUri = uri, coverStatusMessage = null)
+    }
+
+    fun saveCoverToGallery(spec: CoverSpec, sourceBitmap: Bitmap) {
+        val plan = state.plan ?: return
+        if (state.isSavingCover) return
+        state = state.copy(isSavingCover = true, coverStatusMessage = null, errorMessage = null)
+        scope.launch {
+            try {
+                val rendered = withContext(Dispatchers.Default) {
+                    VideoCoverRenderer.renderCoverBitmap(sourceBitmap, spec, previewScale = 1f)
+                }
+                try {
+                    val fileName = "agclio_cover_${plan.planId.take(8)}_${System.currentTimeMillis()}.png"
+                    VideoCoverRenderer.saveCoverToGallery(appContext, rendered, fileName)
+                } finally {
+                    if (!rendered.isRecycled) rendered.recycle()
+                }
+                state = state.copy(
+                    isSavingCover = false,
+                    coverStatusMessage = "已保存高清封面到相册 Pictures/AgclioCovers",
+                    syncBannerMessage = "高清封面已保存到相册",
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                state = state.copy(
+                    isSavingCover = false,
+                    coverStatusMessage = null,
+                    errorMessage = failure.message ?: "保存封面失败",
+                )
+            }
+        }
+    }
+
+    fun applyCoverAsIntroFrame(spec: CoverSpec, sourceBitmap: Bitmap, durationMs: Long) {
+        val plan = state.plan ?: return
+        val uri = state.sourceUri ?: return
+        val previous = sessionScope ?: return
+        if (state.isSavingCover || state.isApplyingPatch) return
+        val revision = beginOperation()
+        state = state.copy(isSavingCover = true, isApplyingPatch = true, coverStatusMessage = null, errorMessage = null)
+        activeJob = scope.launch {
+            try {
+                val owner = selectedScope(previous)
+                if (!operations.isCurrent(revision)) return@launch
+                val rendered = withContext(Dispatchers.Default) {
+                    VideoCoverRenderer.renderCoverBitmap(sourceBitmap, spec, previewScale = 1f)
+                }
+                val coverDir = File(appContext.filesDir, "video-covers").apply { mkdirs() }
+                val coverFile = File(coverDir, "cover_${plan.planId.take(8)}_${System.currentTimeMillis()}.png")
+                val coverW = rendered.width
+                val coverH = rendered.height
+                try {
+                    VideoCoverRenderer.saveCoverToFile(rendered, coverFile)
+                } finally {
+                    if (!rendered.isRecycled) rendered.recycle()
+                }
+                if (!operations.isCurrent(revision)) return@launch
+                val snapshot = pipeline.applyCoverIntroFrame(
+                    planId = plan.planId,
+                    plan = plan,
+                    coverFile = coverFile,
+                    coverWidth = coverW,
+                    coverHeight = coverH,
+                    durationMs = durationMs,
+                    scope = owner,
+                )
+                if (!operations.isCurrent(revision)) return@launch
+                check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == plan.planId) {
+                    "剪辑工程已切换，请刷新。"
+                }
+                val secLabel = String.format(Locale.US, "%.2f 秒", durationMs / 1000.0)
+                state = state.copy(
+                    isSavingCover = false,
+                    coverStatusMessage = "已写入视频首帧（$secLabel）· 导出时自动生效",
+                )
+                publish(
+                    snapshot = snapshot,
+                    owner = owner,
+                    uri = uri,
+                    replaceSource = false,
+                    syncNotice = "已写入视频首帧封面 · v${snapshot.activeVersion}",
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (operations.isCurrent(revision)) {
+                    state = state.copy(
+                        isSavingCover = false,
+                        isApplyingPatch = false,
+                        errorMessage = failure.message ?: "写入视频首帧失败",
+                    )
+                }
+            }
+        }
+    }
+
+    fun removeCoverIntroFrame() {
+        val plan = state.plan ?: return
+        val uri = state.sourceUri ?: return
+        val previous = sessionScope ?: return
+        if (state.isSavingCover || state.isApplyingPatch) return
+        val revision = beginOperation()
+        state = state.copy(isSavingCover = true, isApplyingPatch = true, coverStatusMessage = null, errorMessage = null)
+        activeJob = scope.launch {
+            try {
+                val owner = selectedScope(previous)
+                if (!operations.isCurrent(revision)) return@launch
+                val snapshot = pipeline.removeCoverIntroFrame(plan.planId, plan, scope = owner)
+                if (!operations.isCurrent(revision)) return@launch
+                if (snapshot == null) {
+                    state = state.copy(isSavingCover = false, isApplyingPatch = false)
+                    return@launch
+                }
+                check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == plan.planId) {
+                    "剪辑工程已切换，请刷新。"
+                }
+                state = state.copy(isSavingCover = false, coverStatusMessage = "已移除视频首帧封面")
+                publish(
+                    snapshot = snapshot,
+                    owner = owner,
+                    uri = uri,
+                    replaceSource = false,
+                    syncNotice = "已移除视频首帧封面 · v${snapshot.activeVersion}",
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (operations.isCurrent(revision)) {
+                    state = state.copy(
+                        isSavingCover = false,
+                        isApplyingPatch = false,
+                        errorMessage = failure.message ?: "移除首帧封面失败",
+                    )
+                }
+            }
         }
     }
 

@@ -39,6 +39,8 @@ internal fun VideoExportSheet(
     includeSrt: Boolean,
     exportState: Media3VideoEngine.ExportState?,
     savedMessage: String?,
+    hasIntroCover: Boolean = false,
+    onOpenCoverSheet: () -> Unit = {},
     onResolutionChange: (Media3VideoEngine.ExportResolution) -> Unit,
     onIncludeSrtChange: (Boolean) -> Unit,
     onStartExport: (Boolean) -> Unit,
@@ -101,6 +103,18 @@ internal fun VideoExportSheet(
                     )
                 }
             }
+
+            DsButton(
+                text = if (hasIntroCover) {
+                    "编辑视频封面（已设首帧）"
+                } else {
+                    "制作视频封面（存相册 / 写入首帧）"
+                },
+                onClick = onOpenCoverSheet,
+                enabled = !isExporting,
+                kind = DsButtonKind.SECONDARY,
+                modifier = Modifier.fillMaxWidth(),
+            )
 
             when (exportState) {
                 is Media3VideoEngine.ExportState.Preparing -> {

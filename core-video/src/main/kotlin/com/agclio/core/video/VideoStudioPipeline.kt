@@ -430,6 +430,85 @@ class VideoStudioPipeline(
         )
     }
 
+    fun hasIntroCoverSegment(plan: EditPlan): Boolean {
+        val first = plan.keptSegments.firstOrNull() ?: return false
+        val asset = plan.assets.firstOrNull { it.assetId == first.assetId } ?: return false
+        return asset.kind == AssetKind.IMAGE &&
+            asset.label == VideoCoverRenderer.INTRO_COVER_ASSET_LABEL
+    }
+
+    suspend fun applyCoverIntroFrame(
+        planId: String,
+        plan: EditPlan,
+        coverFile: File,
+        coverWidth: Int,
+        coverHeight: Int,
+        durationMs: Long,
+        scope: VideoBridgeClient.Scope? = null,
+    ): VideoBridgeClient.SessionSnapshot {
+        val captured = scope ?: bridgeClient.captureScope()
+        val safeDurationMs = durationMs.coerceIn(100L, 3000L)
+        val probe = MediaProbe(
+            durationMs = safeDurationMs,
+            width = coverWidth,
+            height = coverHeight,
+            fps = 30.0,
+            hasAudio = false,
+            isHdr = false,
+            rotationDegrees = 0,
+            fileName = coverFile.name,
+            contentUri = Uri.fromFile(coverFile).toString(),
+        )
+        val added = bridgeClient.addAsset(
+            planId = planId,
+            probe = probe,
+            kind = AssetKind.IMAGE,
+            label = VideoCoverRenderer.INTRO_COVER_ASSET_LABEL,
+            scope = captured,
+        )
+        val replaceExisting = hasIntroCoverSegment(added.snapshot.plan)
+        val baseCount = added.snapshot.plan.keptSegments.size
+        val ops = buildList<ClipEditOp> {
+            if (replaceExisting && baseCount > 0) {
+                add(ClipEditOp.DeleteSegment(segmentIndex = 0))
+            }
+            add(
+                ClipEditOp.AppendClip(
+                    assetId = added.asset.assetId,
+                    srcStartMs = 0L,
+                    srcEndMs = safeDurationMs,
+                    speed = 1f,
+                    volume = 0f,
+                    muted = true,
+                ),
+            )
+            val afterDeleteCount = if (replaceExisting && baseCount > 0) baseCount - 1 else baseCount
+            val appendedIndex = afterDeleteCount
+            if (appendedIndex > 0) {
+                add(ClipEditOp.ReorderSegments(order = listOf(appendedIndex) + (0 until appendedIndex)))
+            }
+        }
+        return bridgeClient.applyPatch(
+            planId = planId,
+            patch = EditPatch(clipOps = ops),
+            scope = captured,
+        )
+    }
+
+    suspend fun removeCoverIntroFrame(
+        planId: String,
+        plan: EditPlan,
+        scope: VideoBridgeClient.Scope? = null,
+    ): VideoBridgeClient.SessionSnapshot? {
+        if (!hasIntroCoverSegment(plan)) return null
+        val captured = scope ?: bridgeClient.captureScope()
+        return bridgeClient.applyPatch(
+            planId = planId,
+            patch = EditPatch(clipOps = listOf(ClipEditOp.DeleteSegment(segmentIndex = 0))),
+            scope = captured,
+        )
+    }
+
     suspend fun getStoryboard(
         planId: String,
         scope: VideoBridgeClient.Scope? = null,

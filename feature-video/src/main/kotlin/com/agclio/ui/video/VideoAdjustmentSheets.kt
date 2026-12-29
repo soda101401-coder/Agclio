@@ -236,6 +236,8 @@ internal fun VideoPackagingSheet(
     onClearAudioTracks: () -> Unit,
     captionFontSummary: String = "默认样式 · 系统默认",
     onOpenCaptionFontSheet: () -> Unit = {},
+    hasIntroCover: Boolean = false,
+    onOpenCoverSheet: () -> Unit = {},
     onSelectVisualEffect: (VisualEffectKind?, Float) -> Unit = { _, _ -> },
     onSelectTransition: (TransitionKind, Int) -> Unit = { _, _ -> },
     onSelectColorGrade: (ColorGrade?) -> Unit = {},
@@ -280,6 +282,16 @@ internal fun VideoPackagingSheet(
             DsButton(
                 text = "自定义底色条与本地字体 · $captionFontSummary",
                 onClick = onOpenCaptionFontSheet,
+                kind = DsButtonKind.SECONDARY,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            DsButton(
+                text = if (hasIntroCover) {
+                    "视频封面制作 · 已写入首帧"
+                } else {
+                    "制作视频封面（抽帧 / 模板 / 写入首帧）"
+                },
+                onClick = onOpenCoverSheet,
                 kind = DsButtonKind.SECONDARY,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -363,15 +375,15 @@ internal fun VideoPackagingSheet(
                                 },
                                 onClick = onDownloadSpleeter,
                                 enabled = !isDownloadingSpleeter,
-                                variant = DsButtonVariant.Primary,
-                                size = DsButtonSize.Compact,
+                                kind = DsButtonKind.PRIMARY,
+                                size = DsButtonSize.COMPACT,
                             )
                         } else if (!isSeparatingStems) {
                             DsButton(
                                 text = "删除模型",
                                 onClick = onRemoveSpleeter,
-                                variant = DsButtonVariant.Secondary,
-                                size = DsButtonSize.Compact,
+                                kind = DsButtonKind.SECONDARY,
+                                size = DsButtonSize.COMPACT,
                             )
                         }
                     }
@@ -388,24 +400,24 @@ internal fun VideoPackagingSheet(
                                 },
                                 onClick = { onSeparateStems(StemApplyMode.KEEP_VOCALS_ONLY) },
                                 enabled = !isSeparatingStems,
-                                variant = DsButtonVariant.Primary,
-                                size = DsButtonSize.Compact,
+                                kind = DsButtonKind.PRIMARY,
+                                size = DsButtonSize.COMPACT,
                                 modifier = Modifier.weight(1f),
                             )
                             DsButton(
                                 text = "只留纯伴奏",
                                 onClick = { onSeparateStems(StemApplyMode.KEEP_BGM_ONLY) },
                                 enabled = !isSeparatingStems,
-                                variant = DsButtonVariant.Secondary,
-                                size = DsButtonSize.Compact,
+                                kind = DsButtonKind.SECONDARY,
+                                size = DsButtonSize.COMPACT,
                                 modifier = Modifier.weight(1f),
                             )
                             DsButton(
                                 text = "拆成双轨",
                                 onClick = { onSeparateStems(StemApplyMode.SPLIT_BOTH_TRACKS) },
                                 enabled = !isSeparatingStems,
-                                variant = DsButtonVariant.Secondary,
-                                size = DsButtonSize.Compact,
+                                kind = DsButtonKind.SECONDARY,
+                                size = DsButtonSize.COMPACT,
                                 modifier = Modifier.weight(1f),
                             )
                         }
