@@ -2,6 +2,7 @@ package com.agclio.ui.chat
 
 import com.agclio.data.agent.AgentBackendRegistry
 import com.agclio.data.preferences.AuthPreferences
+import com.agclio.data.local.RuntimeEnvironments
 import com.agclio.data.session.AuthPhase
 import com.agclio.data.session.ProviderAuthStatus
 import com.agclio.data.session.ProviderId
@@ -388,7 +389,7 @@ private suspend fun ChatViewModel.refreshSelectedQuotaCatalog(
         return
     }
     val runtime = boundRuntime ?: if (conversation == null || backend.isDraft(conversation.id)) {
-        if (remote) return else runtimeSelection.value.id
+        if (remote) return else RuntimeEnvironments.current(getApplication<Application>()).id
     } else return
     RustBridgeControlStore.readScopedAuthStatus(provider, runtime, profile, probe = false) {
         val focused = store.currentConversation.value
@@ -396,7 +397,7 @@ private suspend fun ChatViewModel.refreshSelectedQuotaCatalog(
         focused?.id == conversation?.id && currentProvider == provider &&
             rustSessionHub.chatStorageProfile() == profile &&
             (boundRuntime?.let { focused?.id?.let(backend::sessionRuntimeId) == it }
-                ?: (runtimeSelection.value.id == runtime))
+                ?: (RuntimeEnvironments.current(getApplication<Application>()).id == runtime))
     }
 }
 

@@ -582,7 +582,7 @@ fn projects_codex_reasoning_tools_hooks_and_goals_without_loss() {
             "type": "bridge_line",
             "payload": {
                 "method": "item/reasoning/summaryTextDelta",
-                "params": { "threadId": "thr-full", "turnId": "t1", "delta": "Checking files..." }
+                "params": { "threadId": "thr-full", "turnId": "t1", "itemId": "reason-1", "summaryIndex": 0, "delta": "Checking files..." }
             }
         }),
     );
@@ -666,7 +666,10 @@ fn projects_codex_reasoning_tools_hooks_and_goals_without_loss() {
 
     let snap = store.snapshot(&key).unwrap();
     let turn_msg = snap.messages.iter().find(|m| m.id == "turn:t1").unwrap();
-    assert_eq!(turn_msg.thought.as_deref(), Some("Checking files..."));
+    let reasoning = snap.messages.iter().find(|m| m.id == "reasoning:reason-1:summary:0").unwrap();
+    assert_eq!(reasoning.thought.as_deref(), Some("Checking files..."));
+    assert_eq!(reasoning.turn_id.as_deref(), Some("t1"));
+    assert!(turn_msg.thought.is_none());
     assert_eq!(turn_msg.tool_calls.len(), 2);
     assert_eq!(turn_msg.tool_calls[0].id, "cmd-1");
     assert_eq!(turn_msg.tool_calls[0].status, "SUCCESS");

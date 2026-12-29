@@ -127,7 +127,7 @@ async fn roundtrip_dsh_mux_and_rpc(with_host: bool) {
                     "commands/execute" => json!({"result":{"kind":"success","text":"Queued by native host"}}),
                     "userQuestions/answer" => Value::Bool(false),
                     "$events/result" => json!({ "ok": true }),
-                    "account/getBalance" => json!({ "status": "ready", "value": [{ "currency": "CNY", "balance": "12.50" }] }),
+                    "account/getBalance" => json!({ "status": "ready", "value": [{ "currency": "CNY", "balance": "12.50" }], "bonusWallets": [{ "currency": "CNY", "balance": "1.25" }] }),
                     _ => json!({ "ok": true }),
                 };
                 Json(json!({ "type": "server-response", "result": { "ok": true, "value": val } }))
@@ -238,7 +238,7 @@ async fn roundtrip_dsh_mux_and_rpc(with_host: bool) {
     driver.cancel_turn(&ctx, &created.key).await.unwrap();
     assert_eq!(store.snapshot(&created.key).unwrap().run_state.phase, RunPhase::Running);
     let bal = driver.native_action(&ctx, &created.key, "account_balance", json!({})).await.unwrap();
-    assert_eq!(bal["value"][0]["balance"], "12.50");
+    assert_eq!(bal, json!({"recharge":[{"currency":"CNY","balance":"12.50"}],"bonus":[{"currency":"CNY","balance":"1.25"}]}));
     let settings = SessionKey::validated("work", ProviderId::Dsh, "schedules").unwrap();
     assert_eq!(driver.native_action(&ctx, &settings, "schedules_delete_inactive", json!({})).await.unwrap()["deleted"], 2);
     driver.native_action(&ctx, &settings, "schedule_set_active", json!({"id":"existing", "active":false})).await.unwrap();
