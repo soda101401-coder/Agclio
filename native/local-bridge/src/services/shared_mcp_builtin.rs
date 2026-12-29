@@ -189,10 +189,12 @@ pub(super) async fn reconcile(state: &Catalog, request: Manage) -> Result<Value,
     };
 
     // The host only omits the definition when its actual URL and headers
-    // already match. Older rows have no provenance, so inspect their existing
-    // grants only. Never claim the entry or add a grant to it.
+    // already match. The reserved system ID and exact endpoint are the
+    // existing provenance contract; the catalog schema has no "builtin" field.
+    // Older arbitrary IDs have no provenance: inspect their existing grants
+    // only, never claim the entry or add a grant to it.
     let legacy = index(&catalog, &request.id).filter(|&i| {
-        desired.is_none() && catalog[i]["builtin"] != true && builtin_endpoint(&catalog[i])
+        desired.is_none() && request.id != BROWSER_ID && builtin_endpoint(&catalog[i])
     });
     let existing = match legacy {
         Some(i) => Some(i),
@@ -544,6 +546,30 @@ mod tests {
         new_owner.owner_epoch = "owner-2".into();
         let value = run_manage(&state, &headers, new_owner).await.unwrap();
         assert_eq!(value["results"][0]["state"], "UNAVAILABLE");
+    }
+
+    #[tokio::test]
+    async fn system_created_id_can_bind_new_scope_without_claiming_legacy_or_rewriting_fields(){
+        let tmp=tempfile::tempdir().unwrap();let path=tmp.path().join("shared-mcp.json");
+        let state=Catalog{path:path.clone(),lock:Default::default(),broker:None,runtime:None,builtin_receipts:Default::default()};
+        let target=Target{provider:ProviderId::Acp,workspace:None};
+        let mut headers=HeaderMap::new();headers.insert("x-agclio-persistence-environment","work".parse().unwrap());
+        let mut desired=record("web_preview_mcp","http://127.0.0.1:12121/web-preview",true);
+        desired["env"]=json!({});desired["command"]=json!([]);
+        let created=run_manage(&state,&headers,request(&path,"work",desired,vec![target.clone()])).await.unwrap();
+        assert_eq!(created["results"][0]["state"],"NEXT_SESSION");
+        headers.insert("x-agclio-persistence-environment","personal".parse().unwrap());
+        let again=run_manage(&state,&headers,request(&path,"personal",Value::Null,vec![target.clone()])).await.unwrap();
+        assert_eq!(again["results"][0]["state"],"NEXT_SESSION");
+        let (catalog,_)=load(&path).unwrap();
+        assert_eq!(catalog.as_array().unwrap().len(),1);assert_eq!(catalog[0]["env"],json!({}));assert_eq!(catalog[0]["command"],json!([]));
+        assert_eq!(select_acp(&catalog,"work","r").len(),1);assert_eq!(select_acp(&catalog,"personal","r").len(),1);
+        let old=record("web_preview_mcp","http://127.0.0.1:12121/web-preview",false);
+        fs::write(&path,serde_json::to_vec(&json!([old])).unwrap()).unwrap();let before=fs::read(&path).unwrap();
+        let mut legacy=request(&path,"personal",Value::Null,vec![target]);legacy.id=LEGACY_ID.into();
+        let receipt=run_manage(&state,&headers,legacy).await.unwrap();
+        assert_eq!(receipt["results"][0]["state"],"CONFLICT");
+        assert_eq!(fs::read(&path).unwrap(),before);
     }
 
     #[tokio::test]
