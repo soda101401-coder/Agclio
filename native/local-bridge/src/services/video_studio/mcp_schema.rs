@@ -1,0 +1,213 @@
+use serde_json::{json, Value};
+
+pub(super) const VIDEO_MCP_INSTRUCTIONS: &str = "agclio-video fast workflow:\n\
+- Start in ONE call: call video_storyboard(action=\"get_edit_brief\", includeContactSheets=true) to get active version, layout lock, packed transcript, narrationBeats, BGM profile, shot cards, timeline summary, and 3x3 contact sheets together (omit planId to target latest active session).\n\
+- Batch edits in ONE call: after reading contact sheets, call video_storyboard(action=\"upsert_shots\", shots=[...], sheet={...}, compile=true) or set_sheet(sheet={...}, compile=true) to label, arrange, and compile a new version atomically; use video_plan(patches=[...]) for multi-step tweaks.\n\
+- Voiceover: video_session(action=\"synthesize_voiceover\") uses configured official Microsoft Azure Speech online TTS (falling back to local Kokoro) and returns narrationBeats plus usable shot summaries directly.\n\
+- Export in ONE call: call video_export(..., waitSeconds=45) so Android Media3 finishes and returns the verified artifact + QA without polling loops (pass waitSeconds=0 only for fire-and-forget).\n\
+- Other tools: video_trends reads Trend Browser snapshots; video_inspect fetches on-demand source frames/scenes; video_transcript reads detailed transcripts or captionSheet; video_session also handles list/latest/add_asset/undo/select_version.";
+
+pub(super) fn tool_definitions() -> Value {
+    Value::Array(vec![
+        json!(
+        {
+            "name": "video_session",
+            "description": "Discover saved video editing sessions (list/latest), register extra media assets (add_asset), synthesize narration voiceover directly onto the timeline (synthesize_voiceover, also returning usable shot summaries), or roll back / switch active plan version (undo/select_version).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": { "type": "string", "enum": ["list", "latest", "add_asset", "synthesize_voiceover", "undo", "select_version"] },
+                    "planId": { "type": "string", "description": "Optional session plan ID (defaults to latest active session)." },
+                    "version": { "type": "integer", "description": "1-based version number to activate when action is select_version." },
+                    "asset": { "type": "object", "description": "Media asset to register when action is add_asset ({assetId, kind: video|image|audio, probe, label, audioProfile})." },
+                    "script": { "type": "string", "description": "Narration script text to synthesize into a 24kHz WAV voiceover + exact sentence-timed transcript and attach as primary voiceover (uses configured official Microsoft Azure Speech online TTS first, falling back to local Kokoro)." },
+                    "speaker": { "type": "string", "description": "Optional voice ID for synthesize_voiceover, e.g. Azure neural voices (zh-CN-XiaoxiaoNeural, zh-CN-YunxiNeural, zh-CN-YunjianNeural, zh-CN-YunyangNeural) or local Kokoro voice ID; omit to use the user's configured default voice." },
+                    "speed": { "type": "number", "description": "Optional speech speed multiplier (0.7..1.5, default 1.05) for synthesize_voiceover." }
+                },
+                "required": ["action"]
+            }
+        }),
+        json!({
+            "name": "video_inspect",
+            "description": "Read fixed-version output timeline ranges with source/output times and segment IDs; request optional actual source-frame contact sheet in the same call. Defaults to the currently selected version.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "planId": { "type": "string", "description": "Optional video editing session plan ID (defaults to latest)." },
+                    "version": { "type": "integer", "description": "Immutable plan version (defaults to active at request)." },
+                    "startMs": { "type": "integer", "description": "Output timeline range start." },
+                    "endMs": { "type": "integer", "description": "Exclusive output range end." },
+                    "maxSegments": { "type": "integer", "description": "Page size (default 32, max 256). Follow nextStartMs." },
+                    "frameTimesMs": { "type": "array", "items":{"type":"integer"}, "description":"Optional 1–12 output times for one actual source-frame contact sheet; omitted means no decoding." },
+                    "sceneOverview":{"type":"boolean","description":"Return one bounded coarse visual survey with approximate scene intervals and up to 12 representative source frames. Uses startMs/endMs; no frameTimesMs needed."},
+                    "sampling": { "type": "string", "enum":["sync","nearest"], "description":"Explicit source frame seek strategy, defaults to sync for quick overview." },
+                    "assetId": { "type": "string", "description": "Optional registered video assetId from the footage pool to inspect raw source frames/scenes before placing it on the timeline." }
+                }
+            }
+        }),
+        json!({
+            "name": "video_transcript",
+            "description": "Return the 10x compressed phrase-level transcript with [#token_id | start-end] markers for accurate cuts and subtitle fixes.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "planId": { "type": "string", "description": "Optional video editing session plan ID (defaults to latest)." },
+                    "assetId": { "type": "string", "description": "Optional imported audio/voiceover assetId to inspect its local transcript (defaults to primary narration transcript)." },
+                    "captionSheet": { "type":"boolean", "description":"Read all numbered output captions with start/end milliseconds for the selected version." },
+                    "silenceThresholdMs": { "type": "integer", "description": "Pause grouping threshold in ms (default 500)." },
+                    "version": { "type": "integer", "description": "Read an immutable plan version." },
+                    "startMs": { "type":"integer", "description":"Source transcript range start." },
+                    "endMs": { "type":"integer", "description":"Exclusive source transcript range end." }
+                }
+            }
+        }),
+        {
+            let mut props = match json!({
+                "planId": { "type": "string", "description": "Optional video editing session plan ID (defaults to latest)." },
+                "shortFormPreset": { "type": "string", "enum": ["none", "feed_ad", "talking_head", "commentary_montage"], "description": "Curated short-form style preset setting pacing, 9:16 framing, caption style, and ducking guardrails." },
+                "style": { "type": "string", "enum": ["tight", "natural", "podcast"] },
+                "aspectRatio": { "type": "string", "enum": ["9:16", "16:9", "1:1", "original"] },
+                "layoutPreset": { "type": "string", "enum": ["portrait", "split", "landscape"], "description": "Choose single-line typography and canvas for an unlocked plan. Read captionStyle.layout in get_edit_brief/video_inspect. When locked, update title text and timing within the saved layout." },
+                "captionPreset": { "type": "string", "enum": ["clean", "bold_card", "minimal", "off"] },
+                "captionFontId": { "type": "string", "description": "Optional user-imported local font ID (e.g. font_a1b2c3d4e5f6) applied to captions and optionally titles." },
+                "clearCaptionFontId": { "type": "boolean" },
+                "applyFontToTitles": { "type": "boolean", "description": "Whether captionFontId also applies to title/callout overlays (default true)." },
+                "captionStyle": {
+                    "type": "object",
+                    "description": "Restrained subtitle palette & stroke config. Recommended curated palettes by scene tone: (1) Clean talking-head: textColor=#FFFFFF, outline=true, outlineColor=#0C0C0E, outlineWidth=0.35, background=null (or gradient_fade #000000 alpha=0.65 on bright scenes); (2) Warm vlog: textColor=#FFF8EC, outline=true, outlineColor=#2B1E16, outlineWidth=0.35, background={style:gradient_fade,color:#1A1410,alpha:0.62}; (3) Cool/night/tech: textColor=#FFFFFF, outline=true, outlineColor=#0F1B2D, outlineWidth=0.35, background={style:gradient_fade,color:#14243B,alpha:0.68}; (4) High-contrast emphasis: textColor=#FFD166, outline=true, outlineColor=#111215, outlineWidth=0.40, background={style:per_line,color:#14171F,alpha:0.78}; (5) Minimal light strip: textColor=#111215, outline=false, background={style:per_line,color:#FFFFFF,alpha:0.90}. Any valid #RRGGBB hex is accepted.",
+                    "properties": {
+                        "textColor": { "type": "string", "description": "Subtitle fill hex color (#RRGGBB, default #FFFFFF)." },
+                        "outline": { "type": "boolean", "description": "Enable crisp glyph stroke (default true)." },
+                        "outlineColor": { "type": "string", "description": "Stroke hex color (#RRGGBB, default #0C0C0E)." },
+                        "outlineWidth": { "type": "number", "description": "Normalized stroke thickness in 0.0..1.0 (default 0.35; hairline ~0.2, bold ~0.6)." },
+                        "softFadeMs": { "type": "integer", "description": "Soft alpha fade-in/out duration in ms (0..600, default 120)." },
+                        "background": {
+                            "type": "object",
+                            "description": "Optional subtitle backdrop strip.",
+                            "properties": {
+                                "style": { "type": "string", "enum": ["none", "gradient_fade", "per_line", "block"] },
+                                "color": { "type": "string", "description": "Backdrop hex color (#RRGGBB, default #000000)." },
+                                "alpha": { "type": "number", "description": "Backdrop opacity 0.0..1.0 (default 0.68)." },
+                                "roundRadius": { "type": "number", "description": "Normalized corner radius 0.0..1.0 (default 0.25)." },
+                                "padding": { "type": "number", "description": "Normalized strip padding 0.0..1.0 (default 0.35)." }
+                            }
+                        }
+                    }
+                },
+                "clearCaptionStyle": { "type": "boolean" },
+                "removeFillers": { "type": "boolean" },
+                "removeRetakes": { "type": "boolean" },
+                "removePauses": { "type": "boolean" },
+                "punchIn": { "type": "boolean" },
+                "addCutTokenIds": { "type": "array", "items": { "type": "integer" } },
+                "addRestoreTokenIds": { "type": "array", "items": { "type": "integer" } },
+                "expectedVersion": { "type":"integer","description":"Required for output time coordinates; active immutable version from video_inspect." },
+                "rangeEdits": {"type":"array","items":{"type":"object","required":["action","startMs","endMs"],"properties":{
+                    "action":{"type":"string","enum":["cut","restore"]},
+                    "startMs":{"type":"integer"},"endMs":{"type":"integer"},
+                    "timeline":{"type":"string","enum":["source","output"]}
+                }}},
+                "clearRangeEdits":{"type":"boolean"},
+                "mergeReplaceTerms": { "type": "object", "additionalProperties": { "type": "string" } },
+                "overridePauseMs": { "type": "integer" },
+                "clearOverridePauseMs": { "type": "boolean" },
+                "overrideMinCutMs": { "type": "integer" },
+                "clearOverrideMinCutMs": { "type": "boolean" },
+                "overrideMaxCaptionChars": { "type": "integer" },
+                "clearOverrideMaxCaptionChars": { "type": "boolean" }
+            }) {
+                Value::Object(m) => m,
+                _ => unreachable!(),
+            };
+            if let Value::Object(extra) = json!({
+                "addClipOps": { "type": "array", "items": { "type": "object" }, "description": "Ordered multi-clip/B-roll/speed/audio/color/transform/crop/mask/effects/keyframes/transition/split/delete/reorder operations." },
+                "clearClipOps": { "type": "boolean" },
+                "addAudioTracks": { "type": "array", "items": { "type": "object" }, "description": "Upsert independent audio tracks (BGM/voiceover/SFX) with looping, volume, fades, and duckUnderSpeech." },
+                "removeAudioTrackIds": { "type": "array", "items": { "type": "string" } },
+                "clearAudioTracks": { "type": "boolean" },
+                "ducking": { "type": "object", "description": "Sidechain auto-ducking config ({enabled, attackMs, releaseMs, duckDb, speechThresholdDb})." },
+                "addOverlays": { "type": "array", "items": { "type": "object" }, "description": "Upsert timed title/callout/lower_third/watermark/sticker/image overlays with entranceAnim, mask, and keyframes." },
+                "removeOverlayIds": { "type": "array", "items": { "type": "string" } },
+                "clearOverlays": { "type": "boolean" },
+                "addPipTracks": { "type": "array", "items": { "type": "object" }, "description": "Upsert Picture-in-Picture video/image tracks ({pipId, assetId, outStartMs, outEndMs, x, y, scale, mask, keyframes})." },
+                "removePipTrackIds": { "type": "array", "items": { "type": "string" } },
+                "clearPipTracks": { "type": "boolean" },
+                "patches": { "type":"array","items":{"type":"object"},"description":"Optional ordered EditPatch objects applied together after any top-level patch, creating only one new version." }
+            }) {
+                props.extend(extra);
+            }
+            json!({
+                "name": "video_plan",
+                "description": "Apply an incremental EditPatch or ordered patches as ONE native edit transaction and return the new immutable version and diff.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": Value::Object(props)
+                }
+            })
+        },
+        json!({
+            "name": "video_storyboard",
+            "description": "One-shot audio+visual brief (get_edit_brief, optionally with 3x3 contact sheets), Shot-Cards, Shot-Sheet arrangement + atomic compile (compile=true), and deadband-smoothed 16:9->9:16 auto-reframe.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["get_edit_brief", "upsert_shots", "list_shots", "save_contact_sheets", "get_contact_sheets", "set_sheet", "get_sheet", "update_entry", "compile_sheet", "compute_reframe"]
+                    },
+                    "planId": { "type": "string", "description": "Optional video editing session plan ID (defaults to latest)." },
+                    "pauseSplitMs": { "type": "integer", "description": "Pause split threshold in ms for get_edit_brief narrationBeats (default 450)." },
+                    "includeTranscript": { "type": "boolean", "description": "For get_edit_brief: include 10x packed narration transcript (default true)." },
+                    "includeTimeline": { "type": "boolean", "description": "For get_edit_brief: include compact output timeline segments (default true)." },
+                    "includeContactSheets": { "type": "boolean", "description": "For get_edit_brief: attach up to maxSheets 3x3 contact sheet images in the same response (default false; set true to inspect everything in 1 turn)." },
+                    "shots": { "type": "array", "items": { "type": "object" }, "description": "ShotCard entries for upsert_shots ({shotId, assetId, startMs, endMs, keyframeMs, summary, tags, subjectBox, shotScale, motionScore, sharpnessScore, hasEmbeddedText, embeddedTextRegion, mood, contactSheetLabel, shotKind, peakMs, discardReason, clusterId, staticSpanMs, keepForExport, clipName})." },
+                    "includeDiscarded": { "type": "boolean", "description": "When true in list_shots, includes locally filtered discard/waste shots (default false)." },
+                    "contactSheets": { "type": "array", "items": { "type": "object" }, "description": "ContactSheetArtifact array for save_contact_sheets." },
+                    "maxSheets": { "type": "integer", "description": "Maximum number of 3x3 contact sheets to return in get_contact_sheets or get_edit_brief(includeContactSheets=true) (default 4, max 8)." },
+                    "replaceAll": { "type": "boolean", "description": "When true in upsert_shots, replaces existing catalog." },
+                    "assetId": { "type": "string", "description": "Optional filter in list_shots/get_contact_sheets or source asset in compute_reframe." },
+                    "tag": { "type": "string", "description": "Optional keyword/tag filter in list_shots." },
+                    "sheet": { "type": "object", "description": "ShotSheet payload for set_sheet, or optional batched ShotSheet to save right after upsert_shots in the same call ({title, preset, audioDriven, entries})." },
+                    "compile": { "type": "boolean", "description": "For set_sheet, update_entry, or upsert_shots(with sheet): immediately compile the saved ShotSheet into a new EditPlan version in the same call (default false)." },
+                    "entry": { "type": "object", "description": "Single ShotSheetEntry for update_entry (approve, replace, or skip one shot)." },
+                    "targetAspectRatio": { "type": "string", "enum": ["9:16", "16:9", "1:1", "original"] },
+                    "samples": { "type": "array", "items": { "type": "object" }, "description": "Time-stamped subject/face boxes ({timeMs, subject: {left, top, right, bottom, confidence}}) for compute_reframe." },
+                    "config": { "type": "object", "description": "Optional ReframeConfig ({smoothingAlpha, deadband, minKeyframeGapMs, maxKeyframes, defaultFocusY})." },
+                    "applyToSegmentIndex": { "type": "integer", "description": "Optional segment index to apply computed crop + keyframes immediately." },
+                    "applyToAllSegments": { "type": "boolean", "description": "When true, applies computed crop + keyframes to all segments." },
+                    "cropFitMode": { "type": "string", "enum": ["fill", "blur_bg", "pad_black"] }
+                },
+                "required": ["action"]
+            }
+        }),
+        json!({
+            "name": "video_export",
+            "description": "Queue an actual Android Media3 export of a fixed version. Pass waitSeconds (e.g. 45, range 0..120) to wait in ONE call until completion and receive the verified artifact + QA without polling loops. Also supports status/cancel by jobId (waitSeconds works on status checks too).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "planId": { "type": "string", "description": "Optional video editing session plan ID (defaults to latest)." },
+                    "version": { "type": "integer", "description": "Specific immutable plan version (defaults to active when submitted)." },
+                    "jobId": { "type": "string", "description": "Submitted job ID; returns actual status and artifact (or waits up to waitSeconds for terminal state)." },
+                    "action": { "type": "string", "enum": ["status", "cancel"] },
+                    "resolution": { "type": "string", "enum": ["1080p", "720p", "source"] },
+                    "includeSrt": { "type": "boolean" },
+                    "aiInterpolation": { "type": "boolean", "default": false, "description": "Enable on-device RIFE for requested SDR slow motion. Downloads a verified 10.6 MB model on first use. Read artifact.quality.interpolatedFrames after completion." },
+                    "waitSeconds": { "type": "integer", "description": "Wait up to N seconds (0..120) for Android export to reach completed/failed/cancelled in the same call. Recommended: 45 to avoid polling turns; 0 returns immediately." }
+                }
+            }
+        }),
+        json!({
+            "name": "video_trends",
+            "description": "Read or manage vertical trend snapshots captured from Agclio's built-in Trend Browser (list summaries, get full items/excerpt, or delete).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": { "type": "string", "enum": ["list", "get", "delete"] },
+                    "snapshotId": { "type": "string", "description": "Optional snapshot ID for get/delete (get defaults to latest captured snapshot)." }
+                },
+                "required": ["action"]
+            }
+        }),
+    ])
+}

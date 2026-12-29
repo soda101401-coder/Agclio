@@ -1,6 +1,6 @@
 use super::*;
 use std::collections::VecDeque;
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 use super::timeline::{self, Sample, Sampling};
 
 #[derive(Clone, Default)]
@@ -26,6 +26,7 @@ struct Entry {
     work: Option<WorkLease>,
     frames: Option<FrameWork>,
     voiceover: Option<VoiceoverWork>,
+    updates: watch::Sender<JobView>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -100,7 +101,7 @@ struct ArtifactQuality {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct JobView {
-    job_id: String,
+    pub(super) job_id: String,
     kind: JobKind,
     plan_id: String,
     version: u32,
@@ -269,9 +270,10 @@ async fn queue_frames(state:&VideoStudioState,plan:EditPlan,samples:Vec<Sample>,
         artifact:None,error:None};
     {
         let mut q=state.jobs.inner.lock().await;
+        let (updates, _) = watch::channel(view.clone());
         q.pending.push_back(view.job_id.clone());
         q.entries.insert(view.job_id.clone(),Entry{view:view.clone(),plan:Some(plan),worker:None,work:None,
-            frames:Some(FrameWork{samples,sampling,result:Some(tx),range,asset_id}),voiceover:None});
+            frames:Some(FrameWork{samples,sampling,result:Some(tx),range,asset_id}),voiceover:None,updates});
     }
     let mut guard=FrameWait{state:state.clone(),id:view.job_id.clone(),armed:true};
     state.ws_hub.broadcast_v1("default","video.frames.requested",&view);
@@ -321,6 +323,7 @@ pub(super) async fn synthesize_voiceover(
     };
     {
         let mut q = state.jobs.inner.lock().await;
+        let (updates, _) = watch::channel(view.clone());
         q.pending.push_back(view.job_id.clone());
         q.entries.insert(
             view.job_id.clone(),
@@ -336,6 +339,7 @@ pub(super) async fn synthesize_voiceover(
                     speed,
                     result: Some(tx),
                 }),
+                updates,
             },
         );
     }
@@ -396,17 +400,53 @@ pub(super) async fn enqueue(state: &VideoStudioState, plan_id: &str, body: Expor
     };
     {
         let mut queue = state.jobs.inner.lock().await;
+        let (updates, _) = watch::channel(view.clone());
         queue.pending.push_back(view.job_id.clone());
-        queue.entries.insert(view.job_id.clone(),Entry { view:view.clone(),plan:Some(plan),worker:None,work:None,frames:None,voiceover:None });
+        queue.entries.insert(view.job_id.clone(),Entry { view:view.clone(),plan:Some(plan),worker:None,work:None,frames:None,voiceover:None,updates });
     }
     state.ws_hub.broadcast_v1("default","video.export.requested",&view);
     Ok(view)
 }
 
+pub(super) async fn wait_for_terminal(
+    state: &VideoStudioState,
+    id: &str,
+    wait_seconds: u64,
+) -> Result<JobView, EditError> {
+    let clamped = wait_seconds.min(120);
+    let mut rx = {
+        let queue = state.jobs.inner.lock().await;
+        let entry = queue.entries.get(id).ok_or_else(missing)?;
+        if clamped == 0 || is_terminal(&entry.view.status) {
+            return Ok(entry.view.clone());
+        }
+        entry.updates.subscribe()
+    };
+    let terminal = tokio::time::timeout(
+        std::time::Duration::from_secs(clamped),
+        rx.wait_for(|v| is_terminal(&v.status)),
+    )
+    .await
+    .ok()
+    .and_then(|res| res.ok())
+    .map(|view| view.clone());
+    match terminal {
+        Some(view) => Ok(view),
+        None => get_core(state, id).await,
+    }
+}
+
 pub(super) fn queued_response(job:&JobView) -> Value {
-    json!({"success":true,"job":job,"status":job.status,"jobId":job.job_id,
+    let mut obj = json!({"success":true,"job":job,"status":job.status,"jobId":job.job_id,
         "planId":job.plan_id,"version":job.version,"resolution":job.resolution,
-        "includeSrt":job.include_srt,"aiInterpolation":job.ai_interpolation,"outputDurationMs":job.output_duration_ms})
+        "includeSrt":job.include_srt,"aiInterpolation":job.ai_interpolation,"outputDurationMs":job.output_duration_ms});
+    if let Some(artifact) = &job.artifact {
+        obj["artifact"] = json!(artifact);
+    }
+    if let Some(error) = &job.error {
+        obj["error"] = json!(error);
+    }
+    obj
 }
 
 pub(super) async fn get_core(state:&VideoStudioState,id:&str)->Result<JobView,EditError> {
@@ -484,6 +524,7 @@ async fn claim_core(state:&VideoStudioState, body:ClaimBody) -> Result<Option<Cl
     entry.view.status = JobStatus::Running;
     entry.worker = Some(body.worker_id);
     entry.work = Some(WorkLease::new(state.host_work.clone()));
+    entry.updates.send_replace(entry.view.clone());
     claimed(entry).map(Some)
 }
 
@@ -513,6 +554,7 @@ pub(super) async fn cancel_core(state:&VideoStudioState,id:&str)->Result<JobView
             JobStatus::Running=>entry.view.status=JobStatus::Cancelling,
             _=>{}
         }
+        entry.updates.send_replace(entry.view.clone());
         entry.view.clone()
     };
     queue.pending.retain(|candidate|candidate!=id);
@@ -587,6 +629,7 @@ async fn finish_core(state:&VideoStudioState,id:&str,body:FinishBody)->Result<Jo
     entry.plan=None;
     entry.work=None;
     let view=entry.view.clone();
+    entry.updates.send_replace(view.clone());
     drop(queue);
     let event=match view.kind {
         JobKind::Frames => "video.frames.finished",
@@ -614,7 +657,7 @@ mod tests {
         let dir=tempfile::tempdir().unwrap();
         let state=test_state(dir.path());
         seed(&state,"p").await;
-        let job=enqueue(&state,"p",ExportBody{version:Some(1),resolution:"source".into(),include_srt:true,ai_interpolation:true}).await.unwrap();
+        let job=enqueue(&state,"p",ExportBody{version:Some(1),resolution:"source".into(),include_srt:true,ai_interpolation:true,wait_seconds:None}).await.unwrap();
         apply_patch_core(&state,"p",EditPatch{caption_preset:Some(agclio_video_plan::CaptionPreset::Off),..Default::default()}).await.unwrap();
         assert!(host_authorized(&state,&HeaderMap::new()).is_err());
         let mut headers=HeaderMap::new();headers.insert("x-agclio-host-control","a".repeat(64).parse().unwrap());
@@ -670,7 +713,7 @@ mod tests {
     #[tokio::test]
     async fn bounded_frame_read_returns_one_real_jpeg_payload_to_waiting_rpc_lane() {
         let dir=tempfile::tempdir().unwrap();let state=test_state(dir.path());seed(&state,"p").await;
-        let export=enqueue(&state,"p",ExportBody{version:None,resolution:"720p".into(),include_srt:false,ai_interpolation:false}).await.unwrap();
+        let export=enqueue(&state,"p",ExportBody{version:None,resolution:"720p".into(),include_srt:false,ai_interpolation:false,wait_seconds:None}).await.unwrap();
         let copy=state.clone();
         let waiting=tokio::spawn(async move{
             mcp::video_mcp(State(copy),HeaderMap::new(),Json(json!({"jsonrpc":"2.0","id":9,
@@ -753,7 +796,7 @@ mod tests {
     #[tokio::test]
     async fn cancellation_and_receipt_race_preserves_canonical_result() {
         let dir=tempfile::tempdir().unwrap();let state=test_state(dir.path());seed(&state,"p").await;
-        let job=enqueue(&state,"p",ExportBody{version:None,resolution:"720p".into(),include_srt:false,ai_interpolation:false}).await.unwrap();
+        let job=enqueue(&state,"p",ExportBody{version:None,resolution:"720p".into(),include_srt:false,ai_interpolation:false,wait_seconds:None}).await.unwrap();
         claim_core(&state,ClaimBody{worker_id:"w".into(),job_id:None,kind:JobKind::Export}).await.unwrap();
         assert_eq!(cancel_core(&state,&job.job_id).await.unwrap().status,JobStatus::Cancelling);
         let done=finish_core(&state,&job.job_id,FinishBody{worker_id:"w".into(),status:JobStatus::Completed,artifact:None,voiceover:None,error:None,visual:None}).await.unwrap();
@@ -820,5 +863,47 @@ mod tests {
         assert_eq!(result["result"]["isError"],false);
         let summary:Value=serde_json::from_str(result["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(summary["visual"]["assetId"],"broll_1");
+    }
+
+    #[tokio::test]
+    async fn video_export_wait_seconds_returns_completed_artifact_in_one_call() {
+        let dir=tempfile::tempdir().unwrap();let state=test_state(dir.path());seed(&state,"p").await;
+        let copy=state.clone();
+        let waiting=tokio::spawn(async move{
+            mcp::video_mcp(State(copy),HeaderMap::new(),Json(json!({"jsonrpc":"2.0","id":21,
+                "method":"tools/call","params":{"name":"video_export","arguments":{
+                    "planId":"p","version":1,"resolution":"1080p","waitSeconds":5
+                }}}))).await
+        });
+        let claimed=tokio::time::timeout(std::time::Duration::from_secs(1),async{
+            loop{
+                if let Some(claimed)=claim_core(&state,ClaimBody{worker_id:"host".into(),job_id:None,kind:JobKind::Export}).await.unwrap(){
+                    break claimed;
+                }
+                tokio::task::yield_now().await;
+            }
+        }).await.unwrap();
+        finish_core(&state,&claimed.view.job_id,FinishBody{
+            worker_id:"host".into(),
+            status:JobStatus::Completed,
+            artifact:Some(Artifact{
+                file_uri:"content://agclio/video/fast_done.mp4".into(),
+                size_bytes:2048,
+                duration_ms:3000,
+                srt_uri:None,
+                quality:None,
+                qa:None,
+            }),
+            voiceover:None,
+            error:None,
+            visual:None,
+        }).await.unwrap();
+        let response=waiting.await.unwrap();
+        let bytes=axum::body::to_bytes(response.into_body(),1024*1024).await.unwrap();
+        let rpc_res:Value=serde_json::from_slice(&bytes).unwrap();
+        let payload:Value=serde_json::from_str(rpc_res["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(payload["status"],"completed");
+        assert_eq!(payload["artifact"]["fileUri"],"content://agclio/video/fast_done.mp4");
+        assert_eq!(payload["job"]["status"],"completed");
     }
 }

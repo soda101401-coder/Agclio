@@ -10,8 +10,11 @@ description: Edit short-form vertical videos (talking-head, feed ads, script-to-
 
 ## 核心原则
 
-1. **绝不直接拼长串 FFmpeg 命令**：所有剪辑决策都通过内置 `agclio-video` MCP（6 个工具）生成不可变版本化的 `EditPlan v1..vN`，由 Android 端 Media3 `1.11.2` 单通道硬件编解码导出并执行机械化 QA 核验。
-2. **自动发现会话，不逼用户背 `planId`**：省略 `planId` 时自动落到最近活跃会话；可用 `video_session(action="latest")` 或 `action="list"` 查看工程。
+1. **绝不直接拼长串 FFmpeg 命令**：所有剪辑决策都通过内置 `agclio-video` MCP（7 个工具）生成不可变版本化的 `EditPlan v1..vN`，由 Android 端 Media3 `1.11.2` 单通道硬件编解码导出并执行机械化 QA 核验。
+2. **少轮次快车道（像手机无障碍连招一样一次办妥）**：
+   - **开局 1 轮读全貌**：优先调用 `video_storyboard(action="get_edit_brief", includeContactSheets=true)`，一次拿齐当前版本、排版锁定状态（`captionStyle.layout`）、压缩台词、`narrationBeats`、BGM 节拍、时间线摘要、镜头卡和 3×3 拼图；省略 `planId` 自动命中最近活跃会话，无需拆成 `latest` + `inspect` + `transcript` + `get_contact_sheets` 四轮。
+   - **操作合批提交**：看完拼图直接一次调用 `video_storyboard(action="upsert_shots", shots=[...], sheet={...}, compile=true)` 完成打标、编排分镜并编译新版本；或用 `set_sheet(sheet={...}, compile=true)` / `video_plan(patches=[...])` 单轮事务落盘。
+   - **导出 1 轮直出成片**：调用 `video_export(..., waitSeconds=45)`，由 Rust 零轮询直等 Android GPU 导出完成后一次返回 `artifact` 与 `qa`，不要反复轮询查状态。
 3. **先看素材池，再按文案配镜头**：
    - 口播/配音稿调用 `video_transcript` 读取压缩词时码（`~` 表示估计时码，VAD 仅为音频能量区间）。
    - 对任意已注册的视频素材（含抖音/相册导入的 B-roll、产品镜头），传 `video_inspect(assetId="<id>", frameTimesMs=[...])` 或 `video_inspect(assetId="<id>", sceneOverview=true)` 直接拉取该素材的真实源帧联系表，看懂画面后再决定裁切、蒙版、特效与落点，绝不盲剪或臆造时码。
@@ -22,13 +25,12 @@ description: Edit short-form vertical videos (talking-head, feed ads, script-to-
 
 先从 `video_inspect` 读取 `request.captionStyle.layout`。已锁定时沿用画幅、字体、字号、字形和位置，使用 `kind="title"` 更新标题内容和时段，按 `showTitle` 决定是否展示。口播单行，POV 和说明文案可分行，画面保持一个视觉重点。未锁定时按用户构图通过 `video_plan(layoutPreset="portrait" | "split" | "landscape")` 选排版。split 将字幕置于中线，双画面由视频轨道单独编排。用 `video_transcript(captionSheet=true, version=...)` 复核当前成片字幕，行格式为 [编号, 开始毫秒, 结束毫秒, 文字]。
 
-## 六工具标准流程
+## 七工具标准流程
 
 1. **`video_session`**：
    - `action="latest"` / `action="list"`：发现或切换已保存会话。
-   - `action="add_asset"`：向素材池注册新的视频、图片/贴纸或音频素材（含离线 AI 配音 WAV、`asset: { assetId, kind: "video"|"image"|"audio", probe, label, audioProfile }`）。
-   - `action="synthesize_voiceover"`：把用户提供、调研获取或看画面写好的文案（`script`）交给 Android 端 Kokoro 离线 TTS 合成带精确句级时码的配音 WAV，自动静音原片并挂为主配音轨，直接返回 `narrationBeats` 供后续按音频拆画面。
-   - `action="synthesize_voiceover"`：直接根据文案（`script`、可选 `speaker` 如微软 `zh-CN-XiaoxiaoNeural`/`zh-CN-YunxiNeural`、`speed`）优先调用已配置的微软 Azure 官方在线配音（未配置时自动回退本地离线 Kokoro）合成配音并自动挂为主配音轨，产出精确句级时码与节拍画像，零手动下载导入。
+   - `action="add_asset"`：向素材池注册新的视频、图片/贴纸或音频素材（含配音 WAV、`asset: { assetId, kind: "video"|"image"|"audio", probe, label, audioProfile }`）。
+   - `action="synthesize_voiceover"`：直接根据文案（`script`、可选 `speaker` 如微软 `zh-CN-XiaoxiaoNeural`/`zh-CN-YunxiNeural`、`speed`）优先调用已配置的微软 Azure 官方在线配音（未配置时自动回退本地离线 Kokoro）合成配音并自动挂为主配音轨，产出精确句级时码、`narrationBeats` 与精简镜头卡摘要（`usableShots`），零手动下载导入，拿到结果后可直接进入 `set_sheet(compile=true)`。
    - `action="undo"` / `action="select_version"`：一键撤回或切换任意历史版本。
 2. **`video_inspect`**：读取固定 `version`、源视频信息、素材池（`assets`）、独立音轨（`audioTracks`）、画中画（`pipTracks`）、贴片贴纸（`overlays`）、当前短视频预设（`shortFormPreset`）及时间轴。传 `assetId` 可直接抽取素材池中任意视频的源帧（`frameTimesMs` 1–12 点或 `sceneOverview: true`）。
 3. **`video_transcript`**：按固定 `version` 读取压缩口播/配音稿（`[#start..#end | 00.00-02.15]`，`~~删除线~~` 表示已标删词）。
@@ -51,10 +53,11 @@ description: Edit short-form vertical videos (talking-head, feed ads, script-to-
      - 优先调用 `video_storyboard(action="get_contact_sheets")` 拉取 Android 端融合运动波谷、pHash 静态折叠与废片/NG 去重后生成的自适应 3×3 编号拼图（**动作段**占满一行 3 格 `A01-起 / A01-峰 / A01-止`，**静态段**折叠为 1 格 `S02 · 00:12.4 (静14.5s)`，黑帧/糊片与重复拍摄已自动过滤）；若尚未生成，再回退调用 `video_inspect(assetId=..., sceneOverview=true)`。
      - 看懂拼图后立即调用 `action="upsert_shots"` 批量回写语义字段（`summary`、`tags`、`shotScale`、`mood`、`clipName` 如 `01_咖啡倒液特写`、`keepForExport: true|false`，本地动作峰值与物理遥测会被自动保留）；用户只需“切素材”时直接给每个有效切片定名与留/删决策，即可在客户端一键无损批量导出独立 `.mp4` 切片；后续多轮改文案只需查 `action="list_shots"`（默认自动隐藏废片）。
    - **音画联合简报（`action="get_edit_brief"`）**：一次拉取当前主配音/口播的句级 `narrationBeats`（精确起止毫秒与 `wordAnchor`）、BGM/音频的 `audioProfile`（`bpm`、鼓点 `beatTimesMs`、高潮 `peakTimesMs`），以及自动回填了原声台词（`transcriptSnippet`、`hasSpeech`）的有效 `ShotCard` 列表，先综合音画信息再规划剪辑。
-   - **音频驱动拆画面（`set_sheet` → `compile_sheet`）**：用 `action="set_sheet"` 产出结构化 `ShotSheet`（配音/混剪场景设 `audioDriven: true`，每条分镜直接引用 `shotId` 与 `wordAnchor`，编译时自动按动作高光 `peakMs` 对齐句段时长，支持主轨 `primary` 与 B-roll 混合重排）；允许用户用 `action="update_entry"` 局部审批、替换或跳过单条镜头，确认后调用 `action="compile_sheet"` 原子编译为一个新的 `EditPlan` 版本。
+   - **音频驱动拆画面（连招一步编译）**：用 `action="set_sheet"` 传入 `compile: true` 一步产出分镜表并原子编译为新 `EditPlan` 版本（看完 3×3 拼图时更可直接在 `upsert_shots` 中同时传入 `shots`、`sheet` 和 `compile: true`，3 轮压成 1 轮）；仅在需要用户逐条人工审批分镜表时才省略 `compile`，之后再用 `action="update_entry"(compile=true)` 或 `action="compile_sheet"` 编译。
    - **16:9→9:16 主体/人脸平滑追踪裁切**：调用 `action="compute_reframe"` 传入主体采样框（`samples`），自动经死区+指数平滑生成防抖 `CropRect` 与 `TransformKeyframe`，可设 `applyToSegmentIndex` 或 `applyToAllSegments: true` 直接应用。
    - **词锚定（`wordAnchor`）**：给贴纸/花字（`addOverlays`）、画中画（`addPipTracks`）、音效（`addAudioTracks`）或分镜表条目附加 `wordAnchor: {startTokenId, endTokenId, phrase, startOffsetMs, endOffsetMs}`，即便后续删气口、改语速或换配音，系统也会自动重新对齐输出时码（关闭硬字幕时同样生效）。
-6. **`video_export`**：用户选择 AI 慢动作补帧时传 `aiInterpolation=true`，首次使用按需下载约 10.6 MB 模型，在设备上处理 SDR 慢动作。完成后读取 `artifact.quality.interpolatedFrames`，按实际生成帧数报告。提交固定 `planId` / `version`、`resolution`（`1080p`/`720p`/`source`）与 `includeSrt`，返回 `jobId`；通过 `jobId` 查询至 `completed` 且附真实 `artifact` 与机械 QA（`qa`）结果后才能报告导出成功。
+6. **`video_export`**：提交固定 `planId` / `version`、`resolution`（`1080p`/`720p`/`source`）、`includeSrt` 与推荐参数 **`waitSeconds=45`**（范围 `0..120`，一次调用直接等到 Android Media3 完成并返回真实 `artifact` 与机械 QA 结果，无需多轮轮询；仅在超时仍处于 `running` 时再带 `jobId` + `waitSeconds=45` 继续等待）。用户选择 AI 慢动作补帧时传 `aiInterpolation=true`，首次使用按需下载约 10.6 MB 模型，在设备上处理 SDR 慢动作，完成后按 `artifact.quality.interpolatedFrames` 报告实际生成帧数。必须看到 `status="completed"` 且附真实 `artifact` 与 `qa` 才能报告导出成功。
+7. **`video_trends`**：读取或管理热点浏览器抓取的垂类爆款快照（`list` / `get` / `delete`），供选题与结构拆解复用。
 
 ## 剪辑审美与生产护栏
 

@@ -39,6 +39,7 @@ use agclio_video_plan::{
 use super::mcp_protocol::negotiate_mcp_protocol_version;
 use crate::session_runtime::host_requests::HostRequests;
 mod mcp;
+mod mcp_schema;
 mod layout_edits;
 use layout_edits::apply_patches_core;
 mod jobs;

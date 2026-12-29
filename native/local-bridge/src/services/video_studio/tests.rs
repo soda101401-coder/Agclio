@@ -731,7 +731,7 @@ async fn edit_brief_unifies_narration_beats_bgm_profile_and_hydrated_shot_cards(
     .await
     .unwrap();
 
-    let brief = storyboard::get_edit_brief_core(&state, "vp_w3c_brief", 450)
+    let brief = storyboard::get_edit_brief_core(&state, "vp_w3c_brief", 450, true, true)
         .await
         .unwrap();
     assert_eq!(brief["narrationSource"].as_str(), Some("primary_speech"));
@@ -1025,4 +1025,96 @@ async fn contact_sheets_externalize_jpeg_blobs_out_of_session_json_and_rehydrate
     assert_eq!(total, 1);
     assert_eq!(loaded.len(), 1);
     assert_eq!(loaded[0].jpeg_base64, sample_b64);
+}
+
+#[tokio::test]
+async fn mcp_fast_path_brief_with_sheets_and_batched_upsert_sheet_compile() {
+    use base64::Engine as _;
+    let dir = tempfile::tempdir().unwrap();
+    let state = test_state(dir.path());
+    seed(&state, "vp_fast_path").await;
+
+    // 1. Save one 3x3 contact sheet on disk
+    let sample_b64 = base64::engine::general_purpose::STANDARD.encode(b"\xff\xd8\xff\xe0fastjpeg");
+    let sheet = agclio_video_plan::ContactSheetArtifact {
+        sheet_id: "sheet_fast".to_owned(),
+        asset_id: Some("primary".to_owned()),
+        sampling_mode: agclio_video_plan::ShotSamplingMode::Auto,
+        cols: 3,
+        rows: 3,
+        width: 960,
+        height: 1704,
+        mime_type: "image/jpeg".to_owned(),
+        jpeg_base64: sample_b64.clone(),
+        cells: vec![],
+        created_at_ms: 1_700_000_000_000,
+    };
+    storyboard::save_contact_sheets_core(&state, "vp_fast_path", vec![sheet], true)
+        .await
+        .unwrap();
+
+    // 2. One-call get_edit_brief(includeContactSheets=true) returns compact JSON + image block
+    let brief_resp = mcp::handle_mcp_tool(
+        &state,
+        json!(100),
+        "video_storyboard",
+        json!({ "action": "get_edit_brief", "planId": "vp_fast_path", "includeContactSheets": true }),
+    )
+    .await;
+    let brief_bytes = axum::body::to_bytes(brief_resp.into_body(), 1024 * 1024).await.unwrap();
+    let brief_v: Value = serde_json::from_slice(&brief_bytes).unwrap();
+    let content = brief_v["result"]["content"].as_array().unwrap();
+    assert_eq!(content.len(), 2, "must include compact text brief + 1 contact sheet image");
+    assert_eq!(content[1]["type"], "image");
+    assert_eq!(content[1]["data"], sample_b64);
+    let brief_text = content[0]["text"].as_str().unwrap();
+    assert!(!brief_text.contains("\n  "), "MCP brief must use compact JSON without pretty indentation");
+    let brief_json: Value = serde_json::from_str(brief_text).unwrap();
+    assert_eq!(brief_json["planId"], "vp_fast_path");
+    assert_eq!(brief_json["activeVersion"], 1);
+    assert!(brief_json["packedTranscript"].as_str().unwrap().contains("大家好"));
+    assert!(!brief_json["timelineSegments"].as_array().unwrap().is_empty());
+
+    // 3. One-call upsert_shots + sheet + compile=true creates v2 atomically
+    let combo_resp = mcp::handle_mcp_tool(
+        &state,
+        json!(101),
+        "video_storyboard",
+        json!({
+            "action": "upsert_shots",
+            "planId": "vp_fast_path",
+            "shots": [{
+                "shotId": "s1",
+                "assetId": "primary",
+                "startMs": 0,
+                "endMs": 4000,
+                "keyframeMs": 1000,
+                "summary": "开场口播"
+            }],
+            "sheet": {
+                "title": "快剪方案",
+                "preset": "talking_head",
+                "entries": [{
+                    "entryId": "e1",
+                    "shotId": "s1",
+                    "assetId": "primary",
+                    "srcStartMs": 0,
+                    "srcEndMs": 3000,
+                    "outStartMs": 0,
+                    "outEndMs": 3000
+                }]
+            },
+            "compile": true
+        }),
+    )
+    .await;
+    let combo_bytes = axum::body::to_bytes(combo_resp.into_body(), 1024 * 1024).await.unwrap();
+    let combo_v: Value = serde_json::from_slice(&combo_bytes).unwrap();
+    assert_eq!(combo_v["result"]["isError"], false);
+    let combo_json: Value = serde_json::from_str(combo_v["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(combo_json["shotCount"], 1);
+    assert_eq!(combo_json["entryCount"], 1);
+    assert_eq!(combo_json["version"], 2);
+    assert_eq!(combo_json["activeVersion"], 2);
+    assert!(combo_json.get("diff").is_some());
 }

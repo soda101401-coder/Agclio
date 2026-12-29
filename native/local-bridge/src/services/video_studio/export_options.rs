@@ -11,6 +11,8 @@ pub(super) struct ExportBody {
     pub(super) include_srt: bool,
     #[serde(default)]
     pub(super) ai_interpolation: bool,
+    #[serde(default)]
+    pub(super) wait_seconds: Option<u64>,
 }
 
 fn default_resolution() -> String {
