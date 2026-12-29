@@ -10,7 +10,7 @@ set(ncnn_DIR "${ncnn_sdk_SOURCE_DIR}/${ANDROID_ABI}/lib/cmake/ncnn")
 find_package(ncnn CONFIG REQUIRED)
 
 # nihui/rife-ncnn-vulkan a7532fc3f9f8f008cd6eecd6f2ffe2a9698e0cf7, src/warp* and custom layer.
-foreach(shader warp warp_pack4 warp_pack8)
+foreach(shader warp warp_pack4)
     set(SHADER_SRC "${CMAKE_CURRENT_SOURCE_DIR}/rife/${shader}.comp")
     set(SHADER_COMP_HEADER "${CMAKE_CURRENT_BINARY_DIR}/${shader}.comp.hex.h")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SHADER_SRC}")
