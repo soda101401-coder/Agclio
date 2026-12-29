@@ -22,6 +22,8 @@ internal object RuntimeSharedBridgeScope {
         val backgroundSince: Long?,
         val clientOsWork: Boolean,
         val memoryPolicy: RuntimeBridgeHooks.NativeMemoryPolicy?,
+        val focusedProvider: String? = null,
+        val protectedProviders: List<String> = emptyList(),
     ) {
         fun runtime(context: Context): RuntimeEnvironment {
             val distro = LinuxTerminalRuntime.entries.singleOrNull { runtimeId == "app:linux:${it.container}" }
@@ -60,7 +62,8 @@ internal object RuntimeSharedBridgeScope {
                 RuntimeBridgeHooks.NativeMemoryPolicy(models.toList(), agents.filter {
                     it.matches(Regex("[a-z_]{1,32}"))
                 }.toSet())
-            })
+            }, data.getString("bridgeFocusedProvider"),
+            data.getStringArrayList("bridgeProtectedProviders").orEmpty().distinct())
     }
 
     fun capture(context: Context): Bundle {
@@ -79,6 +82,11 @@ internal object RuntimeSharedBridgeScope {
             putLong("bridgeExecutorRevision", LinuxEnvironmentManager.executorChanges.value)
             putBoolean("bridgeForeground", window.foreground)
             putBoolean("bridgePressure", window.pressure)
+            val focus = LocalAgentLifecycleSignal.focus.value?.takeIf {
+                it.profile == profile && it.runtimeId == selected.id && !it.remote
+            }
+            putString("bridgeFocusedProvider", focus?.agent?.let(ProviderFocusLeaseStore::providerWireId))
+            putStringArrayList("bridgeProtectedProviders", ArrayList(ProviderFocusLeaseStore.protectedProviders(selected.id)))
             // The sending process owns only its physical Android work/admission;
             // native Agent activity is already authoritative in Rust.
             putBoolean("bridgeClientOsWork", processOwnedAndroidWork())

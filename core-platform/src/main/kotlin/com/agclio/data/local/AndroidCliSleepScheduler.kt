@@ -263,6 +263,7 @@ internal suspend fun LocalServerManager.runAndroidCliSleepScheduler(
         signal.revision,
         signal.startupWindowUntilMs,
         signal.trimMemoryEvents,
+        RuntimeSharedBridgeScope.selected,
         signal.uiOperations,
         ProviderFocusLeaseStore.activeLeases,
         strategyFlow,
@@ -308,7 +309,7 @@ internal suspend fun LocalServerManager.runAndroidCliSleepScheduler(
             val protectedProviders = if (headless == null) {
                 ProviderFocusLeaseStore.protectedProviders(activeRuntimeId).toSet()
             } else {
-                emptySet()
+                headless?.protectedProviders.orEmpty().toSet()
             }
 
             val liveProviders = withContext(Dispatchers.IO) {
@@ -325,7 +326,7 @@ internal suspend fun LocalServerManager.runAndroidCliSleepScheduler(
                     backgroundSinceMs = window.backgroundSince,
                     pressure = window.pressure,
                     startupWindowUntilMs = signal.startupWindowUntilMs.value,
-                    focusedProvider = focus?.agent?.name?.lowercase(Locale.ROOT),
+                    focusedProvider = headless?.focusedProvider ?: focus?.agent?.name?.lowercase(Locale.ROOT),
                     protectedProviders = protectedProviders,
                     hostBusy = platformHostHasActiveWork(),
                     liveProviders = liveProviders,

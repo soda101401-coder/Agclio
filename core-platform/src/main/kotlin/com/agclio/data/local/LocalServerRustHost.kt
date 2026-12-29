@@ -300,6 +300,8 @@ private suspend fun LocalServerManager.publishServiceOwnedActivityLoop(
 ) {
     val changes = listOf(
         LocalAgentLifecycleSignal.window.map { Unit },
+        LocalAgentLifecycleSignal.focus.map { Unit },
+        ProviderFocusLeaseStore.activeLeases.map { Unit },
         LinuxEnvironmentManager.executorChanges.map { Unit },
         LinuxEnvironmentManager.states.map { Unit },
         AuthPreferences.getInstance(selected).observeEnvironmentType().map { Unit },
