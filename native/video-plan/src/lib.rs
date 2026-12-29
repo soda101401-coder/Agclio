@@ -389,8 +389,14 @@ mod tests {
         let voice = &fast.audio_tracks[0];
         assert_eq!(voice.speed_changes[0].src_ms, voice.src_start_ms);
         assert_eq!(voice.speed_changes[0].speed, 2.0);
-        assert_eq!(voice.src_end_ms.unwrap() - voice.src_start_ms,
-            2 * (voice.out_end_ms.unwrap() - voice.out_start_ms));
+        // Millisecond EDL positions round once: an odd source span at 2x
+        // is a half-millisecond output span, not an exact integer inverse.
+        let src_duration = voice.src_end_ms.unwrap() - voice.src_start_ms;
+        let out_duration = voice.out_end_ms.unwrap() - voice.out_start_ms;
+        assert_eq!(out_duration, src_duration.div_ceil(2));
+        let fast_broll = fast.kept_segments.iter().find(|s| s.asset_id == "broll_1").unwrap();
+        assert_eq!(voice.out_start_ms, fast_broll.out_start_ms);
+        assert_eq!(voice.out_end_ms, Some(fast_broll.out_end_ms));
     }
 
     #[test]
