@@ -32,5 +32,6 @@ dependencies {
     implementation(libs.androidx.media3.inspector.frame)
     implementation(libs.onnxruntime.android)
     testImplementation(libs.junit)
+    testImplementation("org.json:json:20250107")
     testImplementation(libs.kotlinx.coroutines.test)
 }
