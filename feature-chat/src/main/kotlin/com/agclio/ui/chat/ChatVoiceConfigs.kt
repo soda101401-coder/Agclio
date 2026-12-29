@@ -2,6 +2,7 @@ package com.agclio.ui.chat
 
 import com.agclio.core.voice.AgyVoiceClient
 import com.agclio.core.voice.AgyVoiceTarget
+import com.agclio.core.voice.CascadedCallSummarySnapshot
 import com.agclio.domain.model.AgentKind
 import com.agclio.core.voice.DictationRequestConfig
 import com.agclio.core.voice.OpenAiAudioClient
@@ -62,15 +63,22 @@ internal object VoiceAmplitudeBus {
 }
 
 internal class DotVoiceBridge(
-    val canSend: () -> Boolean,
+    val prepareCall: () -> String?,
+    val canSend: (String) -> Boolean,
     val dispatchTurn: (
+        callId: String,
         prompt: String,
         directive: String?,
         onStreamingText: (String, Boolean) -> Unit,
         onEndedWithoutReply: () -> Unit,
     ) -> Boolean,
-    val interruptTurn: () -> Unit,
+    val interruptTurn: (String) -> Unit,
+    val finishCall: (String, CascadedCallSummarySnapshot) -> Unit,
+    val closeCall: (String) -> Unit,
 )
+
+/** Every call has its own callback identity even if it reuses the same bridge object. */
+internal class ActiveDotVoiceCall(val bridge: DotVoiceBridge, val id: String)
 
 internal class ChatVoiceBinding(
     val dictating: Boolean,

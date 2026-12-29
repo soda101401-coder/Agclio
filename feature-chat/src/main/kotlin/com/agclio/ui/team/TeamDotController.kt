@@ -25,6 +25,7 @@ import com.agclio.data.files.AttachedFiles
 import com.agclio.data.files.FileExplorerApi
 import com.agclio.data.files.ImageShrinker
 import com.agclio.data.local.RuntimeEnvironments
+import com.agclio.data.local.AgentPersistentStorage
 import com.agclio.data.local.RustPublicServices
 import com.agclio.data.preferences.AuthPreferences
 import com.agclio.domain.model.ChatAttachment
@@ -115,7 +116,8 @@ internal class TeamDotController(
         }
     }
     internal var soloJob: Job? = null
-    internal var voiceThreadId: String? = null
+    internal var voiceCallOwner: TeamDotVoiceCallOwner? = null
+    internal var soloVoiceMemberId: String? = null
     internal var voiceReasoningDirectory: TeamDotReasoningOption? = null
     internal var pendingCoordinatorBubbleId: String? = null
     internal var pendingCoordinatorThreadId: String? = null
@@ -300,16 +302,20 @@ internal class TeamDotController(
     internal fun cancelSoloTurn(closeRoomThreadId: String? = null) {
         soloJob?.cancel()
         soloJob = null
+        soloVoiceMemberId = null
         coordinatorRunning.value = false
         clearPendingCoordinatorBubble()
         if (!closeRoomThreadId.isNullOrBlank()) {
+            voiceCallOwner?.takeIf { it.roomId == closeRoomThreadId }?.let { closeVoiceCall(it.id) }
             viewModel.teamRuntime.dotGroup.closeRoom(closeRoomThreadId)
         }
     }
 
     fun stopCoordinatorReply() {
         if (soloJob != null) {
-            cancelSoloTurn()
+            val call = voiceCallOwner
+            if (call != null && soloVoiceMemberId == call.memberId) interruptVoiceTurn(call.id)
+            else cancelSoloTurn()
             return
         }
         clearPendingCoordinatorBubble()
@@ -318,6 +324,7 @@ internal class TeamDotController(
 
     fun dispose() {
         clearPendingAttachments(discardBlobs = true)
+        voiceCallOwner?.let { closeVoiceCall(it.id) }
         cancelSoloTurn()
         group.dispose()
     }
@@ -355,9 +362,9 @@ internal class TeamDotController(
 
     fun setDotCustomInstructions(instructions: String) = prefs.setDotCustomInstructions(instructions)
 
-    /** Prepares an isolated Dot voice call on the active Dot thread without touching main chat. */
+    /** Prepare only after microphone permission has been granted; never borrow the text slot. */
     fun prepareVoiceCall(): String? {
-        if (activeMode() == TeamDotMode.GROUP_CHAT) return null
+        if (activeMode() == TeamDotMode.GROUP_CHAT || coordinatorRunning.value) return null
         val agent = activeAgent()
         if (!usesIsolatedSoloRuntime(agent)) {
             AppToastHelper.showToast(
@@ -366,51 +373,50 @@ internal class TeamDotController(
             )
             return null
         }
-        coordinatorAgent.value = agent
+        val config = prefs.config.value
         val threadId = convStore.activeThreadId.value.ifBlank {
             convStore.ensureModeStream(TeamDotMode.COORDINATOR).id
         }
-        voiceThreadId = threadId
+        val fastTarget = TeamDotModelRouter.resolveFastVoiceTarget(viewModel, config, agent)
+        val targetAgent = fastTarget.agentKind.takeIf { usesIsolatedSoloRuntime(it) } ?: agent
+        val fastModel = fastTarget.modelId.takeIf { it.isNotBlank() && targetAgent == fastTarget.agentKind }
+        val targetModel = fastModel ?: activeModelId(targetAgent).ifBlank { _uiState.value.coordinatorModelId }
+        val displayName = fastTarget.displayName.takeIf { fastModel != null } ?: _uiState.value.coordinatorDisplayName
+        voiceCallOwner?.let { closeVoiceCall(it.id) }
+        val owner = TeamDotVoiceCallOwner(UUID.randomUUID().toString(), threadId, targetAgent, targetModel,
+            displayName, AgentPersistentStorage.activeProfile(appContext), RuntimeEnvironments.current(appContext).id,
+            config.dotWorkProfile)
+        voiceCallOwner = owner
         voiceReasoningDirectory = null
-        return threadId
+        return owner.id
     }
 
-    fun canDispatchVoiceTurn(): Boolean {
-        val threadId = voiceThreadId ?: convStore.activeThreadId.value
-        return threadId.isNotBlank() && !coordinatorRunning.value && usesIsolatedSoloRuntime(activeAgent())
+    fun canDispatchVoiceTurn(callId: String): Boolean {
+        val owner = voiceCallOwner?.takeIf { it.id == callId } ?: return false
+        return !coordinatorRunning.value && usesIsolatedSoloRuntime(owner.agent) &&
+            owner.matches(AgentPersistentStorage.activeProfile(appContext), RuntimeEnvironments.current(appContext).id,
+                convStore.threads.value.any { it.id == owner.roomId && it.mode == TeamDotMode.COORDINATOR })
     }
 
     fun dispatchVoiceTurn(
+        callId: String,
         rawText: String,
         directive: String?,
         onStreamingText: (String, Boolean) -> Unit,
         onEndedWithoutReply: () -> Unit,
     ): Boolean {
         val text = rawText.trim()
-        if (text.isEmpty() || coordinatorRunning.value) return false
-        val threadId = voiceThreadId ?: convStore.activeThreadId.value.ifBlank {
-            convStore.ensureModeStream(TeamDotMode.COORDINATOR).id
-        }
-        voiceThreadId = threadId
-        val config = prefs.config.value
-        val baseAgent = activeAgent()
-        val fastTarget = TeamDotModelRouter.resolveFastVoiceTarget(
-            viewModel = viewModel,
-            config = config,
-            fallbackAgent = baseAgent,
-        )
-        val targetAgent = fastTarget?.agentKind?.takeIf { usesIsolatedSoloRuntime(it) } ?: baseAgent
-        if (!usesIsolatedSoloRuntime(targetAgent)) return false
-        val targetModelId = fastTarget?.modelId?.takeIf { it.isNotBlank() && targetAgent == fastTarget.agentKind }
+        if (text.isEmpty() || !canDispatchVoiceTurn(callId)) return false
+        val owner = voiceCallOwner?.takeIf { it.id == callId } ?: return false
         sendIsolatedSoloTurn(
-            threadId = threadId,
-            activeCoordinator = targetAgent,
+            threadId = owner.roomId,
+            activeCoordinator = owner.agent,
             text = text,
             fromVoice = true,
             replyTo = null,
             now = System.currentTimeMillis(),
             voiceDirective = directive,
-            overrideModelId = targetModelId,
+            voiceCall = owner,
             voiceSettings = VoicePreferences.settings.value,
             onVoiceStreamingText = onStreamingText,
             onVoiceEndedWithoutReply = onEndedWithoutReply,
@@ -418,15 +424,31 @@ internal class TeamDotController(
         return true
     }
 
-    fun interruptVoiceTurn() {
-        cancelSoloTurn()
+    fun interruptVoiceTurn(callId: String) {
+        val owner = voiceCallOwner?.takeIf { it.id == callId } ?: return
+        if (soloVoiceMemberId == owner.memberId) {
+            viewModel.teamRuntime.dotGroup.retireMemberWhenIdle(owner.roomId, owner.memberId)
+            // A barge-in starts another native call slot; any accepted background work
+            // remains attached to the old native root until its real work settles.
+            voiceCallOwner = owner.copy(slotId = UUID.randomUUID().toString())
+            cancelSoloTurn()
+        }
     }
 
-
-    fun recordCallSummary(snapshot: CascadedCallSummarySnapshot) {
-        val threadId = voiceThreadId ?: return
-        voiceThreadId = null
+    fun closeVoiceCall(callId: String) {
+        val owner = voiceCallOwner?.takeIf { it.id == callId } ?: return
+        voiceCallOwner = null
         voiceReasoningDirectory = null
+        viewModel.teamRuntime.dotGroup.retireMemberWhenIdle(owner.roomId, owner.memberId)
+        if (soloVoiceMemberId == owner.memberId) cancelSoloTurn()
+    }
+
+    fun recordCallSummary(callId: String, snapshot: CascadedCallSummarySnapshot) {
+        val owner = voiceCallOwner?.takeIf { it.id == callId } ?: return
+        val threadId = owner.roomId
+        closeVoiceCall(callId)
+        if (!owner.matches(AgentPersistentStorage.activeProfile(appContext), RuntimeEnvironments.current(appContext).id,
+                convStore.threads.value.any { it.id == threadId })) return
         val durationSec = ((snapshot.durationMs + 500L) / 1_000L).toInt().coerceAtLeast(1)
         val summary = buildString {
             val assistantPart = cleanDotReplyText(snapshot.lastAssistantTranscript)

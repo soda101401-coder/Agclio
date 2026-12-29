@@ -45,6 +45,7 @@ class DotGroupRuntime internal constructor(
     private class MemberSlot {
         val lock = Mutex()
         @Volatile var session: MemberSession? = null
+        @Volatile var retireWhenIdle = false
         // Includes callers waiting for lock; changed only inside members.compute.
         var reservedTurns: Int = 0
     }
@@ -100,6 +101,31 @@ class DotGroupRuntime internal constructor(
         members[key]?.let { retire(key, it) }
     }
 
+    /** Release this member's admission, but let its actual native Team root finish accepted work. */
+    fun retireMemberWhenIdle(roomId: String, memberId: String) {
+        val key = MemberKey(roomId, memberId)
+        val slot = members[key] ?: return
+        slot.retireWhenIdle = true
+        scope.launch {
+            slot.lock.withLock { finishRetirement(key, slot) }
+        }
+    }
+
+    /** Called on actual Team work/receipt changes, not a new idle polling timer. */
+    internal fun retryPendingMemberRetirements() {
+        members.entries.forEach { (key, slot) ->
+            if (slot.retireWhenIdle) scope.launch {
+                if (!slot.lock.tryLock()) return@launch
+                try { finishRetirement(key, slot) } finally { slot.lock.unlock() }
+            }
+        }
+    }
+
+    private suspend fun finishRetirement(key: MemberKey, slot: MemberSlot) {
+        if (members[key] !== slot || !slot.retireWhenIdle) return
+        if (closeSession(slot, automatic = true)) members.remove(key, slot)
+    }
+
     private fun retire(key: MemberKey, slot: MemberSlot) {
         if (members.remove(key, slot)) {
             scope.launch { slot.lock.withLock { closeSession(slot) } }
@@ -132,7 +158,12 @@ class DotGroupRuntime internal constructor(
     private suspend fun closeSession(slot: MemberSlot, automatic: Boolean = false): Boolean {
         val session = slot.session ?: return true
         val child = session.child
-        if (automatic && session.nativeRoot && (child.nativeOwner?.let { team.retireIdleDotRoot(it) } != true)) return false
+        if (automatic && session.nativeRoot) {
+            val retired = try { child.nativeOwner?.let { team.retireIdleDotRoot(it) } == true }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { false }
+            if (!retired) return false
+        }
         slot.session = null
         withContext(NonCancellable) {
             runCatching { withTimeoutOrNull(4_000L) { child.cancel() } }
@@ -160,7 +191,7 @@ class DotGroupRuntime internal constructor(
                     val session = slot.session
                     if (session != null && (remote || session.runtimeId != runtimeId || session.profileId != profileId)) {
                         retire(key, slot)
-                    } else if (session == null || (now - session.lastActiveMs > SESSION_IDLE_MS &&
+                    } else if (session == null || ((slot.retireWhenIdle || now - session.lastActiveMs > SESSION_IDLE_MS) &&
                             closeSession(slot, automatic = true))) {
                         // Cleanup can suspend while a fresh turn is already waiting for this slot.
                         members.computeIfPresent(key) { _, current ->
@@ -238,7 +269,7 @@ class DotGroupRuntime internal constructor(
         val effort = nativeTeamReasoningEffort(reasoningEffort)
 
         withMemberTurn(key) { slot ->
-            fun ownsSlot() = members[key] === slot && binding.isLive()
+            fun ownsSlot() = members[key] === slot && !slot.retireWhenIdle && binding.isLive()
             suspend fun publishReply(text: String) {
                 if (ownsSlot()) onReplyObserved(text)
             }
@@ -337,13 +368,13 @@ class DotGroupRuntime internal constructor(
                     session.lastActiveMs = System.currentTimeMillis()
                     session.turnCount += 1
                     session.estimatedChars += promptSize + result.text.length
-                } else closeSession(slot)
+                } else closeSession(slot, automatic = slot.retireWhenIdle)
                 result
             } catch (e: CancellationException) {
-                closeSession(slot)
+                withContext(NonCancellable) { closeSession(slot, automatic = slot.retireWhenIdle) }
                 throw e
             } catch (e: Exception) {
-                closeSession(slot)
+                closeSession(slot, automatic = slot.retireWhenIdle)
                 DotGroupTurnResult.Failed(sessionId, e.message?.takeIf { it.isNotBlank() } ?: "Failed to run $displayName")
             } finally {
                 _activeTurnCount.update { (it - 1).coerceAtLeast(0) }

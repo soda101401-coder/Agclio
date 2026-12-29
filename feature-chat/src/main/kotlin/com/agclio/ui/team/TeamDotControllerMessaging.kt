@@ -389,20 +389,21 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
     uiAttachments: List<TeamDotAttachment> = emptyList(),
     payloadAttachments: List<ChatAttachment> = emptyList(),
     voiceDirective: String? = null,
-    overrideModelId: String? = null,
+    voiceCall: TeamDotVoiceCallOwner? = null,
     voiceSettings: VoiceSettings? = null,
     checkRotation: Boolean = false,
     onVoiceStreamingText: ((String, Boolean) -> Unit)? = null,
     onVoiceEndedWithoutReply: (() -> Unit)? = null,
 ) {
-    coordinatorAgent.value = activeCoordinator
-    val config = prefs.config.value
+    if (voiceCall == null) coordinatorAgent.value = activeCoordinator
+    val config = prefs.config.value.let { current ->
+        voiceCall?.let { current.copy(dotWorkProfile = it.workProfile) } ?: current
+    }
     val enabledPool = viewModel.enabledAgents.value.ifEmpty { setOf(activeCoordinator) }
-    val modelId = overrideModelId?.ifBlank { null }
-        ?: activeModelId(activeCoordinator).ifBlank { _uiState.value.coordinatorModelId }
-    val displayName = _uiState.value.coordinatorDisplayName
+    val modelId = voiceCall?.modelId ?: activeModelId(activeCoordinator).ifBlank { _uiState.value.coordinatorModelId }
+    val displayName = voiceCall?.displayName ?: _uiState.value.coordinatorDisplayName
     val userBubbleId = "user-${UUID.randomUUID()}"
-    val scheduling = if (voiceDirective == null && text.isNotBlank()) {
+    val scheduling = if (voiceCall == null && voiceDirective == null && text.isNotBlank()) {
         dotScheduleContext(appContext, activeCoordinator, userBubbleId)
     } else null
 
@@ -453,15 +454,16 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
     val job = scope.launch(start = CoroutineStart.LAZY) {
         val turnJob = coroutineContext[Job]
         val member = GroupMemberConfig(
-            memberId = "solo:${activeCoordinator.name.lowercase()}",
+            memberId = dotSoloMemberId(activeCoordinator, voiceCall),
             agentKind = activeCoordinator,
             modelId = modelId,
             displayName = displayName,
             mentionHandle = "",
         )
-        fun ownsTurn() = soloJob === turnJob && pendingCoordinatorBubbleId == pendingId
+        fun ownsTurn() = soloJob === turnJob && pendingCoordinatorBubbleId == pendingId &&
+            (voiceCall == null || voiceCallOwner === voiceCall)
         try {
-            val voiceDirectory = if (voiceSettings != null) resolveVoiceReasoningDirectory(threadId, activeCoordinator, modelId) else null
+            val voiceDirectory = voiceCall?.let { resolveVoiceReasoningDirectory(it) }
             val projected = RustTeamDotContext.solo(
                 context = appContext,
                 transcript = convStore.messagesOfThread(threadId),
@@ -471,12 +473,13 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                 rootIds = convStore.threads.value.firstOrNull { it.id == threadId }?.boundTeamRootIds.orEmpty(),
                 nowMs = now,
                 checkRotation = checkRotation,
+                voiceCallId = voiceCall?.id,
                 manualEffort = dotTurnManualEffort(config.dotReasoningChoiceId, voiceSettings, voiceDirectory),
             )
             val result = if (projected == null) {
                 DotGroupTurnResult.Failed(null, appContext.getString(com.agclio.core.resources.R.string.team_dot_status_offline))
             } else {
-                if (soloJob !== coroutineContext[Job]) return@launch
+                if (soloJob !== coroutineContext[Job] || (voiceCall != null && !ownsTurn())) return@launch
                 viewModel.teamRuntime.dotGroup.runMemberTurn(
                     roomId = threadId,
                     memberId = member.memberId,
@@ -517,6 +520,7 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                 )
             }
             coroutineContext.ensureActive()
+            if (voiceCall != null && !ownsTurn()) return@launch
             when (result) {
                 is DotGroupTurnResult.Completed -> {
                     var awaitingScheduleConfirmation = false
@@ -542,7 +546,8 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                                 stableKey = pendingId,
                                 executionTools = group.executions.value[pendingId]?.state?.tools.orEmpty(),
                                 soloContextReceipt = projected?.receipt?.put("nativeSessionId", result.sessionId)
-                                    ?.put("completedAtMs", System.currentTimeMillis())?.toString(),
+                                    ?.put("completedAtMs", System.currentTimeMillis())
+                                    ?.apply { voiceCall?.id?.let { put("voiceCallId", it) } }?.toString(),
                             ),
                             persist = !awaitingScheduleConfirmation,
                         )
@@ -601,11 +606,13 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                 }
                 coordinatorTyping.value = false
                 coordinatorRunning.value = false
+                soloVoiceMemberId = null
                 soloJob = null
             }
         }
     }
     soloJob = job
+    soloVoiceMemberId = voiceCall?.memberId
     job.start()
 }
 

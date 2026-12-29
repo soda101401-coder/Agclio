@@ -86,10 +86,11 @@ internal object RustTeamDotContext {
         nowMs: Long,
         checkRotation: Boolean,
         manualEffort: String,
+        voiceCallId: String? = null,
     ): Solo? = withContext(Dispatchers.Default) {
         val raw = RustPublicServices.projectTeamDotContext(context, JSONObject()
             .put("mode", "solo")
-            .put("transcript", toWire(transcript, group = false))
+            .put("transcript", toWire(transcript, group = false, voiceCallId = voiceCallId))
             .put("triggerId", triggerId)
             .put("text", text)
             .put("roomId", roomId)
@@ -106,6 +107,7 @@ internal object RustTeamDotContext {
     /** There is no route from internal agent transcripts, failed or streaming rows into this wire. */
     private fun toWire(
         timeline: List<TeamDotThreadItem>, group: Boolean, handles: Map<String, String> = emptyMap(),
+        voiceCallId: String? = null,
     ): JSONArray = JSONArray().apply {
         val boundary = timeline.indexOfLast { it is TeamDotThreadItem.TopicDivider }
         for (index in boundary + 1 until timeline.size) {
@@ -125,7 +127,9 @@ internal object RustTeamDotContext {
                         .apply {
                             if (!group) item.soloContextReceipt?.let { raw ->
                                 runCatching { JSONObject(raw) }.getOrNull()?.let { receipt ->
-                                    put("soloContextReceipt", receipt)
+                                    if (dotSoloReceiptMatchesCall(receipt.optString("voiceCallId"), voiceCallId)) {
+                                        put("soloContextReceipt", receipt)
+                                    }
                                 }
                             }
                         })

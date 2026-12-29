@@ -347,6 +347,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
                         jobScope.launch { drainMailboxForRecipient(recipientId) }
                     }
                 }
+                dotGroup.retryPendingMemberRetirements()
             }
         }
         jobScope.launch {
@@ -357,6 +358,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
                 for (recipientId in activeRecipients) {
                     jobScope.launch { drainMailboxForRecipient(recipientId) }
                 }
+                dotGroup.retryPendingMemberRetirements()
             }
         }
     }
@@ -388,6 +390,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
             }
         } finally {
             inFlightWakeRecipients.remove(recipientSessionId)
+            dotGroup.retryPendingMemberRetirements()
             if (!abortedOnDeliveryFailure &&
                 pendingWakeRecipients.contains(recipientSessionId) &&
                 ready.value===host && controlChannel.client.isActive(host)
@@ -412,6 +415,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
             respondTracked(host, requestId, event)
         } finally {
             inFlightRequests.remove(requestId)
+            dotGroup.retryPendingMemberRetirements()
         }
     }
 

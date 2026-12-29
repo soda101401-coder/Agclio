@@ -51,7 +51,6 @@ internal fun rememberChatVoiceBinding(
     messages: List<ChatMessage>,
     running: Boolean,
     onSubmitted: () -> Unit,
-    onCascadedCallEnded: ((com.agclio.core.voice.CascadedCallSummarySnapshot) -> Unit)? = null,
     dotVoiceBridge: DotVoiceBridge? = null,
 ): ChatVoiceBinding {
     val context = LocalContext.current
@@ -70,17 +69,22 @@ internal fun rememberChatVoiceBinding(
     }
 
     var origin by remember { mutableStateOf<SendOriginSnapshot?>(null) }
-    var dotVoiceCallActive by remember { mutableStateOf(false) }
+    var activeDotVoiceCall by remember { mutableStateOf<ActiveDotVoiceCall?>(null) }
+    fun closeDotVoiceCall() {
+        val call = activeDotVoiceCall ?: return
+        activeDotVoiceCall = null
+        call.bridge.closeCall(call.id)
+    }
 
     val streamViaAgyHub: () -> com.agclio.core.voice.AgyDictationStream = remember(viewModel) {
         {
             val snap = origin
-            val dot = currentDotVoiceBridge?.takeIf { dotVoiceCallActive }
+            val dot = activeDotVoiceCall
             val boundStream: com.agclio.core.voice.AgyDictationStream = { audio, onReady, onPartial ->
                 // Speech service owner is independent of the chat recipient. The
                 // recipient must still own every partial/final transcript.
                 suspend fun destinationCurrent(): Boolean = withContext(Dispatchers.Main.immediate) {
-                    if (dot != null) dotVoiceCallActive && currentDotVoiceBridge === dot
+                    if (dot != null) activeDotVoiceCall === dot
                     else snap != null && origin === snap && snap.matchesDestination(viewModel.currentSendOrigin().snapshot())
                 }
                 if (!destinationCurrent()) {
@@ -194,22 +198,23 @@ internal fun rememberChatVoiceBinding(
             onDispatchAgentPrompt = { prompt, directive ->
                 val trimmed = prompt.trim()
                 if (trimmed.isEmpty()) false
-                else if (dotVoiceCallActive) {
-                    val bridge = currentDotVoiceBridge
-                    if (bridge == null || !bridge.canSend()) false
-                    else bridge.dispatchTurn(
+                else if (activeDotVoiceCall != null) {
+                    val call = activeDotVoiceCall
+                    if (call == null || !call.bridge.canSend(call.id)) false
+                    else call.bridge.dispatchTurn(
+                        call.id,
                         trimmed,
                         directive,
                         { text, isStreaming ->
                             scope.launch(Dispatchers.Default) {
-                                if (dotVoiceCallActive) {
+                                if (activeDotVoiceCall === call) {
                                     activeController?.onAgentStreamingText(text, isStreaming)
                                 }
                             }
                         },
                         {
                             scope.launch(Dispatchers.Main.immediate) {
-                                if (dotVoiceCallActive) {
+                                if (activeDotVoiceCall === call) {
                                     activeController?.onAgentTurnEndedWithoutReply()
                                 }
                             }
@@ -241,8 +246,8 @@ internal fun rememberChatVoiceBinding(
                 }
             },
             onInterruptAgent = {
-                if (dotVoiceCallActive) {
-                    currentDotVoiceBridge?.interruptTurn()
+                if (activeDotVoiceCall != null) {
+                    activeDotVoiceCall?.let { it.bridge.interruptTurn(it.id) }
                 } else if (workerRequest != null) {
                     worker.revokeAdmission()
                     scope.launch(Dispatchers.Main.immediate) { worker.stopTurn() }
@@ -374,11 +379,12 @@ internal fun rememberChatVoiceBinding(
             resolveFallbackSttConfig = ::resolveFallbackSttConfig,
             resolveAutoTtsConfig = { resolveAutoTtsConfig(context, it) },
             canFallbackToCascaded = {
-                if (dotVoiceCallActive) currentDotVoiceBridge?.canSend() == true else workerRequest?.let { isOriginConversation() } ?: canSendVoice()
+                activeDotVoiceCall?.let { it.bridge.canSend(it.id) } ?: (workerRequest?.let { isOriginConversation() } ?: canSendVoice())
             },
             onCascadedCallEnded = { snap ->
-                dotVoiceCallActive = false
-                onCascadedCallEnded?.invoke(snap)
+                val call = activeDotVoiceCall
+                activeDotVoiceCall = null
+                if (call != null) call.bridge.finishCall(call.id, snap)
             },
         )
         checkNotNull(activeController)
@@ -386,7 +392,7 @@ internal fun rememberChatVoiceBinding(
     val session by controller.state.collectAsStateWithLifecycle()
     LaunchedEffect(session.phase) {
         if (session.phase == VoiceSessionPhase.IDLE || session.phase == VoiceSessionPhase.ERROR) {
-            dotVoiceCallActive = false
+            closeDotVoiceCall()
             releaseVoiceReceipt()
             reasoning.restore()
             worker.close()
@@ -395,7 +401,6 @@ internal fun rememberChatVoiceBinding(
     }
 
     fun stopAll() {
-        dotVoiceCallActive = false
         releaseVoiceReceipt()
         reasoning.restore()
         worker.close()
@@ -409,6 +414,7 @@ internal fun rememberChatVoiceBinding(
         dictation.cancel()
         reader.stop()
         controller.stop()
+        closeDotVoiceCall()
     }
     fun startPending() {
         val action = pending
@@ -475,7 +481,7 @@ internal fun rememberChatVoiceBinding(
         if (promoted && origin?.conversationId != conversationId) {
             origin = origin?.copy(conversationId = conversationId, draftSessionId = null)
         }
-        if (!dotVoiceCallActive && (readOnly || (conversationChanged && !promoted))) {
+        if (activeDotVoiceCall == null && (readOnly || (conversationChanged && !promoted))) {
             pending = null
             pendingIsDot = false
             grantedBeforeResume = false
@@ -700,7 +706,10 @@ internal fun rememberChatVoiceBinding(
     fun startCascadedSession() {
         if (!settings.voiceEnabled) return
         withDotMicrophone {
-            if (currentDotVoiceBridge?.canSend() != true) {
+            val bridge = currentDotVoiceBridge
+            val callId = bridge?.prepareCall()
+            if (bridge == null || callId == null || !bridge.canSend(callId)) {
+                if (bridge != null && callId != null) bridge.closeCall(callId)
                 AppToastHelper.showToast(context.getString(R.string.voice_mode_blocked), ChatToastType.ERROR)
             } else {
                 pauseChatMediaForVoice()
@@ -708,7 +717,7 @@ internal fun rememberChatVoiceBinding(
                 reader.stop()
                 beforeTurn = null
                 dotCallConfig = null
-                dotVoiceCallActive = true
+                activeDotVoiceCall = ActiveDotVoiceCall(bridge, callId)
                 controller.start(engineOverride = VoiceModeEngine.AGENT_CASCADED)
             }
         }
@@ -719,7 +728,7 @@ internal fun rememberChatVoiceBinding(
     ObserveBoundVoiceReceipt(voiceTransaction, { voiceTransaction }, { voiceBoundConversation },
         ::isOriginConversation, ::releaseVoiceReceipt, controller)
     ObserveLegacyVoiceTask(beforeTurn, pendingTaskResult, dispatchedPrompt, session.userTranscript, messages,
-        conversationId, running, dotVoiceCallActive, ::isOriginConversation, controller) { clearTask ->
+        conversationId, running, activeDotVoiceCall != null, ::isOriginConversation, controller) { clearTask ->
         beforeTurn = null
         dispatchedPrompt = null
         if (clearTask) pendingTaskResult = null

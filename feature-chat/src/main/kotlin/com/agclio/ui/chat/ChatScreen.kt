@@ -315,9 +315,12 @@ fun ChatScreen(
     }
     val dotVoiceBridge = remember(teamDotController) {
         DotVoiceBridge(
+            prepareCall = teamDotController::prepareVoiceCall,
             canSend = teamDotController::canDispatchVoiceTurn,
             dispatchTurn = teamDotController::dispatchVoiceTurn,
             interruptTurn = teamDotController::interruptVoiceTurn,
+            finishCall = teamDotController::recordCallSummary,
+            closeCall = teamDotController::closeVoiceCall,
         )
     }
     val voice = key(viewModel, currentConv?.agent ?: newChatAgent) {
@@ -328,7 +331,6 @@ fun ChatScreen(
             readOnly = isReadOnlyChat, messages = canonicalMessages,
             running = isActivelyRunning,
             onSubmitted = scrollState.onUserSentMessage,
-            onCascadedCallEnded = teamDotController::recordCallSummary,
             dotVoiceBridge = dotVoiceBridge,
         )
     }
@@ -684,11 +686,7 @@ fun ChatScreen(
                                 controller = teamDotController,
                                 onBackToChat = { scope.launch { teamDotPagerState.animateScrollToPage(0) } },
                                 onStartVoiceCall = if (voice.voiceEnabled && voice.session.phase == VoiceSessionPhase.IDLE) {
-                                    {
-                                        if (teamDotController.prepareVoiceCall() != null) {
-                                            voice.startCascadedSession?.invoke()
-                                        }
-                                    }
+                                    { voice.startCascadedSession?.invoke() }
                                 } else null,
                                 onOpenVideoStudio = onNavigateToVideo,
                                 isBrowserSurfaceVisible = isVisible && dialogs.settingsRequest == null &&
