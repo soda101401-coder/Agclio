@@ -14,7 +14,7 @@ pub(super) struct PhoneHost {
     pub(super) runtime: String,
     pub(super) broker: HostRequests,
     pub(super) owners: SessionStore,
-    pub(super) extension_threads: Mutex<HashSet<String>>,
+    pub(super) extension_threads: Mutex<HashMap<String,bool>>,
     browser_tools: Mutex<HashMap<String, HashSet<String>>>,
 }
 

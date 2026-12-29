@@ -15,6 +15,10 @@ use std::{
 
 #[path = "skills_archive.rs"]
 mod archive;
+#[path = "codex_workspace_plugin.rs"]
+mod codex_plugin;
+pub(crate) use codex_plugin::{WorkspacePlugin,stage_workspace_plugin,publish_workspace_marketplace,enable_workspace_plugin,workspace_plugin_source_current};
+
 #[path = "skills_authoring.rs"]
 mod authoring;
 pub(crate) use authoring::{AuthorAction, execute as execute_authored_skill, verifies_workspace_entry};

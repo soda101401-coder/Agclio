@@ -2,21 +2,26 @@
 //! registration and active turn (not tool arguments) own every operation.
 use super::{Codex, Duration, Value, json};
 use super::phone::{append_tools, same_browser_spec};
-use crate::services::skills_catalog::{AuthorAction, execute_authored_skill, verifies_workspace_entry};
+use crate::services::skills_catalog::{AuthorAction, execute_authored_skill, verifies_workspace_entry, authored_skill_spec};
 use crate::session_runtime::{design_preview::Target, types::{ProviderId, SessionKey, SessionDelta}};
 
 pub(super) const NAME: &str = "agclio_extension";
 
+#[path="extension_plugin.rs"]
+mod plugin;
+
+fn previous_spec() -> Value {
+    let mut spec=authored_skill_spec();
+    spec["description"]=json!("Manage self-authored workspace Skills. Inspect/install a relative local Skill directory or ZIP (or simple SKILL.md markdown); list/read actual installed workspace Skills. No script execution or replacement of existing Skills. Native plugin preview only lists a real local plugin, installation requires the existing user install action.");
+    spec["inputSchema"]["properties"]["action"]["enum"].as_array_mut().expect("shared schema").push(json!("plugin_preview"));
+    spec["inputSchema"]["properties"]["pluginName"]=json!({"type":"string","description":"Native local Codex plugin name for preview"});
+    spec
+}
 fn spec() -> Value {
-    json!({"name":NAME,"description":"Manage self-authored workspace Skills. Inspect/install a relative local Skill directory or ZIP (or simple SKILL.md markdown); list/read actual installed workspace Skills. No script execution or replacement of existing Skills. Native plugin preview only lists a real local plugin, installation requires the existing user install action.",
-        "inputSchema":{"type":"object","properties":{
-            "action":{"type":"string","enum":["list","read","inspect","install","plugin_preview"]},
-            "id":{"type":"string","description":"Installed Skill ID for read"},
-            "sourcePath":{"type":"string","description":"Relative Skill directory or ZIP in this workspace"},
-            "markdown":{"type":"string","description":"Self-authored SKILL.md text including frontmatter"},
-            "paths":{"type":"array","items":{"type":"string"},"description":"Optional selected paths from inspect"},
-            "pluginName":{"type":"string","description":"Native local Codex plugin name for preview"}
-        },"required":["action"],"additionalProperties":false}})
+    let mut spec=previous_spec();
+    spec["description"]=json!("Manage self-authored workspace Skills and trusted project-local Codex plugins. Inspect/install a relative workspace Skill directory or ZIP (or simple SKILL.md markdown); list/read installed Skills. When the user explicitly requests a self-authored plugin, plugin_install registers its relative directory and enables it in this trusted project only. Plugin preview reads native inventory. Native permissions remain in effect.");
+    spec["inputSchema"]["properties"]["action"]["enum"].as_array_mut().expect("shared schema").push(json!("plugin_install"));
+    spec
 }
 
 fn receipt(confirmed: bool, value: Value) -> Value {
@@ -51,14 +56,14 @@ impl Codex {
     pub(crate) fn remember_extension_tool(&self, thread:&str, registered:bool) {
         if registered {
             if let Some(host)=self.phone.get() {
-                host.extension_threads.lock().unwrap_or_else(|e|e.into_inner()).insert(thread.into());
+                host.extension_threads.lock().unwrap_or_else(|e|e.into_inner()).insert(thread.into(),true);
             }
         }
     }
 
-    async fn proven_extension_registration(&self, thread:&str) -> Option<()> {
+    async fn proven_extension_registration(&self, thread:&str) -> Option<bool> {
         let host=self.phone.get()?;
-        if host.extension_threads.lock().unwrap_or_else(|e|e.into_inner()).contains(thread) {return Some(())}
+        if let Some(version)=host.extension_threads.lock().unwrap_or_else(|e|e.into_inner()).get(thread).copied(){return Some(version)}
         let key=SessionKey::validated(self.profile(),ProviderId::Codex,thread).ok()?;
         let path=host.owners.inspect_snapshot(&key,|snapshot|{
             let native=&snapshot.native_ext["thread"];
@@ -67,9 +72,15 @@ impl Codex {
         let paths=self.rollout_paths()?;let owner=thread.to_owned();
         let saved=tokio::task::spawn_blocking(move||paths.read_dynamic_tools(std::path::Path::new(&path),&owner)).await.ok()?.ok()??;
         let mut params=json!({});
-        if !self.register_extension_tool(&mut params) || !saved.iter().any(|entry|same_browser_spec(entry,&params["dynamicTools"][0]))
-            || !self.phone_session_owned(thread) { return None; }
-        self.remember_extension_tool(thread,true);Some(())
+        if !self.register_extension_tool(&mut params)||!self.phone_session_owned(thread){return None}
+        let version=if saved.iter().any(|entry|same_browser_spec(entry,&params["dynamicTools"][0])){true}
+            else{
+                let mut old=json!({});append_tools(&mut old,json!([previous_spec()]));
+                if !saved.iter().any(|entry|same_browser_spec(entry,&old["dynamicTools"][0])){return None}
+                false
+            };
+        host.extension_threads.lock().unwrap_or_else(|e|e.into_inner()).insert(thread.into(),version);
+        Some(version)
     }
 
     async fn preview_workspace_plugin(&self,cwd:&str,args:&Value)->Result<Value,String>{
@@ -123,11 +134,14 @@ impl Codex {
             if !session.subscribed.contains(thread){return None}
             session.turns.phone_lease(thread,turn)?
         };
-        tokio::select!{biased;_=stopped.wait_for(|v|*v)=>return None,_=lease.changed()=>return None,
-            registered=self.proven_extension_registration(thread)=>registered?}
+        let project_plugin=tokio::select!{biased;_=stopped.wait_for(|v|*v)=>return None,_=lease.changed()=>return None,
+            registered=self.proven_extension_registration(thread)=>registered?};
         let args=p["arguments"].clone();
         let action=args["action"].as_str()?.to_owned();
-        let mut result=if action=="plugin_preview"{
+        let mut result=if action=="plugin_install"{
+            if !project_plugin{return Some(receipt(false,json!({"error":"This native thread has the old registration; use a new session for project plugin installation."})))}
+            self.install_workspace_plugin(&target,thread,&args,&lease,&stopped).await?
+        }else if action=="plugin_preview"{
             match self.preview_workspace_plugin(&target.cwd,&args).await{
                 Ok(value)=>value, Err(error)=>return Some(receipt(false,json!({"error":error})))
             }
@@ -173,10 +187,10 @@ impl Codex {
             "cwd":target.cwd,"generation":self.generation});
         result["action"]=json!(action);
         if !self.phone_session_owned(thread)||!target.is_current(&host.owners){return None;}
-        if action=="install" || action=="plugin_preview"{
+        if action=="install" || action=="plugin_preview" || action=="plugin_install"{
             use sha2::{Digest,Sha256};
             let identity=json!({"scope":result["scope"],"action":result["action"],"source":result["authoredSource"],
-                "installed":result["installed"],"plugin":result["plugin"]});
+                "installed":result["installed"],"plugin":result["plugin"],"availability":result["availability"]});
             result["receiptId"]=json!(hex::encode(Sha256::digest(identity.to_string())));
             // Keep only the actual operation receipt, not a second catalog in the
             // native snapshot. UI re-reads its existing native inventory.
@@ -185,7 +199,7 @@ impl Codex {
             host.owners.apply_delta(&key,SessionDelta::NativeExtPatched{patch:json!({"extensionReceipt":event})});
         }
         drop(session);
-        Some(receipt(true,result))
+        Some(receipt(result["success"]!=false,result))
     }
 
     pub(super) async fn handle_extension_call(&self,frame:Value) {

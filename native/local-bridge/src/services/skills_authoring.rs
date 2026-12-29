@@ -17,14 +17,14 @@ pub(crate) enum AuthorAction {
     Install { source_path: Option<String>, markdown: Option<String>, #[serde(default)] paths: Vec<String> },
 }
 
-fn fd_path(file: &File) -> PathBuf { PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd())) }
+pub(super) fn fd_path(file: &File) -> PathBuf { PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd())) }
 
 fn valid_component(part: &OsStr) -> io::Result<CString> {
     if part.is_empty() || part == "." || part == ".." { return Err(invalid("Unsafe workspace path")); }
     CString::new(part.as_bytes()).map_err(io::Error::other)
 }
 
-fn open_child(parent: &File, part: &OsStr, directory: bool, create: bool) -> io::Result<File> {
+pub(super) fn open_child(parent: &File, part: &OsStr, directory: bool, create: bool) -> io::Result<File> {
     let name = valid_component(part)?;
     if create && unsafe { libc::mkdirat(parent.as_raw_fd(), name.as_ptr(), 0o700) } != 0 {
         let error = io::Error::last_os_error();
@@ -40,7 +40,7 @@ fn open_child(parent: &File, part: &OsStr, directory: bool, create: bool) -> io:
     Ok(file)
 }
 
-fn relative_open(root: &File, path: &Path) -> io::Result<File> {
+pub(super) fn relative_open(root: &File, path: &Path) -> io::Result<File> {
     let components: Vec<_> = path.components().collect();
     if components.is_empty() || components.iter().any(|p| !matches!(p, Component::Normal(_))) {
         return Err(invalid("Specify a relative path inside this workspace"));
