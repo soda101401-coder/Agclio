@@ -255,6 +255,7 @@ internal fun VideoPackagingSheet(
     hasIntroCover: Boolean = false,
     onOpenCoverSheet: () -> Unit = {},
     onOpenStickerSheet: () -> Unit = {},
+    onOpenBrollSheet: () -> Unit = {},
     onSelectVisualEffect: (VisualEffectKind?, Float) -> Unit = { _, _ -> },
     onSelectTransition: (TransitionKind, Int) -> Unit = { _, _ -> },
     onSelectColorGrade: (ColorGrade?) -> Unit = {},
@@ -315,6 +316,12 @@ internal fun VideoPackagingSheet(
             DsButton(
                 text = "在线贴纸库（遮脸表情 / 花草云朵 / 人物）",
                 onClick = onOpenStickerSheet,
+                kind = DsButtonKind.SECONDARY,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            DsButton(
+                text = "CC0 空镜库（B-roll 切镜 / 画中画）",
+                onClick = onOpenBrollSheet,
                 kind = DsButtonKind.SECONDARY,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -509,6 +516,7 @@ internal fun VideoAssetsSheet(
     onOpenOnlineVoiceover: () -> Unit = {},
     onOpenBuiltinSfx: () -> Unit = {},
     onOpenStickerSheet: () -> Unit = {},
+    onOpenBrollSheet: () -> Unit = {},
     onOpenBgmLibrary: () -> Unit = {},
     onImportVoiceover: () -> Unit = {},
     onExportLosslessSlices: () -> Unit,
@@ -590,6 +598,14 @@ internal fun VideoAssetsSheet(
                     modifier = Modifier.weight(1f),
                 )
             }
+            DsButton(
+                text = "CC0 空镜库（免费 B-roll / Pexels）",
+                onClick = onOpenBrollSheet,
+                kind = DsButtonKind.SECONDARY,
+                size = DsButtonSize.COMPACT,
+                enabled = !isAddingAsset,
+                modifier = Modifier.fillMaxWidth(),
+            )
             DsSectionHeader("导入辅助素材")
             Row(
                 modifier = Modifier

@@ -479,6 +479,7 @@ fun VideoStudioScreen(
                     hasIntroCover = controller.hasIntroCover(activePlan),
                     onOpenCoverSheet = { controller.openSheet(VideoStudioSheet.COVER) },
                     onOpenStickerSheet = { controller.openSheet(VideoStudioSheet.STICKERS) },
+                    onOpenBrollSheet = { controller.openSheet(VideoStudioSheet.BROLL) },
                     onSelectVisualEffect = controller::setVisualEffect,
                     onSelectTransition = controller::setClipTransition,
                     onSelectColorGrade = controller::setColorGrade,
@@ -529,6 +530,7 @@ fun VideoStudioScreen(
                     onOpenOnlineVoiceover = { controller.openSheet(VideoStudioSheet.VOICEOVER) },
                     onOpenBuiltinSfx = { controller.openSheet(VideoStudioSheet.SFX) },
                     onOpenStickerSheet = { controller.openSheet(VideoStudioSheet.STICKERS) },
+                    onOpenBrollSheet = { controller.openSheet(VideoStudioSheet.BROLL) },
                     onOpenBgmLibrary = {
                         controller.refreshPersonalBgms()
                         controller.openSheet(VideoStudioSheet.BGM_LIBRARY)
@@ -577,6 +579,17 @@ fun VideoStudioScreen(
                         controller.dismissSheet()
                         addImageAssetLauncher.launch(arrayOf("image/*"))
                     },
+                    onDismiss = controller::dismissSheet,
+                )
+            }
+        }
+        VideoStudioSheet.BROLL -> {
+            if (state.plan != null) {
+                VideoBrollSheet(
+                    brollConfig = state.brollConfig,
+                    isInserting = state.isInsertingBroll || state.isApplyingPatch,
+                    onSaveConfig = controller::saveBrollConfig,
+                    onInsertBroll = controller::insertStockBroll,
                     onDismiss = controller::dismissSheet,
                 )
             }

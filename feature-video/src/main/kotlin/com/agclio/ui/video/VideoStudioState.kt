@@ -37,6 +37,9 @@ import com.agclio.core.video.OverlayKind
 import com.agclio.core.video.OverlayPosition
 import com.agclio.core.video.StemApplyMode
 import com.agclio.core.video.StickerCatalogEntry
+import com.agclio.core.video.BrollCatalogItem
+import com.agclio.core.video.BrollConfig
+import com.agclio.core.video.VideoBrollLibrary
 import com.agclio.core.video.VideoStickerLibrary
 import com.agclio.core.video.VideoCoverRenderer
 import com.agclio.data.local.AppVoiceModels
@@ -107,6 +110,7 @@ enum class VideoStudioSheet {
     VOICEOVER,
     SFX,
     STICKERS,
+    BROLL,
     BGM_LIBRARY,
     LINK_IMPORT_BGM,
     SHOT_PICKER,
@@ -167,6 +171,8 @@ data class VideoStudioUiState(
     val azureTtsConfig: AzureSpeechTtsConfig = AzureSpeechTtsConfig(),
     val isSynthesizingVoiceover: Boolean = false,
     val voiceoverDraftScript: String = "",
+    val brollConfig: BrollConfig = BrollConfig(),
+    val isInsertingBroll: Boolean = false,
     val isSpleeterInstalled: Boolean = false,
     val isDownloadingSpleeter: Boolean = false,
     val spleeterDownloadProgress: Int? = null,
@@ -332,6 +338,7 @@ class VideoStudioController(
             voiceoverProvider = VideoVoiceoverSynthesizer.loadPreferredProvider(appContext),
             customTtsConfig = OpenAiCompatibleTtsClient.loadConfig(appContext),
             azureTtsConfig = AzureSpeechTtsClient.loadConfig(appContext),
+            brollConfig = VideoBrollLibrary.loadConfig(appContext),
             isSpleeterInstalled = AppVoiceModels.isSpleeterInstalled(appContext),
         ),
     )
@@ -2137,6 +2144,107 @@ class VideoStudioController(
                         isSavingCover = false,
                         isApplyingPatch = false,
                         errorMessage = failure.message ?: "写入视频首帧失败",
+                    )
+                }
+            }
+        }
+    }
+
+    fun saveBrollConfig(pexelsKey: String, pixabayKey: String) {
+        val saved = VideoBrollLibrary.saveConfig(appContext, pexelsKey, pixabayKey)
+        state = state.copy(
+            brollConfig = saved,
+            syncBannerMessage = if (saved.hasLiveProvider) {
+                "已保存免费在线空镜 Key 并同步给智能体"
+            } else {
+                "已清除在线空镜 Key，使用内置 CC0 精选空镜"
+            },
+        )
+    }
+
+    fun insertStockBroll(item: BrollCatalogItem, asPip: Boolean) {
+        val plan = state.plan ?: return
+        val uri = state.sourceUri ?: return
+        val previous = sessionScope ?: return
+        if (state.isInsertingBroll || state.isApplyingPatch) return
+        val revision = beginOperation()
+        state = state.copy(isInsertingBroll = true, errorMessage = null)
+        activeJob = scope.launch {
+            try {
+                val owner = selectedScope(previous)
+                if (!operations.isCurrent(revision)) return@launch
+                val cached = VideoBrollLibrary.ensureDownloaded(appContext, item)
+                    ?: error("下载空镜「${item.title}」失败，请检查网络后重试")
+                if (!operations.isCurrent(revision)) return@launch
+                val added = withContext(Dispatchers.IO) {
+                    pipeline.addAssetFromUri(
+                        planId = plan.planId,
+                        uri = Uri.fromFile(cached),
+                        kind = item.kind,
+                        label = item.title,
+                        transcribeAudio = false,
+                        useAsVoiceover = false,
+                        scope = owner,
+                    )
+                }
+                if (!operations.isCurrent(revision)) return@launch
+                val outTotal = plan.stats.outputDurationMs.coerceAtLeast(1000L)
+                val outStart = plan.outputAtSource(state.currentSourceMs)
+                    ?.coerceIn(0L, (outTotal - 500L).coerceAtLeast(0L)) ?: 0L
+                val clipDur = item.durationMs.coerceIn(2000L, 4000L)
+                val outEnd = (outStart + clipDur).coerceAtMost(outTotal)
+                val patch = if (asPip) {
+                    EditPatch(
+                        addPipTracks = listOf(
+                            PipTrackItem(
+                                pipId = "pip_broll_${System.currentTimeMillis()}",
+                                assetId = added.asset.assetId,
+                                outStartMs = outStart,
+                                outEndMs = outEnd,
+                                x = 0.72f,
+                                y = 0.26f,
+                                scale = 0.36f,
+                                muted = true,
+                            ),
+                        ),
+                    )
+                } else {
+                    EditPatch(
+                        addClipOps = listOf(
+                            ClipEditOp.InsertBroll(
+                                assetId = added.asset.assetId,
+                                outStartMs = outStart,
+                                outEndMs = outEnd,
+                                keepPrimaryAudio = true,
+                            ),
+                        ),
+                    )
+                }
+                val snapshot = withContext(Dispatchers.IO) {
+                    pipeline.applyPatchSnapshot(plan.planId, patch, scope = owner)
+                }
+                if (!operations.isCurrent(revision)) return@launch
+                check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == plan.planId) {
+                    "剪辑工程已切换，请刷新。"
+                }
+                state = state.copy(isInsertingBroll = false, activeSheet = VideoStudioSheet.NONE)
+                publish(
+                    snapshot = snapshot,
+                    owner = owner,
+                    uri = uri,
+                    replaceSource = false,
+                    syncNotice = if (asPip) {
+                        "已叠入空镜画中画 · ${item.title}"
+                    } else {
+                        "已插入空镜切镜（保留原声）· ${item.title}"
+                    },
+                )
+            } catch (e: Throwable) {
+                if (e is CancellationException) throw e
+                if (operations.isCurrent(revision)) {
+                    state = state.copy(
+                        isInsertingBroll = false,
+                        errorMessage = e.message ?: "插入空镜失败",
                     )
                 }
             }

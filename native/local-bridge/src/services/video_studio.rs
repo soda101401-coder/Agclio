@@ -48,6 +48,7 @@ use export_options::ExportBody;
 mod timeline;
 mod range_edits;
 mod bgm_catalog;
+mod broll_catalog;
 mod draft_bundle;
 mod sfx_catalog;
 mod sticker_catalog;

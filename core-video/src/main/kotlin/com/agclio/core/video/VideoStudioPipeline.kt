@@ -711,6 +711,7 @@ class VideoStudioPipeline(
             null
         }
         VideoStickerLibrary.ensurePlanStickersDownloaded(appContext, plan)
+        VideoBrollLibrary.ensurePlanBrollsDownloaded(appContext, plan)
         return Media3VideoEngine.exportPlan(
             context = appContext,
             sourceUri = sourceUri,

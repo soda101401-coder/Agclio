@@ -17,9 +17,12 @@ pub(super) fn tool_definitions() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "action": { "type": "string", "enum": ["list", "latest", "rename", "delete", "list_sfx", "list_bgm", "list_stickers", "add_asset", "listen_audio", "transcribe_media", "synthesize_voiceover", "undo", "select_version"] },
-                    "category": { "type": "string", "description": "Optional category filter: transition/pop_ui/impact/chime for list_sfx, or face_cover/nature/people/accent for list_stickers." },
-                    "query": { "type": "string", "description": "Optional keyword filter when action is list_bgm or list_stickers." },
+                    "action": { "type": "string", "enum": ["list", "latest", "rename", "delete", "list_sfx", "list_bgm", "list_stickers", "search_broll", "add_asset", "listen_audio", "transcribe_media", "synthesize_voiceover", "undo", "select_version"] },
+                    "category": { "type": "string", "description": "Optional category filter: transition/pop_ui/impact/chime for list_sfx, face_cover/nature/people/accent for list_stickers, or city_life/tech_work/nature_mood/food_coffee for search_broll." },
+                    "query": { "type": "string", "description": "Optional keyword filter when action is list_bgm, list_stickers, or search_broll." },
+                    "mediaType": { "type": "string", "enum": ["all", "video", "image"], "description": "Optional media kind filter for search_broll (default 'all')." },
+                    "orientation": { "type": "string", "enum": ["portrait", "landscape", "square"], "description": "Optional orientation hint for Pexels live search in search_broll." },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 20, "description": "Max items returned by search_broll (default 8)." },
                     "tag": { "type": "string", "description": "Optional mood/scene tag filter when action is list_bgm." },
                     "title": { "type": "string", "description": "Custom draft title (max 80 chars; empty string clears back to fileName) when action is rename." },
                     "planId": { "type": "string", "description": "Optional session plan ID (defaults to latest active session; not required when filePath is given for transcribe_media)." },

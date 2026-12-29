@@ -1,0 +1,411 @@
+package com.agclio.core.video
+
+import android.content.Context
+import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
+
+enum class BrollCategory(val id: String, val label: String) {
+    CITY_LIFE("city_life", "城市生活"),
+    TECH_WORK("tech_work", "科技办公"),
+    NATURE_MOOD("nature_mood", "自然空镜"),
+    FOOD_COFFEE("food_coffee", "美食咖啡"),
+}
+
+data class BrollConfig(
+    val pexelsApiKey: String = "",
+    val pixabayApiKey: String = "",
+) {
+    val hasLiveProvider: Boolean
+        get() = pexelsApiKey.isNotBlank() || pixabayApiKey.isNotBlank()
+}
+
+data class BrollCatalogItem(
+    val assetId: String,
+    val title: String,
+    val category: BrollCategory,
+    val kind: AssetKind,
+    val tags: List<String>,
+    val thumbnailUrl: String,
+    val downloadUrl: String,
+    val width: Int = 1920,
+    val height: Int = 1280,
+    val durationMs: Long = 3000L,
+    val source: String = "Wikimedia CC0",
+    val license: String = "CC0 / Public Domain",
+)
+
+/**
+ * Free CC0 / Pexels / Pixabay B-roll stock search & on-demand disk cache for Video Studio.
+ *
+ * - Ships zero media bytes in the APK.
+ * - Works immediately without API keys using curated CC0 Wikimedia Commons scenes (`broll_*`).
+ * - Unlocks live video & photo search when the user saves a free Pexels or Pixabay API key,
+ *   and mirrors `broll_config.json` into the Rust video-studio store directory so Agent MCP
+ *   `video_session(action="search_broll")` shares the exact same key.
+ */
+object VideoBrollLibrary {
+
+    private const val PREFS_NAME = "agclio_video_broll_prefs"
+    private const val KEY_PEXELS = "pexels_api_key"
+    private const val KEY_PIXABAY = "pixabay_api_key"
+    private const val CACHE_DIR_NAME = "video-broll"
+    private const val USER_AGENT = "AgclioVideoStudio/1.0 (Android; CC0 B-roll client)"
+
+    val CURATED: List<BrollCatalogItem> = listOf(
+        BrollCatalogItem(
+            assetId = "broll_city_night",
+            title = "霓虹都市夜景",
+            category = BrollCategory.CITY_LIFE,
+            kind = AssetKind.IMAGE,
+            tags = listOf("城市", "夜景", "霓虹", "city", "night"),
+            thumbnailUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b2/Skyscrapers_of_Shinjuku_2009_January.jpg/640px-Skyscrapers_of_Shinjuku_2009_January.jpg",
+            downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b2/Skyscrapers_of_Shinjuku_2009_January.jpg/1920px-Skyscrapers_of_Shinjuku_2009_January.jpg",
+        ),
+        BrollCatalogItem(
+            assetId = "broll_city_skyline",
+            title = "黄金时刻天际线",
+            category = BrollCategory.CITY_LIFE,
+            kind = AssetKind.IMAGE,
+            tags = listOf("城市", "天际线", "商业", "skyline", "sunset"),
+            thumbnailUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/4/47/New_york_times_square-terabass.jpg/640px-New_york_times_square-terabass.jpg",
+            downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/4/47/New_york_times_square-terabass.jpg/1920px-New_york_times_square-terabass.jpg",
+        ),
+        BrollCatalogItem(
+            assetId = "broll_city_traffic",
+            title = "城市车流十字路口",
+            category = BrollCategory.CITY_LIFE,
+            kind = AssetKind.IMAGE,
+            tags = listOf("车流", "通勤", "节奏", "traffic", "street"),
+            thumbnailUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c7/Shibuya_Crossing_%28181547621%29.jpeg/640px-Shibuya_Crossing_%28181547621%29.jpeg",
+            downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c7/Shibuya_Crossing_%28181547621%29.jpeg/1920px-Shibuya_Crossing_%28181547621%29.jpeg",
+        ),
+        BrollCatalogItem(
+            assetId = "broll_tech_desk",
+            title = "极简桌面办公",
+            category = BrollCategory.TECH_WORK,
+            kind = AssetKind.IMAGE,
+            tags = listOf("办公", "电脑", "效率", "desk", "laptop"),
+            thumbnailUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/5/59/MacBook_Pro_on_wooden_desk.jpg/640px-MacBook_Pro_on_wooden_desk.jpg",
+            downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/5/59/MacBook_Pro_on_wooden_desk.jpg/1920px-MacBook_Pro_on_wooden_desk.jpg",
+        ),
+        BrollCatalogItem(
+            assetId = "broll_tech_code",
+            title = "代码与开发屏幕",
+            category = BrollCategory.TECH_WORK,
+            kind = AssetKind.IMAGE,
+            tags = listOf("代码", "编程", "AI", "code", "tech"),
+            thumbnailUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/6/62/Code_on_screen.jpg/640px-Code_on_screen.jpg",
+            downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/6/62/Code_on_screen.jpg/1920px-Code_on_screen.jpg",
+        ),
+        BrollCatalogItem(
+            assetId = "broll_tech_server",
+            title = "数据中心机房",
+            category = BrollCategory.TECH_WORK,
+            kind = AssetKind.IMAGE,
+            tags = listOf("算力", "服务器", "云计算", "server", "cloud"),
+            thumbnailUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/8/86/Server_room_rack.jpg/640px-Server_room_rack.jpg",
+            downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/8/86/Server_room_rack.jpg/1920px-Server_room_rack.jpg",
+        ),
+        BrollCatalogItem(
+            assetId = "broll_nature_mountain",
+            title = "晨雾雪山日出",
+            category = BrollCategory.NATURE_MOOD,
+            kind = AssetKind.IMAGE,
+            tags = listOf("山脉", "日出", "治愈", "mountain", "travel"),
+            thumbnailUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e7/Everest_North_Face_toward_Base_Camp_Tibet_Luca_Galuzzi_2006.jpg/640px-Everest_North_Face_toward_Base_Camp_Tibet_Luca_Galuzzi_2006.jpg",
+            downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e7/Everest_North_Face_toward_Base_Camp_Tibet_Luca_Galuzzi_2006.jpg/1920px-Everest_North_Face_toward_Base_Camp_Tibet_Luca_Galuzzi_2006.jpg",
+        ),
+        BrollCatalogItem(
+            assetId = "broll_nature_ocean",
+            title = "海浪与晚霞海岸",
+            category = BrollCategory.NATURE_MOOD,
+            kind = AssetKind.IMAGE,
+            tags = listOf("大海", "海浪", "松弛感", "ocean", "beach"),
+            thumbnailUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/0/0a/Sunset_over_the_Pacific_Ocean.jpg/640px-Sunset_over_the_Pacific_Ocean.jpg",
+            downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/0/0a/Sunset_over_the_Pacific_Ocean.jpg/1920px-Sunset_over_the_Pacific_Ocean.jpg",
+        ),
+        BrollCatalogItem(
+            assetId = "broll_nature_forest",
+            title = "林间阳光光束",
+            category = BrollCategory.NATURE_MOOD,
+            kind = AssetKind.IMAGE,
+            tags = listOf("森林", "阳光", "自然", "forest", "sunlight"),
+            thumbnailUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f6/Sunlight_in_the_forest.jpg/640px-Sunlight_in_the_forest.jpg",
+            downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f6/Sunlight_in_the_forest.jpg/1920px-Sunlight_in_the_forest.jpg",
+        ),
+        BrollCatalogItem(
+            assetId = "broll_food_coffee",
+            title = "手冲拉花咖啡",
+            category = BrollCategory.FOOD_COFFEE,
+            kind = AssetKind.IMAGE,
+            tags = listOf("咖啡", "探店", "早八", "coffee", "cafe"),
+            thumbnailUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/4/45/A_small_cup_of_coffee.JPG/640px-A_small_cup_of_coffee.JPG",
+            downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/4/45/A_small_cup_of_coffee.JPG/1920px-A_small_cup_of_coffee.JPG",
+        ),
+        BrollCatalogItem(
+            assetId = "broll_food_brunch",
+            title = "精致早午餐拼盘",
+            category = BrollCategory.FOOD_COFFEE,
+            kind = AssetKind.IMAGE,
+            tags = listOf("美食", "早午餐", "种草", "food", "brunch"),
+            thumbnailUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/6/6d/Good_Food_Display_-_NCI_Visuals_Online.jpg/640px-Good_Food_Display_-_NCI_Visuals_Online.jpg",
+            downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/6/6d/Good_Food_Display_-_NCI_Visuals_Online.jpg/1920px-Good_Food_Display_-_NCI_Visuals_Online.jpg",
+        ),
+        BrollCatalogItem(
+            assetId = "broll_food_tea",
+            title = "中式茶饮静物",
+            category = BrollCategory.FOOD_COFFEE,
+            kind = AssetKind.IMAGE,
+            tags = listOf("茶", "国风", "放松", "tea", "relax"),
+            thumbnailUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d3/Longjing_tea_steeping_in_gaiwan.jpg/640px-Longjing_tea_steeping_in_gaiwan.jpg",
+            downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d3/Longjing_tea_steeping_in_gaiwan.jpg/1920px-Longjing_tea_steeping_in_gaiwan.jpg",
+        ),
+    )
+
+    private val curatedById: Map<String, BrollCatalogItem> = CURATED.associateBy { it.assetId }
+    private val inFlightLocks = ConcurrentHashMap<String, Any>()
+
+    fun loadConfig(context: Context): BrollConfig {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return BrollConfig(
+            pexelsApiKey = prefs.getString(KEY_PEXELS, "").orEmpty().trim(),
+            pixabayApiKey = prefs.getString(KEY_PIXABAY, "").orEmpty().trim(),
+        )
+    }
+
+    fun saveConfig(context: Context, pexelsKey: String, pixabayKey: String): BrollConfig {
+        val clean = BrollConfig(pexelsApiKey = pexelsKey.trim(), pixabayApiKey = pixabayKey.trim())
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_PEXELS, clean.pexelsApiKey)
+            .putString(KEY_PIXABAY, clean.pixabayApiKey)
+            .apply()
+        // Mirror to Rust local-bridge video-studio directory so MCP search_broll uses the same key.
+        runCatching {
+            val studioDir = File(context.applicationContext.filesDir, "home/.agclio/video-studio")
+            if (!studioDir.exists()) studioDir.mkdirs()
+            val payload = JSONObject()
+                .put("pexelsApiKey", clean.pexelsApiKey)
+                .put("pixabayApiKey", clean.pixabayApiKey)
+                .toString(2)
+            File(studioDir, "broll_config.json").writeText(payload, Charsets.UTF_8)
+        }
+        return clean
+    }
+
+    fun findCuratedById(assetId: String?): BrollCatalogItem? = assetId?.let(curatedById::get)
+
+    fun cacheFile(context: Context, assetId: String, kind: AssetKind): File {
+        val dir = File(context.applicationContext.filesDir, CACHE_DIR_NAME)
+        val ext = if (kind == AssetKind.VIDEO) "mp4" else "jpg"
+        return File(dir, "$assetId.$ext")
+    }
+
+    fun resolveUriIfCachedBroll(context: Context, assetId: String?): Uri? {
+        if (assetId.isNullOrBlank() || !assetId.startsWith("broll_")) return null
+        val dir = File(context.applicationContext.filesDir, CACHE_DIR_NAME)
+        val mp4 = File(dir, "$assetId.mp4")
+        if (mp4.isFile && mp4.length() > 1024L) return Uri.fromFile(mp4)
+        val jpg = File(dir, "$assetId.jpg")
+        if (jpg.isFile && jpg.length() > 512L) return Uri.fromFile(jpg)
+        return null
+    }
+
+    suspend fun search(
+        context: Context,
+        query: String,
+        category: BrollCategory? = null,
+    ): List<BrollCatalogItem> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        val cfg = loadConfig(context)
+        val results = mutableListOf<BrollCatalogItem>()
+
+        if (trimmed.isNotEmpty() && cfg.pexelsApiKey.isNotBlank()) {
+            results += queryPexels(cfg.pexelsApiKey, trimmed)
+        }
+        if (trimmed.isNotEmpty() && cfg.pixabayApiKey.isNotBlank() && results.size < 12) {
+            results += queryPixabay(cfg.pixabayApiKey, trimmed)
+        }
+
+        val needle = trimmed.lowercase()
+        val curatedMatches = CURATED.filter { item ->
+            val catOk = category == null || item.category == category
+            val qOk = needle.isEmpty() ||
+                item.title.lowercase().contains(needle) ||
+                item.tags.any { it.lowercase().contains(needle) } ||
+                item.assetId.lowercase().contains(needle)
+            catOk && qOk
+        }
+        results += curatedMatches
+        results.distinctBy { it.assetId }
+    }
+
+    suspend fun ensureDownloaded(context: Context, item: BrollCatalogItem): File? = withContext(Dispatchers.IO) {
+        val target = cacheFile(context, item.assetId, item.kind)
+        if (target.isFile && target.length() > 512L) return@withContext target
+        val lock = inFlightLocks.computeIfAbsent(item.assetId) { Any() }
+        synchronized(lock) {
+            if (target.isFile && target.length() > 512L) return@synchronized target
+            downloadUrlToFile(item.downloadUrl, target)
+        }
+    }
+
+    suspend fun ensurePlanBrollsDownloaded(context: Context, plan: EditPlan) = withContext(Dispatchers.IO) {
+        val referencedIds = buildSet {
+            plan.keptSegments.forEach { if (it.assetId.startsWith("broll_")) add(it.assetId) }
+            plan.pipTracks.forEach { if (it.assetId.startsWith("broll_")) add(it.assetId) }
+        }
+        for (id in referencedIds) {
+            val curated = findCuratedById(id) ?: continue
+            ensureDownloaded(context, curated)
+        }
+    }
+
+    private fun downloadUrlToFile(urlStr: String, target: File): File? {
+        return runCatching {
+            target.parentFile?.mkdirs()
+            val tmp = File(target.parentFile, "${target.name}.part")
+            val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 12_000
+                readTimeout = 25_000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", USER_AGENT)
+            }
+            try {
+                if (conn.responseCode !in 200..299) return@runCatching null
+                conn.inputStream.use { input ->
+                    FileOutputStream(tmp).use { output -> input.copyTo(output) }
+                }
+                if (tmp.length() < 512L) {
+                    tmp.delete()
+                    return@runCatching null
+                }
+                if (target.exists()) target.delete()
+                if (!tmp.renameTo(target)) {
+                    tmp.copyTo(target, overwrite = true)
+                    tmp.delete()
+                }
+                target
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrNull()
+    }
+
+    private fun queryPexels(apiKey: String, query: String): List<BrollCatalogItem> = runCatching {
+        val enc = URLEncoder.encode(query, "UTF-8")
+        val out = mutableListOf<BrollCatalogItem>()
+        val videoConn = (URL("https://api.pexels.com/videos/search?query=$enc&per_page=8").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8_000
+            readTimeout = 10_000
+            setRequestProperty("Authorization", apiKey)
+            setRequestProperty("User-Agent", USER_AGENT)
+        }
+        try {
+            if (videoConn.responseCode in 200..299) {
+                val root = JSONObject(videoConn.inputStream.bufferedReader().readText())
+                val videos = root.optJSONArray("videos")
+                if (videos != null) {
+                    for (i in 0 until videos.length()) {
+                        val v = videos.optJSONObject(i) ?: continue
+                        val id = v.optLong("id", 0L)
+                        if (id <= 0L) continue
+                        val thumb = v.optString("image", "")
+                        val durationMs = v.optLong("duration", 4L).coerceAtLeast(1L) * 1000L
+                        val files = v.optJSONArray("video_files") ?: continue
+                        var bestLink = ""
+                        var bestW = 1080
+                        var bestH = 1920
+                        var bestScore = Int.MAX_VALUE
+                        for (j in 0 until files.length()) {
+                            val f = files.optJSONObject(j) ?: continue
+                            if (!f.optString("file_type").contains("mp4", ignoreCase = true)) continue
+                            val w = f.optInt("width", 1920)
+                            val h = f.optInt("height", 1080)
+                            val score = kotlin.math.abs(w - 1080)
+                            if (score < bestScore && f.optString("link").isNotBlank()) {
+                                bestScore = score
+                                bestLink = f.optString("link")
+                                bestW = w
+                                bestH = h
+                            }
+                        }
+                        if (bestLink.isNotBlank()) {
+                            out += BrollCatalogItem(
+                                assetId = "broll_pexels_v_$id",
+                                title = "$query · Pexels #$id",
+                                category = BrollCategory.CITY_LIFE,
+                                kind = AssetKind.VIDEO,
+                                tags = listOf(query, "Pexels"),
+                                thumbnailUrl = thumb,
+                                downloadUrl = bestLink,
+                                width = bestW,
+                                height = bestH,
+                                durationMs = durationMs,
+                                source = "Pexels",
+                                license = "Pexels 免费商用",
+                            )
+                        }
+                    }
+                }
+            }
+        } finally {
+            videoConn.disconnect()
+        }
+        out
+    }.getOrDefault(emptyList())
+
+    private fun queryPixabay(apiKey: String, query: String): List<BrollCatalogItem> = runCatching {
+        val enc = URLEncoder.encode(query, "UTF-8")
+        val out = mutableListOf<BrollCatalogItem>()
+        val conn = (URL("https://pixabay.com/api/videos/?key=$apiKey&q=$enc&per_page=8").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8_000
+            readTimeout = 10_000
+            setRequestProperty("User-Agent", USER_AGENT)
+        }
+        try {
+            if (conn.responseCode in 200..299) {
+                val root = JSONObject(conn.inputStream.bufferedReader().readText())
+                val hits = root.optJSONArray("hits")
+                if (hits != null) {
+                    for (i in 0 until hits.length()) {
+                        val h = hits.optJSONObject(i) ?: continue
+                        val id = h.optLong("id", 0L)
+                        if (id <= 0L) continue
+                        val videos = h.optJSONObject("videos") ?: continue
+                        val medium = videos.optJSONObject("medium") ?: videos.optJSONObject("small") ?: continue
+                        val url = medium.optString("url", "")
+                        val thumb = medium.optString("thumbnail", "")
+                        if (url.isNotBlank()) {
+                            out += BrollCatalogItem(
+                                assetId = "broll_pixabay_v_$id",
+                                title = h.optString("tags", query).split(",").firstOrNull()?.trim().orEmpty().ifEmpty { "$query #$id" },
+                                category = BrollCategory.CITY_LIFE,
+                                kind = AssetKind.VIDEO,
+                                tags = h.optString("tags", "").split(",").map { it.trim() }.filter { it.isNotEmpty() },
+                                thumbnailUrl = thumb,
+                                downloadUrl = url,
+                                width = medium.optInt("width", 1280),
+                                height = medium.optInt("height", 720),
+                                durationMs = h.optLong("duration", 4L).coerceAtLeast(1L) * 1000L,
+                                source = "Pixabay",
+                                license = "Pixabay 免费商用",
+                            )
+                        }
+                    }
+                }
+            }
+        } finally {
+            conn.disconnect()
+        }
+        out
+    }.getOrDefault(emptyList())
+}

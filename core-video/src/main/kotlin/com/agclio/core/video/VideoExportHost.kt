@@ -320,6 +320,7 @@ object VideoExportHost {
                 }
             }
             VideoStickerLibrary.ensurePlanStickersDownloaded(context, spec.plan)
+            VideoBrollLibrary.ensurePlanBrollsDownloaded(context, spec.plan)
             for (refId in referencedAssetIds) {
                 if (!containsKey(refId)) {
                     (VideoSfxLibrary.resolveUriIfBuiltin(context, refId)

@@ -108,6 +108,18 @@ pub(super) async fn handle_mcp_tool(
                 let query = args.get("query").and_then(Value::as_str);
                 mcp_tool_json(id, &sticker_catalog::list_stickers_payload(category, query), false)
             }
+            "search_broll" => {
+                let query = args.get("query").and_then(Value::as_str);
+                let category = args.get("category").and_then(Value::as_str);
+                let media_type = args.get("mediaType").and_then(Value::as_str);
+                let orientation = args.get("orientation").and_then(Value::as_str);
+                let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(8) as usize;
+                mcp_tool_json(
+                    id,
+                    &broll_catalog::search_broll_payload(state, query, category, media_type, orientation, limit).await,
+                    false,
+                )
+            }
             "add_asset" => {
                 let plan_id = match resolve_target_plan_id(state, &args).await {
                     Ok(pid) => pid,

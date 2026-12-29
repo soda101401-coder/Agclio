@@ -235,6 +235,22 @@ object Media3VideoEngine {
                     }
                 }
             }
+            if (context != null) {
+                for (seg in plan.keptSegments) {
+                    if (!seg.isPrimaryAsset && !containsKey(seg.assetId)) {
+                        VideoBrollLibrary.resolveUriIfCachedBroll(context, seg.assetId)?.let { uri ->
+                            put(seg.assetId, uri)
+                        }
+                    }
+                }
+                for (pip in plan.pipTracks) {
+                    if (!containsKey(pip.assetId)) {
+                        VideoBrollLibrary.resolveUriIfCachedBroll(context, pip.assetId)?.let { uri ->
+                            put(pip.assetId, uri)
+                        }
+                    }
+                }
+            }
             putAll(assetUris)
         }
 
