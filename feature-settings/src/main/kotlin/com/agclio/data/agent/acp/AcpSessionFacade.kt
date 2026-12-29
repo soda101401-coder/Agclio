@@ -22,6 +22,7 @@ import com.agclio.data.session.runAgyNativeAuthStream
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.coroutines.sync.Mutex
+import com.agclio.data.session.acpSessionNotice
 import com.agclio.data.session.ProviderId
 import com.agclio.data.session.RustAgentChatBackend
 import com.agclio.data.session.RustBridgeControlStore
@@ -37,6 +38,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
+import com.agclio.ui.components.AppToastHelper
+import com.agclio.ui.components.ChatToastType
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -95,6 +101,38 @@ class AcpSessionFacade private constructor(
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val nativeNotices = scope.launch {
+        _rustBackend.collectLatest { backend ->
+            if (backend == null) return@collectLatest
+            backend.currentConversation.map { it?.id }.distinctUntilChanged().collectLatest { id ->
+                if (id == null) return@collectLatest
+                var epoch: Long? = null
+                var previous: kotlinx.serialization.json.JsonElement? = null
+                backend.observeFocusedSnapshot(id).collect { snapshot ->
+                    if (snapshot == null) {
+                        epoch = null
+                        previous = null
+                        return@collect
+                    }
+                    val notice = (snapshot.nativeExt as? JsonObject)?.get("lastNotice") as? JsonObject
+                    val sameEpoch = epoch == snapshot.bridgeEpoch
+                    val fresh = sameEpoch && previous != notice
+                    epoch = snapshot.bridgeEpoch
+                    previous = notice
+                    val current = notice ?: return@collect
+                    if (!fresh || (current["sessionUpdate"] as? JsonPrimitive)?.contentOrNull != "notice") return@collect
+                    val title = snapshot.acpSessionNotice() ?: return@collect
+                    AppToastHelper.showNotice(
+                        message = title,
+                        type = if ((current["severity"] as? JsonPrimitive)?.contentOrNull == "error") ChatToastType.ERROR else ChatToastType.INFO,
+                        detail = (current["description"] as? JsonPrimitive)?.contentOrNull,
+                    )
+                }
+            }
+        }
+    }
 
     private val _agyAcpAccount = MutableStateFlow<AgyAcpAccount?>(null)
     val agyAcpAccount: StateFlow<AgyAcpAccount?> = _agyAcpAccount.asStateFlow()

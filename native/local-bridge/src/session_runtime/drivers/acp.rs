@@ -28,6 +28,8 @@ mod prompt;
 mod native_draft;
 #[path = "acp_phone_setup.rs"]
 mod phone_setup;
+#[path = "acp_events.rs"]
+mod events;
 #[path = "acp_mcp_setup.rs"]
 mod mcp_setup;
 
@@ -1473,9 +1475,8 @@ pub(crate) fn project_acp_update_turn(store:&SessionStore,key:&SessionKey,update
         Some("subagent_update") => {
             store.apply_delta(key, SessionDelta::NativeExtPatched { patch: json!({ "lastSubagentUpdate": update }) });
             super::subagent_projection::project_acp_subagent(store, key, update); }
-        Some("compaction_update") => {
-            store.apply_delta(key, SessionDelta::NativeExtPatched { patch: json!({ "compaction": update }) });
-        }
+        Some("compaction_update" | "compaction_summary_chunk") => events::project_compaction(store,key,update,turn),
+        Some("notice") => events::project_notice(store,key,update),
         Some("session_notice") => {
             store.apply_delta(key, SessionDelta::NativeExtPatched { patch: json!({ "lastNotice": update }) });
         }

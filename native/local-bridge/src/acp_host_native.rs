@@ -259,7 +259,7 @@ async fn initialize_v1(host: &Host, profile: &str, execution_id: &str) -> io::Re
             "protocolVersion": 1,
             "clientCapabilities": {
                 "plan": {},
-                "session": { "configOptions": { "boolean": {} }, "tokenUsage": {} }
+                "session": { "configOptions": { "boolean": {} }, "tokenUsage": {}, "compaction": {}, "notices": {} }
             },
             "clientInfo": {"name":"agclio","title":"Agclio","version":env!("CARGO_PKG_VERSION")}
         }),
@@ -562,6 +562,8 @@ mod tests {
                 assert_eq!(frame["params"]["protocolVersion"], 1);
                 assert_eq!(frame["params"]["clientCapabilities"]["plan"], json!({}));
                 assert_eq!(frame["params"]["clientCapabilities"]["session"]["configOptions"]["boolean"], json!({}));
+                assert_eq!(frame["params"]["clientCapabilities"]["session"]["compaction"], json!({}));
+                assert_eq!(frame["params"]["clientCapabilities"]["session"]["notices"], json!({}));
                 let reply = json!({"jsonrpc": "2.0", "id": frame["id"], "result": {"protocolVersion": 1}});
                 assert!(host.inject_stdout_for_test("execution-1", "profile-a", &reply.to_string()));
             },
