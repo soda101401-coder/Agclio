@@ -79,6 +79,7 @@ struct Session {
     // Keep the native completion across UI reconnects and normal event-buffer eviction.
     login_start: Option<Value>,
     login_completion: Option<Value>,
+    account_epoch: u64,
 }
 
 impl Session {
@@ -265,6 +266,8 @@ fn unknown_outcome(message: &str) -> Value {
 
 #[path = "codex_stdio/team.rs"]
 mod team;
+#[path = "codex_stdio/account_observation.rs"]
+mod account_observation;
 
 impl Codex {
     pub(crate) fn generation(&self) -> u64 { self.generation }
@@ -535,8 +538,7 @@ impl Codex {
                         "success": false, "error": error["message"], "code": error["code"],
                         "data": error["data"],
                     }),
-                    None => json!({"success": true, "result": reply["result"],
-                        "event_next_seq": reply["_agclio_event_next_seq"]}),
+                    None => account_observation::rpc_receipt(&reply),
                 },
                 Ok(Err(_)) => {
                     let session = self.inner.lock().await;
@@ -646,6 +648,7 @@ impl Codex {
                 // Capture the notification boundary at the native stdio
                 // reader, not later when the HTTP task resumes.
                 value["_agclio_event_next_seq"] = json!(session.next_seq);
+                session.observe_account_reply(&method, &mut value);
                 if let Some(result) = value.get("result") {
                     match method.as_str() {
                         "account/login/start" => {
@@ -727,6 +730,7 @@ impl Codex {
                 session.team_roots.remove(id);
             }
         }
+        session.observe_account_event(method, &value["params"], &mut frame);
         frame["data"] = value;
         session.next_seq += 1;
         let frame: Utf8Bytes = frame.to_string().into();

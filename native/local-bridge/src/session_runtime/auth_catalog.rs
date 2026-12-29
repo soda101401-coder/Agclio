@@ -362,7 +362,7 @@ impl AuthCatalog {
                                     .as_deref()
                                     .is_some_and(|prev| !prev.eq_ignore_ascii_case(incoming))
                             });
-                    if !account_changed {
+                    if !account_changed && !observed_quota::codex_owner_changed(previous, &status) {
                         if status.quotas.is_empty() && !previous.quotas.is_empty() {
                             status.quotas = previous.quotas.clone();
                         } else if !status.quotas.is_empty() {

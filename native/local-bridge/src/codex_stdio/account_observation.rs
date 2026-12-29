@@ -1,0 +1,61 @@
+//! Native reader account observation boundary, shared by RPC receipts and rate notifications.
+use super::*;
+
+impl Session {
+    pub(super) fn observe_account_reply(&mut self, method: &str, value: &mut Value) {
+        if value.get("result").is_none() || value.get("error").is_some() { return; }
+        if method == "account/logout" ||
+            (method == "account/login/start" && value["result"]["type"] == "apiKey") {
+            self.account_epoch = self.account_epoch.saturating_add(1);
+        }
+        if matches!(method, "account/read" | "account/rateLimits/read") {
+            value["_agclio_account_epoch"] = json!(self.account_epoch);
+        }
+    }
+
+    pub(super) fn observe_account_event(&mut self, method: &str, params: &Value, frame: &mut Value) {
+        if (method == "account/updated" && params["reason"] != "workspace_routing_ready")
+            || (method == "account/login/completed" && params["success"] == true) {
+            self.account_epoch = self.account_epoch.saturating_add(1);
+        }
+        if method == "account/rateLimits/updated" {
+            frame["accountEpoch"] = json!(self.account_epoch);
+        }
+    }
+}
+
+impl Codex {
+    pub(crate) async fn account_epoch(&self) -> u64 {
+        self.inner.lock().await.account_epoch
+    }
+}
+
+pub(super) fn rpc_receipt(reply: &Value) -> Value {
+    let mut receipt = json!({"success":true,"result":reply["result"],"event_next_seq":reply["_agclio_event_next_seq"]});
+    if let Some(epoch) = reply.get("_agclio_account_epoch") {
+        receipt["account_epoch"] = epoch.clone();
+    }
+    receipt
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn account_epoch_is_stamped_at_native_read_not_event_consumption() {
+        let mut session = Session::default();
+        let mut account = json!({"result":{"account":{"type":"chatgpt"}}});
+        session.observe_account_reply("account/read", &mut account);
+        let mut first = json!({});
+        session.observe_account_event("account/rateLimits/updated", &json!({}), &mut first);
+        assert_eq!(rpc_receipt(&account)["account_epoch"], first["accountEpoch"]);
+        session.observe_account_event("account/updated", &json!({"reason":"workspace_routing_ready"}), &mut json!({}));
+        assert_eq!(session.account_epoch, 0);
+        session.observe_account_event("account/updated", &json!({}), &mut json!({}));
+        let mut next = json!({});
+        session.observe_account_event("account/rateLimits/updated", &json!({}), &mut next);
+        assert_ne!(rpc_receipt(&account)["account_epoch"], next["accountEpoch"]);
+        session.observe_account_reply("account/logout", &mut json!({"result":{}}));
+        assert_eq!(session.account_epoch, 2);
+    }
+}

@@ -45,6 +45,7 @@ pub struct CodexDriver {
     source: CodexSource,
     store: SessionStore,
     provider_defaults: Option<crate::session_runtime::provider_defaults::ProviderDefaultsStore>,
+    auth_catalog: Option<crate::session_runtime::auth_catalog::AuthCatalog>,
     attached_generations: Arc<Mutex<HashSet<u64>>>,
     queue_refreshing: Arc<Mutex<HashSet<(SessionKey,u64)>>>,
     native_team: Option<(crate::services::mcp_team::TeamMcpState, std::net::SocketAddr)>,
@@ -59,6 +60,7 @@ impl CodexDriver {
             source,
             store,
             provider_defaults,
+            auth_catalog: None,
             attached_generations: Arc::new(Mutex::new(HashSet::new())),
             queue_refreshing: Arc::new(Mutex::new(HashSet::new())),
             native_team: None,
@@ -71,6 +73,10 @@ impl CodexDriver {
     ) -> Self {
         self.provider_defaults = Some(defaults);
         self
+    }
+
+    pub(crate) fn with_auth_catalog(mut self, catalog: crate::session_runtime::auth_catalog::AuthCatalog) -> Self {
+        self.auth_catalog = Some(catalog); self
     }
 
     pub(crate) fn with_native_team(mut self, team: Option<(crate::services::mcp_team::TeamMcpState, std::net::SocketAddr)>) -> Self {
@@ -187,6 +193,7 @@ impl CodexDriver {
                 profile.clone(), runtime.to_owned(), key, store.bridge_epoch())
         });
         let attached = self.attached_generations.clone();
+        let auth_catalog = self.auth_catalog.clone();
         let queue_refreshing=self.queue_refreshing.clone();let native=codex.clone();
         tokio::spawn(async move {
             let (mut last_lag_warn, mut suppressed_lag_frames) = (None::<std::time::Instant>, 0u64);
@@ -198,6 +205,15 @@ impl CodexDriver {
                             if data["method"] == "account/updated" {
                                 if let Some(capture) = metered_usage.as_mut() { capture.invalidate(); }
                                 if let Some(runtime)=runtime.as_deref(){store.invalidate_voice_worker_account(&profile,runtime);}
+                            }
+                            if data["method"] == "account/rateLimits/updated" {
+                                let owned = !hosted || native_host.as_ref().and_then(|host| host.runtime_for_generation(key)).as_deref() == runtime.as_deref() && runtime.is_some();
+                                if owned {
+                                    if let Some(catalog) = auth_catalog.as_ref() {
+                                        commands::quota::project_notification(catalog, &native, runtime.as_deref(), &frame).await;
+                                    }
+                                }
+                                continue;
                             }
                             if hosted {
                                 let Some(thread) = data["params"]["threadId"].as_str().or_else(|| data["params"]["thread"]["id"].as_str()) else { continue; };

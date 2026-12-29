@@ -2,6 +2,8 @@ use super::*;
 
 #[path = "codex_auth_action.rs"]
 mod auth_action;
+#[path = "codex_account_quota.rs"]
+pub(super) mod quota;
 
 #[path = "codex_mcp_config.rs"]
 mod mcp_config;
@@ -185,32 +187,8 @@ impl ProviderDriver for CodexDriver {
         capabilities::declared()
     }
 
-    fn probe_auth<'a>(&'a self,ctx:&'a DriverContext)->BoxFuture<'a,Result<crate::session_runtime::auth_catalog::ProviderAuthStatus,DriverError>>{
-        Box::pin(async move{
-            use crate::session_runtime::auth_catalog::{AuthPhase,ProviderAuthStatus,QuotaWindow};
-            let scope=self.ready_provider_context(ctx,true).await?;
-            let runtime=scope.runtime_id.clone();
-            let r=self.rpc(&scope,"account/read",json!({"refreshToken":false}),Duration::from_secs(15)).await?;
-            let body=extract_rpc_result(&r)?;
-            let account=&body["account"];
-            let mut status=ProviderAuthStatus::unknown(&ctx.profile,ProviderId::Codex);status.runtime_id=runtime;
-            status.phase=if account.is_object(){AuthPhase::SignedIn}else{match body["requiresOpenaiAuth"].as_bool(){Some(true)=>AuthPhase::SignedOut,Some(false)=>AuthPhase::SignedIn,None=>return Err(DriverError::unavailable("Codex did not report an authentication state"))}};
-            status.email=account["email"].as_str().map(str::to_owned);
-            status.plan=account["planType"].as_str().map(str::to_owned);
-            status.auth_mode=account["type"].as_str().map(str::to_owned);
-            if status.phase==AuthPhase::SignedIn{
-                if let Ok(reply)=self.rpc(&scope,"account/rateLimits/read",json!({}),Duration::from_secs(15)).await{
-                    if let Ok(r)=extract_rpc_result(&reply){
-                        let mut push=|prefix:&str,limits:&Value|{for name in ["primary","secondary"]{let w=&limits[name];if let Some(used)=w["usedPercent"].as_f64().filter(|n|(0.0..=100.0).contains(n)){
-                            status.quotas.push(QuotaWindow{id:format!("{prefix}:{name}"),label:limits["limitName"].as_str().map(str::to_owned),used_percent:Some(used),remaining_percent:Some(100.0-used),window_duration_mins:w["windowDurationMins"].as_i64(),resets_at_ms:w["resetsAt"].as_i64().and_then(|s|s.checked_mul(1000)),delta_used_percent:None});
-                        }}};
-                        if let Some(all)=r["rateLimitsByLimitId"].as_object().filter(|m|!m.is_empty()){for (id,limits) in all{push(id,limits);}}
-                        else{push(r["rateLimits"]["limitId"].as_str().unwrap_or("default"),&r["rateLimits"]);}
-                    }
-                }
-            }
-            Ok(status)
-        })
+    fn probe_auth<'a>(&'a self, ctx: &'a DriverContext) -> BoxFuture<'a, Result<crate::session_runtime::auth_catalog::ProviderAuthStatus, DriverError>> {
+        Box::pin(quota::probe(self, ctx))
     }
 
     fn auth_action<'a>(&'a self, ctx: &'a DriverContext, action: &'a str, params: Value) -> BoxFuture<'a, Result<Value, DriverError>> {
