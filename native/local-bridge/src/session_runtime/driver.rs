@@ -243,10 +243,6 @@ pub trait ProviderDriver: Send + Sync {
         ctx: &'a DriverContext,
     ) -> BoxFuture<'a, Result<Vec<SessionSummary>, DriverError>>;
 
-    /// Optional one-shot correction for a new native automatic title, after list readback.
-    fn repair_automatic_title<'a>(&'a self, _ctx: &'a DriverContext, _summary: &'a SessionSummary)
-        -> BoxFuture<'a, Result<(), DriverError>> { Box::pin(async { Ok(()) }) }
-
     fn create_session<'a>(
         &'a self,
         ctx: &'a DriverContext,

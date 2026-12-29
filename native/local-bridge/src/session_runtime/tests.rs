@@ -967,6 +967,24 @@ fn enrich_session_summary_surfaces_waiting_approval_and_pending_count() {
 }
 
 #[test]
+fn native_history_title_is_not_rewritten_by_legacy_provisional_seed() {
+    let store=SessionStore::new();
+    let key=SessionKey::validated("work",ProviderId::Agy,"legacy-seed").unwrap();
+    store.apply_delta(&key,SessionDelta::NativeExtPatched{patch:json!({"agclioAutoTitleSeed":"截断首消息"})});
+    let mut summary=SessionSummary {
+        key, title:"Native AI title".into(), cwd:None, updated_at_ms:1000,
+        phase:RunPhase::Idle, native_ext:json!({"titleSource":"summary"}),
+        pending_approval_count:0, canonical_meta:Default::default(),
+    };
+    super::enrich_session_summary(&store,&mut summary);
+    assert_eq!(summary.title,"Native AI title");
+    summary.title="用户手工设置的名字".into();
+    summary.native_ext["titleSource"]=json!("annotation");
+    super::enrich_session_summary(&store,&mut summary);
+    assert_eq!(summary.title,"用户手工设置的名字");
+}
+
+#[test]
 fn flush_dirty_persists_unflushed_streaming_deltas_on_shutdown() {
     let dir = std::env::temp_dir().join(format!(
         "agclio_flush_dirty_test_{}_{}",

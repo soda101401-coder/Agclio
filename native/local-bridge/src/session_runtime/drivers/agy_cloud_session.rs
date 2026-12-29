@@ -190,7 +190,6 @@ impl AgyDriver {
                 "trajectoryType": req_body.get("trajectoryType").cloned().unwrap_or(Value::Null),
                 "projectEnvInfo": resp.get("projectEnvInfo").cloned().unwrap_or(Value::Null),
                 "config": cfg.to_config_summary(),
-                "agclioFirstTitlePending": true,
             });
             cfg.publish_cloud(&mut snap.native_ext);
             self.record_hub(ctx, &mut snap, &target).await.map_err(|mut err| { if lease.is_some() { err.outcome = Some("unknown"); } err })?;

@@ -305,6 +305,19 @@ pub(crate) fn automatic_title_seed(raw: &str) -> String {
     title
 }
 
+/// Language and brevity guide the native title generator, not the main chat
+/// turn. Frame only the original user-visible conversation as data. This is
+/// intentionally not a translation or a truncated substitute for an AI title.
+pub(crate) fn native_title_description(raw: &str) -> Option<String> {
+    let visible = clean_history_title(raw);
+    let source: String = visible.trim().chars().take(2000).collect();
+    if source.is_empty() { return None; }
+    Some(format!(
+        "Generate one short, natural conversation title directly from the original message. Use the message's language (Chinese: about 8–12 characters; English: about 2–4 words, roughly 24 characters). Preserve meaningful names and identifiers. Return only the title. Do not translate or copy an existing title. Original message (JSON string): {}",
+        serde_json::Value::String(source)
+    ))
+}
+
 pub(crate) fn extract_title(snapshot: &SessionSnapshot) -> String {
     if let Some(title) = snapshot.native_ext.get("title").and_then(|v| v.as_str()) {
         let clean = clean_history_title(title);
@@ -331,6 +344,23 @@ mod tests {
         assert_eq!(automatic_title_seed("  AGY 登录问题\nsecond line"), "AGY 登录问题");
         assert_eq!(automatic_title_seed("  "), "");
         assert_eq!(automatic_title_seed("𠀀中文"), "𠀀中文");
+    }
+
+    #[test]
+    fn native_title_description_keeps_original_language_and_full_meaningful_words() {
+        let chinese="排查 Git 分支列表首次打开时的卡顿问题";
+        let english="Investigate Git branch list stutter on first open";
+        for source in [chinese,english] {
+            let request=native_title_description(source).unwrap();
+            assert!(request.contains("Use the message's language"));
+            let input=request.split("JSON string): ").nth(1).unwrap();
+            assert_eq!(serde_json::from_str::<String>(input).unwrap(),source);
+        }
+        assert!(native_title_description(" ").is_none());
+        let request=native_title_description("<antigem-expansion command=\"/fix\">hidden prompt</antigem-expansion><attached-files>private file</attached-files>").unwrap();
+        assert!(request.ends_with("\"/fix\""));
+        assert!(!request.contains("hidden prompt"));
+        assert!(!request.contains("private file"));
     }
 
     #[test]

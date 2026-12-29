@@ -1268,12 +1268,14 @@ impl ProviderDriver for ClaudeDriver {
                                 s.messages
                                     .iter()
                                     .find(|m| m.role == "user" && !m.text.trim().is_empty())
-                                    .map(|m| m.text.trim().chars().take(2000).collect())
+                                    .map(|m| m.text.clone())
                             })
                         })
                         .ok_or_else(|| {
                             DriverError::bad_request("auto_title requires description or user message")
                         })?;
+                    let description=crate::session_runtime::sync::native_title_description(&description)
+                        .ok_or_else(||DriverError::bad_request("auto_title requires visible user text"))?;
                     let persist = params["persist"].as_bool().unwrap_or(true);
                     let resp = self
                         .host()
@@ -1290,7 +1292,7 @@ impl ProviderDriver for ClaudeDriver {
                     if let Some(title) = resp["response"]["title"]
                         .as_str()
                         .map(str::trim)
-                        .filter(|s| !s.is_empty())
+                        .filter(|s| persist && resp["subtype"]=="success" && !s.is_empty())
                     {
                         self.store.apply_delta(
                             key,
