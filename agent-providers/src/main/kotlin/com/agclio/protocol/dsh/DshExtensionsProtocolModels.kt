@@ -181,7 +181,7 @@ data class DshActionCard(
         get() = phase != null && phase in SETTLED_PHASES
 
     companion object {
-        private val SETTLED_PHASES = setOf("dismissed", "enabled", "installed", "completed", "done")
+        private val SETTLED_PHASES = setOf("dismissed", "enabled", "already-enabled", "installed", "completed", "done")
     }
 }
 

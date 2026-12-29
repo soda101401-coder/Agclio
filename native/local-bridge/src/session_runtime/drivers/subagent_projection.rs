@@ -289,9 +289,11 @@ pub(crate) fn project_tool_subagent(
 
 /// Project DSH `projections.values.todos` directly into canonical `SessionPlan`.
 pub(crate) fn project_dsh_todos(store: &SessionStore, key: &SessionKey, todos: &Value) {
-    let Some(items) = todos.as_array() else {
+    if todos.is_null() {
+        store.apply_delta(key, SessionDelta::PlanRemoved { plan_id: "dsh-todos".to_owned() });
         return;
-    };
+    }
+    let Some(items) = todos.as_array() else { return; };
     let entries: Vec<PlanEntry> = items
         .iter()
         .filter_map(|item| {

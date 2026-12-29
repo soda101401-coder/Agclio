@@ -655,13 +655,8 @@ class DshChatBackend(
         }
     }
 
-    fun actOnActionCard(cardId: String, verb: String, payload: JsonObject? = null) {
-        localChat()?.action("action_card", kotlinx.serialization.json.buildJsonObject {
-            put("cardId", kotlinx.serialization.json.JsonPrimitive(cardId))
-            put("verb", kotlinx.serialization.json.JsonPrimitive(verb))
-            payload?.let { put("payload", it) }
-        })
-    }
+    suspend fun actOnActionCard(cardId: String, verb: String, payload: JsonObject? = null): Result<Unit> =
+        localChat()?.actOnCard(cardId, verb, payload) ?: Result.failure(IllegalStateException("DSH session unavailable"))
 
     fun regenerate(messageId: String) {
         localChat()?.regenerate(messageId)

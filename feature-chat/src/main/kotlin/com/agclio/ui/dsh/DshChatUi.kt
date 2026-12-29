@@ -225,7 +225,7 @@ private fun dshApprovalTitle(res: Resources, toolName: String): Pair<ImageVector
 @Composable
 internal fun DshActionCardsPanel(
     cards: List<DshActionCard>,
-    onAct: (cardId: String, verb: String) -> Unit,
+    onAct: suspend (cardId: String, verb: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -234,6 +234,7 @@ internal fun DshActionCardsPanel(
             .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs),
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
     ) {
+        val scope = rememberCoroutineScope()
         cards.forEach { card ->
             var busyVerb by remember(card.cardId, card.phase) { mutableStateOf<String?>(null) }
             val isPluginRec = card.action == "enable_official_plugin"
@@ -253,11 +254,11 @@ internal fun DshActionCardsPanel(
                         primaryLabel = primaryLabel,
                         onSecondary = {
                             busyVerb = "dismiss"
-                            onAct(card.cardId, "dismiss")
+                            scope.launch { try { onAct(card.cardId, "dismiss") } finally { busyVerb = null } }
                         },
                         onPrimary = {
                             busyVerb = "enable"
-                            onAct(card.cardId, "enable")
+                            scope.launch { try { onAct(card.cardId, "enable") } finally { busyVerb = null } }
                         },
                         secondaryEnabled = busyVerb == null,
                         primaryEnabled = busyVerb == null,

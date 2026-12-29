@@ -135,6 +135,7 @@ class DshNativeChat(
             DshActionCard(id, card.int("turn") ?: 0, card.str("action").orEmpty(),
                 card.str("title").orEmpty(), card.str("brief").orEmpty(),
                 card["details"] as? JsonObject ?: JsonObject(emptyMap()), card.str("phase"))
+                .takeUnless { it.isSettled }
         }
     }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -514,6 +515,15 @@ class DshNativeChat(
     fun action(name: String, params: JsonObject = JsonObject(emptyMap())) {
         val id = currentId() ?: return
         backend.dispatchNativeAction(id, name, params)
+    }
+
+    suspend fun actOnCard(cardId: String, verb: String, payload: JsonObject?): Result<Unit> = withFocusedNative { call ->
+        call("action_card", buildJsonObject {
+            put("cardId", cardId)
+            put("verb", verb)
+            payload?.let { put("payload", it) }
+        })
+        Unit
     }
 
     fun resumeQueue(conversationId: String) {

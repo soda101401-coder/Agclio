@@ -1196,7 +1196,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
 
     internal fun startDshOfficialSignIn() = dshBackend.startOfficialSignIn()
     internal fun dismissDshAccountAlert() = dshBackend.dismissAccountAlert()
-    internal fun actOnDshActionCard(cardId: String, verb: String) = dshBackend.actOnActionCard(cardId, verb)
+    internal suspend fun actOnDshActionCard(cardId: String, verb: String) {
+        val id = currentConversation.value?.id ?: return
+        dshBackend.actOnActionCard(cardId, verb).onFailure {
+            if (currentConversation.value?.id == id) agentUiHooks.onErrorMessage(it.message.orEmpty())
+        }
+    }
     internal val dshRemoteBaseUrl get() = dshBackend.remoteBaseUrl
     internal fun dshFileLinkOrigin(conversationId: String, messageId: String) =
         dshBackend.fileLinkOrigin(conversationId, messageId)

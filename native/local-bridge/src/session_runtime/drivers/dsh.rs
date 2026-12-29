@@ -446,7 +446,7 @@ fn handle_mux_frame(
             let keys: Vec<_> = streams.lock().unwrap_or_else(|e| e.into_inner()).values()
                 .map(|follow| &follow.key).filter(|key| owns(key)).cloned().collect();
             children.control(store, &keys, &value);
-            commands::project_control_frame(store, keys, &value);
+            controls::project_control_frame(store, keys, &value);
         }
         DshMuxFrame::Item { stream_id, value } if stream_id.ends_with("-state") => {
             let key = streams.lock().unwrap_or_else(|e| e.into_inner()).get(stream_id.strip_suffix("-state").unwrap_or(&stream_id))
@@ -519,7 +519,7 @@ mod transcript;
 fn project_follow_frame(store: &SessionStore, key: &SessionKey, frame: &Value,owner:&EndpointOwner, chat:&mut transcript::FollowTranscript) -> bool {
     match frame["type"].as_str() {
         Some("snapshot") => {
-            commands::project_control_baseline(store, key, &frame["projections"]);
+            controls::project_control_baseline(store, key, &frame["projections"]);
             if let Some(values) = frame["projections"]["values"].as_object().or_else(|| frame["projections"].as_object()) {
                 let mut patch = serde_json::Map::new();
                 let header = &frame["header"];
@@ -531,13 +531,12 @@ fn project_follow_frame(store: &SessionStore, key: &SessionKey, frame: &Value,ow
                     } else { Value::Null };
                     patch.insert("dshSubagentAddress".to_owned(), address);
                 }
-                for k in ["title", "actionCards", "goal", "agentTeam", "inbox", "todos", "planMode", "suggestedActions"] {
+                for k in ["title", "agentTeam", "planMode", "suggestedActions"] {
                     if let Some(v) = values.get(k) {
                         patch.insert(k.to_owned(), v.clone());
                     }
                 }
                 if !patch.is_empty() { store.apply_delta(key, SessionDelta::NativeExtPatched { patch: Value::Object(patch) }); }
-                if let Some(todos) = values.get("todos") { super::subagent_projection::project_dsh_todos(store, key, todos); }
                 if let Some(cp) = values.get("contextPressure").and_then(Value::as_object) {
                     let max_t = cp.get("contextWindow").and_then(Value::as_u64).unwrap_or(0);
                     let used_t = cp.get("projectedTokens").or_else(|| cp.get("pressureTokens")).and_then(Value::as_u64).unwrap_or(0);
@@ -673,6 +672,8 @@ fn estimate_deepseek_token_pricing(params: &Value) -> Result<Value, DriverError>
 
 #[path = "dsh_commands.rs"]
 mod commands;
+#[path = "dsh_controls.rs"]
+mod controls;
 #[path = "dsh_interaction.rs"]
 mod interaction;
 #[path = "dsh_owner.rs"]

@@ -693,9 +693,15 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                     Ok(v) => Ok(v),
                     Err(_) => self.call_rpc(&ep, "models/catalog", json!({})).await,
                 },
-                "action_card" => self.call_rpc(&ep, "actionCards/act", json!({
-                    "agentId": key.conversation_id, "cardId": params["cardId"], "verb": params["verb"], "payload": params.get("payload").cloned().unwrap_or(Value::Null)
-                })).await,
+                "action_card" => {
+                    let mut args = json!({
+                        "agentId": key.conversation_id, "cardId": params["cardId"], "verb": params["verb"]
+                    });
+                    if let Some(payload) = params.get("payload").filter(|value| !value.is_null()) { args["payload"] = payload.clone(); }
+                    let reply = self.call_rpc(&ep, "actionCards/act", args).await?;
+                    controls::confirm_card_result(&reply, &params["cardId"])?;
+                    Ok(reply)
+                }
                 "update_queue" => {
                     let reply = self.call_rpc(&ep, "session/updateQueue", json!({
                         "request": { "sessionId": key.conversation_id, "itemId": params["itemId"], "action": params["action"] }
@@ -933,75 +939,6 @@ fn private_dsh_failure(mut error: DriverError, message: &'static str) -> DriverE
     error
 }
 
-// session/follow supplies the opening projection cut. A single session/control
-// stream on the same mux supplies exact live updates, including other clients' choices.
-const CONTROL_KEYS: &[&str] = &[
-    "modelSelection", "permissions", "plan", "agentPreset", "agentPresetSelectable", "userQuestions",
-];
-
-pub(super) fn project_control_baseline(store: &SessionStore, key: &SessionKey, baseline: &Value) {
-    let (Some(seq), Some(values)) = (baseline["asOfSeq"].as_u64(), baseline["values"].as_object()) else { return };
-    let patch = CONTROL_KEYS.iter().map(|&name| {
-        (name.to_owned(), values.get(name).cloned().unwrap_or(Value::Null))
-    }).collect();
-    project_controls(store, key, seq, patch);
-}
-
-pub(super) fn project_control_frame(
-    store: &SessionStore,
-    keys: Vec<SessionKey>,
-    frame: &Value,
-) {
-    match frame["type"].as_str() {
-        Some("baseline") => {
-            let Some(projections) = frame["value"]["projections"].as_object() else { return };
-            for key in keys {
-                if let Some(baseline) = projections.get(&key.conversation_id) {
-                    project_control_baseline(store, &key, baseline);
-                }
-            }
-        }
-        Some("projection") => {
-            let (Some(session_id), Some(seq), Some(changes)) =
-                (frame["sessionId"].as_str(), frame["seq"].as_u64(), frame["changes"].as_array()) else { return };
-            let Some(key) = keys.iter().find(|key| key.conversation_id == session_id) else { return };
-            let patch = changes.iter().filter_map(|change| {
-                let name = change["key"].as_str()?;
-                if !CONTROL_KEYS.contains(&name) { return None; }
-                Some((name.to_owned(), change.get("val")?.clone()))
-            }).collect();
-            project_controls(store, key, seq, patch);
-        }
-        _ => {}
-    }
-}
-
-fn project_controls(store: &SessionStore, key: &SessionKey, seq: u64, mut patch: serde_json::Map<String, Value>) {
-    if patch.is_empty() {
-        return;
-    }
-    if let Some(previous) = store.snapshot(key).map(|snapshot| snapshot.native_ext) {
-        if previous["dshControlSeq"].as_u64().is_some_and(|seen| seen >= seq) {
-            return;
-        }
-        // Native publishes replacement values, while NativeExtPatched is a merge patch.
-        for (name, next) in &mut patch {
-            clear_absent_fields(&previous[name], next);
-        }
-    }
-    if let Some(questions)=patch.get("userQuestions"){let requests=dsh_continued_requests(store,key,questions);patch.insert("interactionRequests".into(),requests);}
-    patch.insert("dshControlSeq".into(), json!(seq));
-    store.apply_delta(key, SessionDelta::NativeExtPatched { patch: Value::Object(patch) });
-}
-
-fn clear_absent_fields(previous: &Value, next: &mut Value) {
-    if let (Some(previous), Some(next)) = (previous.as_object(), next.as_object_mut()) {
-        for (field, prior) in previous {
-            clear_absent_fields(prior, next.entry(field.clone()).or_insert(Value::Null));
-        }
-    }
-}
-
 pub(super) fn native_waterfall_key(client_id: &str, event_id: &str) -> String {
     // A reconnect can reuse event IDs. Bridge cards must not share a closing identity.
     format!("{}:{client_id}{event_id}", client_id.len())
@@ -1096,7 +1033,7 @@ fn dsh_structured_answers(presentation:&Value,result:&Value)->Result<Value,Drive
         let mut answer=json!({"id":id,"selected":selected});if let Some(custom)=r["customText"].as_str().filter(|s|!s.trim().is_empty()){answer["custom"]=json!(custom);}out.push(answer);
     }Ok(json!(out))
 }
-fn dsh_continued_requests(store:&SessionStore,key:&SessionKey,questions:&Value)->Value{
+pub(super) fn dsh_continued_requests(store:&SessionStore,key:&SessionKey,questions:&Value)->Value{
     let pending=store.snapshot(key).map(|s|s.pending_approvals).unwrap_or_default();
     let requests:Vec<_>=questions["active"].as_array().into_iter().flatten().filter_map(|row|{
         let id=row["callId"].as_str().filter(|s|!s.is_empty())?;
