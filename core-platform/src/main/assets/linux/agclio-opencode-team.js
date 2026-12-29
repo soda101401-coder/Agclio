@@ -42,7 +42,7 @@ export function appPhoneMcpNames(rows){
  const normalized=name=>name.replace(/[^a-zA-Z0-9_-]/g,'_');
  const namespaces=new Map();for(const [name] of rows){const n=normalized(name);namespaces.set(n,(namespaces.get(n)??0)+1)}
  return rows.flatMap(([name,config])=>{
-  if(name!=='android_automation_mcp'||config?.type!=='remote'||typeof config.url!=='string'||!/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}\/android$/.test(config.url))return [];
+  if(!/^(?:android_automation_mcp|agclio_android_(?:auto|automation_mcp)_[a-f0-9]{12})$/.test(name)||config?.type!=='remote'||typeof config.url!=='string'||!/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}\/android$/.test(config.url))return [];
   const headers=Object.entries(config.headers??{});
   if(headers.length!==1||headers[0][0].toLowerCase()!=='x-device-id'||typeof headers[0][1]!=='string'||headers[0][1].length<=5)return [];
   const n=normalized(name);return namespaces.get(n)===1?[n]:[];
