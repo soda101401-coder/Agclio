@@ -158,21 +158,12 @@ internal fun ChatViewModel.addAttachmentsFromUrisImpl(
     val focus = attachmentFocus()
     viewModelScope.launch {
         prepareAttachments(focus) {
-            val pendingBatch = if (uris.size > 1) mutableListOf<ChatAttachment>() else null
+            // Each URI publishes its own completed chips (or the copy placeholder)
+            // before processing the next URI, so local and streamed entries cannot
+            // overtake one another. Upload receipts still update in place by ID.
             for (uri in uris) {
                 if (attachmentFocus() != focus || !sameDestination()) break
-                addFromUri(uri, appContext, focus, sameDestination, pendingBatch)
-            }
-            if (pendingBatch != null && pendingBatch.isNotEmpty()) {
-                if (attachmentFocus() == focus && sameDestination()) {
-                    _attachments.update { it + pendingBatch }
-                } else {
-                    withContext(Dispatchers.IO) {
-                        for (att in pendingBatch) {
-                            com.agclio.data.files.AttachedFiles.discardLocal(appContext, att)
-                        }
-                    }
-                }
+                addFromUri(uri, appContext, focus, sameDestination)
             }
             if (attachmentFocus() != focus || !sameDestination()) notifyAttachmentFocusChanged()
         }
@@ -185,7 +176,6 @@ internal fun ChatViewModel.newAttachmentId() = "att_${UUID.randomUUID()}"
 
 internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: android.content.Context, focus: Pair<String?, Long>,
     sameDestination: () -> Boolean = { true },
-    pendingBatch: MutableList<ChatAttachment>? = null,
 ) {
     var fileName = "attachment_${System.currentTimeMillis()}"
     try {
@@ -257,7 +247,7 @@ internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: and
                     }
                 }
                 if (attachmentFocus() == focus && sameDestination()) {
-                    if (pendingBatch != null) pendingBatch.addAll(savedList) else _attachments.update { it + savedList }
+                    _attachments.update { it + savedList }
                 } else {
                     withContext(Dispatchers.IO) {
                         savedList.forEach { com.agclio.data.files.AttachedFiles.discardLocal(context, it) }
@@ -280,7 +270,7 @@ internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: and
                     contentResolver.openInputStream(uri) ?: error("无法读取附件。"), maxBytes = limit)
             }
             if (attachmentFocus() == focus && sameDestination()) {
-                if (pendingBatch != null) pendingBatch.add(saved) else _attachments.update { it + saved }
+                _attachments.update { it + saved }
             } else {
                 withContext(Dispatchers.IO) { com.agclio.data.files.AttachedFiles.discardLocal(context, saved) }
             }
@@ -297,7 +287,7 @@ internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: and
                 contentResolver.openInputStream(uri)?.use { com.agclio.data.files.AttachedFiles.readInlineText(it) }
             }
             if (attachmentFocus() != focus || !sameDestination()) return
-            val existingInlineBytes = (_attachments.value + pendingBatch.orEmpty())
+            val existingInlineBytes = _attachments.value
                 .filter { !it.reference && com.agclio.data.files.AttachedFiles.isInlineTextMime(it.mimeType.orEmpty()) }
                 .sumOf { it.size }
             if (bytes != null && origin.snapshot().matchesDestination(currentSendOrigin().snapshot()) &&
@@ -311,7 +301,7 @@ internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: and
                     com.agclio.data.files.AttachedFiles.saveLocal(context, attachment, bytes.inputStream())
                 }
                 if (attachmentFocus() == focus && sameDestination()) {
-                    if (pendingBatch != null) pendingBatch.add(saved) else _attachments.update { it + saved }
+                    _attachments.update { it + saved }
                 } else {
                     withContext(Dispatchers.IO) { com.agclio.data.files.AttachedFiles.discardLocal(context, saved) }
                 }
@@ -320,7 +310,7 @@ internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: and
             if (!origin.snapshot().matchesDestination(currentSendOrigin().snapshot())) return
         }
         val budget = com.agclio.data.files.AttachedFiles.nativeMediaInlineBudget(
-            _attachments.value + pendingBatch.orEmpty()
+            _attachments.value
         )
         if (com.agclio.data.files.AttachedFiles.isNativeMediaMime(mimeType) && fileSize <= minOf(budget, com.agclio.data.files.AttachedFiles.NATIVE_MEDIA_INLINE_BYTES) && budget > 0) {
             val media = withContext(Dispatchers.IO) {
