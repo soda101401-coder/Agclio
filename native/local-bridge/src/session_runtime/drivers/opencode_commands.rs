@@ -347,6 +347,17 @@ let mut opts=vec![option("model","model","Model",json!(selected),choices),option
         Box::pin(async move {
             let resolved = self.resolved_context_with_host(ctx, Some(key)).await?;
             let ctx = &resolved;
+            let mut params = params;
+            // SessionRuntime follow-ups wait for the current work; native OpenCode
+            // defaults to steering unless its actual delivery field is supplied.
+            if let Some(fields) = params.as_object_mut() {
+                let delivery = fields.remove("deliveryMode");
+                match delivery.as_ref().and_then(Value::as_str) {
+                    Some("followUp") => { fields.insert("delivery".into(), json!("queue")); }
+                    Some("steer") => { fields.insert("delivery".into(), json!("steer")); }
+                    _ => {}
+                }
+            }
             if attachments.is_empty() && input.as_str().is_some_and(|text| text.trim() == "/compact") {
                 return self.compact_session(ctx, key, params).await;
             }
@@ -407,8 +418,10 @@ let mut opts=vec![option("model","model","Model",json!(selected),choices),option
             )
             .await?;
             ensure_ok(status, &body, "interrupt")?;
-            self.store.mark_turn_cancelling(key, turn);
-            Ok(json!({ "interrupted": true }))
+            let interrupted = unwrap_data(&body)["interrupted"].as_bool()
+                .ok_or_else(|| DriverError::internal("OpenCode returned no native interruption result"))?;
+            if interrupted { self.store.mark_turn_cancelling(key, turn); }
+            Ok(json!({ "interrupted": interrupted }))
         })
     }
 

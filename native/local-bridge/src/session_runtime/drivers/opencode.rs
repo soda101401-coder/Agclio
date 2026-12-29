@@ -488,6 +488,7 @@ impl OpenCodeDriver {
         if entries.iter().any(|row| matches!(row["name"].as_str(), Some(actual) if actual.trim_start_matches('/') == name)) {
             let mut command_body = json!({ "name": name, "text": args.trim() });
             if let Some(files) = body.get("files") { command_body["files"] = files.clone(); }
+            if let Some(delivery) = body.get("delivery") { command_body["delivery"] = delivery.clone(); }
             return Ok(("command", command_body));
         }
         let (status, response) = read("skill").await?;

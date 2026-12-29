@@ -52,6 +52,23 @@ async fn spawn_mock_opencode() -> (OpenCodeDriver, Arc<Mutex<Vec<(String, String
                     return (StatusCode::OK, Json(pending));
                 }
             }
+            if method == "POST" && path.ends_with("/interrupt") {
+                let result = match path.as_str() {
+                    "/api/session/idle/interrupt" => json!({"interrupted":false}),
+                    "/api/session/malformed/interrupt" => json!({"ok":true}),
+                    _ => json!({"interrupted":true}),
+                };
+                return (StatusCode::OK, Json(result));
+            }
+            if method == "GET" && path == "/api/command" {
+                return (StatusCode::OK, Json(json!({"data":[{"name":"test"}]})));
+            }
+            if method == "GET" && path == "/api/skill" {
+                return (StatusCode::OK, Json(json!({"data":[{"id":"test-skill"}]})));
+            }
+            if method == "POST" && path == "/api/session/ses-1/command" {
+                return (StatusCode::NO_CONTENT, Json(Value::Null));
+            }
             if method == "POST" && path == "/api/session/ses-1/prompt" {
                 return (StatusCode::OK, Json(json!({ "data": {
                     "id": "msg-native", "sessionID": "ses-1",
@@ -584,4 +601,61 @@ async fn sse_readiness_reuses_live_stream_but_not_disconnected_feed() {
     assert!(tokio::time::timeout(Duration::from_millis(100), driver.upstream_ready(&ctx, Some(&key))).await.is_err());
     tokio::time::timeout(Duration::from_secs(3), ready.wait_for(|v| *v)).await.unwrap().unwrap();
     assert_eq!(requests.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn interruption_projects_only_confirmed_native_stop() {
+    let (driver, recorded) = spawn_mock_opencode().await;
+    let ctx = DriverContext {
+        profile: "default".to_owned(),
+        opencode_generation: Some("gen-1".to_owned()),
+        ..Default::default()
+    };
+    for (id, interrupted) in [("ses-1", Some(true)), ("idle", Some(false)), ("malformed", None)] {
+        let key = SessionKey::validated("default", ProviderId::Opencode, id).unwrap();
+        assert!(driver.claim_owner(&ctx, &key));
+        let mut snap = SessionSnapshot::empty(key.clone());
+        snap.run_state.phase = RunPhase::Running;
+        driver.store.replace_snapshot(snap);
+        let result = driver.cancel_turn(&ctx, &key).await;
+        if let Some(value) = interrupted {
+            assert_eq!(result.unwrap()["interrupted"], value);
+        } else {
+            assert!(result.is_err());
+        }
+        let phase = driver.store.snapshot(&key).unwrap().run_state.phase;
+        assert_eq!(phase, if interrupted == Some(true) { RunPhase::Cancelling } else { RunPhase::Running });
+    }
+    let calls = recorded.lock().unwrap();
+    let paths = calls.iter().filter(|(method, _, _)| method == "POST").map(|(_, path, _)| path.as_str()).collect::<Vec<_>>();
+    // A normal Stop must not restart pending work with ?resume=true.
+    assert_eq!(paths, ["/api/session/ses-1/interrupt", "/api/session/idle/interrupt", "/api/session/malformed/interrupt"]);
+}
+
+#[tokio::test]
+async fn followup_and_steer_reach_the_native_prompt_command_skill_and_compaction() {
+    let (driver, recorded) = spawn_mock_opencode().await;
+    let ctx = DriverContext {
+        profile: "default".to_owned(),
+        opencode_generation: Some("gen-1".to_owned()),
+        ..Default::default()
+    };
+    let key = SessionKey::validated("default", ProviderId::Opencode, "ses-1").unwrap();
+    for (text, path) in [
+        ("Regular prompt", "/api/session/ses-1/prompt"),
+        ("/test argument", "/api/session/ses-1/command"),
+        ("/test-skill", "/api/session/ses-1/prompt"),
+        ("/compact", "/api/session/ses-1/compact"),
+    ] {
+        for (mode, expected) in [("followUp", "queue"), ("steer", "steer")] {
+            driver.send_turn(&ctx, &key, json!(text), Vec::new(), json!({"deliveryMode":mode}), None).await.unwrap();
+            let calls = recorded.lock().unwrap();
+            let (_, _, body) = calls.iter().rev().find(|(method, url, _)| method == "POST" && url == path).unwrap();
+            assert_eq!(body["delivery"], expected, "{text}/{mode}: {body}");
+            assert!(body.get("deliveryMode").is_none());
+            if text == "/test-skill" {
+                assert_eq!(body["skills"], json!([{"id":"test-skill"}]));
+            }
+        }
+    }
 }
