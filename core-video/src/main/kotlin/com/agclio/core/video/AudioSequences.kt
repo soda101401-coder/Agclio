@@ -31,6 +31,7 @@ private fun appendDetachedAudio(
     context: Context?,
     resolvedUris: Map<String, Uri>,
     sequences: MutableList<EditedMediaItemSequence>,
+    previewDurations: Boolean,
 ) {
     // 1) Combine all DetachedVoice clips (primary voice preserved under B-roll) into 1 timeline-aligned audio sequence.
     val detachedClips = plan.audioTracks
@@ -73,12 +74,14 @@ private fun appendDetachedAudio(
                 EditedMediaItem.Builder(mediaItem)
                     .setRemoveVideo(true)
                     .apply {
-                        clip.detachedSegment()?.let {
-                            if (it.speed != 1f || it.speedChanges.isNotEmpty()) {
-                                setDurationUs(it.durationMs * 1000L)
-                                setSpeed(SegmentSpeedProvider(it))
-                            }
+                        val segment = clip.detachedSegment()
+                        val hasSpeed = segment != null && (segment.speed != 1f || segment.speedChanges.isNotEmpty())
+                        if (previewDurations || hasSpeed) {
+                            val probe = if (clip.assetId == PRIMARY_ASSET_ID) plan.probe
+                                else plan.assets.first { it.assetId == clip.assetId }.probe
+                            setDurationUs(probe.durationMs * 1000L)
                         }
+                        if (hasSpeed && segment != null) setSpeed(SegmentSpeedProvider(segment))
                     }
                     .setEffects(Effects(processors, emptyList()))
                     .build(),
@@ -96,13 +99,14 @@ internal fun appendAudioSequences(
     resolvedUris: Map<String, Uri>,
     assetsById: Map<String, MediaAsset>,
     sequences: MutableList<EditedMediaItemSequence>,
+    previewDurations: Boolean = false,
 ) {
     val totalOutputMs = plan.stats.outputDurationMs.coerceAtLeast(
         plan.keptSegments.maxOfOrNull { it.outEndMs } ?: 0L,
     )
     val speechWindows = GainAndDuckingAudioProcessor.speechWindowsForPlan(plan)
 
-    appendDetachedAudio(plan, context, resolvedUris, sequences)
+    appendDetachedAudio(plan, context, resolvedUris, sequences, previewDurations)
 
     // 2) Independent BGM, Voiceover, and SFX audio sequences.
     val otherAudioClips = plan.audioTracks.filter {
@@ -111,7 +115,7 @@ internal fun appendAudioSequences(
     for (clip in otherAudioClips) {
         val clipUri = resolvedUris[clip.assetId]
             ?: throw IllegalStateException("找不到音频素材 ${clip.assetId} 的本地文件地址")
-        val assetProbe = assetsById[clip.assetId]?.probe
+        val assetProbe = if (clip.assetId == PRIMARY_ASSET_ID) plan.probe else assetsById[clip.assetId]?.probe
         val clipping = MediaItem.ClippingConfiguration.Builder()
             .setStartPositionMs(clip.srcStartMs)
         val effectiveOutEnd = minOf(clip.outEndMs ?: totalOutputMs, totalOutputMs)
@@ -137,10 +141,12 @@ internal fun appendAudioSequences(
             ducking = if (applyDucking) plan.ducking else AudioDuckingConfig(enabled = false),
         )
 
-        val editedAudio = EditedMediaItem.Builder(mediaItem)
+        fun editAudio(item: MediaItem): EditedMediaItem = EditedMediaItem.Builder(item)
             .setRemoveVideo(true)
+            .apply { if (previewDurations) setDurationUs(requireNotNull(assetProbe).durationMs * 1000L) }
             .setEffects(Effects(listOf(processor), emptyList()))
             .build()
+        val editedAudio = editAudio(mediaItem)
 
         val seqBuilder = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
         if (clip.outStartMs > 0L) {
@@ -159,8 +165,7 @@ internal fun appendAudioSequences(
                 val last = mediaItem.buildUpon().setClippingConfiguration(
                     clipping.setEndPositionMs(clip.srcStartMs + tail).build(),
                 ).build()
-                seqBuilder.addItem(EditedMediaItem.Builder(last).setRemoveVideo(true)
-                    .setEffects(Effects(listOf(processor), emptyList())).build())
+                seqBuilder.addItem(editAudio(last))
             }
         } else {
             seqBuilder.addItem(editedAudio)

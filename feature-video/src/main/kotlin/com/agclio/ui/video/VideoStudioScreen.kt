@@ -94,7 +94,7 @@ fun VideoStudioScreen(
     val state = controller.state
     val localVoiceState by AppVoiceModels.state.collectAsStateWithLifecycle()
     val profile by remember(context) { AgentPersistentStorage.observeActiveProfile(context) }.collectAsStateWithLifecycle(initialValue = null)
-    var seekRequestMs by remember(state.sourceUri, state.plan?.planId, state.activeVersion) { mutableStateOf<Long?>(null) }
+    var seekRequestMs by remember(state.sourceUri, state.plan?.planId, state.activeVersion) { mutableStateOf<VideoSeekRequest?>(null) }
 
     LaunchedEffect(Unit) {
         AppVoiceModels.check(context)
@@ -280,6 +280,7 @@ fun VideoStudioScreen(
                         sourceUri = activeUri,
                         plan = activePlan,
                         currentSourceMs = state.currentSourceMs,
+                        currentOutputMs = state.currentOutputMs,
                         isPlaying = state.isPlaying,
                         isVisible = isVisible,
                         isComparingOriginal = state.isComparingOriginal,
@@ -287,7 +288,7 @@ fun VideoStudioScreen(
                         seekRequestMs = seekRequestMs,
                         onSeekConsumed = { seekRequestMs = null },
                         onComparingChanged = controller::setComparingOriginal,
-                        onPlaybackTick = { ms, playing -> controller.updatePlaybackState(activePlan.planId, activePlan.version, activeUri, ms, playing) },
+                        onPlaybackTick = { sourceMs, outputMs, playing -> controller.updatePlaybackState(activePlan.planId, activePlan.version, activeUri, sourceMs, outputMs, playing) },
                         previewEngine = state.previewEngine,
                         onFallbackToCompat = controller::fallbackPreviewToCompat,
                         modifier = Modifier.weight(0.46f),
@@ -297,8 +298,9 @@ fun VideoStudioScreen(
                     VideoCompactTimeline(
                         plan = activePlan,
                         currentSourceMs = state.currentSourceMs,
+                        currentOutputMs = state.currentOutputMs,
                         isComparingOriginal = state.isComparingOriginal,
-                        onSeekToSourceMs = { seekRequestMs = it },
+                        onSeekToSourceMs = { seekRequestMs = VideoSeekRequest.Source(it) },
                     )
 
                     val shotCount = state.shotSheet?.entries?.size ?: 0
@@ -330,7 +332,7 @@ fun VideoStudioScreen(
                                 quotedTokenIds = state.quotedTokenIds,
                                 anchoredTokenIds = anchoredTokenIds,
                                 onFilterChange = controller::setTranscriptFilter,
-                                onTokenSeek = { seekRequestMs = it },
+                                onTokenSeek = { seekRequestMs = VideoSeekRequest.Source(it) },
                                 onToggleTokenCut = controller::toggleTokenCut,
                                 onToggleQuoteToken = controller::toggleQuoteToken,
                                 onClearQuotedTokens = controller::clearQuotedTokens,
@@ -354,7 +356,7 @@ fun VideoStudioScreen(
                                 onSkipEntry = { id -> controller.updateShotEntryStatus(id, ShotEntryStatus.SKIPPED) },
                                 onReplaceEntry = controller::openShotPickerForEntry,
                                 onSeekOutputMs = { outMs ->
-                                    seekRequestMs = VideoStudioUiLogic.mapOutputToSourceMs(activePlan, outMs)
+                                    seekRequestMs = VideoSeekRequest.Output(outMs)
                                 },
                                 onCompileSheet = controller::compileShotSheet,
                                 onAskAiForStoryboard = { controller.openSheet(VideoStudioSheet.AI_EDIT) },
@@ -558,7 +560,7 @@ fun VideoStudioScreen(
         VideoStudioSheet.VOICEOVER -> {
             val activePlan = state.plan
             if (activePlan != null) {
-                val outPos = VideoStudioUiLogic.mapSourceToOutputMs(activePlan, state.currentSourceMs).coerceAtLeast(0L)
+                val outPos = state.currentOutputMs.coerceAtLeast(0L)
                 VideoVoiceoverSheet(
                     initialProvider = state.voiceoverProvider,
                     initialCustomConfig = state.customTtsConfig,

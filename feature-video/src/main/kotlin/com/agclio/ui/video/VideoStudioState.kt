@@ -117,6 +117,7 @@ class VideoStudioController(
             activeVersion = snapshot.activeVersion, versionCount = snapshot.versionCount, parentVersion = snapshot.parentVersion,
             ingestStage = null, isApplyingPatch = false, errorMessage = null, audioSkippedReason = audioNote,
             currentSourceMs = if (replaceSource) startMs else previous.currentSourceMs.coerceIn(0L, snapshot.plan.probe.durationMs.coerceAtLeast(0L)),
+            currentOutputMs = if (replaceSource) 0L else previous.currentOutputMs.coerceIn(0L, snapshot.plan.stats.outputDurationMs.coerceAtLeast(0L)),
             isPlaying = if (replaceSource) false else previous.isPlaying,
             isComparingOriginal = if (replaceSource) false else previous.isComparingOriginal,
             quotedTokenIds = if (replaceSource) emptySet() else previous.quotedTokenIds.filterTo(LinkedHashSet()) { it in validIds },
@@ -334,7 +335,7 @@ class VideoStudioController(
                 saveGalleryJob?.cancel()
                 sessionScope = null
                 state = state.copy(sourceUri = null, plan = null, activeVersion = 0, versionCount = 0, parentVersion = null,
-                    request = EditRequest(), currentSourceMs = 0L, isPlaying = false, isComparingOriginal = false,
+                    request = EditRequest(), currentSourceMs = 0L, currentOutputMs = 0L, isPlaying = false, isComparingOriginal = false,
                     ingestStage = null, isApplyingPatch = false, quotedTokenIds = emptySet(), activeSheet = VideoStudioSheet.NONE,
                     exportState = null, savedToGalleryMessage = null, audioSkippedReason = null, errorMessage = null, syncBannerMessage = null,
                     workspaceTab = VideoStudioWorkspaceTab.TRANSCRIPT, shotCards = emptyList(), shotSheet = null,
@@ -437,6 +438,7 @@ class VideoStudioController(
                         parentVersion = null,
                         request = EditRequest(),
                         currentSourceMs = 0L,
+                        currentOutputMs = 0L,
                         isPlaying = false,
                         isComparingOriginal = false,
                         ingestStage = null,
@@ -550,10 +552,12 @@ class VideoStudioController(
         state = state.copy(isComparingOriginal = comparing)
     }
 
-    fun updatePlaybackState(planId: String, version: Int, uri: Uri, sourceMs: Long, playing: Boolean) {
+    fun updatePlaybackState(planId: String, version: Int, uri: Uri, sourceMs: Long, outputMs: Long, playing: Boolean) {
         val plan = state.plan ?: return
         if (plan.planId != planId || plan.version != version || state.sourceUri != uri) return
-        state = state.copy(currentSourceMs = sourceMs.coerceIn(0L, plan.probe.durationMs), isPlaying = playing)
+        state = state.copy(currentSourceMs = sourceMs.coerceIn(0L, plan.probe.durationMs),
+            currentOutputMs = if (state.isComparingOriginal) state.currentOutputMs else outputMs.coerceIn(0L, plan.stats.outputDurationMs.coerceAtLeast(0L)),
+            isPlaying = playing)
     }
 
     fun setExportResolution(resolution: Media3VideoEngine.ExportResolution) {

@@ -14,7 +14,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,10 +52,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -115,18 +111,18 @@ import com.agclio.core.video.speedAtSource
  */
 @OptIn(UnstableApi::class)
 @Composable
-internal fun VideoPreviewStage(
+internal fun VideoPreviewContent(
     sourceUri: Uri,
     plan: EditPlan,
     currentSourceMs: Long,
+    currentOutputMs: Long,
     isPlaying: Boolean,
     isVisible: Boolean,
     isComparingOriginal: Boolean,
     showSafeZone: Boolean,
-    seekRequestMs: Long?,
+    seekRequestMs: VideoSeekRequest?,
     onSeekConsumed: () -> Unit,
-    onComparingChanged: (Boolean) -> Unit,
-    onPlaybackTick: (sourceMs: Long, isPlaying: Boolean) -> Unit,
+    onPlaybackTick: (sourceMs: Long, outputMs: Long, isPlaying: Boolean) -> Unit,
     previewEngine: PreviewRenderEngine = PreviewRenderEngine.COMPOSITION_WYSIWYG,
     onFallbackToCompat: (String) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -138,12 +134,11 @@ internal fun VideoPreviewStage(
         VideoCompositionPreviewStage(
             sourceUri = sourceUri,
             plan = plan,
-            currentSourceMs = currentSourceMs,
+            currentOutputMs = currentOutputMs,
             isVisible = isVisible,
             showSafeZone = showSafeZone,
             seekRequestMs = seekRequestMs,
             onSeekConsumed = onSeekConsumed,
-            onComparingChanged = onComparingChanged,
             onPlaybackTick = onPlaybackTick,
             onFallbackToCompat = onFallbackToCompat,
             modifier = modifier,
@@ -151,7 +146,6 @@ internal fun VideoPreviewStage(
         return
     }
     val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
     val latestPlan by rememberUpdatedState(plan)
     val latestOnTick by rememberUpdatedState(onPlaybackTick)
 
@@ -221,7 +215,7 @@ internal fun VideoPreviewStage(
         if (kotlin.math.abs(player.playbackParameters.speed - speed) > 1e-3f) {
             player.setPlaybackSpeed(speed)
         }
-        latestOnTick(position, latestVisible && player.isPlaying)
+        latestOnTick(position, liveOutputMs, latestVisible && player.isPlaying)
     }
 
     DisposableEffect(player) {
@@ -259,7 +253,7 @@ internal fun VideoPreviewStage(
                         .setStartPositionMs(seg.srcStartMs).setEndPositionMs(seg.srcEndMs).build()
                 ).build()
             }
-            val (segIdx, offsetMs) = resolvePlaylistPosition(plan.keptSegments, anchorSrcMs)
+            val (segIdx, offsetMs) = VideoStudioUiLogic.resolveOutputPlaylistPosition(plan, currentOutputMs)
             player.setMediaItems(items, segIdx, offsetMs)
         } else {
             player.setMediaItem(MediaItem.fromUri(sourceUri), anchorSrcMs)
@@ -277,11 +271,20 @@ internal fun VideoPreviewStage(
 
     LaunchedEffect(player, seekRequestMs, loadedPlaylist, isVisible) {
         if (seekRequestMs != null && loadedPlaylist == playlistKey && isVisible) {
-            val targetSrcMs = seekRequestMs.coerceIn(0L, latestPlan.probe.durationMs)
+            val request = seekRequestMs
             if (useClippedPlaylist) {
-                val (segIdx, offsetMs) = resolvePlaylistPosition(latestPlan.keptSegments, targetSrcMs)
+                val (segIdx, offsetMs) = when (request) {
+                    is VideoSeekRequest.Output -> VideoStudioUiLogic.resolveOutputPlaylistPosition(latestPlan, request.ms)
+                    is VideoSeekRequest.Source -> resolvePlaylistPosition(latestPlan.keptSegments, request.ms.coerceIn(0L, latestPlan.probe.durationMs))
+                }
                 player.seekTo(segIdx, offsetMs)
-            } else player.seekTo(targetSrcMs)
+            } else {
+                val targetSrcMs = when (request) {
+                    is VideoSeekRequest.Source -> request.ms
+                    is VideoSeekRequest.Output -> VideoStudioUiLogic.mapOutputToSourceMs(latestPlan, request.ms)
+                }
+                player.seekTo(targetSrcMs.coerceIn(0L, latestPlan.probe.durationMs))
+            }
             publishPosition()
             onSeekConsumed()
         }
@@ -673,48 +676,7 @@ internal fun VideoPreviewStage(
             }
         }
 
-        // Top-right hold-to-compare pill (press & hold to view raw uncut footage)
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(AgclioDesign.spacing.md)
-                .dsMaterialBackdrop(
-                    shape = CircleShape,
-                    base = if (isComparingOriginal) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.88f)
-                    } else {
-                        Color.Black.copy(alpha = 0.52f)
-                    },
-                )
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onPress = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onComparingChanged(true)
-                            try {
-                                tryAwaitRelease()
-                            } finally {
-                                onComparingChanged(false)
-                            }
-                        },
-                    )
-                }
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Icon(
-                imageVector = if (isComparingOriginal) DsRoundedIcons.Eye else DsRoundedIcons.EyeOff,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(14.dp),
-            )
-            Text(
-                text = "按住对比原片",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                color = Color.White,
-            )
-        }
+
     }
 }
 

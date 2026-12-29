@@ -199,6 +199,7 @@ object Media3VideoEngine {
         assetUris = assetUris,
         context = context,
         interpolationModel = null,
+        previewDurations = true,
     )
 
     /**
@@ -214,6 +215,7 @@ object Media3VideoEngine {
         context: Context? = null,
         interpolationModel: File? = null,
         interpolatedFrames: AtomicInteger = AtomicInteger(),
+        previewDurations: Boolean = false,
     ): Composition {
         require(plan.keptSegments.isNotEmpty()) { "EditPlan has no kept segments to export." }
 
@@ -424,11 +426,14 @@ object Media3VideoEngine {
                 itemBuilder
                     .setDurationUs(seg.outputDurationMs.coerceAtLeast(1L) * 1000L)
                     .setFrameRate(targetFps)
-            } else if (seg.speedChanges.isNotEmpty() || seg.speed != 1f) {
-                itemBuilder
-                    .setDurationUs(seg.durationMs.coerceAtLeast(1L) * 1000L)
-                    .setFrameRate(targetFps)
-                    .setSpeed(SegmentSpeedProvider(seg))
+            } else {
+                // Media3 durationUs is the original media duration, before clipping or speed.
+                if (previewDurations || seg.speedChanges.isNotEmpty() || seg.speed != 1f) {
+                    itemBuilder.setDurationUs(assetProbe.durationMs * 1000L)
+                }
+                if (seg.speedChanges.isNotEmpty() || seg.speed != 1f) {
+                    itemBuilder.setFrameRate(targetFps).setSpeed(SegmentSpeedProvider(seg))
+                }
             }
 
             itemBuilder.build()
@@ -444,7 +449,7 @@ object Media3VideoEngine {
             .build()
 
         val sequences = mutableListOf(mainSequence)
-        appendAudioSequences(plan, context, resolvedUris, assetsById, sequences)
+        appendAudioSequences(plan, context, resolvedUris, assetsById, sequences, previewDurations)
 
         // 2.5) 2-Stream Picture-in-Picture (max 1 concurrent hardware video PiP sequence; static image PiPs route to BitmapOverlay).
         val videoPips = mutableListOf<PipTrackItem>()
@@ -461,6 +466,8 @@ object Media3VideoEngine {
         }
         var compositorSettings: VideoCompositorSettings? = null
         if (videoPips.isNotEmpty()) {
+            // Media3 uses the full Composition sequence index, including audio-only sequences.
+            val pipInputIndex = sequences.size
             var pipSequenceHasAudio = false
             val pipSeqBuilder = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO))
             var pipCursorMs = 0L
@@ -506,6 +513,7 @@ object Media3VideoEngine {
                 pipSeqBuilder.addItem(
                     EditedMediaItem.Builder(pipMediaItem)
                         .setRemoveAudio(!hasAudio)
+                        .apply { if (previewDurations) setDurationUs(pipProbe.durationMs * 1000L) }
                         .setEffects(Effects(audioProcessors, pipEffects))
                         .build(),
                 )
@@ -519,9 +527,6 @@ object Media3VideoEngine {
                 videoOnlyBuilder.addItems(built.editedMediaItems)
                 sequences += videoOnlyBuilder.build()
             }
-            // Media3 VideoCompositor numbers ONLY video-bearing sequences (main = 0, PiP = 1),
-            // independent of how many audio-only sequences sit in `sequences`.
-            val pipInputIndex = 1
             compositorSettings = object : VideoCompositorSettings {
                 override fun getOutputSize(inputSizes: List<Size>): Size = Size(outW, outH)
                 override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {

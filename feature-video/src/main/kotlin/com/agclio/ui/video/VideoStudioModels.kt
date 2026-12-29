@@ -26,6 +26,11 @@ import com.agclio.core.video.outputAtSource
 import com.agclio.core.video.sourceAtOutput
 import java.util.Locale
 
+internal sealed interface VideoSeekRequest {
+    data class Source(val ms: Long) : VideoSeekRequest
+    data class Output(val ms: Long) : VideoSeekRequest
+}
+
 enum class TranscriptFilter {
     ALL,
     DELETED,
@@ -97,6 +102,7 @@ data class VideoStudioUiState(
     val isComparingOriginal: Boolean = false,
     val isPlaying: Boolean = false,
     val currentSourceMs: Long = 0L,
+    val currentOutputMs: Long = 0L,
     val audioSkippedReason: String? = null,
     val errorMessage: String? = null,
     val asrEndpoint: String = "",
@@ -170,11 +176,21 @@ object VideoStudioUiLogic {
         if (plan.keptSegments.isEmpty()) return outMs.coerceAtLeast(0L)
         val clamped = outMs.coerceAtLeast(0L)
         for (seg in plan.keptSegments) {
-            if (clamped <= seg.outEndMs) {
+            if (clamped < seg.outEndMs) {
                 return seg.sourceAtOutput(clamped)
             }
         }
         return plan.keptSegments.last().srcEndMs
+    }
+
+    /** Keep the EDL sequence index: different assets may share the same source timestamps. */
+    fun resolveOutputPlaylistPosition(plan: EditPlan, outMs: Long): Pair<Int, Long> {
+        val segments = plan.keptSegments
+        if (segments.isEmpty()) return 0 to 0L
+        val position = outMs.coerceAtLeast(0L)
+        val index = segments.indexOfFirst { position < it.outEndMs }.let { if (it < 0) segments.lastIndex else it }
+        val segment = segments[index]
+        return index to (segment.sourceAtOutput(position) - segment.srcStartMs).coerceIn(0L, segment.durationMs)
     }
 
     fun findActiveSegment(plan: EditPlan, srcMs: Long): KeptSegment? =

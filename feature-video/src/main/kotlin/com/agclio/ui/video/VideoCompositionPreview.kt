@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +42,8 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.CompositionPlayer
+import androidx.media3.effect.MultipleInputVideoGraph
+import com.agclio.core.video.AssetKind
 import com.agclio.core.video.AspectRatio
 import com.agclio.core.video.EditPlan
 import com.agclio.core.video.Media3VideoEngine
@@ -69,13 +72,12 @@ import kotlinx.coroutines.withContext
 internal fun VideoCompositionPreviewStage(
     sourceUri: Uri,
     plan: EditPlan,
-    currentSourceMs: Long,
+    currentOutputMs: Long,
     isVisible: Boolean,
     showSafeZone: Boolean,
-    seekRequestMs: Long?,
+    seekRequestMs: VideoSeekRequest?,
     onSeekConsumed: () -> Unit,
-    onComparingChanged: (Boolean) -> Unit,
-    onPlaybackTick: (sourceMs: Long, isPlaying: Boolean) -> Unit,
+    onPlaybackTick: (sourceMs: Long, outputMs: Long, isPlaying: Boolean) -> Unit,
     onFallbackToCompat: (reason: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -85,9 +87,12 @@ internal fun VideoCompositionPreviewStage(
     val latestVisible by rememberUpdatedState(isVisible)
     val latestFallback by rememberUpdatedState(onFallbackToCompat)
 
-    val compositionPlayer = remember(context, sourceUri, plan.planId) {
+    val hasVideoPip = plan.pipTracks.any { pip -> plan.assets.any { it.assetId == pip.assetId && it.kind == AssetKind.VIDEO } }
+    val compositionPlayer = remember(context, sourceUri, plan.planId, hasVideoPip) {
         runCatching {
-            CompositionPlayer.Builder(context).build().apply {
+            CompositionPlayer.Builder(context).apply {
+                if (hasVideoPip) setVideoGraphFactory(MultipleInputVideoGraph.Factory())
+            }.build().apply {
                 repeatMode = Player.REPEAT_MODE_OFF
             }
         }.onFailure { err ->
@@ -105,24 +110,25 @@ internal fun VideoCompositionPreviewStage(
     }
 
     var actualPlaying by remember(compositionPlayer) { mutableStateOf(false) }
-    var isPrepared by remember(compositionPlayer) { mutableStateOf(false) }
+    var preparedPlan by remember(compositionPlayer) { mutableStateOf<EditPlan?>(null) }
     var liveOutMs by remember(compositionPlayer) {
-        mutableLongStateOf(VideoStudioUiLogic.mapSourceToOutputMs(plan, currentSourceMs))
+        mutableLongStateOf(currentOutputMs)
     }
 
     fun publishPosition() {
+        if (preparedPlan != latestPlan) return
         val outDuration = latestPlan.stats.outputDurationMs.coerceAtLeast(1L)
         val outMs = compositionPlayer.currentPosition.coerceIn(0L, outDuration)
         liveOutMs = outMs
         val srcMs = VideoStudioUiLogic.mapOutputToSourceMs(latestPlan, outMs)
-        latestOnTick(srcMs, latestVisible && compositionPlayer.isPlaying)
+        latestOnTick(srcMs, outMs, latestVisible && compositionPlayer.isPlaying)
     }
 
     DisposableEffect(compositionPlayer) {
         val listener = object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
                 actualPlaying = compositionPlayer.isPlaying
-                if (isPrepared && compositionPlayer.playbackState == Player.STATE_ENDED) {
+                if (preparedPlan == latestPlan && compositionPlayer.playbackState == Player.STATE_ENDED) {
                     compositionPlayer.pause()
                     compositionPlayer.seekTo(0L)
                 }
@@ -144,7 +150,7 @@ internal fun VideoCompositionPreviewStage(
     LaunchedEffect(compositionPlayer, sourceUri, plan) {
         delay(120L)
         val wasPlaying = compositionPlayer.playWhenReady && isVisible
-        val anchorOutMs = VideoStudioUiLogic.mapSourceToOutputMs(plan, currentSourceMs)
+        val anchorOutMs = currentOutputMs
             .coerceIn(0L, plan.stats.outputDurationMs.coerceAtLeast(0L))
         val result = withContext(Dispatchers.IO) {
             runCatching {
@@ -162,10 +168,10 @@ internal fun VideoCompositionPreviewStage(
             return@LaunchedEffect
         }
         runCatching {
-            compositionPlayer.setComposition(comp)
+            preparedPlan = null
+            compositionPlayer.setComposition(comp, anchorOutMs)
             compositionPlayer.prepare()
-            compositionPlayer.seekTo(anchorOutMs)
-            isPrepared = true
+            preparedPlan = plan
             if (wasPlaying) compositionPlayer.play() else compositionPlayer.pause()
             publishPosition()
         }.onFailure { err ->
@@ -180,10 +186,12 @@ internal fun VideoCompositionPreviewStage(
         publishPosition()
     }
 
-    LaunchedEffect(compositionPlayer, seekRequestMs, isPrepared, isVisible) {
-        if (seekRequestMs != null && isPrepared && isVisible) {
-            val targetOutMs = VideoStudioUiLogic.mapSourceToOutputMs(latestPlan, seekRequestMs)
-                .coerceIn(0L, latestPlan.stats.outputDurationMs.coerceAtLeast(0L))
+    LaunchedEffect(compositionPlayer, seekRequestMs, preparedPlan, isVisible) {
+        if (seekRequestMs != null && preparedPlan == latestPlan && isVisible) {
+            val targetOutMs = when (seekRequestMs) {
+                is VideoSeekRequest.Output -> seekRequestMs.ms
+                is VideoSeekRequest.Source -> VideoStudioUiLogic.mapSourceToOutputMs(latestPlan, seekRequestMs.ms)
+            }.coerceIn(0L, latestPlan.stats.outputDurationMs.coerceAtLeast(0L))
             compositionPlayer.seekTo(targetOutMs)
             publishPosition()
             onSeekConsumed()
@@ -241,14 +249,14 @@ internal fun VideoCompositionPreviewStage(
                     }
                 },
         ) {
-            AndroidView(
-                factory = { ctx ->
-                    SurfaceView(ctx).also { sv ->
-                        compositionPlayer.setVideoSurfaceView(sv)
-                    }
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
+            key(compositionPlayer) {
+                AndroidView(
+                    factory = { ctx ->
+                        SurfaceView(ctx).also { sv -> compositionPlayer.setVideoSurfaceView(sv) }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
 
             if (showSafeZone) {
                 SafeZoneGuideOverlay(plan = plan)
@@ -273,7 +281,7 @@ internal fun VideoCompositionPreviewStage(
             }
         }
 
-        // Subtle top-left WYSIWYG engine pill & top-right compare-original toggle
+        // Subtle top-left WYSIWYG engine pill
         Row(
             modifier = Modifier
                 .align(Alignment.TopStart)
@@ -291,21 +299,7 @@ internal fun VideoCompositionPreviewStage(
             )
         }
 
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(AgclioDesign.spacing.sm)
-                .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.52f))
-                .clickable { onComparingChanged(true) }
-                .padding(horizontal = 10.dp, vertical = 4.dp),
-        ) {
-            Text(
-                text = "对比原片",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                color = Color.White,
-            )
-        }
+
     }
 }
 

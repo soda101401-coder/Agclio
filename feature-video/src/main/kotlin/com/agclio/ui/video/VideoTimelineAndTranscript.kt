@@ -61,15 +61,13 @@ import com.agclio.ui.designsystem.dsSoftSelectedFill
 internal fun VideoCompactTimeline(
     plan: EditPlan,
     currentSourceMs: Long,
+    currentOutputMs: Long,
     isComparingOriginal: Boolean,
     onSeekToSourceMs: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val totalSrcMs = plan.probe.durationMs.coerceAtLeast(1L)
-    val currentOutMs = remember(plan, currentSourceMs) {
-        VideoStudioUiLogic.mapSourceToOutputMs(plan, currentSourceMs)
-    }
-    val displayCurrent = if (isComparingOriginal) currentSourceMs else currentOutMs
+    val displayCurrent = if (isComparingOriginal) currentSourceMs else currentOutputMs
     val displayTotal = if (isComparingOriginal) totalSrcMs else plan.stats.outputDurationMs.coerceAtLeast(1L)
 
     val keptColor = dsHighContrastFill()

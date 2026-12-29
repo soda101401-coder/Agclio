@@ -57,6 +57,19 @@ class VideoStudioUiLogicTest {
     }
 
     @Test
+    fun outputSeekKeepsRepeatedSourceTimestampsOnTheirOwnAssets() {
+        val plan = samplePlan.copy(keptSegments = listOf(
+            KeptSegment(index = 0, srcStartMs = 0, srcEndMs = 4000, outStartMs = 0, outEndMs = 4000),
+            KeptSegment(index = 1, assetId = "broll", srcStartMs = 0, srcEndMs = 2000, outStartMs = 4000, outEndMs = 6000),
+            KeptSegment(index = 2, srcStartMs = 4000, srcEndMs = 8000, outStartMs = 6000, outEndMs = 8000, speed = 2f),
+        ))
+        assertEquals(1 to 1000L, VideoStudioUiLogic.resolveOutputPlaylistPosition(plan, 5000L))
+        assertEquals(1 to 0L, VideoStudioUiLogic.resolveOutputPlaylistPosition(plan, 4000L))
+        assertEquals(2 to 2000L, VideoStudioUiLogic.resolveOutputPlaylistPosition(plan, 7000L))
+        assertEquals(2 to 4000L, VideoStudioUiLogic.resolveOutputPlaylistPosition(plan, 8000L))
+    }
+
+    @Test
     fun resolvesActiveCaptionSegmentAndToken() {
         assertEquals("开始吧", VideoStudioUiLogic.findActiveCaption(samplePlan, 2100L)?.text)
         assertNull(VideoStudioUiLogic.findActiveCaption(samplePlan, 1250L))
