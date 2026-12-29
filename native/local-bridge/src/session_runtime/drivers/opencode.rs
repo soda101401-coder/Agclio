@@ -16,6 +16,8 @@ use crate::{
 };
 #[path = "opencode_recovery.rs"]
 mod recovery;
+#[path = "opencode_live_controls.rs"]
+mod live_controls;
 #[path = "opencode_usage_capture.rs"]
 mod usage_capture;
 #[path = "opencode_usage_sample.rs"]
@@ -255,14 +257,19 @@ impl OpenCodeDriver {
         let profile = profile.to_owned();
         let generation = generation.map(str::to_owned);
         let owners = self.owners.clone();
+        let configs = self.configs.clone();
         let proxy = self.proxy.clone();
         tokio::spawn(async move {
             let project = |event: &Value| {
+                if live_controls::project_inventory(&store,&owners,&profile,generation.as_deref(),event){return;}
                 let mut owned=None;
                 if let Some(generation)=generation.as_ref(){
                     let Some(key)=opencode_event_key(&profile,event) else{return};
                     let Some(owner)=owners.lock().unwrap().get(&key).filter(|owner|&owner.generation==generation).cloned() else{return};
                     owned=Some((key,owner));
+                }
+                if let Some(key)=opencode_event_key(&profile,event){
+                    live_controls::project_selection(&store,&configs,&owners,&key,generation.as_deref(),event);
                 }
                 project_opencode_sse_event(&store,&profile,event);
                 if let Some((key,owner))=owned.as_ref(){
