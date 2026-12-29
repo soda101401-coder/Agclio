@@ -902,6 +902,14 @@ class VideoStudioController(
         applyPatch(EditPatch(ducking = state.request.ducking.copy(enabled = enabled)))
     }
 
+    fun setVoiceDenoiseEnabled(enabled: Boolean) {
+        applyPatch(EditPatch(voiceDenoise = enabled))
+    }
+
+    fun setVoiceDenoiseStrength(strength: Float) {
+        applyPatch(EditPatch(voiceDenoise = true, voiceDenoiseStrength = strength.coerceIn(0f, 1f)))
+    }
+
     fun setCropPreset(preset: CropPreset, fitMode: CropFitMode? = null) {
         val rect = VideoStudioUiLogic.cropRectForPreset(preset)
         applyPatch(

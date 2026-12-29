@@ -435,6 +435,8 @@ fun VideoStudioScreen(
                     onSelectShortFormPreset = controller::setShortFormPreset,
                     onSelectCaptionPreset = controller::setCaptionPreset,
                     onToggleDucking = controller::setDuckingEnabled,
+                    onToggleVoiceDenoise = controller::setVoiceDenoiseEnabled,
+                    onSetVoiceDenoiseStrength = controller::setVoiceDenoiseStrength,
                     onClearOverlays = controller::clearOverlays,
                     onClearPipTracks = controller::clearPipTracks,
                     onClearAudioTracks = controller::clearAudioTracks,

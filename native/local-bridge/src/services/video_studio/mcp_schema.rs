@@ -147,6 +147,8 @@ pub(super) fn tool_definitions() -> Value {
                 "removeAudioTrackIds": { "type": "array", "items": { "type": "string" } },
                 "clearAudioTracks": { "type": "boolean" },
                 "ducking": { "type": "object", "description": "Sidechain auto-ducking config ({enabled, attackMs, releaseMs, duckDb, speechThresholdDb})." },
+                "voiceDenoise": { "type": "boolean", "description": "Enable on-device GTCRN AI speech denoising on primary talking-head / detached voice tracks (default false)." },
+                "voiceDenoiseStrength": { "type": "number", "description": "GTCRN AI speech denoising blend strength in 0.0..1.0 (default 0.85)." },
                 "addOverlays": { "type": "array", "items": { "type": "object" }, "description": "Upsert timed title/callout/lower_third/watermark/sticker/image overlays with entranceAnim, mask, and keyframes." },
                 "removeOverlayIds": { "type": "array", "items": { "type": "string" } },
                 "clearOverlays": { "type": "boolean" },

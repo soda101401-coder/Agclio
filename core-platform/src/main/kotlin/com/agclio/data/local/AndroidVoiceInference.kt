@@ -5,6 +5,10 @@ import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig
+import com.k2fsa.sherpa.onnx.OfflineSpeechDenoiser
+import com.k2fsa.sherpa.onnx.OfflineSpeechDenoiserConfig
+import com.k2fsa.sherpa.onnx.OfflineSpeechDenoiserGtcrnModelConfig
+import com.k2fsa.sherpa.onnx.OfflineSpeechDenoiserModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig
@@ -48,6 +52,11 @@ object AndroidVoiceInference {
     private const val MAX_WINDOW_SEC = 25
     private const val VALLEY_SEARCH_SEC = 5
     private const val ORT_BATCH_CONFIG_NAME = "agclio-ort-batch-stt.cfg"
+    private const val GTCRN_MODEL_ASSET = "models/gtcrn_simple.onnx"
+
+    private val denoiseLock = Any()
+    private var speechDenoiser: OfflineSpeechDenoiser? = null
+    private var denoiseReleaseJob: Job? = null
 
     private val sttMutex = Mutex()
     private val batchSttMutex = Mutex()
@@ -740,6 +749,69 @@ object AndroidVoiceInference {
         }
     }.flowOn(Dispatchers.IO)
 
+    /**
+     * Synchronously denoises mono float PCM samples using the bundled 524 KB GTCRN ONNX model
+     * through `sherpa-onnx` [OfflineSpeechDenoiser], resampling the enhanced speech back to the
+     * exact input sample count so Media3 audio tracks remain sample-locked.
+     */
+    fun denoiseSpeechSync(
+        context: Context,
+        monoSamples: FloatArray,
+        sampleRate: Int,
+    ): FloatArray? {
+        if (monoSamples.isEmpty() || sampleRate <= 0) return monoSamples
+        return runCatching {
+            synchronized(denoiseLock) {
+                denoiseReleaseJob?.cancel()
+                val denoiser = speechDenoiser ?: OfflineSpeechDenoiser(
+                    assetManager = context.applicationContext.assets,
+                    config = OfflineSpeechDenoiserConfig(
+                        model = OfflineSpeechDenoiserModelConfig(
+                            gtcrn = OfflineSpeechDenoiserGtcrnModelConfig(model = GTCRN_MODEL_ASSET),
+                            numThreads = threads.coerceAtMost(2),
+                            debug = false,
+                            provider = "cpu",
+                        ),
+                    ),
+                ).also { speechDenoiser = it }
+                val out = denoiser.run(monoSamples, sampleRate)
+                scheduleDenoiseReleaseLocked()
+                resampleLinearToLength(out.samples, monoSamples.size)
+            }
+        }.getOrNull()
+    }
+
+    private fun scheduleDenoiseReleaseLocked() {
+        denoiseReleaseJob?.cancel()
+        denoiseReleaseJob = cleanup.launch {
+            delay(MODEL_IDLE_RELEASE_MS)
+            synchronized(denoiseLock) {
+                releaseDenoiserLocked()
+            }
+        }
+    }
+
+    private fun releaseDenoiserLocked() {
+        speechDenoiser?.release()
+        speechDenoiser = null
+    }
+
+    private fun resampleLinearToLength(input: FloatArray, targetLength: Int): FloatArray {
+        if (input.size == targetLength) return input
+        if (input.isEmpty() || targetLength <= 0) return FloatArray(targetLength)
+        if (input.size == 1) return FloatArray(targetLength) { input[0] }
+        val result = FloatArray(targetLength)
+        val scale = (input.size - 1).toDouble() / (targetLength - 1).coerceAtLeast(1).toDouble()
+        for (i in 0 until targetLength) {
+            val pos = i * scale
+            val lo = pos.toInt().coerceIn(0, input.lastIndex)
+            val hi = (lo + 1).coerceAtMost(input.lastIndex)
+            val frac = (pos - lo).toFloat()
+            result[i] = input[lo] + (input[hi] - input[lo]) * frac
+        }
+        return result
+    }
+
     fun releaseAfterUse() {
         cleanup.launch {
             ttsMutex.withLock {
@@ -749,6 +821,10 @@ object AndroidVoiceInference {
             sttMutex.withLock {
                 sttReleaseJob?.cancel()
                 releaseSttLocked()
+            }
+            synchronized(denoiseLock) {
+                denoiseReleaseJob?.cancel()
+                releaseDenoiserLocked()
             }
         }
     }

@@ -579,6 +579,8 @@ pub fn build_plan_with_assets(
         kept_segments,
         audio_tracks,
         ducking,
+        voice_denoise: req.voice_denoise,
+        voice_denoise_strength: req.voice_denoise_strength.clamp(0.0, 1.0),
         overlays,
         short_form_preset: req.short_form_preset,
         pip_tracks,

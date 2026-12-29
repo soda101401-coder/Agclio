@@ -383,6 +383,9 @@ object Media3VideoEngine {
 
             val audioProcessors = mutableListOf<AudioProcessor>()
             if (segHasAudio) {
+                if (context != null && plan.voiceDenoise && plan.voiceDenoiseStrength > 0.01f) {
+                    audioProcessors += VoiceDenoiseAudioProcessor(context, plan.voiceDenoiseStrength)
+                }
                 if (abs(seg.volume - 1f) > 1e-3f) {
                     audioProcessors += GainAndDuckingAudioProcessor(
                         baseGain = seg.volume,
@@ -460,6 +463,9 @@ object Media3VideoEngine {
                 val clipOutEnd = clip.outEndMs ?: (clip.outStartMs + (endMs - clip.srcStartMs).coerceAtLeast(0L))
                 val clipDurMs = (clipOutEnd - clip.outStartMs).coerceAtLeast(0L)
                 val processors = mutableListOf<AudioProcessor>()
+                if (context != null && plan.voiceDenoise && plan.voiceDenoiseStrength > 0.01f) {
+                    processors += VoiceDenoiseAudioProcessor(context, plan.voiceDenoiseStrength)
+                }
                 if (abs(clip.volume - 1f) > 1e-3f) {
                     processors += GainAndDuckingAudioProcessor(baseGain = clip.volume, clipDurationMs = clipDurMs)
                 }

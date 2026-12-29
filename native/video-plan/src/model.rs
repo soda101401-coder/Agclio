@@ -1021,6 +1021,10 @@ impl SafeZone {
     }
 }
 
+fn default_voice_denoise_strength() -> f32 {
+    0.85
+}
+
 fn default_true() -> bool {
     true
 }
@@ -1073,6 +1077,12 @@ pub struct EditRequest {
     /// Auto-ducking parameters applied to BGM tracks under speech.
     #[serde(default)]
     pub ducking: AudioDuckingConfig,
+    /// Enable on-device GTCRN AI speech denoising on primary / detached talking-head voice.
+    #[serde(default)]
+    pub voice_denoise: bool,
+    /// Dry/wet blend strength for GTCRN speech denoising (`0.0..=1.0`, default `0.85`).
+    #[serde(default = "default_voice_denoise_strength")]
+    pub voice_denoise_strength: f32,
     /// Timed title cards, callouts, lower thirds, watermarks, stickers, and image overlays.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub overlays: Vec<OverlayItem>,
@@ -1113,6 +1123,8 @@ impl Default for EditRequest {
             clip_ops: Vec::new(),
             audio_tracks: Vec::new(),
             ducking: AudioDuckingConfig::default(),
+            voice_denoise: false,
+            voice_denoise_strength: default_voice_denoise_strength(),
             overlays: Vec::new(),
             short_form_preset: ShortFormPreset::None,
             pip_tracks: Vec::new(),
@@ -1203,6 +1215,12 @@ pub struct EditPatch {
     /// Update auto-ducking parameters.
     #[serde(default)]
     pub ducking: Option<AudioDuckingConfig>,
+    /// Enable or disable on-device GTCRN AI speech denoising.
+    #[serde(default)]
+    pub voice_denoise: Option<bool>,
+    /// Update GTCRN speech denoising strength (`0.0..=1.0`).
+    #[serde(default)]
+    pub voice_denoise_strength: Option<f32>,
     /// Full replacement of overlays when `Some`.
     #[serde(default)]
     pub overlays: Option<Vec<OverlayItem>>,
@@ -1425,6 +1443,14 @@ impl EditRequest {
 
         if let Some(ducking) = patch.ducking {
             self.ducking = ducking.clamped();
+        }
+        if let Some(v) = patch.voice_denoise {
+            self.voice_denoise = v;
+        }
+        if let Some(s) = patch.voice_denoise_strength {
+            if s.is_finite() {
+                self.voice_denoise_strength = s.clamp(0.0, 1.0);
+            }
         }
 
         if patch.clear_overlays {
@@ -1656,6 +1682,12 @@ pub struct EditPlan {
     /// Sidechain ducking parameters applied to BGM under speech.
     #[serde(default)]
     pub ducking: AudioDuckingConfig,
+    /// On-device GTCRN AI speech denoising flag for primary / detached voice.
+    #[serde(default)]
+    pub voice_denoise: bool,
+    /// Dry/wet blend strength for GTCRN speech denoising (`0.0..=1.0`, default `0.85`).
+    #[serde(default = "default_voice_denoise_strength")]
+    pub voice_denoise_strength: f32,
     /// Timed visual overlays (title cards, callouts, lower thirds, watermarks, stickers, images).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub overlays: Vec<OverlayItem>,

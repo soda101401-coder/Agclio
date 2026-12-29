@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -218,6 +219,8 @@ internal fun VideoPackagingSheet(
     onSelectShortFormPreset: (ShortFormPreset) -> Unit,
     onSelectCaptionPreset: (CaptionPreset) -> Unit,
     onToggleDucking: (Boolean) -> Unit,
+    onToggleVoiceDenoise: (Boolean) -> Unit,
+    onSetVoiceDenoiseStrength: (Float) -> Unit,
     onClearOverlays: () -> Unit,
     onClearPipTracks: () -> Unit,
     onClearAudioTracks: () -> Unit,
@@ -294,6 +297,25 @@ internal fun VideoPackagingSheet(
                     checked = request.ducking.enabled,
                     onCheckedChange = onToggleDucking,
                 )
+                SheetRowDivider()
+                UniformToggleRow(
+                    title = "人声 AI 降噪（GTCRN 端侧）",
+                    checked = request.voiceDenoise,
+                    onCheckedChange = onToggleVoiceDenoise,
+                )
+                if (request.voiceDenoise) {
+                    var draftStrength by remember(request.voiceDenoiseStrength) {
+                        mutableFloatStateOf(request.voiceDenoiseStrength.coerceIn(0.2f, 1f))
+                    }
+                    LabeledSliderRow(
+                        label = "降噪强度",
+                        valueText = "${(draftStrength * 100f).toInt()}%",
+                        value = draftStrength,
+                        valueRange = 0.2f..1f,
+                        onValueChange = { draftStrength = it },
+                        onValueChangeFinished = { onSetVoiceDenoiseStrength(draftStrength) },
+                    )
+                }
                 if (plan.overlays.isNotEmpty() || plan.pipTracks.isNotEmpty() || plan.audioTracks.isNotEmpty()) {
                     SheetRowDivider()
                     Row(

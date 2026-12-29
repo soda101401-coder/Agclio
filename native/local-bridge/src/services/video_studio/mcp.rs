@@ -326,6 +326,8 @@ pub(super) async fn handle_mcp_tool(
                 "assets": snap.plan.assets,
                 "audioTracks": snap.plan.audio_tracks,
                 "ducking": snap.plan.ducking,
+                "voiceDenoise": snap.plan.voice_denoise,
+                "voiceDenoiseStrength": snap.plan.voice_denoise_strength,
                 "overlays": snap.plan.overlays,
                 "shortFormPreset": snap.plan.short_form_preset,
                 "pipTracks": snap.plan.pip_tracks,
