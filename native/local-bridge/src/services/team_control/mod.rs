@@ -15,6 +15,7 @@ pub mod mailbox;
 pub mod model;
 mod dispatch;
 mod admission;
+pub(crate) mod direct_mail;
 mod nodes;
 mod group_files;
 mod chat_routing;

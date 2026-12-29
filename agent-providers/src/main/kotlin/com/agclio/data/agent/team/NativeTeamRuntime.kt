@@ -318,7 +318,10 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         }
         jobScope.launch {
             controlChannel.events.collect { event ->
-                if (event.kind == "wakeup_batch_flushed" || event.kind == "mailbox_enqueued") {
+                // Rust may already hold the exclusive dispatch claim. Only wake the
+                // Android host for mail still queued (including a safe fallback).
+                if (event.kind == "wakeup_batch_flushed" ||
+                    (event.kind == "mailbox_enqueued" && event.payload.optString("status") != "DISPATCHING")) {
                     val recipientId = event.payload.optString("recipient_session_id").takeIf { it.isNotBlank() }
                     if (recipientId != null) {
                         jobScope.launch { drainMailboxForRecipient(recipientId) }

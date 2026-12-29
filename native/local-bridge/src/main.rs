@@ -541,10 +541,11 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             app = app.merge(model_routes);
             protected = protected.merge(app_routes);
             capabilities.push("mcp-team");
-            let tc_plane = services::team_control::TeamControlPlane::new(home_dir.clone(), services.ws_hub.clone());
+            let tc_plane = Arc::new(services::team_control::TeamControlPlane::new(home_dir.clone(), services.ws_hub.clone()));
             if let Err(err) = tc_plane.load_and_recover() {
                 eprintln!("[agclio:main] team control plane recovery warning: {err}");
             }
+            state.attach_control_plane(&tc_plane);
             protected = protected.merge(tc_plane.routes());
             capabilities.push("team-control-v1");
             team_control_plane = Some(tc_plane);
@@ -717,7 +718,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                 agy_hub: agy_hub_inventory,
                 dsh,
                 acp,
-                team_control: team_control_plane.clone(),
+                team_control: team_control_plane.as_ref().map(|plane| (**plane).clone()),
             };
             residency_inventory = Some(services_inventory.clone());
             protected = protected.merge(

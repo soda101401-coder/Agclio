@@ -175,9 +175,11 @@ pub struct TeamMcpState {
     tokens: Arc<Mutex<HashMap<String, SessionTokenRecord>>>,
     pending: Arc<Mutex<HashMap<String, PendingToolCall>>>,
     timeout: Duration,
+    control: Arc<std::sync::OnceLock<std::sync::Weak<super::team_control::TeamControlPlane>>>,
 }
 
 impl TeamMcpState {
+    pub(crate) fn attach_control_plane(&self, plane:&Arc<super::team_control::TeamControlPlane>){ let _=self.control.set(Arc::downgrade(plane)); }
     pub(crate) fn has_pending_tool_calls(&self)->bool{self.pending.try_lock().map_or(true,|p|!p.is_empty())}
     pub fn new(ws_hub: ws_hub::WsHub) -> Self {
         Self::with_timeout(ws_hub, Duration::from_secs(DEFAULT_TOOL_TIMEOUT_SECS))
@@ -229,6 +231,7 @@ impl TeamMcpState {
             provider_hosts: Arc::new(Mutex::new(HashMap::new())),
             tokens: Arc::new(Mutex::new(HashMap::new())),
             pending: Arc::new(Mutex::new(HashMap::new())),
+            control: Arc::default(),
             timeout,
         }
     }
@@ -779,6 +782,21 @@ pub async fn team_mcp(
                 if !member.live(write){return mcp_tool_result(id,"The native team member is not live or permitted for this operation.".to_owned(),None,true)}
                 Some(member.receipt())
             } else { None };
+
+            if tool_name == "send_to_agent" {
+                if let (Some(binding),Some(plane))=(native_root.as_ref(),state.control.get().and_then(|weak|weak.upgrade())) {
+                    let current={
+                        let tokens=state.tokens.lock().unwrap_or_else(|e|e.into_inner());
+                        tokens.get(&caller_session_id).is_some_and(|r|
+                            session.native_root.as_ref().is_none_or(|scope|r.native_root.as_ref().is_some_and(|owned|Arc::ptr_eq(owned,scope))) &&
+                            session.native_member.as_ref().is_none_or(|scope|r.native_member.as_ref().is_some_and(|owned|Arc::ptr_eq(owned,scope))))
+                    };
+                    if !current {return mcp_tool_result(id,"The native team caller has retired.".to_owned(),None,true);}
+                    if let Some(reply)=super::team_control::direct_mail::try_send_native_mail(&plane,binding,&arguments).await {
+                        return mcp_tool_result(id,reply.text,reply.structured,!reply.ok);
+                    }
+                }
+            }
 
             let request_id = next_request_id();
             let created_at_ms = now_ms();
