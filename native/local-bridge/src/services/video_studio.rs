@@ -18,7 +18,7 @@ use std::fs;
 use std::hash::{BuildHasher, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use axum::extract::{DefaultBodyLimit, Path as AxumPath, Query, State};
@@ -133,7 +133,7 @@ struct VideoStudioState {
     bgm_lock: Arc<Mutex<()>>,
     host_requests: Option<HostRequests>,
     jobs: jobs::ExportJobs,
-    host_work: Arc<AtomicUsize>,
+    host_work: crate::session_runtime::work_admission::NativeWorkAdmission,
 }
 
 #[derive(Debug, Deserialize)]
@@ -176,7 +176,7 @@ pub(super) struct AddAssetBody {
     pub(super) audio_profile: Option<AudioProfile>,
 }
 
-pub(super) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf, workspace_root: PathBuf, ws_hub: WsHub, host_requests: Option<HostRequests>, host_work: Arc<AtomicUsize>) -> Router<S> {
+pub(super) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf, workspace_root: PathBuf, ws_hub: WsHub, host_requests: Option<HostRequests>, host_work: crate::session_runtime::work_admission::NativeWorkAdmission) -> Router<S> {
     let store_dir = home_dir.join(".agclio").join("video-studio");
     let skill_home = home_dir.clone();
     // Provision the built-in `video-edit` skill asynchronously off the Tokio worker thread.

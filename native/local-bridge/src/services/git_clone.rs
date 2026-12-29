@@ -114,7 +114,7 @@ pub(super) async fn route(headers: HeaderMap, Json(req): Json<CloneRequest>) -> 
     };
     let streaming = headers.get(header::ACCEPT).and_then(|v| v.to_str().ok()) == Some("application/x-ndjson");
     let (tx, mut rx) = mpsc::channel(32);
-    let work = binding.reserve_work();
+    let work = match binding.reserve_work(){Ok(lease)=>lease,Err(e)=>return action_response(Err(e.to_string()))};
     tokio::spawn(async move {
         let _work = work;
         let result = clone_bound(binding, stamp.as_ref(), &root, &url, &name, &tx).await

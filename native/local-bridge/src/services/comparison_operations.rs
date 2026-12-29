@@ -55,7 +55,7 @@ async fn execute(s: Service, headers: HeaderMap, req: Request) -> Result<Value, 
         .clone()
         .try_lock_owned()
         .map_err(|_| DriverError::conflict("Comparison operation already running"))?;
-    let _active = s.runtime.command_lease();
+    let _active = s.runtime.command_lease()?;
     if s.runtime.is_shutting_down() {
         return Err(DriverError::unavailable("Bridge is shutting down"));
     }

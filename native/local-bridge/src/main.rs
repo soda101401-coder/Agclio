@@ -587,7 +587,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                 capabilities.push("device-token-usage-v1");
             }
         }
-        services.git_work = session_builder.native_work_counter();
+        services.native_work = session_builder.native_work_admission();
         let host_requests_for_providers = services.host_requests.clone();
         if let Some(ref broker) = host_requests_for_providers {
             app = app.merge(broker.phone_model_routes(address));

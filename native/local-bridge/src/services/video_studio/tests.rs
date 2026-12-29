@@ -13,7 +13,7 @@ pub(super) fn test_state(dir: &Path) -> VideoStudioState {
         bgm_lock: Arc::new(Mutex::new(())),
         host_requests: Some(HostRequests::new("a".repeat(64)).unwrap()),
         jobs: jobs::ExportJobs::default(),
-        host_work: Arc::new(AtomicUsize::new(0)),
+        host_work: Default::default(),
     }
 }
 

@@ -41,12 +41,13 @@ pub(super) async fn execute(State(rt):State<SessionRuntime>,headers:HeaderMap,Js
     if !req.valid(){return err_response(DriverError::bad_request("Invalid scheduled run or native target"));}
     let ctx=match transport_context(&headers,Some(req.profile.clone()),Some(req.runtime_id.clone())){Ok(v)=>v,Err(e)=>return err_response(e)};
     if rt.is_shutting_down(){return err_response(DriverError::unavailable("Host is shutting down"));}
+    let lease=match rt.command_lease(){Ok(lease)=>lease,Err(e)=>return err_response(e)};
     let limit=Duration::from_millis(req.timeout_ms);
     if let Err(e)=rt.voice.turns.reserve_scheduled(&ctx,&req.run_id,limit){return err_response(e);}
     // An HTTP disconnect must not abandon a live native task. This bounded
     // Rust future keeps the host lease and still reaches exact cancellation.
     match tokio::spawn(async move{
-    let _lease=rt.command_lease();
+    let _lease=lease;
     // The deadline includes native startup, create and send. A cancelled HTTP
     // operation is not a reason to retry a command whose native receipt is absent.
     let result=tokio::time::timeout(limit,async {

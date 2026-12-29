@@ -436,7 +436,7 @@ mod tests {
             bgm_lock: Arc::new(Mutex::new(())),
             host_requests: None,
             jobs: jobs::ExportJobs::default(),
-            host_work: Arc::new(AtomicUsize::new(0)),
+            host_work: Default::default(),
         };
 
         let created = capture_snapshot(

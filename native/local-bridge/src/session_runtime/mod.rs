@@ -15,6 +15,7 @@ pub(crate) mod provider_capabilities;
 mod provider_selection;
 mod external_mcp;
 pub(crate) mod design_preview;
+pub(crate) mod work_admission;
 mod queue_projection;
 mod draft_controls;
 pub mod store;
@@ -137,16 +138,14 @@ pub struct SessionRuntime {
     turn_receipts: Arc<turn_receipts::TurnReceiptStore>,
     memory_jobs: memory_jobs::MemoryJobs,
     memory_recall: memory_recall::RecallTracker,
-    active_commands:Arc<std::sync::atomic::AtomicUsize>,
-    idle_admission: Arc<std::sync::Mutex<()>>,
+    active_work: work_admission::NativeWorkAdmission,
     voice: crate::voice_service::VoiceService,
     workspace_root:Option<std::path::PathBuf>,
     workspace_gate:Arc<tokio::sync::RwLock<()>>,
     team_workspace_leases:Option<Arc<dyn Fn(Option<&str>,&str)->bool+Send+Sync>>,
 }
 
-pub(crate) struct CommandLease(Arc<std::sync::atomic::AtomicUsize>);
-impl Drop for CommandLease{fn drop(&mut self){self.0.fetch_sub(1,std::sync::atomic::Ordering::AcqRel);}}
+pub(crate) type CommandLease = work_admission::WorkLease;
 impl Default for SessionRuntime {
     fn default() -> Self {
         Self::builder().build()
@@ -165,7 +164,7 @@ impl SessionRuntime {
             lifecycle: Arc::new(std::sync::RwLock::new(RuntimeLifecyclePolicy::default())),lifecycle_path:None,
             runtime_status: None,
             host_requests: None,workspace_root:None,team_workspace_leases:None,host_work:None,
-            active_commands:Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            active_work:Default::default(),
         }
     }
 
@@ -180,34 +179,31 @@ impl SessionRuntime {
             lifecycle: Arc::new(std::sync::RwLock::new(load_runtime_policy(&home_dir))),lifecycle_path:Some(home_dir.join("runtime-lifecycle-policy.json")),
             runtime_status: None,
             host_requests: None,workspace_root:None,team_workspace_leases:None,host_work:None,
-            active_commands:Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            active_work:Default::default(),
         }
     }
 
-    pub(crate) fn command_lease(&self)->CommandLease{
-        let _admission=self.idle_admission.lock().unwrap_or_else(|e|e.into_inner());
-        self.active_commands.fetch_add(1,std::sync::atomic::Ordering::AcqRel);
-        CommandLease(self.active_commands.clone())
+    pub(crate) fn command_lease(&self)->Result<CommandLease,DriverError>{
+        self.active_work.acquire().ok_or_else(||DriverError::unavailable("Native runtime is retiring; reconnect"))
     }
 
     /// Native idle retirement closes admission before any subsequent command
     /// can commit work. The explicit user shutdown remains a separate action.
     pub(crate) fn begin_idle_shutdown(&self, profile: &str, shutdown: &tokio::sync::watch::Sender<bool>) -> bool {
-        let _admission = self.idle_admission.lock().unwrap_or_else(|e| e.into_inner());
-        let receipt = self.host_idle_receipt();
-        if receipt["canRetire"] != true || receipt["profile"].as_str() != Some(profile) {
-            return false;
-        }
-        if !self.host_requests.as_ref().and_then(|h|h.observed_activity()).is_some_and(|a|
-            !a.foreground && !a.external_work && a.profile == profile) { return false; }
+        if !self.active_work.close_if_idle(|| {
+            let receipt = self.host_idle_receipt();
+            receipt["canRetire"] == true && receipt["profile"].as_str() == Some(profile) &&
+                self.host_requests.as_ref().and_then(|h|h.observed_activity()).is_some_and(|a|
+                    !a.foreground && !a.external_work && a.profile == profile)
+        }) { return false; }
         shutdown.send_replace(true);
         true
     }
-    pub(crate) fn independent_host_work(&self)->bool{self.active_commands.load(std::sync::atomic::Ordering::Acquire)>0||self.auth.has_signing_in()||self.host_requests.as_ref().is_some_and(|b|b.has_pending_work())||self.host_work.as_ref().is_some_and(|f|f())}
+    pub(crate) fn independent_host_work(&self)->bool{self.active_work.is_active()||self.auth.has_signing_in()||self.host_requests.as_ref().is_some_and(|b|b.has_pending_work())||self.host_work.as_ref().is_some_and(|f|f())}
     fn host_idle_receipt(&self)->serde_json::Value{
         let activity=self.host_requests.as_ref().and_then(|b|b.observed_activity());let pending=self.host_requests.as_ref().is_some_and(|b|b.has_pending_work());
-        let active_sessions=[ProviderId::Codex,ProviderId::Claude,ProviderId::Opencode,ProviderId::Acp,ProviderId::Agy,ProviderId::Dsh].into_iter().any(|p|self.store.provider_has_active_work(p));
-        let active_commands=self.active_commands.load(std::sync::atomic::Ordering::Acquire)>0;let team=self.host_work.as_ref().is_some_and(|f|f());let auth=self.auth.has_signing_in();
+        let active_sessions=self.store.any_active_work();
+        let active_commands=self.active_work.is_active();let team=self.host_work.as_ref().is_some_and(|f|f());let auth=self.auth.has_signing_in();
         let external=activity.as_ref().is_none_or(|a|a.external_work);
         let android=self.host_requests.as_ref().is_some_and(|b|b.has_android_binding());
         // Read the existing selection only to refuse Bridge retirement. Android
@@ -342,7 +338,7 @@ impl SessionRuntime {
 }
 
 pub struct SessionRuntimeBuilder {
-    active_commands:Arc<std::sync::atomic::AtomicUsize>,
+    active_work:work_admission::NativeWorkAdmission,
     workspace_root:Option<std::path::PathBuf>,
     team_workspace_leases:Option<Arc<dyn Fn(Option<&str>,&str)->bool+Send+Sync>>,
     store: SessionStore,
@@ -359,7 +355,7 @@ pub struct SessionRuntimeBuilder {
 }
 
 impl SessionRuntimeBuilder {
-    pub(crate) fn native_work_counter(&self)->Arc<std::sync::atomic::AtomicUsize>{self.active_commands.clone()}
+    pub(crate) fn native_work_admission(&self)->work_admission::NativeWorkAdmission{self.active_work.clone()}
     pub(crate) fn with_host_work(mut self,check:Arc<dyn Fn()->bool+Send+Sync>)->Self{self.host_work=Some(check);self}
     pub fn with_workspace_root(mut self,root:std::path::PathBuf)->Self{self.workspace_root=Some(root);self}
     pub(crate) fn with_team_workspace_leases(mut self,leases:Arc<dyn Fn(Option<&str>,&str)->bool+Send+Sync>)->Self{self.team_workspace_leases=Some(leases);self}
@@ -385,7 +381,7 @@ impl SessionRuntimeBuilder {
         self
     }
 
-    pub fn with_host_requests(mut self,broker:host_requests::HostRequests)->Self {self.host_requests=Some(broker);self}
+    pub fn with_host_requests(mut self,broker:host_requests::HostRequests)->Self {self.active_work=broker.work_admission();self.host_requests=Some(broker);self}
 
     pub fn with_runtime_status(
         mut self,
@@ -412,8 +408,7 @@ impl SessionRuntimeBuilder {
             turn_receipts: Arc::new(receipts),
             memory_jobs,
             memory_recall: memory_recall::RecallTracker::default(),
-            active_commands:self.active_commands,
-            idle_admission:Arc::new(std::sync::Mutex::new(())),
+            active_work:self.active_work,
             voice: crate::voice_service::VoiceService::default(),
         }
     }
@@ -902,7 +897,7 @@ async fn list_sessions(
     headers: HeaderMap,
     Query(query): Query<ListQuery>,
 ) -> Response {
-    let _active=runtime.command_lease();
+    let _active=match runtime.command_lease(){Ok(lease)=>lease,Err(e)=>return err_response(e)};
     let ctx = match transport_context(&headers, query.profile, query.runtime_id) {
         Ok(c) => c,
         Err(e) => return err_response(e),
@@ -1227,7 +1222,7 @@ pub(crate) async fn dispatch_comparison_task(runtime: &SessionRuntime, headers: 
 fn begin_command(runtime: &SessionRuntime, headers: &HeaderMap, query: CommandQuery,
     allows_shutdown: bool, target: Option<(ProviderId, &str)>,
 ) -> Result<(CommandLease, DriverContext), DriverError> {
-    let active = runtime.command_lease();
+    let active = runtime.command_lease()?;
     if runtime.is_shutting_down() && !allows_shutdown {
         return Err(DriverError::unavailable("Bridge is shutting down"));
     }

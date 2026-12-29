@@ -7,7 +7,7 @@ use axum::{extract::{DefaultBodyLimit, Query, State, ws::{WebSocket, WebSocketUp
 use serde::Deserialize;
 use serde_json::{json,Value};
 use std::{collections::{BTreeMap,HashMap},io,path::{Path,PathBuf},
-    sync::{Arc,Mutex as ShortMutex,atomic::{AtomicBool,AtomicI64,AtomicU8,AtomicUsize,Ordering}},time::Duration};
+    sync::{Arc,Mutex as ShortMutex,atomic::{AtomicBool,AtomicI64,AtomicU8,Ordering}},time::Duration};
 use tokio::{io::AsyncReadExt,sync::{Mutex,watch}};
 use url::Url;
 
@@ -79,14 +79,14 @@ impl Server {
 }
 impl Drop for Server { fn drop(&mut self){self.stop();} }
 struct Inner {
-    core:PathBuf,projects:PathBuf,host:HostRequests,work:Arc<AtomicUsize>,
+    core:PathBuf,projects:PathBuf,host:HostRequests,work:crate::session_runtime::work_admission::NativeWorkAdmission,
     servers:ShortMutex<HashMap<String,Arc<Server>>>,
     start:ShortMutex<HashMap<Scope,std::sync::Weak<Mutex<()>>>>,
 }
 #[derive(Clone)]
 struct Lsp(Arc<Inner>);
 
-pub(super) fn routes<S:Clone+Send+Sync+'static>(projects:PathBuf,broker:Option<HostRequests>,work:Arc<AtomicUsize>)->Router<S>{
+pub(super) fn routes<S:Clone+Send+Sync+'static>(projects:PathBuf,broker:Option<HostRequests>,work:crate::session_runtime::work_admission::NativeWorkAdmission)->Router<S>{
     let (Some(core),Some(host))=(crate::bootstrap::runtime_core(),broker.filter(|h|h.has_android_binding())) else{return Router::new()};
     let state=Lsp(Arc::new(Inner{core:PathBuf::from(core),projects,host,work,
         servers:ShortMutex::new(HashMap::new()),start:ShortMutex::new(HashMap::new())}));
@@ -196,6 +196,7 @@ impl Lsp {
     }
 
     async fn start_server(&self,scope:Scope,stamp:Value,id:&str)->io::Result<Arc<Server>>{
+        let work=self.0.work.acquire_io()?;
         let record=runtime_stdio::fresh_execution_record(id)?;
         let frame=serde_json::to_vec(&json!({"argv":scope.argv,"env":scope.env,"owned_tree":true})).map_err(io::Error::other)?;
         if frame.len()>256*1024{return Err(err("LSP launch plan too large"))}
@@ -215,9 +216,9 @@ impl Lsp {
         }));
         // Do not block the protocol on stderr, and never retain arbitrary workspace/server logs.
         let stderr_task=tokio::spawn(async move { let mut buffer=[0u8;4096]; while stderr.read(&mut buffer).await.unwrap_or(0)>0 {} });
-        let work=self.0.work.clone(); work.fetch_add(1,Ordering::AcqRel);
         let monitor_rpc=rpc.clone();let monitor_docs=docs.clone();let weak=Arc::downgrade(&self.0);let monitor_id=id.to_owned();
         tokio::spawn(async move {
+            let _work=work;
             tokio::select!{_ = child.wait()=>{},_ = monitor_rpc.stop.notified()=>{let _=runtime_stdio::terminate(&mut child).await;}}
             monitor_rpc.disconnected().await;
             for doc in monitor_docs.lock().unwrap_or_else(|e|e.into_inner()).values(){
@@ -225,7 +226,6 @@ impl Lsp {
                 doc.diagnostics.send_replace(json!({"closed":true,"diagnostics":[]}));
             }
             reader_task.abort();stderr_task.abort();
-            work.fetch_sub(1,Ordering::AcqRel);
             if let Some(state)=weak.upgrade(){state.servers.lock().unwrap_or_else(|e|e.into_inner()).remove(&monitor_id);}
         });
         let initialize=rpc.request("initialize",json!({"processId":null,"rootUri":root_uri,"workspaceFolders":[{"uri":root_uri,"name":"workspace"}],

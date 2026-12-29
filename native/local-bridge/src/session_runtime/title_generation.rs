@@ -47,10 +47,11 @@ fn reserve(store:&SessionStore,key:&SessionKey)->bool {
 /// reserved once before spawning; all native generation is off the send path.
 pub(super) fn after_accepted(runtime:&SessionRuntime,ctx:&DriverContext,key:&SessionKey,
     driver:Arc<dyn ProviderDriver>,description:String) {
+    let Ok(lease)=runtime.command_lease()else{return;};
     if !reserve(&runtime.store,key){return;}
     let runtime=runtime.clone();let ctx=ctx.clone();let key=key.clone();
     tokio::spawn(async move {
-        let _active=runtime.command_lease();
+        let _active=lease;
         if !runtime.store.inspect_snapshot(&key,unclaimed).unwrap_or(false) {return;}
         let Some(request)=driver.automatic_title(&ctx,&key,&description) else{return;};
         // If native generation fails, keep the immediate display seed and the

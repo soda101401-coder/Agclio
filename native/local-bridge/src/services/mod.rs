@@ -54,7 +54,7 @@ pub struct PublicServices {
     pub projects_dir: PathBuf,
     pub ws_hub: ws_hub::WsHub,
     pub(crate) host_requests: Option<crate::session_runtime::host_requests::HostRequests>,
-    pub(crate) git_work: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    pub(crate) native_work: crate::session_runtime::work_admission::NativeWorkAdmission,
 }
 
 impl PublicServices {
@@ -65,7 +65,7 @@ impl PublicServices {
             projects_dir,
             ws_hub: ws_hub::WsHub::new(),
             host_requests: None,
-            git_work: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            native_work: Default::default(),
         }
     }
 
@@ -140,7 +140,7 @@ impl PublicServices {
             .route("/artifacts/{*path}", get(fs::serve_artifact))
             .with_state(fs_state);
 
-        let git_runtime = git_runtime::GitRuntime::new(self.projects_dir.clone()).with_host_requests(self.host_requests.clone()).with_work_counter(self.git_work.clone());
+        let git_runtime = git_runtime::GitRuntime::new(self.projects_dir.clone()).with_host_requests(self.host_requests.clone()).with_work_admission(self.native_work.clone());
         let git_router = Router::new()
             .route("/api/git/status", get(git::git_status))
             .route("/api/git/init", post(git::git_init))
@@ -183,7 +183,7 @@ impl PublicServices {
             .route("/api/local/git/bind", post(git_runtime::GitRuntime::bind))
             .with_state(git_runtime);
 
-        let checkpoint_runtime=git_runtime::GitRuntime::new(self.projects_dir.clone()).with_work_counter(self.git_work.clone());
+        let checkpoint_runtime=git_runtime::GitRuntime::new(self.projects_dir.clone()).with_work_admission(self.native_work.clone());
         checkpoint_runtime.start_checkpoint_maintenance(shared_state.clone());
         let checkpoint_router=Router::new()
             .route("/api/checkpoints/{*route}",any(mcp_memory::checkpoints_dispatch))
@@ -224,7 +224,7 @@ impl PublicServices {
         let conversation_catalog_router =
             conversation_catalog::routes(self.home_dir.clone(), self.ws_hub.clone());
 
-        let video_router = video_studio::routes(self.home_dir.clone(), self.projects_dir.clone(), self.ws_hub.clone(), self.host_requests.clone(), self.git_work.clone());
+        let video_router = video_studio::routes(self.home_dir.clone(), self.projects_dir.clone(), self.ws_hub.clone(), self.host_requests.clone(), self.native_work.clone());
 
         let ws_router = Router::new()
             .route("/ws", get(ws_hub::serve_ws))
@@ -233,7 +233,7 @@ impl PublicServices {
         Router::new()
             .merge(projects_router)
             .merge(fs_router)
-            .merge(lsp_host::routes(self.projects_dir.clone(), self.host_requests.clone(), self.git_work.clone()))
+            .merge(lsp_host::routes(self.projects_dir.clone(), self.host_requests.clone(), self.native_work.clone()))
             .merge(git_router)
             .merge(git_binding_router)
             .merge(shared_router)

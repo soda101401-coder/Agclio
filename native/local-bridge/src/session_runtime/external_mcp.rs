@@ -111,8 +111,7 @@ fn agents(rt:&SessionRuntime,q:&Request)->Result<Vec<Value>,DriverError>{
             "requires_target":matches!(p,ProviderId::Acp),"enabled":selected})
     }).collect())
 }
-async fn worker(rt:SessionRuntime,h:HeaderMap,q:Request,host:HostRequests,stamp:Value,p:PathBuf,mut r:Intent,ctx:DriverContext){
-    let _lease=rt.command_lease();
+async fn worker(rt:SessionRuntime,h:HeaderMap,q:Request,host:HostRequests,stamp:Value,p:PathBuf,mut r:Intent,ctx:DriverContext,_lease:super::CommandLease){
     let deadline=Duration::from_secs(480);
     let attempt=tokio::time::timeout(deadline,async {
         fence(&host,&stamp)?;
@@ -173,7 +172,8 @@ async fn run(rt:&SessionRuntime,h:&HeaderMap,q:&Request,host:&HostRequests,stamp
         let r=Intent{fingerprint:fingerprint.clone(),epoch:rt.store.bridge_epoch(),txn:txn(id),profile:q.profile.clone(),runtime_id:q.runtime_id.clone(),agent,
             session_id:existing.map(|s|s.key.conversation_id),install_identity:q.install_identity.clone(),result:json!({"status":"starting"})};
         fence(host,stamp)?;
-        if reserve(&p,&r)?{tokio::spawn(worker(rt.clone(),h.clone(),q.clone(),host.clone(),stamp.clone(),p.clone(),r,ctx));}
+        let lease=rt.command_lease()?;
+        if reserve(&p,&r)?{tokio::spawn(worker(rt.clone(),h.clone(),q.clone(),host.clone(),stamp.clone(),p.clone(),r,ctx,lease));}
         else if read(&p)?.is_none_or(|other|other.fingerprint!=fingerprint){return Err(DriverError::conflict("Concurrent request_id reservation differs"));}
     }
     let wait=q.args["wait_seconds"].as_u64().unwrap_or(10).min(25);

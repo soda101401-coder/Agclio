@@ -370,7 +370,7 @@ impl MemoryJobs{
             // No model launch, selected-environment wait, or UI state is needed.
             // The native receipt pinned the original profile and project; the
             // existing app-owned shared profile store is the sole write authority.
-            let _lease=rt.command_lease();
+            let Ok(_lease)=rt.command_lease()else{return Ok(());};
             if rt.is_shutting_down(){return Ok(())}
             let home=rt.store.sync().ok_or_else(||io::Error::other("Memory store unavailable"))?.home_dir();
             let (saved,errors)=mcp_memory::apply_explicit_memory(home,&job.key.profile,&job.config.namespace,&job.config.agent,&project,&blocks)?;
@@ -382,7 +382,7 @@ impl MemoryJobs{
         // and both installation and executor identity must still match.
         let Ok(stamp)=broker.selected_runtime_stamp(&job.key.profile,&job.config.runtime_id).await else{return Ok(())};
         if !same_scope(&job.stamp,&stamp){return self.finish(path,&mut job,"scope_changed",0)}
-        let _lease=rt.command_lease();
+        let Ok(_lease)=rt.command_lease()else{return Ok(());};
         // The queue may have been discovered just as native idle retirement
         // closed admission. Keep its durable state ready for the next wake.
         if rt.is_shutting_down(){return Ok(())}
@@ -471,7 +471,7 @@ pub(super) async fn test(State(rt):State<SessionRuntime>,headers:HeaderMap,Json(
     let profile=match crate::services::storage::resolve_profile(&headers){Ok(p)=>p,Err(e)=>return super::err_response(DriverError::bad_request(e.to_string()))};
     let Some(broker)=rt.host_requests.as_ref()else{return super::err_response(DriverError::unavailable("OpenCode host unavailable"))};
     let stamp=match broker.selected_runtime_stamp(&profile,&config.runtime_id).await{Ok(s)=>s,Err(e)=>return super::err_response(e)};
-    let _lease=rt.command_lease();
+    let _lease=match rt.command_lease(){Ok(lease)=>lease,Err(e)=>return super::err_response(e)};
     match generate(broker,&profile,&config,&stamp,"Connectivity check: return exactly []",true).await{
         Ok((model,_))=>Json(json!({"success":true,"model":model})).into_response(),Err(e)=>super::err_response(e)
     }

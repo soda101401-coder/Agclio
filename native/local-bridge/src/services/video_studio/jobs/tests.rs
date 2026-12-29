@@ -7,13 +7,15 @@ async fn host_claims_fixed_version_once_and_reports_actual_file() {
     let state=test_state(dir.path());
     seed(&state,"p").await;
     let job=enqueue(&state,"p",ExportBody{version:Some(1),resolution:"source".into(),include_srt:true,ai_interpolation:true,wait_seconds:None}).await.unwrap();
+    assert_eq!(state.host_work.active_count(),1, "accepted but unclaimed export keeps host work");
+    assert!(!state.host_work.close_if_idle(||true));
     apply_patch_core(&state,"p",EditPatch{caption_preset:Some(agclio_video_plan::CaptionPreset::Off),..Default::default()}).await.unwrap();
     assert!(host_authorized(&state,&HeaderMap::new()).is_err());
     let mut headers=HeaderMap::new();headers.insert("x-agclio-host-control","a".repeat(64).parse().unwrap());
     assert!(host_authorized(&state,&headers).is_ok());
     let claim=claim_core(&state,ClaimBody{worker_id:"owner".into(),job_id:None,kind:JobKind::Export}).await.unwrap().unwrap();
     assert_eq!(claim.plan.as_ref().unwrap().version,1);
-    assert_eq!(state.host_work.load(Ordering::Acquire),1);
+    assert_eq!(state.host_work.active_count(),1);
     assert_eq!(claim.view.job_id,job.job_id);
     assert_eq!(serde_json::to_value(&claim).unwrap()["aiInterpolation"], true);
     let same=claim_core(&state,ClaimBody{worker_id:"owner".into(),job_id:None,kind:JobKind::Export}).await.unwrap().unwrap();
@@ -26,7 +28,7 @@ async fn host_claims_fixed_version_once_and_reports_actual_file() {
     let artifact=Artifact{file_uri:"content://agclio/video/actual.mp4".into(),size_bytes:100,duration_ms:1000,srt_uri:None,quality:None,qa:None};
     let done=finish_core(&state,&job.job_id,FinishBody{worker_id:"owner".into(),status:JobStatus::Completed,voiceover:None,transcribe:None,artifact:Some(artifact.clone()),error:None,visual:None}).await.unwrap();
     assert_eq!(done.status,JobStatus::Completed);
-    assert_eq!(state.host_work.load(Ordering::Acquire),0);
+    assert_eq!(state.host_work.active_count(),0);
     assert_eq!(done.artifact.unwrap().file_uri,artifact.file_uri);
     let record=required_record(&state,"p").await.unwrap();
     assert!(review_export(&state,&record,&job.job_id,Some(2),None,Sampling::Nearest).await.is_err());
@@ -54,7 +56,7 @@ async fn host_claims_fixed_version_once_and_reports_actual_file() {
         status:JobStatus::Completed,artifact:None,voiceover:None,transcribe:None,
         visual:Some(visual),error:None}).await.unwrap();
     assert_eq!(waiting.await.unwrap().unwrap().frames[0].actual_output_ms,Some(510));
-    assert_eq!(state.host_work.load(Ordering::Acquire),0);
+    assert_eq!(state.host_work.active_count(),0);
     assert_eq!(cancel_core(&state,&job.job_id).await.unwrap().status,JobStatus::Completed);
 }
 #[tokio::test]
@@ -113,7 +115,9 @@ async fn bounded_frame_read_returns_one_real_jpeg_payload_to_waiting_rpc_lane() 
     let done=finish_core(&state,&claimed.view.job_id,FinishBody{worker_id:"frames".into(),
         status:JobStatus::Completed,artifact:None,voiceover:None,transcribe:None,visual:Some(visual),error:None}).await.unwrap();
     assert_eq!(done.status,JobStatus::Completed);
-    assert_eq!(state.host_work.load(Ordering::Acquire),0);
+    assert_eq!(state.host_work.active_count(),1,"unclaimed export is still accepted work");
+    assert_eq!(cancel_core(&state,&export.job_id).await.unwrap().status,JobStatus::Cancelled);
+    assert_eq!(state.host_work.active_count(),0);
     let response=waiting.await.unwrap();
     let bytes=axum::body::to_bytes(response.into_body(),2*1024*1024).await.unwrap();
     let result:Value=serde_json::from_slice(&bytes).unwrap();

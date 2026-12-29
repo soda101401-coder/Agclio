@@ -100,7 +100,7 @@ impl super::SessionRuntime {
         self.dispatch_shared_mcp(profile,runtime_id,provider,Dispatch::ReadMany(intents)).await
     }
     async fn dispatch_shared_mcp(&self,profile:&str,runtime_id:&str,provider:ProviderId,command:Dispatch)->Result<NativeMcpRows,DriverError>{
-        let _active=self.command_lease();
+        let _active=self.command_lease()?;
         if self.is_shutting_down(){return Err(DriverError::unavailable("Bridge is shutting down"))}
         let scope=super::types::SessionKey::validated(profile,provider,
             if provider==ProviderId::Codex{"mcp-settings"}else{"shared-mcp-settings"})

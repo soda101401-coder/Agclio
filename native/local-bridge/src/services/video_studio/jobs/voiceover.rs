@@ -47,6 +47,7 @@ pub(in crate::services::video_studio) async fn synthesize_voiceover(
     };
     {
         let mut q = state.jobs.inner.lock().await;
+        let work=reserve_video_work(state)?;
         let (updates, _) = watch::channel(view.clone());
         q.pending.push_back(view.job_id.clone());
         q.entries.insert(
@@ -55,7 +56,7 @@ pub(in crate::services::video_studio) async fn synthesize_voiceover(
                 view: view.clone(),
                 plan: Some(plan),
                 worker: None,
-                work: None,
+                work: Some(work),
                 frames: None,
                 voiceover: Some(VoiceoverWork {
                     align,

@@ -646,7 +646,7 @@ async fn list_checks(
     headers: HeaderMap,
     Json(body): Json<ChecksRequest>,
 ) -> Response {
-    let _active = runtime.command_lease();
+    let _active=match runtime.command_lease(){Ok(lease)=>lease,Err(e)=>return err_response(e)};
     if runtime.is_shutting_down() {
         return err_response(DriverError::unavailable("Bridge is shutting down"));
     }
@@ -687,7 +687,7 @@ async fn preview(
     headers: HeaderMap,
     Json(req): Json<PreviewRequest>,
 ) -> Response {
-    let _active = runtime.command_lease();
+    let _active=match runtime.command_lease(){Ok(lease)=>lease,Err(e)=>return err_response(e)};
     if runtime.is_shutting_down() {
         return err_response(DriverError::unavailable("Bridge is shutting down"));
     }
@@ -717,7 +717,7 @@ async fn confirm(
     headers: HeaderMap,
     Json(body): Json<ConfirmRequest>,
 ) -> Response {
-    let _active = runtime.command_lease();
+    let _active=match runtime.command_lease(){Ok(lease)=>lease,Err(_)=>return err_response(super::turn_receipts::unconfirmed())};
     if runtime.is_shutting_down() {
         return err_response(super::turn_receipts::unconfirmed());
     }

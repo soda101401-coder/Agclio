@@ -62,7 +62,7 @@ pub(super) struct Binding {
     current: Weak<RwLock<Option<Arc<Binding>>>>,
     host_requests: Option<HostRequests>,
     lease_paths: Option<(PathBuf,PathBuf)>,
-    work: Arc<std::sync::atomic::AtomicUsize>,
+    work: crate::session_runtime::work_admission::NativeWorkAdmission,
     core: PathBuf,
     root: PathBuf,
     plan: GitPlan,
@@ -75,7 +75,7 @@ pub struct GitRuntime {
     current: Arc<RwLock<Option<Arc<Binding>>>>,
     host_requests: Option<HostRequests>,
     lease_root: Option<PathBuf>,
-    work: Arc<std::sync::atomic::AtomicUsize>,
+    work: crate::session_runtime::work_admission::NativeWorkAdmission,
     next: Arc<AtomicU64>,
 }
 
@@ -92,7 +92,7 @@ impl GitRuntime {
             current: Arc::new(RwLock::new(None)),
             host_requests: None,
             lease_root: crate::bootstrap::persistence_lease_root(),
-            work: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            work: Default::default(),
             next: Arc::new(AtomicU64::new(1)),
         }
     }
@@ -102,7 +102,7 @@ impl GitRuntime {
         self
     }
 
-    pub(super) fn with_work_counter(mut self, work: Arc<std::sync::atomic::AtomicUsize>) -> Self {
+    pub(super) fn with_work_admission(mut self, work: crate::session_runtime::work_admission::NativeWorkAdmission) -> Self {
         self.work = work;
         self
     }
@@ -113,6 +113,7 @@ impl GitRuntime {
         let Ok(handle)=tokio::runtime::Handle::try_current()else{return;};
         let current=Arc::downgrade(&self.current);
         let host=self.core.is_some();
+        let work=self.work.clone();
         handle.spawn(async move{
             tokio::time::sleep(Duration::from_secs(120)).await;
             loop{
@@ -123,7 +124,8 @@ impl GitRuntime {
                 // Git. Inactive environments are swept when next selected.
                 if !host||binding.is_some(){
                     let state=state.clone();
-                    match tokio::task::spawn_blocking(move||super::mcp_memory::checkpoint_maintenance(&state,binding)).await{
+                    let Some(lease)=work.acquire()else{break;};
+                    match tokio::task::spawn_blocking(move||{let _lease=lease;super::mcp_memory::checkpoint_maintenance(&state,binding)}).await{
                         Ok(Ok(()))=>{},
                         Ok(Err(e))=>eprintln!("[agclio:git] checkpoint maintenance: {e}"),
                         Err(e)=>eprintln!("[agclio:git] checkpoint maintenance worker: {e}"),
@@ -224,7 +226,7 @@ impl GitRuntime {
 /// checkpoint binding is independent from ordinary Git UI operations.
 pub(super) fn captured()->Option<Arc<Binding>>{BINDING.try_with(Arc::clone).ok()}
 impl Binding{
-    pub(super) fn reserve_work(&self)->WorkLease { WorkLease::new(self.work.clone()) }
+    pub(super) fn reserve_work(&self)->io::Result<crate::session_runtime::work_admission::WorkLease> { self.work.acquire_io() }
     pub(super) fn lock_environment(&self)->io::Result<Option<(std::fs::File,std::fs::File)>> {
         let Some((global,env))=&self.lease_paths else{return Ok(None);};
         let held=(shared_git_lock(global)?,shared_git_lock(env)?);
@@ -324,16 +326,6 @@ fn install_identity(path:&Path)->io::Result<String>{
 fn valid_environment(name: &str)->bool {
     (name=="termux"||name.starts_with("agclio-")) && name.len()<=80 &&
         name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b==b'-')
-}
-
-pub(super) struct WorkLease(Arc<std::sync::atomic::AtomicUsize>);
-impl WorkLease {
-    fn new(work:Arc<std::sync::atomic::AtomicUsize>)->Self {
-        work.fetch_add(1,Ordering::AcqRel);Self(work)
-    }
-}
-impl Drop for WorkLease {
-    fn drop(&mut self) { self.0.fetch_sub(1,Ordering::AcqRel); }
 }
 
 // The parent and target inode are both anchored before taking an OFD read
@@ -483,10 +475,9 @@ pub(super) async fn run_owned_live(binding: Arc<Binding>, dir: &str, args: &[&st
     let deadline = if args.iter().any(|arg| matches!(*arg, "push" | "pull" | "fetch" | "clone")) { 600 } else { 90 };
     // Let the supervised Git process finish independently of the HTTP caller.
     let sender=sender.cloned();
-    let work=binding.reserve_work();
+    let work=binding.reserve_work()?;
     tokio::spawn(async move {
-        let _work=work;
-        let (ok,stdout,stderr)=run_raw(&binding,argv,b"",deadline,16*1024*1024,sender.as_ref()).await?;
+        let (ok,stdout,stderr)=run_raw_owned(&binding,argv,b"",deadline,16*1024*1024,sender.as_ref(),work).await?;
         Ok((ok,String::from_utf8_lossy(&stdout).into_owned(),String::from_utf8_lossy(&stderr).into_owned()))
     }).await.map_err(|e|io::Error::other(format!("Git runtime owner stopped: {e}")))?
 }
@@ -496,7 +487,13 @@ pub(super) async fn run_owned_live(binding: Arc<Binding>, dir: &str, args: &[&st
 async fn run_raw(binding: &Binding, argv: Vec<String>, stdin: &[u8], deadline:u64, limit:u64,
     sender: Option<&ProgressSender>)
     -> io::Result<(bool,Vec<u8>,Vec<u8>)> {
-    let _native_work=binding.reserve_work();
+    let work=binding.reserve_work()?;
+    run_raw_owned(binding,argv,stdin,deadline,limit,sender,work).await
+}
+
+async fn run_raw_owned(binding:&Binding,argv:Vec<String>,stdin:&[u8],deadline:u64,limit:u64,
+    sender:Option<&ProgressSender>,_work:crate::session_runtime::work_admission::WorkLease)
+    -> io::Result<(bool,Vec<u8>,Vec<u8>)> {
     let _lease=binding.lock_environment()?;
     let launch = serde_json::to_vec(&json!({
         "argv": argv, "env": binding.plan.env, "owned_tree": true,
@@ -625,7 +622,7 @@ elif operation == "fail.git":
         let runtime = GitRuntime {
             core: Some(core), root: root.clone(), current: Arc::new(RwLock::new(None)),
             host_requests: Some(broker.clone()), lease_root: Some(fixture.path().join("no_backup/linux-environment-leases-v1")),
-            work: Arc::new(std::sync::atomic::AtomicUsize::new(0)), next: Arc::new(AtomicU64::new(1)),
+            work: Default::default(), next: Arc::new(AtomicU64::new(1)),
         };
         let file = tempfile::NamedTempFile::new().unwrap();
         fs::write(file.path(), "123456789abc").unwrap();
@@ -712,7 +709,7 @@ elif operation == "fail.git":
         // endpoint, not via Git bind. Previously the late clone published.
         let mut late = use_clone(&new,"late").send().await.unwrap();
         assert!(late.chunk().await.unwrap().is_some());
-        assert!(work.load(Ordering::Acquire)>0, "native clone must retain host work");
+        assert!(work.active_count()>0, "native clone must retain host work");
         use std::os::fd::AsRawFd;
         let writer=std::fs::OpenOptions::new().read(true).write(true).open(lease_root.join("agclio-debian-test/use.lock")).unwrap();
         let mut exclusive:libc::flock=unsafe{std::mem::zeroed()};
@@ -725,7 +722,7 @@ elif operation == "fail.git":
         assert!(output.contains("\"success\":false"), "{output}");
         assert!(!root.join("late").exists());
         cleanup(&root).await;
-        assert_eq!(work.load(Ordering::Acquire),0);
+        assert_eq!(work.active_count(),0);
         assert_eq!(unsafe{libc::fcntl(writer.as_raw_fd(),libc::F_OFD_SETLK,&exclusive)},0,
             "maintenance can resume after clone cleanup");
         // Same environment ID, stale heartbeat and otherwise stable Git plan:

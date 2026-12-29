@@ -12,18 +12,14 @@ struct Queue {
     entries: HashMap<String, Entry>,
     pending: VecDeque<String>,
 }
-struct WorkLease(Arc<AtomicUsize>);
-impl WorkLease {
-    fn new(work: Arc<AtomicUsize>) -> Self { work.fetch_add(1,Ordering::AcqRel); Self(work) }
-}
-impl Drop for WorkLease {
-    fn drop(&mut self) { self.0.fetch_sub(1,Ordering::AcqRel); }
+fn reserve_video_work(state:&VideoStudioState)->Result<crate::session_runtime::work_admission::WorkLease,EditError>{
+    state.host_work.acquire().ok_or_else(||edit_error(StatusCode::SERVICE_UNAVAILABLE,"Native runtime is retiring; reconnect"))
 }
 struct Entry {
     view: JobView,
     plan: Option<EditPlan>,
     worker: Option<String>,
-    work: Option<WorkLease>,
+    work: Option<crate::session_runtime::work_admission::WorkLease>,
     frames: Option<FrameWork>,
     voiceover: Option<VoiceoverWork>,
     transcribe: Option<transcribe::TranscribeWork>,
@@ -305,9 +301,10 @@ async fn queue_frames(state:&VideoStudioState,plan:EditPlan,samples:Vec<Sample>,
         artifact:None,error:None};
     {
         let mut q=state.jobs.inner.lock().await;
+        let work=reserve_video_work(state)?;
         let (updates, _) = watch::channel(view.clone());
         q.pending.push_back(view.job_id.clone());
-        q.entries.insert(view.job_id.clone(),Entry{view:view.clone(),plan:Some(plan),worker:None,work:None,
+        q.entries.insert(view.job_id.clone(),Entry{view:view.clone(),plan:Some(plan),worker:None,work:Some(work),
             frames:Some(FrameWork{export_uri,samples,sampling,result:Some(tx),range,asset_id}),voiceover:None,transcribe:None,updates});
     }
     let mut guard=FrameWait{state:state.clone(),id:view.job_id.clone(),armed:true};
@@ -356,6 +353,7 @@ pub(super) async fn transcribe_media(
     };
     {
         let mut q = state.jobs.inner.lock().await;
+        let work=reserve_video_work(state)?;
         let (updates, _) = watch::channel(view.clone());
         q.pending.push_back(view.job_id.clone());
         q.entries.insert(
@@ -364,7 +362,7 @@ pub(super) async fn transcribe_media(
                 view: view.clone(),
                 plan,
                 worker: None,
-                work: None,
+                work: Some(work),
                 frames: None,
                 voiceover: None,
                 transcribe: Some(transcribe::TranscribeWork {
@@ -433,9 +431,10 @@ pub(super) async fn enqueue(state: &VideoStudioState, plan_id: &str, body: Expor
     };
     {
         let mut queue = state.jobs.inner.lock().await;
+        let work=reserve_video_work(state)?;
         let (updates, _) = watch::channel(view.clone());
         queue.pending.push_back(view.job_id.clone());
-        queue.entries.insert(view.job_id.clone(),Entry { view:view.clone(),plan:Some(plan),worker:None,work:None,frames:None,voiceover:None,transcribe:None,updates });
+        queue.entries.insert(view.job_id.clone(),Entry { view:view.clone(),plan:Some(plan),worker:None,work:Some(work),frames:None,voiceover:None,transcribe:None,updates });
     }
     state.ws_hub.broadcast_v1("default","video.export.requested",&view);
     Ok(view)
@@ -598,7 +597,6 @@ async fn claim_core(state:&VideoStudioState, body:ClaimBody) -> Result<Option<Cl
     if entry.view.kind != JobKind::Transcribe && entry.plan.is_none(){return Err(edit_error(StatusCode::INTERNAL_SERVER_ERROR,"Queued video job lacks its version"));}
     entry.view.status = JobStatus::Running;
     entry.worker = Some(body.worker_id);
-    entry.work = Some(WorkLease::new(state.host_work.clone()));
     entry.updates.send_replace(entry.view.clone());
     claimed(entry).map(Some)
 }
@@ -622,7 +620,7 @@ pub(super) async fn cancel_core(state:&VideoStudioState,id:&str)->Result<JobView
     let view = {
         let entry=queue.entries.get_mut(id).ok_or_else(missing)?;
         match entry.view.status {
-            JobStatus::Queued=>{entry.view.status=JobStatus::Cancelled;entry.plan=None;entry.frames=None;entry.voiceover=None;entry.transcribe=None;}
+            JobStatus::Queued=>{entry.view.status=JobStatus::Cancelled;entry.plan=None;entry.frames=None;entry.voiceover=None;entry.transcribe=None;entry.work=None;}
             JobStatus::Running if matches!(entry.view.kind, JobKind::Frames | JobKind::Voiceover | JobKind::Transcribe)=>{
                 entry.view.status=JobStatus::Cancelled;entry.plan=None;entry.frames=None;entry.voiceover=None;entry.transcribe=None;entry.work=None;
             }

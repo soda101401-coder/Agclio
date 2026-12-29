@@ -122,7 +122,7 @@ enum DeliveryResult { Accepted, NotDispatched, Unknown }
 
 async fn deliver_claimed(plane:&TeamControlPlane,target:&Target,msg:&MailboxMessage)->DeliveryResult{
     let Some(runtime)=plane.session_runtime() else{return DeliveryResult::NotDispatched;};
-    let _lease=runtime.command_lease();
+    let Ok(_lease)=runtime.command_lease() else{return DeliveryResult::NotDispatched;};
     let owner=&target.owner;
     let Ok(key)=SessionKey::validated(&owner.profile,owner.provider,&owner.conversation_id) else{return DeliveryResult::NotDispatched;};
     let Some(ctx)=context_for(owner) else{return DeliveryResult::NotDispatched;};

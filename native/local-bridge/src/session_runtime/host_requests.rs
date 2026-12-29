@@ -27,6 +27,7 @@ pub struct HostRequest {pub provider:ProviderId,pub profile:String,pub runtime_i
 pub struct HostRequests {inner:Arc<Inner>}
 impl fmt::Debug for HostRequests {fn fmt(&self,f:&mut fmt::Formatter<'_>)->fmt::Result {f.write_str("HostRequests(private)")}}
 struct Inner {
+    work: super::work_admission::NativeWorkAdmission,
     phone: phone_socket::DeviceSocket,
     browser: phone_socket::DeviceSocket,
     dev_preview: std::sync::OnceLock<crate::services::extensions_gateway::DevPreviewResolver>,
@@ -63,6 +64,7 @@ impl HostRequests {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "Invalid host control credential"));
     }
     Ok(Self { inner: Arc::new(Inner {
+        work: Default::default(),
         phone: Default::default(),
         browser: Default::default(),
         dev_preview: Default::default(),
@@ -80,6 +82,8 @@ impl HostRequests {
  pub(crate) fn attach_dev_preview(&self, resolver: crate::services::extensions_gateway::DevPreviewResolver) {
     let _ = self.inner.dev_preview.set(resolver);
  }
+
+ pub(crate) fn work_admission(&self)->super::work_admission::NativeWorkAdmission{self.inner.work.clone()}
 
  pub(crate) fn current_binding(&self) -> Option<Binding> {
     self.inner.binding.as_ref()?.lock().unwrap_or_else(|e| e.into_inner())
@@ -142,6 +146,7 @@ impl HostRequests {
    // existing 180 s limit. Do not lengthen ordinary host requests.
    let native_import=matches!(request.kind.as_str(),"nativePluginImport"|"nativeOpenCodePluginInstall");
    let duration=Duration::from_secs(if native_import {240} else {150});
+   let _work=self.inner.work.acquire().ok_or_else(||DriverError::unavailable("Native runtime is retiring; reconnect"))?;
    let id=self.inner.seq.fetch_add(1,Ordering::Relaxed);let(tx,rx)=oneshot::channel();
    {let mut q=self.inner.state.lock().unwrap_or_else(|e|e.into_inner());if q.slots.len()>=MAX_PENDING{return Err(DriverError::unavailable("Host capability queue is busy"))}q.ids.push_back(id);q.slots.insert(id,Pending{request,binding,claimed:false,expires:std::time::Instant::now()+duration,result:tx});}
    let _guard=PendingGuard{broker:self.clone(),id}; self.inner.notify.notify_one();
