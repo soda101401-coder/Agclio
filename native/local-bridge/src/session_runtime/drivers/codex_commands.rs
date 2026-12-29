@@ -979,6 +979,9 @@ impl ProviderDriver for CodexDriver {
         })
     }
 
+    fn handles_shared_mcp_native(&self)->bool{true}
+    fn shared_mcp_native<'a>(&'a self,ctx:&'a DriverContext,intent:crate::session_runtime::shared_mcp_native::NativeMcpIntent)->BoxFuture<'a,Result<Value,DriverError>>{Box::pin(mcp_config::shared_for_driver(self,ctx,intent))}
+
     fn native_action<'a>(
         &'a self,
         ctx: &'a DriverContext,

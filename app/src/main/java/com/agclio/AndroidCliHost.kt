@@ -164,7 +164,7 @@ internal object AndroidCliHost {
                 val native=NativeGuestConfigHost.execute(app,runtime,profile,ownerGeneration,intent,::current)
                 for(key in native.keys()) result.put(key,native.get(key))
             }
-            "sharedMcpCredentials"->{check(provider=="acp");result.put("definitions",SharedMcpCatalogStore.revealGrantedRecords(intent.getJSONArray("definitions")))}
+            "sharedMcpCredentials"->{result.put("definitions",SharedMcpCatalogStore.revealGrantedRecords(intent.getJSONArray("definitions")))}
             "sharedMcpNative"->result.put("observation",com.agclio.data.agent.extensions.executeSharedMcpNative(app,runtime,profile,provider,intent,::current))
             "controlCatalog", "authStatus", "authAction" -> {
                 check(provider == "claude") { "Provider owns its native operation" }

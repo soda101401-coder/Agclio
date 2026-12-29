@@ -177,6 +177,14 @@ impl DriverContext {
 }
 
 pub trait ProviderDriver: Send + Sync {
+    /// This adapter has a native shared MCP implementation; legacy host-only adapters keep their contract.
+    fn handles_shared_mcp_native(&self)->bool{false}
+
+    /// Private shared MCP operation against this same native driver, not another registry.
+    fn shared_mcp_native<'a>(&'a self,_ctx:&'a DriverContext,_intent:super::shared_mcp_native::NativeMcpIntent)->BoxFuture<'a,Result<Value,DriverError>> {
+        Box::pin(async{Err(DriverError::not_implemented("Native shared MCP adapter unavailable"))})
+    }
+
     /// Provider-native package mutation, confirmed by the same native inventory.
     fn install_native_plugin<'a>(&'a self,_ctx:&'a DriverContext,_directory:&'a str,_spec:&'a str)->BoxFuture<'a,Result<Value,DriverError>>{
         Box::pin(async{Err(DriverError::not_implemented("Native provider plugin install unavailable"))})

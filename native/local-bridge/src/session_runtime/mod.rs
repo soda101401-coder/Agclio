@@ -10,6 +10,7 @@ pub(crate) mod residency;
 pub mod driver;
 pub mod drivers;
 pub mod host_requests;
+pub(crate) mod shared_mcp_native;
 pub(crate) mod provider_capabilities;
 mod provider_selection;
 mod external_mcp;
@@ -329,7 +330,7 @@ impl SessionRuntime {
             .merge(provider_selection::routes(self.store.provider_selection_path(),self.host_requests.clone()))
             .merge(crate::services::worktrees::routes(self.clone(),self.workspace_root.clone()))
             .merge(crate::services::comparison::routes(self.clone(),self.workspace_root.clone()))
-            .merge(crate::services::shared_mcp::routes(self.host_requests.clone()))
+            .merge(crate::services::shared_mcp::routes(self.host_requests.clone(),self.clone()))
             .merge(crate::services::mcp_oauth::routes())
             .merge(self.voice.routes(self.host_requests.clone()))
             .merge(crate::services::agy_extras::native_extension_routes(

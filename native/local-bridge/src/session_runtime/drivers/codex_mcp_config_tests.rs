@@ -173,3 +173,57 @@ async fn shared_removal_accepts_native_omitted_empty_fields_and_leaves_other_lay
     assert_eq!(result.unwrap()["verified"], true);
     assert!(calls[1].1["edits"][0]["value"].is_null());
 }
+
+fn shared_intent(op:&str)->NativeMcpIntent{
+    NativeMcpIntent{definition:json!({"id":"1234567890abcdef1234567890abcdef","name":"fixture","url":"https://example.invalid/mcp","headers":{}}),
+        operation:op.into(),expected_name:None,expected_owner:Some("generation-a".into()),prepare:false}
+}
+
+#[tokio::test]
+async fn shared_attach_uses_single_native_cas_read_and_actual_readback(){
+    let intent=shared_intent("attach");
+    let name=intent.names().unwrap().0;
+    let expected=intent.expected(ProviderId::Codex).unwrap();
+    let installed=json!({(name.clone()):expected});
+    let mut script=VecDeque::from([
+        ("config/read",layer("before",json!({}),json!({}))),
+        ("config/batchWrite",ok(json!({"status":"ok"}))),
+        ("config/mcpServer/reload",ok(json!({}))),
+        ("config/read",layer("after",installed.clone(),installed)),
+    ]);
+    let mut calls=Vec::new();
+    let receipt=shared_with(intent,"generation-a".into(),|method,params,_|{
+        calls.push((method,params));
+        let (expect,result)=script.pop_front().expect("duplicate native read or write");
+        assert_eq!(method,expect);std::future::ready(result)
+    }).await.unwrap();
+    assert!(script.is_empty());
+    assert_eq!(calls.len(),4);
+    assert_eq!(calls[1].1["expectedVersion"],"before");
+    assert_eq!(receipt["matching"],true);
+    assert_eq!(receipt["nativeOwner"],"generation-a");
+}
+
+#[tokio::test]
+async fn shared_mutation_rejects_native_owner_and_preserves_external_effective_config(){
+    let intent=shared_intent("attach");
+    let name=intent.names().unwrap().0;
+    for (owner,effective) in [
+        ("generation-b",json!({})),
+        ("generation-a",json!({(name.clone()):{"url":"https://foreign.invalid/mcp"}})),
+    ] {
+        let mut calls=0;
+        let receipt=shared_with(intent.clone(),owner.into(),|method,_,_|{
+            calls+=1;assert_eq!(method,"config/read");
+            std::future::ready(layer("before",json!({}),effective.clone()))
+        }).await;
+        assert!(receipt.is_err());
+        assert_eq!(calls,1);
+    }
+}
+
+#[tokio::test]
+async fn invalid_editor_params_never_probe_native_config(){
+ let (result,calls)=exercise(json!({"name":"","value":null}),[]).await;
+ assert!(result.is_err());assert!(calls.is_empty());
+}

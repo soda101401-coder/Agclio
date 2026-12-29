@@ -440,6 +440,7 @@ mod tests {
             path: path.clone(),
             lock: Default::default(),
             broker: None,
+            runtime: None,
             builtin_receipts: Default::default(),
         };
         let targets = vec![
@@ -510,6 +511,7 @@ mod tests {
             path: path.clone(),
             lock: Default::default(),
             broker: None,
+            runtime: None,
             builtin_receipts: Default::default(),
         };
         let target = Target {
@@ -552,6 +554,7 @@ mod tests {
             path: path.clone(),
             lock: Default::default(),
             broker: None,
+            runtime: None,
             builtin_receipts: Default::default(),
         };
         let target = Target {

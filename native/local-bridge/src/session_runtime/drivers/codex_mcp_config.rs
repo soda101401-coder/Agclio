@@ -1,8 +1,10 @@
 //! MCP configuration lives in Codex's native user layer, not the Android editor.
 
-use super::{Codex, DriverError, Duration, Value, extract_rpc_result, json};
+use super::{Codex, CodexDriver, DriverContext, DriverError, Duration, Value, extract_rpc_result, json};
 use crate::codex_stdio::config_layer::{UserLayer, user_layer};
 use std::future::Future;
+use crate::session_runtime::shared_mcp_native::{NativeMcpIntent, observation, matches_config as matches_effective};
+use crate::session_runtime::types::ProviderId;
 
 pub(super) const READ: &str = "mcp/config/read";
 pub(super) const UPDATE: &str = "mcp/config/update";
@@ -60,6 +62,12 @@ where
     F: FnMut(&'static str, Value, Duration) -> Fut,
     Fut: Future<Output = Value>,
 {
+    edit_fields(&params)?;
+    let before=dispatch("config/read",json!({"includeLayers":true}),Duration::from_secs(10)).await;
+    update_from(params,before,dispatch).await.map(|(receipt,_)|receipt)
+}
+
+fn edit_fields(params:&Value)->Result<(&str,&Value),DriverError>{
     let name = params["name"]
         .as_str()
         .filter(|value| !value.trim().is_empty())
@@ -68,8 +76,13 @@ where
         .get("value")
         .filter(|value| value.is_object() || value.is_null())
         .ok_or_else(|| DriverError::bad_request("Missing or invalid MCP configuration"))?;
+    Ok((name,proposed))
+}
+
+async fn update_from<F,Fut>(params:Value,before:Value,mut dispatch:F)->Result<(Value,Value),DriverError>
+where F:FnMut(&'static str,Value,Duration)->Fut,Fut:Future<Output=Value>{
+    let (name,proposed)=edit_fields(&params)?;
     let read = json!({"includeLayers":true});
-    let before = dispatch("config/read", read.clone(), Duration::from_secs(10)).await;
     let config = extract_rpc_result(&before)?;
     let user = user_layer(&before)
         .filter(|layer| layer.file.starts_with('/') && !layer.version.trim().is_empty())
@@ -160,33 +173,67 @@ where
     }
     // This confirms the native user layer and reload receipt, not that an
     // overridden server is active or that its OAuth grant has completed.
-    Ok(json!({"verified":true,"status":status}))
+    Ok((json!({"verified":true,"status":status}),after))
+}
+
+
+fn shared_observation(receipt:&Value,intent:&NativeMcpIntent,owner:&str)->Result<Value,DriverError>{
+    let expected=intent.expected(ProviderId::Codex)?;
+    let expected=expected.as_object().ok_or_else(||DriverError::bad_request("Invalid shared MCP config"))?;
+    let result=extract_rpc_result(receipt)?;
+    let effective=&result["config"]["mcp_servers"];
+    let layer=user_layer(receipt);
+    let (name,legacy)=intent.names()?;
+    let native=[name.as_str(),legacy.as_str()].into_iter().find(|name|effective.get(name).is_some());
+    let matched=native.is_some_and(|name|layer.as_ref().is_some_and(|layer|
+        matches_effective(expected,server_in(layer,name))&&matches_effective(expected,&effective[name])));
+    Ok(observation(native.is_some(),matched,matched,native,owner))
+}
+
+pub(super) async fn shared_with<F,Fut>(intent:NativeMcpIntent,owner:String,mut dispatch:F)->Result<Value,DriverError>
+where F:FnMut(&'static str,Value,Duration)->Fut,Fut:Future<Output=Value>{
+    let before=dispatch("config/read",json!({"includeLayers":true}),Duration::from_secs(if intent.operation=="observe"{120}else{10})).await;
+    let observed=shared_observation(&before,&intent,&owner)?;
+    if intent.operation=="observe"{return Ok(observed);}
+    intent.validate_observation(observed["name"].as_str(),&owner)?;
+    let params=match intent.operation.as_str(){
+        "attach" if observed["present"]==false=>json!({"name":intent.names()?.0,"value":intent.expected(ProviderId::Codex)?,"requireAbsent":true}),
+        "detach" if observed["present"]==true&&observed["matching"]==true&&observed["removable"]==true=>{
+            let name=observed["name"].as_str().ok_or_else(||DriverError::conflict("Native MCP name unavailable"))?;
+            let layer=user_layer(&before).ok_or_else(||DriverError::conflict("Native MCP user layer unavailable"))?;
+            json!({"name":name,"value":null,"expectedExisting":server_in(&layer,name)})
+        },
+        _=>return Err(DriverError::conflict("Native MCP configuration changed")),
+    };
+    let (_,after)=update_from(params,before,dispatch).await?;
+    shared_observation(&after,&intent,&owner).map_err(|_|unconfirmed("Native shared MCP readback unavailable"))
+}
+
+pub(super) async fn shared_for_driver(driver:&CodexDriver,ctx:&DriverContext,intent:NativeMcpIntent)->Result<Value,DriverError>{
+    let scope=driver.ready_provider_context(ctx,intent.prepare).await?;
+    let native=driver.resolve_codex(&scope)?;
+    let result=shared_on_binding(native,intent).await?;
+    driver.resolve_codex(&scope).map_err(|_|{let mut e=DriverError::unavailable("Native MCP owner changed; refresh");e.outcome=Some("unknown");e})?;
+    Ok(result)
+}
+
+async fn shared_on_binding(native:Codex,intent:NativeMcpIntent)->Result<Value,DriverError>{
+    let owner=native.generation().to_string();
+    if intent.operation!="observe"&&intent.expected_owner.as_deref()!=Some(owner.as_str()){
+        return Err(DriverError::conflict("Native MCP owner changed"));
+    }
+    let write=intent.operation!="observe";
+    let dispatch=move|method:&'static str,params,limit|{
+        let native=native.clone();async move{native.dispatch(method.to_owned(),params,limit).await}
+    };
+    let task=shared_with(intent,owner,dispatch);
+    if write {tokio::spawn(task).await.unwrap_or_else(|_|Err(unconfirmed("Native MCP outcome unknown")))} else {task.await}
 }
 
 fn server_in<'a>(layer: &UserLayer<'a>, name: &str) -> &'a Value {
     &layer.config["mcp_servers"][name]
 }
 
-fn matches_effective(expected: &serde_json::Map<String, Value>, effective: &Value) -> bool {
-    let Some(actual) = effective.as_object() else {
-        return false;
-    };
-    if !expected.iter().all(|(key, value)| {
-        let found = actual.get(key);
-        found == Some(value)
-            || (found.is_none_or(Value::is_null)
-                && (value.as_object().is_some_and(|v| v.is_empty())
-                    || value.as_array().is_some_and(|v| v.is_empty())))
-            || (key == "type" && found.is_none() && *value == "stdio")
-    }) {
-        return false;
-    }
-    if expected.contains_key("url") || expected.contains_key("serverUrl") {
-        effective["command"].is_null()
-    } else {
-        effective["url"].is_null() && effective["serverUrl"].is_null()
-    }
-}
 
 fn unconfirmed(message: impl Into<String>) -> DriverError {
     let mut error = DriverError::internal(message);

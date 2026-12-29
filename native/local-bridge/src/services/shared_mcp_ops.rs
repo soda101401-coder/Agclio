@@ -100,13 +100,41 @@ pub(super) async fn change(State(state):State<Catalog>,headers:HeaderMap,Json(ch
 #[derive(Clone,Deserialize)]#[serde(rename_all="camelCase")]
 pub(super) struct NativeAssignment {profile:String,runtime_id:String,provider:ProviderId,id:String,operation:String,#[serde(default)]enabled:bool,workspace:Option<String>,revision:Option<String>,replacement:Option<Value>,#[serde(skip)]target_path:Option<String>,#[serde(skip)]builtin_global:bool}
 #[derive(Debug,Clone,Deserialize)]#[serde(rename_all="camelCase")]
-struct Observation {present:bool,matching:bool,removable:bool,name:Option<String>,path:Option<String>,enabled:Option<bool>}
+struct Observation {present:bool,matching:bool,removable:bool,name:Option<String>,path:Option<String>,enabled:Option<bool>,native_owner:Option<String>}
 fn assignment_key(req:&NativeAssignment,actual:&Observation)->Option<String>{
  let prefix=scope_prefix(&req.profile,&req.runtime_id);let agent=req.provider.as_str().to_ascii_uppercase();
  if let Some(path)=actual.path.as_deref(){if req.provider!=ProviderId::Agy||!path.starts_with('/')||path.contains('|')||path.chars().any(char::is_control){return None}Some(format!("{prefix}|{agent}|native|{path}"))}else{Some(format!("{prefix}|{agent}"))}
 }
 fn state_for(tracked:bool,actual:&Observation)->&'static str{if !actual.present{if tracked{"MISSING"}else{"OFF"}}else if tracked&&actual.matching{"ASSIGNED"}else{"CONFLICT"}}
+fn native_core(state:&Catalog,req:&NativeAssignment)->bool{
+    state.runtime.as_ref().and_then(|runtime|runtime.driver(req.provider).ok())
+        .is_some_and(|driver|driver.handles_shared_mcp_native())
+}
+async fn reveal_native_definition(state:&Catalog,req:&NativeAssignment,def:&Value)->Result<Value,Failure>{
+    // One authenticated host callback proves the actual selected profile and
+    // runtime access; Android keeps the Keystore secret. No native business
+    // execution crosses this callback.
+    let broker=state.broker.as_ref().ok_or((StatusCode::SERVICE_UNAVAILABLE,"Native shared MCP credential host unavailable"))?;
+    let receipt=broker.request(HostRequest{provider:req.provider,profile:req.profile.clone(),runtime_id:Some(req.runtime_id.clone()),
+        conversation_id:None,kind:"sharedMcpCredentials".into(),intent:json!({"definitions":[def]})}).await
+        .map_err(|e|(e.status,"Shared MCP credential receipt unavailable"))?;
+    if receipt["runtimeId"].as_str()!=Some(req.runtime_id.as_str()){return Err(CONFLICT)}
+    let after=receipt["definitions"].as_array().ok_or(CONFLICT)?;
+    validate_revealed_acp(std::slice::from_ref(def),after).map_err(|_|CONFLICT)?;
+    Ok(after[0].clone())
+}
 async fn observe(state:&Catalog,req:&NativeAssignment,def:&Value,operation:&str,previous:Option<&Observation>)->Result<Observation,Failure>{
+ if native_core(state,req){
+    let runtime=state.runtime.as_ref().ok_or(INVALID)?;
+    let value=runtime.dispatch_shared_mcp_native(&req.profile,&req.runtime_id,req.provider,
+        crate::session_runtime::shared_mcp_native::NativeMcpIntent{definition:def.clone(),operation:operation.into(),
+            expected_name:previous.and_then(|v|v.name.clone()),expected_owner:previous.and_then(|v|v.native_owner.clone()),
+            prepare:operation=="observe"&&req.operation!="inspect"&&!req.builtin_global}).await
+        .map_err(|e|(e.status,"Native shared MCP operation unconfirmed"))?;
+    let observed:Observation=serde_json::from_value(value).map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"Native shared MCP readback unavailable"))?;
+    if observed.native_owner.is_none()||previous.is_some_and(|before|before.native_owner!=observed.native_owner){return Err(CONFLICT)}
+    return Ok(observed)
+ }
  let broker=state.broker.as_ref().ok_or((StatusCode::SERVICE_UNAVAILABLE,"Native shared MCP host unavailable"))?;
  let result=broker.request(HostRequest{provider:req.provider,profile:req.profile.clone(),runtime_id:Some(req.runtime_id.clone()),conversation_id:None,kind:"sharedMcpNative".into(),intent:json!({"operation":operation,"definition":def,"workspace":req.workspace,"expectedName":previous.and_then(|v|v.name.as_deref()),"expectedPath":previous.and_then(|v|v.path.as_deref()),"enabled":req.enabled,"replacement":req.replacement,"targetPath":req.target_path})}).await.map_err(|e|(e.status,"Native shared MCP operation unconfirmed"))?;
  serde_json::from_value(result["observation"].clone()).map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"Native shared MCP readback unavailable"))
@@ -134,7 +162,9 @@ async fn apply_native_assignment(state:&Catalog,req:&NativeAssignment,catalog:&m
     let i=index(catalog,&req.id).ok_or((StatusCode::NOT_FOUND,"Shared MCP not found"))?;
     let def=catalog[i].clone();
     if req.operation=="replace"{return replace_native(state,req,catalog,i,revision,&def).await;}
-    let before=observe(state,req,&def,"observe",None).await?;
+    let revealed=if native_core(state,req){Some(reveal_native_definition(state,req,&def).await?)}else{None};
+    let native_def=revealed.as_ref().unwrap_or(&def);
+    let before=observe(state,req,native_def,"observe",None).await?;
     if req.builtin_global&&before.path.is_some(){return Err(CONFLICT)}
     let key=assignment_key(req,&before).ok_or(CONFLICT)?;
     let tracked=granted(&def,&key);
@@ -151,14 +181,14 @@ async fn apply_native_assignment(state:&Catalog,req:&NativeAssignment,catalog:&m
                     if let Some(old)=legacy.as_deref(){set_grant(&mut next[i],old,false);}
                     commit_catalog(state,catalog,revision,next)?;
                 }
-                after=observe(state,req,&def,"attach",Some(&before)).await?;
+                after=observe(state,req,native_def,"attach",Some(&before)).await?;
                 if assignment_key(req,&after).as_deref()!=Some(key.as_str()) || (after.present&&!after.matching){return Err(CONFLICT)}
             }
         },
         "assign"=>{
             if before.present {
                 if !tracked||!before.matching||!before.removable{return Err(CONFLICT)}
-                after=observe(state,req,&def,"detach",Some(&before)).await?;
+                after=observe(state,req,native_def,"detach",Some(&before)).await?;
                 if assignment_key(req,&after).as_deref()!=Some(key.as_str())||after.present{return Err(CONFLICT)}
             }
             if tracked||legacy.is_some(){
@@ -169,7 +199,7 @@ async fn apply_native_assignment(state:&Catalog,req:&NativeAssignment,catalog:&m
         },
         "toggle"=>{
             if !tracked||!before.present||!before.matching||before.path.is_none(){return Err(CONFLICT)}
-            after=observe(state,req,&def,"toggle",Some(&before)).await?;
+            after=observe(state,req,native_def,"toggle",Some(&before)).await?;
             if assignment_key(req,&after).as_deref()!=Some(key.as_str())||!after.present||!after.matching||after.enabled!=Some(req.enabled){return Err(CONFLICT)}
         },
         _=>return Err(INVALID)
@@ -252,7 +282,7 @@ pub(super) async fn manage(State(state):State<Catalog>,headers:HeaderMap,Json(re
 #[cfg(test)]mod tests{use super::*;
  #[tokio::test]async fn batch_register_and_scope_enable_are_one_catalog_owner(){
     let tmp=tempfile::tempdir().unwrap(); let path=tmp.path().join("shared-mcp.json");
-    let state=Catalog{path:path.clone(),lock:Arc::new(tokio::sync::Mutex::new(())),broker:None,builtin_receipts:Default::default()};
+    let state=Catalog{path:path.clone(),lock:Arc::new(tokio::sync::Mutex::new(())),broker:None,runtime:None,builtin_receipts:Default::default()};
     let revision=load(&path).unwrap().1;
     let mut headers=HeaderMap::new();headers.insert("x-agclio-persistence-environment","work".parse().unwrap());
     let id="1234567890abcdef1234567890abcdef";
@@ -282,7 +312,7 @@ pub(super) async fn manage(State(state):State<Catalog>,headers:HeaderMap,Json(re
     let server=tokio::spawn(async move{axum::serve(listener,routes).await.unwrap()});
     let http=reqwest::Client::builder().no_proxy().timeout(std::time::Duration::from_secs(5)).build().unwrap();
     let tmp=tempfile::tempdir().unwrap();let path=tmp.path().join("shared-mcp.json");
-    let state=Catalog{path:path.clone(),lock:Arc::new(tokio::sync::Mutex::new(())),broker:Some(host),builtin_receipts:Default::default()};
+    let state=Catalog{path:path.clone(),lock:Arc::new(tokio::sync::Mutex::new(())),broker:Some(host),runtime:None,builtin_receipts:Default::default()};
     let mut headers=HeaderMap::new();headers.insert("x-agclio-persistence-environment","work".parse().unwrap());
     let id="1234567890abcdef1234567890abcdef";
     let req=Manage{revision:load(&path).unwrap().1,profile:"work".into(),runtime_id:"runtime-a".into(),id:id.into(),operation:"add".into(),definition:json!({"id":id,"name":"fixture","url":"https://example.invalid/mcp","assignments":[]}),targets:vec![Target{provider:ProviderId::Codex,workspace:None},Target{provider:ProviderId::Claude,workspace:None}],owner_epoch:String::new()};
@@ -304,5 +334,5 @@ pub(super) async fn manage(State(state):State<Catalog>,headers:HeaderMap,Json(re
  let phone=json!({"id":"1234567890abcdef1234567890abcdef","name":"phone","url":"http://127.0.0.1:20817/android","headers":{"X-Device-Id":"fixture-device"},"assignments":["r|ACP|profile:work"]});let sse=json!({"id":"1234567890abcdef1234567890abcdea","name":"sse","url":"https://example.invalid/sse","assignments":["r|ACP|profile:work"]});let local=json!({"id":"1234567890abcdef1234567890abcdeb","name":"local","command":["tool"],"env":{"TOKEN":"test"},"assignments":["r|ACP"]});let catalog=json!([phone.clone(),sse.clone(),local.clone()]);assert_eq!(select_acp(&catalog,"work","r"),vec![phone.clone(),sse.clone()]);assert!(select_acp(&catalog,"personal","r").is_empty());assert!(select_acp(&catalog,"work","other").is_empty());assert_eq!(select_acp(&catalog,"default","r"),vec![local.clone()]);assert_eq!(merge_acp_servers(vec![],&[phone.clone(),sse.clone()],4)[0]["name"],"sse");assert_eq!(merge_acp_servers(vec![],&[phone.clone(),sse],6)[0]["type"],"http");assert_eq!(merge_acp_servers(vec![],&[local],1)[0]["env"][0]["value"],"test");let mut changed=phone.clone();changed["url"]=json!("https://other.invalid");assert!(validate_revealed_acp(&[phone],&[changed]).is_err());
  }
  #[test]fn typed_registry_keeps_identity_and_grants_authoritative(){let record=json!({"id":"1234567890abcdef1234567890abcdef","name":"native","url":"https://example.invalid/mcp","assignments":[]});let request=|op:&str,body:Value|serde_json::from_value::<Change>(json!({"revision":"rev","operation":op,"id":record["id"],"definition":body,"profile":"work","runtimeId":"r","enabled":true})).unwrap();let mut catalog=json!([]);apply_change(&mut catalog,&request("register",record.clone())).unwrap();assert!(apply_change(&mut catalog,&request("register",record.clone())).is_err());apply_change(&mut catalog,&request("assignAcp",Value::Null)).unwrap();assert!(apply_change(&mut catalog,&request("replaceUnassigned",record.clone())).is_err());assert!(apply_change(&mut catalog,&request("remove",Value::Null)).is_err());let mut revoke=request("assignAcp",Value::Null);revoke.enabled=false;apply_change(&mut catalog,&revoke).unwrap();apply_change(&mut catalog,&request("remove",Value::Null)).unwrap();assert_eq!(catalog,json!([]));}
- #[test]fn native_observation_never_adopts_untracked_or_foreign_profile(){let req=NativeAssignment{profile:"work".into(),runtime_id:"r".into(),provider:ProviderId::Codex,id:"fixture".into(),operation:"inspect".into(),enabled:false,workspace:None,revision:None,replacement:None,target_path:None,builtin_global:false};let seen=Observation{present:true,matching:true,removable:true,name:Some("native".into()),path:None,enabled:None};let key=assignment_key(&req,&seen).unwrap();let mut def=json!({"assignments":["r|CODEX"]});assert_eq!(state_for(granted(&def,&key),&seen),"CONFLICT");set_grant(&mut def,&key,true);assert_eq!(state_for(granted(&def,&key),&seen),"ASSIGNED");set_grant(&mut def,&key,false);assert_eq!(def["assignments"],json!(["r|CODEX"]));}
+ #[test]fn native_observation_never_adopts_untracked_or_foreign_profile(){let req=NativeAssignment{profile:"work".into(),runtime_id:"r".into(),provider:ProviderId::Codex,id:"fixture".into(),operation:"inspect".into(),enabled:false,workspace:None,revision:None,replacement:None,target_path:None,builtin_global:false};let seen=Observation{present:true,matching:true,removable:true,name:Some("native".into()),path:None,enabled:None,native_owner:None};let key=assignment_key(&req,&seen).unwrap();let mut def=json!({"assignments":["r|CODEX"]});assert_eq!(state_for(granted(&def,&key),&seen),"CONFLICT");set_grant(&mut def,&key,true);assert_eq!(state_for(granted(&def,&key),&seen),"ASSIGNED");set_grant(&mut def,&key,false);assert_eq!(def["assignments"],json!(["r|CODEX"]));}
 }

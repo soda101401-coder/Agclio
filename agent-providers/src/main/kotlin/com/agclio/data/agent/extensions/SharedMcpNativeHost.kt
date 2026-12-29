@@ -4,7 +4,6 @@ import android.content.Context
 import com.agclio.data.agent.acp.AcpPreferences
 import com.agclio.data.agent.agy.*
 import com.agclio.data.agent.claude.*
-import com.agclio.data.agent.codex.*
 import com.agclio.data.agent.opencode.OpenCodeBridgeClient
 import com.agclio.data.daemon.IdeApiClient
 import com.agclio.data.local.*
@@ -36,16 +35,7 @@ suspend fun executeSharedMcpNative(context:Context,runtime:RuntimeEnvironment,pr
         fun named(entries:JsonObject?)=names.firstOrNull{entries?.containsKey(it)==true}
         fun matched(actual:JsonObject?)=actual!=null&&matchesMcpConfig(expected,actual)
         return when(agent){
-            AgentKind.CODEX->{
-                val binding=checkNotNull(RustCodexRuntime.existingBinding(context,runtime.id)?:RustCodexRuntime.bindForRuntime(context,runtime.id));check(binding.profile==profile&&binding.runtime.id==runtime.id)
-                val client=CodexBridgeClient(context=context)
-                val verify={requireScope();check(RustCodexRuntime.isActiveBinding(context,binding))}
-                val cfg=client.nativeMcpConfig(binding,"mcp/config/read",buildJsonObject{put("includeUser",true)},verify).jsonObject
-                verify()
-                val effective=obj(cfg["effective"]);val saved=obj(cfg["user"]);val name=named(effective)
-                val candidate=name?.let{obj(effective?.get(it))};val savedCandidate=name?.let{obj(saved?.get(it))};val match=matched(savedCandidate)&&matched(candidate)
-                Projection(observation(name!=null,match,match,name),{writeMcpAtBinding(client,binding,def.nativeName,expected,requireAbsent=true,verify=verify).getOrThrow()},{writeMcpAtBinding(client,binding,checkNotNull(name),JsonNull,expectedExisting=checkNotNull(savedCandidate),verify=verify).getOrThrow()})
-            }
+            AgentKind.CODEX->error("Codex shared MCP uses the native Rust transaction")
             AgentKind.CLAUDE->{
                 val response=ClaudeJson.decodeFromString<ClaudeMcpResponse>(checkNotNull(RustClaudeRuntime.read("mcp",targetRuntimeId=runtime.id,expectedProfile=profile)));check(response.success)
                 val server=names.firstNotNullOfOrNull{name->response.servers.firstOrNull{it.name==name}};val match=server?.scope.equals("user",ignoreCase=true)&&matched(server?.config)
