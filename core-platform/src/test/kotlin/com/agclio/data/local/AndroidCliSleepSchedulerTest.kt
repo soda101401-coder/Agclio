@@ -10,6 +10,28 @@ import org.junit.Test
 class AndroidCliSleepSchedulerTest {
 
     @Test
+    fun onlyExactNativeOwnerIsEligibleForIdleRetirement() {
+        val inventory = org.json.JSONObject("""{
+            "codex":{"instances":[
+                {"instanceId":"app:linux:a","profile":"work","generation":7,"bound":true,"running":true},
+                {"instanceId":"app:linux:b","profile":"work","generation":9,"bound":true,"running":true},
+                {"instanceId":"app:linux:a","profile":"other","generation":11,"bound":true,"running":true},
+                {"instanceId":"app:linux:a","profile":"work","bound":true,"running":true}
+            ]},
+            "claude":{"sessions":[{"runtimeId":"app:linux:a","profile":"work","generation":8,"live":true}]},
+            "opencode":{"instances":[{"runtimeId":"app:linux:a","profile":"work","generation":"oc-10","phase":"live"}]},
+            "agyHub":[{"runtimeId":"app:linux:a","profile":"work","generation":5,"phase":"starting","bound":true}],
+            "dsh":{"instances":[{"runtimeId":"app:linux:a","profile":"work","generation":"dsh-1","phase":"live"}]}
+        }""")
+        val owners = extractLiveLocalOwners(inventory, "app:linux:a", "work")
+        assertEquals(setOf("7", "8", "oc-10", "5", "dsh-1"), owners.map { it.generation }.toSet())
+        val codex = owners.single { it.provider == "codex" }
+        assertFalse(codex.policyKey == codex.copy(generation = "12").policyKey)
+        assertFalse(codex.policyKey == codex.copy(runtimeId = "app:linux:b").policyKey)
+        assertFalse(codex.policyKey == codex.copy(profile = "other").policyKey)
+    }
+
+    @Test
     fun tierConfigsMatchAgreedThresholds() {
         val mem = cliSleepTierConfig(AppRuntimeStrategy.MEMORY)
         assertEquals(15_000L, mem.foregroundIdleMs)

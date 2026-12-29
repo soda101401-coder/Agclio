@@ -63,6 +63,7 @@ impl DaemonMetadata for LaunchEndpoint {
     fn port(&self) -> Option<u16> {
         Some(self.port)
     }
+    fn profile(&self) -> Option<&str> { Some(&self.profile) }
 }
 
 #[derive(Deserialize)]

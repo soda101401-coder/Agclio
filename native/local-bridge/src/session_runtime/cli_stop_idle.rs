@@ -65,21 +65,21 @@ impl CliStopIdleState {
             ProviderId::Codex => {
                 let Some(host) = &self.codex else { return 0 };
                 match target {
-                    Some(t) => usize::from(host.reap_resident(t.runtime, t.generation).await),
+                    Some(t) => usize::from(host.reap_resident(t.runtime, t.generation, t.profile).await),
                     None => host.reap_idle(idle_after).await,
                 }
             }
             ProviderId::Claude => {
                 let Some(host) = &self.claude else { return 0 };
                 match target {
-                    Some(t) => usize::from(host.reap_resident(t.runtime, t.generation, idle_after).await),
+                    Some(t) => usize::from(host.reap_resident(t.runtime, t.generation, t.profile, idle_after).await),
                     None => host.reap_idle(idle_after).await,
                 }
             }
             ProviderId::Opencode => {
                 let Some(host) = &self.opencode else { return 0 };
                 match target {
-                    Some(t) => usize::from(host.reap_resident(t.runtime, t.generation, store).await),
+                    Some(t) => usize::from(host.reap_resident(t.runtime, t.generation, t.profile, store).await),
                     None => host.reap_idle(idle_after, store).await,
                 }
             }
@@ -89,13 +89,14 @@ impl CliStopIdleState {
                     Some(ResidentTarget { runtime, generation, profile: Some(profile) }) => {
                         usize::from(host.reap_resident(profile, runtime, generation, idle_after, store).await)
                     }
-                    _ => host.reap_idle(idle_after, store).await,
+                    Some(_) => 0,
+                    None => host.reap_idle(idle_after, store).await,
                 }
             }
             ProviderId::Agy => {
                 let Some(host) = &self.agy_hub else { return 0 };
                 match target {
-                    Some(t) => usize::from(host.reap_resident(t.runtime, t.generation, idle_after, store).await),
+                    Some(t) => usize::from(host.reap_resident(t.runtime, t.generation, t.profile, idle_after, store).await),
                     None => host.reap_idle(idle_after, store).await,
                 }
             }
@@ -125,6 +126,17 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(state: CliStopIdleState) 
         .with_state(state)
 }
 
+fn resolve_stop_target(req: &StopIdleRequest, android: bool) -> Result<Option<ResidentTarget<'_>>, &'static str> {
+    let runtime = req.runtime_id.as_deref().filter(|s| !s.trim().is_empty());
+    let generation = req.generation.as_deref().filter(|s| !s.trim().is_empty());
+    let profile = req.profile.as_deref().filter(|s| super::types::valid_profile(s));
+    match (runtime, generation, profile) {
+        (Some(runtime), Some(generation), Some(profile)) => Ok(Some(ResidentTarget { runtime, generation, profile: Some(profile) })),
+        (None, None, None) if !android && req.runtime_id.is_none() && req.generation.is_none() && req.profile.is_none() => Ok(None),
+        _ => Err("Idle retirement requires the observed runtime, generation and profile"),
+    }
+}
+
 async fn stop_idle(
     State(state): State<CliStopIdleState>,
     Json(req): Json<StopIdleRequest>,
@@ -146,8 +158,11 @@ async fn stop_idle(
     }
 
     let idle_after = Duration::from_millis(req.idle_after_ms.unwrap_or(0));
-    let runtime_filter = req.runtime_id.as_deref().filter(|s| !s.trim().is_empty());
-    let generation_filter = req.generation.as_deref().filter(|s| !s.trim().is_empty());
+    let target = match resolve_stop_target(&req, crate::bootstrap::android().is_some()) {
+        Ok(target) => target,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({"success":false,"error":error}))),
+    };
+    let runtime_filter = target.as_ref().map(|t| t.runtime);
 
     if let Some(rt) = runtime_filter {
         if state
@@ -167,11 +182,6 @@ async fn stop_idle(
         }
     }
 
-    let target = runtime_filter.zip(generation_filter).map(|(runtime, generation)| ResidentTarget {
-        runtime,
-        generation,
-        profile: req.profile.as_deref().filter(|s| !s.trim().is_empty()),
-    });
     let had_live = state.has_live(req.provider);
     let stopped = state.reap(req.provider, idle_after, target).await;
     let busy = had_live && stopped == 0;
@@ -200,6 +210,18 @@ mod tests {
             dsh: None,
             agy_hub: None,
         }
+    }
+
+    #[test]
+    fn scoped_stop_never_degrades_to_global_reap() {
+        for incomplete in [json!({"provider":"codex"}),json!({"provider":"codex","runtimeId":"app:linux:a","profile":"work"}),json!({"provider":"codex","generation":"7","profile":"work"}),json!({"provider":"codex","runtimeId":"app:linux:a","generation":"7"})] {
+            let req:StopIdleRequest=serde_json::from_value(incomplete).unwrap();
+            assert!(resolve_stop_target(&req,true).is_err());
+            if req.runtime_id.is_some() || req.generation.is_some() { assert!(resolve_stop_target(&req,false).is_err()); }
+        }
+        let req:StopIdleRequest=serde_json::from_value(json!({"provider":"codex","runtimeId":"app:linux:a","generation":"7","profile":"work"})).unwrap();
+        let target=resolve_stop_target(&req,true).unwrap().unwrap();
+        assert_eq!((target.runtime,target.generation,target.profile),("app:linux:a","7",Some("work")));
     }
 
     #[tokio::test]

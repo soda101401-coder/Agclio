@@ -441,6 +441,12 @@ fn record_runtime_id(record: Option<&FsPath>) -> Option<String> {
         .map(|name| if name == "termux" { "app:termux".to_owned() } else { format!("app:linux:{name}") })
 }
 impl Instance {
+    fn storage_profile(&self) -> Option<&str> {
+        let config = self.history.as_ref()?.dir.parent()?.parent()?;
+        let relative = config.strip_prefix(crate::bootstrap::android()?.files_dir.join("agent-data/profiles")).ok()?;
+        let profile = relative.parent()?.to_str()?;
+        (relative.file_name()?.to_str()? == "claude" && crate::session_runtime::types::valid_profile(profile)).then_some(profile)
+    }
     async fn start(core: &FsPath, id: &str, mut plan: Launch) -> Result<Self, (io::Error, bool)> {
         if plan.execution_id.is_some()&&plan.host_execution_id.is_some(){return Err((invalid("Conflicting Claude execution records"), false));}
         let record=if let Some(id)=plan.host_execution_id.as_deref(){Some(runtime_record(id,false).map_err(|e|(e,false))?)}else{plan.execution_id.as_deref().map(execution_record).transpose().map_err(|e|(e,false))?};
@@ -1024,12 +1030,13 @@ impl Host {
         }).collect()
     }
 
-    pub(crate) async fn reap_resident(&self, runtime: &str, generation: &str, idle_after: Duration) -> bool {
+    pub(crate) async fn reap_resident(&self, runtime: &str, generation: &str, profile: Option<&str>, idle_after: Duration) -> bool {
         let Ok(generation) = generation.parse::<u64>() else { return false; };
         let (id, instance) = {
             let Ok(sessions) = self.sessions.try_lock() else { return false; };
             let Some((id, instance)) = sessions.iter().find(|(_, instance)| {
                 instance.generation == generation && instance.runtime_id.as_deref() == Some(runtime)
+                    && (crate::bootstrap::android().is_none() || profile.is_some_and(|p| instance.storage_profile() == Some(p)))
             }) else { return false; };
             (id.clone(), instance.clone())
         };
@@ -1091,6 +1098,7 @@ impl Host {
             let reaped = *instance.reaped.borrow();
             entries.push(json!({
                 "id": id, "generation": instance.generation,
+                "runtimeId": instance.runtime_id, "profile": instance.storage_profile(),
                 "live": stream.live, "reaped": reaped,
                 "stopping": *instance.stop.borrow(),
                 "nativeInitialized": stream.initialized,

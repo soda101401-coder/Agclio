@@ -166,7 +166,7 @@ impl Host {
     pub(crate) fn residency_keys(&self,profile:&str)->Vec<crate::session_runtime::residency::Key>{
         self.instances.read().unwrap().iter().filter_map(|(id,slot)|{let child=slot.current()?;if !child.is_running_fast()||child.profile()!=profile{return None}Some(crate::session_runtime::residency::Key{provider:crate::session_runtime::types::ProviderId::Codex,runtime:id.clone(),generation:child.generation().to_string()})}).collect()
     }
-    pub(crate) async fn reap_resident(&self,runtime:&str,generation:&str)->bool{let Ok(g)=generation.parse::<u64>() else{return false};if self.runtime_for_generation(g).as_deref()!=Some(runtime){return false}self.stop_idle(g).await.unwrap_or(false)}
+    pub(crate) async fn reap_resident(&self,runtime:&str,generation:&str,profile:Option<&str>)->bool{let Ok(g)=generation.parse::<u64>() else{return false};if self.runtime_for_generation(g).as_deref()!=Some(runtime)||profile.is_some_and(|p| !self.by_generation(g).is_some_and(|(_, child)| child.profile()==p)){return false}self.stop_idle(g).await.unwrap_or(false)}
     pub(crate) async fn reap_idle(&self, idle_after: std::time::Duration) -> usize {
         let instances: Vec<_> = self.instances.read().unwrap().values().cloned().collect();
         let mut stopped = 0usize;
@@ -339,6 +339,7 @@ impl Host {
             if let Some(child) = instance.current() {
                 let mut row = codex_stdio::codex_status(&child).await;
                 row["instanceId"] = json!(id);
+                 row["profile"] = json!(child.profile());
                 Some(row)
             } else if instance.operation.try_lock().is_err() {
                 // The native owner may still be starting before publishing its child.

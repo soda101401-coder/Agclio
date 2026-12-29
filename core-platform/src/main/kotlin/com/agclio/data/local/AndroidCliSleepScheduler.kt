@@ -195,48 +195,41 @@ internal class CliSleepPolicyEngine(
     }
 }
 
-internal fun extractLiveLocalProviders(inventory: JSONObject): Set<String> {
-    val live = mutableSetOf<String>()
-
-    fun hasLiveEntry(entries: List<NativeServiceEntry>): Boolean =
-        entries.any { it.phase == NativeServicePhase.LIVE || it.phase == NativeServicePhase.STARTING }
-
-    inventory.optJSONObject("codex")?.let { obj ->
-        if (runCatching { hasLiveEntry(NativeServiceInventoryReader.codex(obj)) }.getOrDefault(false)) {
-            live += "codex"
-        }
-    }
-    inventory.optJSONObject("claude")?.let { obj ->
-        if (runCatching { hasLiveEntry(NativeServiceInventoryReader.claude(obj)) }.getOrDefault(false)) {
-            live += "claude"
-        }
-    }
-    inventory.optJSONObject("opencode")?.let { obj ->
-        if (runCatching { hasLiveEntry(NativeServiceInventoryReader.openCode(obj)) }.getOrDefault(false)) {
-            live += "opencode"
-        }
-    }
-    inventory.optJSONObject("dsh")?.optJSONArray("instances")?.let { rows ->
-        for (i in 0 until rows.length()) {
-            val row = rows.optJSONObject(i) ?: continue
-            val phase = row.optString("phase")
-            if (phase == "live" || phase == "starting" || row.optBoolean("running")) {
-                live += "dsh"
-                break
-            }
-        }
-    }
-    inventory.optJSONArray("agyHub")?.let { rows ->
-        for (i in 0 until rows.length()) {
-            val row = rows.optJSONObject(i) ?: continue
-            if (row.optBoolean("bound") && row.optString("phase") == "starting") {
-                live += "agy"
-                break
-            }
-        }
-    }
-    return live
+internal data class CliSleepOwner(val provider: String, val runtimeId: String, val generation: String, val profile: String) {
+    val policyKey = listOf(provider, runtimeId, generation, profile).joinToString("\u0000").lowercase(Locale.ROOT)
 }
+
+/** Use only observed native ownership, not provider-level liveness or a guessed current instance. */
+internal fun extractLiveLocalOwners(inventory: JSONObject, runtimeId: String, profile: String): List<CliSleepOwner> = buildList {
+    fun rows(array: org.json.JSONArray?, provider: String, runtimeField: String, live: (JSONObject) -> Boolean) {
+        if (array == null) return
+        for (i in 0 until array.length()) {
+            val row = array.optJSONObject(i) ?: continue
+            if (!live(row) || row.optString(runtimeField) != runtimeId || row.optString("profile") != profile) continue
+            val generation = when (val value = row.opt("generation")) {
+                is String -> value.takeIf(String::isNotBlank)
+                is Number -> value.toLong().takeIf { it > 0L }?.toString()
+                else -> null
+            } ?: continue
+            add(CliSleepOwner(provider, runtimeId, generation, profile))
+        }
+    }
+    rows(inventory.optJSONObject("codex")?.optJSONArray("instances"), "codex", "instanceId") {
+        it.optBoolean("bound") && it.optBoolean("running") && !it.optBoolean("stopping") && !it.optBoolean("reaped")
+    }
+    rows(inventory.optJSONObject("claude")?.optJSONArray("sessions"), "claude", "runtimeId") {
+        it.optBoolean("live") && !it.optBoolean("stopping") && !it.optBoolean("reaped")
+    }
+    rows(inventory.optJSONObject("opencode")?.optJSONArray("instances"), "opencode", "runtimeId") {
+        it.optString("phase") == "live"
+    }
+    rows(inventory.optJSONObject("dsh")?.optJSONArray("instances"), "dsh", "runtimeId") {
+        it.optString("phase") == "live" || it.optString("phase") == "starting"
+    }
+    rows(inventory.optJSONArray("agyHub"), "agy", "runtimeId") {
+        it.optBoolean("bound") && it.optString("phase") == "starting"
+    }
+}.distinct()
 
 private const val SLEEP_TAG = "AndroidCliSleep"
 
@@ -312,10 +305,13 @@ internal suspend fun LocalServerManager.runAndroidCliSleepScheduler(
                 headless?.protectedProviders.orEmpty().toSet()
             }
 
-            val liveProviders = withContext(Dispatchers.IO) {
-                runCatching { extractLiveLocalProviders(session.serviceInventory()) }
-                    .getOrElse { emptySet() }
-            }
+            val owners = withContext(Dispatchers.IO) {
+                runCatching { extractLiveLocalOwners(session.serviceInventory(), activeRuntimeId, profile) }
+                    .getOrElse { emptyList() }
+            }.associateBy(CliSleepOwner::policyKey)
+            val focusedProvider = headless?.focusedProvider ?: focus?.agent?.name?.lowercase(Locale.ROOT)
+            val protectedKeys = owners.values.filter { it.provider == focusedProvider || it.provider in protectedProviders }
+                .mapTo(mutableSetOf(), CliSleepOwner::policyKey)
 
             val now = SystemClock.elapsedRealtime()
             val plan = engine.evaluate(
@@ -326,37 +322,45 @@ internal suspend fun LocalServerManager.runAndroidCliSleepScheduler(
                     backgroundSinceMs = window.backgroundSince,
                     pressure = window.pressure,
                     startupWindowUntilMs = signal.startupWindowUntilMs.value,
-                    focusedProvider = headless?.focusedProvider ?: focus?.agent?.name?.lowercase(Locale.ROOT),
-                    protectedProviders = protectedProviders,
+                    focusedProvider = null,
+                    protectedProviders = protectedKeys,
                     hostBusy = platformHostHasActiveWork(),
-                    liveProviders = liveProviders,
+                    liveProviders = owners.keys,
                 ),
             )
 
             var anyBusy = false
-            for (provider in plan.dueProviders) {
-                if (!session.isAlive || !isCurrentRustHost(session)) break
+            for (key in plan.dueProviders) {
+                if (!session.isAlive || !isCurrentRustHost(session) ||
+                    AgentPersistentStorage.configuredProfile(context) != profile || RuntimeEnvironments.current(context).id != activeRuntimeId ||
+                    RuntimeSharedBridgeScope.selected.value != headless) break
+                val owner = owners[key] ?: continue
+                if (headless == null && signal.window.value.foreground &&
+                    (signal.focus.value?.let { it.profile == profile && it.runtimeId == activeRuntimeId && !it.remote &&
+                        it.agent?.name?.lowercase(Locale.ROOT) == owner.provider } == true ||
+                        ProviderFocusLeaseStore.isProtected(owner.provider, owner.runtimeId))) continue
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
                         session.stopIdleCli(
-                            provider = provider,
-                            runtimeId = activeRuntimeId,
-                            profile = profile,
+                            provider = owner.provider,
+                            runtimeId = owner.runtimeId,
+                            generation = owner.generation,
+                            profile = owner.profile,
                             idleAfterMs = 0L,
                         )
                     }.getOrNull()
                 }
                 if (result == null) {
-                    engine.markBusy(provider, SystemClock.elapsedRealtime())
+                    engine.markBusy(key, SystemClock.elapsedRealtime())
                     anyBusy = true
                 } else if (result.stopped > 0) {
-                    engine.markStopped(provider)
-                    Log.d(SLEEP_TAG, "Idle-stopped $provider (stopped=${result.stopped})")
+                    engine.markStopped(key)
+                    Log.d(SLEEP_TAG, "Idle-stopped ${owner.provider} (stopped=${result.stopped})")
                 } else if (result.busy) {
-                    engine.markBusy(provider, SystemClock.elapsedRealtime())
+                    engine.markBusy(key, SystemClock.elapsedRealtime())
                     anyBusy = true
                 } else {
-                    engine.markStopped(provider)
+                    engine.markStopped(key)
                 }
             }
 

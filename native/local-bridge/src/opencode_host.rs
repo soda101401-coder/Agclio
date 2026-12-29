@@ -368,6 +368,7 @@ impl Host {
         &self,
         runtime: &str,
         generation: &str,
+        profile: Option<&str>,
         store: Option<&crate::session_runtime::store::SessionStore>,
     ) -> bool {
         if store.is_some_and(|s| s.runtime_has_active_work(crate::session_runtime::types::ProviderId::Opencode, runtime)) {
@@ -379,7 +380,7 @@ impl Host {
         let Ok(mut current) = slot.try_lock() else {
             return false;
         };
-        let matches = current.as_ref().is_some_and(|running| running.live() && running.generation == generation);
+        let matches = current.as_ref().is_some_and(|running| running.live() && running.generation == generation && profile.is_none_or(|p| running.profile.as_deref()==Some(p)));
         if !matches {
             return false;
         }
@@ -440,7 +441,7 @@ impl Host {
                     None => "live",
                 };
                 json!({"runtimeId": id, "generation": running.generation,
-                    "phase": phase, "running": phase == "live", "version": running.version})
+                    "phase": phase, "running": phase == "live", "version": running.version, "profile": running.profile})
             })
         }).collect();
         json!({"success": true, "instances": instances})

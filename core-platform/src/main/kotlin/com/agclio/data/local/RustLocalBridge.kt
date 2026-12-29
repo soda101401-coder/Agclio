@@ -248,16 +248,16 @@ object RustLocalBridge {
 
         internal fun stopIdleCli(
             provider: String,
-            runtimeId: String? = null,
-            profile: String? = null,
+            runtimeId: String,
+            generation: String,
+            profile: String,
             idleAfterMs: Long = 0L,
         ): StopIdleResult {
             if ("cli-stop-idle-v1" !in capabilities) return StopIdleResult(stopped = 0, busy = false)
             val body = JSONObject()
                 .put("provider", provider)
                 .put("idleAfterMs", idleAfterMs.coerceAtLeast(0L))
-            runtimeId?.takeIf { it.isNotBlank() }?.let { body.put("runtimeId", it) }
-            profile?.takeIf { it.isNotBlank() }?.let { body.put("profile", it) }
+            body.put("runtimeId", runtimeId).put("generation", generation).put("profile", profile)
             val resp = call("/api/local/cli/stop-idle", body, 10)
             return StopIdleResult(
                 stopped = resp.optInt("stopped", 0),

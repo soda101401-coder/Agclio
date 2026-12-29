@@ -50,6 +50,7 @@ pub(crate) trait DaemonMetadata: Clone + Send + Sync + 'static {
     fn port(&self) -> Option<u16> {
         None
     }
+    fn profile(&self) -> Option<&str> { None }
 }
 
 impl DaemonMetadata for () {}
@@ -667,6 +668,7 @@ impl<M: DaemonMetadata> DaemonHost<M> {
                         "runtimeId": runtime_id,
                         "executionId": daemon.execution_id,
                         "generation": daemon.generation,
+                        "profile": daemon.metadata.as_ref().and_then(|metadata| metadata.profile()),
                         "port": daemon.port,
                         "running": daemon.live(),
                         "reaped": exit == Some(true),

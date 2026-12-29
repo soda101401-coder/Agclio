@@ -1296,6 +1296,7 @@ impl Host {
     async fn reap_if_idle(
         &self,
         expected_generation: Option<&str>,
+        expected_profile: Option<&str>,
         idle_after: Duration,
         store: Option<&crate::session_runtime::store::SessionStore>,
     ) -> bool {
@@ -1329,6 +1330,9 @@ impl Host {
                 return false;
             }
         }
+        if expected_profile.is_some_and(|profile| !_scope.as_ref().is_some_and(|(generation, scope, _)| *generation == status.generation && scope.profile() == profile)) {
+            return false;
+        }
         drop(_scope);
         drop(reservation);
         self.manager.stop(status.generation).await.is_ok()
@@ -1352,12 +1356,13 @@ impl LocalInventory {
         &self,
         runtime: &str,
         generation: &str,
+        profile: Option<&str>,
         idle_after: Duration,
         store: Option<&crate::session_runtime::store::SessionStore>,
     ) -> bool {
         for host in &self.hosts {
             if host.runtime_id() == runtime {
-                return host.reap_if_idle(Some(generation), idle_after, store).await;
+                return host.reap_if_idle(Some(generation), profile, idle_after, store).await;
             }
         }
         false
@@ -1370,7 +1375,7 @@ impl LocalInventory {
     ) -> usize {
         let mut stopped = 0usize;
         for host in &self.hosts {
-            if host.reap_if_idle(None, idle_after, store).await {
+            if host.reap_if_idle(None, None, idle_after, store).await {
                 stopped += 1;
             }
         }
@@ -1394,6 +1399,9 @@ impl LocalInventory {
                 Err(_) => json!({"success": true, "bound": true, "phase": "starting", "rpcReady": false}),
             };
             body["runtimeId"] = json!(runtime_id);
+            if let Some(profile) = body["generation"].as_u64().and_then(|generation| {
+                host.account_scope.try_lock().ok()?.as_ref().filter(|(owner, _, _)| *owner == generation).map(|(_, scope, _)| scope.profile().to_owned())
+            }) { body["profile"] = json!(profile); }
             body
         })).await;
         let active: Vec<Value> = rows.into_iter().filter(|row| {
@@ -1554,6 +1562,6 @@ mod reaper_guard_tests {
         assert_eq!(host.runtime_id(), "app:linux:debian");
         let _auth_guard = host.auth_operation.lock().await;
         assert!(host.residency_key().is_none());
-        assert!(!host.reap_if_idle(None, Duration::ZERO, None).await);
+        assert!(!host.reap_if_idle(None, None, Duration::ZERO, None).await);
     }
 }
