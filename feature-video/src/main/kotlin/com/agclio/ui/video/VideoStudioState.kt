@@ -114,6 +114,9 @@ class VideoStudioController(
         state = state.copy(
             voiceoverDraftScript = if (replaceSource || changedVersion) "" else previous.voiceoverDraftScript,
             sourceUri = uri, plan = snapshot.plan, request = snapshot.request,
+            previewEngine = if (replaceSource || previous.plan?.planId != snapshot.plan.planId) {
+                PreviewRenderEngine.fromPref(prefs.getString(KEY_PREVIEW_ENGINE, null))
+            } else previous.previewEngine,
             activeVersion = snapshot.activeVersion, versionCount = snapshot.versionCount, parentVersion = snapshot.parentVersion,
             ingestStage = null, isApplyingPatch = false, errorMessage = null, audioSkippedReason = audioNote,
             currentSourceMs = if (replaceSource) startMs else previous.currentSourceMs.coerceIn(0L, snapshot.plan.probe.durationMs.coerceAtLeast(0L)),
@@ -537,10 +540,10 @@ class VideoStudioController(
 
     fun fallbackPreviewToCompat(reason: String) {
         if (state.previewEngine == PreviewRenderEngine.EXOPLAYER_COMPAT) return
-        prefs.edit().putString(KEY_PREVIEW_ENGINE, PreviewRenderEngine.EXOPLAYER_COMPAT.prefValue).apply()
+        // Automatic fallback is scoped to the current source/project; only explicit choices are saved.
         state = state.copy(
             previewEngine = PreviewRenderEngine.EXOPLAYER_COMPAT,
-            syncBannerMessage = "当前机型同源预览受限，已自动回退轻量兼容预览（$reason）",
+            syncBannerMessage = "当前工程同源预览暂不可用，已自动回退轻量兼容预览（$reason）",
         )
     }
 
