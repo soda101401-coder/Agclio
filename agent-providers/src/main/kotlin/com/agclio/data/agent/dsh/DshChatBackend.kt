@@ -635,6 +635,10 @@ class DshChatBackend(
         onOutcome(MessageEditOutcome.ForkedToConversation(fork.conversationId, fork.text))
     }
 
+    fun resumeQueue(conversationId: String) {
+        localChat()?.resumeQueue(conversationId)
+    }
+
     fun sendQueuedNow(id: String) {
         localChat()?.queueAction(id, remove = false)
     }

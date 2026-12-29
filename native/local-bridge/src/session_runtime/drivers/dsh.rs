@@ -294,6 +294,7 @@ impl DshDriver {
     async fn ensure_session_follow(&self, ep: &DshEndpoint, key: &SessionKey) -> Result<Arc<MuxHandle>, DriverError> {
         let mux = self.ensure_mux(ep).await?;
         let hosted = matches!(&ep.owner, EndpointOwner::Hosted { .. });
+        let parent = subagents::child_parent(&self.store, key, &ep.owner);
         let (mut ready, created_stream_id, usage_stream) = {
             let mut streams = mux.streams.lock().unwrap_or_else(|e| e.into_inner());
             if let Some((id, follow)) = streams.iter_mut().find(|(_, follow)| follow.key == *key) {
@@ -302,8 +303,8 @@ impl DshDriver {
             } else {
                 let stream_id = next_id("follow");
                 let args = json!({ "request": {
-                    "address": { "kind": "session", "sessionId": key.conversation_id },
-                    "activate": true,
+                    "address": interaction::follow_address(&key.conversation_id, parent.as_ref().map(|(id, mode)| (id.as_str(), mode.as_str()))),
+                    "activate": parent.is_none(),
                     "assistantStream": true,
                     "turnWindow": { "minMessages": 50, "minTurns": 2 },
                     "maxMessages": 500,
@@ -521,6 +522,15 @@ fn project_follow_frame(store: &SessionStore, key: &SessionKey, frame: &Value,ow
             commands::project_control_baseline(store, key, &frame["projections"]);
             if let Some(values) = frame["projections"]["values"].as_object().or_else(|| frame["projections"].as_object()) {
                 let mut patch = serde_json::Map::new();
+                let header = &frame["header"];
+                if header.is_object() {
+                    let address = if header["origin"] == "subagent" {
+                        header["parentSession"].as_str().filter(|id| !id.is_empty()).map(|parent| {
+                            interaction::follow_address(&key.conversation_id, Some((parent, values.get("subagent").and_then(|v| v["mode"].as_str()).unwrap_or("unknown"))))
+                        }).unwrap_or(Value::Null)
+                    } else { Value::Null };
+                    patch.insert("dshSubagentAddress".to_owned(), address);
+                }
                 for k in ["title", "actionCards", "goal", "agentTeam", "inbox", "todos", "planMode", "suggestedActions"] {
                     if let Some(v) = values.get(k) {
                         patch.insert(k.to_owned(), v.clone());
@@ -663,6 +673,8 @@ fn estimate_deepseek_token_pricing(params: &Value) -> Result<Value, DriverError>
 
 #[path = "dsh_commands.rs"]
 mod commands;
+#[path = "dsh_interaction.rs"]
+mod interaction;
 #[path = "dsh_owner.rs"]
 mod owner;
 #[path = "dsh_transport.rs"]

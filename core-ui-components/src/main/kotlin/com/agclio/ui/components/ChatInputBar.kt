@@ -161,6 +161,7 @@ fun ChatInputBar(
     onStartVoiceMode: (() -> Unit)? = null,
     swipeQuote: ChatComposerSwipeQuote? = null,
     onUpdateSwipeQuote: ((ChatComposerSwipeQuote) -> Unit)? = null,
+    onResumeQueued: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val isDark = isAppInDarkTheme()
@@ -228,6 +229,7 @@ fun ChatInputBar(
                 messages = queuedMessages,
                 onSendNow = onSendQueuedNow,
                 onDelete = onDeleteQueued,
+                onResume = onResumeQueued,
                 onRecall = onRecallQueued?.let { recall ->
                     { msg ->
                         recall(msg)

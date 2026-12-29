@@ -516,6 +516,11 @@ class DshNativeChat(
         backend.dispatchNativeAction(id, name, params)
     }
 
+    fun resumeQueue(conversationId: String) {
+        if (currentId() != conversationId) return
+        backend.dispatchNativeAction(conversationId, "resume_queue", JsonObject(emptyMap()))
+    }
+
     fun queueAction(itemId: String, remove: Boolean) {
         if (queue.value.none { it.id == itemId && (if (remove) it.canDelete else it.canSendNow) }) return
         action("update_queue", buildJsonObject {

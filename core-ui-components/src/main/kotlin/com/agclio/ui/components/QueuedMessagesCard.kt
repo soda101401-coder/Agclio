@@ -86,7 +86,8 @@ fun QueuedMessagesCard(
     onDelete: (String) -> Unit,
     onRecall: ((QueuedMessage) -> Unit)? = null,
     modifier: Modifier = Modifier,
-    bottomSpacing: Dp = 0.dp
+    bottomSpacing: Dp = 0.dp,
+    onResume: (() -> Unit)? = null
 ) {
     var deckExpanded by remember { mutableStateOf(false) }
     LaunchedEffect(messages.size) {
@@ -251,6 +252,17 @@ fun QueuedMessagesCard(
                                 }
                             }
                         }
+                    }
+                    if (onResume != null) {
+                        DsInsetDivider(startIndent = 14.dp)
+                        Text(
+                            text = stringResource(R.string.queued_messages_card_resume),
+                            color = chatContentColors().interaction,
+                            style = AgclioDesign.typography.rowTitle,
+                            modifier = Modifier.fillMaxWidth()
+                                .clickable(role = Role.Button, onClick = onResume)
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                        )
                     }
                 }
             }

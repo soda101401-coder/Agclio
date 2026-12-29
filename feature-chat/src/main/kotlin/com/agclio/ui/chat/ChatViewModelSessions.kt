@@ -373,6 +373,22 @@ internal fun ChatViewModel.selectConversationImpl(id: String) {
         selectResolvedHistory(live)
         return
     }
+    // Native DSH child rows need not be part of the ordinary history list.
+    // Reuse the exact focused parent's confirmed child directory, never synthesize a normal conversation.
+    val parent = store.currentConversation.value
+    val dsh = parent?.takeIf { it.toProviderId() == ProviderId.DSH }?.let(backendRegistry::rustBackendFor)
+    if (parent != null && dsh != null && dsh.dshFocusToken(parent.id) != null) {
+        val catalog = (dsh.nativeExt.value as? kotlinx.serialization.json.JsonObject)
+            ?.get("dshSubagentCatalog") as? kotlinx.serialization.json.JsonArray
+        if (catalog?.any { row ->
+                val entry = row as? kotlinx.serialization.json.JsonObject
+                entry?.get("id") == kotlinx.serialization.json.JsonPrimitive(id) &&
+                    entry?.get("mode") != kotlinx.serialization.json.JsonPrimitive("external")
+            } == true) {
+            selectOwnedHistory(id, dsh)
+            return
+        }
+    }
     val candidate = coldHistoryCandidate(id)
     val expectedOwner = localHistoryOwner.value
     if (candidate == null || expectedOwner == null) {

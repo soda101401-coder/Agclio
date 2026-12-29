@@ -76,6 +76,7 @@ impl ProviderDriver for DshDriver {
                 "list_models".to_owned(),
                 "initialize_default_model".to_owned(),
                 "update_queue".to_owned(),
+                "resume_queue".to_owned(),
                 "action_card".to_owned(),
                 "describe_credentials".to_owned(),
                 "set_api_key".to_owned(),
@@ -374,20 +375,14 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
             }
             let request_id = params["requestId"].as_str().map(str::to_owned).unwrap_or_else(|| next_id("req"));
             let mode = params["mode"].as_str().unwrap_or("queue");
-            let mut req_obj = json!({
-                "requestId": request_id,
-                "sessionId": key.conversation_id,
-                "mode": mode,
-                "content": content,
-            });
-            if let Some(tz) = params["clientTimeZone"].as_str().filter(|s| !s.is_empty()) {
-                req_obj["clientTimeZone"] = Value::String(tz.to_owned());
-            }
+            let child = subagents::is_native_child(&self.store, key);
+            let (method, args) = interaction::prompt(&key.conversation_id, child, &request_id, mode, content,
+                params["clientTimeZone"].as_str().filter(|s| !s.is_empty()));
             // Mount only this hosted native session. Failure does not gate ordinary prompts.
             self.prepare_phone(&ep, key, &mux).await;
             // The prompt receipt means inbox admission. Native follow owns turn state.
-            let res = self.call_rpc(&ep, "session/prompt", json!({ "request": req_obj })).await?;
-            if res["accepted"].as_bool() != Some(true) {
+            let res = self.call_rpc(&ep, method, args).await?;
+            if !interaction::prompt_admitted(child, &res) {
                 return Err(DriverError::internal("DSH did not confirm prompt inbox admission"));
             }
             Ok(json!({ "requestId": request_id, "result": res }))
@@ -402,7 +397,8 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
         Box::pin(async move {
             let ep = self.resolve_session_endpoint(ctx, key, None, false).await?;
             self.cancel_phone(&ep, key).await;
-            let res = self.call_rpc(&ep, "session/cancel", json!({ "request": { "sessionId": key.conversation_id } })).await?;
+            let (method, args) = interaction::cancel(&key.conversation_id, subagents::is_native_child(&self.store, key));
+            let res = self.call_rpc(&ep, method, args).await?;
             if res["accepted"].as_bool() != Some(true) {
                 return Err(DriverError::internal("DSH did not confirm cancellation admission"));
             }
@@ -623,7 +619,7 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
             // that same owner for its account/catalog calls as well.
             let scoped_team=matches!(action,"team_scope_probe"|"team_scope_attach"|"team_close");
             let mut pinned=ctx.clone();if scoped_team||params.get("generation").is_some(){pinned.host_requests=None;}let ctx=&pinned;
-            let session_action = matches!(action, "team_scope_attach"|"team_close"|"action_card" | "update_queue" | "goal_get" | "goal_edit" |
+            let session_action = matches!(action, "team_scope_attach"|"team_close"|"action_card" | "update_queue" | "resume_queue" | "goal_get" | "goal_edit" |
                 "goal_pause" | "goal_resume" | "goal_clear" | "job_kill" | "agent_team_set_enabled" | "session_ref_candidates" | "list_commands" | "execute_command" | "list_skills" |
                 "fork_edit_message" | "regenerate_message");
             let ep = if action == "session_mark_unread" {
@@ -706,6 +702,14 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                     })).await?;
                     if reply["accepted"].as_bool() != Some(true) {
                         return Err(DriverError::internal("DSH did not confirm the queue change"));
+                    }
+                    Ok(reply)
+                }
+                "resume_queue" => {
+                    let (method, args) = interaction::resume_queue(&key.conversation_id);
+                    let reply = self.call_rpc(&ep, method, args).await?;
+                    if reply["accepted"].as_bool() != Some(true) {
+                        return Err(DriverError::internal("DSH did not confirm queue resume"));
                     }
                     Ok(reply)
                 }

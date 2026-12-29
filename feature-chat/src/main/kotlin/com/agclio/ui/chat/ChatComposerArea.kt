@@ -710,6 +710,9 @@ internal fun ChatComposerArea(
         onAttachClick = { callbacks.onOpenAttachmentSelector() },
         focusRequester = chatInputFocusRequester,
         queuedMessages = allQueuedMessages,
+        onResumeQueued = currentConv?.takeIf { rustChrome.canResumeDshQueue && !isReadOnlyChat }?.let { conv ->
+            { viewModel.dshBackend.resumeQueue(conv.id) }
+        },
         onSendQueuedNow = { viewModel.sendQueuedNow(currentConv?.id, it) },
         onDeleteQueued = { viewModel.deleteQueued(currentConv?.id, it) },
         onRecallQueued = { msg ->

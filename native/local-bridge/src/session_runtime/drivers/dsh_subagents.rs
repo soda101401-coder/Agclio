@@ -2,6 +2,33 @@
 use super::*;
 use crate::session_runtime::subagent_types::SessionSubagent;
 
+// A child's previously opened address, or its parent's native catalog, is the actual durable navigation address.
+// Never treat a fork-inherited descriptor, a tool ID, or the current UI model as that address.
+pub(super) fn is_native_child(store: &SessionStore, key: &SessionKey) -> bool {
+    store.inspect_snapshot(key, |snapshot| snapshot.native_ext["dshSubagentAddress"]["kind"] == "subagent").unwrap_or(false)
+}
+
+pub(super) fn child_parent(store: &SessionStore, key: &SessionKey, endpoint: &EndpointOwner) -> Option<(String,String)> {
+    if session_owner(store, key).as_ref() == Some(endpoint) {
+        if let Some(address) = store.inspect_snapshot(key, |snapshot| {
+            let address = &snapshot.native_ext["dshSubagentAddress"];
+            (address["kind"] == "subagent" && address["childSessionId"].as_str() == Some(key.conversation_id.as_str()))
+                .then(|| Some((address["parentSessionId"].as_str()?.to_owned(), address["mode"].as_str()?.to_owned()))).flatten()
+        }).flatten() {
+            return Some(address);
+        }
+    }
+    store.list_keys_for(&key.profile, Some(ProviderId::Dsh)).into_iter().find_map(|parent| {
+        if parent == *key || session_owner(store, &parent).as_ref() != Some(endpoint) { return None; }
+        let child_mode = store.inspect_snapshot(&parent, |snapshot| {
+            snapshot.native_ext["dshSubagentCatalog"].as_array()?.iter()
+                .find(|entry| entry["id"].as_str()==Some(key.conversation_id.as_str()) && entry["mode"]!="external")
+                .map(|entry| match entry["mode"].as_str() { Some("continuable") => "continuable", Some("one-shot") => "one-shot", _ => "unknown" }.to_owned())
+        }).flatten()?;
+        Some((parent.conversation_id,child_mode))
+    })
+}
+
 pub(super) fn project_tool(store: &SessionStore, key: &SessionKey, ev: &Value) {
     let ev = if ev.get("toolId").or_else(|| ev.get("id")).is_some() {
         ev
@@ -96,6 +123,9 @@ impl Children {
                 self.remove(store, key, id);
             }
         }
+        let catalog = Value::Array(entries.clone());
+        store.apply_delta_if(key, SessionDelta::NativeExtPatched { patch: json!({"dshSubagentCatalog":catalog.clone()}) },
+            |current| current.is_some_and(|snapshot| snapshot.native_ext["dshSubagentCatalog"] != catalog));
         for entry in entries {
             self.publish(store, key, entry);
         }
