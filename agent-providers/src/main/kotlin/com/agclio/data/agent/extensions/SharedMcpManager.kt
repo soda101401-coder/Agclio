@@ -181,6 +181,48 @@ class SharedMcpManager(context:Context,private val agy:AgyMcpManager,private val
     private fun targetsJson(targets:List<SharedMcpTarget>):org.json.JSONArray=org.json.JSONArray().also{array->
         targets.forEach{target->array.put(org.json.JSONObject().put("provider",target.provider).put("workspace",target.workspace?:org.json.JSONObject.NULL))}
     }
+
+    /** Bridge credentials are sealed on Android; registration, diff and receipts stay in Rust. */
+    internal suspend fun reconcileBuiltin(
+        name: String,
+        builtinId: String,
+        url: String,
+        headers: Map<String, String>,
+        readyAgents: Set<AgentKind>,
+    ): Boolean = withContext(Dispatchers.IO) { mutex.withLock {
+        val owner = readOwner()
+        val runtimeId = owner.runtimeId ?: return@withLock true
+        val profile = SharedMcpCatalogStore.currentProfile(app)
+        val snapshot = SharedMcpCatalogStore.read(app)
+        check(readOwner() == owner) { "Built-in MCP scope changed" }
+        val current = decodeCatalog(snapshot.content).firstOrNull { it.name.equals(name, ignoreCase = true) }
+        val definition = when {
+            current != null && current.url == url && current.headers == headers -> null
+            else -> SharedMcpDefinition(name = name, url = url, headers = headers,
+                id = current?.id ?: builtinId)
+        }
+        val id = definition?.id ?: checkNotNull(current).id
+        val targets = buildList {
+            // Codex uses dynamic/native provisioning and DSH attaches to its existing worker.
+            // AGY native workspace projection is not an app-global Hub registration.
+            readyAgents.intersect(enabledAgents).forEach { agent ->
+                if (agent != AgentKind.CODEX && agent != AgentKind.DSH &&
+                    (agent != AgentKind.AGY || owner.agyAcp == null)) {
+                    add(SharedMcpTarget(agent.name.lowercase(java.util.Locale.ROOT)))
+                }
+            }
+            add(SharedMcpTarget("acp"))
+        }
+        val ownerEpoch = java.security.MessageDigest.getInstance("SHA-256")
+            .digest((owner.scope + '\u0000' + owner.agyAcp.orEmpty()).toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 0xff) }
+        val result = SharedMcpCatalogStore.manage(app, snapshot, profile, runtimeId,
+            "reconcileBuiltin", id, targetsJson(targets),
+            definition?.let { org.json.JSONObject(json.encodeToString(it)) }, ownerEpoch = ownerEpoch)
+        check(readOwner() == owner) { "Built-in MCP scope changed" }
+        decodeBatch(result).results.all { it.state == "ASSIGNED" || it.state == "NEXT_SESSION" }
+    }}
+
     suspend fun addAndEnable(definition:SharedMcpDefinition,scope:SharedMcpScope,targets:List<SharedMcpTarget>):SharedMcpBatchResult=withContext(Dispatchers.IO){mutex.withLock{
         requireActivationScope(scope);definition.validate();check(definition.assignments.isEmpty()&&definition.targetScopes.isEmpty())
         check(targets.distinct().size==targets.size&&targets.all{it in scope.targets}){"MCP targets changed; reopen settings"}

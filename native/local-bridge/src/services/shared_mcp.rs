@@ -26,6 +26,7 @@ struct Catalog {
     path: PathBuf,
     lock: Arc<tokio::sync::Mutex<()>>,
     broker: Option<crate::session_runtime::host_requests::HostRequests>,
+    builtin_receipts: Arc<std::sync::Mutex<ops::BuiltinReceipts>>,
 }
 
 #[derive(Deserialize)]
@@ -46,7 +47,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(broker:Option<crate::sess
         .route("/api/local/shared-mcp/change",post(ops::change))
         .route("/api/local/shared-mcp/native",post(ops::native_assignment))
         .route("/api/local/shared-mcp/manage",post(ops::manage))
-        .with_state(Catalog { path, lock:Arc::new(tokio::sync::Mutex::new(())),broker })
+        .with_state(Catalog { path, lock:Arc::new(tokio::sync::Mutex::new(())),broker,builtin_receipts:Default::default() })
 }
 
 #[path="shared_mcp_ops.rs"]

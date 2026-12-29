@@ -42,12 +42,13 @@ object SharedMcpCatalogStore {
     /** Capture exact profile before the UI asks the user to confirm the scope. */
     fun currentProfile(context:Context):String=AgentPersistentStorage.configuredProfile(context.applicationContext)
     suspend fun manage(context:Context,snapshot:Snapshot,expectedProfile:String,expectedRuntimeId:String,
-        operation:String,id:String,targets:JSONArray,definition:JSONObject?=null):JSONObject=withContext(Dispatchers.IO){gate.withLock{
+        operation:String,id:String,targets:JSONArray,definition:JSONObject?=null,ownerEpoch:String?=null):JSONObject=withContext(Dispatchers.IO){gate.withLock{
         val app=context.applicationContext
         fun verifyScope(){verify(app,snapshot);check(snapshot.profile==expectedProfile&&RuntimeEnvironments.current(app).id==expectedRuntimeId&&!com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint()){ "MCP scope changed; reopen settings" }}
         verifyScope()
         val payload=JSONObject().put("revision",snapshot.revision).put("profile",expectedProfile)
             .put("runtimeId",expectedRuntimeId).put("operation",operation).put("id",id).put("targets",targets)
+        if(ownerEpoch!=null)payload.put("ownerEpoch",ownerEpoch)
         if(definition!=null)payload.put("definition",SharedMcpCredentials.protect(JSONArray().put(definition),snapshot.encrypted).getJSONObject(0))
         // One Rust transaction can contact several separate native providers. The UI coroutine
         // remains cancellable, but it never blindly retries an uncertain native operation.
