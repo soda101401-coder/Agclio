@@ -5,10 +5,13 @@ import android.net.Uri
 import android.util.Base64
 import org.json.JSONArray
 import androidx.core.content.FileProvider
+import com.agclio.data.local.AndroidVoiceInference
 import com.agclio.data.local.KeystoreSecretPrefs
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -55,6 +58,8 @@ internal object VideoMediaTranscriber {
     private const val KEY_ASR_API_KEY = "asr_api_key"
     private const val KEY_ASR_MODEL = "asr_model"
 
+    private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
     data class TranscribeExecution(
         val receipt: JSONObject,
         val savedAudioFile: File?,
@@ -68,6 +73,39 @@ internal object VideoMediaTranscriber {
         val sourceUri = resolveSourceUri(appContext, spec)
         val probe = runCatching { SafMediaProber.probe(appContext, sourceUri) }.getOrNull()
         val language = spec.transcribeLanguage.ifBlank { "zh" }
+
+        // Pre-warm the cached batch SenseVoice recognizer while probing / decoding audio.
+        if (spec.transcribePreferOffline || spec.listen != null) {
+            AndroidVoiceInference.prewarmBatchStt(appContext, language)
+        }
+
+        val cacheDir = VideoTranscriptCache.cacheDir(appContext)
+        val fingerprint = if (spec.listen == null) {
+            VideoTranscriptCache.resolveFingerprint(appContext, sourceUri, probe?.durationMs, language)
+        } else {
+            null
+        }
+        val cachedHit = fingerprint?.let { VideoTranscriptCache.read(cacheDir, it) }
+        if (cachedHit != null) {
+            val cachedAudio = cachedHit.savedAudioPath?.let(::File)?.takeIf { it.isFile && it.canRead() }
+            if (!spec.transcribeSaveAudio || cachedAudio != null) {
+                val receipt = buildReceipt(
+                    context = appContext,
+                    spec = spec,
+                    transcript = cachedHit.transcript,
+                    durationMs = cachedHit.durationMs,
+                    engine = cachedHit.engine,
+                    savedAudioFile = if (spec.transcribeSaveAudio) cachedAudio else null,
+                    peakDbfs = cachedHit.peakDbfs,
+                    audioProfile = cachedHit.audioProfile,
+                    note = "命中本地转写缓存，已跳过重复推理。",
+                )
+                return@withContext TranscribeExecution(
+                    receipt = receipt,
+                    savedAudioFile = if (spec.transcribeSaveAudio) cachedAudio else null,
+                )
+            }
+        }
 
         val targetWav = if (spec.listen == null && spec.transcribeSaveAudio) {
             val dir = File(appContext.filesDir, "video_audio_extracts").apply { mkdirs() }
@@ -111,18 +149,50 @@ internal object VideoMediaTranscriber {
                     spec.listen?.let { range ->
                         return@withContext listen(appContext, spec, range, extracted, language)
                     }
-                    val (transcript, engine, note) = runOfflineFirstAsr(
-                        context = appContext,
-                        wavFile = extracted.wavFile,
-                        language = language,
-                        preferOffline = spec.transcribePreferOffline,
-                    )
-                    val audioProfile = runCatching { AudioBeatAnalyzer.analyzeWav(extracted.wavFile) }.getOrNull()
                     val persistedAudio = if (spec.transcribeSaveAudio && extracted.wavFile.isFile) {
                         keepOutput = true
                         extracted.wavFile
                     } else {
                         null
+                    }
+                    val (transcript, engine, note, audioProfile) = if (cachedHit != null) {
+                        Quad(
+                            cachedHit.transcript,
+                            cachedHit.engine,
+                            "命中本地转写缓存，已跳过重复推理。",
+                            cachedHit.audioProfile ?: runCatching { AudioBeatAnalyzer.analyzeWav(extracted.wavFile) }.getOrNull(),
+                        )
+                    } else {
+                        coroutineScope {
+                            val asrJob = async {
+                                runOfflineFirstAsr(
+                                    context = appContext,
+                                    wavFile = extracted.wavFile,
+                                    language = language,
+                                    preferOffline = spec.transcribePreferOffline,
+                                )
+                            }
+                            val beatJob = async {
+                                runCatching { AudioBeatAnalyzer.analyzeWav(extracted.wavFile) }.getOrNull()
+                            }
+                            val (resolvedTranscript, resolvedEngine, resolvedNote) = asrJob.await()
+                            Quad(resolvedTranscript, resolvedEngine, resolvedNote, beatJob.await())
+                        }
+                    }
+                    if (fingerprint != null && (engine == "local_sensevoice" || engine == "cloud_asr")) {
+                        VideoTranscriptCache.write(
+                            cacheDir,
+                            CachedMediaTranscript(
+                                fingerprint = fingerprint,
+                                language = language,
+                                durationMs = extracted.durationMs,
+                                peakDbfs = extracted.peakDbfs,
+                                engine = engine,
+                                transcript = transcript,
+                                audioProfile = audioProfile,
+                                savedAudioPath = persistedAudio?.absolutePath ?: cachedHit?.savedAudioPath,
+                            ),
+                        )
                     }
                     val receipt = buildReceipt(
                         context = appContext,
@@ -159,36 +229,42 @@ internal object VideoMediaTranscriber {
                     .put("emotion", emotion).put("event", event))
             }
         }
-        var engine = "analysis_only"
-        var note: String? = null
-        val transcript = try {
-            when {
-                audio.peakDbfs < AudioTrackExtractor.SILENCE_THRESHOLD_DBFS -> {
-                    engine = "silent"
-                    null
-                }
-                local.isAvailable() -> local.transcribe(audio.wavFile, language).also { engine = "local_sensevoice" }
-                else -> {
-                    note = "未安装离线 SenseVoice，已跳过转写和声音标签。"
-                    null
-                }
+        return coroutineScope {
+            val beatJob = async { runCatching { AudioBeatAnalyzer.analyzeWav(audio.wavFile) }.getOrNull() }
+            val wavBase64Job = if (range.includeAudio) {
+                async { Base64.encodeToString(audio.wavFile.readBytes(), Base64.NO_WRAP) }
+            } else {
+                null
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            note = "离线识别失败：${e.message}"
-            null
+            var engine = "analysis_only"
+            var note: String? = null
+            val transcript = try {
+                when {
+                    audio.peakDbfs < AudioTrackExtractor.SILENCE_THRESHOLD_DBFS -> {
+                        engine = "silent"
+                        null
+                    }
+                    local.isAvailable() -> local.transcribe(audio.wavFile, language).also { engine = "local_sensevoice" }
+                    else -> {
+                        note = "未安装离线 SenseVoice，已跳过转写和声音标签。"
+                        null
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                note = "离线识别失败：${e.message}"
+                null
+            }
+            val receipt = buildReceipt(
+                context, spec, transcript ?: Transcript(language = language, tokens = emptyList()),
+                audio.durationMs, engine, null, audio.peakDbfs,
+                beatJob.await(), note,
+            )
+            val preview = JSONObject().put("startMs", range.startMs).put("soundTags", tags)
+            wavBase64Job?.await()?.let { preview.put("wavBase64", it) }
+            TranscribeExecution(receipt.put("listen", preview), null)
         }
-        val receipt = buildReceipt(
-            context, spec, transcript ?: Transcript(language = language, tokens = emptyList()),
-            audio.durationMs, engine, null, audio.peakDbfs,
-            runCatching { AudioBeatAnalyzer.analyzeWav(audio.wavFile) }.getOrNull(), note,
-        )
-        val preview = JSONObject().put("startMs", range.startMs).put("soundTags", tags)
-        if (range.includeAudio) {
-            preview.put("wavBase64", Base64.encodeToString(audio.wavFile.readBytes(), Base64.NO_WRAP))
-        }
-        return TranscribeExecution(receipt.put("listen", preview), null)
     }
 
     private fun resolveSourceUri(context: Context, spec: ClaimedTranscribeJob): Uri {

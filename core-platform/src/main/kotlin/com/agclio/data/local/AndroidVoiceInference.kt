@@ -56,6 +56,9 @@ object AndroidVoiceInference {
     private var stt: OfflineRecognizer? = null
     private var sttLanguageKey: String? = null
     private var sttReleaseJob: Job? = null
+    private var batchStt: OfflineRecognizer? = null
+    private var batchSttLanguageKey: String? = null
+    private var batchSttReleaseJob: Job? = null
     private var tts: OfflineTts? = null
     private var ttsTarget: LocalVoiceInstallTarget? = null
     private var releaseJob: Job? = null
@@ -122,13 +125,33 @@ object AndroidVoiceInference {
         }.getOrNull()
     }
 
+    fun prewarmBatchStt(
+        context: Context,
+        language: String = "zh",
+    ) {
+        val app = context.applicationContext
+        if (!AppVoiceModels.isInstalled(app, LocalVoiceInstallTarget.STT)) return
+        cleanup.launch {
+            runCatching {
+                batchSttMutex.withLock {
+                    if (!AppVoiceModels.isInstalled(app, LocalVoiceInstallTarget.STT)) return@withLock
+                    batchSttReleaseJob?.cancel()
+                    ensureBatchSttLocked(app, language)
+                    scheduleBatchSttReleaseLocked()
+                }
+            }
+        }
+    }
+
     fun prewarm(
         context: Context,
         sttLanguage: String = "",
         includeStt: Boolean = false,
+        includeBatchStt: Boolean = false,
         includeTts: Boolean = false,
         ttsVoice: String = AppVoiceModels.DEFAULT_TTS_VOICE,
     ) {
+        if (includeBatchStt) prewarmBatchStt(context, sttLanguage)
         val app = context.applicationContext
         if (includeStt && AppVoiceModels.isInstalled(app, LocalVoiceInstallTarget.STT)) {
             cleanup.launch {
@@ -263,6 +286,35 @@ object AndroidVoiceInference {
         sttLanguageKey = null
     }
 
+    private fun ensureBatchSttLocked(context: Context, language: String): OfflineRecognizer {
+        val key = senseLanguage(language)
+        val existing = batchStt
+        if (existing != null && batchSttLanguageKey == key) return existing
+        releaseBatchSttLocked()
+        return recognizer(
+            dir = AppVoiceModels.directory(context, LocalVoiceInstallTarget.STT),
+            language = key,
+            providerSpec = batchCpuProviderSpec(context),
+        ).also {
+            batchStt = it
+            batchSttLanguageKey = key
+        }
+    }
+
+    private fun scheduleBatchSttReleaseLocked() {
+        batchSttReleaseJob?.cancel()
+        batchSttReleaseJob = cleanup.launch {
+            delay(MODEL_IDLE_RELEASE_MS)
+            batchSttMutex.withLock { releaseBatchSttLocked() }
+        }
+    }
+
+    private fun releaseBatchSttLocked() {
+        batchStt?.release()
+        batchStt = null
+        batchSttLanguageKey = null
+    }
+
     private fun ensureTtsLocked(context: Context, target: LocalVoiceInstallTarget): OfflineTts {
         val existing = tts
         if (existing != null && ttsTarget == target) return existing
@@ -322,47 +374,75 @@ object AndroidVoiceInference {
 
             val result = mutableListOf<TimedVoiceToken>()
             RandomAccessFile(wavFile, "r").use { raf ->
-                val (dataOffset, totalSamples) = findWavDataSpan(raf)
+                val (dataOffset, totalSamples) = VoiceTranscriptionWindowPlanner.findWavDataSpan(raf)
                 if (totalSamples <= 0L) return@withLock emptyList()
 
                 val maxWindowSamples = MAX_WINDOW_SEC * ASR_SAMPLE_RATE
                 val pcmBytes = ByteArray(maxWindowSamples * 2)
                 val windowBuf = FloatArray(maxWindowSamples)
-                val asr = recognizer(
-                    dir = AppVoiceModels.directory(context, LocalVoiceInstallTarget.STT),
-                    language = language,
-                    providerSpec = batchCpuProviderSpec(context),
-                )
+
+                fun readFloats(startSample: Long, count: Int): Int {
+                    val safeCount = count.coerceIn(0, maxWindowSamples)
+                    if (safeCount == 0) return 0
+                    raf.seek(dataOffset + startSample * 2L)
+                    raf.readFully(pcmBytes, 0, safeCount * 2)
+                    for (i in 0 until safeCount) {
+                        val lo = pcmBytes[2 * i].toInt() and 0xff
+                        val hi = pcmBytes[2 * i + 1].toInt() shl 8
+                        windowBuf[i] = (lo or hi).toShort() / 32768f
+                    }
+                    return safeCount
+                }
+
+                // Skip extended silence / empty B-roll via Silero VAD (or energy gate fallback)
+                // on clips longer than a single SenseVoice window. Keep short clips intact so
+                // non-speech audio events (laughter/applause/BGM) are still tagged.
+                val decodeWindows = if (totalSamples <= maxWindowSamples.toLong()) {
+                    listOf(SampleRange(0L, totalSamples))
+                } else {
+                    val rawSpeech = detectVadSpeechIntervals(context, raf, dataOffset, totalSamples)
+                        ?: VoiceTranscriptionWindowPlanner.detectActiveEnergyIntervals(
+                            totalSamples = totalSamples,
+                            sampleRate = ASR_SAMPLE_RATE,
+                        ) { start, count ->
+                            val n = readFloats(start, count)
+                            windowBuf.copyOf(n)
+                        }
+                    val planned = VoiceTranscriptionWindowPlanner.mergeAndBoundIntervals(
+                        rawIntervals = rawSpeech,
+                        totalSamples = totalSamples,
+                        sampleRate = ASR_SAMPLE_RATE,
+                        targetWindowSec = TARGET_WINDOW_SEC,
+                        maxWindowSec = MAX_WINDOW_SEC,
+                    ) { winStart, winEnd ->
+                        val n = readFloats(winStart, (winEnd - winStart).toInt())
+                        winStart + findSplitSampleIndex(windowBuf, 0, n, ASR_SAMPLE_RATE).toLong()
+                    }
+                    if (planned.isNotEmpty() || onSound == null) {
+                        planned
+                    } else {
+                        // Preserve event tagging when a clip has only non-speech sound.
+                        listOf(SampleRange(0L, minOf(totalSamples, maxWindowSamples.toLong())))
+                    }
+                }
+                if (decodeWindows.isEmpty()) return@withLock emptyList()
+
+                batchSttReleaseJob?.cancel()
+                val asr = ensureBatchSttLocked(context, language)
                 try {
-                    var sampleCursor = 0L
-                    while (sampleCursor < totalSamples) {
+                    for (window in decodeWindows) {
                         currentCoroutineContext().ensureActive()
-                        val remaining = totalSamples - sampleCursor
-                        val readSamples = minOf(maxWindowSamples.toLong(), remaining).toInt()
-                        if (readSamples <= 0) break
+                        val sampleCount = window.length.toInt().coerceIn(0, maxWindowSamples)
+                        if (sampleCount <= 0) continue
 
-                        val bytesToRead = readSamples * 2
-                        raf.seek(dataOffset + sampleCursor * 2L)
-                        raf.readFully(pcmBytes, 0, bytesToRead)
-                        for (i in 0 until readSamples) {
-                            val lo = pcmBytes[2 * i].toInt() and 0xff
-                            val hi = pcmBytes[2 * i + 1].toInt() shl 8
-                            windowBuf[i] = (lo or hi).toShort() / 32768f
-                        }
-
-                        val splitCount = if (remaining <= maxWindowSamples.toLong()) {
-                            readSamples
-                        } else {
-                            findSplitSampleIndex(windowBuf, 0, readSamples, ASR_SAMPLE_RATE)
-                                .coerceIn(1, readSamples)
-                        }
-                        val windowSamples = if (splitCount == windowBuf.size) {
+                        val loaded = readFloats(window.startSample, sampleCount)
+                        val windowSamples = if (loaded == windowBuf.size) {
                             windowBuf
                         } else {
-                            windowBuf.copyOf(splitCount)
+                            windowBuf.copyOf(loaded)
                         }
-                        val windowStartMs = (sampleCursor * 1000L) / ASR_SAMPLE_RATE
-                        val windowDurationMs = (splitCount.toLong() * 1000L) / ASR_SAMPLE_RATE
+                        val windowStartMs = (window.startSample * 1000L) / ASR_SAMPLE_RATE
+                        val windowDurationMs = (loaded.toLong() * 1000L) / ASR_SAMPLE_RATE
 
                         val stream = asr.createStream()
                         try {
@@ -381,51 +461,78 @@ object AndroidVoiceInference {
                         } finally {
                             stream.release()
                         }
-                        sampleCursor += splitCount.toLong()
                     }
                 } finally {
-                    asr.release()
+                    scheduleBatchSttReleaseLocked()
                 }
             }
             result
         }
     }
 
-    /** Locates the PCM `data` chunk `(offsetBytes, totalSamples)` in a RIFF/WAVE file. */
-    private fun findWavDataSpan(raf: RandomAccessFile): Pair<Long, Long> {
-        val fileLen = raf.length()
-        if (fileLen <= 44L) return 44L to 0L
-        var dataOffset = 44L
-        var dataSize = (fileLen - 44L).coerceAtLeast(0L)
+    /**
+     * Streams the WAV through Silero VAD in 512-sample (32 ms) frames with O(1) heap to locate
+     * active speech intervals. Returns `null` if the Silero VAD model is not installed.
+     */
+    private suspend fun detectVadSpeechIntervals(
+        context: Context,
+        raf: RandomAccessFile,
+        dataOffset: Long,
+        totalSamples: Long,
+    ): List<SampleRange>? {
+        val vadModel = AppVoiceModels.vadModelFile(context) ?: return null
+        val vad = runCatching {
+            Vad(
+                config = VadModelConfig(
+                    sileroVadModelConfig = SileroVadModelConfig(
+                        model = vadModel.absolutePath,
+                        threshold = 0.45f,
+                        minSilenceDuration = 0.45f,
+                        minSpeechDuration = 0.2f,
+                        windowSize = VAD_WINDOW_SAMPLES,
+                        maxSpeechDuration = MAX_WINDOW_SEC.toFloat(),
+                    ),
+                    sampleRate = ASR_SAMPLE_RATE,
+                    numThreads = 1,
+                    provider = "cpu",
+                    debug = false,
+                ),
+            )
+        }.getOrNull() ?: return null
 
-        val header = ByteArray(12)
-        raf.seek(0L)
-        raf.readFully(header)
-        val isRiff = header[0] == 'R'.code.toByte() && header[1] == 'I'.code.toByte() &&
-            header[2] == 'F'.code.toByte() && header[3] == 'F'.code.toByte()
-        if (isRiff) {
-            var pos = 12L
-            val chunkHeader = ByteArray(8)
-            while (pos + 8L <= fileLen) {
-                raf.seek(pos)
-                raf.readFully(chunkHeader)
-                val chunkLen = ((chunkHeader[4].toInt() and 0xff) or
-                    ((chunkHeader[5].toInt() and 0xff) shl 8) or
-                    ((chunkHeader[6].toInt() and 0xff) shl 16) or
-                    ((chunkHeader[7].toInt() and 0xff) shl 24)).toLong() and 0xffffffffL
-                val isData = chunkHeader[0] == 'd'.code.toByte() && chunkHeader[1] == 'a'.code.toByte() &&
-                    chunkHeader[2] == 't'.code.toByte() && chunkHeader[3] == 'a'.code.toByte()
-                if (isData) {
-                    dataOffset = pos + 8L
-                    dataSize = minOf(chunkLen, (fileLen - dataOffset).coerceAtLeast(0L))
-                    break
+        return try {
+            val intervals = ArrayList<SampleRange>()
+            val frameBytes = ByteArray(VAD_WINDOW_SAMPLES * 2)
+            val frameFloats = FloatArray(VAD_WINDOW_SAMPLES)
+            var speechStart = -1L
+            var cursor = 0L
+            raf.seek(dataOffset)
+            while (cursor + VAD_WINDOW_SAMPLES <= totalSamples) {
+                currentCoroutineContext().ensureActive()
+                raf.readFully(frameBytes)
+                for (i in 0 until VAD_WINDOW_SAMPLES) {
+                    val lo = frameBytes[2 * i].toInt() and 0xff
+                    val hi = frameBytes[2 * i + 1].toInt() shl 8
+                    frameFloats[i] = (lo or hi).toShort() / 32768f
                 }
-                val nextPos = pos + 8L + chunkLen + (chunkLen and 1L)
-                if (nextPos <= pos) break
-                pos = nextPos
+                vad.acceptWaveform(frameFloats)
+                val active = vad.isSpeechDetected()
+                while (!vad.empty()) vad.pop()
+                if (active) {
+                    if (speechStart < 0L) speechStart = cursor
+                } else if (speechStart >= 0L) {
+                    intervals.add(SampleRange(speechStart, cursor))
+                    speechStart = -1L
+                }
+                cursor += VAD_WINDOW_SAMPLES.toLong()
             }
+            if (speechStart >= 0L) {
+                intervals.add(SampleRange(speechStart, totalSamples))
+            }
+            intervals
+        } finally {
+            runCatching { vad.release() }
         }
-        return dataOffset to (dataSize / 2L).coerceAtLeast(0L)
     }
 
     /**

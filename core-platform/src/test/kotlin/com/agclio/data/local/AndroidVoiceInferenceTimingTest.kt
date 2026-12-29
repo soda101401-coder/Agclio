@@ -104,4 +104,73 @@ class AndroidVoiceInferenceTimingTest {
             split in (15 * sr)..(15 * sr + sr * 4 / 10),
         )
     }
+
+    @Test
+    fun windowPlanner_skipsExtendedSilenceAndMergesCloseSpeechBursts() {
+        val sr = 16_000
+        val total = 60L * sr
+        // Speech at 2s..5s, 5.8s..8s (gap 0.8s -> should merge), then long silence until 40s..45s
+        val raw = listOf(
+            SampleRange(2L * sr, 5L * sr),
+            SampleRange((5.8 * sr).toLong(), 8L * sr),
+            SampleRange(40L * sr, 45L * sr),
+        )
+
+        val planned = VoiceTranscriptionWindowPlanner.mergeAndBoundIntervals(
+            rawIntervals = raw,
+            totalSamples = total,
+            sampleRate = sr,
+        )
+
+        assertEquals(2, planned.size)
+        // First merged window covers ~1.75s..8.25s (with 250ms padding)
+        assertEquals((1.75 * sr).toLong(), planned[0].startSample)
+        assertEquals((8.25 * sr).toLong(), planned[0].endSample)
+        // Second window covers ~39.75s..45.25s, skipping the 31s silent B-roll gap
+        assertEquals((39.75 * sr).toLong(), planned[1].startSample)
+        assertEquals((45.25 * sr).toLong(), planned[1].endSample)
+    }
+
+    @Test
+    fun windowPlanner_splitsLongContinuousSpeechAtValley() {
+        val sr = 16_000
+        val total = 45L * sr
+        val raw = listOf(SampleRange(0L, total))
+
+        val planned = VoiceTranscriptionWindowPlanner.mergeAndBoundIntervals(
+            rawIntervals = raw,
+            totalSamples = total,
+            sampleRate = sr,
+            valleyFinder = { start, _ -> start + 19L * sr },
+        )
+
+        assertEquals(3, planned.size)
+        assertEquals(0L, planned[0].startSample)
+        assertEquals(19L * sr, planned[0].endSample)
+        assertEquals(19L * sr, planned[1].startSample)
+        assertEquals(38L * sr, planned[1].endSample)
+        assertEquals(38L * sr, planned[2].startSample)
+        assertEquals(45L * sr, planned[2].endSample)
+    }
+
+    @Test
+    fun windowPlanner_energyFallbackDetectsActiveSpeechAndIgnoresSilence() {
+        val sr = 16_000
+        val samples = FloatArray(10 * sr) { 0f }
+        // Loud speech burst from 3.0s to 5.0s
+        for (i in (3 * sr) until (5 * sr)) {
+            samples[i] = 0.2f
+        }
+
+        val detected = VoiceTranscriptionWindowPlanner.detectActiveEnergyIntervals(
+            totalSamples = samples.size.toLong(),
+            sampleRate = sr,
+        ) { start, count ->
+            samples.copyOfRange(start.toInt(), (start + count).toInt())
+        }
+
+        assertEquals(1, detected.size)
+        assertEquals(3L * sr, detected[0].startSample)
+        assertEquals(5L * sr, detected[0].endSample)
+    }
 }

@@ -2,7 +2,10 @@ package com.agclio.core.video
 
 import android.content.Context
 import android.net.Uri
+import com.agclio.data.local.AndroidVoiceInference
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -20,6 +23,12 @@ class VideoStudioPipeline(
     private val bridgeClient: VideoBridgeClient = VideoBridgeClient(context),
 ) {
     private val appContext = context.applicationContext
+
+    init {
+        // Warm up the cached batch SenseVoice ONNX session as soon as Video Studio opens
+        // so model loading overlaps with the user picking a video from storage.
+        AndroidVoiceInference.prewarmBatchStt(appContext)
+    }
 
     sealed interface IngestStage {
         data object Probing : IngestStage
@@ -61,33 +70,58 @@ class VideoStudioPipeline(
             skippedReason = "源视频无音轨，已跳过语音转写。"
             Transcript(language = language, tokens = emptyList())
         } else {
-            onStage(IngestStage.ExtractingAudio)
-            val tempWav = File.createTempFile("agclio_video_asr_", ".wav", appContext.cacheDir)
-            try {
-                when (val extracted = AudioTrackExtractor.extractTo16kMonoWav(appContext, effectiveUri, tempWav, sourceDurationMs = probe.durationMs)) {
-                    AudioTrackExtractor.Result.NoAudioTrack -> {
-                        skippedReason = "未检测到有效音轨，已跳过语音转写。"
-                        Transcript(language = language, tokens = emptyList())
-                    }
-                    is AudioTrackExtractor.Result.Silent -> {
-                        skippedReason = "音轨峰值为 %.1f dBFS（判定为静音），已跳过转写。".format(Locale.US, extracted.peakDbfs)
-                        Transcript(language = language, tokens = emptyList())
-                    }
-                    is AudioTrackExtractor.Result.Extracted -> {
-                        onStage(IngestStage.Transcribing)
-                        val (resolvedTranscript, note) = transcribeWithFallback(
-                            wavFile = extracted.wavFile,
-                            sampleRate = extracted.sampleRate,
-                            preferredTranscriber = asrTranscriber,
-                            fallbackTranscriber = fallbackAsrTranscriber,
-                            language = language,
-                        )
-                        skippedReason = note
-                        resolvedTranscript
-                    }
+            val cacheDir = VideoTranscriptCache.cacheDir(appContext)
+            val fingerprint = VideoTranscriptCache.resolveFingerprint(appContext, effectiveUri, probe.durationMs, language)
+            val useCache = asrTranscriber == null || asrTranscriber is LocalSenseVoiceAsrTranscriber || asrTranscriber is CloudAsrClient
+            val cached = if (useCache) VideoTranscriptCache.read(cacheDir, fingerprint) else null
+            if (cached != null) {
+                cached.transcript
+            } else {
+                if (asrTranscriber is LocalSenseVoiceAsrTranscriber || fallbackAsrTranscriber is LocalSenseVoiceAsrTranscriber) {
+                    AndroidVoiceInference.prewarmBatchStt(appContext, language)
                 }
-            } finally {
-                runCatching { tempWav.delete() }
+                onStage(IngestStage.ExtractingAudio)
+                val tempWav = File.createTempFile("agclio_video_asr_", ".wav", appContext.cacheDir)
+                try {
+                    when (val extracted = AudioTrackExtractor.extractTo16kMonoWav(appContext, effectiveUri, tempWav, sourceDurationMs = probe.durationMs)) {
+                        AudioTrackExtractor.Result.NoAudioTrack -> {
+                            skippedReason = "未检测到有效音轨，已跳过语音转写。"
+                            Transcript(language = language, tokens = emptyList())
+                        }
+                        is AudioTrackExtractor.Result.Silent -> {
+                            skippedReason = "音轨峰值为 %.1f dBFS（判定为静音），已跳过转写。".format(Locale.US, extracted.peakDbfs)
+                            Transcript(language = language, tokens = emptyList())
+                        }
+                        is AudioTrackExtractor.Result.Extracted -> {
+                            onStage(IngestStage.Transcribing)
+                            val (resolvedTranscript, note) = transcribeWithFallback(
+                                wavFile = extracted.wavFile,
+                                sampleRate = extracted.sampleRate,
+                                preferredTranscriber = asrTranscriber,
+                                fallbackTranscriber = fallbackAsrTranscriber,
+                                language = language,
+                            )
+                            skippedReason = note
+                            if (useCache && note == null && resolvedTranscript.tokens.any { it.kind == TokenKind.WORD }) {
+                                val engineName = if (asrTranscriber is CloudAsrClient) "cloud_asr" else "local_sensevoice"
+                                VideoTranscriptCache.write(
+                                    cacheDir,
+                                    CachedMediaTranscript(
+                                        fingerprint = fingerprint,
+                                        language = language,
+                                        durationMs = extracted.durationMs,
+                                        peakDbfs = extracted.peakDbfs,
+                                        engine = engineName,
+                                        transcript = resolvedTranscript,
+                                    ),
+                                )
+                            }
+                            resolvedTranscript
+                        }
+                    }
+                } finally {
+                    runCatching { tempWav.delete() }
+                }
             }
         }
 
@@ -107,6 +141,11 @@ class VideoStudioPipeline(
             audioSkippedReason = combinedNote,
             resolvedUri = effectiveUri,
         )
+    }
+
+    /** Eagerly pre-warms SenseVoice and populates the fingerprint cache in the background. */
+    fun prewarmVideoTranscription(uri: Uri, durationMs: Long? = null, language: String = "zh") {
+        VideoTranscriptCache.pretranscribeInBackground(appContext, uri, durationMs, language)
     }
 
     suspend fun captureScope(): VideoBridgeClient.Scope = bridgeClient.captureScope()
@@ -243,24 +282,52 @@ class VideoStudioPipeline(
         fallbackTranscriber: AsrTranscriber?,
         language: String,
     ): Pair<Transcript?, AudioProfile?> {
+        val cacheDir = VideoTranscriptCache.cacheDir(appContext)
+        val fingerprint = VideoTranscriptCache.resolveFingerprint(appContext, uri, durationMs, language)
+        val cached = VideoTranscriptCache.read(cacheDir, fingerprint)
+        if (cached != null && (!runAsr || cached.transcript.tokens.isNotEmpty()) && cached.audioProfile != null) {
+            return (if (runAsr) cached.transcript else null) to cached.audioProfile
+        }
+        if (runAsr) {
+            AndroidVoiceInference.prewarmBatchStt(appContext, language)
+        }
         val tempWav = File.createTempFile("agclio_audio_analyze_", ".wav", appContext.cacheDir)
         return try {
             when (val extracted = AudioTrackExtractor.extractTo16kMonoWav(appContext, uri, tempWav, sourceDurationMs = durationMs)) {
-                is AudioTrackExtractor.Result.Extracted -> {
-                    val profile = AudioBeatAnalyzer.analyzeWav(extracted.wavFile)
-                    val transcript = if (runAsr) {
-                        val localFallback = LocalSenseVoiceAsrTranscriber(appContext).takeIf { it.isAvailable() }
-                        val primary = preferredTranscriber ?: localFallback
-                        val backup = fallbackTranscriber ?: localFallback.takeIf { it !== primary }
-                        transcribeWithFallback(
-                            wavFile = extracted.wavFile,
-                            sampleRate = extracted.sampleRate,
-                            preferredTranscriber = primary,
-                            fallbackTranscriber = backup,
-                            language = language,
-                        ).first
+                is AudioTrackExtractor.Result.Extracted -> coroutineScope {
+                    val profileJob = async { AudioBeatAnalyzer.analyzeWav(extracted.wavFile) }
+                    val transcriptJob = if (runAsr) {
+                        async {
+                            val localFallback = LocalSenseVoiceAsrTranscriber(appContext).takeIf { it.isAvailable() }
+                            val primary = preferredTranscriber ?: localFallback
+                            val backup = fallbackTranscriber ?: localFallback.takeIf { it !== primary }
+                            transcribeWithFallback(
+                                wavFile = extracted.wavFile,
+                                sampleRate = extracted.sampleRate,
+                                preferredTranscriber = primary,
+                                fallbackTranscriber = backup,
+                                language = language,
+                            )
+                        }
                     } else {
                         null
+                    }
+                    val profile = profileJob.await()
+                    val transcriptResult = transcriptJob?.await()
+                    val transcript = transcriptResult?.first
+                    if (transcript != null && transcriptResult.second == null && transcript.tokens.any { it.kind == TokenKind.WORD }) {
+                        VideoTranscriptCache.write(
+                            cacheDir,
+                            CachedMediaTranscript(
+                                fingerprint = fingerprint,
+                                language = language,
+                                durationMs = extracted.durationMs,
+                                peakDbfs = extracted.peakDbfs,
+                                engine = "local_sensevoice",
+                                transcript = transcript,
+                                audioProfile = profile,
+                            ),
+                        )
                     }
                     transcript to profile
                 }
