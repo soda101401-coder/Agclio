@@ -129,7 +129,7 @@ async fn observe(state:&Catalog,req:&NativeAssignment,def:&Value,operation:&str,
     let value=runtime.dispatch_shared_mcp_native(&req.profile,&req.runtime_id,req.provider,
         crate::session_runtime::shared_mcp_native::NativeMcpIntent{definition:def.clone(),operation:operation.into(),
             expected_name:previous.and_then(|v|v.name.clone()),expected_owner:previous.and_then(|v|v.native_owner.clone()),
-            prepare:operation=="observe"&&req.operation!="inspect"&&!req.builtin_global}).await
+            prepare:operation=="observe"&&(req.operation!="inspect"||req.provider==ProviderId::Dsh)&&!req.builtin_global}).await
         .map_err(|e|(e.status,"Native shared MCP operation unconfirmed"))?;
     let observed:Observation=serde_json::from_value(value).map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"Native shared MCP readback unavailable"))?;
     if observed.native_owner.is_none()||previous.is_some_and(|before|before.native_owner!=observed.native_owner){return Err(CONFLICT)}

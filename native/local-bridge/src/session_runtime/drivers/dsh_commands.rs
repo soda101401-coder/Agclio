@@ -1,5 +1,7 @@
 use super::*;
 use crate::protocols::dsh_dtos;
+#[path = "dsh_mcp_config.rs"]
+mod mcp_config;
 
 fn goal_projection(reply: &Value) -> Result<Value, DriverError> {
     let goal = reply.get("goal").unwrap_or(reply);
@@ -16,6 +18,11 @@ fn goal_projection(reply: &Value) -> Result<Value, DriverError> {
 }
 
 impl ProviderDriver for DshDriver {
+    fn handles_shared_mcp_native(&self) -> bool { true }
+    fn shared_mcp_native<'a>(&'a self, ctx: &'a DriverContext, intent: crate::session_runtime::shared_mcp_native::NativeMcpIntent) -> BoxFuture<'a, Result<Value, DriverError>> {
+        Box::pin(mcp_config::shared_for_driver(self, ctx, intent))
+    }
+
     fn pin_voice_owner<'a>(&'a self,ctx:&'a DriverContext,key:&'a SessionKey,params:&'a Value)->BoxFuture<'a,Result<DriverContext,DriverError>>{Box::pin(async move{
         let mut pinned=ctx.clone();
         let original=session_owner(&self.store,key).ok_or_else(||DriverError::conflict("DSH voice owner unavailable"))?;
@@ -865,20 +872,8 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                     self.call_rpc(&ep,"workspace/archiveSession",json!({"request":{"sessionId":key.conversation_id,"stopActivity":true}})).await?;
                     Ok(json!({"confirmed":true}))
                 }
-                "mcp_configured"|"mcp_upsert"|"mcp_rename"|"mcp_remove"|"mcp_enabled"=>{
-                    let ns="mcp-manager";let catalog=self.call_rpc(&ep,"settings/describe",json!({})).await?;
-                    let before=dsh_namespace(&catalog,ns).ok_or_else(||DriverError::unavailable("DSH MCP settings unavailable"))?;
-                    if action=="mcp_configured"{return before["value"]["servers"].as_object().map(|v|Value::Object(v.clone())).ok_or_else(||DriverError::unavailable("DSH MCP catalog unavailable"));}
-                    if catalog["writable"]==false||before["writable"]==false{return Err(DriverError::conflict("DSH MCP settings are read-only"));}
-                    let revision=before["revision"].as_i64().ok_or_else(||DriverError::conflict("DSH settings revision unavailable"))?;
-                    if params.get("expectedRevision").is_some_and(|value|value.as_i64()!=Some(revision)){return Err(DriverError::conflict("DSH MCP revision changed"));}
-                    let ops=prepare_dsh_mcp_edit(before,action,&params)?;
-                    if ops.is_empty(){return Ok(json!({"confirmed":true}));}
-                    let receipt=self.call_rpc(&ep,"settings/mutate",json!({"ns":ns,"ops":ops,"expectedRevision":revision})).await.map_err(|e|private_dsh_failure(e,"DSH MCP settings update was not confirmed"))?;
-                    let after=if dsh_dtos::confirmed_settings_namespace(&receipt,ns){receipt}else{let catalog=self.call_rpc(&ep,"settings/describe",json!({})).await.map_err(|e|private_dsh_failure(e,"DSH MCP settings readback failed"))?;dsh_namespace(&catalog,ns).cloned().ok_or_else(||DriverError::internal("DSH MCP settings readback unavailable"))?};
-                    if !confirmed_dsh_mcp_edit(&after,action,&params){return Err(DriverError::internal("DSH MCP settings readback unconfirmed"));}
-                    Ok(json!({"confirmed":true,"revision":after["revision"]}))
-                },
+                "mcp_configured"|"mcp_upsert"|"mcp_rename"|"mcp_remove"|"mcp_enabled" =>
+                    mcp_config::management(action, &params, |method, body| self.call_rpc(&ep, method, body)).await,
                 "mcp_probe"=>self.call_rpc(&ep,"mcpManager/probe",json!({"name":params["name"]})).await.map(|v| json!(dsh_dtos::normalize_mcp_probe_result(&v))),
                 "mcp_restart"=>self.call_rpc(&ep,"mcpManager/restart",json!({"name":params["name"]})).await,
                 "settings_describe" => self.call_rpc(&ep, "settings/describe", json!({})).await.map(|v| json!(dsh_dtos::normalize_settings_namespaces(&v))),
@@ -916,32 +911,6 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
     }
 }
 
-fn dsh_namespace<'a>(catalog:&'a Value,ns:&str)->Option<&'a Value>{catalog["namespaces"].as_array().or_else(||catalog["items"].as_array()).or_else(||catalog.as_array())?.iter().find(|row|dsh_dtos::confirmed_settings_namespace(row,ns))}
-fn prepare_dsh_mcp_edit(before:&Value,action:&str,params:&Value)->Result<Vec<Value>,DriverError>{
-    let servers=before["value"]["servers"].as_object().ok_or_else(||DriverError::unavailable("DSH MCP catalog unavailable"))?;
-    let name=params["name"].as_str().filter(|x|!x.is_empty()).ok_or_else(||DriverError::bad_request("DSH MCP name required"))?;
-    let present=servers.get(name).is_some_and(Value::is_object);
-    let inherited=|key:&str|->Result<bool,DriverError>{let base=before["base"].as_object().ok_or_else(||DriverError::conflict("DSH MCP inheritance unknown"))?;Ok(base.get("servers").and_then(Value::as_object).is_some_and(|rows|rows.contains_key(key)))};
-    let config=||params["config"].as_object().map(|v|Value::Object(v.clone())).ok_or_else(||DriverError::bad_request("DSH MCP configuration required"));
-    let set=|key:&str,value:Value|json!({"op":"set","path":["servers",key],"value":value});
-    let unset=|key:&str|json!({"op":"unset","path":["servers",key]});
-    Ok(match action{
-        "mcp_upsert"=>{let replace=params["replaceExisting"].as_bool().ok_or_else(||DriverError::bad_request("DSH MCP replace intent required"))?;if (replace&&!present)||(!replace&&servers.contains_key(name)){return Err(DriverError::conflict("DSH MCP name changed"));}vec![set(name,config()?)]},
-        "mcp_rename"=>{let old=params["previousName"].as_str().ok_or_else(||DriverError::bad_request("DSH MCP source required"))?;if !servers.get(old).is_some_and(Value::is_object)||servers.contains_key(name)||inherited(old)?{return Err(DriverError::conflict("DSH MCP rename conflict or inherited source"));}vec![set(name,config()?),unset(old)]},
-        "mcp_remove"=>{if !servers.contains_key(name){vec![]}else{if inherited(name)?{return Err(DriverError::conflict("Cannot remove inherited DSH MCP; disable it instead"));}vec![unset(name)]}},
-        "mcp_enabled"=>{if !present{return Err(DriverError::conflict("DSH MCP source missing"));}let enabled=params["enabled"].as_bool().ok_or_else(||DriverError::bad_request("DSH MCP enabled required"))?;vec![json!({"op":"set","path":["servers",name,"enabled"],"value":enabled})]},
-        _=>return Err(DriverError::bad_request("Unsupported DSH MCP operation")),
-    })
-}
-fn confirmed_dsh_mcp_edit(after:&Value,action:&str,params:&Value)->bool{
-    let Some(servers)=after["value"]["servers"].as_object()else{return false};let Some(name)=params["name"].as_str()else{return false};
-    let effective=servers.get(name).and_then(Value::as_object);let saved=after["user"]["servers"].get(name).and_then(Value::as_object).or(effective);
-    match action{
-        "mcp_upsert"|"mcp_rename"=>effective.is_some()&&saved.zip(params["config"].as_object()).is_some_and(|(saved,requested)|requested.iter().all(|(k,v)|saved.get(k)==Some(v)))&&(action!="mcp_rename"||params["previousName"].as_str().is_some_and(|old|!servers.contains_key(old))),
-        "mcp_remove"=>!servers.contains_key(name),"mcp_enabled"=>effective.and_then(|row|row.get("enabled"))==params.get("enabled"),_=>false,
-    }
-}
-#[cfg(test)]mod dsh_mcp_management_tests{use super::*;#[test]fn exact_revision_edit_preserves_inheritance_and_name_conflicts(){let before=json!({"ns":"mcp-manager","revision":4,"value":{"servers":{"base":{"enabled":true},"user":{"enabled":true}}},"base":{"servers":{"base":{"enabled":true}}}});assert!(prepare_dsh_mcp_edit(&before,"mcp_remove",&json!({"name":"base"})).is_err());assert!(prepare_dsh_mcp_edit(&before,"mcp_upsert",&json!({"name":"user","replaceExisting":false,"config":{}})).is_err());assert_eq!(prepare_dsh_mcp_edit(&before,"mcp_enabled",&json!({"name":"base","enabled":false})).unwrap(),vec![json!({"op":"set","path":["servers","base","enabled"],"value":false})]);assert!(!confirmed_dsh_mcp_edit(&before,"mcp_enabled",&json!({"name":"base","enabled":false})));}}
 fn account_view_receipt(raw: Value) -> Result<Value, DriverError> {
     dsh_dtos::normalize_account_view(&raw).map(|view|json!(view))
         .ok_or_else(||DriverError::internal("DSH native account state was not confirmed"))

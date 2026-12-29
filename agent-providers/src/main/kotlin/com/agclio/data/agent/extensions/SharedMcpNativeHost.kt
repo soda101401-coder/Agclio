@@ -8,10 +8,7 @@ import com.agclio.data.agent.opencode.OpenCodeBridgeClient
 import com.agclio.data.daemon.IdeApiClient
 import com.agclio.data.local.*
 import com.agclio.data.preferences.AuthPreferences
-import com.agclio.data.session.*
 import com.agclio.domain.model.AgentKind
-import com.agclio.protocol.dsh.DshExtensionsProtocol
-import com.agclio.protocol.dsh.DshSettingsOp
 import kotlinx.serialization.json.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -52,15 +49,7 @@ suspend fun executeSharedMcpNative(context:Context,runtime:RuntimeEnvironment,pr
                 suspend fun apply(name:String,enable:Boolean){requireScope();check(RustOpenCodeRuntime.config(context,"mcp.apply",name,JSONObject().put("enabled",enable).put("expected",expectedJson),runtime.id).optBoolean("success"))}
                 Projection(observation(found!=null,matching,matching,found),{apply(def.nativeName,true)},{apply(checkNotNull(found),false)})
             }
-            AgentKind.DSH->{
-                check(DshLocalRuntime.ensureStarted(context,autoInstallIfMissing=false,userInitiated=true,runtimeId=runtime.id,stillRequested=stillCurrent).runtimeId==runtime.id)
-                val client=AgclioSessionClient(baseUrlProvider={AuthPreferences.currentBridgeHttpUrl},requestAuthorizer={request->RustPublicServices.routeSharedBridge(request,RustPublicServices.sharedBridgeScope(),AgclioSessionClient.CAPABILITY)})
-                val key=SessionKey(profile,ProviderId.DSH,"shared-mcp-settings")
-                suspend fun call(action:String,params:JsonObject=JsonObject(emptyMap()))=client.nativeAction(key,action,params,runtimeId=runtime.id,mayDispatch=stillCurrent,prepareHostTransport=false).getOrThrow()
-                val ns=DshExtensionsProtocol.decodeSettingsNamespaces(call("settings_describe")).single{it.ns=="mcp-manager"};val entries=obj(ns.value["servers"]);val name=named(entries);val candidate=name?.let{obj(obj(ns.user?.get("servers"))?.get(it))?:obj(entries?.get(it))};val match=ns.writable&&matched(candidate);val removable=match&&name!=null&&ns.base?.let{obj(it["servers"])?.containsKey(name)!=true}==true
-                suspend fun mutate(op:DshSettingsOp){requireScope();check(ns.writable);val receipt=call("settings_mutate",buildJsonObject{put("ns",ns.ns);put("expectedRevision",checkNotNull(ns.revision));put("ops",JsonArray(listOf(op.toJson())))});check(DshExtensionsProtocol.decodeSettingsNamespace(receipt)?.revision!=null)}
-                Projection(observation(name!=null,match,removable,name),{mutate(DshSettingsOp.Set(listOf("servers",def.nativeName),expected))},{mutate(DshSettingsOp.Unset(listOf("servers",checkNotNull(name))))})
-            }
+            AgentKind.DSH->error("DSH shared MCP uses the native Rust transaction")
             AgentKind.AGY->{
                 check(selection==null||selection.id=="agy"){"Custom ACP is not native AGY"}
                 if(selection!=null){
