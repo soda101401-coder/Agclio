@@ -369,6 +369,44 @@ internal fun ChatViewModel.isFocusedNativeOptionsBackendImpl(backend: AgentChatO
 }
 
 
+/** Read the existing scoped Rust account projection. A passive quota display
+ * neither wakes a CLI nor makes a second profile-wide authentication query. */
+private suspend fun ChatViewModel.refreshSelectedQuotaCatalog(
+    provider: ProviderId,
+    conversation: Conversation?,
+    force: Boolean = false,
+) {
+    val profile = rustSessionHub.chatStorageProfile()
+    val backend = backendRegistry.rustBackend(provider)
+    val boundRuntime = conversation?.takeIf { it.toProviderId() == provider }?.let { backend.sessionRuntimeId(it.id) }
+    val remote = AuthPreferences.isRemoteEndpoint()
+    if (!force && nativeQuotaReceiptFresh(quotaAccountRow(
+            RustBridgeControlStore.scopedAuthCatalog.value, provider, conversation), System.currentTimeMillis())) return
+    if (remote && boundRuntime == null) {
+        // The remote profile is the existing authenticated bridge route.
+        RustBridgeControlStore.refreshAuthStatuses(profile)
+        return
+    }
+    val runtime = boundRuntime ?: if (conversation == null || backend.isDraft(conversation.id)) {
+        if (remote) return else runtimeSelection.value.id
+    } else return
+    RustBridgeControlStore.readScopedAuthStatus(provider, runtime, profile, probe = false) {
+        val focused = store.currentConversation.value
+        val currentProvider = focused?.toProviderId() ?: newChatAgent.value.toProviderId()
+        focused?.id == conversation?.id && currentProvider == provider &&
+            rustSessionHub.chatStorageProfile() == profile &&
+            (boundRuntime?.let { focused?.id?.let(backend::sessionRuntimeId) == it }
+                ?: (runtimeSelection.value.id == runtime))
+    }
+}
+
+internal fun nativeQuotaReceiptFresh(status: ProviderAuthStatus?, now: Long): Boolean {
+    if (status == null || status.phase != AuthPhase.SIGNED_IN || status.quotas.isEmpty() ||
+        status.updatedAtMs <= 0L || now < status.updatedAtMs ||
+        now - status.updatedAtMs >= com.agclio.data.agent.AgentQuotaStatus.NATIVE_FRESHNESS_MS) return false
+    return status.quotas.none { it.resetsAtMs?.let { reset -> reset > 0L && reset <= now } == true }
+}
+
 internal suspend fun ChatViewModel.refreshNativeComposerQuotaImpl(backend: AgentChatOptionsBackend, conversationId: String?, modelId: String) {
     if (!isFocusedNativeOptionsBackend(backend, conversationId)) return
     when (backend) {
@@ -379,33 +417,36 @@ internal suspend fun ChatViewModel.refreshNativeComposerQuotaImpl(backend: Agent
                 codexBackend.refreshFocusedNativeAccount(conversationId)
             else codexBackend.refreshRateLimits()
         }
-        agyBackend -> RustBridgeControlStore.refreshAuthStatuses(rustSessionHub.chatStorageProfile())
+        agyBackend -> refreshSelectedQuotaCatalog(ProviderId.AGY, store.currentConversation.value)
+        openCodeBackend -> refreshSelectedQuotaCatalog(ProviderId.OPENCODE, store.currentConversation.value)
         dshBackend -> dshBackend.refreshBalance()
     }
 }
 
 internal fun ChatViewModel.refreshQuotasImpl(force: Boolean = true, showToastFeedback: Boolean = false) {
-    viewModelScope.launch { RustBridgeControlStore.refreshAuthStatuses(rustSessionHub.chatStorageProfile()) }
     val conversation = store.currentConversation.value
     when (backendRegistry.ownerOf(conversation)) {
         AgentBackendRegistry.Owner.ACP -> refreshChatControlQuota()
-        AgentBackendRegistry.Owner.NATIVE -> when (conversation?.agent) {
+        AgentBackendRegistry.Owner.NATIVE -> when (conversation?.agent ?: newChatAgent.value) {
             AgentKind.CODEX -> {
-                val id = conversation.id
+                val id = conversation?.id
                 codexBackend.refreshModels()
                 viewModelScope.launch {
                     val focused = store.currentConversation.value
-                    if (focused?.id != id || backendRegistry.nativeAgentOf(focused) != AgentKind.CODEX) return@launch
-                    if (codexBackend.nativeRuntimeId(id) != null) codexBackend.refreshFocusedNativeAccount(id)
+                    if (focused?.id != id || (focused?.agent ?: newChatAgent.value) != AgentKind.CODEX) return@launch
+                    if (id != null && codexBackend.nativeRuntimeId(id) != null) codexBackend.refreshFocusedNativeAccount(id)
                     else codexBackend.refreshRateLimits()
                 }
             }
-            AgentKind.OPENCODE -> openCodeBackend.refreshChatModels()
+            AgentKind.OPENCODE -> {
+                openCodeBackend.refreshChatModels()
+                viewModelScope.launch { refreshSelectedQuotaCatalog(ProviderId.OPENCODE, conversation, force) }
+            }
             AgentKind.CLAUDE -> {
                 claudeBackend.refreshInfo(force)
                 refreshClaudeChatAccount(force)
             }
-            AgentKind.DSH -> dshBackend.onAppForegrounded()
+            AgentKind.DSH -> viewModelScope.launch { dshBackend.refreshBalance() }
             else -> agyBackend.refreshQuotas(force, showToastFeedback)
         }
     }

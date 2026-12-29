@@ -5,6 +5,7 @@ import com.agclio.data.session.ProviderAuthStatus
 import com.agclio.data.session.ProviderId
 import com.agclio.data.session.QuotaWindow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -16,6 +17,21 @@ class RustAccountQuotaProjectionTest {
         phase = AuthPhase.SIGNED_IN,
         quotas = listOf(QuotaWindow("5h", remainingPercent = 72.5, deltaUsedPercent = 2.5)),
     )
+
+    @Test
+    fun cachedQuotaOnlySuppressesReadWhileActualReceiptIsFresh() {
+        val now = 100_000L
+        val fresh = receipt.copy(updatedAtMs = now - 1)
+        assertTrue(nativeQuotaReceiptFresh(fresh, now))
+        assertFalse(nativeQuotaReceiptFresh(fresh.copy(phase = AuthPhase.UNKNOWN), now))
+        assertFalse(nativeQuotaReceiptFresh(fresh.copy(updatedAtMs = 0), now))
+        assertFalse(nativeQuotaReceiptFresh(fresh.copy(updatedAtMs = now + 1), now))
+        assertFalse(nativeQuotaReceiptFresh(fresh.copy(quotas = emptyList()), now))
+        assertFalse(nativeQuotaReceiptFresh(fresh.copy(quotas = listOf(
+            fresh.quotas.single().copy(resetsAtMs = now),
+        )), now))
+        assertFalse(nativeQuotaReceiptFresh(fresh, now + com.agclio.data.agent.AgentQuotaStatus.NATIVE_FRESHNESS_MS))
+    }
 
     @Test
     fun forwardsRustWindowDifferenceWithoutInferringItFromRemaining() {

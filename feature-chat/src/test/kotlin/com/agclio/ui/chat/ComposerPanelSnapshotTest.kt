@@ -20,6 +20,14 @@ class ComposerPanelSnapshotTest {
         balance = ComposerBalanceUi("10", "top-up", "details"),
     ).displayOnly()
 
+    @Test fun draftCachePrefetchDoesNotWakeOrNegotiateMissingCapabilities() {
+        assertEquals(DraftCatalogRead.CACHED, draftCatalogRead("atRestCached", false))
+        assertEquals(DraftCatalogRead.CACHED, draftCatalogRead("atRestCached", true))
+        assertEquals(DraftCatalogRead.DEFER, draftCatalogRead(null, false))
+        assertEquals(DraftCatalogRead.DEFER, draftCatalogRead("unavailable", false))
+        assertEquals(DraftCatalogRead.NATIVE, draftCatalogRead(null, true))
+    }
+
     @Test fun reopeningWithEmptyReadCannotReplayActions() {
         val result = empty.copy(model = AiModel("", "")).withPrevious(cached, true)
         assertEquals("a", result.model.id)

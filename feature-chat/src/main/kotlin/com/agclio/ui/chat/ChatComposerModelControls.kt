@@ -47,7 +47,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntRect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -157,10 +156,14 @@ internal fun ChatComposerModelControls(
 ) {
     val provider = state.currentConv?.toProviderId() ?: state.draftAgent.toProviderId()
     val backend = viewModel.backendRegistry.rustBackend(provider)
+    // Keep the same owner-scoped presentation mounted before the first popup
+    // and during draft-to-native promotion; its cached reads do not wake a CLI.
+    val panelOpen = state.isModelPopoverOpen && !state.isReadOnlyChat && !composerSpan.isEmpty() && activeModelAnchor != null
     val panel = rememberComposerPanel(viewModel, state, backend) {
-        if (!state.isModelPopoverOpen || state.isReadOnlyChat || composerSpan.isEmpty() || activeModelAnchor == null) null
-        else readComposerPanel(viewModel, state, activeControls, unifiedControls, hasBackendControls, provider)
-    } ?: return
+        if (state.isReadOnlyChat) null
+        else readComposerPanel(viewModel, state, activeControls, unifiedControls, hasBackendControls, provider, panelOpen)
+    }
+    if (!panelOpen || panel == null) return
     val anchor = activeModelAnchor ?: return
     // Keep model-variant changes inside the same selector animation.
     key(provider) {
@@ -187,6 +190,7 @@ private fun readComposerPanel(
     unifiedControls: AgentChatControls?,
     hasBackendControls: Boolean,
     provider: ProviderId,
+    panelOpen: Boolean,
 ): ComposerPanelSnapshot {
     val context = LocalContext.current
     val currentConv = state.currentConv
@@ -194,10 +198,14 @@ private fun readComposerPanel(
     val selectedModelId = state.selectedModelId
     val currentModel = state.currentModel
     val primaryAgent = currentConv?.agent ?: draftAgent
-    val chatControlQuotaFlow = remember(viewModel, currentConv?.id, primaryAgent) {
-        viewModel.observeChatControlQuota(currentConv?.id, primaryAgent)
-    }
-    val chatControlQuota by chatControlQuotaFlow.collectAsStateWithLifecycle(initialValue = null)
+    // Quota observations are not needed while this high-frequency popup is closed.
+    val observeQuota = state.showModelQuota && panelOpen
+    val chatControlQuota = if (observeQuota) {
+        val flow = remember(viewModel, currentConv?.id, primaryAgent) {
+            viewModel.observeChatControlQuota(currentConv?.id, primaryAgent)
+        }
+        flow.collectAsStateWithLifecycle(initialValue = null).value
+    } else null
     val isAgyAcp = currentConv?.acpProvider == "agy" ||
         (currentConv == null && primaryAgent == AgentKind.AGY &&
             !com.agclio.data.preferences.AuthPreferences.currentRemoteMode &&
@@ -222,16 +230,16 @@ private fun readComposerPanel(
                 val routedGroups = viewModel.routedControlSurface(controls)
                     ?.let { liveComposerControlGroups(viewModel, it, controls.options) }.orEmpty()
                 nativeComposerSections(viewModel, nativeOptionsBackend, currentConv?.id, currentModel,
-                    selectedModelId, state.showModelQuota, includeControlGroups = false)
+                    selectedModelId, observeQuota, includeControlGroups = false)
                     .copy(controlGroups = routedGroups)
-            } else routedComposerSections(viewModel, state, controls, chatControlQuota)
+            } else routedComposerSections(viewModel, state, controls, chatControlQuota, observeQuota)
         }
         ComposerControlSource.NATIVE_OPTIONS -> nativeComposerSections(
-            viewModel, checkNotNull(nativeOptionsBackend), currentConv?.id, currentModel, selectedModelId, state.showModelQuota,
+            viewModel, checkNotNull(nativeOptionsBackend), currentConv?.id, currentModel, selectedModelId, observeQuota,
         )
     }
     val draftControls = rememberDraftQuickPanelControls(viewModel, currentConv, selectedModelId, state.rustAuthStatus,
-        provider, sections.controlGroups.isNotEmpty(), nativeGroups = sections.controlGroups)
+        provider, sections.controlGroups.isNotEmpty(), nativeGroups = sections.controlGroups, allowNativeRead = panelOpen)
 
     val all = if (draftControls?.promoted == true) sections.controlGroups + draftControls.groups
         else draftControls?.groups ?: sections.controlGroups
@@ -285,8 +293,9 @@ private fun routedComposerSections(
     state: ChatComposerUiState,
     controls: AgentChatControls,
     chatControlQuota: AgentQuotaStatus?,
+    observeQuota: Boolean,
 ): ComposerCardSections {
-    val quotaSections = if (!state.showModelQuota || chatControlQuota == null) emptyList() else {
+    val quotaSections = if (!observeQuota || chatControlQuota == null) emptyList() else {
         val observed = chatControlQuota.observedAtMs
         var quotaNow by remember(observed) { mutableStateOf(System.currentTimeMillis()) }
         LaunchedEffect(observed) {
@@ -315,19 +324,19 @@ private fun routedComposerSections(
             projectAcpSessionControlGroups(context, viewModel, controls, provider, nativeSession)
         }
     }
-    LaunchedEffect(controls.conversationId, state.showModelQuota) {
-        if (state.showModelQuota) viewModel.refreshChatControlQuota()
+    LaunchedEffect(controls.conversationId, observeQuota) {
+        if (observeQuota) viewModel.refreshChatControlQuota()
     }
     return ComposerCardSections(quotaSections = quotaSections, controlGroups = controlGroups)
 }
 
-/** The native driver is consulted for a MISS even when there is no Android runtime.
- * Only a real cached response can bypass the selected-provider live request. */
-internal suspend fun readSelectedDraftCatalog(
-    cached: com.agclio.data.session.ProviderControlCatalogResponse?,
-    readNative: suspend () -> com.agclio.data.session.ProviderControlCatalogResponse,
-): com.agclio.data.session.ProviderControlCatalogResponse =
-    cached?.takeIf { it.source == "atRestCached" } ?: readNative()
+/** Cache-only prefetch never negotiates a missing native capability. */
+internal enum class DraftCatalogRead { CACHED, DEFER, NATIVE }
+internal fun draftCatalogRead(source: String?, panelOpen: Boolean): DraftCatalogRead = when {
+    source == "atRestCached" -> DraftCatalogRead.CACHED
+    panelOpen -> DraftCatalogRead.NATIVE
+    else -> DraftCatalogRead.DEFER
+}
 
 internal data class DraftQuickPanelPresentation(
     val groups: List<ComposerOptionGroup>,
@@ -348,6 +357,7 @@ internal fun rememberDraftQuickPanelControls(
     provider: ProviderId?,
     hasNativeOptions: Boolean,
     nativeGroups: List<ComposerOptionGroup>? = null,
+    allowNativeRead: Boolean = true,
 ): DraftQuickPanelPresentation? {
     val panelProvider = provider ?: return null
     val backend = viewModel.backendRegistry.rustBackend(panelProvider) ?: return null
@@ -402,10 +412,12 @@ internal fun rememberDraftQuickPanelControls(
     var resolving by remember(owner) { mutableStateOf(true) }
     var failure by remember(owner) { mutableStateOf<String?>(null) }
     var retry by remember(owner) { mutableStateOf(0) }
-    LaunchedEffect(owner, observedOwner, observedAuthOwner, nativeSignal, retry) {
+    val readIdentity = listOf(owner, observedOwner, observedAuthOwner, nativeSignal, retry)
+    var resolvedIdentity by remember(owner) { mutableStateOf<List<Any?>?>(null) }
+    LaunchedEffect(readIdentity, allowNativeRead) {
         owner ?: return@LaunchedEffect
         fun current() = ownerNow() == owner && latestNativeSignal == nativeSignal
-        if (!current()) return@LaunchedEffect
+        if (!current() || (resolvedIdentity == readIdentity && catalog != null)) return@LaunchedEffect
         // Do not show a loading strip or erase choices on a background observation.
         resolving = catalog == null
         failure = null
@@ -418,7 +430,20 @@ internal fun rememberDraftQuickPanelControls(
                 backend.readProviderControls(conversationId = owner.conversationId, runtimeId = owner.runtimeId,
                     cwd = owner.cwd, allowWake = false, cacheOnly = true).getOrNull()
             } else null
-            if (localNative && cached?.source != "atRestCached") {
+            if (!current()) return@LaunchedEffect
+            when (draftCatalogRead(cached?.source, allowNativeRead)) {
+                DraftCatalogRead.CACHED -> {
+                    val receipt = checkNotNull(cached)
+                    catalog = receipt.catalog
+                    failure = receipt.catalogError
+                    resolvedIdentity = readIdentity
+                    return@LaunchedEffect
+                }
+                // Closed/sleeping owners never trigger native negotiation or a prepare.
+                DraftCatalogRead.DEFER -> return@LaunchedEffect
+                DraftCatalogRead.NATIVE -> Unit
+            }
+            if (localNative) {
                 check(viewModel.prepareVisibleNativeAgent(backend.kind,
                     viewModel.chatSessionKeyFor(currentConv), checkNotNull(owner.runtimeId), checkOnly = true)) {
                     "Selected native provider scope changed"
@@ -427,24 +452,20 @@ internal fun rememberDraftQuickPanelControls(
             if (!current()) return@LaunchedEffect
             when (panelProvider) {
                 ProviderId.ACP -> {
-                    if (cached?.source == "atRestCached") {
-                        catalog = cached.catalog
-                        return@LaunchedEffect
-                    }
                     val negotiated = backend.previewDraftControls(owner).getOrThrow()
                     if (current()) {
                         catalog = negotiated
+                        resolvedIdentity = readIdentity
                     }
                 }
                 else -> {
-                    val reply = readSelectedDraftCatalog(cached) {
-                        backend.readProviderControls(owner.conversationId, owner.runtimeId,
-                            cwd = owner.cwd, allowWake = !localNative).getOrThrow()
-                    }
+                    val reply = backend.readProviderControls(owner.conversationId, owner.runtimeId,
+                        cwd = owner.cwd, allowWake = !localNative).getOrThrow()
                     if (!current()) return@LaunchedEffect
                     if (reply.source == "native" || reply.source == "atRestCached") {
                         catalog = reply.catalog
                         failure = reply.catalogError
+                        resolvedIdentity = readIdentity
                     } else error(reply.catalogError ?: "Native control catalog unavailable")
                 }
             }
@@ -522,11 +543,7 @@ private fun nativeComposerSections(
     includeControlGroups: Boolean = true,
 ): ComposerCardSections {
     LaunchedEffect(backend, conversationId, selectedModelId, showQuota) {
-        if (!showQuota) return@LaunchedEffect
-        while (isActive) {
-            viewModel.refreshNativeComposerQuota(backend, conversationId, selectedModelId)
-            delay(30_000L)
-        }
+        if (showQuota) viewModel.refreshNativeComposerQuota(backend, conversationId, selectedModelId)
     }
     return key(backend, conversationId) {
         val windows = if (showQuota) key(currentModel.id) {
