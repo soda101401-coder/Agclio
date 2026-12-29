@@ -19,35 +19,20 @@ internal fun SessionSnapshot.agySupplementOwner(): AgySupplementOwner? {
     return AgySupplementOwner(key, bridgeEpoch, hub.text("runtimeId") ?: return null, hub.text("generation") ?: return null)
 }
 
-/** No timeouts, inference from prompt text, or generic idle-based completion. */
+/**
+ * The AGY send ACK acknowledges admission only; it has no invocation ID.
+ * Display the native pending queue only on a positive exact-ID observation.
+ * Otherwise receiving is unconfirmed, not a failure or proof of queue removal.
+ * Canonical exact echo is settled by the existing transcript merger.
+ */
 internal fun SessionSnapshot.agySupplementDelivery(
-    owner: AgySupplementOwner, exactId: String, previous: SupplementDelivery?,
-): SupplementDelivery? {
-    if (agySupplementOwner() != owner) return previous
-    val ext = nativeExt as? JsonObject ?: return previous
+    owner: AgySupplementOwner, exactId: String,
+): SupplementDelivery {
+    if (agySupplementOwner() != owner) return SupplementDelivery.UNCONFIRMED
+    val ext = nativeExt as? JsonObject ?: return SupplementDelivery.UNCONFIRMED
     val queueObserved = (ext["agyQueueObservedEpoch"] as? JsonPrimitive)?.longOrNull == bridgeEpoch
     val rows = (ext["agyQueuedSlots"] as? JsonArray).orEmpty()
-    if (queueObserved && rows.any { (it as? JsonObject)?.text("clientMessageId") == exactId })
-        return SupplementDelivery.QUEUED
-    val receipt = nativeTerminalReceipt()
-    val marker = ext["agySupplementTerminalUnqueued"] as? JsonObject
-    if (receipt?.turnId == exactId && marker?.text("turnId") == exactId &&
-        marker.text("runtimeId") == owner.runtime && marker.text("generation") == owner.generation &&
-        queueObserved && ext["agyQueueComplete"] == JsonPrimitive(true) &&
-        rows.all { (it as? JsonObject)?.text("clientMessageId")?.let { id -> id != exactId } == true }) {
-        // If canonical echo is present, the existing transcript merger settles it, not this receipt.
-        val echoed = messages.any { msg ->
-            val meta = msg.meta as? JsonObject
-            msg.role == "user" && (meta?.text("clientMessageId") == exactId ||
-                (meta?.get("tags") as? JsonArray).orEmpty().any { (it as? JsonPrimitive)?.contentOrNull == "client_msg:$exactId" })
-        }
-        if (!echoed) return SupplementDelivery.UNCONFIRMED
-    }
-    // A formerly queued input may have been consumed. Its delivery remains unconfirmed
-    // until a native echo, and a sparse queue snapshot cannot prove disappearance.
-    if (previous == SupplementDelivery.QUEUED && queueObserved &&
-        ext["agyQueueComplete"] == JsonPrimitive(true) &&
-        rows.all { (it as? JsonObject)?.text("clientMessageId") != null })
-        return SupplementDelivery.WAITING_FOR_AGENT
-    return previous
+    return if (queueObserved && rows.any { (it as? JsonObject)?.text("clientMessageId") == exactId })
+        SupplementDelivery.QUEUED
+    else SupplementDelivery.UNCONFIRMED
 }

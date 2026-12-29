@@ -871,12 +871,6 @@ async fn agy_queue_merges_native_indices_and_promotes_only_exact_row_without_flu
     assert_eq!(snapshot.native_ext["agyQueuedSlots"][0]["text"],"第一条");
     assert_eq!(snapshot.native_ext["agyQueuedSlots"][0]["clientMessageId"],"client:q1");
     assert_eq!(snapshot.native_ext["agyQueuedSlots"][1]["clientMessageId"],"client:q2");
-    // Sparse empty updates do not establish an empty pending queue for a terminal.
-    assert!(!super::queue::observed_unqueued(&snapshot,&json!({"pendingAgentMessagesUpdate":{}}),"client:never"));
-    let pending=json!({"totalLength":2,"indices":[0,1],"pendingAgentMessages":[agy_wire_queue_message("q1","第一条"),agy_wire_queue_message("q2","第二条")]});
-    assert!(super::queue::observed_unqueued(&snapshot,&json!({"pendingAgentMessagesUpdate":pending}),"client:never"));
-    assert!(!super::queue::observed_unqueued(&snapshot,&json!({"pendingAgentMessagesUpdate":pending}),"client:q2"));
-    assert_eq!(snapshot.native_ext["agyQueuedSlots"][1]["attachmentCount"],1);
     let receipt = driver.native_action(&ctx,&key,"SendQueuedMessageNow",json!({"messageId":"q2"})).await.unwrap();
     assert_eq!(receipt["sendAccepted"],true);
     assert_eq!(receipt["deleteAccepted"],true);

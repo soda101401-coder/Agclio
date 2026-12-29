@@ -3,6 +3,7 @@ package com.agclio.ui.chat
 import com.agclio.domain.model.ChatMessage
 import com.agclio.domain.model.MessageRole
 import com.agclio.domain.model.MessageDeliveryFeedback
+import com.agclio.domain.model.SupplementDelivery
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Test
@@ -48,6 +49,22 @@ class ChatDeliveryFeedbackTest {
         assertEquals(listOf("submission"), observed)
         assertEquals(emptyList<ChatMessage>(), mergeLocalDeliveryMessages(
             emptyList(), listOf(pending.copy(deliveryFeedback = MessageDeliveryFeedback.Echoed))))
+    }
+
+    @Test fun acceptedButUnconfirmedSupplementSettlesOnlyWithLateExactEcho() {
+        val pending = message("submission", 10).copy(renderClientId = "submission", isSupplement = true,
+            deliveryFeedback = MessageDeliveryFeedback.Accepted, supplementDelivery = SupplementDelivery.UNCONFIRMED)
+        val different = message("other", 20).copy(content = pending.content, renderClientId = "other-txn")
+        val foreign = different.copy(conversationId = "foreign", renderClientId = "submission")
+        val received = mutableListOf<String>()
+        assertEquals(listOf(pending, different, foreign),
+            mergeLocalDeliveryMessages(listOf(different, foreign), listOf(pending), received::add))
+        assertEquals(emptyList<String>(), received)
+        val exact = message("native", 30).copy(renderClientId = "submission", isSupplement = true)
+        assertEquals(listOf(exact), mergeLocalDeliveryMessages(listOf(exact), listOf(pending), received::add))
+        assertEquals(listOf("submission"), received)
+        assertEquals(emptyList<ChatMessage>(),
+            mergeLocalDeliveryMessages(emptyList(), listOf(pending.copy(deliveryFeedback = MessageDeliveryFeedback.Echoed))))
     }
 
     @Test fun untouchedFeedKeepsTheSameIdentity() {

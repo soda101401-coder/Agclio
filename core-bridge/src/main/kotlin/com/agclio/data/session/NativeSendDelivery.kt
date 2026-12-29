@@ -85,7 +85,9 @@ internal class NativeSendDelivery(private val current: (RustAgentChatBackend.Rou
                     deliveryFeedback = feedback,
                     supplementDelivery = if (!row.message.isSupplement) row.message.supplementDelivery else when (feedback) {
                         MessageDeliveryFeedback.Pending -> com.agclio.domain.model.SupplementDelivery.SENDING
-                        MessageDeliveryFeedback.Accepted -> com.agclio.domain.model.SupplementDelivery.WAITING_FOR_AGENT
+                        MessageDeliveryFeedback.Accepted -> if (row.origin.toProviderId() == ProviderId.AGY)
+                            com.agclio.domain.model.SupplementDelivery.UNCONFIRMED
+                        else com.agclio.domain.model.SupplementDelivery.WAITING_FOR_AGENT
                         MessageDeliveryFeedback.Echoed -> null
                         MessageDeliveryFeedback.Unconfirmed -> com.agclio.domain.model.SupplementDelivery.UNCONFIRMED
                         is MessageDeliveryFeedback.NotSent -> com.agclio.domain.model.SupplementDelivery.NOT_SENT
@@ -103,7 +105,7 @@ internal class NativeSendDelivery(private val current: (RustAgentChatBackend.Rou
             if (owner == null || id == null || !current(row.route) || !row.hasOwner(conversation) ||
                 row.message.deliveryFeedback != MessageDeliveryFeedback.Accepted) row
             else row.copy(message = row.message.copy(supplementDelivery =
-                snapshot.agySupplementDelivery(owner, id, row.message.supplementDelivery)))
+                snapshot.agySupplementDelivery(owner, id)))
         } }
     }
 
