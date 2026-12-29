@@ -449,7 +449,7 @@ internal fun VideoPreviewStage(
                     }
                 },
         ) {
-            val baseScale = activeSegment?.scale?.coerceAtLeast(1f) ?: 1f
+            val baseScale = if (isComparingOriginal) 1f else (activeSegment?.scale?.coerceIn(0.5f, 3.0f) ?: 1f)
             val focusX = activeSegment?.focusX ?: 0.5f
             val focusY = activeSegment?.focusY ?: 0.38f
             val cropRect = if (isComparingOriginal) null else activeSegment?.cropRect
