@@ -321,6 +321,7 @@
     <string name="artifact_download_failed">"Failed to download %1$s"</string>
     <string name="artifact_download_open_file">"Open File"</string>
     <string name="artifact_download_no_app">"No app found to open file"</string>
+    <string name="artifact_download_unavailable">Downloaded file is temporarily unavailable or cannot be read</string>
     <string name="image_download_no_image">"No image to download"</string>
     <string name="image_download_saved">"Image saved to Downloads"</string>
     <string name="image_download_failed">"Failed to save image"</string>

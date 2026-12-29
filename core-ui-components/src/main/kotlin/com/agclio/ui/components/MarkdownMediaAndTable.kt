@@ -11,6 +11,7 @@ import com.agclio.theme.chatContentColors
 import com.agclio.ui.designsystem.DsIconKind
 import androidx.compose.foundation.shape.CircleShape
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.agclio.ui.designsystem.DsActivityIndicator
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsRoundedIcons
@@ -87,6 +88,7 @@ fun MarkdownImageView(
     val scheme = MaterialTheme.colorScheme
     val isDark = isAppInDarkTheme()
     var showFullDialog by remember { mutableStateOf(false) }
+    val downloadScope = rememberCoroutineScope()
     val sourceResult by rememberMarkdownMediaSource(image.url)
     val source = sourceResult?.getOrNull()?.takeIf { it.isNotBlank() }
 
@@ -213,7 +215,7 @@ fun MarkdownImageView(
                         .clickable {
                             val saved = savedDownload
                             if (downloadState == MediaDownloadState.DONE && saved != null) {
-                                ArtifactDownloadHelper.openSavedArtifact(context, saved)
+                                downloadScope.launch { ArtifactDownloadHelper.openSavedImageOrRedownload(context, source, displayTitle, downloadKey, saved) }
                             } else {
                                 showFullDialog = true
                             }
@@ -254,7 +256,9 @@ fun MarkdownImageView(
                         onClick = {
                             when (downloadState) {
                                 MediaDownloadState.DONE -> {
-                                    savedDownload?.let { ArtifactDownloadHelper.openSavedArtifact(context, it) }
+                                    savedDownload?.let { saved ->
+                                        downloadScope.launch { ArtifactDownloadHelper.openSavedImageOrRedownload(context, source, displayTitle, downloadKey, saved) }
+                                    }
                                 }
                                 MediaDownloadState.DOWNLOADING -> Unit
                                 MediaDownloadState.IDLE -> {

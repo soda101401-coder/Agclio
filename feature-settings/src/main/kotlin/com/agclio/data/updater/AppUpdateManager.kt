@@ -127,6 +127,8 @@ class AppUpdateManager(private val context: Context) {
             } else {
                 Result.failure(IllegalStateException("Agclio APK for the published version is not available yet"))
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Log.e(TAG, "Failed to check for updates: ${e.message}", e)
             Result.failure(e)
@@ -352,6 +354,10 @@ class AppUpdateManager(private val context: Context) {
                     } else 0f
                     onProgress(progress, downloadedBytes, totalBytes)
                 }
+            }
+            if (!targetFile.isFile || targetFile.length() == 0L) {
+                targetFile.delete()
+                throw java.io.IOException("Empty APK download")
             }
             Result.success(targetFile)
         } catch (cancelled: CancellationException) {

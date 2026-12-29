@@ -11,7 +11,6 @@ import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
-import java.io.FileOutputStream
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.util.concurrent.TimeUnit
@@ -204,49 +203,12 @@ object GitHubNetworkHelper {
         val failures = mutableListOf<String>()
         for (route in routes) {
             try {
-                val existing = if (destination.exists() && destination.length() > 0L) destination.length() else 0L
-                val builder = Request.Builder()
-                    .url(route.url)
-                    .header("User-Agent", userAgent)
-                if (existing > 0L) builder.header("Range", "bytes=$existing-")
-                downloadClient.newCall(builder.build()).execute().use { resp ->
-                    if (resp.code == 416 && destination.exists()) {
-                        destination.delete()
-                        lastError = IllegalStateException("HTTP 416 Range mismatch")
-                        return@use
-                    }
-                    if (!resp.isSuccessful) {
-                        lastError = IllegalStateException("HTTP ${resp.code}")
-                        return@use
-                    }
-                    val body = resp.body ?: run {
-                        lastError = IllegalStateException("Empty response body")
-                        return@use
-                    }
-                    val isResume = resp.code == 206 && existing > 0L
-                    val offset = if (isResume) existing else 0L
-                    val len = body.contentLength()
-                    val total = when {
-                        isResume && len > 0L -> offset + len
-                        len > 0L -> len
-                        else -> -1L
-                    }
-                    var downloaded = offset
-                    val buffer = ByteArray(64 * 1024)
-                    FileOutputStream(destination, isResume).use { out ->
-                        body.byteStream().use { input ->
-                            var read: Int
-                            while (input.read(buffer).also { read = it } != -1) {
-                                out.write(buffer, 0, read)
-                                downloaded += read
-                                onProgress?.invoke(downloaded, total)
-                            }
-                            out.flush()
-                        }
-                    }
-                    return
-                }
+                VerifiedHttpDownload.downloadRoute(downloadClient, route.url, destination, userAgent, onProgress)
+                return
+            } catch (cancelled: java.util.concurrent.CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
+                if (Thread.currentThread().isInterrupted) throw e
                 lastError = e
                 Log.w(TAG, "Download route failed (${route.label}): ${e.message}")
             }

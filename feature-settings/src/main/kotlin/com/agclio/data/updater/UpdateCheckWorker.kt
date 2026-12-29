@@ -56,12 +56,15 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
             description = context.getString(R.string.notification_app_updates_channel_description),
         )
 
-        // Opening the app runs the existing launch-time update check, which shows the update dialog.
+        // Route the explicit notification action into the existing in-app update
+        // UI. MainActivity is singleTask, including when it is already running.
         val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+            ?.setAction(UpdateLaunchRequests.OPEN_ACTION)
+            ?.putExtra(UpdateLaunchRequests.EXTRA_REQUEST_TOKEN, java.util.UUID.randomUUID().toString())
             ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        val pendingIntent = launchIntent?.let {
-            PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        }
+            ?: return false
+        val pendingIntent = PendingIntent.getActivity(context, NOTIFICATION_ID, launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(context.applicationInfo.icon)

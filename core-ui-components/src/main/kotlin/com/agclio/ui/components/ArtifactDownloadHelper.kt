@@ -113,6 +113,42 @@ object ArtifactDownloadHelper {
         openFile(context, saved.uri, saved.mimeType)
     }
 
+    /** A saved URI is checked only on an explicit open tap. A lost viewer or
+     * permission is not evidence of deletion and must keep the existing receipt. */
+    internal suspend fun openSavedImageOrRedownload(
+        context: Context, source: String, title: String, key: String, saved: SavedArtifactDownload,
+    ) {
+        val app = context.applicationContext
+        val access = withContext(Dispatchers.IO) {
+            classifySavedDownload(
+                openReadable = {
+                    app.contentResolver.openFileDescriptor(saved.uri, "r")?.use { true } ?: false
+                },
+                absent = {
+                    app.contentResolver.query(saved.uri, arrayOf(android.provider.BaseColumns._ID),
+                        null, null, null)?.use { !it.moveToFirst() } == true
+                },
+            )
+        }
+        coroutineContext.ensureActive()
+        when (access) {
+            SavedDownloadAccess.READABLE -> openSavedArtifact(context, saved)
+            SavedDownloadAccess.UNAVAILABLE -> AppToastHelper.showToast(
+                context.getString(R.string.artifact_download_unavailable), ChatToastType.ERROR)
+            SavedDownloadAccess.MISSING -> {
+                // Another tap or a newer transfer may already own this key.
+                while (true) {
+                    val before = _receipts.value
+                    if (before[key] != DownloadReceipt(MediaDownloadState.DONE, saved)) return
+                    if (_receipts.compareAndSet(before, before - key)) break
+                }
+                request(context, "image", source, title, key) { owner, sourceKey ->
+                    ImageDownloadHelper.saveImageToDownloads(owner, source, title, sourceKey)
+                }
+            }
+        }
+    }
+
     fun downloadArtifact(
         context: Context,
         artifact: ArtifactSnapshot,

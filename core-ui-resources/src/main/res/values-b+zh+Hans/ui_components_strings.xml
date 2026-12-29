@@ -321,6 +321,7 @@
     <string name="artifact_download_failed">"下载 %1$s 失败"</string>
     <string name="artifact_download_open_file">"打开文件"</string>
     <string name="artifact_download_no_app">"未找到可打开该文件的应用"</string>
+    <string name="artifact_download_unavailable">已下载文件暂不可访问或读取</string>
     <string name="image_download_no_image">"没有可下载的图片"</string>
     <string name="image_download_saved">"图片已保存到系统下载"</string>
     <string name="image_download_failed">"保存图片失败"</string>

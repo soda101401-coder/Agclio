@@ -29,8 +29,8 @@ class AppUpdateManagerTest {
                 "prerelease": false,
                 "assets": [
                   {
-                    "name": "AntiGem-v2.0.2-zh-CN-arm64.apk",
-                    "browser_download_url": "https://github.com/soda101401-coder/Agclio/releases/download/v2.0.2-zh-cn.10/AntiGem-v2.0.2-zh-CN-arm64.apk"
+                    "name": "Agclio-v2.0.2-zh-CN-arm64.apk",
+                    "browser_download_url": "https://github.com/soda101401-coder/Agclio/releases/download/v2.0.2-zh-cn.10/Agclio-v2.0.2-zh-CN-arm64.apk"
                   }
                 ]
               },
@@ -40,8 +40,8 @@ class AppUpdateManagerTest {
                 "prerelease": false,
                 "assets": [
                   {
-                    "name": "AntiGem-v2.0.2-zh-CN-arm64.apk",
-                    "browser_download_url": "https://github.com/soda101401-coder/Agclio/releases/download/v2.0.2-zh-cn.2/AntiGem-v2.0.2-zh-CN-arm64.apk"
+                    "name": "Agclio-v2.0.2-zh-CN-arm64.apk",
+                    "browser_download_url": "https://github.com/soda101401-coder/Agclio/releases/download/v2.0.2-zh-cn.2/Agclio-v2.0.2-zh-CN-arm64.apk"
                   }
                 ]
               }
@@ -54,11 +54,11 @@ class AppUpdateManagerTest {
                 "tag_name": "v2.0.2-zh-cn.3",
                 "draft": false,
                 "prerelease": false,
-                "body": "AntiGem CN v2.0.2 简体中文整合版（versionCode 136）",
+                "body": "Agclio v2.0.2 简体中文整合版（versionCode 136）",
                 "assets": [
                   {
-                    "name": "AntiGem-v2.0.2-zh-CN-arm64.apk",
-                    "browser_download_url": "https://github.com/soda101401-coder/Agclio/releases/download/v2.0.2-zh-cn.3/AntiGem-v2.0.2-zh-CN-arm64.apk"
+                    "name": "Agclio-v2.0.2-zh-CN-arm64.apk",
+                    "browser_download_url": "https://github.com/soda101401-coder/Agclio/releases/download/v2.0.2-zh-cn.3/Agclio-v2.0.2-zh-CN-arm64.apk"
                   }
                 ]
               }
@@ -72,7 +72,7 @@ class AppUpdateManagerTest {
             expectedVersionCode = 136
         )
         assertEquals(
-            "https://github.com/soda101401-coder/Agclio/releases/download/v2.0.2-zh-cn.3/AntiGem-v2.0.2-zh-CN-arm64.apk",
+            "https://github.com/soda101401-coder/Agclio/releases/download/v2.0.2-zh-cn.3/Agclio-v2.0.2-zh-CN-arm64.apk",
             url
         )
     }
@@ -85,11 +85,11 @@ class AppUpdateManagerTest {
                 "tag_name": "v2.0.2-zh-cn.3",
                 "draft": false,
                 "prerelease": false,
-                "body": "AntiGem CN v2.0.2（versionCode 136）",
+                "body": "Agclio v2.0.2（versionCode 136）",
                 "assets": [
                   {
-                    "name": "AntiGem-v2.0.2-zh-CN-arm64.apk",
-                    "browser_download_url": "https://github.com/soda101401-coder/Agclio/releases/download/v2.0.2-zh-cn.3/AntiGem-v2.0.2-zh-CN-arm64.apk"
+                    "name": "Agclio-v2.0.2-zh-CN-arm64.apk",
+                    "browser_download_url": "https://github.com/soda101401-coder/Agclio/releases/download/v2.0.2-zh-cn.3/Agclio-v2.0.2-zh-CN-arm64.apk"
                   }
                 ]
               }
@@ -113,9 +113,19 @@ class AppUpdateManagerTest {
             expectedVersionCode = 136
         )
         assertEquals(
-            "https://github.com/soda101401-coder/Agclio/releases/download/v2.0.2-zh-cn.3/AntiGem-v2.0.2-zh-CN-arm64.apk",
+            "https://github.com/soda101401-coder/Agclio/releases/download/v2.0.2-zh-cn.3/Agclio-v2.0.2-zh-CN-arm64.apk",
             matched
         )
+    }
+
+    @Test
+    fun rejectsLegacyAssetNameEvenOnCurrentFork() {
+        val release = """
+            {"tag_name":"v2.0.2-zh-cn.3","draft":false,"prerelease":false,
+             "assets":[{"name":"AntiGem-v2.0.2-zh-CN-arm64.apk",
+             "browser_download_url":"https://github.com/soda101401-coder/Agclio/releases/download/v2.0.2-zh-cn.3/AntiGem-v2.0.2-zh-CN-arm64.apk"}]}
+        """.trimIndent()
+        assertEquals("", AppUpdateManager.selectApkDownloadUrlFromReleaseJson(release, "2.0.2", ""))
     }
 
     @Test
@@ -127,8 +137,8 @@ class AppUpdateManagerTest {
               "prerelease": false,
               "assets": [
                 {
-                  "name": "AntiGem-v2.0.2-zh-CN-arm64.apk",
-                  "browser_download_url": "https://github.com/Santoshkurmi/antigem/releases/download/v2.0.2/AntiGem-v2.0.2.apk"
+                  "name": "Agclio-v2.0.2-zh-CN-arm64.apk",
+                  "browser_download_url": "https://github.com/Santoshkurmi/antigem/releases/download/v2.0.2/Agclio-v2.0.2.apk"
                 }
               ]
             }
@@ -152,11 +162,11 @@ class AppUpdateManagerTest {
         assertFalse(AppUpdateManager.isValidApkReleaseTag("runtime-2026.11.22-arm64", "2.0.2"))
         assertFalse(AppUpdateManager.isValidApkReleaseTag("v2.0.3", "2.0.2"))
 
-        assertEquals(136, AppUpdateManager.extractDeclaredVersionCode("AntiGem CN（versionCode 136）"))
+        assertEquals(136, AppUpdateManager.extractDeclaredVersionCode("Agclio（versionCode 136）"))
         assertNull(AppUpdateManager.extractDeclaredVersionCode("Release notes without code"))
 
-        assertEquals("AntiGem-v2.0.2-zh-CN-arm64.apk", AppUpdateManager.expectedApkAssetName("2.0.2", ""))
-        assertEquals("AntiGem-v2.0.2-zh-CN-arm64-chroot.apk", AppUpdateManager.expectedApkAssetName("2.0.2", "-chroot"))
-        assertEquals("AntiGem-v2.0.2-zh-CN-x86_64.apk", AppUpdateManager.expectedApkAssetName("2.0.2", "-x86_64"))
+        assertEquals("Agclio-v2.0.2-zh-CN-arm64.apk", AppUpdateManager.expectedApkAssetName("2.0.2", ""))
+        assertEquals("Agclio-v2.0.2-zh-CN-arm64-chroot.apk", AppUpdateManager.expectedApkAssetName("2.0.2", "-chroot"))
+        assertEquals("Agclio-v2.0.2-zh-CN-x86_64.apk", AppUpdateManager.expectedApkAssetName("2.0.2", "-x86_64"))
     }
 }

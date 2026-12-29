@@ -78,6 +78,17 @@ class MainActivity : ComponentActivity() {
 
     private var serviceStartupJob: kotlinx.coroutines.Job? = null
     private var skipInitialResumeRefresh = false
+    private val updateCheckRequests = com.agclio.data.updater.UpdateLaunchRequests()
+
+    private fun openUpdateIntent(intent: Intent?): Boolean {
+        val extra = com.agclio.data.updater.UpdateLaunchRequests.EXTRA_REQUEST_TOKEN
+        if (!updateCheckRequests.open(intent?.action, intent?.getStringExtra(extra))) return false
+        // Consume only our own action, so Activity recreation cannot interpret
+        // the original launch Intent as another click.
+        intent?.action = null
+        intent?.removeExtra(extra)
+        return true
+    }
 
     private fun requestHighRefreshRate() {
         runCatching {
@@ -158,7 +169,12 @@ class MainActivity : ComponentActivity() {
             }
         }
         // An Activity recreation restores navigation; the original launch intent is not a new request.
-        if (savedInstanceState == null && !openChatRunIntent(intent)) handleIncomingFileIntent(intent)
+        updateCheckRequests.restore(savedInstanceState?.getString("update-handled-token"),
+            savedInstanceState?.getString("update-pending-token"))
+        if (!openUpdateIntent(intent) && savedInstanceState == null) {
+            updateCheckRequests.normalLaunch()
+            if (!openChatRunIntent(intent)) handleIncomingFileIntent(intent)
+        }
         if (BuildConfig.DEBUG) android.util.Log.d("MainActivity", "[AppStartupTiming] onCreateBeforeSetContentMs=${android.os.SystemClock.elapsedRealtime() - createStartMs}")
 
         setContent {
@@ -275,13 +291,18 @@ class MainActivity : ComponentActivity() {
             val updateManager = remember { com.agclio.data.updater.AppUpdateManager(this@MainActivity) }
 
             LaunchedEffect(Unit) {
-                val update = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    if (com.agclio.data.updater.UpdateCheckWorker.intervalHours(this@MainActivity) > 0) {
-                        updateManager.checkForUpdates()
-                    } else null
-                }
-                update?.onSuccess { info ->
-                    pendingUpdateInfo = info
+                // The notification click and normal startup use the same update
+                // check and dialog. Explicit taps also work with auto-check disabled.
+                for (request in updateCheckRequests.requests) {
+                    if (!com.agclio.data.updater.UpdateLaunchRequests.shouldCheck(request.explicit,
+                        com.agclio.data.updater.UpdateCheckWorker.intervalHours(this@MainActivity))) continue
+                    updateManager.checkForUpdates(forceCheck = request.explicit).onSuccess { info ->
+                        pendingUpdateInfo = info
+                        if (request.explicit && info == null) showToast(getString(R.string.settings_up_to_date))
+                    }.onFailure {
+                        if (request.explicit) showToast(getString(R.string.cli_panel_check_failed))
+                    }
+                    updateCheckRequests.complete(request)
                 }
             }
 
@@ -733,9 +754,15 @@ class MainActivity : ComponentActivity() {
         com.agclio.data.local.LocalServerManager.onAppForegrounded(applicationContext)
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("update-handled-token", updateCheckRequests.handledToken)
+        outState.putString("update-pending-token", updateCheckRequests.pendingToken)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (!openChatRunIntent(intent)) handleIncomingFileIntent(intent)
+        if (!openUpdateIntent(intent) && !openChatRunIntent(intent)) handleIncomingFileIntent(intent)
     }
 
     private fun openChatRunIntent(intent: Intent?): Boolean {
