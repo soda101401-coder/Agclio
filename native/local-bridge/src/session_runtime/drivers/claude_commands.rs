@@ -30,6 +30,37 @@ impl ClaudeDriver {
         Ok(reply)
     }
 
+    // The native interrupt response is the acknowledgement, not merely a successful pipe write.
+    // Old CLIs return an empty success body; do not invent a queue snapshot for them.
+    async fn interrupt_native(&self, key: &SessionKey, generation: Option<u64>) -> Result<Value, DriverError> {
+        let receipt = self.host().session_control_at(
+            &key.conversation_id, generation,
+            json!({ "subtype": "interrupt" }),
+            Duration::from_secs(10),
+        ).await.map_err(map_io_err)?;
+        if receipt["subtype"] != "success" {
+            return Err(DriverError::unavailable(receipt["error"].as_str().unwrap_or("Claude native interrupt was rejected")));
+        }
+        // Only explicit, native cancellation receipts may clear known pending entries.
+        // An omitted UUID is not evidence of cancellation; replay/outbox projection owns it.
+        if let Some(cancelled) = receipt["response"]["cancelled"].as_array() {
+            let mut removed = Map::new();
+            if let Some(snapshot) = self.store.snapshot(key) {
+                for id in cancelled.iter().filter_map(Value::as_str) {
+                    if snapshot.native_ext["queuedMessages"].get(id).is_some() {
+                        removed.insert(id.to_owned(), Value::Null);
+                    }
+                }
+            }
+            if !removed.is_empty() {
+                self.store.apply_delta(key, SessionDelta::NativeExtPatched {
+                    patch: json!({ "queuedMessages": removed }),
+                });
+            }
+        }
+        Ok(receipt["response"].clone())
+    }
+
     // The Android supervisor owns actual launch paths and credentials. The driver owns
     // when to prepare a native session, with persisted logical owner and semantic intent.
     async fn ready_local_session(&self, ctx:&DriverContext,key:&SessionKey,params:&Value)->Result<(),DriverError>{
@@ -572,10 +603,30 @@ impl ProviderDriver for ClaudeDriver {
             }
             let should_interrupt = is_steer
                 || (ctx.team_dispatch && params["teamDeliveryMode"].as_str().is_some_and(|mode| matches!(mode,"steer"|"interrupt")));
-            let interrupt = if should_interrupt {
-                Some(self.host().send_frame_at(&key.conversation_id,generation,json!({"type":"control_request","request_id":format!("steer-{msg_uuid}"),"request":{"subtype":"interrupt"}})).await.is_ok())
-            } else { None };
-            Ok(json!({ "written": true, "uuid": msg_uuid, "queued": track_as_queued, "steered": is_steer, "interruptConfirmed": interrupt }))
+            let mut reply = json!({ "written": true, "uuid": msg_uuid, "queued": track_as_queued, "steered": is_steer, "interruptConfirmed": Value::Null });
+            if should_interrupt {
+                match self.interrupt_native(key, generation).await {
+                    Ok(receipt) => {
+                        reply["interruptConfirmed"] = json!(true);
+                        reply["interruptReceipt"] = receipt.clone();
+                        if receipt["still_queued"].as_array().is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(msg_uuid.as_str()))) {
+                            reply["queued"] = json!(true);
+                            self.store.apply_delta_if(key, SessionDelta::NativeExtPatched { patch: json!({
+                                "queuedMessages": { &msg_uuid: {
+                                    "id": &msg_uuid, "text": queue_text, "state": "queued",
+                                    "attachmentCount": attachments.len(), "updatedAtMs": now_ms()
+                                } }
+                            }) }, |snapshot| snapshot.is_some_and(|s| !s.messages.iter().any(|message| message.id == msg_uuid)));
+                        }
+                    }
+                    Err(error) => {
+                        // The user prompt already crossed the pipe; never return a retryable
+                        // send error or imply it was not delivered when the interrupt is uncertain.
+                        reply["interruptError"] = json!(error.message);
+                    }
+                }
+            }
+            Ok(reply)
         })
     }
 
@@ -587,17 +638,9 @@ impl ProviderDriver for ClaudeDriver {
         Box::pin(async move {
             let generation = self.confirm_runtime_owner(ctx, key, false).await?;
             let turn = self.store.snapshot(key).map(|snap| (snap.revision, snap.run_state.active_turn_id));
-            let interrupt = json!({
-                "type": "control_request",
-                "request_id": format!("interrupt-{}", now_ms()),
-                "request": { "subtype": "interrupt" }
-            });
-            self.host()
-                .send_frame_at(&key.conversation_id, generation, interrupt)
-                .await
-                .map_err(map_io_err)?;
+            let receipt = self.interrupt_native(key, generation).await?;
             self.store.mark_turn_cancelling(key, turn);
-            Ok(json!({ "interruptRequested": true }))
+            Ok(json!({ "interruptRequested": true, "interruptConfirmed": true, "interruptReceipt": receipt }))
         })
     }
 
@@ -1143,6 +1186,7 @@ impl ProviderDriver for ClaudeDriver {
                         .as_str()
                         .or_else(|| params["id"].as_str())
                         .map(str::to_owned);
+                    let mut wrote_prompt = false;
                     if let Some(text) = params["text"]
                         .as_str()
                         .or_else(|| params["message"].as_str())
@@ -1160,18 +1204,13 @@ impl ProviderDriver for ClaudeDriver {
                             .await
                             .map_err(map_io_err)?;
                         steered_uuid = Some(uuid);
+                        wrote_prompt = true;
                     }
-                    self.host()
-                        .send_frame_at(&key.conversation_id, generation,
-                            json!({
-                                "type": "control_request",
-                                "request_id": format!("steer-{}", new_uuid_v4()),
-                                "request": { "subtype": "interrupt" }
-                            }),
-                        )
-                        .await
-                        .map_err(map_io_err)?;
-                    Ok(json!({ "steered": true, "uuid": steered_uuid }))
+                    match self.interrupt_native(key, generation).await {
+                        Ok(receipt) => Ok(json!({ "steered": true, "uuid": steered_uuid, "interruptConfirmed": true, "interruptReceipt": receipt })),
+                        Err(error) if wrote_prompt => Ok(json!({ "written": true, "steered": false, "uuid": steered_uuid, "interruptConfirmed": Value::Null, "interruptError": error.message })),
+                        Err(error) => Err(error),
+                    }
                 }
                 "cancel_queued" | "delete_queued" => {
                     let generation = self.confirm_runtime_owner(ctx, key, false).await?;

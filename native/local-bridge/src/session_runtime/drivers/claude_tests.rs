@@ -322,6 +322,45 @@ async fn dispatches_config_compact_and_live_approval_over_host() {
 }
 
 #[tokio::test]
+async fn claude_interrupt_waits_for_native_receipt_and_preserves_uncancelled_queue() {
+    let (_tx, rx) = watch::channel(false);
+    let host = claude_stdio::Host::new_for_test(rx);
+    let sid = "73333333-6666-4666-8666-666666666667";
+    let (mut written_rx, inject_tx) = host.insert_test_session(sid).await.unwrap();
+    let store = SessionStore::new();
+    let driver = ClaudeDriver::new(host, store.clone());
+    let ctx = DriverContext { profile: "default".into(), ..Default::default() };
+    let key = SessionKey::validated("default", ProviderId::Claude, sid).unwrap();
+    store.apply_delta(&key, SessionDelta::NativeExtPatched { patch: json!({
+        "queuedMessages": {"queued-a":{"id":"queued-a","text":"keep it","state":"queued"}}
+    }) });
+    let (failed, ()) = tokio::join!(driver.cancel_turn(&ctx, &key), async {
+        let wire = written_rx.recv().await.unwrap();
+        assert_eq!(wire["request"]["subtype"], "interrupt");
+        inject_tx.send(json!({"type":"control_response","response":{
+            "request_id":wire["request_id"],"subtype":"error","error":"native refusal"
+        }})).await.unwrap();
+    });
+    assert!(failed.is_err());
+    let (accepted, ()) = tokio::join!(driver.cancel_turn(&ctx, &key), async {
+        let wire = written_rx.recv().await.unwrap();
+        assert_eq!(wire["request"]["subtype"], "interrupt");
+        assert!(wire["request"].get("cancel_queued").is_none());
+        inject_tx.send(json!({"type":"control_response","response":{
+            "request_id":wire["request_id"],"subtype":"success","response":{
+                "still_queued":["queued-a", "unknown-native-uuid"]
+            }
+        }})).await.unwrap();
+    });
+    let receipt = accepted.unwrap();
+    assert_eq!(receipt["interruptConfirmed"], true);
+    assert_eq!(receipt["interruptReceipt"]["still_queued"][0], "queued-a");
+    let queue = store.snapshot(&key).unwrap().native_ext["queuedMessages"].clone();
+    assert_eq!(queue["queued-a"]["text"], "keep it");
+    assert!(queue.get("unknown-native-uuid").is_none());
+}
+
+#[tokio::test]
 async fn claude_session_controls_do_not_project_before_native_receipt() {
     let (_tx, rx) = watch::channel(false);
     let host = claude_stdio::Host::new_for_test(rx);
