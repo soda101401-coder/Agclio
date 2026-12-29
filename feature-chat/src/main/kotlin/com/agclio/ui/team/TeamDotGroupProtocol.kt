@@ -66,6 +66,7 @@ internal object TeamDotGroupProtocol {
         raw: String,
         allowSilentPass: Boolean,
         transcriptRefs: Map<String, TeamDotReplyRef>,
+        suppressFiller: Boolean = true,
     ): ParsedGroupReply {
         val trimmed = raw.trim()
         if (trimmed.isEmpty() || LEADING_SILENT_ONLY_REGEX.matches(trimmed)) {
@@ -93,7 +94,7 @@ internal object TeamDotGroupProtocol {
         val isSilent = allowSilentPass && (
             working.isBlank() ||
                 LEADING_SILENT_ONLY_REGEX.matches(working) ||
-                (working.length <= 48 && LOW_VALUE_FILLER_REGEX.matches(working))
+                (suppressFiller && working.length <= 48 && LOW_VALUE_FILLER_REGEX.matches(working))
             )
 
         return ParsedGroupReply(

@@ -67,6 +67,8 @@ pub(super) enum Request {
         text: String,
         speaker: String,
         task_targeted: bool,
+        #[serde(default)]
+        already_delivered: bool,
         pace: Pace,
     },
 }
@@ -80,6 +82,7 @@ enum Shape { Parallel, Sequential, Relay, Autonomous }
 struct Plan<'a> {
     shape: Shape,
     targets: Vec<&'a str>,
+    deliveries: Vec<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     max_rounds: Option<i32>,
     public_discussion: bool,
@@ -92,6 +95,7 @@ impl<'a> Plan<'a> {
     fn targets(shape: Shape, members: impl IntoIterator<Item = &'a Member>) -> Self {
         Self {
             shape, targets: members.into_iter().map(|m| m.id.as_str()).collect(),
+            deliveries: Vec::new(),
             max_rounds: None, public_discussion: false, allow_silent_pass: false,
             task_targeted: false, continue_on_silence: false,
         }
@@ -159,6 +163,15 @@ fn implicit_owner<'a>(members: &'a [Member], text: &str, last_speaker: Option<&s
 }
 
 fn plan(request: &Request) -> Plan<'_> {
+    let mut response = response_plan(request);
+    if let Request::Wave { members, .. } = request {
+        let mut seen = HashSet::new();
+        response.deliveries = members.iter().filter(|m| seen.insert(m.id.as_str())).map(|m| m.id.as_str()).collect();
+    }
+    response
+}
+
+fn response_plan(request: &Request) -> Plan<'_> {
     match request {
         Request::Wave { members, text, has_attachments, quoted_member, last_speaker, policy, pure_chat, max_relay_rounds } => {
             let mentioned = mentions(text, members);
@@ -211,9 +224,13 @@ fn plan(request: &Request) -> Plan<'_> {
                 .or_else(|| rotate_active(members, Some(speaker)).into_iter().find(|m| m.id != *speaker));
             Plan::targets(Shape::Relay, next)
         }
-        Request::Peers { members, text, speaker, task_targeted, pace } => {
+        Request::Peers { members, text, speaker, task_targeted, already_delivered, pace } => {
             let mut seen = HashSet::from([speaker.as_str()]);
             let mut targets: Vec<_> = mentions(text, members).into_iter().filter(|m| seen.insert(m.id.as_str())).collect();
+            if *already_delivered {
+                targets.truncate(match pace { Pace::Quiet => 2, Pace::Balanced | Pace::Lively => MAX_CONCURRENT_PEERS });
+                return Plan::targets(Shape::Parallel, targets);
+            }
             if *task_targeted && targets.is_empty() {
                 return Plan::targets(Shape::Parallel, []);
             }
@@ -305,6 +322,23 @@ mod tests {
         assert_eq!(choose(input)["targets"], json!(["静默","mod"]));
     }
 
+    #[test]
+    fn every_user_wave_delivers_to_all_members_without_changing_response_selection() {
+        for policy in ["MENTION_ONLY", "ROUND_ROBIN", "AUTO_RELAY", "AUTONOMOUS"] {
+            for message in ["@mod please edit", "hello", "@所有人"] {
+                let chosen = choose(wave(message, policy));
+                assert_eq!(chosen["deliveries"], json!(["active","mod","静默","third","fourth"]));
+                if message.starts_with("@mod") { assert_eq!(chosen["targets"], json!(["mod"])); }
+            }
+        }
+        let peer = choose(json!({"phase":"peers","members":roster(),"text":"I finished","speaker":"active","taskTargeted":false,"alreadyDelivered":true,"pace":"LIVELY"}));
+        assert_eq!(peer["deliveries"], json!([]));
+        assert_eq!(peer["targets"], json!([]));
+        let explicit = choose(json!({"phase":"peers","members":roster(),"text":"@静默 please review","speaker":"active","taskTargeted":false,"alreadyDelivered":true,"pace":"LIVELY"}));
+        assert_eq!(explicit["targets"], json!(["静默"]));
+        assert_eq!(explicit["deliveries"], json!([]));
+    }
+
     #[tokio::test]
     async fn team_control_room_entry_deserializes_and_returns_native_plan() {
         use axum::{Router, routing::post};
@@ -319,5 +353,6 @@ mod tests {
         server.abort();
         assert_eq!(result["ok"], true);
         assert_eq!(result["plan"]["targets"], json!(["mod"]));
+        assert_eq!(result["plan"]["deliveries"], json!(["active","mod","静默","third","fourth"]));
     }
 }

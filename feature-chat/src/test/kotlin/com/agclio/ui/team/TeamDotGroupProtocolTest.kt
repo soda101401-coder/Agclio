@@ -43,6 +43,17 @@ class TeamDotGroupProtocolTest {
     }
 
     @Test
+    fun deliveredMemberCanRemainSilentOrWriteNaturallyInAnyRoutingMode() {
+        val empty = TeamDotGroupProtocol.parseFinalReply("", true, emptyMap(), suppressFiller = false)
+        assertTrue(empty.silent)
+        val pass = TeamDotGroupProtocol.parseFinalReply("[PASS]", true, emptyMap(), suppressFiller = false)
+        assertTrue(pass.silent)
+        val natural = TeamDotGroupProtocol.parseFinalReply("同意，没补充", true, emptyMap(), suppressFiller = false)
+        assertFalse(natural.silent)
+        assertEquals("同意，没补充", natural.visibleText)
+    }
+
+    @Test
     fun finalReplyResolvesRealQuotesAndCanChooseSilence() {
         val quoted = TeamDotReplyRef("message", "Soda", "Earlier")
         val refs = mapOf("m1" to quoted)

@@ -75,6 +75,10 @@ pub(super) enum Request {
         public_discussion: bool,
         allow_silent_pass: bool,
         task_owner: bool,
+        #[serde(default)]
+        delivery_only: bool,
+        #[serde(default)]
+        peer_follow_up: bool,
     },
     Solo {
         transcript: Vec<Bubble>,
@@ -186,7 +190,7 @@ fn clip(text: &str) -> String {
 
 fn group_context(request: &Request) -> GroupContext<'_> {
     let Request::Group { transcript, trigger, announcement, owner, peers, shared,
-        pure_chat, autonomous, relay, public_discussion, allow_silent_pass, task_owner } = request else { unreachable!() };
+        pure_chat, autonomous, relay, public_discussion, allow_silent_pass, task_owner, delivery_only, peer_follow_up } = request else { unreachable!() };
     let (topic, trigger_index) = topic_and_trigger(transcript, &trigger.id);
     let complex = is_complex(&trigger.text) || topic[..trigger_index].iter()
         .any(|row| matches!(row.kind, Kind::User) && is_complex(&row.text));
@@ -254,7 +258,9 @@ fn group_context(request: &Request) -> GroupContext<'_> {
     }
 
     room_prompt.push_str(&format!("\n{owner} message for this turn:\n{}\n", quoted(trigger, "\n", &trigger.text)));
-    if !*pure_chat {
+    if *delivery_only {
+        room_prompt.push_str("You received this user message as a group member; another member was selected to respond first. Read the message and retain the context. You may reply naturally if you have a useful contribution or it calls for your own role. Do not duplicate work assigned to other members. No reply is required; if your provider needs a text response to remain silent, use the existing [PASS] marker.");
+    } else if !*pure_chat {
         room_prompt.push_str(if *task_owner {
             "You are the primary member for this turn. Carry out the assigned task within native permissions; coordinate with peers where useful. If the user asks for discussion only, answer normally."
         } else {
@@ -279,6 +285,9 @@ fn group_context(request: &Request) -> GroupContext<'_> {
             (_, _, _, _, true) => "Reply to this turn in a short chat bubble and build on any answers already given. End with [PASS] if no further peer reply is needed.",
             _ => "Reply to this turn in a short chat bubble and build on any answers already given.",
         });
+    }
+    if *peer_follow_up {
+        room_prompt.push_str("\nThis is a follow-up to the group message already received. Respond to the newer peer contribution or handoff, rather than repeating the original user task or work already performed.");
     }
     let published_texts = if *public_discussion {
         recent.into_iter().filter(|row| matches!(row.kind, Kind::Peer)).map(|row| row.text.trim()).collect()
@@ -351,6 +360,27 @@ mod tests {
         }
         assert_eq!(output.refs.last().unwrap().message_id, "peer");
         assert_eq!(output.published_texts, ["A useful point"]);
+    }
+
+    #[test]
+    fn user_delivery_only_allows_natural_reply_without_duplicating_task() {
+        let mut input = json!({
+            "mode":"group","pureChat":false,"announcement":"","owner":"Soda","peers":"@directed",
+            "shared":"","autonomous":false,"relay":false,"publicDiscussion":false,
+            "allowSilentPass":true,"taskOwner":false,"deliveryOnly":true,
+            "trigger":{"id":"now","kind":"user","text":"@directed edit my clip"},
+            "transcript":[]
+        });
+        let req = serde_json::from_value(input.clone()).unwrap();
+        let prompt = group_context(&req).room_prompt;
+        assert!(prompt.contains("@directed edit my clip"));
+        assert!(prompt.contains("You may reply naturally"));
+        assert!(prompt.contains("No reply is required"));
+        assert!(!prompt.contains("Handle the part of the task addressed to you"));
+        input["deliveryOnly"] = json!(false);
+        input["peerFollowUp"] = json!(true);
+        let req = serde_json::from_value(input).unwrap();
+        assert!(group_context(&req).room_prompt.contains("rather than repeating the original user task"));
     }
 
     #[test]

@@ -235,46 +235,46 @@ internal class GroupChatRouter(
             ))
             return
         }
+        // User delivery and response routing are separate. Every member gets one real
+        // native turn now; targets retain the selected task/response responsibility.
+        val responders = plan.targets.mapTo(hashSetOf()) { it.memberId }
+        val initial = runMembersParallel(
+            roomId, user, plan.deliveries, members, config, policy, attachments,
+            allowSilentPass = true,
+            isTaskOwner = plan.taskTargeted,
+            publicDiscussion = plan.publicDiscussion,
+            initialResponders = responders,
+        ).associate { (member, reply) -> member.memberId to reply }
+        if (hasInterjection(roomId)) return
         when (plan.shape) {
-            RustGroupChatRouting.Shape.PARALLEL -> runMembersParallel(
-                roomId, user, plan.targets, members, config, policy, attachments,
-                publicDiscussion = plan.publicDiscussion,
-            )
-            RustGroupChatRouting.Shape.SEQUENTIAL -> {
-                for (member in plan.targets) {
-                    currentCoroutineContext().ensureActive()
-                    runMember(roomId, user, member, members, config, policy, attachments, publicDiscussion = plan.publicDiscussion)
-                    if (hasInterjection(roomId)) return
-                }
-            }
+            RustGroupChatRouting.Shape.PARALLEL, RustGroupChatRouting.Shape.SEQUENTIAL -> Unit
             RustGroupChatRouting.Shape.RELAY -> {
                 var speaker = plan.targets.firstOrNull() ?: return
-                repeat(plan.maxRounds) { round ->
+                var reply = initial[speaker.memberId] ?: return
+                repeat((plan.maxRounds - 1).coerceAtLeast(0)) {
                     currentCoroutineContext().ensureActive()
-                    val reply = runMember(roomId, user, speaker, members, config, policy, attachments, publicDiscussion = plan.publicDiscussion) ?: return
-                    if (reply.stop || hasInterjection(roomId) || round + 1 >= plan.maxRounds) return
+                    if (reply.stop || reply.silent || reply.text.isBlank() || hasInterjection(roomId)) return
                     val next = routing.relay(reply.text, speaker.memberId)?.targets?.firstOrNull() ?: return
                     if (hasInterjection(roomId)) return
                     speaker = next
+                    reply = runMember(
+                        roomId, user, speaker, members, config, policy,
+                        allowSilentPass = true, publicDiscussion = plan.publicDiscussion,
+                        personalUserTurn = false, peerFollowUp = true,
+                    ) ?: return
                 }
             }
             RustGroupChatRouting.Shape.AUTONOMOUS -> {
                 val primary = plan.targets.firstOrNull() ?: return
-                val reply = runMember(
-                    roomId, user, primary, members, config, policy, attachments,
-                    allowSilentPass = plan.allowSilentPass,
-                    isTaskOwner = plan.taskTargeted,
-                    publicDiscussion = plan.publicDiscussion,
-                )
-                if (hasInterjection(roomId) || reply?.stop == true) return
-                if (reply == null && !plan.continueOnSilence) return
+                val reply = initial[primary.memberId] ?: return
+                if (reply.stop || reply.silent || reply.text.isBlank()) return
                 val peers = routing.peers(
-                    reply?.text.orEmpty(), primary.memberId, plan.taskTargeted, config.autonomousChatPace,
+                    reply.text, primary.memberId, plan.taskTargeted, config.autonomousChatPace,
                 )?.targets ?: return
                 runMembersParallel(
                     roomId, user, peers, members, config, policy,
-                    allowSilentPass = true,
-                    publicDiscussion = plan.publicDiscussion,
+                    allowSilentPass = true, publicDiscussion = plan.publicDiscussion,
+                    peerFollowUp = true,
                 )
             }
         }
@@ -291,44 +291,30 @@ internal class GroupChatRouter(
         allowSilentPass: Boolean = false,
         isTaskOwner: Boolean = false,
         publicDiscussion: Boolean = false,
-    ): List<Pair<GroupMemberConfig, Reply?>> {
-        if (targets.isEmpty()) return emptyList()
-        if (targets.size == 1) {
-            val single = targets.first()
-            return listOf(
-                single to runMember(
+        initialResponders: Set<String>? = null,
+        peerFollowUp: Boolean = false,
+    ): List<Pair<GroupMemberConfig, Reply?>> = coroutineScope {
+        targets.map { member ->
+            async {
+                val deliveryOnly = initialResponders != null && member.memberId !in initialResponders
+                member to runMember(
                     roomId = roomId,
                     user = user,
-                    member = single,
+                    member = member,
                     members = members,
                     config = config,
                     policy = policy,
                     attachments = attachments,
                     allowSilentPass = allowSilentPass,
-                    isTaskOwner = isTaskOwner,
+                    isTaskOwner = isTaskOwner && !deliveryOnly,
                     publicDiscussion = publicDiscussion,
+                    deferBubbleInsert = allowSilentPass,
+                    personalUserTurn = !deliveryOnly && !peerFollowUp,
+                    deliveryOnly = deliveryOnly,
+                    peerFollowUp = peerFollowUp,
                 )
-            )
-        }
-        return coroutineScope {
-            targets.map { member ->
-                async {
-                    member to runMember(
-                        roomId = roomId,
-                        user = user,
-                        member = member,
-                        members = members,
-                        config = config,
-                        policy = policy,
-                        attachments = attachments,
-                        allowSilentPass = allowSilentPass,
-                        isTaskOwner = isTaskOwner,
-                        publicDiscussion = publicDiscussion,
-                        deferBubbleInsert = allowSilentPass,
-                    )
-                }
-            }.awaitAll()
-        }
+            }
+        }.awaitAll()
     }
 
     fun nudge(
@@ -404,6 +390,8 @@ internal class GroupChatRouter(
         allowSilentPass: Boolean,
         isTaskOwner: Boolean,
         publicDiscussion: Boolean,
+        deliveryOnly: Boolean,
+        peerFollowUp: Boolean,
     ): GroupContext? {
         val peerList = members.filter { it != member }.joinToString { peer ->
             val role = peer.roleTitle.trim().takeIf { it.isNotEmpty() }?.let { "($it)" } ?: ""
@@ -429,6 +417,8 @@ internal class GroupChatRouter(
             publicDiscussion = publicDiscussion,
             allowSilentPass = allowSilentPass,
             taskOwner = isTaskOwner,
+            deliveryOnly = deliveryOnly,
+            peerFollowUp = peerFollowUp,
             handles = if (publicDiscussion) config.groupMembers.associate { it.memberId to it.mentionHandle } else emptyMap(),
         ) ?: return null
         val header = buildDotGroupSystemHeader(config, member, peerList, policy, projection.effort == "high")
@@ -460,6 +450,8 @@ internal class GroupChatRouter(
         publicDiscussion: Boolean = false,
         deferBubbleInsert: Boolean = false,
         personalUserTurn: Boolean = true,
+        deliveryOnly: Boolean = false,
+        peerFollowUp: Boolean = false,
     ): Reply? {
         currentCoroutineContext().ensureActive()
         val claim = currentCoroutineContext()[GroupDispatchClaim] ?: return null
@@ -473,12 +465,14 @@ internal class GroupChatRouter(
             allowSilentPass = allowSilentPass,
             isTaskOwner = isTaskOwner,
             publicDiscussion = publicDiscussion,
+            deliveryOnly = deliveryOnly,
+            peerFollowUp = peerFollowUp,
         ) ?: run {
             claim.failedBeforeDispatch = true
-            if (!allowSilentPass) store.appendMessage(roomId, TeamDotThreadItem.SystemNotice(
+            store.appendMessage(roomId, TeamDotThreadItem.SystemNotice(
                 id = "group-context-${UUID.randomUUID()}",
                 timestampMs = System.currentTimeMillis(),
-                text = context.getString(R.string.team_dot_status_offline),
+                text = "${member.displayName} · ${context.getString(R.string.team_dot_status_offline)}",
             ))
             return null
         }
@@ -572,7 +566,9 @@ internal class GroupChatRouter(
                         onTeamRoot = { store.bindTeamRoot(roomId, it) },
                         onReplyObserved = { text ->
                             if (text.isNotBlank()) {
-                                synchronized(publicationLock) { observeNativeReply() }
+                                if (TeamDotGroupProtocol.sanitizeStreamingText(text).isNotBlank()) {
+                                    synchronized(publicationLock) { observeNativeReply() }
+                                }
                                 recordObserved()
                             }
                         },
@@ -615,13 +611,14 @@ internal class GroupChatRouter(
                     // Native terminal receipt also proves delivery, even if no visible text.
                     observedReply = true
                     val cleaned = stripSelfPrefix(result.text, member.displayName)
-                    if (policy == GroupRoutingPolicy.AUTONOMOUS) {
+                    if (policy == GroupRoutingPolicy.AUTONOMOUS || allowSilentPass) {
                         val parsed = TeamDotGroupProtocol.parseFinalReply(
                             raw = cleaned,
                             allowSilentPass = allowSilentPass,
                             transcriptRefs = groupContext.transcriptRefs,
+                            suppressFiller = policy == GroupRoutingPolicy.AUTONOMOUS,
                         )
-                        val repeatsPublishedText = publicDiscussion && allowSilentPass &&
+                        val repeatsPublishedText = policy == GroupRoutingPolicy.AUTONOMOUS && publicDiscussion && allowSilentPass &&
                             parsed.visibleText in groupContext.publishedTexts
                         if ((parsed.silent || repeatsPublishedText) && latestTools.isEmpty()) {
                             if (bubbleInserted) {
@@ -639,7 +636,7 @@ internal class GroupChatRouter(
                             text = parsed.visibleText,
                             replyTo = parsed.replyTo,
                         )
-                        settleReceipt(GroupReadStatus.SPOKE)
+                        settleReceipt(if (parsed.visibleText.isBlank()) GroupReadStatus.READ else GroupReadStatus.SPOKE)
                         return Reply(parsed.visibleText, stop = parsed.stopRelay, silent = false)
                     }
                     val stop = stopMarker.containsMatchIn(cleaned)

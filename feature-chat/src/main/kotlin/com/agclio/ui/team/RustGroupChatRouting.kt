@@ -29,6 +29,7 @@ internal class RustGroupChatRouting(context: Context, members: List<GroupMemberC
     data class Plan(
         val shape: Shape,
         val targets: List<GroupMemberConfig>,
+        val deliveries: List<GroupMemberConfig>,
         val maxRounds: Int,
         val publicDiscussion: Boolean,
         val allowSilentPass: Boolean,
@@ -53,7 +54,7 @@ internal class RustGroupChatRouting(context: Context, members: List<GroupMemberC
 
     suspend fun peers(text: String, speaker: String, taskTargeted: Boolean, pace: AutonomousChatPace): Plan? =
         plan(JSONObject().put("phase", "peers").put("text", text).put("speaker", speaker)
-            .put("taskTargeted", taskTargeted).put("pace", pace.name))
+            .put("taskTargeted", taskTargeted).put("alreadyDelivered", true).put("pace", pace.name))
 
     private suspend fun plan(request: JSONObject): Plan? {
         val raw = RustPublicServices.planTeamGroupChat(context, request.put("members", roster)) ?: return null
@@ -66,9 +67,16 @@ internal class RustGroupChatRouting(context: Context, members: List<GroupMemberC
                 add(member)
             }
         }
+        val deliveryIds = raw.optJSONArray("deliveries")
+        val deliveries = if (deliveryIds != null) buildList {
+            for (i in 0 until deliveryIds.length()) {
+                val member = memberById[deliveryIds.optString(i)] ?: return null
+                add(member)
+            }
+        } else if (request.optString("phase") == "wave") memberById.values.toList() else emptyList()
         val maxRounds = if (shape == Shape.RELAY && raw.has("maxRounds")) raw.optInt("maxRounds") else 0
         return Plan(
-            shape, targets, maxRounds, raw.optBoolean("publicDiscussion"), raw.optBoolean("allowSilentPass"),
+            shape, targets, deliveries, maxRounds, raw.optBoolean("publicDiscussion"), raw.optBoolean("allowSilentPass"),
             raw.optBoolean("taskTargeted"), raw.optBoolean("continueOnSilence"),
         )
     }

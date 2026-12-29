@@ -32,6 +32,8 @@ internal object RustTeamDotContext {
         allowSilentPass: Boolean,
         taskOwner: Boolean,
         handles: Map<String, String>,
+        deliveryOnly: Boolean = false,
+        peerFollowUp: Boolean = false,
     ): Group? = withContext(Dispatchers.Default) {
         val raw = RustPublicServices.projectTeamDotContext(context, JSONObject()
             .put("mode", "group")
@@ -46,7 +48,9 @@ internal object RustTeamDotContext {
             .put("relay", policy == GroupRoutingPolicy.AUTO_RELAY)
             .put("publicDiscussion", publicDiscussion)
             .put("allowSilentPass", allowSilentPass)
-            .put("taskOwner", taskOwner)) ?: return@withContext null
+            .put("taskOwner", taskOwner)
+            .put("deliveryOnly", deliveryOnly)
+            .put("peerFollowUp", peerFollowUp)) ?: return@withContext null
         val prompt = raw.optString("roomPrompt").takeIf { it.isNotBlank() } ?: return@withContext null
         val references = buildMap {
             val refs = raw.optJSONArray("refs")
