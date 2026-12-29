@@ -7,7 +7,12 @@
 //!   requiring an active Video Studio session.
 
 use super::*;
-use agclio_video_plan::{hydrate_shot_cards_from_transcripts, TokenKind};
+use agclio_video_plan::{
+    build_transcript_captions, hydrate_shot_cards_from_transcripts, render_srt, TokenKind,
+};
+use std::path::Path;
+
+const DEFAULT_SRT_MAX_UNITS_PER_LINE: usize = 16;
 use tokio::sync::oneshot;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -232,6 +237,20 @@ pub(super) async fn handle_transcribe_media_mcp(
     let save_audio = args.get("saveAudio").and_then(Value::as_bool).unwrap_or(true);
     let prefer_offline = args.get("preferOffline").and_then(Value::as_bool).unwrap_or(true);
     let update_session = args.get("updateSession").and_then(Value::as_bool).unwrap_or(true);
+    let include_srt = args.get("includeSrt").and_then(Value::as_bool).unwrap_or(true);
+    let srt_output_path = args
+        .get("srtOutputPath")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    if srt_output_path.as_deref().is_some_and(|p| p.contains('\0')) {
+        return mcp::mcp_tool_text(id, "Invalid srtOutputPath".to_owned(), true);
+    }
+    let save_srt = args
+        .get("saveSrt")
+        .and_then(Value::as_bool)
+        .unwrap_or(include_srt || srt_output_path.is_some());
     let asset_id = args
         .get("assetId")
         .and_then(Value::as_str)
@@ -330,6 +349,40 @@ pub(super) async fn handle_transcribe_media_mcp(
         }
     }
 
+    let mut notes: Vec<String> = receipt.note.into_iter().filter(|s| !s.trim().is_empty()).collect();
+    let mut srt_text: Option<String> = None;
+    let mut srt_file_path: Option<String> = None;
+    let mut caption_count: Option<usize> = None;
+    if include_srt || save_srt {
+        let captions = build_transcript_captions(
+            &receipt.transcript.tokens,
+            receipt.duration_ms,
+            DEFAULT_SRT_MAX_UNITS_PER_LINE,
+        );
+        caption_count = Some(captions.len());
+        if !captions.is_empty() {
+            let rendered = render_srt(&captions);
+            if save_srt {
+                match persist_srt_file(
+                    state,
+                    srt_output_path.as_deref(),
+                    file_path.as_deref(),
+                    plan_id_opt.as_deref(),
+                    asset_id.as_deref(),
+                    &rendered,
+                )
+                .await
+                {
+                    Ok(saved) => srt_file_path = Some(saved.to_string_lossy().into_owned()),
+                    Err(err) => notes.push(format!("未能写入 .srt 文件：{err}")),
+                }
+            }
+            if include_srt {
+                srt_text = Some(rendered);
+            }
+        }
+    }
+
     let mut payload = json!({
         "engine": receipt.engine,
         "durationMs": receipt.duration_ms,
@@ -337,6 +390,15 @@ pub(super) async fn handle_transcribe_media_mcp(
         "text": plain_text,
         "packedTranscript": packed.markdown,
     });
+    if let Some(count) = caption_count {
+        payload["captionCount"] = json!(count);
+    }
+    if let Some(srt) = srt_text {
+        payload["srt"] = json!(srt);
+    }
+    if let Some(srt_path) = srt_file_path {
+        payload["srtFilePath"] = json!(srt_path);
+    }
     if let Some(pid) = plan_id_opt {
         payload["planId"] = json!(pid);
     }
@@ -362,10 +424,76 @@ pub(super) async fn handle_transcribe_media_mcp(
         payload["updatedSession"] = json!(true);
         payload["activeVersion"] = json!(ver);
     }
-    if let Some(note) = receipt.note {
-        payload["note"] = json!(note);
+    if !notes.is_empty() {
+        payload["note"] = json!(notes.join(" "));
     }
     mcp::mcp_tool_json(id, &payload, false)
+}
+
+fn sanitize_file_stem(raw: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || matches!(c, '-' | '_') || c as u32 >= 0x4E00 {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim_matches('_');
+    if trimmed.is_empty() {
+        "subtitles".to_owned()
+    } else {
+        trimmed.chars().take(64).collect()
+    }
+}
+
+async fn persist_srt_file(
+    state: &VideoStudioState,
+    explicit_path: Option<&str>,
+    source_file_path: Option<&str>,
+    plan_id: Option<&str>,
+    asset_id: Option<&str>,
+    srt_content: &str,
+) -> std::io::Result<PathBuf> {
+    if let Some(explicit) = explicit_path {
+        let target = PathBuf::from(explicit);
+        if let Some(parent) = target.parent().filter(|p| !p.as_os_str().is_empty()) {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+        tokio::fs::write(&target, srt_content.as_bytes()).await?;
+        return Ok(target);
+    }
+
+    if let Some(fp) = source_file_path {
+        let src_path = Path::new(fp);
+        if let Some(parent) = src_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            if tokio::fs::metadata(parent).await.map(|m| m.is_dir()).unwrap_or(false) {
+                let sibling = src_path.with_extension("srt");
+                if tokio::fs::write(&sibling, srt_content.as_bytes()).await.is_ok() {
+                    return Ok(sibling);
+                }
+            }
+        }
+    }
+
+    let subtitles_dir = state.store_dir.join("subtitles");
+    tokio::fs::create_dir_all(&subtitles_dir).await?;
+    let stem = if let Some(fp) = source_file_path {
+        Path::new(fp)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .map(sanitize_file_stem)
+            .unwrap_or_else(|| "subtitles".to_owned())
+    } else {
+        let pid = sanitize_file_stem(plan_id.unwrap_or("session"));
+        let aid = sanitize_file_stem(asset_id.unwrap_or(PRIMARY_ASSET_ID));
+        format!("{pid}_{aid}")
+    };
+    let target = subtitles_dir.join(format!("{stem}.srt"));
+    tokio::fs::write(&target, srt_content.as_bytes()).await?;
+    Ok(target)
 }
 
 #[cfg(test)]
@@ -495,6 +623,94 @@ mod tests {
         assert_eq!(payload["text"], "今天离线转写成功。");
         assert_eq!(payload["audioFilePath"], "/data/user/0/app/files/video_audio_extracts/audio_1.wav");
         assert!(payload["packedTranscript"].as_str().unwrap().contains("离线转写成功"));
+        assert_eq!(payload["captionCount"], 1);
+        let srt = payload["srt"].as_str().unwrap();
+        assert!(srt.contains("00:00:00,000 --> 00:00:01,400"));
+        assert!(srt.contains("今天离线转写成功"));
+        let srt_path = payload["srtFilePath"].as_str().unwrap();
+        assert!(srt_path.ends_with("demo.srt"));
+        assert_eq!(std::fs::read_to_string(srt_path).unwrap(), srt);
+    }
+
+    #[tokio::test]
+    async fn standalone_transcribe_writes_sibling_or_explicit_srt_and_respects_include_srt_flag() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_state(dir.path());
+        let custom_srt = dir.path().join("exports").join("custom_out.srt");
+        let copy = state.clone();
+        let custom_srt_str = custom_srt.to_string_lossy().into_owned();
+        let waiting = tokio::spawn(async move {
+            mcp::handle_mcp_tool(
+                &copy,
+                json!(80),
+                "video_session",
+                json!({
+                    "action": "transcribe_media",
+                    "filePath": "/nonexistent/clip.mp4",
+                    "includeSrt": false,
+                    "srtOutputPath": custom_srt_str
+                }),
+            )
+            .await
+        });
+
+        let claimed = tokio::time::timeout(std::time::Duration::from_secs(1), async {
+            loop {
+                if let Some(c) = jobs::claim_for_test(&state, "srt_w", jobs::JobKind::Transcribe).await {
+                    break c;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        let job_id = claimed["jobId"].as_str().unwrap().to_owned();
+
+        jobs::finish_transcribe_for_test(
+            &state,
+            &job_id,
+            "srt_w",
+            TranscribeReceipt {
+                plan_id: None,
+                asset_id: None,
+                transcript: Transcript {
+                    language: "zh".into(),
+                    tokens: vec![Token {
+                        id: 0,
+                        text: "只落盘不内联字幕".into(),
+                        start_ms: 500,
+                        end_ms: 2100,
+                        kind: TokenKind::Word,
+                        deleted: false,
+                        confidence: None,
+                        reason: None,
+                        timing_accuracy: None,
+                    }],
+                },
+                plain_text: "只落盘不内联字幕".into(),
+                duration_ms: 2500,
+                engine: "local_sensevoice".into(),
+                audio_file_path: None,
+                audio_uri: None,
+                audio_size_bytes: None,
+                peak_dbfs: None,
+                audio_profile: None,
+                listen: None,
+                note: None,
+            },
+        )
+        .await;
+
+        let resp = waiting.await.unwrap();
+        let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+        let rpc: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(rpc["result"]["isError"], false);
+        let payload: Value = serde_json::from_str(rpc["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert!(payload.get("srt").is_none());
+        assert_eq!(payload["captionCount"], 1);
+        assert_eq!(payload["srtFilePath"], custom_srt.to_string_lossy().as_ref());
+        let on_disk = std::fs::read_to_string(&custom_srt).unwrap();
+        assert!(on_disk.contains("00:00:00,500 --> 00:00:02,100\n只落盘不内联字幕"));
     }
 
     #[tokio::test]

@@ -28,8 +28,8 @@ pub mod timeline_ranges;
 pub use anchors::{resolve_anchor_span, resolve_word_anchors, WordAnchor};
 pub use breaks::{apart, split_phrases, visual_units};
 pub use captions::{
-    build_captions, build_captions_with_audio, map_src_to_out, map_src_to_out_with_audio,
-    render_srt, wrap_caption_lines,
+    build_captions, build_captions_with_audio, build_transcript_captions, map_src_to_out,
+    map_src_to_out_with_audio, render_srt, render_transcript_srt, wrap_caption_lines,
 };
 pub use model::{
     AspectRatio, AssetKind, AudioDuckingConfig, AudioProfile, AudioTrackClip, AudioTrackRole,

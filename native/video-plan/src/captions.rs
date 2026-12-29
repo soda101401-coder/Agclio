@@ -267,11 +267,52 @@ pub fn build_captions_with_audio(
     build_events(tokens, segments, audio_tracks, preset, max_units_per_line, false)
 }
 
+/// Builds source-timeline caption events directly from a raw word-timed transcript
+/// without requiring an `EditPlan` session (used by standalone `transcribe_media` SRT export).
+pub fn build_transcript_captions(
+    tokens: &[Token],
+    duration_ms: u64,
+    max_units_per_line: usize,
+) -> Vec<CaptionEvent> {
+    let span_end_ms = duration_ms.max(tokens.iter().map(|t| t.end_ms).max().unwrap_or(0));
+    if span_end_ms == 0 || tokens.is_empty() {
+        return Vec::new();
+    }
+    let span = PrimaryTimeSpan {
+        segment: None,
+        src_start_ms: 0,
+        src_end_ms: span_end_ms,
+        out_start_ms: 0,
+        out_end_ms: span_end_ms,
+        speed: 1.0,
+    };
+    build_events_in_spans(tokens, &[span], CaptionPreset::Clean, max_units_per_line, false)
+}
+
+/// Renders a raw word-timed transcript directly to standard SubRip (`.srt`) text.
+pub fn render_transcript_srt(
+    tokens: &[Token],
+    duration_ms: u64,
+    max_units_per_line: usize,
+) -> String {
+    render_srt(&build_transcript_captions(tokens, duration_ms, max_units_per_line))
+}
+
 pub(crate) fn build_events(
     tokens: &[Token], segments: &[KeptSegment], audio_tracks: &[AudioTrackClip],
     preset: CaptionPreset, max_units_per_line: usize, single: bool,
 ) -> Vec<CaptionEvent> {
     let spans = collect_primary_spans(segments, audio_tracks);
+    build_events_in_spans(tokens, &spans, preset, max_units_per_line, single)
+}
+
+fn build_events_in_spans(
+    tokens: &[Token],
+    spans: &[PrimaryTimeSpan<'_>],
+    preset: CaptionPreset,
+    max_units_per_line: usize,
+    single: bool,
+) -> Vec<CaptionEvent> {
     if preset == CaptionPreset::Off || spans.is_empty() {
         return Vec::new();
     }
@@ -382,7 +423,7 @@ pub(crate) fn build_events(
 
     flush(&mut bucket, &mut events, max_units_per_line);
     if single {
-        let mut end = segments.iter().map(|s| s.out_end_ms).max().unwrap_or(0);
+        let mut end = spans.iter().map(|s| s.out_end_ms).max().unwrap_or(0);
         for event in events.iter_mut().rev() {
             event.out_end_ms = event.out_end_ms.min(end);
             end = event.out_start_ms;
@@ -414,4 +455,74 @@ pub fn render_srt(captions: &[CaptionEvent]) -> String {
         ));
     }
     out
+}
+
+#[cfg(test)]
+mod standalone_srt_tests {
+    use super::*;
+
+    #[test]
+    fn builds_and_renders_srt_directly_from_transcript_tokens() {
+        let tokens = vec![
+            Token {
+                id: 0,
+                text: "今天".into(),
+                start_ms: 100,
+                end_ms: 420,
+                kind: TokenKind::Word,
+                deleted: false,
+                confidence: None,
+                reason: None,
+                timing_accuracy: None,
+            },
+            Token {
+                id: 1,
+                text: "测试一键转字幕。".into(),
+                start_ms: 450,
+                end_ms: 1650,
+                kind: TokenKind::Word,
+                deleted: false,
+                confidence: None,
+                reason: None,
+                timing_accuracy: None,
+            },
+            Token {
+                id: 2,
+                text: String::new(),
+                start_ms: 1650,
+                end_ms: 2800,
+                kind: TokenKind::Silence,
+                deleted: false,
+                confidence: None,
+                reason: None,
+                timing_accuracy: None,
+            },
+            Token {
+                id: 3,
+                text: "第二句直接出SRT！".into(),
+                start_ms: 2850,
+                end_ms: 4100,
+                kind: TokenKind::Word,
+                deleted: false,
+                confidence: None,
+                reason: None,
+                timing_accuracy: None,
+            },
+        ];
+
+        let captions = build_transcript_captions(&tokens, 4500, 16);
+        assert_eq!(captions.len(), 2);
+        assert_eq!(captions[0].text, "今天测试一键转字幕");
+        assert_eq!(captions[1].text, "第二句直接出SRT！");
+
+        let srt = render_transcript_srt(&tokens, 4500, 16);
+        assert!(srt.contains("1\n00:00:00,100 --> 00:00:01,650\n今天测试一键转字幕"));
+        assert!(srt.contains("2\n00:00:02,850 --> 00:00:04,100\n第二句直接出SRT！"));
+    }
+
+    #[test]
+    fn empty_transcript_returns_empty_srt() {
+        assert!(build_transcript_captions(&[], 3000, 16).is_empty());
+        assert!(render_transcript_srt(&[], 3000, 16).is_empty());
+    }
 }
