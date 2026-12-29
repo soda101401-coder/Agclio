@@ -3,14 +3,7 @@ use super::*;
 use crate::session_runtime::auth_catalog::{AuthCatalog,AuthPhase,QuotaWindow};
 
 pub(super) fn quota_windows(quota:&Value)->Vec<QuotaWindow>{
-    let mut out=Vec::new();
-for (g,group) in quota["response"]["groups"].as_array().into_iter().flatten().enumerate(){for (b,bucket) in group["buckets"].as_array().into_iter().flatten().enumerate(){
-                    let Some(remaining)=bucket["remainingFraction"].as_f64().filter(|n|(0.0..=1.0).contains(n))else{continue;};
-                    let window=bucket["window"].as_str().unwrap_or("");let reset=&bucket["resetTime"];
-                    let reset_ms=reset.as_str().and_then(|s|chrono::DateTime::parse_from_rfc3339(s).ok()).map(|d|d.timestamp_millis()).or_else(||{let sec=reset["seconds"].as_i64().or_else(||reset["seconds"].as_str()?.parse().ok())?;let nanos=reset["nanos"].as_i64().unwrap_or(0);sec.checked_mul(1000)?.checked_add(nanos/1_000_000)});
-                    out.push(QuotaWindow{id:format!("{}:{}:{g}:{b}",group["displayName"].as_str().unwrap_or("group"),window),label:bucket["displayName"].as_str().map(str::to_owned),used_percent:Some((1.0-remaining)*100.0),remaining_percent:Some(remaining*100.0),window_duration_mins:if window.to_ascii_lowercase().contains("5h"){Some(300)}else if window.to_ascii_lowercase().contains("7d")||window.to_ascii_lowercase().contains("week"){Some(10080)}else{None},resets_at_ms:reset_ms,delta_used_percent:None});
-                }}
-    out
+    crate::services::agy_extras::project_native_quota_windows(quota)
 }
 
 // A historical idle frame does not count as a completed live turn. The

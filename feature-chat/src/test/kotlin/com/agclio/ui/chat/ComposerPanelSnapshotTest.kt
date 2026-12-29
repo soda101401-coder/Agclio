@@ -175,4 +175,12 @@ class ComposerPanelSnapshotTest {
         assertEquals("thinking", empty.copy(retiredControlIds = setOf("effort")).withPrevious(cached, true).groups.single().id)
         assertTrue(empty.copy(retiredControlIds = setOf("effort", "thinking")).withPrevious(cached, true).groups.isEmpty())
     }
+
+    @Test fun labeledInternalPlaceholderModelIdUpdatesSnapshotWhileUnlabeledFallsBack() {
+        val named = empty.copy(model = AiModel("MODEL_PLACEHOLDER_M37", "Gemini Neon"))
+        assertEquals("MODEL_PLACEHOLDER_M37", named.withPrevious(cached, true).model.id)
+        assertEquals("Gemini Neon", named.withPrevious(cached, true).model.displayName)
+        val unlabeled = empty.copy(model = AiModel("MODEL_PLACEHOLDER_M37", "MODEL_PLACEHOLDER_M37"))
+        assertEquals("a", unlabeled.withPrevious(cached, true).model.id)
+    }
 }

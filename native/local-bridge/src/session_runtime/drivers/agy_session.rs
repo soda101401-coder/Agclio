@@ -170,24 +170,18 @@ impl ProviderDriver for AgyDriver {
                 let first = matches.next()?;
                 matches.next().is_none().then_some(first)
             });
-            let thinking = active.is_some_and(|m| m["native"]["supportsThinking"] == true);
             let selected = active.map(|m| m["id"].clone()).unwrap_or(selected);
-            let option=|id:&str,category:&str,label:&str,choices:Vec<Value>| ConfigOption{id:id.into(),category:category.into(),label:label.into(),description:None,control_type:Some((if id=="planningMode"||id=="thinking" {"boolean"}else{"select"}).into()),value:if id=="model"{selected.clone()}else{value(id)},choices};
-            let mut options=vec![option("model","model","Model",choices),option("planningMode","mode","Planning Mode",vec![json!(true),json!(false)]),option("autoExecutionPolicy","permission","Auto Execution Policy",["CASCADE_COMMANDS_AUTO_EXECUTION_OFF","CASCADE_COMMANDS_AUTO_EXECUTION_AUTO","CASCADE_COMMANDS_AUTO_EXECUTION_EAGER","CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX"].into_iter().map(|s|json!(s)).collect())];
-            if thinking || !value("thinking").is_null(){let mut control=option("thinking","reasoning","Thinking",if thinking{vec![json!(true),json!(false)]}else{Vec::new()});if !thinking{control.control_type=Some("select".into());}options.push(control);}
+            let option=|id:&str,category:&str,label:&str,choices:Vec<Value>| ConfigOption{id:id.into(),category:category.into(),label:label.into(),description:None,control_type:Some((if id=="planningMode" {"boolean"}else{"select"}).into()),value:if id=="model"{selected.clone()}else{value(id)},choices};
+            let options=vec![option("model","model","Model",choices),option("planningMode","mode","Planning Mode",vec![json!(true),json!(false)]),option("autoExecutionPolicy","permission","Auto Execution Policy",["CASCADE_COMMANDS_AUTO_EXECUTION_OFF","CASCADE_COMMANDS_AUTO_EXECUTION_AUTO","CASCADE_COMMANDS_AUTO_EXECUTION_EAGER","CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX"].into_iter().map(|s|json!(s)).collect())];
             let current=self.resolve_catalog_target(ctx,key.unwrap_or(&catalog_key),&json!({})).await?;
             if current.runtime_binding!=target.runtime_binding || current.base_url!=target.base_url || current.csrf!=target.csrf || current.framed_header!=target.framed_header {return Err(DriverError::conflict("AGY catalog binding changed"));}
             let mut model_bound_controls=std::collections::BTreeMap::new();
             let mut model_control_meta=std::collections::BTreeMap::new();
             for m in &projection {
                 let Some(id)=m["id"].as_str() else{continue};
-                let thinking_known=m["key"].as_str().is_some_and(|key|models["models"][key]["supportsThinking"].is_boolean());
-                model_control_meta.insert(id.to_owned(),crate::session_runtime::types::ModelControlMeta{efforts_known:None,thinking_known:Some(thinking_known),default_effort:None});
-                let mut bound=Vec::new();
-                if m["supportsThinking"]==true {
-                    bound.push(ConfigOption{id:"thinking".into(),category:"reasoning".into(),label:"Thinking".into(),description:None,control_type:Some("boolean".into()),value:Value::Null,choices:vec![json!(true),json!(false)]});
-                }
-                model_bound_controls.insert(id.to_owned(),bound);
+                // AGY selects reasoning tiers via model variants rather than a separate boolean thinking switch.
+                model_control_meta.insert(id.to_owned(),crate::session_runtime::types::ModelControlMeta{efforts_known:None,thinking_known:Some(true),default_effort:None});
+                model_bound_controls.insert(id.to_owned(),Vec::new());
             }
             Ok(crate::session_runtime::types::ProviderControlCatalog{provider:ProviderId::Agy,config_options:options,native_ext:json!({"defaultModelId":models["defaultAgentModelId"],"models":projection,"configAppliesOnNextTurn":true}),model_bound_controls,model_control_meta})
         })
@@ -472,9 +466,9 @@ impl ProviderDriver for AgyDriver {
                 let owner=self.persisted_binding(key).ok_or_else(||DriverError::conflict("Open the AGY session before changing controls"))?;
                 if ctx.profile!=key.profile || ctx.runtime_selection().is_some_and(|r|r!=owner.0){return Err(DriverError::conflict("AGY session runtime changed"));}
                 let value=patch.get("value").cloned().ok_or_else(||DriverError::bad_request("Configuration value is missing"))?;
-                let valid=match id{"model"|"autoExecutionPolicy"=>value.as_str().is_some_and(|s|!s.trim().is_empty()),"planningMode"|"thinking"=>value.is_boolean(),_=>false};
+                let valid=match id{"model"|"autoExecutionPolicy"=>value.as_str().is_some_and(|s|!s.trim().is_empty()),"planningMode"=>value.is_boolean(),_=>false};
                 if !valid{return Err(DriverError::bad_request("Invalid AGY native control value"));}
-                if matches!(id,"model"|"thinking"){
+                if id=="model"{
                     let catalog=self.control_catalog(ctx,Some(key),None).await?;
                     if !catalog.config_options.iter().find(|o|o.id==id).is_some_and(|o|o.choices.iter().any(|c|c==&value || c.get("value")==Some(&value) || c.get("id")==Some(&value))){return Err(DriverError::bad_request("AGY did not advertise this native choice"));}
                 }

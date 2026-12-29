@@ -152,8 +152,11 @@ internal fun ComposerPanelSnapshot.withPrevious(
     pendingChoices: Map<String, String> = emptyMap(),
 ): ComposerPanelSnapshot {
     val pendingModel = pendingChoices["model"]
+    val isUnresolvedModel = model.id.isBlank() ||
+        (isInternalPlaceholderModelId(model.id) &&
+            (model.displayName.isBlank() || isInternalPlaceholderModelId(model.displayName)))
     val visibleModel = previous?.model?.takeIf { it.id == pendingModel } ?:
-        if (model.id.isBlank() || isInternalPlaceholderModelId(model.id)) previous?.model ?: model else model
+        if (isUnresolvedModel) previous?.model ?: model else model
     val prior = previous?.takeIf { it.model.id == visibleModel.id }
     val visiblePersistent = pendingChoices["effort"]?.let { it == "persistent" } ?: persistent
     fun List<ComposerOptionGroup>.withoutRetired() = mapNotNull { row ->

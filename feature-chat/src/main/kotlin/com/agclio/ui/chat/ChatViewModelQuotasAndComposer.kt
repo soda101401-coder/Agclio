@@ -330,8 +330,15 @@ internal fun ChatViewModel.observeNativeComposerQuotaImpl(backend: AgentChatOpti
             com.agclio.ui.codex.codexQuotaWindows(limits, application.resources)
                 .ifEmpty { quotaWindowsFromRustAuth(scopedAuthFor(rustCatalog, ProviderId.CODEX)) }
         }
-        agyBackend -> RustBridgeControlStore.scopedAuthCatalog.map { rustCatalog ->
-            quotaWindowsFromRustAuth(scopedAuthFor(rustCatalog, ProviderId.AGY))
+        agyBackend -> combine(
+            agyBackend.quotaSummary,
+            ModelGroupPrefs.overrides(QuotaAgent.AGY),
+            RustBridgeControlStore.scopedAuthCatalog,
+        ) { summary, overrides, rustCatalog ->
+            val groups = com.agclio.domain.model.AgyQuotaGroups.groups(summary)
+            val grouped = com.agclio.domain.model.AgyQuotaGroups.groupOf(model, groups, overrides)
+                ?.headerWindows.orEmpty()
+            grouped.ifEmpty { quotaWindowsFromRustAuth(scopedAuthFor(rustCatalog, ProviderId.AGY)) }
         }.distinctUntilChanged()
         openCodeBackend -> RustBridgeControlStore.scopedAuthCatalog.map { rustCatalog ->
             quotaWindowsFromRustAuth(scopedAuthFor(rustCatalog, ProviderId.OPENCODE))
@@ -418,7 +425,23 @@ internal suspend fun ChatViewModel.refreshNativeComposerQuotaImpl(backend: Agent
                 codexBackend.refreshFocusedNativeAccount(conversationId)
             else codexBackend.refreshRateLimits()
         }
-        agyBackend -> refreshSelectedQuotaCatalog(ProviderId.AGY, store.currentConversation.value)
+        agyBackend -> {
+            val conv = store.currentConversation.value
+            refreshSelectedQuotaCatalog(ProviderId.AGY, conv)
+            val boundRuntime = conv?.takeIf { it.toProviderId() == ProviderId.AGY }?.let(agyBackend::nativeRuntimeId)
+            val runtime = boundRuntime ?: if (conv == null || agyBackend.rustBackend.isDraft(conv.id)) {
+                if (AuthPreferences.isRemoteEndpoint()) null else RuntimeEnvironments.current(getApplication<Application>()).id
+            } else null
+            val liveHub = AuthPreferences.isRemoteEndpoint() ||
+                (runtime != null && com.agclio.data.local.LocalServerManager.currentAgyHubRpcBinding(runtime) != null)
+            val freshReceipt = nativeQuotaReceiptFresh(
+                quotaAccountRow(RustBridgeControlStore.scopedAuthCatalog.value, ProviderId.AGY, conv),
+                System.currentTimeMillis(),
+            )
+            if (liveHub && (!freshReceipt || agyBackend.quotaSummary.value == null || agyBackend.availableModels.value.isEmpty())) {
+                agyBackend.checkAgyAuthStatus(userInitiated = false)
+            }
+        }
         openCodeBackend -> refreshSelectedQuotaCatalog(ProviderId.OPENCODE, store.currentConversation.value)
         dshBackend -> dshBackend.refreshBalance()
     }

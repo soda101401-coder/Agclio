@@ -233,7 +233,7 @@ impl AuthCatalog {
         let _ = write_json_atomic(&path, status);
     }
 
-    pub(super) fn inventory_revision(&self, profile: &str, provider: ProviderId, runtime_id: Option<&str>) -> Revision {
+    pub(crate) fn inventory_revision(&self, profile: &str, provider: ProviderId, runtime_id: Option<&str>) -> Revision {
         inventory_receipt::revision(self.home_dir.as_deref(), profile, provider, runtime_id)
     }
 
@@ -321,7 +321,7 @@ impl AuthCatalog {
         self.upsert_observed(status, observed).unwrap()
     }
 
-    pub(super) fn upsert_observed(&self, mut status: ProviderAuthStatus, observed: Revision) -> Option<ProviderAuthStatus> {
+    pub(crate) fn upsert_observed(&self, mut status: ProviderAuthStatus, observed: Revision) -> Option<ProviderAuthStatus> {
         let revision = observed.ok()?;
         if self.inventory_revision(&status.profile, status.provider, status.runtime_id.as_deref()) != Ok(revision.clone()) { return None; }
         status.inventory_revision = revision;

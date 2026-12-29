@@ -24,11 +24,15 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use crate::session_runtime::host_requests::HostRequests;
+use crate::session_runtime::{auth_catalog::AuthCatalog, host_requests::HostRequests};
 
 #[path = "agy_extras/account.rs"]
 mod account;
-pub(crate) use account::{project_models as project_native_models, project_quota as project_native_quota};
+pub(crate) use account::{
+    project_models as project_native_models,
+    project_quota as project_native_quota,
+    project_quota_windows as project_native_quota_windows,
+};
 
 #[path = "agy_extras/workspace_security.rs"]
 mod workspace_security;
@@ -72,16 +76,19 @@ struct AgyExtrasState {
     home_dir: PathBuf,
     locks: ProfileLocks,
     host: Option<HostRequests>,
+    auth_catalog: Option<AuthCatalog>,
 }
 
 pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
     home_dir: PathBuf,
     host: Option<HostRequests>,
+    auth_catalog: Option<AuthCatalog>,
 ) -> Router<S> {
     let state = AgyExtrasState {
         home_dir,
         locks: ProfileLocks::new(),
         host,
+        auth_catalog,
     };
     Router::new()
         .route("/api/v2/agy/account", get(account::get_account))

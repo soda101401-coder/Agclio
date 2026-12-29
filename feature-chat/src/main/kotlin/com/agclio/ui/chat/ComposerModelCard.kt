@@ -225,11 +225,13 @@ internal fun ComposerModelCardPopover(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val isPlaceholderModel = currentModel.id.isBlank() || isInternalPlaceholderModelId(currentModel.id)
+                        val isUnlabeledPlaceholder = currentModel.id.isBlank() ||
+                            (isInternalPlaceholderModelId(currentModel.id) &&
+                                (currentModel.displayName.isBlank() || isInternalPlaceholderModelId(currentModel.displayName)))
                         ModelBrandLogo(
-                            modelId = if (isPlaceholderModel) "" else currentModel.id,
-                            displayName = if (isPlaceholderModel) "" else currentModel.displayName,
-                            family = if (isPlaceholderModel) null else currentModel.family,
+                            modelId = if (isUnlabeledPlaceholder) "" else currentModel.id,
+                            displayName = if (isUnlabeledPlaceholder) "" else currentModel.displayName,
+                            family = if (isUnlabeledPlaceholder) null else currentModel.family,
                             size = com.agclio.ui.components.BrandLogoSizes.Menu, tone = BrandLogoTone.BrandColor
                         )
                         val modelTitle = currentModel.displayName.ifBlank { currentModel.id }

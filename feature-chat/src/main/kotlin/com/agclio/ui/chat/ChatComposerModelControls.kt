@@ -391,7 +391,7 @@ internal fun rememberDraftQuickPanelControls(
             listOf(it.phase, it.profile?.id, it.profile?.contact)
         }
         ProviderId.AGY -> LocalServerManager.agyHubStatuses.collectAsStateWithLifecycle().value[owner?.runtimeId.orEmpty()]?.let {
-            listOf(it.phase, it.accountRevision)
+            listOf(it.phase, it.generation, it.accountRevision)
         }
         ProviderId.OPENCODE -> listOf(viewModel.openCodeConnectedProviders.collectAsStateWithLifecycle().value,
             viewModel.openCodeBackend.providerSignIns.collectAsStateWithLifecycle().value.map {
@@ -414,10 +414,15 @@ internal fun rememberDraftQuickPanelControls(
     var retry by remember(owner) { mutableStateOf(0) }
     val readIdentity = listOf(owner, observedOwner, observedAuthOwner, nativeSignal, retry)
     var resolvedIdentity by remember(owner) { mutableStateOf<List<Any?>?>(null) }
+    var liveValidatedIdentity by remember(owner) { mutableStateOf<List<Any?>?>(null) }
     LaunchedEffect(readIdentity, allowNativeRead) {
         owner ?: return@LaunchedEffect
         fun current() = ownerNow() == owner && latestNativeSignal == nativeSignal
-        if (!current() || (resolvedIdentity == readIdentity && catalog != null)) return@LaunchedEffect
+        val canRevalidateLiveAgy = allowNativeRead && panelProvider == ProviderId.AGY &&
+            liveValidatedIdentity != readIdentity &&
+            (com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint() ||
+                LocalServerManager.currentAgyHubRpcBinding(owner.runtimeId) != null)
+        if (!current() || (resolvedIdentity == readIdentity && catalog != null && !canRevalidateLiveAgy)) return@LaunchedEffect
         // Do not show a loading strip or erase choices on a background observation.
         resolving = catalog == null
         failure = null
@@ -426,7 +431,7 @@ internal fun rememberDraftQuickPanelControls(
                 !com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint()
             // Android publishes native readiness/auth after its enabled CLI
             // launch. A passive model panel must never wake or restart it.
-            val cached = if (retry == 0) {
+            val cached = if (retry == 0 && resolvedIdentity != readIdentity) {
                 backend.readProviderControls(conversationId = owner.conversationId, runtimeId = owner.runtimeId,
                     cwd = owner.cwd, allowWake = false, cacheOnly = true).getOrNull()
             } else null
@@ -437,11 +442,22 @@ internal fun rememberDraftQuickPanelControls(
                     catalog = receipt.catalog
                     failure = receipt.catalogError
                     resolvedIdentity = readIdentity
-                    return@LaunchedEffect
+                    resolving = false
+                    if (!canRevalidateLiveAgy) return@LaunchedEffect
                 }
                 // Closed/sleeping owners never trigger native negotiation or a prepare.
-                DraftCatalogRead.DEFER -> return@LaunchedEffect
+                DraftCatalogRead.DEFER -> if (resolvedIdentity != readIdentity) return@LaunchedEffect
                 DraftCatalogRead.NATIVE -> Unit
+            }
+            if (canRevalidateLiveAgy && resolvedIdentity == readIdentity && catalog != null) {
+                val live = backend.readProviderControls(owner.conversationId, owner.runtimeId,
+                    cwd = owner.cwd, allowWake = false, refresh = true).getOrNull()
+                if (current() && live != null && live.source == "native") {
+                    catalog = live.catalog
+                    failure = live.catalogError
+                    liveValidatedIdentity = readIdentity
+                }
+                return@LaunchedEffect
             }
             if (localNative) {
                 check(viewModel.prepareVisibleNativeAgent(backend.kind,
@@ -466,6 +482,7 @@ internal fun rememberDraftQuickPanelControls(
                         catalog = reply.catalog
                         failure = reply.catalogError
                         resolvedIdentity = readIdentity
+                        if (reply.source == "native") liveValidatedIdentity = readIdentity
                     } else error(reply.catalogError ?: "Native control catalog unavailable")
                 }
             }

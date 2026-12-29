@@ -54,6 +54,7 @@ pub struct PublicServices {
     pub projects_dir: PathBuf,
     pub ws_hub: ws_hub::WsHub,
     pub(crate) host_requests: Option<crate::session_runtime::host_requests::HostRequests>,
+    pub(crate) auth_catalog: Option<crate::session_runtime::auth_catalog::AuthCatalog>,
     pub(crate) native_work: crate::session_runtime::work_admission::NativeWorkAdmission,
 }
 
@@ -65,6 +66,7 @@ impl PublicServices {
             projects_dir,
             ws_hub: ws_hub::WsHub::new(),
             host_requests: None,
+            auth_catalog: None,
             native_work: Default::default(),
         }
     }
@@ -247,7 +249,7 @@ impl PublicServices {
             .merge(checkpoint_binding_router)
             .merge(acp_discovery::routes(self.home_dir.clone()))
             .merge(prompt_pipeline::routes(self.home_dir.clone()))
-            .merge(agy_extras::routes(self.home_dir.clone(), self.host_requests.clone()))
+            .merge(agy_extras::routes(self.home_dir.clone(), self.host_requests.clone(), self.auth_catalog.clone()))
             .merge(pricing_catalog::routes_with_service(pricing_service))
             .merge(provider_extras::routes(self.home_dir.clone()))
             .merge(claude_voice_token::routes(self.home_dir.clone(), managed_profiles))

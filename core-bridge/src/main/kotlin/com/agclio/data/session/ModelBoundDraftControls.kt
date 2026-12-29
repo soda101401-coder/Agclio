@@ -93,13 +93,13 @@ fun projectModelBoundDraftControls(catalog: ProviderControlCatalog, selectedMode
         ProviderId.DSH -> project("reasoningEffort", "thought_level", "Reasoning",
             model?.get("reasoningEfforts").rows(), model?.get("defaultReasoningEffort") ?: JsonNull,
             known = meta?.effortsKnown ?: (model?.get("reasoningEfforts") is JsonArray))
-        ProviderId.AGY -> project("thinking", "reasoning", "Thinking",
-            if (native?.get("supportsThinking").bool() == true) listOf(JsonPrimitive(true), JsonPrimitive(false)) else emptyList(),
-            type = "boolean", known = meta?.thinkingKnown ?: (native?.get("supportsThinking").bool() != null))
+        // AGY selects reasoning tiers via model variants, never a separate boolean thinking switch.
+        ProviderId.AGY -> { result.remove("thinking") }
         else -> Unit
     }
     // Consume every structured native row, including controls added upstream.
     bound.values.filter { it.choices.isNotEmpty() }.forEach { option ->
+        if (catalog.provider == ProviderId.AGY && option.id == "thinking") return@forEach
         project(option.id, option.category, option.label, emptyList(), type = option.controlType ?: "select")
     }
     return result.values.toList()
@@ -114,6 +114,7 @@ private fun ProviderControlCatalog.exactModelKey(model: String): String {
 }
 
 internal fun ProviderControlCatalog.explicitlyUnsupportedControl(model: String, id: String): Boolean {
+    if (provider == ProviderId.AGY && id == "thinking") return true
     val key = exactModelKey(model)
     if (modelBoundControls[key].orEmpty().any { it.id == id && it.choices.isNotEmpty() }) return false
     val meta = modelControlMeta[key] ?: return false

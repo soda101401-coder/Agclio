@@ -572,17 +572,6 @@ fn build_config_options(cfg: &SessionCascadeConfig) -> Vec<ConfigOption> {
             choices: vec![json!(true), json!(false)],
         });
     }
-    if let Some(thinking) = cfg.thinking_enabled {
-        opts.push(ConfigOption {
-            id: "thinking".to_owned(),
-            category: "reasoning".to_owned(),
-            label: "Thinking".to_owned(),
-            description: None,
-            control_type: Some("boolean".to_owned()),
-            value: json!(thinking),
-            choices: vec![json!(true), json!(false)],
-        });
-    }
     if let Some(policy) = &cfg.auto_execution_policy {
         opts.push(ConfigOption {
             id: "autoExecutionPolicy".to_owned(),

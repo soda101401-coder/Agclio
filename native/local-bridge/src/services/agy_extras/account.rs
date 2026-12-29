@@ -1,4 +1,8 @@
 use super::{ensure_hub_for_profile, require_hub_for_profile, reply_err, reply_msg_code, reply_ok, resolve_profile, unary_rpc, AgyExtrasState, LiveHubEndpoint, RPC_TIMEOUT};
+use crate::session_runtime::{
+    auth_catalog::{AuthPhase, ProviderAuthStatus, QuotaWindow},
+    types::ProviderId,
+};
 use axum::{extract::{Query, State}, http::{HeaderMap, StatusCode}, response::Response};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -30,6 +34,11 @@ pub(super) async fn get_account(
         Ok(hub) => hub,
         Err(response) => return response,
     };
+    let runtime_scope = (!hub.runtime_id.is_empty()).then_some(hub.runtime_id.as_str());
+    let inventory = state
+        .auth_catalog
+        .as_ref()
+        .map(|catalog| catalog.inventory_revision(&profile, ProviderId::Agy, runtime_scope));
     let auth = match query(&hub, "GetAuthStatus", json!({})).await {
         Ok(auth) => auth,
         Err(_) => return reply_msg_code(StatusCode::BAD_GATEWAY, "AGY_HUB_AUTH_UNAVAILABLE", "AGY Hub authentication state unavailable"),
@@ -37,9 +46,9 @@ pub(super) async fn get_account(
     let Some((signed_in, mut account)) = project_auth_account(&auth) else {
         return reply_msg_code(StatusCode::BAD_GATEWAY, "AGY_HUB_AUTH_UNCONFIRMED", "AGY Hub did not confirm authentication state");
     };
-    let (models, quota) = if signed_in {
+    let (models, quota, quota_windows) = if signed_in {
         let refresh = json!({"forceRefresh": req.force_refresh});
-        let (user, local, models, configs, quota) = tokio::join!(
+        let (user, local, models, configs, quota_raw) = tokio::join!(
             query(&hub, "GetUserStatus", json!({"metadata": {}})),
             query(&hub, "GetLocalUserInfo", json!({})),
             query(&hub, "GetAvailableModels", refresh.clone()),
@@ -52,10 +61,12 @@ pub(super) async fn get_account(
         account = project_account(account, user, &local);
         let configs = configs.unwrap_or(Value::Null);
         let models = models.ok().and_then(|r| project_models(&r["response"], &configs));
-        let quota = quota.ok().and_then(|r| project_quota(&r["response"]));
-        (models, quota)
+        let quota_raw = quota_raw.ok();
+        let quota = quota_raw.as_ref().and_then(|r| project_quota(&r["response"]));
+        let quota_windows = quota_raw.as_ref().map(project_quota_windows).unwrap_or_default();
+        (models, quota, quota_windows)
     } else {
-        (None, None)
+        (None, None, Vec::new())
     };
     let current = match require_hub_for_profile(Some(&hub.runtime_id), Some(hub.generation), Some(&profile)).await {
         Ok(hub) => hub,
@@ -63,6 +74,26 @@ pub(super) async fn get_account(
     };
     if current.base_url != hub.base_url || current.framed_header != hub.framed_header || current.csrf != hub.csrf {
         return reply_msg_code(StatusCode::CONFLICT, "AGY_HUB_BINDING_CHANGED", "AGY Hub account binding changed");
+    }
+    if let (Some(catalog), Some(observed)) = (state.auth_catalog.as_ref(), inventory) {
+        let mut status = ProviderAuthStatus::unknown(&profile, ProviderId::Agy);
+        status.runtime_id = runtime_scope.map(str::to_owned);
+        status.phase = if signed_in { AuthPhase::SignedIn } else { AuthPhase::SignedOut };
+        let mut ext = json!({"generation": hub.generation});
+        if signed_in {
+            let label = text(&account["fullName"]);
+            if !label.is_empty() { status.account_label = Some(label.to_owned()); }
+            let email = text(&account["email"]);
+            if !email.is_empty() { status.email = Some(email.to_owned()); }
+            let plan = text(&account["planName"]);
+            if !plan.is_empty() { status.plan = Some(plan.to_owned()); }
+            status.quotas = quota_windows;
+            if let Some(summary) = quota.as_ref() {
+                ext["agyQuotaSummary"] = summary.clone();
+            }
+        }
+        status.native_ext = ext;
+        let _ = catalog.upsert_observed(status, observed);
     }
     reply_ok(&json!({"success":true,"account":account,"models":models,"quotaSummary":quota}))
 }
@@ -170,6 +201,40 @@ fn tiered_label(label: &str) -> (&str, Option<&'static str>, Option<&'static str
         _ => return (label, None, None),
     };
     (base.trim(), Some(tier), Some(key))
+}
+
+pub(crate) fn project_quota_windows(quota: &Value) -> Vec<QuotaWindow> {
+    let mut out = Vec::new();
+    for (g, group) in quota["response"]["groups"].as_array().into_iter().flatten().enumerate() {
+        for (b, bucket) in group["buckets"].as_array().into_iter().flatten().enumerate() {
+            let Some(remaining) = bucket["remainingFraction"].as_f64().filter(|n| (0.0..=1.0).contains(n)) else {
+                continue;
+            };
+            let window = bucket["window"].as_str().unwrap_or("");
+            let reset = &bucket["resetTime"];
+            let reset_ms = reset.as_str()
+                .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+                .map(|d| d.timestamp_millis())
+                .or_else(|| {
+                    let sec = signed_number(&reset["seconds"])?;
+                    let nanos = signed_number(&reset["nanos"]).unwrap_or(0);
+                    sec.checked_mul(1000)?.checked_add(nanos / 1_000_000)
+                });
+            let marker = window.to_ascii_lowercase();
+            out.push(QuotaWindow {
+                id: format!("{}:{}:{g}:{b}", group["displayName"].as_str().unwrap_or("group"), window),
+                label: bucket["displayName"].as_str().map(str::to_owned),
+                used_percent: Some((1.0 - remaining) * 100.0),
+                remaining_percent: Some(remaining * 100.0),
+                window_duration_mins: if marker.contains("5h") { Some(300) }
+                    else if marker.contains("7d") || marker.contains("week") { Some(10080) }
+                    else { None },
+                resets_at_ms: reset_ms,
+                delta_used_percent: None,
+            });
+        }
+    }
+    out
 }
 
 pub(crate) fn project_quota(response: &Value) -> Option<Value> {
