@@ -16,6 +16,10 @@ use serde_json::{json, Value};
 
 #[path = "codex_reply.rs"]
 mod reply;
+#[path = "codex_image_receipt.rs"]
+mod image_receipt;
+#[path = "codex_reasoning.rs"]
+mod reasoning;
 
 #[allow(dead_code)]
 pub(crate) fn build_codex_snapshot(
@@ -50,7 +54,11 @@ pub(crate) fn build_codex_snapshot_with_store(
                 let mut turn_msg: Option<SessionMessage> = None;
                 let mut seen_user_in_turn = false;
                 for item in items {
-                    if let Some(mut msg) = parse_codex_text_item_with_store(store, Some(key), item, turn_id.as_deref()) {
+                    if item["type"] == "reasoning" {
+                        snapshot.messages.extend(reasoning::summary_messages(item, turn_id.as_deref()));
+                    } else if let Some(msg) = image_receipt::message(item, turn_id.as_deref(), result["thread"]["cwd"].as_str().or_else(|| result["cwd"].as_str()), false) {
+                        snapshot.messages.push(msg);
+                    } else if let Some(mut msg) = parse_codex_text_item_with_store(store, Some(key), item, turn_id.as_deref()) {
                         if msg.role == "user" {
                             if seen_user_in_turn {
                                 if !msg.meta.is_object() {
@@ -69,14 +77,6 @@ pub(crate) fn build_codex_snapshot_with_store(
                             empty_turn_message(turn_id.as_deref().unwrap_or("codex-turn"))
                         });
                         upsert_tool_dedup(&mut target.tool_calls, tool);
-                    } else if item["type"].as_str() == Some("reasoning") {
-                        let thought = extract_reasoning_text(item);
-                        if !thought.is_empty() {
-                            let target = turn_msg.get_or_insert_with(|| {
-                                empty_turn_message(turn_id.as_deref().unwrap_or("codex-turn"))
-                            });
-                            target.thought.get_or_insert_with(String::new).push_str(&thought);
-                        }
                     }
                 }
                 if let Some(prev) = turn_msg.take() {
@@ -160,20 +160,6 @@ fn turn_message_id(params: &Value) -> String {
         .filter(|s| !s.is_empty())
         .map(|t| format!("turn:{t}"))
         .unwrap_or_else(|| "turn:live".to_owned())
-}
-
-fn extract_reasoning_text(item: &Value) -> String {
-    if let Some(summary) = item["summary"].as_array() {
-        let joined = summary
-            .iter()
-            .filter_map(|s| s.as_str().or_else(|| s["text"].as_str()))
-            .collect::<Vec<_>>()
-            .join("\n");
-        if !joined.is_empty() {
-            return joined;
-        }
-    }
-    item["text"].as_str().unwrap_or("").to_owned()
 }
 
 pub(crate) fn extract_subagent_child_id(item: &Value) -> Option<String> {

@@ -351,3 +351,73 @@ fn native_effort_null_is_observed_while_omission_is_not() {
     notify(json!({"model":"wire-new","effort":null}));
     assert_eq!(value(), Value::Null);
 }
+
+#[test]
+fn codex_public_summary_live_and_history_preserve_native_part_identity() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Codex, "summary").unwrap();
+    let notify = |method: &str, mut params: Value| {
+        params["threadId"] = json!("summary"); params["turnId"] = json!("t");
+        project_codex_bridge_frame(&store, "default", &json!({"type":"bridge_line","payload":{"method":method,"params":params}}));
+    };
+    notify("item/reasoning/summaryPartAdded", json!({"itemId":"r","summaryIndex":0}));
+    notify("item/reasoning/summaryTextDelta", json!({"itemId":"r","summaryIndex":0,"delta":"One"}));
+    notify("item/reasoning/textDelta", json!({"itemId":"r","contentIndex":0,"delta":"not public summary"}));
+    notify("item/reasoning/summaryTextDelta", json!({"itemId":"r","summaryIndex":1,"delta":"Two"}));
+    notify("item/reasoning/summaryTextDelta", json!({"itemId":"r","summaryIndex":0,"delta":"!"}));
+    let item = json!({"id":"r","type":"reasoning","summary":["One!","Two"],"content":["not public summary"]});
+    notify("item/completed", json!({"item":item}));
+    let history = build_codex_snapshot(&key, &json!({"turns":[{"id":"t","items":[item]}]}));
+    let projection = |messages: &[SessionMessage]| messages.iter().map(|m| (m.id.clone(), m.thought.clone())).collect::<Vec<_>>();
+    assert_eq!(projection(&store.snapshot(&key).unwrap().messages), projection(&history.messages));
+    assert_eq!(projection(&history.messages), vec![
+        ("reasoning:r:summary:0".into(),Some("One!".into())),
+        ("reasoning:r:summary:1".into(),Some("Two".into())),
+    ]);
+}
+
+#[test]
+fn image_generation_receipt_uses_existing_workspace_delivery_without_image_payload() {
+    let key = SessionKey::validated("default", ProviderId::Codex, "image").unwrap();
+    let item = json!({"id":"i","type":"imageGeneration","status":"completed","revisedPrompt":"Blue square",
+        "savedPath":"/project/output.png","result":"private-image-bytes"});
+    let history = build_codex_snapshot(&key, &json!({"thread":{"cwd":"/project","turns":[{"id":"t","items":[item]}]}}));
+    let msg = &history.messages[0];
+    assert_eq!(msg.tool_calls[0].status, "SUCCESS");
+    assert_eq!(msg.meta["presentedFiles"][0]["path"], "/project/output.png");
+    assert!(!serde_json::to_string(msg).unwrap().contains("private-image-bytes"));
+    {
+        let mut altered = item.clone();
+        let path = altered["savedPath"].clone();
+        altered["savedPathUri"] = json!("env://foreign/project/output.png");
+        let m = image_receipt::message(&altered,Some("t"),Some("/project"),false).unwrap();
+        assert!(m.meta["presentedFiles"].is_null());
+        altered["savedPathUri"] = Value::Null;
+        altered["savedPath"] = json!("/project/../secret.png");
+        assert!(image_receipt::message(&altered,Some("t"),Some("/project"),false).unwrap().meta["presentedFiles"].is_null());
+        altered["savedPath"] = path;
+        altered["failure"] = json!({"type":"usageLimitExceeded","limitId":"image","resetsAt":123});
+        let m = image_receipt::message(&altered,Some("t"),Some("/project"),false).unwrap();
+        assert_eq!(m.tool_calls[0].status,"FAILED");
+        assert!(m.meta["presentedFiles"].is_null());
+    }
+}
+
+#[test]
+fn image_generation_live_receipt_replaces_started_item() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Codex, "image-live").unwrap();
+    let mut snap = SessionSnapshot::empty(key.clone());
+    snap.native_ext = json!({"cwd":"/project"});
+    store.replace_snapshot(snap);
+    let emit = |method: &str, item: Value| project_codex_bridge_frame(&store, "default",
+        &json!({"type":"bridge_line","payload":{"method":method,"params":{"threadId":"image-live","turnId":"t","item":item}}}));
+    emit("item/started", json!({"type":"imageGeneration","id":"img","status":""}));
+    assert_eq!(store.snapshot(&key).unwrap().messages[0].tool_calls[0].status,"RUNNING");
+    let item = json!({"type":"imageGeneration","id":"img","status":"completed","savedPath":"/project/img.png","result":"opaque"});
+    emit("item/completed", item.clone()); emit("item/completed",item);
+    let snapshot = store.snapshot(&key).unwrap();
+    assert_eq!(snapshot.messages.len(), 1);
+    assert_eq!(snapshot.messages[0].tool_calls[0].status,"SUCCESS");
+    assert_eq!(snapshot.messages[0].meta["presentedFiles"][0]["path"],"/project/img.png");
+}

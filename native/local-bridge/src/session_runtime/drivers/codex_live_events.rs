@@ -204,21 +204,20 @@ fn project_codex_bridge_frame_fenced(store: &SessionStore, profile: &str, frame:
                 },
             );
         }
-        "item/reasoning/summaryTextDelta" | "item/reasoning/textDelta" => {
-            let Some(delta) = params["delta"].as_str() else {
-                return;
-            };
-            apply(
-                &key,
-                SessionDelta::ThoughtAppend {
-                    message_id: turn_message_id(params),
-                    turn_id: params["turnId"].as_str().map(str::to_owned),
-                    delta: delta.to_owned(),
-                },
-            );
+        "item/reasoning/summaryTextDelta" => {
+            if let Some(delta) = reasoning::summary_delta(params) {
+                apply(&key, delta);
+            }
         }
+        // A part-added notification alone contains no text; its index is
+        // carried by every subsequent summary delta. Raw content is not a summary.
+        "item/reasoning/summaryPartAdded" | "item/reasoning/textDelta" => {}
         "item/started" => {
             let item = &params["item"];
+            if let Some(message) = image_receipt::message(item, params["turnId"].as_str(), None, true) {
+                apply(&key, SessionDelta::MessageUpsert { message });
+                return;
+            }
             // Carry commentary through the first text delta, before item/completed.
             if item["type"] == "agentMessage" && item["phase"] == "commentary" {
                 if let Some(mut message) = parse_codex_text_item_with_store(
@@ -434,6 +433,17 @@ fn project_codex_bridge_frame_fenced(store: &SessionStore, profile: &str, frame:
                         },
                     );
                 }
+            }
+            if item["type"] == "reasoning" {
+                for message in reasoning::summary_messages(item, turn_id) {
+                    apply(&key, SessionDelta::MessageUpsert { message });
+                }
+                return;
+            }
+            let cwd = store.inspect_snapshot(&key, |s| s.canonical_meta.cwd.clone()).flatten();
+            if let Some(message) = image_receipt::message(item, turn_id, cwd.as_deref(), false) {
+                apply(&key, SessionDelta::MessageUpsert { message });
+                return;
             }
             if let Some(msg) = parse_codex_text_item_with_store(Some(store), Some(&key), item, turn_id) {
                 apply(&key, SessionDelta::MessageUpsert { message: msg });
