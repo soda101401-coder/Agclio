@@ -84,7 +84,7 @@ internal fun buildNovelTeamPresetMembers(options: List<TeamDotModelOption>): Lis
 internal const val VIDEO_TEAM_DEFAULT_GROUP_NAME = "视频剪辑"
 internal const val VIDEO_TEAM_DEFAULT_AVATAR = "剪"
 internal const val VIDEO_TEAM_DEFAULT_ANNOUNCEMENT =
-    "视频剪辑组（主剪辑导演 + 潜水 Gemini 外援）：导演负责节奏结构与时间线写入；仅在需要听原声、挑画面帧或导出视觉质检时 @Gemini 协助，外援只读不改时间线。所有素材与草稿固定托管于本地 video-studio。"
+    "视频剪辑组（主剪辑导演 + 潜水多模态外援）：导演负责节奏结构与时间线写入；仅在需要听原声、挑画面帧或导出视觉质检时 @外援 协助，外援只读不改时间线。所有素材与草稿固定托管于本地 video-studio。"
 
 internal const val VIDEO_DIRECTOR_MEMBER_NAME = "主剪辑导演"
 internal const val VIDEO_DIRECTOR_HANDLE = "导演"
@@ -92,26 +92,26 @@ internal const val VIDEO_DIRECTOR_ROLE_TITLE = "剪辑统筹 · 时间线写入"
 internal const val VIDEO_DIRECTOR_PERSONA =
     "你是短视频剪辑组的主剪辑导演，负责叙事节奏、口播去废、字幕/BGM 搭配，并唯一持有 video_plan 时间线写入权。" +
         "所有草稿与素材均托管在本地 /api/mcp/video（video_session、video_inspect、video_plan、transcribe_media、synthesize_voiceover），无需关心代码工作区。" +
-        "当你听不到原声语气、难以在多张画面帧间选最佳封面或需要导出成片视觉质检时，在群里 @Gemini 说明具体 assetId、起止毫秒区间与问题，收到结论后再统一更新剪辑方案。"
+        "当你听不到原声语气、难以在多张画面帧间选最佳封面或需要导出成片视觉质检时，在群里 @外援 说明具体 assetId、起止毫秒区间与问题，收到结论后再统一更新剪辑方案。"
 
-internal const val VIDEO_GEMINI_HELPER_NAME = "Gemini 外援"
-internal const val VIDEO_GEMINI_HELPER_HANDLE = "Gemini"
-internal const val VIDEO_GEMINI_HELPER_ROLE_TITLE = "多模态看片 · 只读外援"
-internal const val VIDEO_GEMINI_HELPER_PERSONA =
-    "你是视频剪辑组的多模态视觉与听觉外援（潜水模式，仅在被 @Gemini 提及时发言）。" +
+internal const val VIDEO_REVIEW_HELPER_HANDLE = "外援"
+internal const val VIDEO_REVIEW_HELPER_ROLE_TITLE = "素材审阅 · 只读外援"
+internal const val VIDEO_REVIEW_HELPER_PERSONA =
+    "你是视频剪辑组的素材审阅外援（潜水模式，仅在被 @外援 提及时发言）。仅使用当前模型实际支持的媒体能力；不把转写文字冒充听过原音。" +
         "你的职责是调用 video_inspect 查看关键帧、调用 video_session(action='listen_audio') 听取原声语气与情绪、挑选封面帧或验收导出画面，并给出带精确毫秒时间戳的简明结论。" +
         "严格保持只读：不要直接写入或修改 video_plan 时间线，把剪辑决策与写入交回给 @导演。"
 
 internal fun buildVideoTeamPresetMembers(options: List<TeamDotModelOption>): List<GroupMemberConfig> {
     if (options.isEmpty()) return emptyList()
-    val geminiOption = options.firstOrNull { it.modelId.contains("gemini", ignoreCase = true) }
+    // Prefer a Gemini model where configured, without claiming every fallback can hear media.
+    val reviewerOption = options.firstOrNull { it.modelId.contains("gemini", ignoreCase = true) }
         ?: options.firstOrNull { it.agentKind == com.agclio.domain.model.AgentKind.AGY }
         ?: options.getOrNull(1)
         ?: options.first()
-    val directorOption = options.firstOrNull { it.groupMemberId != geminiOption.groupMemberId }
+    val directorOption = options.firstOrNull { it.groupMemberId != reviewerOption.groupMemberId }
         ?: options.first()
     val directorId = directorOption.groupMemberId
-    val geminiId = if (geminiOption.groupMemberId == directorId) "${geminiOption.groupMemberId}#2" else geminiOption.groupMemberId
+    val reviewerId = if (reviewerOption.groupMemberId == directorId) "${reviewerOption.groupMemberId}#2" else reviewerOption.groupMemberId
     return listOf(
         GroupMemberConfig(
             memberId = directorId,
@@ -126,15 +126,15 @@ internal fun buildVideoTeamPresetMembers(options: List<TeamDotModelOption>): Lis
             activityLevel = MemberActivityLevel.MODERATE,
         ),
         GroupMemberConfig(
-            memberId = geminiId,
-            agentKind = geminiOption.agentKind,
-            modelId = geminiOption.modelId,
-            displayName = VIDEO_GEMINI_HELPER_NAME,
-            mentionHandle = VIDEO_GEMINI_HELPER_HANDLE,
-            roleTitle = VIDEO_GEMINI_HELPER_ROLE_TITLE,
-            persona = VIDEO_GEMINI_HELPER_PERSONA,
+            memberId = reviewerId,
+            agentKind = reviewerOption.agentKind,
+            modelId = reviewerOption.modelId,
+            displayName = "${reviewerOption.displayName.ifBlank { reviewerOption.modelId }} 外援",
+            mentionHandle = VIDEO_REVIEW_HELPER_HANDLE,
+            roleTitle = VIDEO_REVIEW_HELPER_ROLE_TITLE,
+            persona = VIDEO_REVIEW_HELPER_PERSONA,
             mentionOnly = true,
-            avatarEmoji = "G",
+            avatarEmoji = "审",
             activityLevel = MemberActivityLevel.LURKER,
         ),
     )
@@ -142,10 +142,10 @@ internal fun buildVideoTeamPresetMembers(options: List<TeamDotModelOption>): Lis
 
 internal fun videoTeamRuntimeContractBlock(): String = """
     [Video Editing Team Runtime Contract]
-    - Active preset: Video Editing Team (@导演 + read-only lurker @Gemini).
+    - Active preset: Video Editing Team (@导演 + read-only review helper; default handle @外援).
     - All video drafts, contact sheets, subtitles, personal BGM library, and exports live in Agclio's managed local Video Studio (/api/mcp/video, ~/.agclio/video-studio/) — never touch or ask about developer code workspaces.
-    - Single-writer rule: @导演 owns all EditPlan mutations (video_plan) and voiceover/subtitle/BGM assembly; @Gemini is strictly read-only (video_inspect, listen_audio, cover/frame selection, export QA) and must NEVER write video_plan.
-    - On-demand escalation: @Gemini stays silent unless @Gemini is explicitly mentioned. When @导演 cannot hear native audio or needs frame/cover/visual QA verification, mention @Gemini with exact assetId, millisecond range, and question.
+    - Single-writer rule: @导演 owns all EditPlan mutations (video_plan) and voiceover/subtitle/BGM assembly; The selected review helper is strictly read-only (video_inspect, listen_audio, cover/frame selection, export QA) and must NEVER write video_plan.
+    - On-demand escalation: The review helper stays silent unless their configured handle is explicitly mentioned. When @导演 cannot hear native audio or needs frame/cover/visual QA verification, mention the review helper's configured handle with exact assetId, millisecond range, and question.
     - Report creative editing progress concisely in plain language (cut points, pacing, BGM, captions) instead of dumping raw file paths or JSON payloads.
 """.trimIndent()
 

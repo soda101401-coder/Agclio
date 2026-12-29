@@ -19,6 +19,20 @@ class TeamDotGroupProtocolTest {
     }
 
     @Test
+    fun videoPresetFallbackDisplaysTheActualSelectedModelAndNeutralRole() {
+        val codex = TeamDotModelOption(com.agclio.domain.model.AgentKind.CODEX, "codex-model", "Codex")
+        val other = TeamDotModelOption(com.agclio.domain.model.AgentKind.OPENCODE, "other-model", "Other model")
+        val helper = buildVideoTeamPresetMembers(listOf(codex, other)).last()
+        assertEquals("other-model", helper.modelId)
+        assertEquals("Other model 外援", helper.displayName)
+        assertEquals("外援", helper.mentionHandle)
+        assertTrue(helper.mentionOnly)
+        assertFalse(videoTeamRuntimeContractBlock().contains("@Gemini"))
+        val gemini = TeamDotModelOption(com.agclio.domain.model.AgentKind.AGY, "gemini-model", "Gemini model")
+        assertEquals("Gemini model 外援", buildVideoTeamPresetMembers(listOf(codex, gemini)).last().displayName)
+    }
+
+    @Test
     fun workGroupDoesNotInheritPureChatPersona() {
         val member = GroupMemberConfig("member", com.agclio.domain.model.AgentKind.CODEX, "model", "Sol", "sol")
         val config = TeamDotConfig()
