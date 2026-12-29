@@ -23,6 +23,14 @@ internal object VideoSourceAccess {
         val warning: String? = null,
     )
 
+    /** The caller has resolved this asset in the claimed immutable plan. */
+    fun authorizedRegisteredAsset(context: Context, raw: String?): Uri {
+        val candidate = raw?.let(Uri::parse)?.takeIf { it.scheme == "file" && it.authority.isNullOrEmpty() }
+            ?.path?.let(::File)
+        val broll = candidate?.let { registeredBrollFile(context.applicationContext.filesDir, it) }
+        return broll?.let(Uri::fromFile) ?: authorized(context, raw)
+    }
+
     fun authorized(context: Context, raw: String?): Uri {
         val uri = Uri.parse(requireNotNull(raw) { "视频工程没有源文件 URI" })
         when (uri.scheme) {

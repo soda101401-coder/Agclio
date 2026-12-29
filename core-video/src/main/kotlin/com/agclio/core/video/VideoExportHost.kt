@@ -316,7 +316,7 @@ object VideoExportHost {
             put(PRIMARY_ASSET_ID, sourceUri)
             for (asset in spec.plan.assets) {
                 if (asset.assetId in referencedAssetIds) {
-                    put(asset.assetId, VideoSourceAccess.authorized(context, asset.probe.contentUri))
+                    put(asset.assetId, VideoSourceAccess.authorizedRegisteredAsset(context, asset.probe.contentUri))
                 }
             }
             VideoStickerLibrary.ensurePlanStickersDownloaded(context, spec.plan)

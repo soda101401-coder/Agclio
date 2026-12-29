@@ -130,8 +130,14 @@ internal object VideoFrameReader {
         samples.map { it.requestedSourceMs }.distinct().sorted()
 
     suspend fun read(context: Context, spec: ClaimedFrameJob): JSONObject = withContext(Dispatchers.Default) {
-        val targetUriRaw = spec.targetSecondaryAsset?.probe?.contentUri ?: spec.plan.probe.contentUri
-        val source = withContext(Dispatchers.IO) { VideoSourceAccess.authorized(context, targetUriRaw) }
+        val source = withContext(Dispatchers.IO) {
+            val secondary = spec.targetSecondaryAsset
+            if (secondary == null) {
+                VideoSourceAccess.authorized(context, spec.plan.probe.contentUri)
+            } else {
+                VideoSourceAccess.authorizedRegisteredAsset(context, secondary.probe.contentUri)
+            }
+        }
         val frameBitmaps = Collections.newSetFromMap(IdentityHashMap<Bitmap, Boolean>())
         var extractor: FrameExtractor? = null
         var sheet: Bitmap? = null

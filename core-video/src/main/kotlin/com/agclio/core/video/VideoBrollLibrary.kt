@@ -57,7 +57,6 @@ object VideoBrollLibrary {
     private const val PREFS_NAME = "agclio_video_broll_prefs"
     private const val KEY_PEXELS = "pexels_api_key"
     private const val KEY_PIXABAY = "pixabay_api_key"
-    private const val CACHE_DIR_NAME = "video-broll"
     private const val USER_AGENT = "AgclioVideoStudio/1.0 (Android; B-roll client)"
 
     val CURATED: List<BrollCatalogItem> = listOf(
@@ -256,14 +255,14 @@ object VideoBrollLibrary {
     fun findCuratedById(assetId: String?): BrollCatalogItem? = assetId?.let(curatedById::get)
 
     fun cacheFile(context: Context, assetId: String, kind: AssetKind): File {
-        val dir = File(context.applicationContext.filesDir, CACHE_DIR_NAME)
+        val dir = File(context.applicationContext.filesDir, VIDEO_BROLL_CACHE_DIRECTORY)
         val ext = if (kind == AssetKind.VIDEO) "mp4" else "jpg"
         return File(dir, "$assetId.$ext")
     }
 
     fun resolveUriIfCachedBroll(context: Context, assetId: String?): Uri? {
         if (assetId.isNullOrBlank() || !assetId.startsWith("broll_")) return null
-        val dir = File(context.applicationContext.filesDir, CACHE_DIR_NAME)
+        val dir = File(context.applicationContext.filesDir, VIDEO_BROLL_CACHE_DIRECTORY)
         val mp4 = File(dir, "$assetId.mp4")
         if (mp4.isFile && mp4.length() > 1024L) return Uri.fromFile(mp4)
         val jpg = File(dir, "$assetId.jpg")
