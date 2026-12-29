@@ -40,7 +40,7 @@
   },
   "termux_jni": {
     "source": "native/termux-jni/termux.c",
-    "source_sha256": "af9485e2f170eb91b5c5594063190727fd5d4b7932a30e32349c6fdea0b7eee5",
+    "source_sha256": "642de1286fd49799680b21b4abe316978eb750956141e55e514971ee7dc81fe7",
     "api": 24,
     "soname": "libtermux.so"
   },
