@@ -10,8 +10,9 @@ class AutomaticTitleSeedTest {
     }
 
     @Test fun onlyFirstLineAndRealTermsAreUsed() {
-        assertEquals("AGY 登录问题", automaticTitleSeed("  AGY 登录问题\nsecond line"))
-        assertEquals("", automaticTitleSeed("  "))
+        assertEquals("AGY 登录问题", automaticTitleSeed("  AGY\u3000\u00A0登录问题\nsecond line"))
+        assertEquals("Fix Git branch", automaticTitleSeed("Fix\t\u00A0Git\u3000branch"))
+        assertEquals("", automaticTitleSeed("  \u3000\u00A0 "))
         assertEquals("𠀀中文", automaticTitleSeed("𠀀中文"))
     }
 }

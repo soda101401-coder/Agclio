@@ -59,7 +59,20 @@ internal fun draftCreateParams(
 // Immediate display seed mirrors Rust's automatic_title_seed; native and user titles remain authoritative.
 internal fun automaticTitleSeed(raw: String): String {
     val line = raw.lineSequence().map(String::trim).firstOrNull(String::isNotEmpty).orEmpty()
-    val clean = line.split(Regex("(?U)\\s+")).filter(String::isNotEmpty).joinToString(" ")
+    val clean = buildString(line.length) {
+        var pendingSpace = false
+        for (ch in line) {
+            if (ch.isWhitespace()) {
+                if (isNotEmpty()) pendingSpace = true
+            } else {
+                if (pendingSpace) {
+                    append(' ')
+                    pendingSpace = false
+                }
+                append(ch)
+            }
+        }
+    }
     val points = clean.codePoints().toArray()
     val cjk = points.any { it in 0x3400..0x9fff || it in 0x3040..0x30ff || it in 0xac00..0xd7af || it in 0x20000..0x323af }
     fun asciiAlnum(value: Int) = value in 48..57 || value in 65..90 || value in 97..122
