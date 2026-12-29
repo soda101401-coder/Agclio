@@ -22,8 +22,7 @@ internal object RuntimeSharedBridgeScope {
         val backgroundSince: Long?,
         val clientOsWork: Boolean,
         val memoryPolicy: RuntimeBridgeHooks.NativeMemoryPolicy?,
-        val focusedProvider: String? = null,
-        val protectedProviders: List<String> = emptyList(),
+        val protection: CliSleepProtection = CliSleepProtection(),
     ) {
         fun runtime(context: Context): RuntimeEnvironment {
             val distro = LinuxTerminalRuntime.entries.singleOrNull { runtimeId == "app:linux:${it.container}" }
@@ -50,7 +49,15 @@ internal object RuntimeSharedBridgeScope {
         val installed = data.getBoolean("bridgeInstalled")
         if (installed) check(!identity.isNullOrBlank()) { "Android Host installation identity is unavailable" }
         val foreground = data.getBoolean("bridgeForeground")
-        return Selection(profile, checkNotNull(data.getString("bridgeRuntimeId")), installed, identity,
+        val runtimeId = checkNotNull(data.getString("bridgeRuntimeId"))
+        val protectedOwners = data.getBundle("bridgeProtectedOwners")
+        val protection = CliSleepProtection(
+            data.getString("bridgeFocusedProvider"),
+            data.getString("bridgeFocusedRuntimeId") ?: runtimeId,
+            protectedOwners?.let { owned -> owned.keySet().associateWith { owned.getStringArrayList(it).orEmpty().toSet() } }
+                ?: mapOf(runtimeId to data.getStringArrayList("bridgeProtectedProviders").orEmpty().toSet()),
+        )
+        return Selection(profile, runtimeId, installed, identity,
             LinuxExecutorPreference.valueOf(checkNotNull(data.getString("bridgeExecutor"))), revision, foreground,
             data.getBoolean("bridgePressure"),
             runtimeBackgroundSince(foreground, previous?.backgroundSince, SystemClock.elapsedRealtime()),
@@ -62,8 +69,7 @@ internal object RuntimeSharedBridgeScope {
                 RuntimeBridgeHooks.NativeMemoryPolicy(models.toList(), agents.filter {
                     it.matches(Regex("[a-z_]{1,32}"))
                 }.toSet())
-            }, data.getString("bridgeFocusedProvider"),
-            data.getStringArrayList("bridgeProtectedProviders").orEmpty().distinct())
+            }, protection)
     }
 
     fun capture(context: Context): Bundle {
@@ -82,11 +88,15 @@ internal object RuntimeSharedBridgeScope {
             putLong("bridgeExecutorRevision", LinuxEnvironmentManager.executorChanges.value)
             putBoolean("bridgeForeground", window.foreground)
             putBoolean("bridgePressure", window.pressure)
-            val focus = LocalAgentLifecycleSignal.focus.value?.takeIf {
-                it.profile == profile && it.runtimeId == selected.id && !it.remote
-            }
-            putString("bridgeFocusedProvider", focus?.agent?.let(ProviderFocusLeaseStore::providerWireId))
-            putStringArrayList("bridgeProtectedProviders", ArrayList(ProviderFocusLeaseStore.protectedProviders(selected.id)))
+            val protection = captureCliSleepProtection(profile)
+            putString("bridgeFocusedProvider", protection.focusedProvider)
+            putString("bridgeFocusedRuntimeId", protection.focusedRuntimeId)
+            putStringArrayList("bridgeProtectedProviders", ArrayList(protection.providersForRuntime(selected.id).sorted()))
+            putBundle("bridgeProtectedOwners", Bundle().apply {
+                protection.leasedProviders.forEach { (runtimeId, providers) ->
+                    putStringArrayList(runtimeId, ArrayList(providers.sorted()))
+                }
+            })
             // The sending process owns only its physical Android work/admission;
             // native Agent activity is already authoritative in Rust.
             putBoolean("bridgeClientOsWork", processOwnedAndroidWork())

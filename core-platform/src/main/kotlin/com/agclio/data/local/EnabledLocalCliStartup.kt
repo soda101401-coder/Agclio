@@ -8,7 +8,7 @@ import android.net.Uri
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.conflate
@@ -16,10 +16,56 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+
+internal data class EnabledCliStartCompletion(
+    val agent: AgentKind, val revision: Long, val failed: Boolean, val failedAt: Long?,
+)
+
+/** Single-owner startup bookkeeping; only the event collector changes these tables. */
+internal class EnabledCliStartupState {
+    private var selectionRevision: Long? = null
+    private val attempted = mutableSetOf<AgentKind>()
+    private val failedAt = mutableMapOf<AgentKind, Long>()
+    private val starting = mutableMapOf<AgentKind, Long>()
+
+    fun select(revision: Long): Boolean {
+        if (selectionRevision == revision) return false
+        selectionRevision = revision
+        attempted.clear()
+        failedAt.clear()
+        // Existing flights must settle before another wake can share the
+        // same runtime-wide launcher after an executor revision.
+        return true
+    }
+
+    fun retain(enabled: Set<AgentKind>) {
+        attempted.retainAll(enabled)
+        failedAt.keys.retainAll(enabled)
+    }
+
+    fun pending(enabled: Set<AgentKind>, focus: AgentKind?, now: Long): List<AgentKind> =
+        (enabled - attempted).filter { agent ->
+            agent !in starting && (failedAt[agent]?.let { now - it >= 5_000L } ?: true)
+        }.sortedBy { if (it == focus) 0 else 1 }
+
+    fun begin(agent: AgentKind, revision: Long) {
+        attempted.add(agent)
+        starting[agent] = revision
+    }
+
+    fun complete(completion: EnabledCliStartCompletion) {
+        if (starting[completion.agent] != completion.revision) return
+        starting.remove(completion.agent)
+        if (selectionRevision != completion.revision || !completion.failed) return
+        attempted.remove(completion.agent)
+        completion.failedAt?.let { failedAt[completion.agent] = it }
+    }
+}
 
 /** APP-side startup, not a Rust residency/idle scheduler. The private Android
  * owner starts enabled native CLIs in the selected installed environment
@@ -33,123 +79,127 @@ internal suspend fun LocalServerManager.startEnabledLocalClis(
 ) = supervisorScope {
     val preferences = AgentPreferences(context)
     val signal = LocalAgentLifecycleSignal
-    var selectionRevision: Long? = null
-    val attempted = mutableSetOf<AgentKind>()
-    val failedAt = mutableMapOf<AgentKind, Long>()
-    val starting = mutableMapOf<AgentKind, Job>()
+    val state = EnabledCliStartupState()
+    val completions = Channel<EnabledCliStartCompletion>(Channel.UNLIMITED)
     val events = listOf<Flow<*>>(RuntimeSharedBridgeScope.selected, preferences.enabled, preferences.hasChosen,
         signal.admission, LinuxEnvironmentManager.states, LinuxEnvironmentManager.executorChanges,
         ComponentTasks.busy, LocalCliJobs.busy, AgentPersistentStorage.observeActiveProfile(context))
-    events.map { it.map { Unit } }.merge().conflate().collect {
-        if (!isCurrentRustHost(session) || AuthPreferences.isRemoteEndpoint()) return@collect
-        val stamp = try { binding.observe() }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Exception) {
-                Log.e("EnabledLocalCliStartup", "Cannot observe selected Linux environment", failure)
+    val observations: Flow<EnabledCliStartCompletion?> = events.map { it.map { null } }.merge().conflate()
+    try {
+        merge(observations, completions.receiveAsFlow()).collect { completed ->
+            if (!isCurrentRustHost(session) || AuthPreferences.isRemoteEndpoint()) {
+                completed?.let(state::complete)
                 return@collect
             }
-        val profile = stamp.getString("profile")
-        val runtime = RuntimeEnvironments.current(context)
-        fun current() = isCurrentRustHost(session) && !AuthPreferences.isRemoteEndpoint() &&
-            runCatching { binding.matches(stamp) && RuntimeEnvironments.current(context).identity == runtime.identity &&
-                AgentPersistentStorage.configuredProfile(context) == profile }.getOrDefault(false)
+            val stamp = try { binding.observe() }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (failure: Exception) {
+                    Log.e("EnabledLocalCliStartup", "Cannot observe selected Linux environment", failure)
+                    completed?.let(state::complete)
+                    return@collect
+                }
+            val profile = stamp.getString("profile")
+            val runtime = RuntimeEnvironments.current(context)
+            fun current() = isCurrentRustHost(session) && !AuthPreferences.isRemoteEndpoint() &&
+                runCatching { binding.matches(stamp) && RuntimeEnvironments.current(context).identity == runtime.identity &&
+                    AgentPersistentStorage.configuredProfile(context) == profile }.getOrDefault(false)
 
-        // The selected installation/profile is already fenced by the Android
-        // binding. Only the real provider launch establishes native readiness.
-        // No extra guest probe, readiness flag, or focus-dependent startup.
-        val revision = stamp.getLong("revision")
-        if (selectionRevision != revision) {
-            selectionRevision = revision
-            attempted.clear()
-            failedAt.clear()
-            signal.openStartupSelectionWindow()
-        }
-        if (!stamp.getBoolean("installed") || !current()) return@collect
-        // The enabled selection itself authorizes a real launch. No second
-        // CLI installation/probe/stop whitelist before native startup.
-        val enabled = preferences.enabled.value
-        attempted.retainAll(enabled)
-        failedAt.keys.retainAll(enabled)
-        val now = android.os.SystemClock.elapsedRealtime()
-        val focusedAgent = signal.focus.value?.agent?.takeIf { it in enabled }
-        val pending = (enabled - attempted).sortedBy { if (it == focusedAgent) 0 else 1 }
-        var staggerIndex = 0
-        for (agent in pending) {
-            if (starting[agent]?.isActive == true) continue
-            val lastFailure = failedAt[agent]
-            if (lastFailure != null && now - lastFailure < 5_000L) continue
-            val isPrimaryFocus = agent == focusedAgent
-            val staggerSlot = if (isPrimaryFocus) 0 else if (focusedAgent != null) ++staggerIndex else staggerIndex++
-            attempted.add(agent)
-            var failed = false
-            val task = launch(start = CoroutineStart.LAZY) {
-                fun stillRequested() = current() && agent in preferences.enabled.value
-                try {
-                    if (!isPrimaryFocus) {
-                        withTimeoutOrNull(1_500L) { signal.firstFrame.first { it } }
-                        if (staggerSlot > 0) delay(staggerSlot * 350L)
-                    }
-                    check(stillRequested())
-                    val provider = agent.name.lowercase(java.util.Locale.ROOT)
-                    // Claude CLI is per native conversation. Only probe its
-                    // native authentication; never create a blank conversation
-                    // just to keep a process resident.
-                    if (agent != AgentKind.CLAUDE) {
-                        val receipt = LocalProviderWakeCoordinator.ensureReady(
-                            context = context,
-                            provider = provider,
-                            profile = profile,
-                            runtimeId = runtime.id,
-                            stillValid = ::stillRequested,
-                        )
-                        check(stillRequested() && receipt.result.getString("runtimeId") == runtime.id &&
-                            !receipt.result.isNull("generation")) { "Native CLI owner not confirmed" }
-                    }
-                    // Observe native auth and quota panels asynchronously without blocking startup.
-                    if (stillRequested()) {
-                        launch {
-                            val scopeQuery = "profile=${Uri.encode(profile)}&runtimeId=${Uri.encode(runtime.id)}"
-                            val auth = runCatching {
-                                session.call("/api/v2/auth/status?$scopeQuery",
-                                    JSONObject().put("provider", provider).put("probeOnly", true), timeoutSeconds = 30)
-                            }.onFailure { err ->
-                                if (err is CancellationException) throw err
-                                Log.w("EnabledLocalCliStartup", "Auth status observation failed for ${agent.name} (${runtime.id})", err)
-                            }.getOrNull()
-                            // Observe the catalog only after the real account has been resolved.
-                            // This read uses the already launched owner and cannot wake another CLI.
-                            if (auth?.optString("source") == "native" && stillRequested()) {
-                                runCatching {
-                                    session.call("/api/v2/providers/controls?$scopeQuery&provider=${Uri.encode(provider)}&wake=false&refresh=true",
-                                        timeoutSeconds = 30)
+            // The selected installation/profile is already fenced by the Android
+            // binding. Only the real provider launch establishes native readiness.
+            // No extra guest probe, readiness flag, or focus-dependent startup.
+            val revision = stamp.getLong("revision")
+            if (state.select(revision)) signal.openStartupSelectionWindow()
+            completed?.let(state::complete)
+            if (!stamp.getBoolean("installed") || !current()) return@collect
+            // The enabled selection itself authorizes a real launch. No second
+            // CLI installation/probe/stop whitelist before native startup.
+            val enabled = preferences.enabled.value
+            state.retain(enabled)
+            val now = android.os.SystemClock.elapsedRealtime()
+            val focusedAgent = signal.focus.value?.agent?.takeIf { it in enabled }
+            val pending = state.pending(enabled, focusedAgent, now)
+            var staggerIndex = 0
+            for (agent in pending) {
+                val isPrimaryFocus = agent == focusedAgent
+                val staggerSlot = if (isPrimaryFocus) 0 else if (focusedAgent != null) ++staggerIndex else staggerIndex++
+                state.begin(agent, revision)
+                var failed = false
+                var failedAt: Long? = null
+                val task = launch(start = CoroutineStart.LAZY) {
+                    fun stillRequested() = current() && agent in preferences.enabled.value
+                    try {
+                        if (!isPrimaryFocus) {
+                            withTimeoutOrNull(1_500L) { signal.firstFrame.first { it } }
+                            if (staggerSlot > 0) delay(staggerSlot * 350L)
+                        }
+                        check(stillRequested())
+                        val provider = agent.name.lowercase(java.util.Locale.ROOT)
+                        // Claude CLI is per native conversation. Only probe its
+                        // native authentication; never create a blank conversation
+                        // just to keep a process resident.
+                        if (agent != AgentKind.CLAUDE) {
+                            val receipt = LocalProviderWakeCoordinator.ensureReady(
+                                context = context,
+                                provider = provider,
+                                profile = profile,
+                                runtimeId = runtime.id,
+                                stillValid = ::stillRequested,
+                            )
+                            check(stillRequested() && receipt.result.getString("runtimeId") == runtime.id &&
+                                !receipt.result.isNull("generation")) { "Native CLI owner not confirmed" }
+                        }
+                        // Observe native auth and quota panels asynchronously without blocking startup.
+                        if (stillRequested()) {
+                            launch {
+                                val scopeQuery = "profile=${Uri.encode(profile)}&runtimeId=${Uri.encode(runtime.id)}"
+                                val auth = runCatching {
+                                    session.call("/api/v2/auth/status?$scopeQuery",
+                                        JSONObject().put("provider", provider).put("probeOnly", true), timeoutSeconds = 30)
                                 }.onFailure { err ->
                                     if (err is CancellationException) throw err
-                                    Log.w("EnabledLocalCliStartup", "Control catalog observation failed for ${agent.name} (${runtime.id})", err)
+                                    Log.w("EnabledLocalCliStartup", "Auth status observation failed for ${agent.name} (${runtime.id})", err)
+                                }.getOrNull()
+                                // Observe the catalog only after the real account has been resolved.
+                                // This read uses the already launched owner and cannot wake another CLI.
+                                if (auth?.optString("source") == "native" && stillRequested()) {
+                                    runCatching {
+                                        session.call("/api/v2/providers/controls?$scopeQuery&provider=${Uri.encode(provider)}&wake=false&refresh=true",
+                                            timeoutSeconds = 30)
+                                    }.onFailure { err ->
+                                        if (err is CancellationException) throw err
+                                        Log.w("EnabledLocalCliStartup", "Control catalog observation failed for ${agent.name} (${runtime.id})", err)
+                                    }
                                 }
-                            }
-                            if (agent == AgentKind.AGY && stillRequested()) {
-                                runCatching {
-                                    session.call("/api/v2/agy/account?profile=${Uri.encode(profile)}&runtimeId=${Uri.encode(runtime.id)}",
-                                        timeoutSeconds = 20)
-                                }.onFailure { err ->
-                                    if (err is CancellationException) throw err
+                                if (agent == AgentKind.AGY && stillRequested()) {
+                                    runCatching {
+                                        session.call("/api/v2/agy/account?profile=${Uri.encode(profile)}&runtimeId=${Uri.encode(runtime.id)}",
+                                            timeoutSeconds = 20)
+                                    }.onFailure { err ->
+                                        if (err is CancellationException) throw err
+                                    }
                                 }
                             }
                         }
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (failure: Exception) {
+                        failed = true
+                        if (stillRequested()) {
+                            failedAt = android.os.SystemClock.elapsedRealtime()
+                            Log.e("EnabledLocalCliStartup", "Enabled ${agent.name} startup failed (${runtime.id})", failure)
+                        }
                     }
-                } catch (cancelled: CancellationException) { throw cancelled }
-                catch (failure: Exception) {
-                    failed = true
-                    attempted.remove(agent)
-                    failedAt[agent] = android.os.SystemClock.elapsedRealtime()
-                    Log.e("EnabledLocalCliStartup", "Enabled ${agent.name} startup failed (${runtime.id})", failure)
                 }
+                // Completion is a non-conflated event: a stale flight cannot
+                // mark the newly selected environment as failed or suppress its wake.
+                task.invokeOnCompletion { cause ->
+                    completions.trySend(EnabledCliStartCompletion(agent, revision,
+                        failed || cause != null, failedAt ?: cause?.let { android.os.SystemClock.elapsedRealtime() }))
+                    // Idle scheduling also needs to observe a newly bound owner,
+                    // including an old scope whose native launch settled late.
+                    signal.changed()
+                }
+                task.start()
             }
-            starting[agent] = task
-            // A scope/enable transition may have occurred in-flight. Reconcile
-            // after actual completion without tight-looping on failure.
-            task.invokeOnCompletion { if (!failed) signal.requestAdmission() }
-            task.start()
         }
-    }
+    } finally { completions.close() }
 }

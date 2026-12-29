@@ -23,12 +23,31 @@ class AndroidCliSleepSchedulerTest {
             "agyHub":[{"runtimeId":"app:linux:a","profile":"work","generation":5,"phase":"starting","bound":true}],
             "dsh":{"instances":[{"runtimeId":"app:linux:a","profile":"work","generation":"dsh-1","phase":"live"}]}
         }""")
-        val owners = extractLiveLocalOwners(inventory, "app:linux:a", "work")
-        assertEquals(setOf("7", "8", "oc-10", "5", "dsh-1"), owners.map { it.generation }.toSet())
-        val codex = owners.single { it.provider == "codex" }
+        val owners = extractLiveLocalOwners(inventory, "work")
+        assertEquals(setOf("7", "9", "8", "oc-10", "5", "dsh-1"), owners.map { it.generation }.toSet())
+        val codex = owners.single { it.provider == "codex" && it.runtimeId == "app:linux:a" }
         assertFalse(codex.policyKey == codex.copy(generation = "12").policyKey)
         assertFalse(codex.policyKey == codex.copy(runtimeId = "app:linux:b").policyKey)
         assertFalse(codex.policyKey == codex.copy(profile = "other").policyKey)
+
+        val otherRuntime = owners.single { it.generation == "9" }
+        val focus = CliSleepProtection("codex", "app:linux:b", mapOf("app:linux:a" to setOf("claude")))
+        assertFalse(focus.protects(codex))
+        assertTrue(focus.protects(otherRuntime))
+        assertTrue(focus.protects(owners.single { it.provider == "claude" }))
+        assertFalse(focus.protects(owners.single { it.provider == "opencode" }))
+        assertTrue(CliSleepProtection(leasedProviders = mapOf("" to setOf("codex"))).protects(codex))
+        assertTrue(CliSleepProtection(leasedProviders = mapOf("" to setOf("codex"))).protects(otherRuntime))
+
+        // After selecting B, the actual A owner remains eligible; it isn't
+        // converted into another stop against the focused B generation.
+        val plan = CliSleepPolicyEngine().evaluate(CliSleepSnapshot(
+            nowMs = 10, strategy = AppRuntimeStrategy.MEMORY, foreground = true,
+            backgroundSinceMs = null, pressure = true, startupWindowUntilMs = null,
+            focusedProvider = null, protectedProviders = owners.filter(focus::protects).map { it.policyKey }.toSet(),
+            hostBusy = false, liveProviders = owners.map { it.policyKey }.toSet()))
+        assertTrue(codex.policyKey in plan.dueProviders)
+        assertFalse(otherRuntime.policyKey in plan.dueProviders)
     }
 
     @Test

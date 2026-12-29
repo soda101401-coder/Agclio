@@ -141,15 +141,16 @@ private suspend fun LocalServerManager.publishResidencyActivityLoop(
         } ?: signal.window.value
         val now = SystemClock.elapsedRealtime()
         val activeRuntimeId = RuntimeEnvironments.current(context).id
-        val focus = if (headless != null) headless.focusedProvider?.let { provider ->
-            JSONObject().put("provider", provider).put("runtimeId", headless.runtimeId).put("profile", headless.profile)
+        val focus = if (headless != null) headless.protection.focusedProvider?.let { provider ->
+            JSONObject().put("provider", provider).put("runtimeId", headless.protection.focusedRuntimeId).put("profile", headless.profile)
         } else signal.focus.value?.takeIf { it.profile == profile && !it.remote }?.let { f ->
             JSONObject()
                 .put("provider", f.agent?.name?.lowercase(Locale.ROOT) ?: JSONObject.NULL)
                 .put("runtimeId", f.runtimeId)
                 .put("profile", f.profile)
         }
-        val protectedProviders = headless?.protectedProviders ?: ProviderFocusLeaseStore.protectedProviders(activeRuntimeId)
+        val protectedProviders = headless?.protection?.providersForRuntime(activeRuntimeId)?.sorted()
+            ?: ProviderFocusLeaseStore.protectedProviders(activeRuntimeId)
         val external = platformHostHasActiveWork()
         val body = JSONObject()
             .put("profile", profile)

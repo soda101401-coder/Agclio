@@ -200,12 +200,13 @@ internal data class CliSleepOwner(val provider: String, val runtimeId: String, v
 }
 
 /** Use only observed native ownership, not provider-level liveness or a guessed current instance. */
-internal fun extractLiveLocalOwners(inventory: JSONObject, runtimeId: String, profile: String): List<CliSleepOwner> = buildList {
+internal fun extractLiveLocalOwners(inventory: JSONObject, profile: String): List<CliSleepOwner> = buildList {
     fun rows(array: org.json.JSONArray?, provider: String, runtimeField: String, live: (JSONObject) -> Boolean) {
         if (array == null) return
         for (i in 0 until array.length()) {
             val row = array.optJSONObject(i) ?: continue
-            if (!live(row) || row.optString(runtimeField) != runtimeId || row.optString("profile") != profile) continue
+            val runtimeId = row.optString(runtimeField).takeIf(String::isNotBlank) ?: continue
+            if (!live(row) || row.optString("profile") != profile) continue
             val generation = when (val value = row.opt("generation")) {
                 is String -> value.takeIf(String::isNotBlank)
                 is Number -> value.toLong().takeIf { it > 0L }?.toString()
@@ -231,6 +232,31 @@ internal fun extractLiveLocalOwners(inventory: JSONObject, runtimeId: String, pr
     }
 }.distinct()
 
+/** UI leases keep their real runtime owner even while a different Linux default is selected. */
+internal data class CliSleepProtection(
+    val focusedProvider: String? = null,
+    val focusedRuntimeId: String? = null,
+    val leasedProviders: Map<String, Set<String>> = emptyMap(),
+) {
+    fun providersForRuntime(runtimeId: String): Set<String> =
+        leasedProviders[runtimeId].orEmpty() + leasedProviders[""].orEmpty()
+
+    fun protects(owner: CliSleepOwner): Boolean =
+        (focusedProvider == owner.provider && focusedRuntimeId == owner.runtimeId) ||
+            owner.provider in providersForRuntime(owner.runtimeId)
+}
+
+internal fun captureCliSleepProtection(profile: String): CliSleepProtection {
+    val focus = LocalAgentLifecycleSignal.focus.value?.takeIf {
+        it.profile == profile && !it.remote && it.runtimeId.isNotBlank() && it.runtimeId.none(Char::isISOControl)
+    }
+    return CliSleepProtection(
+        focus?.agent?.let(ProviderFocusLeaseStore::providerWireId), focus?.runtimeId,
+        ProviderFocusLeaseStore.activeLeases.value.values.groupBy { it.runtimeId }
+            .mapValues { (_, leases) -> leases.mapTo(mutableSetOf()) { it.provider } },
+    )
+}
+
 private const val SLEEP_TAG = "AndroidCliSleep"
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -254,6 +280,7 @@ internal suspend fun LocalServerManager.runAndroidCliSleepScheduler(
         signal.window,
         signal.focus,
         signal.revision,
+        signal.admission,
         signal.startupWindowUntilMs,
         signal.trimMemoryEvents,
         RuntimeSharedBridgeScope.selected,
@@ -296,21 +323,16 @@ internal suspend fun LocalServerManager.runAndroidCliSleepScheduler(
             val window = headless?.let {
                 LocalAgentLifecycleSignal.Window(it.foreground, it.backgroundSince, it.pressure)
             } ?: signal.window.value
-            val focus = signal.focus.value?.takeIf {
-                headless == null && it.profile == profile && !it.remote
-            }
-            val protectedProviders = if (headless == null) {
-                ProviderFocusLeaseStore.protectedProviders(activeRuntimeId).toSet()
-            } else {
-                headless?.protectedProviders.orEmpty().toSet()
-            }
+            val protection = headless?.protection ?: captureCliSleepProtection(profile)
 
+            // The same native host retains work in previously selected Linux
+            // environments. Scope each idle decision to observed owner identity.
             val owners = withContext(Dispatchers.IO) {
-                runCatching { extractLiveLocalOwners(session.serviceInventory(), activeRuntimeId, profile) }
-                    .getOrElse { emptyList() }
+                try { extractLiveLocalOwners(session.serviceInventory(), profile) }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { emptyList() }
             }.associateBy(CliSleepOwner::policyKey)
-            val focusedProvider = headless?.focusedProvider ?: focus?.agent?.name?.lowercase(Locale.ROOT)
-            val protectedKeys = owners.values.filter { it.provider == focusedProvider || it.provider in protectedProviders }
+            val protectedKeys = owners.values.filter(protection::protects)
                 .mapTo(mutableSetOf(), CliSleepOwner::policyKey)
 
             val now = SystemClock.elapsedRealtime()
@@ -335,10 +357,9 @@ internal suspend fun LocalServerManager.runAndroidCliSleepScheduler(
                     AgentPersistentStorage.configuredProfile(context) != profile || RuntimeEnvironments.current(context).id != activeRuntimeId ||
                     RuntimeSharedBridgeScope.selected.value != headless) break
                 val owner = owners[key] ?: continue
+                if (platformHostHasActiveWork()) break
                 if (headless == null && signal.window.value.foreground &&
-                    (signal.focus.value?.let { it.profile == profile && it.runtimeId == activeRuntimeId && !it.remote &&
-                        it.agent?.name?.lowercase(Locale.ROOT) == owner.provider } == true ||
-                        ProviderFocusLeaseStore.isProtected(owner.provider, owner.runtimeId))) continue
+                    captureCliSleepProtection(profile).protects(owner)) continue
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
                         session.stopIdleCli(
