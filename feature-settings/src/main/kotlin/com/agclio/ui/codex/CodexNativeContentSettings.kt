@@ -6,6 +6,9 @@ import com.agclio.data.agent.codex.CodexSkillInstallReceipt
 import com.agclio.data.agent.codex.CodexExtensionReceiptCursor
 import com.agclio.data.agent.codex.currentExtensionReceiptId
 import com.agclio.data.agent.codex.observeSkillInstallReceipts
+import com.agclio.data.agent.codex.CodexSkillInventoryChange
+import com.agclio.data.agent.codex.observeNativeSkillInventoryChanges
+import com.agclio.data.agent.codex.readNativeSkillInventoryChange
 import com.agclio.data.agent.codex.readSkillInstallInventory
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsButton
@@ -51,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -66,12 +70,15 @@ internal fun CodexNativeSkillsPanel(backend: CodexSessionFacade, inventoryRevisi
     val readMutex = remember(backend, settingsTarget) { Mutex() }
     val receiptCursor = remember(backend, settingsTarget) { CodexExtensionReceiptCursor(backend.currentExtensionReceiptId()) }
     var installReceipt by remember(backend, settingsTarget) { mutableStateOf<CodexSkillInstallReceipt?>(null) }
-    suspend fun readInventory(receipt: CodexSkillInstallReceipt? = null) {
+    suspend fun readInventory(receipt: CodexSkillInstallReceipt? = null, change: CodexSkillInventoryChange? = null) {
         error = null
         // If an entry/mutation read already started after this receipt, do not read twice.
         val readingReceiptId = receipt?.receiptId ?: backend.currentExtensionReceiptId()
-        val result = if (receipt == null) backend.nativeSkills(settingsTarget = settingsTarget)
-            else backend.readSkillInstallInventory(receipt, settingsTarget)
+        val result = when {
+            change != null -> backend.readNativeSkillInventoryChange(change, settingsTarget)
+            receipt != null -> backend.readSkillInstallInventory(receipt, settingsTarget)
+            else -> backend.nativeSkills(settingsTarget = settingsTarget)
+        }
         currentCoroutineContext().ensureActive()
         result.onSuccess { inventory ->
             if (inventory != null) {
@@ -83,16 +90,21 @@ internal fun CodexNativeSkillsPanel(backend: CodexSessionFacade, inventoryRevisi
             receipt?.let(receiptCursor::consume)
         }
     }
-    suspend fun reload(receipt: CodexSkillInstallReceipt? = null) = readMutex.withLock {
+    suspend fun reload(receipt: CodexSkillInstallReceipt? = null, change: CodexSkillInventoryChange? = null) = readMutex.withLock {
         if (receipt != null && !receiptCursor.needsRead(receipt)) return@withLock
         busy = true
-        try { readInventory(receipt) } finally { busy = false }
+        try { readInventory(receipt, change) } finally { busy = false }
     }
     LaunchedEffect(backend, inventoryRevision, settingsTarget) { reload() }
     LaunchedEffect(backend, settingsTarget) {
         backend.observeSkillInstallReceipts(settingsTarget).collectLatest { receipt ->
             installReceipt = receipt
             if (receipt != null) reload(receipt)
+        }
+    }
+    LaunchedEffect(backend, settingsTarget) {
+        backend.observeNativeSkillInventoryChanges(settingsTarget).collect { change ->
+            reload(change = change)
         }
     }
     val pendingReceipt = installReceipt?.takeIf { receipt -> receipt.needsDiscovery &&

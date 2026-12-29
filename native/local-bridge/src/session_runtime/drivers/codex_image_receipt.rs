@@ -37,7 +37,7 @@ pub(super) fn message(item: &Value, turn_id: Option<&str>, cwd: Option<&str>, st
     }
     let tool = ToolRecord {
         id: id.to_owned(),
-        kind: "mcp".to_owned(),
+        kind: "generate_image".to_owned(),
         name: "imageGeneration".to_owned(),
         status,
         command: item["revisedPrompt"].as_str().map(str::to_owned),

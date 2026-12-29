@@ -948,32 +948,39 @@ impl ProviderDriver for CodexDriver {
         &'a self,
         ctx: &'a DriverContext,
         key: &'a SessionKey,
-        mut params: Value,
+        params: Value,
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             let scoped = self.session_context(ctx, key, false)?;
             let ctx = &scoped;
-            if !params.is_object() {
-                params = json!({});
+            if self.store.snapshot(key).is_some_and(|s| matches!(s.run_state.phase,
+                RunPhase::Starting | RunPhase::Running | RunPhase::WaitingApproval | RunPhase::Cancelling)) {
+                return Err(DriverError::conflict("请先停止 Codex 当前回复。"));
             }
-            params["threadId"] = json!(key.conversation_id);
-            let has_before_turn = params.get("beforeTurnId").is_some();
-            let mut reply = self
-                .rpc(
-                    ctx,
-                    "thread/rollback",
-                    params.clone(),
-                    Duration::from_secs(30),
-                )
-                .await?;
-            if reply["success"] != true && (is_method_not_found(&reply) || has_before_turn) {
-                let fallback = self
-                    .rpc(ctx, "thread/revert", params, Duration::from_secs(30))
-                    .await?;
-                if fallback["success"] == true || is_method_not_found(&reply) {
-                    reply = fallback;
+            let before = if let Some(id) = params.get("beforeTurnId") {
+                id.as_str().filter(|id| !id.is_empty()).ok_or_else(|| DriverError::bad_request("Invalid Codex turn ID"))?.to_owned()
+            } else {
+                // Compatibility with older public callers that supplied an exact count:
+                // resolve the boundary from native descending history, never local message order.
+                let count = params["numTurns"].as_u64().filter(|n| (1..=100).contains(n))
+                    .ok_or_else(|| DriverError::bad_request("Codex revert requires beforeTurnId or 1–100 numTurns"))? as usize;
+                let (turns, _) = self.native_history_page(ctx, key, count, None).await?;
+                if turns.len() != count || turns.iter().any(|turn| !matches!(turn["status"].as_str(), Some("completed" | "failed" | "interrupted" | "cancelled" | "canceled"))) {
+                    return Err(DriverError::conflict("Cannot confirm Codex revert boundary"));
                 }
-            }
+                let ids: Option<Vec<&str>> = turns.iter().map(|turn| turn["id"].as_str().filter(|id| !id.is_empty())).collect();
+                let ids = ids.ok_or_else(|| DriverError::conflict("Cannot confirm Codex revert boundary"))?;
+                if ids.iter().collect::<std::collections::HashSet<_>>().len() != count {
+                    return Err(DriverError::conflict("Cannot confirm Codex revert boundary"));
+                }
+                ids[count-1].to_owned()
+            };
+            // The actual protocol uses beforeTurnId. Sending a legacy unknown
+            // method can return an uncorrelated error without an RPC ID, so
+            // never probe a destructive operation or retry an unknown outcome.
+            let reply = self.rpc(ctx, "thread/revert", json!({
+                "threadId": key.conversation_id, "beforeTurnId": before
+            }), Duration::from_secs(30)).await?;
             extract_rpc_result(&reply)?;
             Ok(reply)
         })

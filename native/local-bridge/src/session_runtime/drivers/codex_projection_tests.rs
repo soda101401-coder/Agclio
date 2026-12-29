@@ -384,6 +384,7 @@ fn image_generation_receipt_uses_existing_workspace_delivery_without_image_paylo
     let history = build_codex_snapshot(&key, &json!({"thread":{"cwd":"/project","turns":[{"id":"t","items":[item]}]}}));
     let msg = &history.messages[0];
     assert_eq!(msg.tool_calls[0].status, "SUCCESS");
+    assert_eq!(msg.tool_calls[0].kind, "generate_image");
     assert_eq!(msg.meta["presentedFiles"][0]["path"], "/project/output.png");
     assert!(!serde_json::to_string(msg).unwrap().contains("private-image-bytes"));
     {
@@ -420,4 +421,32 @@ fn image_generation_live_receipt_replaces_started_item() {
     assert_eq!(snapshot.messages.len(), 1);
     assert_eq!(snapshot.messages[0].tool_calls[0].status,"SUCCESS");
     assert_eq!(snapshot.messages[0].meta["presentedFiles"][0]["path"],"/project/img.png");
+}
+
+
+#[test]
+fn native_auth_recovery_updates_only_its_exact_active_turn() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Codex, "auth-recovery").unwrap();
+    let notify = |method: &str, mut params: Value| {
+        params["threadId"] = json!("auth-recovery");
+        project_codex_bridge_frame(&store, "default", &json!({"type":"bridge_line","payload":{"method":method,"params":params}}));
+    };
+    notify("turn/started", json!({"turn":{"id":"current"}}));
+    notify("modelProvider/authRecoveryStarted", json!({"turnId":"old","provider":"openai"}));
+    assert!(store.snapshot(&key).unwrap().run_state.status_text.is_none());
+    notify("modelProvider/authRecoveryStarted", json!({"turnId":"current","provider":"openai"}));
+    let state = store.snapshot(&key).unwrap().run_state;
+    assert_eq!(state.phase, RunPhase::Running);
+    assert_eq!(state.active_turn_id.as_deref(), Some("current"));
+    assert_eq!(state.status_text.as_deref(), Some("正在恢复模型认证"));
+    notify("thread/status/changed", json!({"status":{"type":"active"}}));
+    assert!(store.snapshot(&key).unwrap().run_state.status_text.is_some());
+    notify("modelProvider/authRecoveryCompleted", json!({"turnId":"old","provider":"openai"}));
+    assert!(store.snapshot(&key).unwrap().run_state.status_text.is_some());
+    notify("modelProvider/authRecoveryCompleted", json!({"turnId":"current","provider":"openai"}));
+    assert!(store.snapshot(&key).unwrap().run_state.status_text.is_none());
+    notify("turn/completed", json!({"turn":{"id":"current","status":"completed"}}));
+    notify("modelProvider/authRecoveryStarted", json!({"turnId":"current","provider":"openai"}));
+    assert!(store.snapshot(&key).unwrap().run_state.status_text.is_none());
 }

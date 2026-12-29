@@ -1,6 +1,8 @@
 use super::*;
 use crate::codex_stdio::requests::NativeRequests;
 
+const AUTH_RECOVERY_LABEL: &str = "正在恢复模型认证";
+
 pub(crate) async fn project_owned_codex_frame(
     store: &SessionStore,
     profile: &str,
@@ -83,6 +85,26 @@ fn project_codex_bridge_frame_fenced(store: &SessionStore, profile: &str, frame:
     }
 
     match method {
+        "modelProvider/authRecoveryStarted" | "modelProvider/authRecoveryCompleted" => {
+            let Some(turn) = params["turnId"].as_str().filter(|id| !id.is_empty()) else { return; };
+            let Some(mut state) = store.inspect_snapshot(&key, |snapshot| snapshot.run_state.clone()) else { return; };
+            if state.active_turn_id.as_deref() != Some(turn)
+                || !matches!(state.phase, RunPhase::Running | RunPhase::Starting) {
+                return;
+            }
+            let before = state.clone();
+            if method == "modelProvider/authRecoveryStarted" {
+                state.status_text = Some(AUTH_RECOVERY_LABEL.to_owned());
+            } else if state.status_text.as_deref() == Some(AUTH_RECOVERY_LABEL) {
+                state.status_text = None;
+            } else { return; }
+            if state == before { return; }
+            // A delayed completion cannot overwrite another turn, phase, or owner.
+            let _ = store.apply_delta_if(&key, SessionDelta::RunStateChanged { run_state: state }, |current|
+                current.is_some_and(|s| s.run_state == before && owner.is_none_or(|(runtime, generation)|
+                    s.native_ext["codexOwner"]["runtimeId"].as_str() == Some(runtime)
+                    && s.native_ext["codexOwner"]["generation"].as_u64() == Some(generation))));
+        }
         "turn/started" => {
             let turn_id = params["turn"]["id"]
                 .as_str()
@@ -111,7 +133,8 @@ fn project_codex_bridge_frame_fenced(store: &SessionStore, profile: &str, frame:
                     if state.active_turn_id.is_some() && state.phase != RunPhase::Cancelling {
                         state.phase = if waiting_input || waiting_approval { RunPhase::WaitingApproval } else { RunPhase::Running };
                         state.status_text = if waiting_approval { Some("waitingOnApproval".to_owned()) }
-                            else if waiting_input { Some("waitingOnUserInput".to_owned()) } else { None };
+                            else if waiting_input { Some("waitingOnUserInput".to_owned()) }
+                            else { state.status_text.take().filter(|text| text == AUTH_RECOVERY_LABEL) };
                         apply(&key, SessionDelta::RunStateChanged { run_state: state });
                     }
                 }

@@ -13,6 +13,7 @@ async fn exercises_codex_lifecycle_attachments_config_and_native_actions() {
         rec.lock().unwrap().push((method.to_owned(), params));
         match method {
             "turn/start" => json!({"success":true,"result":{"turn":{"id":"thr-turn","items":[],"status":"inProgress"}}}),
+            "thread/turns/list" => json!({"success":true,"result":{"data":[{"id":"recent","status":"completed"}],"nextCursor":null}}),
             "thread/fork" => json!({ "success": true, "result": { "thread": { "id": "thr-forked" } } }),
             "thread/goal/get" => json!({"success":true,"result":{"goal":null}}),
             "thread/goal/set" => json!({"success":true,"result":{"goal":{"threadId":"thr-1","objective":"Ship","status":"active","tokenBudget":null,"tokensUsed":0,"timeUsedSeconds":0}}}),
@@ -77,6 +78,7 @@ async fn exercises_codex_lifecycle_attachments_config_and_native_actions() {
     let forked = driver.fork_session(&ctx, &key, json!({})).await.unwrap();
     assert_eq!(forked.key.conversation_id, "thr-forked");
     driver.compact_session(&ctx, &key, json!({})).await.unwrap();
+    store.apply_delta(&key, SessionDelta::RunStateChanged { run_state: RunState::default() });
     driver.revert_session(&ctx, &key, json!({ "numTurns": 1 })).await.unwrap();
 
     for (act, p) in [
@@ -111,7 +113,7 @@ async fn exercises_codex_lifecycle_attachments_config_and_native_actions() {
         "thread/unarchive",
         "thread/fork",
         "thread/compact/start",
-        "thread/rollback",
+        "thread/revert",
         "account/read",
         "account/login/start",
         "account/logout",
@@ -132,6 +134,10 @@ async fn exercises_codex_lifecycle_attachments_config_and_native_actions() {
     ] {
         assert!(methods.contains(&expected), "missing RPC {expected}");
     }
+
+    let revert_call = recorded.iter().find(|(m, _)| m == "thread/revert").unwrap();
+    assert_eq!(revert_call.1, json!({"threadId":"thr-1","beforeTurnId":"recent"}));
+    assert!(recorded.iter().all(|(m, _)| m != "thread/rollback"));
 
     let turn_call = recorded.iter().find(|(m, _)| m == "turn/start").unwrap();
     let input_arr = turn_call.1["input"].as_array().unwrap();
@@ -765,4 +771,31 @@ async fn shared_audio_path_takes_precedence_over_optional_inline_copy() {
         reference:true, base64:Some("AA==".into()), ..Default::default()
     }], &json!({}), None).await.unwrap();
     assert_eq!(input[1], json!({"type":"localAudio","path":"/runtime/uploads/song.mp3"}));
+}
+
+
+#[tokio::test]
+async fn generic_revert_calls_only_the_native_boundary_method() {
+    let calls: Arc<Mutex<Vec<(String, Value)>>> = Arc::new(Mutex::new(Vec::new()));
+    let rec = calls.clone();
+    let handler: MockRpcFn = Arc::new(move |method, params| {
+        rec.lock().unwrap().push((method.to_owned(), params));
+        match method {
+            "thread/turns/list" => json!({"success":true,"result":{"data":[
+                {"id":"latest","status":"completed"},{"id":"earlier","status":"completed"}
+            ],"nextCursor":null}}),
+            "thread/revert" => json!({"success":false,"error":"Codex RPC response timed out","outcome":"unknown"}),
+            _ => panic!("unexpected RPC {method}"),
+        }
+    });
+    let driver = CodexDriver::new(CodexSource::Mock(handler, None), SessionStore::new());
+    let ctx = DriverContext {profile:"default".to_owned(),..Default::default()};
+    let key = SessionKey::validated("default", ProviderId::Codex, "thread").unwrap();
+    assert!(driver.revert_session(&ctx, &key, json!({"beforeTurnId":"exact"})).await.is_err());
+    assert!(driver.revert_session(&ctx, &key, json!({"numTurns":2})).await.is_err());
+    let rows = calls.lock().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0], ("thread/revert".to_owned(),json!({"threadId":"thread","beforeTurnId":"exact"})));
+    assert_eq!(rows[1].0, "thread/turns/list");
+    assert_eq!(rows[2], ("thread/revert".to_owned(),json!({"threadId":"thread","beforeTurnId":"earlier"})));
 }

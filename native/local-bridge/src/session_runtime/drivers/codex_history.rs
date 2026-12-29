@@ -6,7 +6,7 @@ pub(super) const EXPORT_ACTION: &str = "thread/history/export";
 pub(super) const EDIT_ACTION: &str = "thread/history/edit";
 
 impl CodexDriver {
-    async fn native_history_page(
+    pub(super) async fn native_history_page(
         &self,
         ctx: &DriverContext,
         key: &SessionKey,

@@ -5,6 +5,9 @@ import com.agclio.data.session.ProviderId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -101,4 +104,53 @@ suspend fun CodexSessionFacade.readPluginInstallInventory(
     val (after, current) = settingsExtensionOwner(owner.conversationId, settingsTarget) ?: return@runCatching null
     if (after != owner || current.bindingId != expectedBindingId) return@runCatching null
     reply.getOrThrow()
+}.onFailure { if (it is CancellationException) throw it }
+
+
+// The source notification has no thread ID; it invalidates the inventory for
+// the native process, not the focused conversation. No session or process wake.
+class CodexSkillInventoryChange internal constructor(
+    internal val binding: RustCodexRuntime.Binding,
+    internal val cwd: String?,
+)
+
+internal fun isCodexSkillInventoryInvalidation(frame: JsonObject): Boolean =
+    frame.receiptScalar("type") == "bridge_line" &&
+        (frame["data"] as? JsonObject)?.receiptScalar("method") == "skills/changed"
+
+private fun CodexSessionFacade.selectedSkillBinding(settingsTarget: String): RustCodexRuntime.Binding? =
+    RustCodexRuntime.existingBinding(application, settingsTarget)?.takeIf {
+        settingsTarget == mcpSettingsTarget() && it.runtime.id == settingsTarget
+    }
+
+@OptIn(ExperimentalCoroutinesApi::class)
+fun CodexSessionFacade.observeNativeSkillInventoryChanges(settingsTarget: String): Flow<CodexSkillInventoryChange> =
+    RustCodexRuntime.bindingRevision.map { selectedSkillBinding(settingsTarget) }.distinctUntilChanged()
+        .flatMapLatest { binding ->
+            if (binding == null) flowOf<CodexSkillInventoryChange>() else flow {
+                client.eventsOnBinding(-1L, binding).collect { event ->
+                    if (event is CodexSocketEvent.Frame && isCodexSkillInventoryInvalidation(event.frame) &&
+                        selectedSkillBinding(settingsTarget)?.bindingId == binding.bindingId) {
+                        emit(CodexSkillInventoryChange(binding, nativePluginSettingsCwd(binding)))
+                    }
+                }
+            }
+        }.conflate()
+
+/** Read once from the same selected existing binding, even when no chat exists. */
+suspend fun CodexSessionFacade.readNativeSkillInventoryChange(
+    change: CodexSkillInventoryChange, settingsTarget: String,
+): Result<List<CodexSessionFacade.NativeSkill>?> = runCatching {
+    val binding = change.binding
+    fun current() = selectedSkillBinding(settingsTarget)?.bindingId == binding.bindingId &&
+        nativePluginSettingsCwd(binding) == change.cwd
+    if (!current()) return@runCatching null
+    val response = runCatching {
+        client.readOnBinding(binding, "skills/list", buildJsonObject {
+            change.cwd?.let { put("cwds", JsonArray(listOf(JsonPrimitive(it)))) }
+            put("forceReload", false)
+        }, timeoutMs = 7_000L)
+    }.onFailure { if (it is CancellationException) throw it }
+    if (!current()) return@runCatching null
+    decodeCodexNativeSkillsInventory(response.getOrThrow(), exactCwd = change.cwd)
 }.onFailure { if (it is CancellationException) throw it }

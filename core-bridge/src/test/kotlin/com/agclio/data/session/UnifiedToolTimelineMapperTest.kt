@@ -35,6 +35,13 @@ class UnifiedToolTimelineMapperTest {
     }
 
     @Test
+    fun nativeCodexImageReceiptUsesTheImageCard() {
+        val record = ToolRecord(id = "img", kind = "generate_image", name = "imageGeneration", status = "completed")
+        assertEquals(ToolType.GENERATE_IMAGE, record.toToolCall().toolType)
+        assertEquals(ToolType.MCP, UnifiedToolTimelineMapper.resolveToolType("mcp", "imageGeneration"))
+    }
+
+    @Test
     fun agyNativeStepKindsSelectExistingActionSemanticsWithoutReadingTheDisplayTitle() {
         val expected = mapOf(
             "view_file" to ToolType.VIEW_FILE,

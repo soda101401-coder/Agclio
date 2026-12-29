@@ -20,6 +20,16 @@ class CodexSkillInstallReceiptTest {
            }
         }""") as JsonObject
 
+    @Test fun onlyNativeSkillsChangedInvalidatesWithoutAThread() {
+        fun frame(text: String) = Json.parseToJsonElement(text) as JsonObject
+        assertTrue(isCodexSkillInventoryInvalidation(frame(
+            """{"type":"bridge_line","data":{"method":"skills/changed","params":{}}}""")))
+        assertFalse(isCodexSkillInventoryInvalidation(frame(
+            """{"type":"bridge_line","data":{"method":"account/rateLimits/updated","params":{}}}""")))
+        assertFalse(isCodexSkillInventoryInvalidation(frame(
+            """{"type":"bridge_state","data":{"method":"skills/changed"}}""")))
+    }
+
     @Test fun exactNewReceiptRefreshesOnlyOnce() {
         val receipt = requireNotNull(decodeCodexSkillInstallReceipt(ext(), owner))
         val seen = CodexExtensionReceiptCursor()
