@@ -510,7 +510,7 @@ class VoiceModeSessionController(
                         _state.update {
                             it.copy(
                                 phase = VoiceSessionPhase.ERROR,
-                                error = null,
+                                error = dState.error,
                                 needsVoiceModelSetup = true,
                                 inputAmplitude = 0f,
                                 outputAmplitude = 0f,
@@ -612,7 +612,10 @@ class VoiceModeSessionController(
                 autoStopOnSilence = settings.autoSendOnSilence,
                 allowAutoFallback = auto,
             )
-        val config = baseConfig.copy(silenceAutoStopMs = DictationRequestConfig.VOICE_CALL_SILENCE_AUTO_STOP_MS)
+        val config = baseConfig.copy(
+            silenceAutoStopMs = DictationRequestConfig.VOICE_CALL_SILENCE_AUTO_STOP_MS,
+            requestedProvider = settings.voiceModeSttProvider,
+        )
         dictationController.startWithConfig(
             config = config,
             onPartial = { partial -> _state.update { it.copy(userTranscript = partial) } },

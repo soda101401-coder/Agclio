@@ -34,8 +34,13 @@ data class DictationRequestConfig(
     val hardwareAecEnabled: Boolean,
     val autoStopOnSilence: Boolean = false,
     val allowAutoFallback: Boolean = false,
-    val silenceAutoStopMs: Long = DEFAULT_SILENCE_AUTO_STOP_MS
+    val silenceAutoStopMs: Long = DEFAULT_SILENCE_AUTO_STOP_MS,
+    // User intent survives AUTO resolving to SYSTEM_OFFLINE or a later provider.
+    val requestedProvider: SttProviderKind = provider,
 ) {
+    internal val permitsStandardSystemFallback: Boolean
+        get() = provider == SttProviderKind.SYSTEM_OFFLINE && requestedProvider == SttProviderKind.AUTO
+
     companion object {
         const val DEFAULT_SILENCE_AUTO_STOP_MS = 1_200L
         const val VOICE_CALL_SILENCE_AUTO_STOP_MS = 550L
@@ -69,6 +74,7 @@ class VoiceDictationController(
     val amplitudeFlow: StateFlow<Float> = _amplitudeFlow.asStateFlow()
 
     internal var speechRecognizer: SpeechRecognizer? = null
+    @Volatile internal var systemStopGate: OfflineSpeechStopGate? = null
     internal var stopSystemListening: (() -> Unit)? = null
     internal var speechPreparationTimeout: Runnable? = null
     private var audioEngine: DuplexAudioEngine? = null
@@ -97,7 +103,7 @@ class VoiceDictationController(
         VoicePreferences.init(appContext)
         val s = VoicePreferences.settings.value
         val config = if (s.dictationProvider == SttProviderKind.AUTO) {
-            resolveAutoConfig?.invoke(false) ?: DictationRequestConfig(
+            (resolveAutoConfig?.invoke(false) ?: DictationRequestConfig(
                 provider = SttProviderKind.SYSTEM_OFFLINE,
                 baseUrl = s.dictationBaseUrl,
                 model = s.dictationModel,
@@ -107,7 +113,7 @@ class VoiceDictationController(
                 hardwareAecEnabled = s.hardwareAecEnabled,
                 autoStopOnSilence = false,
                 allowAutoFallback = true
-            )
+            )).copy(requestedProvider = SttProviderKind.AUTO)
         } else {
             DictationRequestConfig(
                 provider = s.dictationProvider,
@@ -130,7 +136,15 @@ class VoiceDictationController(
         onError: (String) -> Unit = {}
     ) {
         cancel()
-        activeConfig = config
+        val resolved = if (config.provider == SttProviderKind.AUTO) {
+            (resolveAutoConfig?.invoke(config.autoStopOnSilence)
+                ?.takeIf { it.provider != SttProviderKind.AUTO }
+                ?: config.copy(provider = SttProviderKind.SYSTEM_OFFLINE, allowAutoFallback = false))
+                .copy(requestedProvider = config.requestedProvider)
+        } else config
+        val stopGate = if (resolved.provider == SttProviderKind.SYSTEM_OFFLINE) OfflineSpeechStopGate() else null
+        systemStopGate = stopGate
+        activeConfig = resolved
         onPartialCallback = onPartial
         onFinalCallback = onFinal
         onErrorCallback = onError
@@ -140,28 +154,17 @@ class VoiceDictationController(
         _amplitudeFlow.value = 0f
         _state.value = DictationState(isRecording = true, partialText = "", amplitude = 0f, error = null)
 
-        when (config.provider) {
-            SttProviderKind.AUTO -> {
-                val resolved = resolveAutoConfig?.invoke(config.autoStopOnSilence)
-                    ?.takeIf { it.provider != SttProviderKind.AUTO }
-                    ?: config.copy(provider = SttProviderKind.SYSTEM_OFFLINE, allowAutoFallback = false)
-                activeConfig = resolved
-                when (resolved.provider) {
-                    SttProviderKind.SYSTEM_OFFLINE -> startSystemRecognizer(resolved)
-                    SttProviderKind.AGY_NATIVE -> startAgyCapture(resolved)
-                    SttProviderKind.CLAUDE_NATIVE -> startClaudeCapture(resolved)
-                    SttProviderKind.APP_LOCAL, SttProviderKind.OPENAI_COMPATIBLE -> startBufferedCapture(resolved)
-                    SttProviderKind.AUTO -> startSystemRecognizer(resolved.copy(provider = SttProviderKind.SYSTEM_OFFLINE))
-                }
-            }
-            SttProviderKind.SYSTEM_OFFLINE -> startSystemRecognizer(config)
-            SttProviderKind.AGY_NATIVE -> startAgyCapture(config)
-            SttProviderKind.CLAUDE_NATIVE -> startClaudeCapture(config)
-            SttProviderKind.APP_LOCAL, SttProviderKind.OPENAI_COMPATIBLE -> startBufferedCapture(config)
+        when (resolved.provider) {
+            SttProviderKind.AUTO, SttProviderKind.SYSTEM_OFFLINE -> startSystemRecognizer(resolved, checkNotNull(stopGate))
+            SttProviderKind.AGY_NATIVE -> startAgyCapture(resolved)
+            SttProviderKind.CLAUDE_NATIVE -> startClaudeCapture(resolved)
+            SttProviderKind.APP_LOCAL, SttProviderKind.OPENAI_COMPATIBLE -> startBufferedCapture(resolved)
         }
     }
 
     fun stop() {
+        // Capture the existing attempt before reading its mutable provider projection.
+        val systemOwner = systemStopGate
         val config = activeConfig ?: run {
             _amplitudeFlow.value = 0f
             _state.update { it.copy(isRecording = false, amplitude = 0f) }
@@ -170,9 +173,13 @@ class VoiceDictationController(
         when (config.provider) {
             SttProviderKind.AUTO,
             SttProviderKind.SYSTEM_OFFLINE -> {
+                val gate = systemOwner ?: return
+                if (activeConfig !== config || systemStopGate !== gate) return
+                gate.recordStop()
                 mainHandler.post {
-                    if (activeConfig !== config) return@post
-                    stopSystemListening?.invoke()
+                    if (activeConfig !== config || systemStopGate !== gate) return@post
+                    if (gate.stoppedBeforeListening()) finishStoppedSystemRecognition(config, gate)
+                    else stopSystemListening?.invoke()
                 }
             }
 
@@ -188,6 +195,7 @@ class VoiceDictationController(
         agyFrames?.cancel()
         agyFrames = null
         activeConfig = null
+        systemStopGate = null
         onPartialCallback = null
         onFinalCallback = null
         onErrorCallback = null
@@ -220,7 +228,7 @@ class VoiceDictationController(
         val p = onPartialCallback ?: return false
         val f = onFinalCallback ?: return false
         val e = onErrorCallback ?: {}
-        startWithConfig(fallback.copy(allowAutoFallback = false), p, f, e)
+        startWithConfig(fallback.copy(allowAutoFallback = false, requestedProvider = failed.requestedProvider), p, f, e)
         return true
     }
 
@@ -669,9 +677,9 @@ class VoiceDictationController(
 
     private fun silenceFramesFor(ms: Long): Int = (ms / 20L).toInt().coerceIn(15, 150)
 
-    internal fun finishNeedsModelSetup() {
+    internal fun finishNeedsModelSetup(reason: String? = null) {
         cleanupRecognizer()
-        _state.value = DictationState(isRecording = false, error = null, needsVoiceModelSetup = true)
+        _state.value = DictationState(isRecording = false, error = reason, needsVoiceModelSetup = true)
     }
 
     internal fun finishSystemError(message: String) {

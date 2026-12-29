@@ -81,6 +81,7 @@ internal fun BoxScope.ChatScreenVoiceHost(
 
     VoiceModelSetupGuideDialog(
         visible = voice.needsVoiceModelSetup,
+        reason = voice.voiceModelSetupReason,
         onOpenVoiceSettings = {
             voice.dismissVoiceModelGuide()
             onOpenVoiceSettings()

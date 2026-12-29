@@ -367,7 +367,7 @@ internal fun ChatVoiceOverlayHost(
                                     textAlign = TextAlign.Center
                                 )
                                 Text(
-                                    text = stringResource(R.string.voice_call_model_guide_body),
+                                    text = state.error ?: stringResource(R.string.voice_call_model_guide_body),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = secondaryInk,
                                     textAlign = TextAlign.Center

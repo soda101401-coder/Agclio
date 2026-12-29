@@ -434,12 +434,13 @@ internal fun voicePhaseLabelRes(phase: VoiceSessionPhase): Int = when (phase) {
 internal fun VoiceModelSetupGuideDialog(
     visible: Boolean,
     onOpenVoiceSettings: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    reason: String? = null,
 ) {
     if (!visible) return
     DsConfirmDialog(
         title = stringResource(R.string.voice_model_guide_title),
-        message = stringResource(R.string.voice_model_guide_body),
+        message = reason ?: stringResource(R.string.voice_model_guide_body),
         confirmLabel = stringResource(R.string.voice_model_guide_action),
         dismissLabel = stringResource(R.string.voice_model_guide_dismiss),
         onConfirm = onOpenVoiceSettings,

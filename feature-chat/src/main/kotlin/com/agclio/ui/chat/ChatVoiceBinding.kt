@@ -800,6 +800,7 @@ internal fun rememberChatVoiceBinding(
         },
         voiceEnabled = settings.voiceEnabled,
         needsVoiceModelSetup = settings.voiceEnabled && dictationState.needsVoiceModelSetup,
+        voiceModelSetupReason = dictationState.error,
         dismissVoiceModelGuide = { dictation.clearNeedsModelSetup() },
         toggleDiscussOnly = controller::toggleDiscussOnly
     )

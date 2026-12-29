@@ -39,6 +39,7 @@ class OfflineSpeechPackTest {
 
     @Test fun earlyStopWaitsForAndroidAndIsDispatchedOnce() {
         val gate = OfflineSpeechStopGate()
+        assertEquals(true, gate.startListening { })
         assertEquals(false, gate.requestStop())
         assertEquals(false, gate.requestStop())
         assertEquals(true, gate.ready())
@@ -48,14 +49,50 @@ class OfflineSpeechPackTest {
 
     @Test fun aReadyRecognizerStopsOnceButANaturallyFinishedTurnDoesNotStopAgain() {
         val ready = OfflineSpeechStopGate()
+        assertEquals(true, ready.startListening { })
         assertEquals(false, ready.ready())
         assertEquals(true, ready.requestStop())
         assertEquals(false, ready.requestStop())
 
         val ended = OfflineSpeechStopGate()
+        assertEquals(true, ended.startListening { })
         ended.ready()
         ended.ended()
         assertEquals(false, ended.requestStop())
         assertEquals(false, ended.ready())
+    }
+
+    @Test fun stopInPreparationPreventsAnyLateNativeStartOrReplacement() {
+        val gate = OfflineSpeechStopGate()
+        var starts = 0
+        gate.recordStop()
+        assertEquals(true, gate.stoppedBeforeListening())
+        assertEquals(false, gate.startListening { starts++ })
+        assertEquals(false, gate.prepareReplacement())
+        assertEquals(false, gate.ready())
+        assertEquals(0, starts)
+    }
+
+    @Test fun stopAfterAutoReplacementPreparedIsRetainedUntilNewDictation() {
+        val gate = OfflineSpeechStopGate()
+        var starts = 0
+        assertEquals(true, gate.startListening { starts++ })
+        assertEquals(true, gate.prepareReplacement())
+        gate.recordStop()
+        assertEquals(true, gate.stoppedBeforeListening())
+        assertEquals(false, gate.startListening { starts++ })
+        assertEquals(false, gate.prepareReplacement())
+        assertEquals(true, OfflineSpeechStopGate().startListening { starts++ })
+        assertEquals(2, starts)
+    }
+
+    @Test fun standardFallbackDependsOnRequestedAutoNotGenericFallbackFlag() {
+        val manual = DictationRequestConfig(SttProviderKind.SYSTEM_OFFLINE, "", "",
+            VoiceCredentialSlot.DICTATION_STT, "en-US", "", false)
+        assertEquals(false, manual.permitsStandardSystemFallback)
+        assertEquals(false, manual.copy(allowAutoFallback = true).permitsStandardSystemFallback)
+        val resolvedAuto = manual.copy(requestedProvider = SttProviderKind.AUTO)
+        assertEquals(true, resolvedAuto.permitsStandardSystemFallback)
+        assertEquals(false, resolvedAuto.copy(provider = SttProviderKind.APP_LOCAL).permitsStandardSystemFallback)
     }
 }

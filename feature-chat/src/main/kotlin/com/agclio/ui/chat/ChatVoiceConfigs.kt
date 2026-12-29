@@ -99,7 +99,8 @@ internal class ChatVoiceBinding(
     val voiceEnabled: Boolean = true,
     val needsVoiceModelSetup: Boolean = false,
     val dismissVoiceModelGuide: () -> Unit = {},
-    val toggleDiscussOnly: () -> Unit = {}
+    val toggleDiscussOnly: () -> Unit = {},
+    val voiceModelSetupReason: String? = null
 )
 
 internal suspend fun buildAgyVoiceTarget(
