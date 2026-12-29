@@ -4,6 +4,7 @@ package com.agclio.ui.settings
 
 import android.net.Uri
 import android.os.Environment
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -23,6 +25,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import com.agclio.data.backup.remote.BackupDecryptionException
+import com.agclio.data.backup.remote.BackupPassphraseRequiredException
+import com.agclio.data.backup.remote.BackupSourceReadException
+import com.agclio.data.backup.remote.RemoteBackupTransfer
 import com.agclio.data.backup.remote.GoogleDriveOAuth
 import com.agclio.data.backup.remote.RemoteBackupFiles
 import com.agclio.data.backup.remote.RemoteBackupItem
@@ -113,10 +119,12 @@ internal fun RemoteBackupSettingsSection(cardBg: Color) {
 
     val activeProfile = profile
     if (showArchivesSheet && activeProfile != null && activeProfile.isConfigured()) {
-        RemoteBackupArchivesSheet(
-            profile = activeProfile,
-            onDismiss = { showArchivesSheet = false },
-        )
+        key(activeProfile) {
+            RemoteBackupArchivesSheet(
+                profile = activeProfile,
+                onDismiss = { showArchivesSheet = false },
+            )
+        }
     }
 }
 
@@ -395,30 +403,37 @@ private fun RemoteBackupArchivesSheet(
     var pendingDownloadItem by remember { mutableStateOf<RemoteBackupItem?>(null) }
     var pendingDeleteItem by remember { mutableStateOf<RemoteBackupItem?>(null) }
 
-    fun download(item: RemoteBackupItem, passphrase: CharArray) {
-        val encrypted = RemoteBackupFiles.expectsEncryption(item.name)
-        busyMessage = if (encrypted) "正在下载并解密…" else "正在下载原始文件…"
+    fun download(item: RemoteBackupItem, passphrase: String = "") {
+        if (busyMessage != null) return
+        busyMessage = "正在下载并校验格式…"
         errorText = null
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
+            val chars = passphrase.toCharArray()
+            try {
+                val result = RemoteBackupTransfer.run(chars) { checkActive ->
                     val outDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
                         ?: File(context.cacheDir, "remote-backup-out")
-                    val target = RemoteBackupFiles.restoreTarget(outDir, item.name)
-                    RemoteBackupStore.downloadAndDecrypt(
+                    checkActive()
+                    RemoteBackupStore.downloadAndDecryptIntoDirectory(
                         storage = storage,
-                        remoteName = item.name,
-                        targetArchive = target,
-                        passphrase = passphrase,
+                        remoteItem = item,
+                        restoreDirectory = outDir,
+                        passphrase = chars,
                         scratchDir = File(context.cacheDir, "remote-backup"),
+                        checkActive = checkActive,
                     ).getOrThrow()
-                }.also { passphrase.fill('\u0000') }
-            }
-            busyMessage = null
-            result.onSuccess { file ->
-                AppToastHelper.showToast(if (encrypted) "已解密至：${file.name}" else "已下载原始文件：${file.name}")
-            }.onFailure {
-                errorText = it.message ?: if (encrypted) "下载或解密失败（请检查口令）" else "下载失败"
+                }
+                result.onSuccess { file ->
+                    AppToastHelper.showToast("已保存至：${file.name}")
+                }.onFailure {
+                    when {
+                        it is BackupPassphraseRequiredException && passphrase.isEmpty() -> pendingDownloadItem = item
+                        it is BackupDecryptionException -> errorText = "解密未完成，请核实口令与备份文件格式"
+                        else -> errorText = "未能保存所选远端文件，请检查连接与存储空间"
+                    }
+                }
+            } finally {
+                busyMessage = null
             }
         }
     }
@@ -427,9 +442,13 @@ private fun RemoteBackupArchivesSheet(
         loading = true
         errorText = null
         scope.launch {
-            val res = withContext(Dispatchers.IO) { storage.list() }
-            loading = false
-            res.onSuccess { items = it.filter { item -> RemoteBackupFiles.isBasename(item.name) } }.onFailure { errorText = it.message ?: "读取远端列表失败" }
+            try {
+                val res = RemoteBackupTransfer.run { storage.list().getOrThrow() }
+                res.onSuccess { items = it.filter { item -> RemoteBackupFiles.isBasename(item.name) } }
+                    .onFailure { errorText = "读取远端列表失败" }
+            } finally {
+                loading = false
+            }
         }
     }
 
@@ -468,31 +487,34 @@ private fun RemoteBackupArchivesSheet(
             DsHintBanner(text = "远端暂无备份文件，点击右上角上传按钮即可加密上传。", tone = DsStatusTone.NEUTRAL)
         } else {
             items.forEach { item ->
-                val encrypted = RemoteBackupFiles.expectsEncryption(item.name)
-                DsSettingsRow(
-                    title = item.name,
-                    subtitle = listOf(if (encrypted) "加密格式（下载后验证）" else "原始文件（不会解密）", formatBackupMeta(item)).filter { it.isNotEmpty() }.joinToString(" · "),
-                    icon = if (encrypted) DsRoundedIcons.Lock else DsRoundedIcons.Download,
-                    trailing = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                        ) {
-                            DsIconButton(
-                                icon = DsRoundedIcons.Download,
-                                label = if (encrypted) "下载解密" else "下载原文件",
-                                enabled = busyMessage == null,
-                                onClick = { if (encrypted) pendingDownloadItem = item else download(item, charArrayOf()) },
-                            )
-                            DsIconButton(
-                                icon = DsRoundedIcons.Delete,
-                                label = "删除",
-                                enabled = busyMessage == null,
-                                onClick = { pendingDeleteItem = item },
-                            )
-                        }
-                    },
-                )
+                key(item.remoteId) {
+                    val encrypted = RemoteBackupFiles.expectsEncryption(item.name)
+                    DsSettingsRow(
+                        title = RemoteBackupFiles.displayName(item.name),
+                        subtitle = listOf(if (encrypted) "加密后缀（下载后验证）" else "下载后识别文件格式",
+                            formatBackupMeta(item), itemIdentityHint(item, items)).filter { it.isNotEmpty() }.joinToString(" · "),
+                        icon = if (encrypted) DsRoundedIcons.Lock else DsRoundedIcons.Download,
+                        trailing = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                            ) {
+                                DsIconButton(
+                                    icon = DsRoundedIcons.Download,
+                                    label = if (encrypted) "下载解密" else "下载",
+                                    enabled = busyMessage == null,
+                                    onClick = { if (encrypted) pendingDownloadItem = item else download(item) },
+                                )
+                                DsIconButton(
+                                    icon = DsRoundedIcons.Delete,
+                                    label = "删除",
+                                    enabled = busyMessage == null,
+                                    onClick = { pendingDeleteItem = item },
+                                )
+                            }
+                        },
+                    )
+                }
             }
         }
     }
@@ -515,38 +537,36 @@ private fun RemoteBackupArchivesSheet(
                     AppToastHelper.showToast("口令至少需要 8 位字符")
                     return@DsInputDialog
                 }
+                if (busyMessage != null) return@DsInputDialog
                 pendingUploadUri = null
                 busyMessage = "正在分块加密并上传…"
                 errorText = null
                 scope.launch {
-                    val result = withContext(Dispatchers.IO) {
-                        val scratch = File(context.cacheDir, "remote-backup")
-                        scratch.mkdirs()
-                        val tempIn = File(scratch, "src-${System.currentTimeMillis()}.bin")
-                        val chars = trimmed.toCharArray()
-                        try {
-                            context.contentResolver.openInputStream(uri)?.use { input ->
-                                tempIn.outputStream().use { out -> input.copyTo(out) }
-                            } ?: error("无法读取所选文件")
-                            val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-                            RemoteBackupStore.uploadEncrypted(
-                                storage = storage,
-                                sourceArchive = tempIn,
-                                remoteName = "agclio-$stamp.tar.gz.agclbk",
-                                passphrase = chars,
-                                scratchDir = scratch,
-                            )
-                        } finally {
-                            chars.fill('\u0000')
-                            tempIn.delete()
+                    val chars = trimmed.toCharArray()
+                    try {
+                        val result = RemoteBackupTransfer.uploadSelected(
+                            storage = storage,
+                            scratchDir = File(context.cacheDir, "remote-backup"),
+                            passphrase = chars,
+                            displayName = {
+                                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME),
+                                    null, null, null)?.use { cursor ->
+                                    val column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                                    if (column >= 0 && cursor.moveToFirst() && !cursor.isNull(column))
+                                        cursor.getString(column) else null
+                                }
+                            },
+                            openSource = { context.contentResolver.openInputStream(uri) },
+                        )
+                        result.onSuccess {
+                            AppToastHelper.showToast("上传完成：${RemoteBackupFiles.displayName(it)}")
+                            reload()
+                        }.onFailure {
+                            errorText = if (it is BackupSourceReadException) "无法读取或复制所选文件，请重新选择"
+                                else "未确认上传完成，请刷新列表核实后再重试"
                         }
-                    }
-                    busyMessage = null
-                    result.onSuccess {
-                        AppToastHelper.showToast("上传完成：$it")
-                        reload()
-                    }.onFailure {
-                        errorText = it.message ?: "上传失败"
+                    } finally {
+                        busyMessage = null
                     }
                 }
             },
@@ -557,7 +577,8 @@ private fun RemoteBackupArchivesSheet(
         DsInputDialog(
             title = "输入解密口令",
             label = "备份口令",
-            supportingText = "解密后的文件将保存到应用下载目录。",
+            supportingText = listOf("解密后的文件将保存到应用下载目录。", formatBackupMeta(item), itemIdentityHint(item, items))
+                .filter(String::isNotBlank).joinToString("\n"),
             initialValue = "",
             secret = true,
             showPasswordDescription = "显示口令",
@@ -566,8 +587,13 @@ private fun RemoteBackupArchivesSheet(
             dismissLabel = "取消",
             onDismiss = { pendingDownloadItem = null },
             onConfirm = { pass ->
+                if (pass.trim().isEmpty()) {
+                    AppToastHelper.showToast("请输入备份口令")
+                    return@DsInputDialog
+                }
+                if (busyMessage != null) return@DsInputDialog
                 pendingDownloadItem = null
-                download(item, pass.trim().toCharArray())
+                download(item, pass.trim())
             },
         )
     }
@@ -575,21 +601,27 @@ private fun RemoteBackupArchivesSheet(
     pendingDeleteItem?.let { item ->
         DsConfirmDialog(
             title = "删除云端备份",
-            message = "确认永久删除远端文件 ${item.name}？",
+            message = listOf("确认永久删除远端文件 ${RemoteBackupFiles.displayName(item.name)}？", formatBackupMeta(item), itemIdentityHint(item, items))
+                .filter(String::isNotBlank).joinToString("\n"),
             confirmLabel = "删除",
             dismissLabel = "取消",
             destructive = true,
             onConfirm = {
+                if (busyMessage != null) return@DsConfirmDialog
                 pendingDeleteItem = null
                 busyMessage = "正在删除…"
+                errorText = null
                 scope.launch {
-                    val res = withContext(Dispatchers.IO) { storage.delete(item.name) }
-                    busyMessage = null
-                    res.onSuccess {
-                        AppToastHelper.showToast("已删除 ${item.name}")
-                        reload()
-                    }.onFailure {
-                        errorText = it.message ?: "删除失败"
+                    try {
+                        val res = RemoteBackupTransfer.run { storage.delete(item).getOrThrow() }
+                        res.onSuccess {
+                            AppToastHelper.showToast("已删除 ${RemoteBackupFiles.displayName(item.name)}")
+                            reload()
+                        }.onFailure {
+                            errorText = "未确认删除「${RemoteBackupFiles.displayName(item.name)}」，请刷新列表后核实"
+                        }
+                    } finally {
+                        busyMessage = null
                     }
                 }
             },
@@ -597,6 +629,10 @@ private fun RemoteBackupArchivesSheet(
         )
     }
 }
+
+private fun itemIdentityHint(item: RemoteBackupItem, items: List<RemoteBackupItem>): String =
+    if (items.any { RemoteBackupFiles.displayName(it.name) == RemoteBackupFiles.displayName(item.name) &&
+        it.remoteId != item.remoteId }) "同名文件 ID：${item.remoteId}" else ""
 
 private fun formatBackupMeta(item: RemoteBackupItem): String {
     val sizeText = when {

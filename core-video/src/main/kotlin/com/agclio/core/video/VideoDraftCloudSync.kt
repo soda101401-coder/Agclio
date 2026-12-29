@@ -2,6 +2,8 @@ package com.agclio.core.video
 
 import android.content.Context
 import com.agclio.data.backup.remote.RemoteBackupFiles
+import com.agclio.data.backup.remote.RemoteBackupItem
+import com.agclio.data.backup.remote.RemoteBackupProfile
 import com.agclio.data.backup.remote.RemoteBackupProvider
 import com.agclio.data.backup.remote.RemoteBackupStore
 import java.io.File
@@ -23,14 +25,26 @@ object VideoDraftCloudSync {
         val locationLabel: String,
     )
 
-    data class RemoteDraftItem(
-        val remoteName: String,
+    /** Own the exact listed remote object and memory-only target profile. No credentials in toString. */
+    class RemoteDraftItem internal constructor(
+        private val nativeItem: RemoteBackupItem,
         val planId: String,
         val mode: String, // "full" or "light"
-        val sizeBytes: Long,
-        val lastModifiedMs: Long,
+        private val targetOwner: RemoteBackupProfile,
     ) {
+        val remoteName: String get() = nativeItem.name
+        val remoteId: String get() = nativeItem.remoteId
+        val sizeBytes: Long get() = nativeItem.sizeBytes
+        val lastModifiedMs: Long get() = nativeItem.lastModifiedMs
         val encrypted: Boolean get() = RemoteBackupFiles.expectsEncryption(remoteName)
+
+        internal fun itemFor(profile: RemoteBackupProfile): RemoteBackupItem {
+            check(targetOwner == profile) { "云端存储配置已切换，请刷新草稿列表" }
+            return nativeItem
+        }
+
+        fun sameSelection(other: RemoteDraftItem): Boolean =
+            targetOwner == other.targetOwner && remoteId == other.remoteId
     }
 
     data class UploadDraftResult(
@@ -106,11 +120,10 @@ object VideoDraftCloudSync {
         rawItems.mapNotNull { item ->
             val parsed = parseRemoteFileName(item.name) ?: return@mapNotNull null
             RemoteDraftItem(
-                remoteName = item.name,
+                nativeItem = item,
                 planId = parsed.first,
                 mode = parsed.second,
-                sizeBytes = item.sizeBytes,
-                lastModifiedMs = item.lastModifiedMs,
+                targetOwner = profile,
             )
         }.sortedByDescending { it.lastModifiedMs }
     }
@@ -165,20 +178,20 @@ object VideoDraftCloudSync {
     suspend fun downloadAndRestoreDraft(
         context: Context,
         bridgeClient: VideoBridgeClient,
-        remoteName: String,
+        remoteItem: RemoteDraftItem,
         passphrase: CharArray,
         scope: VideoBridgeClient.Scope? = null,
     ): RestoreDraftResult = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
         val profile = requireProfile(appContext)
-        require(parseRemoteFileName(remoteName) != null) { "不支持的云端草稿文件名：$remoteName" }
+        val selected = remoteItem.itemFor(profile)
 
         val scratchDir = File(appContext.cacheDir, "video_cloud_sync").apply { mkdirs() }
         val tempZip = File(scratchDir, "download_${System.nanoTime()}.agclio-video.zip")
         try {
             RemoteBackupStore.downloadAndDecrypt(
                 storage = profile.toStorage(),
-                remoteName = remoteName,
+                remoteItem = selected,
                 targetArchive = tempZip,
                 passphrase = passphrase,
                 scratchDir = scratchDir,
@@ -188,7 +201,7 @@ object VideoDraftCloudSync {
             val unpacked = VideoDraftBundleCodec.unpackBundle(appContext, tempZip)
             val snapshot = bridgeClient.importSessionBundleJson(unpacked.recordJson, scope)
             RestoreDraftResult(
-                remoteName = remoteName,
+                remoteName = selected.name,
                 snapshot = snapshot,
                 mode = unpacked.mode,
                 restoredMediaCount = unpacked.restoredMediaCount,
@@ -199,10 +212,10 @@ object VideoDraftCloudSync {
         }
     }
 
-    suspend fun deleteRemoteDraft(context: Context, remoteName: String) = withContext(Dispatchers.IO) {
+    suspend fun deleteRemoteDraft(context: Context, remoteItem: RemoteDraftItem) = withContext(Dispatchers.IO) {
         val profile = requireProfile(context)
-        require(parseRemoteFileName(remoteName) != null) { "不支持的云端草稿文件名：$remoteName" }
-        profile.toStorage().delete(remoteName).getOrElse { err ->
+        val selected = remoteItem.itemFor(profile)
+        profile.toStorage().delete(selected).getOrElse { err ->
             throw IOException("删除云端草稿失败：${err.message ?: err.javaClass.simpleName}", err)
         }
     }

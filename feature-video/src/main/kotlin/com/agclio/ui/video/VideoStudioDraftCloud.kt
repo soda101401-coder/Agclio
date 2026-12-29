@@ -1,6 +1,7 @@
 package com.agclio.ui.video
 
 import android.net.Uri
+import com.agclio.core.video.VideoDraftCloudSync
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -76,7 +77,7 @@ internal fun VideoStudioController.uploadDraftToCloud(planId: String, includePri
     }.invokeOnCompletion { passphrase.fill('\u0000') }
 }
 
-internal fun VideoStudioController.restoreDraftFromCloud(remoteName: String, passphrase: CharArray) {
+internal fun VideoStudioController.restoreDraftFromCloud(remoteItem: VideoDraftCloudSync.RemoteDraftItem, passphrase: CharArray) {
     if (state.isCloudSyncing) { passphrase.fill('\u0000'); return }
     val previous = recentScope ?: sessionScope
     state = state.copy(
@@ -88,7 +89,7 @@ internal fun VideoStudioController.restoreDraftFromCloud(remoteName: String, pas
         try {
             val owner = if (previous != null) selectedScope(previous) else pipeline.captureScope()
             check(pipeline.isCurrentScope(owner)) { "视频服务所属环境已切换，请重试。" }
-            val restored = pipeline.restoreDraftFromCloud(remoteName = remoteName, passphrase = passphrase, scope = owner)
+            val restored = pipeline.restoreDraftFromCloud(remoteItem = remoteItem, passphrase = passphrase, scope = owner)
             val refreshed = runCatching { pipeline.listSessions(scope = owner) }.getOrDefault(state.recentSessions)
             val primaryUriStr = restored.snapshot.plan.probe.contentUri
             val note = if (restored.missingPrimarySource) {
@@ -122,15 +123,15 @@ internal fun VideoStudioController.restoreDraftFromCloud(remoteName: String, pas
     }.invokeOnCompletion { passphrase.fill('\u0000') }
 }
 
-internal fun VideoStudioController.deleteRemoteDraft(remoteName: String) {
+internal fun VideoStudioController.deleteRemoteDraft(remoteItem: VideoDraftCloudSync.RemoteDraftItem) {
     if (state.isCloudSyncing) return
     state = state.copy(isCloudSyncing = true, cloudSyncStatus = null)
     scope.launch {
         try {
-            pipeline.deleteRemoteDraft(remoteName)
+            pipeline.deleteRemoteDraft(remoteItem)
             state = state.copy(
                 isCloudSyncing = false,
-                remoteDrafts = state.remoteDrafts.filterNot { it.remoteName == remoteName },
+                remoteDrafts = state.remoteDrafts.filterNot { it.sameSelection(remoteItem) },
                 cloudSyncStatus = "已删除云端草稿",
             )
         } catch (cancelled: CancellationException) {

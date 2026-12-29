@@ -28,4 +28,5 @@ dependencies {
     implementation("dev.rikka.shizuku:provider:13.1.5")
     testImplementation(libs.junit)
     testImplementation("org.json:json:20250517")
+    testImplementation("net.sf.kxml:kxml2:2.3.0")
 }

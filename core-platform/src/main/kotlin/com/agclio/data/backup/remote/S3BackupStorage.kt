@@ -18,6 +18,8 @@ data class RemoteBackupItem(
     val name: String,
     val sizeBytes: Long,
     val lastModifiedMs: Long,
+    /** Provider-native object identity. Never reconstruct a Drive ID from its display name. */
+    val remoteId: String = name,
 )
 
 interface BackupRemoteStorage {
@@ -26,6 +28,17 @@ interface BackupRemoteStorage {
     fun list(): Result<List<RemoteBackupItem>>
     fun download(name: String, target: File): Result<Unit>
     fun delete(name: String): Result<Unit>
+    fun download(item: RemoteBackupItem, target: File): Result<Unit> =
+        if (item.remoteId == item.name) download(item.name, target)
+        else Result.failure(IllegalArgumentException("Remote backup identity requires native support"))
+    fun delete(item: RemoteBackupItem): Result<Unit> =
+        if (item.remoteId == item.name) delete(item.name)
+        else Result.failure(IllegalArgumentException("Remote backup identity requires native support"))
+}
+
+/** Keep coroutine cancellation observable at the callers rather than treating it as a backup failure. */
+internal inline fun <T> backupResult(block: () -> T): Result<T> = runCatching(block).onFailure {
+    if (it is java.util.concurrent.CancellationException) throw it
 }
 
 data class S3BackupConfig(
@@ -47,9 +60,10 @@ data class S3BackupConfig(
 class S3BackupStorage(
     private val config: S3BackupConfig,
     private val client: OkHttpClient = defaultBackupHttpClient(),
+    private val xmlParser: () -> XmlPullParser = { Xml.newPullParser() },
 ) : BackupRemoteStorage {
 
-    override fun testConnection(): Result<Unit> = runCatching {
+    override fun testConnection(): Result<Unit> = backupResult {
         val query = S3SigV4.buildCanonicalQuery(mapOf("list-type" to "2", "max-keys" to "0"))
         val url = buildBucketUrl(objectKey = null, canonicalQuery = query)
         val headers = S3SigV4.signHeaders(
@@ -72,7 +86,7 @@ class S3BackupStorage(
         }
     }
 
-    override fun upload(name: String, source: File): Result<Unit> = runCatching {
+    override fun upload(name: String, source: File): Result<Unit> = backupResult {
         val key = objectKeyFor(name)
         val url = buildBucketUrl(objectKey = key, canonicalQuery = "")
         val payloadHash = S3SigV4.sha256Hex(source)
@@ -100,35 +114,57 @@ class S3BackupStorage(
         }
     }
 
-    override fun list(): Result<List<RemoteBackupItem>> = runCatching {
+    override fun list(): Result<List<RemoteBackupItem>> = backupResult {
         val prefix = normalizedPrefix()
-        val params = linkedMapOf("list-type" to "2")
-        if (prefix.isNotEmpty()) params["prefix"] = prefix
-        val query = S3SigV4.buildCanonicalQuery(params)
-        val url = buildBucketUrl(objectKey = null, canonicalQuery = query)
-        val headers = S3SigV4.signHeaders(
-            method = "GET",
-            url = url,
-            canonicalQuery = query,
-            payloadSha256 = EMPTY_SHA256,
-            accessKey = config.accessKey,
-            secretKey = config.secretKey,
-            region = config.region.ifBlank { "auto" },
-            sessionToken = config.sessionToken,
-        )
-        val req = Request.Builder().url(url).get().apply {
-            headers.forEach { (k, v) -> header(k, v) }
-        }.build()
-        val xml = client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                throw IOException("S3 list failed: HTTP ${resp.code}")
+        val items = linkedMapOf<String, RemoteBackupItem>()
+        val seen = mutableSetOf<String>()
+        var nextToken: String? = null
+        do {
+            val params = linkedMapOf("list-type" to "2")
+            if (prefix.isNotEmpty()) params["prefix"] = prefix
+            nextToken?.let { params["continuation-token"] = it }
+            // The opaque continuation token is signed and sent using the same
+            // RFC3986 canonical query; never decode/re-encode it as a key.
+            val query = S3SigV4.buildCanonicalQuery(params)
+            val url = buildBucketUrl(objectKey = null, canonicalQuery = query)
+            val headers = S3SigV4.signHeaders(
+                method = "GET",
+                url = url,
+                canonicalQuery = query,
+                payloadSha256 = EMPTY_SHA256,
+                accessKey = config.accessKey,
+                secretKey = config.secretKey,
+                region = config.region.ifBlank { "auto" },
+                sessionToken = config.sessionToken,
+            )
+            val req = Request.Builder().url(url).get().apply {
+                headers.forEach { (k, v) -> header(k, v) }
+            }.build()
+            val xml = client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) throw IOException("S3 list failed: HTTP ${resp.code}")
+                resp.body?.string() ?: throw IOException("Empty S3 list response")
             }
-            resp.body?.string().orEmpty()
-        }
-        parseListXml(xml, prefix)
+            val page = parseListXml(xml, prefix)
+            page.items.forEach { items[it.remoteId] = it }
+            nextToken = if (page.truncated) {
+                page.nextToken?.takeIf { it.isNotEmpty() && seen.add(it) }
+                    ?: throw IOException("S3 returned a missing or repeated continuation token")
+            } else null
+        } while (nextToken != null)
+        items.values.sortedByDescending { it.lastModifiedMs }
     }
 
-    override fun download(name: String, target: File): Result<Unit> = runCatching {
+    override fun download(item: RemoteBackupItem, target: File): Result<Unit> = backupResult {
+        require(item.remoteId == objectKeyFor(item.name)) { "S3 backup identity changed" }
+        download(item.name, target).getOrThrow()
+    }
+
+    override fun delete(item: RemoteBackupItem): Result<Unit> = backupResult {
+        require(item.remoteId == objectKeyFor(item.name)) { "S3 backup identity changed" }
+        delete(item.name).getOrThrow()
+    }
+
+    override fun download(name: String, target: File): Result<Unit> = backupResult {
         val key = objectKeyFor(name)
         val url = buildBucketUrl(objectKey = key, canonicalQuery = "")
         val headers = S3SigV4.signHeaders(
@@ -156,7 +192,7 @@ class S3BackupStorage(
         }
     }
 
-    override fun delete(name: String): Result<Unit> = runCatching {
+    override fun delete(name: String): Result<Unit> = backupResult {
         val key = objectKeyFor(name)
         val url = buildBucketUrl(objectKey = key, canonicalQuery = "")
         val headers = S3SigV4.signHeaders(
@@ -185,9 +221,7 @@ class S3BackupStorage(
     }
 
     private fun objectKeyFor(name: String): String {
-        val safeName = name.trim().trimStart('/')
-        require(safeName.isNotEmpty() && !safeName.contains("..")) { "Invalid backup object name" }
-        return normalizedPrefix() + safeName
+        return normalizedPrefix() + RemoteBackupFiles.requireBasename(name)
     }
 
     private fun buildBucketUrl(objectKey: String?, canonicalQuery: String): HttpUrl {
@@ -211,8 +245,10 @@ class S3BackupStorage(
         return builder.build()
     }
 
-    private fun parseListXml(xml: String, prefix: String): List<RemoteBackupItem> {
-        val parser = Xml.newPullParser().apply {
+    private data class ListPage(val items: List<RemoteBackupItem>, val truncated: Boolean, val nextToken: String?)
+
+    private fun parseListXml(xml: String, prefix: String): ListPage {
+        val parser = xmlParser().apply {
             setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
             setInput(StringReader(xml))
         }
@@ -222,13 +258,27 @@ class S3BackupStorage(
         var size = 0L
         var modifiedMs = 0L
         var currentTag: String? = null
+        var truncated: Boolean? = null
+        var nextToken: String? = null
+        var sawListRoot = false
 
         var event = parser.eventType
         while (event != XmlPullParser.END_DOCUMENT) {
             when (event) {
                 XmlPullParser.START_TAG -> {
                     val tag = parser.name
-                    if (tag == "Contents") {
+                    if (parser.depth == 1) {
+                        sawListRoot = tag == "ListBucketResult"
+                    } else if (parser.depth == 2 && tag == "IsTruncated") {
+                        val value = parser.nextText().trim()
+                        truncated = when (value) {
+                            "true" -> true
+                            "false" -> false
+                            else -> throw IOException("S3 returned invalid IsTruncated")
+                        }
+                    } else if (parser.depth == 2 && tag == "NextContinuationToken") {
+                        nextToken = parser.nextText()
+                    } else if (tag == "Contents") {
                         inContents = true
                         key = ""
                         size = 0L
@@ -249,9 +299,9 @@ class S3BackupStorage(
                     val tag = parser.name
                     if (tag == "Contents") {
                         inContents = false
-                        val name = key.trim().removePrefix(prefix)
-                        if (name.isNotEmpty() && !name.contains('/') && isSupportedBackupFile(name)) {
-                            items.add(RemoteBackupItem(name = name, sizeBytes = size, lastModifiedMs = modifiedMs))
+                        val name = key.takeIf { it.startsWith(prefix) }?.removePrefix(prefix).orEmpty()
+                        if (RemoteBackupFiles.isBasename(name) && isSupportedBackupFile(name)) {
+                            items.add(RemoteBackupItem(name = name, sizeBytes = size, lastModifiedMs = modifiedMs, remoteId = key))
                         }
                     }
                     currentTag = null
@@ -259,7 +309,8 @@ class S3BackupStorage(
             }
             event = parser.next()
         }
-        return items.sortedByDescending { it.lastModifiedMs }
+        if (!sawListRoot) throw IOException("Invalid S3 ListBucketResult")
+        return ListPage(items, truncated ?: throw IOException("S3 returned no IsTruncated"), nextToken)
     }
 
     companion object {

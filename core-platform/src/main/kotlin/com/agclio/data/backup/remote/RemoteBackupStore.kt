@@ -7,6 +7,7 @@ import android.system.Os
 import android.util.Base64
 import java.io.File
 import java.security.KeyStore
+import kotlinx.coroutines.CancellationException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -134,19 +135,23 @@ object RemoteBackupStore {
         remoteName: String,
         passphrase: CharArray,
         scratchDir: File,
+        checkActive: () -> Unit = {},
     ): Result<String> = runCatching {
+        checkActive()
         RemoteBackupFiles.requireBasename(remoteName)
-        scratchDir.mkdirs()
+        check(scratchDir.isDirectory || scratchDir.mkdirs()) { "无法创建备份临时目录" }
         val encrypted = File.createTempFile("upload-", ".agclbk", scratchDir)
         try {
-            BackupCrypto.encryptFile(sourceArchive, encrypted, passphrase)
+            BackupCrypto.encryptFile(sourceArchive, encrypted, passphrase, checkActive)
+            checkActive()
             val finalName = if (RemoteBackupFiles.expectsEncryption(remoteName)) remoteName else "$remoteName.agclbk"
             storage.upload(finalName, encrypted).getOrThrow()
+            checkActive()
             finalName
         } finally {
             encrypted.delete()
         }
-    }
+    }.onFailure { if (it is CancellationException) throw it }
 
     fun downloadAndDecrypt(
         storage: BackupRemoteStorage,
@@ -154,19 +159,80 @@ object RemoteBackupStore {
         targetArchive: File,
         passphrase: CharArray,
         scratchDir: File,
-    ): Result<File> = runCatching {
+    ): Result<File> = downloadPlainBackup(remoteName, passphrase, scratchDir,
+        download = { storage.download(remoteName, it).getOrThrow() },
+        publish = { plaintext, _ ->
+            RemoteBackupFiles.publishNewFile(targetArchive) { staged -> plaintext.copyTo(staged, overwrite = true) }
+        },
+    )
+
+    fun downloadAndDecrypt(
+        storage: BackupRemoteStorage,
+        remoteItem: RemoteBackupItem,
+        targetArchive: File,
+        passphrase: CharArray,
+        scratchDir: File,
+    ): Result<File> = downloadPlainBackup(remoteItem.name, passphrase, scratchDir,
+        download = { storage.download(remoteItem, it).getOrThrow() },
+        publish = { plaintext, _ ->
+            RemoteBackupFiles.publishNewFile(targetArchive) { staged -> plaintext.copyTo(staged, overwrite = true) }
+        },
+    )
+
+    /** Choose the final local sibling only after the selected exact remote item is downloaded. */
+    fun downloadAndDecryptIntoDirectory(
+        storage: BackupRemoteStorage,
+        remoteItem: RemoteBackupItem,
+        restoreDirectory: File,
+        passphrase: CharArray,
+        scratchDir: File,
+        checkActive: () -> Unit = {},
+    ): Result<File> = downloadPlainBackup(remoteItem.name, passphrase, scratchDir,
+        checkActive = checkActive,
+        download = { storage.download(remoteItem, it).getOrThrow() },
+        publish = { plaintext, encrypted ->
+            val name = RemoteBackupFiles.restoredName(remoteItem.name, plaintext, encrypted)
+            val target = RemoteBackupFiles.restoreTargetForPlainName(restoreDirectory, name)
+            RemoteBackupFiles.publishNewFile(target) { staged ->
+                plaintext.copyTo(staged, overwrite = true)
+                checkActive()
+            }
+        },
+    )
+
+    private fun downloadPlainBackup(
+        remoteName: String,
+        passphrase: CharArray,
+        scratchDir: File,
+        checkActive: () -> Unit = {},
+        download: (File) -> Unit,
+        publish: (plaintext: File, encrypted: Boolean) -> File,
+    ): Result<File> = backupResult {
         RemoteBackupFiles.requireBasename(remoteName)
+        checkActive()
         scratchDir.mkdirs()
-        val downloaded = File.createTempFile("download-", ".agclbk", scratchDir)
+        val downloaded = File.createTempFile("download-", ".part", scratchDir)
+        var decrypted: File? = null
         try {
-            storage.download(remoteName, downloaded).getOrThrow()
-            RemoteBackupFiles.publishNewFile(targetArchive) { staged ->
-                if (RemoteBackupFiles.expectsEncryption(remoteName)) {
-                    BackupCrypto.decryptFile(downloaded, staged, passphrase)
-                } else downloaded.copyTo(staged, overwrite = true)
+            download(downloaded)
+            checkActive()
+            val header = BackupCrypto.hasEncryptedHeader(downloaded)
+            val encrypted = header || RemoteBackupFiles.expectsEncryption(remoteName)
+            if (encrypted) {
+                if (!header) throw BackupDecryptionException("Encrypted backup header is missing or damaged")
+                if (passphrase.isEmpty()) throw BackupPassphraseRequiredException()
+                val plaintext = File.createTempFile("restore-", ".part", scratchDir)
+                decrypted = plaintext
+                BackupCrypto.decryptFile(downloaded, plaintext, passphrase)
+                checkActive()
+                publish(plaintext, true)
+            } else {
+                checkActive()
+                publish(downloaded, false)
             }
         } finally {
             downloaded.delete()
+            decrypted?.delete()
         }
     }
 

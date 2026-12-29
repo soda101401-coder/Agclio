@@ -59,8 +59,8 @@ internal fun VideoDraftsSheet(
     onDeleteSession: (planId: String) -> Unit,
     onRefreshCloud: () -> Unit = {},
     onUploadToCloud: (planId: String, includePrimaryVideo: Boolean, passphrase: CharArray) -> Unit = { _, _, pass -> pass.fill('\u0000') },
-    onRestoreFromCloud: (remoteName: String, passphrase: CharArray) -> Unit = { _, pass -> pass.fill('\u0000') },
-    onDeleteRemote: (remoteName: String) -> Unit = {},
+    onRestoreFromCloud: (remoteItem: VideoDraftCloudSync.RemoteDraftItem, passphrase: CharArray) -> Unit = { _, pass -> pass.fill('\u0000') },
+    onDeleteRemote: (remoteItem: VideoDraftCloudSync.RemoteDraftItem) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     var activeTab by remember { mutableStateOf(DraftsSheetTab.LOCAL) }
@@ -134,7 +134,7 @@ internal fun VideoDraftsSheet(
                     onRefresh = onRefreshCloud,
                     onRestore = { item ->
                         if (item.encrypted) pendingEncryptedRestore = item
-                        else onRestoreFromCloud(item.remoteName, charArrayOf())
+                        else onRestoreFromCloud(item, charArrayOf())
                     },
                     onDelete = { deletingRemoteTarget = it },
                 )
@@ -244,7 +244,8 @@ internal fun VideoDraftsSheet(
         DsInputDialog(
             title = "输入草稿解密口令",
             label = "备份口令",
-            supportingText = "使用上传时的口令解密草稿。口令不会被保存。",
+            supportingText = listOf("使用上传时的口令解密草稿。口令不会被保存。",
+                remoteDraftIdentity(target, remoteDrafts)).filter(String::isNotBlank).joinToString("\n"),
             initialValue = "",
             secret = true,
             showPasswordDescription = "显示口令",
@@ -254,7 +255,7 @@ internal fun VideoDraftsSheet(
             onDismiss = { pendingEncryptedRestore = null },
             onConfirm = { value ->
                 pendingEncryptedRestore = null
-                onRestoreFromCloud(target.remoteName, value.trim().toCharArray())
+                onRestoreFromCloud(target, value.trim().toCharArray())
             },
         )
     }
@@ -262,12 +263,13 @@ internal fun VideoDraftsSheet(
     deletingRemoteTarget?.let { target ->
         DsConfirmDialog(
             title = "删除云端草稿",
-            message = "将从云端存储移除 ${target.planId}（${if (target.mode == "full") "完整包" else "轻工程包"}），不影响本机草稿。",
+            message = listOf("将从云端存储移除 ${target.planId}（${if (target.mode == "full") "完整包" else "轻工程包"}），不影响本机草稿。",
+                remoteDraftIdentity(target, remoteDrafts)).filter(String::isNotBlank).joinToString("\n"),
             confirmLabel = "删除",
             dismissLabel = "取消",
             destructive = true,
             onConfirm = {
-                onDeleteRemote(target.remoteName)
+                onDeleteRemote(target)
                 deletingRemoteTarget = null
             },
             onDismiss = { deletingRemoteTarget = null },
@@ -433,7 +435,7 @@ private fun CloudDraftsList(
     ) {
         itemsIndexed(
             items = remoteDrafts,
-            key = { _, item -> item.remoteName },
+            key = { _, item -> item.remoteId },
         ) { index, item ->
             val modeLabel = if (item.mode == "full") "完整包" else "轻工程包"
             val sizeLabel = if (item.sizeBytes >= 1024 * 1024) {
@@ -442,7 +444,8 @@ private fun CloudDraftsList(
                 String.format(Locale.US, "%.0f KB", (item.sizeBytes / 1024.0).coerceAtLeast(1.0))
             }
             val timeLabel = if (item.lastModifiedMs > 0L) dateFormat.format(Date(item.lastModifiedMs)) else ""
-            val sub = listOf(modeLabel, if (item.encrypted) "加密格式（恢复时验证）" else "旧版未加密 ZIP", sizeLabel, timeLabel).filter { it.isNotBlank() }.joinToString(" · ")
+            val sub = listOf(modeLabel, if (item.encrypted) "加密后缀（恢复时验证）" else "恢复时识别格式", sizeLabel, timeLabel,
+                remoteDraftIdentity(item, remoteDrafts)).filter { it.isNotBlank() }.joinToString(" · ")
 
             DsSettingsRow(
                 title = item.planId,
@@ -480,3 +483,6 @@ private fun CloudDraftsList(
         }
     }
 }
+
+private fun remoteDraftIdentity(item: VideoDraftCloudSync.RemoteDraftItem, items: List<VideoDraftCloudSync.RemoteDraftItem>): String =
+    if (items.any { it.remoteName == item.remoteName && !it.sameSelection(item) }) "同名草稿 ID：${item.remoteId}" else ""

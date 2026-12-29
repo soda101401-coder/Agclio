@@ -4,7 +4,6 @@ import android.util.Xml
 import java.io.File
 import java.io.IOException
 import java.io.StringReader
-import java.net.URLDecoder
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import okhttp3.Credentials
@@ -31,12 +30,13 @@ data class WebDavBackupConfig(
 class WebDavBackupStorage(
     private val config: WebDavBackupConfig,
     private val client: OkHttpClient = defaultBackupHttpClient(),
+    private val xmlParser: () -> XmlPullParser = { Xml.newPullParser() },
 ) : BackupRemoteStorage {
 
     private val authHeader: String
         get() = Credentials.basic(config.username, config.password, Charsets.UTF_8)
 
-    override fun testConnection(): Result<Unit> = runCatching {
+    override fun testConnection(): Result<Unit> = backupResult {
         val url = buildDirectoryUrl(fileName = null)
         val req = Request.Builder()
             .url(url)
@@ -51,7 +51,7 @@ class WebDavBackupStorage(
         }
     }
 
-    override fun upload(name: String, source: File): Result<Unit> = runCatching {
+    override fun upload(name: String, source: File): Result<Unit> = backupResult {
         ensureDirectoryExists()
         val url = buildDirectoryUrl(fileName = name)
         val req = Request.Builder()
@@ -66,7 +66,7 @@ class WebDavBackupStorage(
         }
     }
 
-    override fun list(): Result<List<RemoteBackupItem>> = runCatching {
+    override fun list(): Result<List<RemoteBackupItem>> = backupResult {
         val url = buildDirectoryUrl(fileName = null)
         val req = Request.Builder()
             .url(url)
@@ -75,7 +75,7 @@ class WebDavBackupStorage(
             .header("Depth", "1")
             .build()
         val xml = client.newCall(req).execute().use { resp ->
-            if (resp.code == 404) return@runCatching emptyList()
+            if (resp.code == 404) return@backupResult emptyList()
             if (!resp.isSuccessful && resp.code != 207) {
                 throw IOException("WebDAV list failed: HTTP ${resp.code}")
             }
@@ -84,8 +84,15 @@ class WebDavBackupStorage(
         parsePropfindXml(xml)
     }
 
-    override fun download(name: String, target: File): Result<Unit> = runCatching {
-        val url = buildDirectoryUrl(fileName = name)
+    override fun download(name: String, target: File): Result<Unit> = backupResult {
+        downloadFrom(buildDirectoryUrl(fileName = name), target)
+    }
+
+    override fun download(item: RemoteBackupItem, target: File): Result<Unit> = backupResult {
+        downloadFrom(exactItemUrl(item), target)
+    }
+
+    private fun downloadFrom(url: HttpUrl, target: File) {
         val req = Request.Builder()
             .url(url)
             .get()
@@ -103,15 +110,22 @@ class WebDavBackupStorage(
         }
     }
 
-    override fun delete(name: String): Result<Unit> = runCatching {
-        val url = buildDirectoryUrl(fileName = name)
+    override fun delete(name: String): Result<Unit> = backupResult {
+        deleteFrom(buildDirectoryUrl(fileName = name))
+    }
+
+    override fun delete(item: RemoteBackupItem): Result<Unit> = backupResult {
+        deleteFrom(exactItemUrl(item))
+    }
+
+    private fun deleteFrom(url: HttpUrl) {
         val req = Request.Builder()
             .url(url)
             .delete()
             .header("Authorization", authHeader)
             .build()
         client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful && resp.code != 404) {
+            if (!resp.isSuccessful) {
                 throw IOException("WebDAV delete failed: HTTP ${resp.code}")
             }
         }
@@ -141,16 +155,36 @@ class WebDavBackupStorage(
         config.directory.trim().trim('/').split('/').filter { it.isNotEmpty() }.forEach {
             builder.addPathSegment(it)
         }
-        if (!fileName.isNullOrBlank()) {
-            val clean = fileName.trim().trimStart('/')
-            require(!clean.contains('/') && !clean.contains("..")) { "Invalid WebDAV file name" }
-            builder.addPathSegment(clean)
+        if (fileName != null) {
+            builder.addPathSegment(RemoteBackupFiles.requireBasename(fileName))
         }
         return builder.build()
     }
 
+    /** Resolve a DAV href as a URI path, not form data, and restrict it to an immediate child. */
+    private fun childUrl(href: String): HttpUrl? {
+        val directory = buildDirectoryUrl(fileName = null)
+        val parentSegments = directory.pathSegments.let { if (it.lastOrNull() == "") it.dropLast(1) else it }
+        val resolutionBase = directory.newBuilder().encodedPath(directory.encodedPath.trimEnd('/') + "/").build()
+        val resolved = resolutionBase.resolve(href) ?: return null
+        if (resolved.scheme != directory.scheme || resolved.host != directory.host ||
+            resolved.port != directory.port || resolved.username != directory.username ||
+            resolved.password != directory.password || resolved.query != null || resolved.fragment != null ||
+            resolved.pathSegments.size != parentSegments.size + 1 ||
+            resolved.pathSegments.dropLast(1) != parentSegments) return null
+        return resolved.takeIf { RemoteBackupFiles.isBasename(it.pathSegments.last()) }
+    }
+
+    private fun exactItemUrl(item: RemoteBackupItem): HttpUrl {
+        val name = RemoteBackupFiles.requireBasename(item.name)
+        require(item.remoteId.startsWith('/')) { "WebDAV backup identity missing" }
+        val url = childUrl(item.remoteId) ?: throw IOException("WebDAV 所选文件目录已变更，请刷新")
+        require(url.pathSegments.last() == name) { "WebDAV backup identity changed" }
+        return url
+    }
+
     private fun parsePropfindXml(xml: String): List<RemoteBackupItem> {
-        val parser = Xml.newPullParser().apply {
+        val parser = xmlParser().apply {
             setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
             setInput(StringReader(xml))
         }
@@ -198,16 +232,15 @@ class WebDavBackupStorage(
                             inResponse = false
                             val cleanHref = href.trim()
                             if (!isCollection && cleanHref.isNotEmpty()) {
-                                val rawName = cleanHref.trimEnd('/').substringAfterLast('/')
-                                val decoded = runCatching {
-                                    URLDecoder.decode(rawName, "UTF-8")
-                                }.getOrDefault(rawName)
-                                if (decoded.isNotEmpty() && isSupportedBackupFile(decoded)) {
+                                val itemUrl = childUrl(cleanHref)
+                                val decoded = itemUrl?.pathSegments?.lastOrNull()
+                                if (itemUrl != null && decoded != null && isSupportedBackupFile(decoded)) {
                                     items.add(
                                         RemoteBackupItem(
                                             name = decoded,
                                             sizeBytes = contentLength,
                                             lastModifiedMs = modifiedMs,
+                                            remoteId = itemUrl.encodedPath,
                                         )
                                     )
                                 }

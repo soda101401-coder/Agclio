@@ -20,6 +20,7 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 class BackupDecryptionException(message: String, cause: Throwable? = null) : IOException(message, cause)
+class BackupPassphraseRequiredException : IOException("检测到加密备份，需要输入解密口令")
 
 /**
  * Streaming chunked AES-256-GCM backup encryption (256 KiB chunks).
@@ -40,11 +41,11 @@ object BackupCrypto {
     private const val CHUNK_SIZE = 256 * 1024
     private const val MAX_CHUNKS = 0xFFFFFFFFL
 
-    fun encryptFile(source: File, target: File, passphrase: CharArray) {
+    fun encryptFile(source: File, target: File, passphrase: CharArray, checkActive: () -> Unit = {}) {
         require(passphrase.isNotEmpty()) { "Backup passphrase must not be empty" }
         BufferedInputStream(source.inputStream(), CHUNK_SIZE).use { input ->
             BufferedOutputStream(target.outputStream(), CHUNK_SIZE).use { output ->
-                encryptStream(input, output, passphrase)
+                encryptStream(input, output, passphrase, checkActive)
             }
         }
     }
@@ -58,11 +59,13 @@ object BackupCrypto {
         }
     }
 
-    fun encryptStream(input: InputStream, output: OutputStream, passphrase: CharArray) {
+    fun encryptStream(input: InputStream, output: OutputStream, passphrase: CharArray, checkActive: () -> Unit = {}) {
+        checkActive()
         val rng = SecureRandom()
         val salt = ByteArray(SALT_BYTES).also(rng::nextBytes)
         val nonceBase = ByteArray(NONCE_BASE_BYTES).also(rng::nextBytes)
         val key = deriveKey(passphrase, salt)
+        checkActive()
 
         val out = DataOutputStream(output)
         out.write(MAGIC)
@@ -81,6 +84,7 @@ object BackupCrypto {
         }
 
         while (pendingByte != -1) {
+            checkActive()
             if (chunkIndex > MAX_CHUNKS) {
                 throw IOException("Backup exceeds maximum chunk count")
             }
@@ -93,6 +97,12 @@ object BackupCrypto {
             pendingByte = nextByte
         }
         out.flush()
+    }
+
+    /** Classification uses the binary envelope, not just the user-visible file name. */
+    fun hasEncryptedHeader(source: File): Boolean = source.inputStream().use { input ->
+        val header = input.readNBytes(MAGIC.size)
+        header.contentEquals(MAGIC)
     }
 
     fun decryptStream(input: InputStream, output: OutputStream, passphrase: CharArray) {

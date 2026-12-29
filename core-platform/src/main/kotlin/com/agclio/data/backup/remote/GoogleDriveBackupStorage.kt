@@ -1,7 +1,6 @@
 package com.agclio.data.backup.remote
 
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.URLEncoder
@@ -59,18 +58,19 @@ class GoogleDriveBackupStorage(
         }
     }
 
-    override fun testConnection(): Result<Unit> = runCatching {
+    override fun testConnection(): Result<Unit> = backupResult {
         ensureFolderId(createIfMissing = true)
         Unit
     }
 
-    override fun list(): Result<List<RemoteBackupItem>> = runCatching {
-        val folderId = ensureFolderId(createIfMissing = false) ?: return@runCatching emptyList()
+    override fun list(): Result<List<RemoteBackupItem>> = backupResult {
+        val folderId = ensureFolderId(createIfMissing = false) ?: return@backupResult emptyList()
         val token = accessToken()
         val items = mutableListOf<RemoteBackupItem>()
         var pageToken: String? = null
+        val seenPages = mutableSetOf<String>()
         do {
-            val q = "'$folderId' in parents and trashed = false and mimeType != '$FOLDER_MIME'"
+            val q = "'${escapedQuery(folderId)}' in parents and trashed = false and mimeType != '$FOLDER_MIME'"
             val url = buildString {
                 append("$DRIVE_API/files?q=").append(enc(q))
                 append("&fields=").append(enc("nextPageToken,files(id,name,size,modifiedTime)"))
@@ -95,6 +95,7 @@ class GoogleDriveBackupStorage(
                     val obj = files.optJSONObject(i) ?: continue
                     val name = obj.optString("name")
                     if (!RemoteBackupFiles.isBasename(name)) continue
+                    val id = obj.optString("id").takeIf { it.isNotBlank() } ?: throw IOException("Google Drive 文件缺少 ID")
                     val size = obj.optString("size").toLongOrNull() ?: obj.optLong("size", 0L)
                     val modStr = obj.optString("modifiedTime").trim()
                     val modMs = runCatching { Instant.parse(modStr).toEpochMilli() }.getOrDefault(0L)
@@ -102,15 +103,17 @@ class GoogleDriveBackupStorage(
                         name = name,
                         sizeBytes = size,
                         lastModifiedMs = modMs,
+                        remoteId = id,
                     )
                 }
                 pageToken = root.optString("nextPageToken").takeIf { it.isNotBlank() }
+                if (pageToken != null && !seenPages.add(pageToken!!)) throw IOException("Google Drive 返回重复分页令牌")
             }
         } while (!pageToken.isNullOrBlank())
-        items
+        items.distinctBy { it.remoteId }
     }
 
-    override fun upload(name: String, source: File): Result<Unit> = runCatching {
+    override fun upload(name: String, source: File): Result<Unit> = backupResult {
         require(source.isFile) { "待上传文件不存在：${source.absolutePath}" }
         val cleanName = RemoteBackupFiles.requireBasename(name)
         val folderId = ensureFolderId(createIfMissing = true)
@@ -124,34 +127,20 @@ class GoogleDriveBackupStorage(
             totalBytes = totalBytes,
         )
 
-        if (totalBytes == 0L) {
-            uploadChunkWithRetry(sessionUri, ByteArray(0), 0, 0L, 0L)
-            return@runCatching
-        }
-
-        val chunkBuf = ByteArray(CHUNK_SIZE_BYTES)
-        FileInputStream(source).use { input ->
-            var offset = 0L
-            while (offset < totalBytes) {
-                var filled = 0
-                while (filled < chunkBuf.size && offset + filled < totalBytes) {
-                    val n = input.read(chunkBuf, filled, chunkBuf.size - filled)
-                    if (n < 0) break
-                    filled += n
-                }
-                if (filled <= 0) break
-                uploadChunkWithRetry(sessionUri, chunkBuf, filled, offset, totalBytes)
-                offset += filled.toLong()
-            }
-        }
+        DriveResumableUpload(client).upload(sessionUri, source, totalBytes)
     }
 
-    override fun download(name: String, target: File): Result<Unit> = runCatching {
-        val cleanName = RemoteBackupFiles.requireBasename(name)
-        val folderId = ensureFolderId(createIfMissing = false)
-            ?: throw IOException("Google Drive 目录不存在")
-        val fileId = findFileIdByName(folderId, cleanName)
-            ?: throw IOException("Google Drive 中找不到文件：$name")
+    override fun download(name: String, target: File): Result<Unit> = backupResult {
+        downloadById(uniqueFileId(name), target)
+    }
+
+    override fun download(item: RemoteBackupItem, target: File): Result<Unit> = backupResult {
+        RemoteBackupFiles.requireBasename(item.name)
+        val id = item.remoteId.takeIf { it.isNotBlank() } ?: throw IOException("Google Drive 文件缺少 ID")
+        downloadById(id, target)
+    }
+
+    private fun downloadById(fileId: String, target: File) {
         val token = accessToken()
         val url = "$DRIVE_API/files/${enc(fileId)}?alt=media"
         val req = Request.Builder()
@@ -183,10 +172,15 @@ class GoogleDriveBackupStorage(
         }
     }
 
-    override fun delete(name: String): Result<Unit> = runCatching {
-        val cleanName = RemoteBackupFiles.requireBasename(name)
-        val folderId = ensureFolderId(createIfMissing = false) ?: return@runCatching
-        val fileId = findFileIdByName(folderId, cleanName) ?: return@runCatching
+    override fun delete(name: String): Result<Unit> = backupResult {
+        deleteById(uniqueFileId(name))
+    }
+
+    override fun delete(item: RemoteBackupItem): Result<Unit> = backupResult {
+        deleteById(confirmedItemId(item))
+    }
+
+    private fun deleteById(fileId: String) {
         val token = accessToken()
         val req = Request.Builder()
             .url("$DRIVE_API/files/${enc(fileId)}")
@@ -194,11 +188,39 @@ class GoogleDriveBackupStorage(
             .delete()
             .build()
         client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful && resp.code != 404) {
+            if (!resp.isSuccessful) {
                 val err = resp.body?.string().orEmpty().take(200)
                 throw IOException("删除 Google Drive 文件失败 (HTTP ${resp.code}): $err")
             }
         }
+    }
+
+    private fun uniqueFileId(name: String): String {
+        val cleanName = RemoteBackupFiles.requireBasename(name)
+        val folderId = ensureFolderId(createIfMissing = false) ?: throw IOException("Google Drive 目录不存在")
+        return findFileIdByName(folderId, cleanName) ?: throw IOException("Google Drive 中找不到文件：$name")
+    }
+
+    private fun confirmedItemId(item: RemoteBackupItem): String {
+        val name = RemoteBackupFiles.requireBasename(item.name)
+        val id = item.remoteId.takeIf { it.isNotBlank() } ?: throw IOException("Google Drive 文件缺少 ID")
+        val folderId = ensureFolderId(createIfMissing = false) ?: throw IOException("Google Drive 目录不存在")
+        val req = Request.Builder()
+            .url("$DRIVE_API/files/${enc(id)}?fields=${enc("id,name,parents,trashed,mimeType")}")
+            .header("Authorization", "Bearer ${accessToken()}")
+            .get().build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IOException("Google Drive 所选文件不可用 (HTTP ${resp.code})")
+            val row = JSONObject(resp.body?.string().orEmpty())
+            val parents = row.optJSONArray("parents") ?: throw IOException("Google Drive 文件目录未知")
+            if (row.optString("id") != id || row.optString("name") != name ||
+                row.optBoolean("trashed", true) || row.optString("mimeType").isBlank() ||
+                row.optString("mimeType") == FOLDER_MIME ||
+                (0 until parents.length()).none { parents.optString(it) == folderId }) {
+                throw IOException("Google Drive 所选文件已变更，请刷新")
+            }
+        }
+        return id
     }
 
     private fun startResumableSession(
@@ -236,68 +258,14 @@ class GoogleDriveBackupStorage(
         }
     }
 
-    private fun uploadChunkWithRetry(
-        sessionUri: String,
-        buffer: ByteArray,
-        length: Int,
-        offset: Long,
-        totalBytes: Long,
-    ) {
-        val isFinal = offset + length >= totalBytes
-        val rangeHeader = if (totalBytes == 0L) {
-            "bytes */0"
-        } else {
-            "bytes $offset-${offset + length - 1}/$totalBytes"
-        }
-        var lastError: Exception? = null
-        repeat(2) { attempt ->
-            try {
-                val req = Request.Builder()
-                    .url(sessionUri)
-                    .header("Content-Range", rangeHeader)
-                    .put(buffer.toRequestBody(OCTET_MEDIA_TYPE, 0, length))
-                    .build()
-                client.newCall(req).execute().use { resp ->
-                    val code = resp.code
-                    if (code == 200 || code == 201 || (!isFinal && code == 308)) {
-                        return
-                    }
-                    val err = resp.body?.string().orEmpty().take(200)
-                    throw IOException("Google Drive 分片上传失败 (HTTP $code): $err")
-                }
-            } catch (e: IOException) {
-                lastError = e
-                if (attempt == 0) Thread.sleep(400L)
-            }
-        }
-        throw lastError ?: IOException("Google Drive 上传失败")
-    }
-
     private fun ensureFolderId(createIfMissing: Boolean): String? {
         cachedFolderId?.let { return it }
         val folderName = config.folderName.trim().trim('/').ifEmpty { "Agclio" }
-        val escaped = folderName.replace("'", "\\'")
         val token = accessToken()
-        val q = "name = '$escaped' and mimeType = '$FOLDER_MIME' and 'root' in parents and trashed = false"
-        val searchUrl = "$DRIVE_API/files?q=${enc(q)}&fields=${enc("files(id,name)")}&pageSize=5"
-        val searchReq = Request.Builder()
-            .url(searchUrl)
-            .header("Authorization", "Bearer $token")
-            .get()
-            .build()
-        client.newCall(searchReq).execute().use { resp ->
-            val raw = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) {
-                throw IOException("连接 Google Drive 失败 (HTTP ${resp.code}): ${raw.take(200)}")
-            }
-            val files = JSONObject(raw).optJSONArray("files")
-            if (files != null && files.length() > 0) {
-                val found = files.getJSONObject(0).optString("id").takeIf { it.isNotBlank() }
-                if (found != null) {
-                    cachedFolderId = found
-                    return found
-                }
-            }
+        val q = "name = '${escapedQuery(folderName)}' and mimeType = '$FOLDER_MIME' and 'root' in parents and trashed = false"
+        findUniqueId(q)?.let { found ->
+            cachedFolderId = found
+            return found
         }
         if (!createIfMissing) return null
 
@@ -323,35 +291,47 @@ class GoogleDriveBackupStorage(
     }
 
     private fun findFileIdByName(folderId: String, fileName: String): String? {
-        val escaped = fileName.replace("'", "\\'")
-        val token = accessToken()
-        val q = "'$folderId' in parents and name = '$escaped' and trashed = false"
-        val url = "$DRIVE_API/files?q=${enc(q)}&fields=${enc("files(id)")}&pageSize=5"
-        val req = Request.Builder()
-            .url(url)
-            .header("Authorization", "Bearer $token")
-            .get()
-            .build()
-        client.newCall(req).execute().use { resp ->
-            val raw = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) {
-                throw IOException("查询 Google Drive 文件失败 (HTTP ${resp.code}): ${raw.take(200)}")
-            }
-            val files = JSONObject(raw).optJSONArray("files")
-            if (files != null && files.length() > 0) {
-                return files.getJSONObject(0).optString("id").takeIf { it.isNotBlank() }
-            }
-            return null
-        }
+        val q = "'${escapedQuery(folderId)}' in parents and name = '${escapedQuery(fileName)}' and trashed = false and mimeType != '$FOLDER_MIME'"
+        return findUniqueId(q)
     }
+
+    private fun findUniqueId(q: String): String? {
+        val token = accessToken()
+        var pageToken: String? = null
+        val seen = mutableSetOf<String>()
+        val ids = mutableSetOf<String>()
+        do {
+            val url = buildString {
+                append("$DRIVE_API/files?q=").append(enc(q))
+                append("&fields=").append(enc("nextPageToken,files(id)"))
+                append("&pageSize=200")
+                pageToken?.let { append("&pageToken=").append(enc(it)) }
+            }
+            val req = Request.Builder().url(url).header("Authorization", "Bearer $token").get().build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) throw IOException("查询 Google Drive 文件失败 (HTTP ${resp.code})")
+                val root = JSONObject(resp.body?.string().orEmpty())
+                val files = root.optJSONArray("files") ?: throw IOException("Google Drive 未返回文件列表")
+                for (i in 0 until files.length()) {
+                    val id = files.optJSONObject(i)?.optString("id")?.takeIf { it.isNotBlank() }
+                        ?: throw IOException("Google Drive 文件缺少 ID")
+                    ids += id
+                    if (ids.size > 1) throw IOException("Google Drive 存在多个同名文件，请先在列表中选择准确文件")
+                }
+                pageToken = root.optString("nextPageToken").takeIf { it.isNotEmpty() }
+                if (pageToken != null && !seen.add(pageToken!!)) throw IOException("Google Drive 返回重复分页令牌")
+            }
+        } while (pageToken != null)
+        return ids.singleOrNull()
+    }
+
+    private fun escapedQuery(value: String): String = value.replace("\\", "\\\\").replace("'", "\\'")
 
     companion object {
         private const val DRIVE_API = "https://www.googleapis.com/drive/v3"
         private const val UPLOAD_API = "https://www.googleapis.com/upload/drive/v3"
         private const val FOLDER_MIME = "application/vnd.google-apps.folder"
-        private const val CHUNK_SIZE_BYTES = 8 * 1024 * 1024 // 8 MB (multiple of 256 KB required by Google Drive)
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
-        private val OCTET_MEDIA_TYPE = "application/octet-stream".toMediaType()
 
         private fun enc(v: String): String = URLEncoder.encode(v, Charsets.UTF_8.name())
     }

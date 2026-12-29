@@ -197,19 +197,19 @@ class VideoStudioPipeline(
     )
 
     suspend fun restoreDraftFromCloud(
-        remoteName: String,
+        remoteItem: VideoDraftCloudSync.RemoteDraftItem,
         passphrase: CharArray,
         scope: VideoBridgeClient.Scope? = null,
     ): VideoDraftCloudSync.RestoreDraftResult = VideoDraftCloudSync.downloadAndRestoreDraft(
         context = appContext,
         bridgeClient = bridgeClient,
-        remoteName = remoteName,
+        remoteItem = remoteItem,
         passphrase = passphrase,
         scope = scope,
     )
 
-    suspend fun deleteRemoteDraft(remoteName: String) =
-        VideoDraftCloudSync.deleteRemoteDraft(appContext, remoteName)
+    suspend fun deleteRemoteDraft(remoteItem: VideoDraftCloudSync.RemoteDraftItem) =
+        VideoDraftCloudSync.deleteRemoteDraft(appContext, remoteItem)
 
     suspend fun renameSession(
         planId: String,
