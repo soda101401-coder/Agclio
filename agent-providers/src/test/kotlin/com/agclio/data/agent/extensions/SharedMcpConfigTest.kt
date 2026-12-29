@@ -6,6 +6,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SharedMcpConfigTest {
+    @Test fun systemWorkflowNameAndCoveragePreserveNativeRoleAndUserOwnership() {
+        val def = SharedMcpDefinition("agclio-novel-memory",url="http://127.0.0.1:12121/api/mcp/novel-memory",
+            headers=mapOf("X-Bridge" to "1"),id=NOVEL_BUILTIN_ID)
+        assertEquals(def.name,def.nativeName)
+        assertEquals(def.name,def.legacyNativeName)
+        val user=def.copy(id="1234567890abcdef1234567890abcdef")
+        assertNotEquals(user.name,user.nativeName)
+        for(agent in listOf(AgentKind.CLAUDE,AgentKind.OPENCODE,AgentKind.AGY)){
+            val expected=nativeMcpConfig(def,agent)
+            val role=nativeMcpConfig(def.copy(headers=def.headers+("X-Agclio-Novel-Role" to "review")),agent)
+            assertTrue(matchesWorkflowBuiltinCoverage(def,expected,expected))
+            assertFalse(matchesWorkflowBuiltinCoverage(def,expected,role))
+            assertFalse(matchesWorkflowBuiltinCoverage(def,expected,JsonObject(expected+("enabled" to JsonPrimitive(false)))))
+            assertFalse(matchesWorkflowBuiltinCoverage(user,expected,expected))
+        }
+    }
+
     @Test fun nativeNameFitsEveryProviderLimitAndKeepsLegacyAlias() {
         val def = SharedMcpDefinition(
             "android_automation_mcp",

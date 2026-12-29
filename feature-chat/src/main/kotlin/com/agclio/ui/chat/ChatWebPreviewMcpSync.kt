@@ -15,7 +15,6 @@ import com.agclio.data.preferences.AuthPreferences
 import com.agclio.data.remote.AndroidLocalBridgeServer
 import com.agclio.domain.model.AgentKind
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -29,6 +28,7 @@ internal fun ChatViewModel.installWebPreviewMcpSync() {
     val bridge = AndroidLocalBridgeServer.instance
     viewModelScope.launch {
         var browserKey: Triple<SharedMcpReadOwner, Set<AgentKind>, Int>? = null
+        var workflowKey: Triple<SharedMcpReadOwner, Set<AgentKind>, Int>? = null
         var dshKey: Pair<SharedMcpReadOwner, Int?>? = null
         merge(
             enabledAgents.map { Unit },
@@ -45,6 +45,7 @@ internal fun ChatViewModel.installWebPreviewMcpSync() {
             if (AuthPreferences.isRemoteEndpoint() || AuthPreferences.currentRemoteMode ||
                 !RustPublicServices.hasActiveCapability("shared-mcp-credentials-v1")) {
                 browserKey = null
+                workflowKey = null
                 dshKey = null
                 return@collect
             }
@@ -69,50 +70,39 @@ internal fun ChatViewModel.installWebPreviewMcpSync() {
                     }
                 }
             }
+            // OpenCode's real ConfigState permits an offline scoped write.
+            // The other native providers retry only when their owner/readiness
+            // changes, never by a timer or an unrelated settings screen.
+            val workflowTargets = ready + enabled.filter { it == AgentKind.OPENCODE }
+            val nextWorkflow = port?.let { Triple(owner.copy(enabledAgents = ready), workflowTargets, it) }
+            if (nextWorkflow != workflowKey) {
+                workflowKey = nextWorkflow
+                if (nextWorkflow != null) {
+                    reconcileOnEvent {
+                        if (!manager.syncNovelMemoryMcp(app, workflowTargets))
+                            android.util.Log.w("WorkflowMcp", "Novel Memory MCP registration not confirmed")
+                    }
+                    reconcileOnEvent {
+                        if (!manager.syncVideoMcp(app, workflowTargets))
+                            android.util.Log.w("WorkflowMcp", "Video MCP registration not confirmed")
+                    }
+                }
+            }
 
             // DSH's attached worker is not a disk MCP target; retain its native path.
             val nextDsh = owner.takeIf { AgentKind.DSH in enabled && dshBackend.connected.value }
             val dshAttachment = nextDsh?.let { it to port }
             if (dshAttachment != dshKey) {
                 dshKey = dshAttachment
-                if (nextDsh != null && port != null) reconcileOnEvent { dshBackend.ensureWebPreviewMcpAttached() }
+                if (nextDsh != null && port != null) {
+                    reconcileOnEvent { dshBackend.ensureWebPreviewMcpAttached() }
+                    reconcileOnEvent { dshBackend.ensureNovelMemoryMcpAttached() }
+                    reconcileOnEvent { dshBackend.ensureVideoMcpAttached() }
+                }
             }
         }
     }
-    // Keep the older novel/video path intact until its already-installed records
-    // have a proven migration identity. It no longer controls browser retries.
-    viewModelScope.launch {
-        merge(
-            enabledAgents.map { Unit },
-            dshBackend.connected.map { Unit },
-            openCodeBackend.state.map { Unit },
-            agyBackend.systemConnectionState.map { Unit },
-            claudeAccount.state.map { Unit },
-        ).conflate().collect {
-            for (attempt in 0 until 6) {
-                if (AuthPreferences.isRemoteEndpoint() || AuthPreferences.currentRemoteMode) break
-                val targets = enabledAgents.value
-                val manager = SharedMcpManager(app, mcpManager, claudeConfig, codexBackend, openCodeBackend, targets, dshBackend)
-                var attached = true
-                if (AgentKind.DSH in targets && dshBackend.connected.value) {
-                    attached = false
-                    reconcileOnEvent {
-                        val novel = dshBackend.ensureNovelMemoryMcpAttached().isSuccess
-                        val video = dshBackend.ensureVideoMcpAttached().isSuccess
-                        attached = novel && video
-                    }
-                }
-                var shared = false
-                reconcileOnEvent {
-                    val novel = manager.syncNovelMemoryMcp(app, targets)
-                    val video = manager.syncVideoMcp(app, targets)
-                    shared = novel && video
-                }
-                if (attached && shared) break
-                delay(1_000L * (attempt + 1))
-            }
-        }
-    }
+
 }
 
 private suspend fun reconcileOnEvent(block: suspend () -> Unit) {

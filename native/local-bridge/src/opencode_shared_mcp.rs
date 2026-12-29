@@ -3,7 +3,7 @@
 use super::*;
 use crate::session_runtime::{
     driver::{DriverContext, DriverError},
-    shared_mcp_native::{NativeMcpIntent, NativeMcpRows, observation},
+    shared_mcp_native::{NativeMcpIntent, NativeMcpRows, observation, workflow_builtin_name},
     types::ProviderId,
 };
 
@@ -115,12 +115,30 @@ fn project(
     let expected = intent.expected(ProviderId::Opencode)?;
     let servers = config.get("mcp").and_then(|mcp| mcp.get("servers"));
     let names = [name.as_str(), legacy.as_str()];
+    let workflow=workflow_builtin_name(intent.definition["id"].as_str().unwrap_or_default(),intent.definition["name"].as_str().unwrap_or_default()).is_some();
+    let covered=|value:&Value|workflow&&matches_shared_mcp(&expected,value)&&value.as_object().is_some_and(|fields|
+        fields.iter().all(|(key,actual)|expected.get(key)==Some(actual)||(key=="enabled"&&actual==true)));
     if let Some((found, value)) = names
         .iter()
         .find_map(|name| servers.and_then(|v| v.get(*name)).map(|v| (*name, v)))
     {
         let matching = matches_shared_mcp(&expected, value);
-        return Ok(observation(true, matching, matching, Some(found), owner));
+        let mut result=observation(true, matching, matching&&(!workflow||covered(value)), Some(found), owner);
+        if workflow{
+            result["enabled"]=json!(value.get("enabled").and_then(Value::as_bool));
+            result["coveredNative"]=json!(covered(value));
+        }
+        return Ok(result);
+    }
+    if let Some((name,value))=servers.and_then(Value::as_object).into_iter().flatten().find(|(_,actual)|
+        workflow&&actual["url"].as_str().is_some()&&actual["url"]==expected["url"]){
+        // Preserve the explicit native endpoint under any alias. Exact
+        // coverage is read-only; different credentials/role are a conflict,
+        // not permission to add an unrestricted second attachment.
+        let mut result=observation(true,false,false,Some(name),owner);
+        result["coveredNative"]=json!(covered(value));
+        result["enabled"]=json!(value.get("enabled").and_then(Value::as_bool));
+        return Ok(result)
     }
     let found = names
         .into_iter()
@@ -359,6 +377,29 @@ mod tests {
             host_metadata: Value::Null,
         }
     }
+    #[test]
+    fn canonical_workflow_config_is_covered_without_role_or_disabled_drift(){
+        let mut i=intent("observe");
+        i.definition=json!({"id":crate::session_runtime::shared_mcp_native::NOVEL_BUILTIN_ID,"name":"agclio-novel-memory",
+            "url":"http://127.0.0.1:12121/api/mcp/novel-memory","headers":{"X-Bridge":"1"}});
+        assert_eq!(i.names().unwrap(),("agclio-novel-memory".into(),"agclio-novel-memory".into()));
+        let mut row=i.expected(ProviderId::Opencode).unwrap();
+        let project_row=|row:Value|project(json!({"mcp":{"servers":{"agclio-novel-memory":row}}}).as_object().unwrap(),&i,"g",&[]).unwrap();
+        assert_eq!(project_row(row.clone())["coveredNative"],true);
+        let external=project(json!({"mcp":{"servers":{"old-user-native-name":row.clone()}}}).as_object().unwrap(),&i,"g",&[]).unwrap();
+        assert_eq!(external["coveredNative"],true);assert_eq!(external["removable"],false);assert_eq!(external["matching"],false);
+        row["headers"]["X-Agclio-Novel-Role"]=json!("review");
+        assert_eq!(project_row(row.clone())["coveredNative"],false);
+        let role_alias=project(json!({"mcp":{"servers":{"role-only":row.clone()}}}).as_object().unwrap(),&i,"g",&[]).unwrap();
+        assert_eq!(role_alias["present"],true);assert_eq!(role_alias["coveredNative"],false);assert_eq!(role_alias["removable"],false);
+        row["headers"]=json!({"X-Bridge":"1"});row["enabled"]=json!(false);
+        assert_eq!(project_row(row.clone())["coveredNative"],false);
+        row["enabled"]=json!(true);row["customTimeout"]=json!(9000);
+        assert_eq!(project_row(row.clone())["removable"],false,"unknown native user fields are not erased during rotation");
+        let absent=project(&Map::new(),&i,"g",&[json!({"name":"agclio-novel-memory"})]).unwrap();
+        assert_eq!(absent["present"],true);assert_ne!(absent["coveredNative"],true);
+    }
+
     #[test]
     fn snapshot_stamp_detects_native_file_replacement(){
         let temp=tempfile::tempdir().unwrap();let directory=temp.path();

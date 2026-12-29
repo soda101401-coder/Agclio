@@ -37,6 +37,14 @@ data class SharedMcpTargetReceipt(val provider:String,val workspace:String?,val 
 data class SharedMcpBatchResult(val results:List<SharedMcpTargetReceipt>)
 data class SharedMcpImportResult(val completed:List<Pair<String,SharedMcpBatchResult>>,val uncertain:String?=null,val notAttempted:List<String> = emptyList(),val conflict:Boolean=false)
 
+internal const val VIDEO_BUILTIN_ID = "faa251600787472fa5d342fbbf9c9643"
+internal const val NOVEL_BUILTIN_ID = "00158c259e5743aeb1b6a8dccce0509f"
+internal fun workflowBuiltinName(id:String,name:String):String? = when {
+    id == VIDEO_BUILTIN_ID && name == "agclio-video" -> name
+    id == NOVEL_BUILTIN_ID && name == "agclio-novel-memory" -> name
+    else -> null
+}
+
 @Serializable
 data class SharedMcpDefinition(
     val name: String,
@@ -50,9 +58,9 @@ data class SharedMcpDefinition(
 ) {
     val remote: Boolean get() = url.isNotBlank()
     /** Native MCP name shared by every provider; DSH accepts at most 32 characters. */
-    val nativeName: String get() = "agclio_" + name.take(12) + "_" + id.take(12)
+    val nativeName: String get() = workflowBuiltinName(id,name) ?: ("agclio_" + name.take(12) + "_" + id.take(12))
     /** Older long native names stay readable so existing native assignments remain attached. */
-    internal val legacyNativeName: String get() = "agclio_" + name.take(32) + "_" + id.take(12)
+    internal val legacyNativeName: String get() = workflowBuiltinName(id,name) ?: ("agclio_" + name.take(32) + "_" + id.take(12))
 
     internal fun validate() {
         require(name.matches(Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,63}")))
@@ -230,7 +238,7 @@ class SharedMcpManager(context:Context,private val agy:AgyMcpManager,private val
             "reconcileBuiltin", id, targetsJson(targets),
             definition?.let { org.json.JSONObject(json.encodeToString(it)) }, ownerEpoch = ownerEpoch)
         check(readOwner() == owner) { "Built-in MCP scope changed" }
-        decodeBatch(result).results.all { it.state == "ASSIGNED" || it.state == "NEXT_SESSION" }
+        decodeBatch(result).results.all { it.enabled != false && it.state in setOf("ASSIGNED","NEXT_SESSION","NATIVE_PRESENT") }
     }}
 
     suspend fun addAndEnable(definition:SharedMcpDefinition,scope:SharedMcpScope,targets:List<SharedMcpTarget>):SharedMcpBatchResult=withContext(Dispatchers.IO){mutex.withLock{
@@ -330,6 +338,12 @@ internal fun matchesMcpConfig(expected: JsonObject, actual: JsonObject): Boolean
     return if (remote) actual["command"].let { it == null || it == JsonNull }
     else listOf("url", "serverUrl").all { actual[it] == null || actual[it] == JsonNull }
 }
+
+/** Exact unowned native coverage; unknown fields or a different role/credential
+ * are not evidence that this system workflow capability is available. */
+internal fun matchesWorkflowBuiltinCoverage(def:SharedMcpDefinition,expected:JsonObject,actual:JsonObject?):Boolean =
+    workflowBuiltinName(def.id,def.name)!=null&&actual!=null&&matchesMcpConfig(expected,actual)&&
+        actual.all{(key,value)->expected[key]==value||(key=="enabled"&&value==JsonPrimitive(true))||(key=="disabled"&&value==JsonPrimitive(false))}
 
 internal fun genericAcpAssignment(runtimeId:String,profile:String):String="$runtimeId|ACP|profile:$profile"
 private fun genericAcpAssigned(def:SharedMcpDefinition,runtimeId:String,profile:String):Boolean=genericAcpAssignment(runtimeId,profile) in def.assignments||(profile=="default"&&"$runtimeId|ACP" in def.assignments)

@@ -3,6 +3,18 @@
 use super::{driver::DriverError, types::ProviderId};
 use serde_json::{json, Value};
 
+// Shared registry identities for system-owned public workflow endpoints. These
+// names are the same ones already used by scoped native workflow injection.
+pub(crate) const VIDEO_BUILTIN_ID:&str="faa251600787472fa5d342fbbf9c9643";
+pub(crate) const NOVEL_BUILTIN_ID:&str="00158c259e5743aeb1b6a8dccce0509f";
+pub(crate) fn workflow_builtin_name(id:&str,name:&str)->Option<&'static str>{
+    match (id,name){
+        (VIDEO_BUILTIN_ID,"agclio-video")=>Some("agclio-video"),
+        (NOVEL_BUILTIN_ID,"agclio-novel-memory")=>Some("agclio-novel-memory"),
+        _=>None,
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct NativeMcpIntent {
     pub definition: Value,
@@ -18,6 +30,7 @@ impl NativeMcpIntent {
         let name=self.definition["name"].as_str().ok_or_else(||DriverError::bad_request("Invalid shared MCP name"))?;
         let id=self.definition["id"].as_str().filter(|s|s.len()==32&&s.is_ascii()).ok_or_else(||DriverError::bad_request("Invalid shared MCP ID"))?;
         if !name.is_ascii()||name.is_empty(){return Err(DriverError::bad_request("Invalid shared MCP name"))}
+        if let Some(canonical)=workflow_builtin_name(id,name){return Ok((canonical.into(),canonical.into()))}
         Ok((format!("agclio_{}_{}",&name[..name.len().min(12)],&id[..12]),
             format!("agclio_{}_{}",&name[..name.len().min(32)],&id[..12])))
     }

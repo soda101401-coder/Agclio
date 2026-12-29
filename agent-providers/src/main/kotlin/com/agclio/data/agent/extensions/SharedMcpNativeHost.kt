@@ -22,7 +22,7 @@ suspend fun executeSharedMcpNative(context:Context,runtime:RuntimeEnvironment,pr
     val targetPath=string(intent,"targetPath");val workspace=string(intent,"workspace");val operation=intent.getString("operation");val enabling=intent.optBoolean("enabled")
     val names=listOf(original.nativeName,original.legacyNativeName).distinct()
     fun obj(value:JsonElement?)=value as? JsonObject
-    fun observation(present:Boolean,matching:Boolean,removable:Boolean,name:String?,path:String?=null,enabled:Boolean?=null)=JSONObject().put("present",present).put("matching",matching).put("removable",removable).put("name",name?:JSONObject.NULL).put("path",path?:JSONObject.NULL).put("enabled",enabled?:JSONObject.NULL)
+    fun observation(present:Boolean,matching:Boolean,removable:Boolean,name:String?,path:String?=null,enabled:Boolean?=null,coveredNative:Boolean=false)=JSONObject().put("present",present).put("matching",matching).put("removable",removable).put("name",name?:JSONObject.NULL).put("path",path?:JSONObject.NULL).put("enabled",enabled?:JSONObject.NULL).put("coveredNative",coveredNative)
     data class Projection(val observation:JSONObject,val attach:suspend()->Unit,val detach:suspend()->Unit,val toggle:suspend()->Unit={error("Native MCP toggle unavailable")},val replace:suspend(SharedMcpDefinition)->Unit={error("Native MCP replacement unavailable")})
     suspend fun project(def:SharedMcpDefinition):Projection{
         requireScope()
@@ -30,13 +30,19 @@ suspend fun executeSharedMcpNative(context:Context,runtime:RuntimeEnvironment,pr
         val expected=nativeMcpConfig(def,agent,if(agent==AgentKind.AGY&&!def.remote&&selection==null)runtime.processEnvironmentDefaults()else emptyMap())
         fun named(entries:JsonObject?)=names.firstOrNull{entries?.containsKey(it)==true}
         fun matched(actual:JsonObject?)=actual!=null&&matchesMcpConfig(expected,actual)
+        val workflow=workflowBuiltinName(def.id,def.name)!=null
+        fun covered(actual:JsonObject?)=matchesWorkflowBuiltinCoverage(def,expected,actual)
+        fun sameEndpoint(actual:JsonObject?)=workflow&&actual!=null&&actual[if(agent==AgentKind.AGY)"serverUrl" else "url"]==expected[if(agent==AgentKind.AGY)"serverUrl" else "url"]
+        fun removable(actual:JsonObject?,matching:Boolean)=matching&&(!workflow||covered(actual))
         return when(agent){
             AgentKind.CODEX->error("Codex shared MCP uses the native Rust transaction")
             AgentKind.CLAUDE->{
                 val response=ClaudeJson.decodeFromString<ClaudeMcpResponse>(checkNotNull(RustClaudeRuntime.read("mcp",targetRuntimeId=runtime.id,expectedProfile=profile)));check(response.success)
-                val server=names.firstNotNullOfOrNull{name->response.servers.firstOrNull{it.name==name}};val match=server?.scope.equals("user",ignoreCase=true)&&matched(server?.config)
+                val server=names.firstNotNullOfOrNull{name->response.servers.firstOrNull{it.name==name}}
+                val external=if(server==null)response.servers.firstOrNull{it.scope.equals("user",ignoreCase=true)&&sameEndpoint(it.config)}else null
+                val match=server?.scope.equals("user",ignoreCase=true)&&matched(server?.config)
                 suspend fun manage(op:String,args:JSONObject){requireScope();check(JSONObject(checkNotNull(RustClaudeRuntime.manage(op,args=args,targetRuntimeId=runtime.id,expectedProfile=profile))).optBoolean("success")){"Native Claude MCP operation failed"}}
-                Projection(observation(server!=null,match,match,server?.name),{manage("mcp-add",JSONObject(ClaudeJson.encodeToString(ClaudeMcpAddRequest.serializer(),ClaudeMcpAddRequest(name=def.nativeName,transport=if(def.remote)"http"else"stdio",url=def.url,headers=def.headers,command=def.command.firstOrNull().orEmpty(),args=def.command.drop(1),env=def.env))))},{manage("mcp-remove",JSONObject().put("name",checkNotNull(server).name).put("scope","user"))})
+                Projection(observation(server!=null||external!=null,match,removable(server?.config,match),server?.name?:external?.name,coveredNative=covered(external?.config)||match&&covered(server?.config)),{manage("mcp-add",JSONObject(ClaudeJson.encodeToString(ClaudeMcpAddRequest.serializer(),ClaudeMcpAddRequest(name=def.nativeName,transport=if(def.remote)"http"else"stdio",url=def.url,headers=def.headers,command=def.command.firstOrNull().orEmpty(),args=def.command.drop(1),env=def.env))))},{manage("mcp-remove",JSONObject().put("name",checkNotNull(server).name).put("scope","user"))})
             }
             AgentKind.OPENCODE->error("OpenCode shared MCP uses the native Rust transaction")
             AgentKind.DSH->error("DSH shared MCP uses the native Rust transaction")
@@ -61,7 +67,9 @@ suspend fun executeSharedMcpNative(context:Context,runtime:RuntimeEnvironment,pr
                     }
                     val encoded=checkNotNull(IdeApiClient.getMcpConfig(scopeCurrent))
                     val before=Json.parseToJsonElement(encoded).jsonObject
-                    val entries=obj(before["mcpServers"]);val name=named(entries);val match=matched(name?.let{obj(entries?.get(it))})
+                    val entries=obj(before["mcpServers"]);val name=named(entries);val actual=name?.let{obj(entries?.get(it))}
+                    val external=if(name==null)entries?.entries?.firstOrNull{(_,value)->sameEndpoint(obj(value))} else null
+                    val match=matched(actual)
                     suspend fun update(enable:Boolean){
                         requireScope()
                         com.agclio.data.remote.services.AgyMcpService.instance.editConfig(
@@ -69,7 +77,7 @@ suspend fun executeSharedMcpNative(context:Context,runtime:RuntimeEnvironment,pr
                             value=if(enable)JSONObject(expected.toString())else null,
                             expectedContent=encoded,stillCurrent=scopeCurrent).getOrThrow()
                     }
-                    Projection(observation(name!=null,match,match,name),{update(true)},{update(false)})
+                    Projection(observation(name!=null||external!=null,match,removable(actual,match),name?:external?.key,coveredNative=covered(obj(external?.value))||covered(actual)),{update(true)},{update(false)})
                 }
             }
         }

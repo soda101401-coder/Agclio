@@ -1,9 +1,21 @@
 //! Automatic reconciliation of app-owned definitions through the existing catalog lock.
 use super::*;
 use std::collections::HashMap;
+use crate::session_runtime::shared_mcp_native::{VIDEO_BUILTIN_ID,NOVEL_BUILTIN_ID,workflow_builtin_name};
 
 // Reserved only for built-in registration. Old UUIDs are not provenance.
 pub(super) const BROWSER_ID: &str = "f418162530144069bc0b5933a3247ea2";
+pub(super) fn reserved_id(id:&str)->bool{
+    matches!(id,BROWSER_ID|VIDEO_BUILTIN_ID|NOVEL_BUILTIN_ID)
+}
+fn system_identity(def:&Value)->bool{
+    let id=def["id"].as_str().unwrap_or_default();
+    let name=def["name"].as_str().unwrap_or_default();
+    builtin_endpoint(def)&&(id==BROWSER_ID&&name=="web_preview_mcp"||workflow_builtin_name(id,name).is_some())
+}
+pub(super) fn workflow_identity(def:&Value)->bool{
+    system_identity(def)&&workflow_builtin_name(def["id"].as_str().unwrap_or_default(),def["name"].as_str().unwrap_or_default()).is_some()
+}
 
 #[derive(Default)]
 pub(in super::super) struct BuiltinReceipts(HashMap<(String, String, String, Target), Receipt>);
@@ -17,6 +29,8 @@ struct Receipt {
 fn builtin_endpoint(def: &Value) -> bool {
     let path = match def["name"].as_str() {
         Some("web_preview_mcp") => "/web-preview",
+        Some("agclio-video") => "/api/mcp/video",
+        Some("agclio-novel-memory") => "/api/mcp/novel-memory",
         _ => return false,
     };
     valid_transport(def)
@@ -40,8 +54,7 @@ fn matching_record(
 ) -> Result<Option<usize>, Failure> {
     let existing = index(catalog, id);
     if let Some(i) = existing {
-        if catalog[i]["id"] != BROWSER_ID
-            || !builtin_endpoint(&catalog[i])
+        if !system_identity(&catalog[i])
             || desired.is_some_and(|def| def["name"] != catalog[i]["name"])
         {
             return Err(CONFLICT);
@@ -182,7 +195,7 @@ pub(super) async fn reconcile(state: &Catalog, request: Manage) -> Result<Value,
         {
             return Err(INVALID);
         }
-        if request.id != BROWSER_ID {
+        if !system_identity(&def) {
             return Err(CONFLICT);
         }
         Some(def)
@@ -194,7 +207,7 @@ pub(super) async fn reconcile(state: &Catalog, request: Manage) -> Result<Value,
     // Older arbitrary IDs have no provenance: inspect their existing grants
     // only, never claim the entry or add a grant to it.
     let legacy = index(&catalog, &request.id).filter(|&i| {
-        desired.is_none() && request.id != BROWSER_ID && builtin_endpoint(&catalog[i])
+        desired.is_none() && !reserved_id(&request.id) && builtin_endpoint(&catalog[i])
     });
     let existing = match legacy {
         Some(i) => Some(i),
@@ -546,6 +559,45 @@ mod tests {
         new_owner.owner_epoch = "owner-2".into();
         let value = run_manage(&state, &headers, new_owner).await.unwrap();
         assert_eq!(value["results"][0]["state"], "UNAVAILABLE");
+    }
+
+    #[tokio::test]
+    async fn workflow_builtins_use_one_catalog_row_and_native_name_without_claiming_legacy(){
+        for (id,name,path_suffix) in [
+            ("faa251600787472fa5d342fbbf9c9643","agclio-video","/api/mcp/video"),
+            ("00158c259e5743aeb1b6a8dccce0509f","agclio-novel-memory","/api/mcp/novel-memory"),
+        ] {
+            let tmp=tempfile::tempdir().unwrap();let path=tmp.path().join("shared-mcp.json");
+            let state=Catalog{path:path.clone(),lock:Default::default(),broker:None,runtime:None,builtin_receipts:Default::default()};
+            let mut headers=HeaderMap::new();headers.insert("x-agclio-persistence-environment","work".parse().unwrap());
+            let def=json!({"id":id,"name":name,"url":format!("http://127.0.0.1:12121{path_suffix}"),"assignments":[]});
+            let target=Target{provider:ProviderId::Acp,workspace:None};
+            let req=|body:Value|{let mut req=request(&path,"work",body,vec![target.clone()]);req.id=id.into();req};
+            let mut spoofed=req(def.clone());spoofed.operation="add".into();spoofed.owner_epoch=String::new();
+            assert!(run_manage(&state,&headers,spoofed).await.is_err(),"ordinary user registration cannot manufacture a system ID");
+            let mut wrong=def.clone();wrong["url"]=json!("http://127.0.0.1:12121/mcp");
+            assert!(run_manage(&state,&headers,req(wrong)).await.is_err());
+            assert!(load(&path).unwrap().0.as_array().unwrap().is_empty());
+            let created=run_manage(&state,&headers,req(def.clone())).await.unwrap();
+            assert_eq!(created["results"][0]["state"],"NEXT_SESSION");
+            let again=run_manage(&state,&headers,req(Value::Null)).await.unwrap();
+            assert_eq!(created["revision"],again["revision"]);
+            let catalog=load(&path).unwrap().0;
+            assert_eq!(catalog.as_array().unwrap().len(),1);
+            let wire=merge_acp_servers(vec![json!({"name":name,"type":"http","url":def["url"]})],&select_acp(&catalog,"work","r"),2);
+            assert_eq!(wire.len(),1,"native ACP config wins by canonical name");
+            let aliased=merge_acp_servers(vec![json!({"name":"legacy-native-alias","type":"http","url":def["url"]})],&select_acp(&catalog,"work","r"),2);
+            assert_eq!(aliased.len(),1,"exact native endpoint under a different name is not duplicated");
+            let role=merge_acp_servers(vec![json!({"name":"role-limited","type":"http","url":def["url"],"headers":[{"name":"X-Agclio-Novel-Role","value":"review"}]})],&select_acp(&catalog,"work","r"),2);
+            assert_eq!(role.len(),1,"a scoped native role takes precedence over public auto-injection");assert_eq!(role[0]["headers"][0]["value"],"review");
+            let mut legacy=def.clone();legacy["id"]=json!(LEGACY_ID);
+            fs::write(&path,serde_json::to_vec(&json!([legacy])).unwrap()).unwrap();
+            let original=fs::read(&path).unwrap();
+            assert!(run_manage(&state,&headers,req(def.clone())).await.is_err());
+            let mut existing=req(Value::Null);existing.id=LEGACY_ID.into();
+            assert_eq!(run_manage(&state,&headers,existing).await.unwrap()["results"][0]["state"],"CONFLICT");
+            assert_eq!(fs::read(&path).unwrap(),original);
+        }
     }
 
     #[tokio::test]

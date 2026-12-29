@@ -27,6 +27,13 @@ pub(crate) fn validate_revealed_acp(before:&[Value],after:&[Value])->io::Result<
  for (old,new) in before.iter().zip(after){if !valid_transport(new)||new.get("credential_v1").is_some()||["id","name","url","command","assignments","targetScopes"].iter().any(|k|old.get(*k)!=new.get(*k)){return Err(io::Error::other("Credential receipt changed registry identity"));}}
  Ok(())
 }
+// A native session's explicit endpoint takes precedence over an automatic
+// public system attachment, including role-locked or differently authorized
+// entries. This is not an ownership or successful-connection receipt.
+fn explicit_acp_workflow(left:&Value,right:&Value)->bool{
+    matches!(left["type"].as_str(),Some("http"|"sse"))&&left["command"].is_null()
+        && left["url"].as_str().is_some()&&left["url"]==right["url"]
+}
 pub(crate) fn merge_acp_servers(mut existing:Vec<Value>,definitions:&[Value],caps:u8)->Vec<Value>{
  let mut names:HashSet<String>=existing.iter().filter_map(|v|v["name"].as_str().map(str::to_owned)).collect();
  let strings=|v:&Value|->Vec<Value>{v.as_object().into_iter().flatten().map(|(k,x)|json!({"name":k,"value":x})).collect()};
@@ -38,6 +45,7 @@ pub(crate) fn merge_acp_servers(mut existing:Vec<Value>,definitions:&[Value],cap
    let transport=if prefers_sse&&caps&4!=0&&!phone{"sse"}else if caps&2!=0{"http"}else if caps&4!=0&&!phone{"sse"}else{continue};
    json!({"type":transport,"name":name,"url":url,"headers":strings(&def["headers"])})
   }else{if caps&1==0{continue;}let Some(command)=def["command"].as_array().filter(|a|!a.is_empty())else{continue};json!({"name":name,"command":command[0],"args":&command[1..],"env":strings(&def["env"])})};
+  if builtin::workflow_identity(def)&&existing.iter().any(|native|explicit_acp_workflow(native,&wire)){continue;}
   names.insert(name.to_owned());existing.push(wire);
  }
  existing
@@ -84,8 +92,8 @@ fn apply_change(catalog:&mut Value,change:&Change)->Result<(),Failure>{
  let i=index(catalog,&change.id);let list=catalog.as_array_mut().ok_or(INVALID)?;
  let unassigned=|v:&Value|v["assignments"].as_array().is_none_or(|a|a.is_empty());
  match change.operation.as_str(){
-  "register"=>{if change.id==builtin::BROWSER_ID||i.is_some()||change.definition["id"].as_str()!=Some(change.id.as_str())||!unassigned(&change.definition)||!no_target_scopes(&change.definition){return Err(INVALID)}let name=change.definition["name"].as_str().ok_or(INVALID)?;if list.iter().any(|v|v["name"].as_str().is_some_and(|s|s.eq_ignore_ascii_case(name))){return Err((StatusCode::CONFLICT,"A shared MCP with this name already exists"))}list.push(change.definition.clone());},
-  "replaceUnassigned"=>{let item=list.get_mut(i.ok_or(INVALID)?).ok_or(INVALID)?;if change.id==builtin::BROWSER_ID||!unassigned(item)||!unassigned(&change.definition)||item["id"]!=change.definition["id"]||item["name"]!=change.definition["name"]{return Err((StatusCode::CONFLICT,"Detach this MCP before changing it"))}let old_scopes=item.get("targetScopes").cloned();*item=change.definition.clone();if let Some(v)=old_scopes{item["targetScopes"]=v;}else if let Some(obj)=item.as_object_mut(){obj.remove("targetScopes");}},
+  "register"=>{if builtin::reserved_id(&change.id)||i.is_some()||change.definition["id"].as_str()!=Some(change.id.as_str())||!unassigned(&change.definition)||!no_target_scopes(&change.definition){return Err(INVALID)}let name=change.definition["name"].as_str().ok_or(INVALID)?;if list.iter().any(|v|v["name"].as_str().is_some_and(|s|s.eq_ignore_ascii_case(name))){return Err((StatusCode::CONFLICT,"A shared MCP with this name already exists"))}list.push(change.definition.clone());},
+  "replaceUnassigned"=>{let item=list.get_mut(i.ok_or(INVALID)?).ok_or(INVALID)?;if builtin::reserved_id(&change.id)||!unassigned(item)||!unassigned(&change.definition)||item["id"]!=change.definition["id"]||item["name"]!=change.definition["name"]{return Err((StatusCode::CONFLICT,"Detach this MCP before changing it"))}let old_scopes=item.get("targetScopes").cloned();*item=change.definition.clone();if let Some(v)=old_scopes{item["targetScopes"]=v;}else if let Some(obj)=item.as_object_mut(){obj.remove("targetScopes");}},
   "remove"=>{let i=i.ok_or(INVALID)?;if !unassigned(&list[i]){return Err((StatusCode::CONFLICT,"Detach this MCP from all runtimes before removing it"))}list.remove(i);},
   "assignAcp"=>{if !scope(&change.profile,&change.runtime_id){return Err(INVALID)}let def=list.get_mut(i.ok_or(INVALID)?).ok_or(INVALID)?;let key=format!("{}|ACP|profile:{}",change.runtime_id,change.profile);if change.profile=="default"{set_grant(def,&format!("{}|ACP",change.runtime_id),false);}set_grant(def,&key,change.enabled);remember_target(def,&change.profile,&change.runtime_id,&Target{provider:ProviderId::Acp,workspace:None},change.enabled);},
   _=>return Err(INVALID)
@@ -100,7 +108,7 @@ pub(super) async fn change(State(state):State<Catalog>,headers:HeaderMap,Json(ch
 #[derive(Clone,Deserialize)]#[serde(rename_all="camelCase")]
 pub(super) struct NativeAssignment {profile:String,runtime_id:String,provider:ProviderId,id:String,operation:String,#[serde(default)]enabled:bool,workspace:Option<String>,revision:Option<String>,replacement:Option<Value>,#[serde(skip)]target_path:Option<String>,#[serde(skip)]builtin_global:bool}
 #[derive(Debug,Clone,Deserialize)]#[serde(rename_all="camelCase")]
-struct Observation {present:bool,matching:bool,removable:bool,name:Option<String>,path:Option<String>,enabled:Option<bool>,native_owner:Option<String>}
+struct Observation {present:bool,matching:bool,removable:bool,name:Option<String>,path:Option<String>,enabled:Option<bool>,native_owner:Option<String>,#[serde(default)]covered_native:bool}
 fn assignment_key(req:&NativeAssignment,actual:&Observation)->Option<String>{
  let prefix=scope_prefix(&req.profile,&req.runtime_id);let agent=req.provider.as_str().to_ascii_uppercase();
  if let Some(path)=actual.path.as_deref(){if req.provider!=ProviderId::Agy||!path.starts_with('/')||path.contains('|')||path.chars().any(char::is_control){return None}Some(format!("{prefix}|{agent}|native|{path}"))}else{Some(format!("{prefix}|{agent}"))}
@@ -145,7 +153,7 @@ async fn observe(state:&Catalog,req:&NativeAssignment,def:&Value,operation:&str,
 async fn replace_native(state:&Catalog,req:&NativeAssignment,catalog:&mut Value,index:usize,revision:&str,def:&Value)->Result<Value,Failure>{
  let invalid=(StatusCode::BAD_REQUEST,"Detach other native assignments before editing");if req.provider!=ProviderId::Agy{return Err(invalid)}
  let mut replacement=req.replacement.clone().ok_or(invalid)?;
- if req.id==builtin::BROWSER_ID||replacement["id"]!=def["id"]||replacement["name"]!=def["name"]||replacement["assignments"].as_array().is_some_and(|a|!a.is_empty())||!valid_transport(&replacement)||replacement["url"].as_str().is_some_and(|u|!u.trim().is_empty())!=def["url"].as_str().is_some_and(|u|!u.trim().is_empty()){return Err(invalid)}
+ if builtin::reserved_id(&req.id)||replacement["id"]!=def["id"]||replacement["name"]!=def["name"]||replacement["assignments"].as_array().is_some_and(|a|!a.is_empty())||!valid_transport(&replacement)||replacement["url"].as_str().is_some_and(|u|!u.trim().is_empty())!=def["url"].as_str().is_some_and(|u|!u.trim().is_empty()){return Err(invalid)}
  let prefix=format!("{}|AGY|native|",scope_prefix(&req.profile,&req.runtime_id));let grants=def["assignments"].as_array().filter(|a|!a.is_empty()).ok_or(invalid)?;let mut plans=Vec::new();
  for grant in grants{let path=grant.as_str().and_then(|s|s.strip_prefix(&prefix)).filter(|p|p.starts_with('/')&&!p.contains('|')).ok_or(invalid)?;let mut plan=req.clone();plan.target_path=Some(path.to_owned());plan.replacement=Some(replacement.clone());let before=observe(state,&plan,def,"observe",None,None).await?;if before.path.as_deref()!=Some(path)||!before.present||!before.matching||assignment_key(&plan,&before).as_deref()!=grant.as_str(){return Err(CONFLICT)}plans.push((plan,before));}
  let mut written=Vec::new();let mut failed=None;
@@ -171,6 +179,12 @@ async fn apply_native_assignment(state:&Catalog,req:&NativeAssignment,catalog:&m
     if req.builtin_global&&before.path.is_some(){return Err(CONFLICT)}
     let key=assignment_key(req,&before).ok_or(CONFLICT)?;
     let tracked=granted(&def,&key);
+    if req.builtin_global&&req.operation=="assign"&&req.enabled&&!tracked&&before.covered_native&&before.present
+        &&before.enabled!=Some(false)&&builtin::workflow_identity(&def){
+        // Existing canonical native attachment belongs to its original owner.
+        // It covers this capability but is deliberately not a catalog grant.
+        return Ok(json!({"success":true,"state":"NATIVE_PRESENT","enabled":before.enabled,"nativeScope":false,"revision":revision}));
+    }
     let legacy=(req.profile=="default"&&req.workspace.is_none()&&before.path.is_some()).then(||format!("{}|AGY|acp",req.runtime_id)).filter(|k|granted(&def,k));
     let mut after=before.clone();
     match req.operation.as_str(){
@@ -403,5 +417,5 @@ pub(super) async fn manage(State(state):State<Catalog>,headers:HeaderMap,Json(re
  let phone=json!({"id":"1234567890abcdef1234567890abcdef","name":"phone","url":"http://127.0.0.1:20817/android","headers":{"X-Device-Id":"fixture-device"},"assignments":["r|ACP|profile:work"]});let sse=json!({"id":"1234567890abcdef1234567890abcdea","name":"sse","url":"https://example.invalid/sse","assignments":["r|ACP|profile:work"]});let local=json!({"id":"1234567890abcdef1234567890abcdeb","name":"local","command":["tool"],"env":{"TOKEN":"test"},"assignments":["r|ACP"]});let catalog=json!([phone.clone(),sse.clone(),local.clone()]);assert_eq!(select_acp(&catalog,"work","r"),vec![phone.clone(),sse.clone()]);assert!(select_acp(&catalog,"personal","r").is_empty());assert!(select_acp(&catalog,"work","other").is_empty());assert_eq!(select_acp(&catalog,"default","r"),vec![local.clone()]);assert_eq!(merge_acp_servers(vec![],&[phone.clone(),sse.clone()],4)[0]["name"],"sse");assert_eq!(merge_acp_servers(vec![],&[phone.clone(),sse],6)[0]["type"],"http");assert_eq!(merge_acp_servers(vec![],&[local],1)[0]["env"][0]["value"],"test");let mut changed=phone.clone();changed["url"]=json!("https://other.invalid");assert!(validate_revealed_acp(&[phone],&[changed]).is_err());
  }
  #[test]fn typed_registry_keeps_identity_and_grants_authoritative(){let record=json!({"id":"1234567890abcdef1234567890abcdef","name":"native","url":"https://example.invalid/mcp","assignments":[]});let request=|op:&str,body:Value|serde_json::from_value::<Change>(json!({"revision":"rev","operation":op,"id":record["id"],"definition":body,"profile":"work","runtimeId":"r","enabled":true})).unwrap();let mut catalog=json!([]);apply_change(&mut catalog,&request("register",record.clone())).unwrap();assert!(apply_change(&mut catalog,&request("register",record.clone())).is_err());apply_change(&mut catalog,&request("assignAcp",Value::Null)).unwrap();assert!(apply_change(&mut catalog,&request("replaceUnassigned",record.clone())).is_err());assert!(apply_change(&mut catalog,&request("remove",Value::Null)).is_err());let mut revoke=request("assignAcp",Value::Null);revoke.enabled=false;apply_change(&mut catalog,&revoke).unwrap();apply_change(&mut catalog,&request("remove",Value::Null)).unwrap();assert_eq!(catalog,json!([]));}
- #[test]fn native_observation_never_adopts_untracked_or_foreign_profile(){let req=NativeAssignment{profile:"work".into(),runtime_id:"r".into(),provider:ProviderId::Codex,id:"fixture".into(),operation:"inspect".into(),enabled:false,workspace:None,revision:None,replacement:None,target_path:None,builtin_global:false};let seen=Observation{present:true,matching:true,removable:true,name:Some("native".into()),path:None,enabled:None,native_owner:None};let key=assignment_key(&req,&seen).unwrap();let mut def=json!({"assignments":["r|CODEX"]});assert_eq!(state_for(granted(&def,&key),&seen),"CONFLICT");set_grant(&mut def,&key,true);assert_eq!(state_for(granted(&def,&key),&seen),"ASSIGNED");set_grant(&mut def,&key,false);assert_eq!(def["assignments"],json!(["r|CODEX"]));}
+ #[test]fn native_observation_never_adopts_untracked_or_foreign_profile(){let req=NativeAssignment{profile:"work".into(),runtime_id:"r".into(),provider:ProviderId::Codex,id:"fixture".into(),operation:"inspect".into(),enabled:false,workspace:None,revision:None,replacement:None,target_path:None,builtin_global:false};let seen=Observation{present:true,matching:true,removable:true,name:Some("native".into()),path:None,enabled:None,native_owner:None,covered_native:false};let key=assignment_key(&req,&seen).unwrap();let mut def=json!({"assignments":["r|CODEX"]});assert_eq!(state_for(granted(&def,&key),&seen),"CONFLICT");set_grant(&mut def,&key,true);assert_eq!(state_for(granted(&def,&key),&seen),"ASSIGNED");set_grant(&mut def,&key,false);assert_eq!(def["assignments"],json!(["r|CODEX"]));}
 }
