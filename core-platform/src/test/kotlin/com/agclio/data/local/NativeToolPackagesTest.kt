@@ -55,6 +55,14 @@ class NativeToolPackagesTest {
         assertEquals("gh", NativeToolPackages.githubCliPackage("apt"))
         assertEquals("gh", NativeToolPackages.githubCliPackage("dnf"))
         assertEquals("github-cli", NativeToolPackages.githubCliPackage("apk"))
+        assertEquals(
+            listOf("/bin/sh", "-c", "unset GIT_EXEC_PATH GIT_TEMPLATE_DIR GIT_SSL_CAINFO; exec \"\$@\"", "sh", "/usr/bin/mkdir", "-p", "/tmp/a"),
+            NativeToolPackages.cleanNativeToolArgv(termux = false, prefix = "", argv = listOf("/usr/bin/mkdir", "-p", "/tmp/a")),
+        )
+        assertEquals(
+            listOf("/data/usr/bin/sh", "-c", "unset GIT_EXEC_PATH GIT_TEMPLATE_DIR GIT_SSL_CAINFO; exec \"\$@\"", "sh", "/data/usr/bin/apt-get", "update"),
+            NativeToolPackages.cleanNativeToolArgv(termux = true, prefix = "/data/usr", argv = listOf("/data/usr/bin/apt-get", "update")),
+        )
     }
 
     private val aptInstall = listOf("/usr/bin/apt-get", "-y", "--no-remove", "install", "gh")

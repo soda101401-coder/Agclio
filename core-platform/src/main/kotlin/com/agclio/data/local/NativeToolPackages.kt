@@ -130,6 +130,17 @@ internal object NativeToolPackages {
             else -> false
         }
 
+    /** Unset portable Git overrides via POSIX `sh` builtin so Ubuntu 26.04 uutils `env -u` quirks cannot break native package jobs. */
+    internal fun cleanNativeToolArgv(termux: Boolean, prefix: String, argv: List<String>): List<String> {
+        val sh = if (termux) "$prefix/bin/sh" else "/bin/sh"
+        return listOf(
+            sh,
+            "-c",
+            "unset GIT_EXEC_PATH GIT_TEMPLATE_DIR GIT_SSL_CAINFO; exec \"\$@\"",
+            "sh",
+        ) + argv
+    }
+
     internal fun packages(tool: SharedTool, manager: String, termux: Boolean): List<String> = when (tool) {
         SharedTool.GIT -> if (termux) listOf("git") else listOf("git", "ca-certificates")
         SharedTool.NODE -> listOf("nodejs", "npm")
@@ -307,9 +318,7 @@ internal object NativeToolPackages {
 
         suspend fun run(argv: List<String>): LocalCommandResult {
             currentCoroutineContext().ensureActive()
-            val env = if (termux) "$prefix/bin/env" else "/usr/bin/env"
-            val clean = listOf(env, "-u", "GIT_EXEC_PATH", "-u", "GIT_TEMPLATE_DIR", "-u", "GIT_SSL_CAINFO")
-            return origin.executeArgvLive(clean + argv, environment = nativeEnv) { onLine(it) }
+            return origin.executeArgvLive(cleanNativeToolArgv(termux, prefix, argv), environment = nativeEnv) { onLine(it) }
         }
 
         suspend fun transaction(): String {
@@ -488,9 +497,7 @@ internal object NativeToolPackages {
 
         suspend fun run(argv: List<String>, asRoot: Boolean = true): LocalCommandResult {
             currentCoroutineContext().ensureActive()
-            val env = if (termux) "$prefix/bin/env" else "/usr/bin/env"
-            val clean = listOf(env, "-u", "GIT_EXEC_PATH", "-u", "GIT_TEMPLATE_DIR", "-u", "GIT_SSL_CAINFO")
-            return runtime.executeArgvLive(clean + argv, environment = nativeEnv) { onLine(it) }
+            return runtime.executeArgvLive(cleanNativeToolArgv(termux, prefix, argv), environment = nativeEnv) { onLine(it) }
         }
 
         fun checkedResult(argv: List<String>, result: LocalCommandResult): LocalCommandResult =
@@ -601,9 +608,7 @@ internal object NativeToolPackages {
         suspend fun run(argv: List<String>, asRoot: Boolean = true): LocalCommandResult {
             currentCoroutineContext().ensureActive()
             // Native helpers must not inherit the portable Git release's configuration.
-            val env = if (termux) "$prefix/bin/env" else "/usr/bin/env"
-            val clean = listOf(env, "-u", "GIT_EXEC_PATH", "-u", "GIT_TEMPLATE_DIR", "-u", "GIT_SSL_CAINFO")
-            return runtime.executeArgvLive(clean + argv, environment = nativeEnv) { onLine(it) }
+            return runtime.executeArgvLive(cleanNativeToolArgv(termux, prefix, argv), environment = nativeEnv) { onLine(it) }
         }
 
         fun checkedResult(argv: List<String>, result: LocalCommandResult): LocalCommandResult =

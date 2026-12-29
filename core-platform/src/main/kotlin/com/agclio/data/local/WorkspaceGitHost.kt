@@ -23,6 +23,10 @@ object WorkspaceGitHost {
         fun path(value:String)=value.also{require(it.startsWith('/')&&it.none(Char::isISOControl)){"Invalid workspace path"}}
         val project=path(intent.getString("project"));val args=intent.getJSONObject("args")
         fun branch()=args.getString("branch").also{require(it.isNotBlank()&&!it.startsWith('-')&&it.none(Char::isISOControl)){"Invalid branch"}}
+        fun unsetEnvCommand(vars: List<String>, cmd: List<String>): List<String> {
+            val safe = vars.distinct().filter { it.matches(Regex("[A-Za-z_][A-Za-z0-9_]*")) }
+            return if (safe.isEmpty()) cmd else listOf("sh", "-c", "unset ${safe.joinToString(" ")}; exec \"\$@\"", "sh") + cmd
+        }
         fun file()=args.getString("file").also{ require(it.isNotEmpty()&&!it.startsWith('/')&&'\u0000' !in it&&it.split('/').all{part->part.isNotEmpty()&&part!="."&&part!=".."}) }
         val operation=intent.getString("operation")
         if(operation=="comparison_verify"){
@@ -39,7 +43,7 @@ object WorkspaceGitHost {
             require(expectedHead.length in setOf(40,64) && expectedHead.all { it in "0123456789abcdef" })
             // Verify the same exact workspace through the native Git registry before running user argv.
             val clean=listOf("GIT_DIR","GIT_WORK_TREE","GIT_INDEX_FILE","GIT_COMMON_DIR","GIT_OBJECT_DIRECTORY","GIT_ALTERNATE_OBJECT_DIRECTORIES","GIT_CONFIG","GIT_CONFIG_COUNT","GIT_CONFIG_PARAMETERS")
-            val git=listOf("env")+clean.flatMap{listOf("-u",it)}+listOf("git","--no-optional-locks","--literal-pathspecs","-c","core.fsmonitor=false","-c","core.hooksPath=/dev/null")
+            val git=unsetEnvCommand(clean,listOf("git","--no-optional-locks","--literal-pathspecs","-c","core.fsmonitor=false","-c","core.hooksPath=/dev/null"))
             suspend fun confirm() {
                 check(current()&&installIdentity()==installation)
                 val identity=runtime.executeArgv(git+listOf("rev-parse","--path-format=absolute","--show-toplevel","--git-common-dir","HEAD"),
@@ -52,7 +56,7 @@ object WorkspaceGitHost {
                 key.startsWith("AGCLIO_")||key.startsWith("ANTIGEM_")||
                     listOf("TOKEN","SECRET","API_KEY","PASSWORD","CREDENTIAL","PRIVATE_KEY").any { it in key }
             }.toSet()+setOf("AGCLIO_HOST_CONTROL","AGCLIO_AUTH_TOKEN","AGCLIO_BRIDGE_TOKEN","AGCLIO_SESSION_TOKEN")
-            val command=listOf("env")+(clean+sensitive).distinct().flatMap{listOf("-u",it)}+argv
+            val command=unsetEnvCommand(clean+sensitive,argv)
             val started=System.nanoTime()
             val execution=runtime.start(RuntimeLaunchRequest(command,project,emptyMap(),redirectErrorStream=true))
             val process=execution.process
@@ -148,7 +152,7 @@ object WorkspaceGitHost {
         val write=operation in setOf("discard_untracked","restore_worktree","restore_staged","stage_all","commit_workbench","push_workbench","push_upstream","apply_hunk","checkout_conflict","stage_file")
         val readOnlyOptions=if(write)emptyList() else listOf("-c","core.fsmonitor=false","-c","core.hooksPath=/dev/null")
         val nativeCommand=if(operation=="discard_untracked")command else
-            listOf("env")+cleanEnv.flatMap{listOf("-u",it)}+listOf("git","--no-optional-locks","--literal-pathspecs")+readOnlyOptions+command
+            unsetEnvCommand(cleanEnv,listOf("git","--no-optional-locks","--literal-pathspecs")+readOnlyOptions+command)
         // Pin the real parent before previewing or unlinking one verified leaf. A pathname
         // replacement cannot switch cwd; unlink never recursively removes a substituted directory.
         // Git reads a final link itself. No caller-supplied shell code.
