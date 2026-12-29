@@ -261,11 +261,11 @@ class VideoShortFormTest {
                 ),
             ),
         )
-        val encoded = json.encodeToString(ShotSheet.serializer(), sheet)
+        val encoded = VideoBridgeClient.json.encodeToString(ShotSheet.serializer(), sheet)
         assertTrue(encoded.contains("\"preset\":\"feed_ad\""))
         assertTrue(encoded.contains("\"status\":\"approved\""))
         assertTrue(encoded.contains("\"startTokenId\":3"))
-        val decoded = json.decodeFromString(ShotSheet.serializer(), encoded)
+        val decoded = VideoBridgeClient.json.decodeFromString(ShotSheet.serializer(), encoded)
         assertEquals(sheet, decoded)
     }
 
