@@ -614,3 +614,14 @@ fn claude_void_effort_ack_is_not_native_observation() {
     let actual=acknowledged_claude_control(&req,&json!({"subtype":"success","response":{"applied":{"effortLevel":"medium"}}})).unwrap();
     assert_eq!(actual["settings"]["effortLevel"], "medium");
 }
+
+#[test]
+fn ultracode_native_toggle_keeps_effort_and_requires_native_observation() {
+    let req=build_config_control_requests(&json!({"ultracode":true})).unwrap().remove(0);
+    assert_eq!(req,json!({"subtype":"apply_flag_settings","settings":{"ultracode":true}}));
+    let ack=acknowledged_claude_control(&req,&json!({"subtype":"success","response":{}})).unwrap();
+    assert!(ack["settings"].get("ultracode").is_none());
+    let observed=acknowledged_claude_control(&req,&json!({"subtype":"success","response":{"applied":{"ultracodeRequested":false,"effortLevel":"high"}}})).unwrap();
+    assert_eq!(observed["settings"]["ultracode"],false);
+    assert!(observed["settings"].get("effortLevel").is_none());
+}

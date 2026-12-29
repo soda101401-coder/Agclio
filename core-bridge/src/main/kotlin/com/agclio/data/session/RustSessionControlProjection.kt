@@ -76,7 +76,7 @@ private fun SessionSnapshot.projectClaudeControl(option: ConfigOption): AgentCon
         "model" -> "set_model"
         "permission_mode" -> "set_permission_mode"
         "thinking_budget" -> "set_max_thinking_tokens"
-        "effort", "fast_mode" -> "apply_flag_settings"
+        "effort", "fast_mode", "ultracode" -> "apply_flag_settings"
         else -> return control
     }
     val ext = nativeExt as? JsonObject ?: return control
@@ -86,6 +86,7 @@ private fun SessionSnapshot.projectClaudeControl(option: ConfigOption): AgentCon
             "permission_mode" -> request?.get("mode")
             "thinking_budget" -> request?.get("max_thinking_tokens")
             "effort" -> (request?.get("settings") as? JsonObject)?.get("effortLevel")
+            "ultracode" -> (request?.get("settings") as? JsonObject)?.get("ultracode")
             "fast_mode" -> ((request?.get("settings") as? JsonObject)?.get("fastMode") as? JsonPrimitive)
                 ?.booleanOrNull?.let { JsonPrimitive(if (it) "on" else "off") }
             else -> null
@@ -102,7 +103,7 @@ private fun SessionSnapshot.projectClaudeControl(option: ConfigOption): AgentCon
     val reason = (rejected?.get("error") as? JsonPrimitive)?.contentOrNull
     if(rejectedTarget!=null && reason!=null) return control.copy(transition = AgentControlTransition(rejectedTarget, AgentControlWriteState.Rejected(reason)))
     // Native void ACK accepted a preference for a later request, never replay it.
-    if(option.id=="effort") {
+    if(option.id=="effort" || option.id=="ultracode") {
         val accepted=(ext["acceptedConfig"] as? JsonObject)?.get(subtype) as? JsonObject
         target(accepted)?.let { return control.copy(transition=AgentControlTransition(it,AgentControlWriteState.PreparedForNextTurn)) }
     }

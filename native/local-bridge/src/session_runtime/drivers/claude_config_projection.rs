@@ -82,7 +82,7 @@ pub(super) fn build_config_options(store: &ClaudeEventStore<'_>, key: &SessionKe
         options.retain(|o|o.id!="effort");
         options.push(ConfigOption{id:"effort".into(),category:"thought_level".into(),label:"Effort".into(),description:None,control_type:None,value:effort.clone(),choices});
         changed=true;
-        store.apply_delta(key,SessionDelta::NativeExtPatched{patch:json!({"acceptedConfig":{"apply_flag_settings":Value::Null}})});
+        store.apply_delta(key,SessionDelta::NativeExtPatched{patch:json!({"acceptedConfig":{"apply_flag_settings":{"settings":{"effortLevel":Value::Null}}}})});
     } else if changed_model || native_efforts.is_some() {
         let previous=options.iter().find(|o|o.id=="effort").cloned();
         let choices=native_efforts.unwrap_or_default();
@@ -94,6 +94,49 @@ pub(super) fn build_config_options(store: &ClaudeEventStore<'_>, key: &SessionKe
                 options.push(ConfigOption{id:"effort".into(),category:"thought_level".into(),label:"Effort".into(),description:None,control_type:None,value,choices});
             }
             changed=true;
+        }
+    }
+    // Native get_settings exposes requested and available independently. Never infer
+    // Ultracode from xhigh/max effort, or label the preference as effective.
+    let previous_ultra = store.snapshot(key).map(|s| s.native_ext["claudeUltracode"].clone()).unwrap_or(Value::Null);
+    let mut ultra = if changed_model { json!({}) } else { previous_ultra.clone() };
+    if !ultra.is_object() { ultra = json!({}); }
+    let mut ultra_observed = false;
+    for (native, projected) in [("ultracodeAvailable","available"), ("ultracodeRequested","requested"), ("ultracode","effective")] {
+        if let Some(value) = ev[native].as_bool() {
+            ultra[projected] = json!(value);
+            ultra_observed = true;
+        }
+    }
+    if ultra_observed && !ev["ultracode"].is_boolean() && (ev["ultracodeRequested"].is_boolean() || ev["ultracodeAvailable"].is_boolean()) {
+        // An old in-effect observation does not confirm a new requested/available value.
+        ultra["effective"] = Value::Null;
+    }
+    if changed_model || ultra_observed {
+        let before = options.len();
+        options.retain(|o| o.id != "ultracode");
+        changed |= before != options.len();
+        if ultra["available"] == true {
+            if let Some(requested) = ultra["requested"].as_bool() {
+                options.push(ConfigOption {
+                    id:"ultracode".into(), category:"model_config".into(), label:"Ultracode".into(),
+                    description:Some("Native session workflow preference".into()),
+                    control_type:Some("boolean".into()), value:json!(requested),
+                    choices:vec![json!(false),json!(true)],
+                });
+                changed = true;
+            }
+        }
+        // Replace observations for a changed model; sparse events must not imply a
+        // default value or resurrect a previous model's native capability.
+        let patch = if changed_model {json!({
+            "available":ultra["available"], "requested":ultra["requested"], "effective":ultra["effective"],
+        })} else {ultra};
+        store.apply_delta(key,SessionDelta::NativeExtPatched{patch:json!({"claudeUltracode":patch})});
+        if ev["ultracodeRequested"].is_boolean() {
+            store.apply_delta(key,SessionDelta::NativeExtPatched{patch:json!({
+                "acceptedConfig":{"apply_flag_settings":{"settings":{"ultracode":Value::Null}}}
+            })});
         }
     }
     if let Some(budget) = ev["max_thinking_tokens"]

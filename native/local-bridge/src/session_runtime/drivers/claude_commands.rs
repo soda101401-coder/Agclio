@@ -736,7 +736,9 @@ impl ProviderDriver for ClaudeDriver {
                     Err(err) => return Err(err),
                 };
                 let confirmed = acknowledged_claude_control(req, &resp)?;
+                let needs_settings=self.needs_ultracode_observation(key,req,&confirmed);
                 deferred_effort |= self.project_confirmed_config(key, req, confirmed, previous_mode.as_deref());
+                if needs_settings { self.observe_ultracode(key,generation).await; }
                 if let Some(sub)=req["subtype"].as_str() {
                     self.store.apply_delta_if(key,SessionDelta::NativeExtPatched{patch:json!({"pendingConfigRejected":{(sub):Value::Null}})},
                         |snap|snap.is_some_and(|s|!s.native_ext["pendingConfigRejected"][sub].is_null()));

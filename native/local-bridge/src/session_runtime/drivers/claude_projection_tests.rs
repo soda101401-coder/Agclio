@@ -359,3 +359,20 @@ fn native_api_retry_is_transient_and_keeps_turn_identity() {
     assert!(complete.native_ext["claudeApiRetry"].is_null());
     assert_eq!(complete.run_state.phase,RunPhase::Error);
 }
+
+#[test]
+fn ultracode_requested_is_native_and_not_inferred_from_effort() {
+    let store=SessionStore::new();
+    let key=SessionKey::validated("default",ProviderId::Claude,"native-ultracode").unwrap();
+    project_claude_stream_event(&store,&key,&json!({"type":"system","subtype":"init","model":"opus","effortLevel":"xhigh"}));
+    assert!(!store.snapshot(&key).unwrap().config_options.iter().any(|o|o.id=="ultracode"));
+    project_claude_stream_event(&store,&key,&json!({"type":"control_response","response":{"subtype":"success","response":{"applied":{"ultracodeAvailable":true,"ultracodeRequested":true,"ultracode":false}}}}));
+    let snap=store.snapshot(&key).unwrap();
+    assert_eq!(snap.config_options.iter().find(|o|o.id=="ultracode").unwrap().value,true);
+    assert_eq!(snap.native_ext["claudeUltracode"]["effective"],false);
+    assert_eq!(snap.config_options.iter().find(|o|o.id=="effort").unwrap().value,"xhigh");
+    project_claude_stream_event(&store,&key,&json!({"type":"control_response","response":{"subtype":"success","response":{"applied":{"ultracodeRequested":false}}}}));
+    assert_eq!(store.snapshot(&key).unwrap().config_options.iter().find(|o|o.id=="ultracode").unwrap().value,false);
+    project_claude_stream_event(&store,&key,&json!({"type":"system","subtype":"status","model":"other"}));
+    assert!(!store.snapshot(&key).unwrap().config_options.iter().any(|o|o.id=="ultracode"));
+}

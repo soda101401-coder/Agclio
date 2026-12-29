@@ -276,6 +276,15 @@ impl ClaudeDriver {
                 return;
             }
         }
+        // One native settings observation per real process generation. It does not
+        // delay the turn, and unsupported/older CLI responses do not block use.
+        if runtime_id.is_some() || matches!(&self.source, ClaudeSource::Remote(_)) {
+            let host = self.host().clone();
+            let id = key.conversation_id.clone();
+            tokio::spawn(async move {
+                let _ = host.session_control_at(&id,Some(generation),json!({"subtype":"get_settings"}),Duration::from_secs(15)).await;
+            });
+        }
         let store = self.store.clone();
         let attached = self.attached.clone();
         let session_key = key.clone();
@@ -612,6 +621,10 @@ fn native_session_config_patch(snapshot: &SessionSnapshot, patch: &Value) -> Res
         if !option.choices.iter().any(|v|v.as_str()==Some(choice)){return Err(DriverError::bad_request("Claude did not advertise fast mode"));}
         return Ok(json!({"fastMode":enabled}));
     }}
+    if id=="ultracode" {
+        let requested=patch["value"].as_bool().ok_or_else(||DriverError::bad_request("Claude Ultracode expects a boolean"))?;
+        return Ok(json!({"ultracode":requested}));
+    }
     if id=="effort"&&patch.get("value").is_some_and(Value::is_null){
         if snapshot.config_options.iter().find(|o|o.id==id).is_some_and(|o|o.choices.iter().any(|c|c.get("value").is_some_and(Value::is_null))){return Ok(json!({"effort":Value::Null}));}
         return Err(DriverError::bad_request("Claude did not advertise default effort"));
@@ -658,6 +671,13 @@ fn acknowledged_claude_control(request: &Value, receipt: &Value) -> Result<Value
                     confirmed["settings"]["effortLevel"] = value.clone();
                 } else if let Some(settings)=confirmed["settings"].as_object_mut() {
                     settings.remove("effortLevel");
+                }
+            }
+            if request["settings"].get("ultracode").is_some() {
+                if let Some(requested) = observed["ultracodeRequested"].as_bool() {
+                    confirmed["settings"]["ultracode"] = json!(requested);
+                } else if let Some(settings)=confirmed["settings"].as_object_mut() {
+                    settings.remove("ultracode");
                 }
             }
             if request["settings"].get("fastMode").is_some() {
@@ -736,11 +756,11 @@ fn apply_config_patch_to_store(store: &SessionStore, key: &SessionKey, requests:
                 }
             }
             Some("apply_flag_settings") => {
-                for (field, id) in [("effortLevel", "effort"), ("fastMode", "fast_mode")] {
+                for (field, id) in [("effortLevel", "effort"), ("fastMode", "fast_mode"), ("ultracode", "ultracode")] {
                     let Some(value) = req["settings"].get(field) else { continue };
                     let Some(option) = opts.iter_mut().find(|option| option.id == id) else { continue };
                     match field {
-                        "effortLevel" => option.value = value.clone(),
+                        "effortLevel" | "ultracode" => option.value = value.clone(),
                         "fastMode" => {
                             if let Some(fast) = value.as_bool() { option.value = json!(if fast { "on" } else { "off" }); }
                         }
