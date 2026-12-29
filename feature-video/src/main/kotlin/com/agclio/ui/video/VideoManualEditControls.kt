@@ -143,6 +143,13 @@ internal fun TransitionsAndColorSection(
     var draftBrightness by remember(grade.brightness) { mutableFloatStateOf(grade.brightness.coerceIn(-0.5f, 0.5f)) }
     var draftContrast by remember(grade.contrast) { mutableFloatStateOf(grade.contrast.coerceIn(-0.5f, 0.5f)) }
     var draftSaturation by remember(grade.saturation) { mutableFloatStateOf(grade.saturation.coerceIn(-1f, 1f)) }
+    var draftTemp by remember(grade.temperature) { mutableFloatStateOf(grade.temperature.coerceIn(-1f, 1f)) }
+    var draftHighlights by remember(grade.highlights) { mutableFloatStateOf(grade.highlights.coerceIn(-1f, 1f)) }
+    var draftShadows by remember(grade.shadows) { mutableFloatStateOf(grade.shadows.coerceIn(-1f, 1f)) }
+    var draftSharpen by remember(grade.sharpen) { mutableFloatStateOf(grade.sharpen.coerceIn(0f, 1f)) }
+    var draftSmooth by remember(grade.skinSmooth) { mutableFloatStateOf(grade.skinSmooth.coerceIn(0f, 1f)) }
+    var draftWhiten by remember(grade.skinWhiten) { mutableFloatStateOf(grade.skinWhiten.coerceIn(0f, 1f)) }
+    var draftRosy by remember(grade.skinRosy) { mutableFloatStateOf(grade.skinRosy.coerceIn(0f, 1f)) }
 
     DsSectionHeader("镜头转场库（12 种 GPU 转场）")
     UniformOptionGrid(
@@ -210,6 +217,42 @@ internal fun TransitionsAndColorSection(
             onValueChange = { draftSaturation = it },
             onValueChangeFinished = { onSelectColorGrade(grade.copy(saturation = draftSaturation)) },
         )
+        SheetRowDivider()
+        LabeledSliderRow(
+            label = "色温（冷↔暖）",
+            valueText = "${(draftTemp * 100f).roundToInt()}",
+            value = draftTemp,
+            valueRange = -1f..1f,
+            onValueChange = { draftTemp = it },
+            onValueChangeFinished = { onSelectColorGrade(grade.copy(temperature = draftTemp)) },
+        )
+        SheetRowDivider()
+        LabeledSliderRow(
+            label = "高光",
+            valueText = "${(draftHighlights * 100f).roundToInt()}",
+            value = draftHighlights,
+            valueRange = -1f..1f,
+            onValueChange = { draftHighlights = it },
+            onValueChangeFinished = { onSelectColorGrade(grade.copy(highlights = draftHighlights)) },
+        )
+        SheetRowDivider()
+        LabeledSliderRow(
+            label = "阴影",
+            valueText = "${(draftShadows * 100f).roundToInt()}",
+            value = draftShadows,
+            valueRange = -1f..1f,
+            onValueChange = { draftShadows = it },
+            onValueChangeFinished = { onSelectColorGrade(grade.copy(shadows = draftShadows)) },
+        )
+        SheetRowDivider()
+        LabeledSliderRow(
+            label = "锐化",
+            valueText = "${(draftSharpen * 100f).roundToInt()}%",
+            value = draftSharpen,
+            valueRange = 0f..1f,
+            onValueChange = { draftSharpen = it },
+            onValueChangeFinished = { onSelectColorGrade(grade.copy(sharpen = draftSharpen)) },
+        )
         if (!grade.isIdentity()) {
             SheetRowDivider()
             Row(
@@ -224,7 +267,79 @@ internal fun TransitionsAndColorSection(
                         draftBrightness = 0f
                         draftContrast = 0f
                         draftSaturation = 0f
+                        draftTemp = 0f
+                        draftHighlights = 0f
+                        draftShadows = 0f
+                        draftSharpen = 0f
+                        draftSmooth = 0f
+                        draftWhiten = 0f
+                        draftRosy = 0f
                         onSelectColorGrade(null)
+                    },
+                    kind = DsButtonKind.TEXT,
+                    size = DsButtonSize.COMPACT,
+                )
+            }
+        }
+    }
+
+    DsSectionHeader("口播轻美颜（纯 GPU · 零模型体积）")
+    DsCard(
+        containerColor = dsGroupedCardColor(),
+        contentPadding = PaddingValues(0.dp),
+    ) {
+        LabeledSliderRow(
+            label = "自然磨皮",
+            valueText = "${(draftSmooth * 100f).roundToInt()}%",
+            value = draftSmooth,
+            valueRange = 0f..1f,
+            onValueChange = { draftSmooth = it },
+            onValueChangeFinished = { onSelectColorGrade(grade.copy(skinSmooth = draftSmooth)) },
+        )
+        SheetRowDivider()
+        LabeledSliderRow(
+            label = "肤色提亮",
+            valueText = "${(draftWhiten * 100f).roundToInt()}%",
+            value = draftWhiten,
+            valueRange = 0f..1f,
+            onValueChange = { draftWhiten = it },
+            onValueChangeFinished = { onSelectColorGrade(grade.copy(skinWhiten = draftWhiten)) },
+        )
+        SheetRowDivider()
+        LabeledSliderRow(
+            label = "气色红润",
+            valueText = "${(draftRosy * 100f).roundToInt()}%",
+            value = draftRosy,
+            valueRange = 0f..1f,
+            onValueChange = { draftRosy = it },
+            onValueChangeFinished = { onSelectColorGrade(grade.copy(skinRosy = draftRosy)) },
+        )
+        SheetRowDivider()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm, Alignment.End),
+        ) {
+            DsButton(
+                text = "一键自然口播",
+                onClick = {
+                    draftSmooth = 0.42f
+                    draftWhiten = 0.28f
+                    draftRosy = 0.22f
+                    onSelectColorGrade(grade.copy(skinSmooth = 0.42f, skinWhiten = 0.28f, skinRosy = 0.22f))
+                },
+                kind = DsButtonKind.SECONDARY,
+                size = DsButtonSize.COMPACT,
+            )
+            if (draftSmooth > 0.005f || draftWhiten > 0.005f || draftRosy > 0.005f) {
+                DsButton(
+                    text = "重置美颜",
+                    onClick = {
+                        draftSmooth = 0f
+                        draftWhiten = 0f
+                        draftRosy = 0f
+                        onSelectColorGrade(grade.copy(skinSmooth = 0f, skinWhiten = 0f, skinRosy = 0f))
                     },
                     kind = DsButtonKind.TEXT,
                     size = DsButtonSize.COMPACT,

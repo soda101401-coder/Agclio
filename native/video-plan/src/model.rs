@@ -160,6 +160,20 @@ pub struct ColorGrade {
     pub lut_path: Option<String>,
     #[serde(default = "default_one_f32")]
     pub lut_intensity: f32,
+    #[serde(default)]
+    pub temperature: f32,
+    #[serde(default)]
+    pub highlights: f32,
+    #[serde(default)]
+    pub shadows: f32,
+    #[serde(default)]
+    pub sharpen: f32,
+    #[serde(default)]
+    pub skin_smooth: f32,
+    #[serde(default)]
+    pub skin_whiten: f32,
+    #[serde(default)]
+    pub skin_rosy: f32,
 }
 
 impl Default for ColorGrade {
@@ -171,6 +185,13 @@ impl Default for ColorGrade {
             preset: None,
             lut_path: None,
             lut_intensity: 1.0,
+            temperature: 0.0,
+            highlights: 0.0,
+            shadows: 0.0,
+            sharpen: 0.0,
+            skin_smooth: 0.0,
+            skin_whiten: 0.0,
+            skin_rosy: 0.0,
         }
     }
 }
@@ -200,7 +221,14 @@ impl ColorGrade {
     pub fn is_identity(&self) -> bool {
         let (b, c, s) = self.resolved();
         let has_lut = self.lut_path.as_deref().is_some_and(|p| !p.trim().is_empty()) && self.lut_intensity > 1e-3;
-        !has_lut && b.abs() < 1e-3 && c.abs() < 1e-3 && s.abs() < 1e-3
+        let has_pro_or_beauty = self.temperature.abs() > 1e-3
+            || self.highlights.abs() > 1e-3
+            || self.shadows.abs() > 1e-3
+            || self.sharpen > 1e-3
+            || self.skin_smooth > 1e-3
+            || self.skin_whiten > 1e-3
+            || self.skin_rosy > 1e-3;
+        !has_lut && !has_pro_or_beauty && b.abs() < 1e-3 && c.abs() < 1e-3 && s.abs() < 1e-3
     }
 }
 

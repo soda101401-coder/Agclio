@@ -62,6 +62,13 @@ data class ColorGrade(
     val preset: String? = null,
     val lutPath: String? = null,
     val lutIntensity: Float = 1f,
+    val temperature: Float = 0f,
+    val highlights: Float = 0f,
+    val shadows: Float = 0f,
+    val sharpen: Float = 0f,
+    val skinSmooth: Float = 0f,
+    val skinWhiten: Float = 0f,
+    val skinRosy: Float = 0f,
 ) {
     fun resolved(): Triple<Float, Float, Float> {
         val (pb, pc, ps) = when (preset?.trim()) {
@@ -84,10 +91,19 @@ data class ColorGrade(
         )
     }
 
+    fun hasProOrBeauty(): Boolean =
+        kotlin.math.abs(temperature) > 1e-3f ||
+            kotlin.math.abs(highlights) > 1e-3f ||
+            kotlin.math.abs(shadows) > 1e-3f ||
+            sharpen > 1e-3f ||
+            skinSmooth > 1e-3f ||
+            skinWhiten > 1e-3f ||
+            skinRosy > 1e-3f
+
     fun isIdentity(): Boolean {
         val (b, c, s) = resolved()
         val hasLut = !lutPath.isNullOrBlank() && lutIntensity > 1e-3f
-        return !hasLut && kotlin.math.abs(b) < 1e-3f && kotlin.math.abs(c) < 1e-3f && kotlin.math.abs(s) < 1e-3f
+        return !hasLut && !hasProOrBeauty() && kotlin.math.abs(b) < 1e-3f && kotlin.math.abs(c) < 1e-3f && kotlin.math.abs(s) < 1e-3f
     }
 }
 

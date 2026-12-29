@@ -397,6 +397,17 @@ object Media3VideoEngine {
                         .adjustSaturation((s * 100f).coerceIn(-100f, 100f))
                         .build()
                 }
+                if (grade.hasProOrBeauty()) {
+                    videoEffects += BeautyAndColorGlEffect(
+                        temperature = grade.temperature,
+                        highlights = grade.highlights,
+                        shadows = grade.shadows,
+                        sharpen = grade.sharpen,
+                        skinSmooth = grade.skinSmooth,
+                        skinWhiten = grade.skinWhiten,
+                        skinRosy = grade.skinRosy,
+                    )
+                }
                 grade.lutPath?.takeIf { it.isNotBlank() && grade.lutIntensity > 1e-3f }?.let { path ->
                     CubeLutParser.parseFile(path)?.let { parsedLut ->
                         videoEffects += CubeLutGlEffect(parsedLut, grade.lutIntensity)
