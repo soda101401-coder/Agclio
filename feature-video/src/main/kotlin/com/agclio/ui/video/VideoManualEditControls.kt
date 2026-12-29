@@ -451,7 +451,7 @@ internal fun SpeedCurveAndAudioSection(
     onSetPrimaryAudio: (volume: Float?, muted: Boolean?) -> Unit,
     onApplySpeedCurve: (preset: String?, intensity: Float) -> Unit,
 ) {
-    var draftVol by remember(primaryVolume) { mutableFloatStateOf(primaryVolume.coerceIn(0f, 1.5f)) }
+    var draftVol by remember(primaryVolume) { mutableFloatStateOf(primaryVolume.coerceIn(0f, 2f)) }
     var selectedPreset by remember(hasSpeedCurve) { mutableStateOf<String?>(null) }
     var draftIntensity by remember { mutableFloatStateOf(0.8f) }
 
@@ -464,7 +464,7 @@ internal fun SpeedCurveAndAudioSection(
             label = "主视频原声",
             valueText = if (primaryMuted) "静音" else "${(draftVol * 100f).roundToInt()}%",
             value = if (primaryMuted) 0f else draftVol,
-            valueRange = 0f..1.5f,
+            valueRange = 0f..2f,
             onValueChange = { draftVol = it },
             onValueChangeFinished = { onSetPrimaryAudio(draftVol, draftVol < 0.01f) },
         )
@@ -532,7 +532,7 @@ internal fun MountedTracksInspectorSection(
                     ?.let { it.label?.takeIf { l -> l.isNotBlank() } ?: it.probe.fileName.ifBlank { it.assetId } }
                     ?: track.assetId
                 val endMs = (track.outEndMs ?: totalOutMs).coerceIn(0L, totalOutMs)
-                var draftVol by remember(track.clipId, track.volume) { mutableFloatStateOf(track.volume.coerceIn(0f, 1.5f)) }
+                var draftVol by remember(track.clipId, track.volume) { mutableFloatStateOf(track.volume.coerceIn(0f, 2f)) }
                 var draftStart by remember(track.clipId, track.outStartMs) { mutableFloatStateOf(track.outStartMs.toFloat()) }
                 var draftEnd by remember(track.clipId, endMs) { mutableFloatStateOf(endMs.toFloat()) }
 
@@ -552,7 +552,7 @@ internal fun MountedTracksInspectorSection(
                             label = "轨道音量",
                             valueText = "${(draftVol * 100f).roundToInt()}%",
                             value = draftVol,
-                            valueRange = 0f..1.5f,
+                            valueRange = 0f..2f,
                             onValueChange = { draftVol = it },
                             onValueChangeFinished = { onUpdateAudioTrack(track.copy(volume = draftVol)) },
                         )

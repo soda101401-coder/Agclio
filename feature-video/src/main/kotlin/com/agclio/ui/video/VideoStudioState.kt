@@ -1318,7 +1318,7 @@ class VideoStudioController(
                 addClipOps = listOf(
                     ClipEditOp.SetClipAudio(
                         segmentIndex = null,
-                        volume = volume?.coerceIn(0f, 1.5f),
+                        volume = volume?.coerceIn(0f, 2f),
                         muted = muted,
                     ),
                 ),

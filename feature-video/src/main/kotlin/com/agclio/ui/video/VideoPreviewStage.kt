@@ -339,7 +339,7 @@ internal fun VideoPreviewStage(
         player.volume = when {
             isComparingOriginal -> 1f
             activeSegment?.muted == true || activeSegment?.audioDetached == true -> 0f
-            else -> (activeSegment?.volume ?: 1f).coerceIn(0f, 1.5f)
+            else -> (activeSegment?.volume ?: 1f).coerceIn(0f, 2f)
         }
     }
 
@@ -357,7 +357,7 @@ internal fun VideoPreviewStage(
         }
         fun syncOnce() {
             val clip = latestCompanionTrack ?: return
-            voiceoverPlayer.volume = clip.volume.coerceIn(0f, 1.5f)
+            voiceoverPlayer.volume = clip.volume.coerceIn(0f, 2f)
             val targetVoMs = (clip.srcStartMs + (latestOutMs - clip.outStartMs).coerceAtLeast(0L))
                 .let { pos -> clip.srcEndMs?.let { end -> pos.coerceAtMost(end) } ?: pos }
             if (kotlin.math.abs(voiceoverPlayer.currentPosition - targetVoMs) > 220L) {
