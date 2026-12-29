@@ -114,7 +114,7 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
                     put("description", "Action for a single-step call")
                 })
                 put("ref", prop("string", "Element ref from snapshot (e.g. @e3); required for click/type, optional for press_key"))
-                put("value", prop("string", "Text for type, key name for press_key (e.g. Enter, Escape, Tab), text for wait_text, or CSS selector for wait_selector"))
+                put("value", prop("string", "Text for type, key name for press_key (e.g. Enter, Escape, Tab, Space; literal single space also valid), text for wait_text, or CSS selector for wait_selector"))
                 put("submit", prop("boolean", "Press Enter/submit after type (default false)"))
                 put("delta_y", prop("integer", "Vertical scroll delta in pixels (default 400), optional for scroll"))
                 put("settle", prop("boolean", "Wait for DOM/network quiet window after click/type/press_key/back/forward (default true; intermediate batch type steps skip settle unless submit=true)"))
@@ -354,7 +354,8 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
                                     WebPreviewActionStep(
                                         action = item.optString("action"),
                                         ref = item.optString("ref").ifBlank { null },
-                                        value = if (item.has("value")) item.optString("value") else null,
+                                        value = if (item.optString("action") == "press_key") item.opt("value") as? String
+                                            else if (item.has("value")) item.optString("value") else null,
                                         deltaY = if (item.has("delta_y")) item.optInt("delta_y") else null,
                                         settle = if (item.has("settle")) item.optBoolean("settle", true) else null,
                                         timeoutMs = item.optInt("timeout_ms", 3000),
@@ -373,7 +374,8 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
                     session.act(
                         op = args.optString("action"),
                         ref = args.optString("ref").ifBlank { null },
-                        value = if (args.has("value")) args.optString("value") else null,
+                        value = if (args.optString("action") == "press_key") args.opt("value") as? String
+                            else if (args.has("value")) args.optString("value") else null,
                         deltaY = if (args.has("delta_y")) args.optInt("delta_y") else null,
                         settle = args.optBoolean("settle", true),
                         timeoutMs = args.optInt("timeout_ms", 3000),

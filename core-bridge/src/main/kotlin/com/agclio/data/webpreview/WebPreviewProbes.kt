@@ -504,28 +504,83 @@ internal object WebPreviewProbes {
 """.trimIndent()
 
     val ACTION_DISPATCH_JS: String = """
-  function dispatchKey(target, rawKey) {
-    const key = String(rawKey || 'Enter').trim() || 'Enter';
+  function normalizedKey(rawKey) {
+    if (typeof rawKey !== 'string' || !rawKey || (rawKey !== ' ' && /[\s\x00-\x1f\x7f]/.test(rawKey))) return null;
+    return rawKey === 'Esc' ? 'Escape' : rawKey === 'Space' ? ' ' : rawKey;
+  }
+  function insertEditableKey(target, key, before) {
+    if (target.disabled || target.readOnly) return false;
+    const text = key === 'Enter' ? '\n' : ' ';
+    const multiline = target.tagName === 'TEXTAREA' || target.isContentEditable;
+    if (key === 'Enter' && !multiline) return false;
+    if (key !== 'Enter' && key !== ' ') return false;
+    if (target.isContentEditable) {
+      const selection = window.getSelection?.();
+      if (!selection || !target.contains(selection.anchorNode) || !target.contains(selection.focusNode)
+          || target.innerHTML !== before.html || selection.anchorNode !== before.anchor
+          || selection.anchorOffset !== before.anchorOffset || selection.focusNode !== before.focus
+          || selection.focusOffset !== before.focusOffset) return false;
+      try {
+        return typeof document.execCommand === 'function'
+          && document.execCommand(key === 'Enter' ? 'insertLineBreak' : 'insertText', false, key === 'Enter' ? null : text)
+          && target.innerHTML !== before.html;
+      } catch (_) { return false; }
+    }
+    if (typeof target.setRangeText !== 'function' || !Number.isInteger(target.selectionStart)
+        || target.value !== before.value || target.selectionStart !== before.start || target.selectionEnd !== before.end) return false;
+    if (target.maxLength >= 0 && target.value.length - (before.end - before.start) + text.length > target.maxLength) return false;
+    const init = { bubbles: true, cancelable: true, data: key === 'Enter' ? null : text, inputType: key === 'Enter' ? 'insertLineBreak' : 'insertText' };
+    if (typeof InputEvent === 'function' && !target.dispatchEvent(new InputEvent('beforeinput', init))) return false;
+    if (target.value !== before.value || target.selectionStart !== before.start || target.selectionEnd !== before.end) return false;
+    target.setRangeText(text, before.start, before.end, 'end');
+    target.dispatchEvent(typeof InputEvent === 'function' ? new InputEvent('input', Object.assign({}, init, {cancelable: false})) : new Event('input', {bubbles: true}));
+    return true;
+  }
+  function submitEnter(target, explicit) {
+    const form = target.form || (explicit && target.closest?.('form'));
+    if (!form || target.disabled) return false;
+    if (explicit) {
+      if (typeof form.requestSubmit !== 'function') return false;
+      form.requestSubmit();
+      return true;
+    }
+    const blockingTypes = ['text','search','tel','url','email','password','date','month','week','time','datetime-local','number'];
+    if (target.tagName !== 'INPUT' || !blockingTypes.includes(target.type) || target.isContentEditable) return false;
+    const controls = Array.from(form.elements || []);
+    const button = Array.from(document.querySelectorAll('button, input[type="submit"], input[type="image"]')).find(el => el.form === form &&
+        ((el.tagName === 'BUTTON' && el.type === 'submit') || (el.tagName === 'INPUT' && (el.type === 'submit' || el.type === 'image'))));
+    if (button) {
+      if (button.disabled || typeof button.click !== 'function') return false;
+      button.click();
+      return true;
+    }
+    if (controls.filter(el => el.tagName === 'INPUT' && blockingTypes.includes(el.type)).length > 1
+        || typeof form.requestSubmit !== 'function') return false;
+    form.requestSubmit();
+    return true;
+  }
+  function dispatchKey(target, key, explicitSubmit = false) {
     const keyMap = {
-      Enter: ['Enter', 13], Escape: ['Escape', 27], Esc: ['Escape', 27],
-      Tab: ['Tab', 9], Backspace: ['Backspace', 8], Delete: ['Delete', 46],
-      Space: ['Space', 32], ' ': ['Space', 32],
+      Enter: ['Enter', 13], Escape: ['Escape', 27], Tab: ['Tab', 9], Backspace: ['Backspace', 8], Delete: ['Delete', 46],
+      ' ': ['Space', 32],
       ArrowUp: ['ArrowUp', 38], ArrowDown: ['ArrowDown', 40],
       ArrowLeft: ['ArrowLeft', 37], ArrowRight: ['ArrowRight', 39],
     };
-    const mapped = keyMap[key] || [key.length === 1 ? 'Key' + key.toUpperCase() : key, key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0];
-    const normKey = key === 'Esc' ? 'Escape' : key === 'Space' ? ' ' : key;
-    const init = { key: normKey, code: mapped[0], keyCode: mapped[1], which: mapped[1], bubbles: true, cancelable: true };
+    const mapped = Object.prototype.hasOwnProperty.call(keyMap, key) ? keyMap[key] : [key.length === 1 ? 'Key' + key.toUpperCase() : key, key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0];
+    const init = { key, code: mapped[0], keyCode: mapped[1], which: mapped[1], bubbles: true, cancelable: true };
+    const selection = target.isContentEditable ? window.getSelection?.() : null;
+    const before = {value: target.value, start: target.selectionStart, end: target.selectionEnd, html: target.innerHTML,
+      anchor: selection?.anchorNode, anchorOffset: selection?.anchorOffset, focus: selection?.focusNode, focusOffset: selection?.focusOffset};
     const downNotCancelled = target.dispatchEvent(new KeyboardEvent('keydown', init));
-    if (normKey === 'Enter' || normKey.length === 1) {
-      target.dispatchEvent(new KeyboardEvent('keypress', init));
+    const pressNotCancelled = (key === 'Enter' || key.length === 1) ? target.dispatchEvent(new KeyboardEvent('keypress', init)) : true;
+    let edited = false, submitted = false;
+    if (downNotCancelled && pressNotCancelled && refIsCurrent(target)) {
+      if (key === 'Enter' && explicitSubmit) submitted = submitEnter(target, true);
+      else if (key === ' ' || (key === 'Enter' && (target.tagName === 'TEXTAREA' || target.isContentEditable))) edited = insertEditableKey(target, key, before);
+      else if (key === 'Enter') submitted = submitEnter(target, false);
     }
     target.dispatchEvent(new KeyboardEvent('keyup', init));
-    if (normKey === 'Enter' && downNotCancelled && target.form) {
-      if (typeof target.form.requestSubmit === 'function') target.form.requestSubmit();
-      else target.form.submit();
-    }
-    return normKey;
+    return {key, edited, submitted};
   }
   function act(op, ref, value, deltaY, submit) {
     if (op === 'scroll') {
@@ -533,19 +588,21 @@ internal object WebPreviewProbes {
       return { ok: true, op: 'scroll', scrollY: Math.round(window.scrollY) };
     }
     if (op === 'press_key') {
-      const target = ref ? refToEl.get(ref) : (document.activeElement || document.body);
-      if (!target || !target.isConnected) {
+      const key = normalizedKey(value);
+      if (key === null) return {ok: false, error: 'press_key requires a valid key value.'};
+      const target = ref ? resolveRef(ref) : (document.activeElement || document.body);
+      if (!refIsCurrent(target)) {
         return { ok: false, error: 'Target element not found for press_key.' };
       }
       if (ref) {
         target.scrollIntoView({ block: 'center', behavior: 'instant' });
         target.focus && target.focus();
       }
-      const key = dispatchKey(target, value);
-      return { ok: true, op: 'press_key', key, ref: ref || undefined };
+      const result = dispatchKey(target, key);
+      return { ok: true, op: 'press_key', ...result, ref: ref || undefined };
     }
-    const el = refToEl.get(ref);
-    if (!el || !el.isConnected) {
+    const el = resolveRef(ref);
+    if (!el) {
       return { ok: false, error: 'Element ref ' + ref + ' not found or detached. Run web_preview_snapshot again.' };
     }
     el.scrollIntoView({ block: 'center', behavior: 'instant' });
@@ -594,8 +651,8 @@ internal object WebPreviewProbes {
         el.dispatchEvent(new Event('input', { bubbles: true }));
         el.dispatchEvent(new Event('change', { bubbles: true }));
       }
-      if (submit === true) dispatchKey(el, 'Enter');
-      return { ok: true, op: 'type', ref, submitted: submit === true };
+      const submitted = submit === true && dispatchKey(el, 'Enter', true).submitted;
+      return { ok: true, op: 'type', ref, submitted };
     }
     return { ok: false, error: 'Unsupported action: ' + op };
   }

@@ -268,7 +268,8 @@ object WebPreviewScripts {
     } catch (_) {}
   }
   try {
-    const domObserver = new MutationObserver(() => {
+    const domObserver = new MutationObserver((mutations) => {
+      if (mutations.some(m => m.type === 'childList' && m.removedNodes.length)) pruneRefs();
       lastMutationTs = performance.now();
       wakeWait(false);
       inspectErrorOverlays();
@@ -428,6 +429,26 @@ object WebPreviewScripts {
     if (txt) return trunc(txt, 60);
     return trunc((el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('name') || '').trim(), 60);
   }
+  function refIsCurrent(el) {
+    return !!el && el.isConnected && el.ownerDocument === document;
+  }
+  function pruneRefs() {
+    for (const [ref, el] of refToEl) {
+      if (!refIsCurrent(el)) {
+        refToEl.delete(ref);
+        elToRef.delete(el);
+      }
+    }
+  }
+  function resolveRef(ref) {
+    const el = refToEl.get(ref);
+    if (refIsCurrent(el)) return el;
+    if (el) {
+      refToEl.delete(ref);
+      elToRef.delete(el);
+    }
+    return null;
+  }
   function refFor(el) {
     let ref = elToRef.get(el);
     if (!ref) {
@@ -438,6 +459,7 @@ object WebPreviewScripts {
     return ref;
   }
   function snapshot(opts) {
+    pruneRefs();
     const inViewportOnly = !!(opts && opts.inViewportOnly);
     const maxElements = Math.min(Math.max((opts && opts.maxElements) || 80, 10), 250);
     const modals = Array.from(document.querySelectorAll('[aria-modal="true"]')).filter((m) => isVisible(m, false));
@@ -500,8 +522,8 @@ object WebPreviewScripts {
     }
     if (kind === 'wait_selector') {
       try {
-        const el = target ? document.querySelector(target) : null;
-        const matched = !!(el && isVisible(el, false));
+        if (typeof target !== 'string' || !target) return {ok: false, error: 'Invalid selector: non-empty CSS selector required'};
+        const matched = Array.from(document.querySelectorAll(target)).some(el => isVisible(el, false));
         if (!matched) domWaitUntil = performance.now() + 250;
         return { ok: true, matched };
       } catch (e) {
