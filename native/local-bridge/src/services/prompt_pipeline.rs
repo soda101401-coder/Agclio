@@ -38,6 +38,15 @@ pub(crate) async fn prepare_composer_text(
     home: Option<&Path>, profile: &str, provider: &str, text: &str, first_turn: bool,
     native_name: Option<&str>, native_commands: &[String],
 ) -> io::Result<ComposerPrepared> {
+    prepare_composer_with_context(home, profile, provider, text, first_turn, native_name, native_commands, None).await
+}
+
+/// The app supplies host-only context and delivery intent, never a second
+/// rendered user-catalog block. The local native bridge renders the catalog once.
+pub(crate) async fn prepare_composer_with_context(
+    home: Option<&Path>, profile: &str, provider: &str, text: &str, first_turn: bool,
+    native_name: Option<&str>, native_commands: &[String], delivery: Option<&ComposerContextDelivery>,
+) -> io::Result<ComposerPrepared> {
     if let Some(name) = native_name {
         if !leading_slash_name(text).is_some_and(|token| token.eq_ignore_ascii_case(name)) {
             return Err(invalid_input("Native slash command does not match composed text"));
@@ -45,14 +54,22 @@ pub(crate) async fn prepare_composer_text(
         return Ok(ComposerPrepared { text: text.to_owned(), agy_native_slash: false });
     }
     if text.is_empty() { return Ok(ComposerPrepared { text: text.to_owned(), agy_native_slash: false }); }
-    let Some(home) = home else { return Ok(ComposerPrepared { text: text.to_owned(), agy_native_slash: false }); };
+    let delivery = delivery.filter(|value| validate_profile(profile).ok().as_deref() == Some(value.profile.as_str()));
+    let Some(home) = home else {
+        let prefix = delivery.and_then(|value| render_composer_context(&[], value, first_turn));
+        let text = prefix.map(|prefix|format!("{prefix}\n{text}")).unwrap_or_else(||text.to_owned());
+        return Ok(ComposerPrepared { text, agy_native_slash: false });
+    };
     let svc = PromptPipelineService::new(home.to_path_buf());
     let store = svc.read_store(profile).await?;
     let expanded = expand_slash_command_for_provider(text, &store.slash_commands, Some(provider), native_commands)?;
     if expanded.agy_native_slash {
         return Ok(ComposerPrepared { text: expanded.text, agy_native_slash: true });
     }
-    let (prefix, _) = build_context_block(&store.global_contexts, first_turn, &[]);
+    let prefix = match delivery {
+        Some(intent) => render_composer_context(&store.global_contexts, intent, first_turn),
+        None => build_context_block(&store.global_contexts, first_turn, &[]).0,
+    };
     let final_text = match prefix { Some(p) => format!("{p}\n{}", expanded.text), None => expanded.text };
     Ok(ComposerPrepared { text: final_text, agy_native_slash: false })
 }
@@ -89,6 +106,38 @@ pub struct GlobalContextEntry {
     #[serde(default)] pub frequency: ContextFrequency,
     #[serde(default, alias = "updatedAtMs")] pub updated_at_ms: i64,
     #[serde(default, alias = "nativeOnly")] pub native_only: Option<bool>,
+}
+
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ComposerContextDelivery {
+    profile: String,
+    #[serde(default)]
+    send_first: bool,
+    #[serde(default)]
+    replace_first: bool,
+    #[serde(default)]
+    clear_first: bool,
+    #[serde(default)]
+    host_before: Option<String>,
+    #[serde(default)]
+    host_after: Vec<String>,
+    /// An offline submission freezes the actual selected catalog at enqueue.
+    #[serde(default)]
+    catalog: Option<Vec<GlobalContextEntry>>,
+    /// Live turns use the durable catalog plus only explicit pending UI edits.
+    #[serde(default)]
+    pending: Vec<PendingContextEdit>,
+    /// Preserve explicitly native-only legacy entries when the older durable row has no marker.
+    #[serde(default)]
+    legacy_native_only: Vec<GlobalContextEntry>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct PendingContextEdit {
+    id: String,
+    entry: Option<GlobalContextEntry>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -225,6 +274,31 @@ fn validate_slash_entry(entry: &SlashCommandEntry) -> io::Result<()> {
 fn validate_context_entry(entry: &GlobalContextEntry) -> io::Result<()> {
     if entry.id.trim().is_empty() || entry.id.len() > 128 {
         return Err(invalid_input("global context id must be 1-128 characters"));
+    }
+    Ok(())
+}
+
+fn apply_context_mutation(entries:&mut Vec<GlobalContextEntry>,mutation:ContextMutationRequest,now_ms:i64)->io::Result<()> {
+    match mutation {
+        ContextMutationRequest::Delete { delete_id } => {
+            entries.retain(|e| e.id != delete_id.trim());
+        }
+        ContextMutationRequest::Replace { entries: mut replacement } => {
+            for entry in &mut replacement {
+                validate_context_entry(entry)?;
+                if entry.updated_at_ms == 0 { entry.updated_at_ms = now_ms; }
+            }
+            *entries = replacement;
+        }
+        ContextMutationRequest::Upsert { mut entry } | ContextMutationRequest::Direct(mut entry) => {
+            validate_context_entry(&entry)?;
+            if entry.updated_at_ms == 0 { entry.updated_at_ms = now_ms; }
+            if let Some(slot) = entries.iter_mut().find(|e| e.id == entry.id) {
+                *slot = entry;
+            } else {
+                entries.push(entry);
+            }
+        }
     }
     Ok(())
 }
@@ -512,32 +586,74 @@ fn expand_slash_command_for_provider(
     })
 }
 
+fn catalog_user_section(
+    entries: &[GlobalContextEntry],
+    include: impl Fn(ContextFrequency) -> bool,
+) -> (Option<String>, Vec<String>) {
+    let mut ids = Vec::new();
+    let mut blocks = Vec::new();
+    for entry in entries {
+        if !entry.enabled || entry.native_only.unwrap_or(false) || entry.content.trim().is_empty() ||
+            !include(entry.frequency) { continue; }
+        ids.push(entry.id.clone());
+        blocks.push(if entry.title.trim().is_empty() { entry.content.trim().to_owned() }
+            else { format!("### {}\n{}", entry.title.trim(), entry.content.trim()) });
+    }
+    ((!blocks.is_empty()).then(||format!("## User instructions\n{}",blocks.join("\n\n"))), ids)
+}
+
+fn effective_delivery_catalog(entries:&[GlobalContextEntry], intent:&ComposerContextDelivery)->Vec<GlobalContextEntry> {
+    if let Some(frozen)=&intent.catalog {
+        return frozen.iter().filter(|entry|validate_context_entry(entry).is_ok()).cloned().collect();
+    }
+    let mut out=entries.to_vec();
+    for entry in &mut out {
+        if entry.native_only.is_none() && intent.legacy_native_only.iter().any(|legacy| {
+            legacy.native_only == Some(true) && entry.id == legacy.id && entry.title == legacy.title &&
+                entry.content == legacy.content && entry.enabled == legacy.enabled && entry.frequency == legacy.frequency
+        }) { entry.native_only = Some(true); }
+    }
+    for edit in &intent.pending {
+        match &edit.entry {
+            Some(entry) if entry.id==edit.id && validate_context_entry(entry).is_ok() => {
+                apply_context_mutation(&mut out,ContextMutationRequest::Direct(entry.clone()),0).ok();
+            }
+            None if !edit.id.trim().is_empty() => {
+                apply_context_mutation(&mut out,ContextMutationRequest::Delete{delete_id:edit.id.clone()},0).ok();
+            }
+            _=>{}
+        }
+    }
+    out
+}
+
+fn render_composer_context(entries:&[GlobalContextEntry], intent:&ComposerContextDelivery, first_turn:bool)->Option<String>{
+    let effective=effective_delivery_catalog(entries,intent);
+    let first=intent.send_first||first_turn;
+    let mut sections=Vec::new();
+    if intent.clear_first {
+        sections.push("[Agclio app context cleared. Continue with user and native instructions.]".to_owned());
+    } else if first {
+        if intent.replace_first { sections.push("[Agclio context replaces the previous version.]".to_owned()); }
+        if let Some(host)=intent.host_before.as_ref().filter(|value|!value.trim().is_empty()){sections.push(host.clone());}
+        if let Some(user)=catalog_user_section(&effective,|frequency|frequency==ContextFrequency::FirstTurn).0 {sections.push(user);}
+        sections.extend(intent.host_after.iter().filter(|value|!value.trim().is_empty()).cloned());
+    }
+    if let Some(user)=catalog_user_section(&effective,|frequency|frequency==ContextFrequency::EveryTurn).0{sections.push(user);}
+    (!sections.is_empty()).then(|| expansion_block("",&sections.join("\n\n")))
+}
+
 fn build_context_block(
     entries: &[GlobalContextEntry],
     is_first_turn: bool,
     memory_snippets: &[String],
 ) -> (Option<String>, Vec<String>) {
-    let mut injected_ids = Vec::new();
-    let mut blocks = Vec::new();
-
-    for entry in entries {
-        if !entry.enabled || entry.native_only.unwrap_or(false) || entry.content.trim().is_empty() { continue; }
-        let include = match entry.frequency {
-            ContextFrequency::FirstTurn => is_first_turn,
-            ContextFrequency::EveryTurn => true,
-            ContextFrequency::Manual => false,
-        };
-        if !include { continue; }
-        injected_ids.push(entry.id.clone());
-        blocks.push(if entry.title.trim().is_empty() {
-            entry.content.trim().to_owned()
-        } else {
-            format!("### {}\n{}", entry.title.trim(), entry.content.trim())
-        });
-    }
-
-    let mut sections = Vec::new();
-    if !blocks.is_empty() { sections.push(format!("## User instructions\n{}", blocks.join("\n\n"))); }
+    let (user, injected_ids)=catalog_user_section(entries, |frequency|match frequency {
+        ContextFrequency::FirstTurn=>is_first_turn,
+        ContextFrequency::EveryTurn=>true,
+        ContextFrequency::Manual=>false,
+    });
+    let mut sections:Vec<String>=user.into_iter().collect();
     let memories: Vec<String> = memory_snippets
         .iter()
         .map(|s| s.trim())
@@ -719,27 +835,7 @@ impl PromptPipelineService {
     pub async fn mutate_context(&self, profile: &str, mutation: ContextMutationRequest) -> io::Result<Vec<GlobalContextEntry>> {
         let now_ms = Utc::now().timestamp_millis();
         self.update_store(profile, move |store| {
-            match mutation {
-                ContextMutationRequest::Delete { delete_id } => {
-                    store.global_contexts.retain(|e| e.id != delete_id.trim());
-                }
-                ContextMutationRequest::Replace { mut entries } => {
-                    for entry in &mut entries {
-                        validate_context_entry(entry)?;
-                        if entry.updated_at_ms == 0 { entry.updated_at_ms = now_ms; }
-                    }
-                    store.global_contexts = entries;
-                }
-                ContextMutationRequest::Upsert { mut entry } | ContextMutationRequest::Direct(mut entry) => {
-                    validate_context_entry(&entry)?;
-                    if entry.updated_at_ms == 0 { entry.updated_at_ms = now_ms; }
-                    if let Some(slot) = store.global_contexts.iter_mut().find(|e| e.id == entry.id) {
-                        *slot = entry;
-                    } else {
-                        store.global_contexts.push(entry);
-                    }
-                }
-            }
+            apply_context_mutation(&mut store.global_contexts, mutation, now_ms)?;
             Ok(store.global_contexts.clone())
         }).await
     }

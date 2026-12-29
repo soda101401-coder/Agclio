@@ -1175,9 +1175,12 @@ async fn prepare_interactive_composer(
         })
     } else { None };
     let native = explicit.or(detected);
-    let prepared = crate::services::prompt_pipeline::prepare_composer_text(
+
+    let delivery = intent.get("globalContext").and_then(|value|
+        serde_json::from_value::<crate::services::prompt_pipeline::ComposerContextDelivery>(value.clone()).ok());
+    let prepared = crate::services::prompt_pipeline::prepare_composer_with_context(
         runtime.store.sync().map(|sync| sync.home_dir().as_path()), &key.profile, key.provider.as_str(),
-        text, intent["firstTurn"].as_bool().unwrap_or(false), native, &native_commands,
+        text, intent["firstTurn"].as_bool().unwrap_or(false), native, &native_commands, delivery.as_ref(),
     ).await.map_err(|error| if error.kind() == std::io::ErrorKind::InvalidInput {
         DriverError::bad_request(error.to_string())
     } else { DriverError::unavailable("Cannot read the current profile's prompt catalog") })?;

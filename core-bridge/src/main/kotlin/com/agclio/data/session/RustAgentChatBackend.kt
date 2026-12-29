@@ -1036,6 +1036,7 @@ class RustAgentChatBackend(
         queueOffline: Boolean = false,
         onQueued: (String) -> Boolean = { false },
         queueDisplayText:String = "",
+        globalContext: JsonObject? = null,
     ): Boolean {
         val text = if (nativeSlashName == null) content.trim() else content
         if (text.isEmpty() && attachments.isEmpty()) return false
@@ -1101,6 +1102,7 @@ class RustAgentChatBackend(
             }
             val composer=buildJsonObject {
                 put("firstTurn",false)
+                globalContext?.let { put("globalContext", it) }
                 if(policy.attachComposerWorkspaceFields){
                     focused?.workspaceUri?.takeIf(String::isNotBlank)?.let{put("workspaceUri",it)}
                     focused?.cloudProjectId?.takeIf(String::isNotBlank)?.let{put("projectId",it)}
@@ -1252,6 +1254,7 @@ class RustAgentChatBackend(
             fun JsonObject.withComposer(firstTurn: Boolean = existing == null): JsonObject {
                 val composer = buildJsonObject {
                     put("firstTurn", firstTurn)
+                    globalContext?.let { put("globalContext", it) }
                     nativeSlashName?.let { put("nativeName", it) }
                     memoryRecall?.takeIf { voiceTxnId == null && nativeSlashName == null }?.let { put("memoryRecall", it) }
                     if (policy.attachComposerWorkspaceFields) {

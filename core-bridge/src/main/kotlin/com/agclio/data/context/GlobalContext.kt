@@ -1,6 +1,12 @@
 package com.agclio.data.context
 
 import android.content.Context
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.add
 import android.content.SharedPreferences
 import com.agclio.data.local.RuntimeEnvironments
 import com.agclio.data.local.RuntimePromptFacts
@@ -182,20 +188,33 @@ object GlobalContext {
         workspaceUri: String? = null,
         includeMemoryWrite: Boolean = includeBuiltIn,
     ): String? {
-        val parts = mutableListOf<String>()
-        val own = active().filter {
-            it.frequency == com.agclio.data.session.ContextFrequency.FIRST_TURN
+        val host = hostSections(includeBuiltIn, facts, agent, includeMemoryWrite)
+        return firstBody(active(), host)
+    }
+
+    private data class HostSections(val before: String?, val after: List<String>)
+
+    private fun hostSections(includeBuiltIn: Boolean, facts: RuntimePromptFacts?, agent: String?, includeMemoryWrite: Boolean): HostSections {
+        val before = if (includeBuiltIn && _builtInEnabled.value) {
+            builtInText("###", facts).takeIf { it.isNotBlank() }?.let { "## Agclio\n$it" }
+        } else null
+        val after = buildList {
+            // Host-rendering and user-authorized writes remain app facts, not catalog copies.
+            if (includeBuiltIn) com.agclio.data.render.RenderBundle.promptSection(canReadFiles = facts?.canReadAppFiles == true)?.let { add(it) }
+            if (includeMemoryWrite) com.agclio.data.memory.AgentMemory.writePrompt(
+                agent?.let { runCatching { com.agclio.domain.model.AgentKind.valueOf(it) }.getOrNull() }
+            )?.let { add(it) }
         }
-        if (includeBuiltIn && _builtInEnabled.value) {
-            builtInText("###", facts).takeIf { it.isNotBlank() }?.let { parts += "## Agclio\n$it" }
-        }
-        if (own.isNotEmpty()) parts += "## User instructions\n" + entriesBlock(own)
-        // Settings → STEM & diagrams: the extra blocks this chat renders.
-        if (includeBuiltIn) com.agclio.data.render.RenderBundle.promptSection(canReadFiles = facts?.canReadAppFiles == true)?.let { parts += it }
-        if (includeMemoryWrite) com.agclio.data.memory.AgentMemory.writePrompt(
-            agent?.let { runCatching { com.agclio.domain.model.AgentKind.valueOf(it) }.getOrNull() }
-        )?.let { parts += it }
-        return parts.takeIf { it.isNotEmpty() }?.joinToString("\n\n")
+        return HostSections(before, after)
+    }
+
+    private fun firstBody(active: List<Entry>, host: HostSections): String? {
+        val own = active.filter { it.frequency == com.agclio.data.session.ContextFrequency.FIRST_TURN }
+        return buildList {
+            host.before?.let { add(it) }
+            if (own.isNotEmpty()) add("## User instructions\n" + entriesBlock(own))
+            addAll(host.after)
+        }.takeIf { it.isNotEmpty() }?.joinToString("\n\n")
     }
 
     /** Non-mutating preview for a new local chat, using the same composition as actual delivery. */
@@ -247,6 +266,59 @@ object GlobalContext {
         includeMemoryWrite: Boolean = includeBuiltIn,
     ) {
         if (fp == digest(firstMessageBody(includeBuiltIn, facts, agent, modelId, workspaceUri, includeMemoryWrite))) markSent(chatId, fp)
+    }
+
+
+    data class NativePreparation(val intent: JsonObject, val fingerprint: String?)
+
+    /** The local native bridge is the only renderer of user-catalog instructions.
+     * Keep the existing accepted-context fingerprint so edits/compaction/clear
+     * remain observable. Host facts are separate, and only unsent UI edits cross
+     * a live turn. Offline delivery freezes this exact user's visible catalog. */
+    fun prepareNative(
+        chatId: String?, hasEarlierMessages: Boolean, includeBuiltIn: Boolean,
+        facts: RuntimePromptFacts?, agent: String?, includeMemoryWrite: Boolean,
+        freezeCatalog: Boolean = false,
+    ): NativePreparation? {
+        val catalog = GlobalContextCatalog.nativeDelivery() ?: return null
+        val host = hostSections(includeBuiltIn, facts, agent, includeMemoryWrite)
+        val active = catalog.visible.filter { it.enabled && !it.nativeOnly && it.text.isNotBlank() }
+        val first = firstBody(active, host)
+        val fp = sha256Hex(catalog.identity + "\u0000" + first.orEmpty())
+        val known = chatId?.takeIf(String::isNotBlank)?.let {
+            synchronized(sent) { loadSentLocked(); sent["${catalog.identity}:$it"] }
+        }
+        val clear = first == null && hasEarlierMessages && known != null && known != fp
+        val sendFirst = clear || (first != null && (!hasEarlierMessages || known != fp))
+
+        fun entry(row: Entry): JsonObject = buildJsonObject {
+            put("id", row.id); put("title", row.title); put("content", row.text)
+            put("enabled", row.enabled); put("nativeOnly", row.nativeOnly)
+            put("frequency", row.frequency.name.lowercase())
+        }
+        val intent = buildJsonObject {
+            put("profile", catalog.profile)
+            put("sendFirst", sendFirst)
+            put("clearFirst", clear)
+            put("replaceFirst", sendFirst && !clear && hasEarlierMessages && known != null)
+            if (sendFirst && !clear) {
+                host.before?.let { put("hostBefore", it) }
+                put("hostAfter", buildJsonArray { host.after.forEach { add(it) } })
+            }
+            // A cold, still-empty projection must not suppress the durable catalog at replay.
+            if (freezeCatalog && catalog.visible.isNotEmpty()) {
+                put("catalog", buildJsonArray { catalog.visible.forEach { add(entry(it)) } })
+            } else {
+                val nativeOnly = catalog.visible.filter { it.nativeOnly }
+                if (nativeOnly.isNotEmpty()) put("legacyNativeOnly", buildJsonArray { nativeOnly.forEach { add(entry(it)) } })
+                if (catalog.pending.isNotEmpty()) put("pending", buildJsonArray {
+                    catalog.pending.forEach { edit ->
+                        add(buildJsonObject { put("id", edit.id); put("entry", edit.entry?.let(::entry) ?: JsonNull) })
+                    }
+                })
+            }
+        }
+        return NativePreparation(intent, fp.takeIf { sendFirst })
     }
 
     /** Prepare without mutating delivery state. Protocol adapters mark only after native acceptance.

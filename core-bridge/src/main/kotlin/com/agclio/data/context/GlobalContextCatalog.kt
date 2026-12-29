@@ -26,6 +26,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 import com.agclio.domain.util.sha256Hex
 
+internal data class NativeContextCatalog(
+    val profile: String,
+    val identity: String,
+    val visible: List<GlobalContext.Entry>,
+    val pending: List<ContextCatalogEdit>,
+)
+
 internal data class ContextCatalogEdit(val id: String, val entry: GlobalContext.Entry?, val stamp: String = java.util.UUID.randomUUID().toString())
 internal data class ContextCatalogSnapshot(val confirmed: List<GlobalContext.Entry> = emptyList(), val pending: List<ContextCatalogEdit> = emptyList()) {
     fun stage(edit: ContextCatalogEdit) = copy(pending = pending.filterNot { it.id == edit.id } + edit)
@@ -131,6 +138,15 @@ internal object GlobalContextCatalog {
     fun entries(): StateFlow<List<GlobalContext.Entry>> = synchronized(lock) {
         projection.value = currentOwner()?.let { load(it).visible() }.orEmpty()
         projection
+    }
+
+    /** Snapshot the explicit unsent UI edits together with their confirmed owner.
+     * Native delivery reads the persisted catalog; only these pending intents
+     * need to cross the send, rather than a second rendered prompt. */
+    fun nativeDelivery(): NativeContextCatalog? = synchronized(lock) {
+        val owner = currentOwner()?.takeUnless { it.remote } ?: return@synchronized null
+        val catalog = load(owner)
+        NativeContextCatalog(owner.profile, owner.key, catalog.visible(), catalog.pending)
     }
 
     fun edit(id: String, entry: GlobalContext.Entry?) {

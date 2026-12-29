@@ -260,3 +260,53 @@ async fn composer_expands_mid_sentence_commands_outside_hidden_blocks_and_binds_
     ).await.unwrap();
     assert_eq!(native_keep.text, "/fix keep args");
 }
+
+#[tokio::test]
+async fn local_composer_renders_one_catalog_and_preserves_host_offline_and_pending() {
+    let dir = tempfile::tempdir().unwrap();
+    let svc = PromptPipelineService::new(dir.path().to_owned());
+    for row in [
+        ctx("first", "", "FIRST_MARKER", true, ContextFrequency::FirstTurn),
+        ctx("every", "", "EVERY_MARKER", true, ContextFrequency::EveryTurn),
+        ctx("manual", "", "MANUAL_MARKER", true, ContextFrequency::Manual),
+    ] {
+        svc.mutate_context("default", ContextMutationRequest::Direct(row)).await.unwrap();
+    }
+    // Reproduce the former live path: Kotlin prefixed the same persisted user block,
+    // then Rust prefixed it again. The new intent sends raw text instead.
+    let previous = prepare_composer_text(Some(dir.path()),"default","codex",
+        "<antigem-expansion>EVERY_MARKER</antigem-expansion>
+hello",false,None,&[]).await.unwrap().text;
+    assert_eq!(previous.matches("EVERY_MARKER").count(), 2);
+    let mut legacy = ctx("legacy", "", "NATIVE_MARKER", true, ContextFrequency::EveryTurn);
+    legacy.native_only = None;
+    svc.mutate_context("default", ContextMutationRequest::Direct(legacy.clone())).await.unwrap();
+    legacy.native_only = Some(true);
+    let intent: ComposerContextDelivery = serde_json::from_value(json!({
+        "profile":"default","sendFirst":true,"replaceFirst":true,
+        "hostBefore":"HOST_MARKER","hostAfter":["MEMORY_WRITE_MARKER"],
+        "legacyNativeOnly":[legacy],
+        "pending":[{"id":"every","entry":ctx("every","","PENDING_MARKER",true,ContextFrequency::EveryTurn)}]
+    })).unwrap();
+    let prepared = prepare_composer_with_context(Some(dir.path()), "default", "codex", "hello", false, None, &[], Some(&intent)).await.unwrap().text;
+    for marker in ["HOST_MARKER","FIRST_MARKER","MEMORY_WRITE_MARKER","PENDING_MARKER","hello"] { assert_eq!(prepared.matches(marker).count(),1); }
+    for marker in ["EVERY_MARKER","MANUAL_MARKER","NATIVE_MARKER"] { assert!(!prepared.contains(marker)); }
+    assert!(svc.list_context("default").await.unwrap().iter().any(|row|row.content=="EVERY_MARKER"));
+    let frozen: ComposerContextDelivery = serde_json::from_value(json!({
+        "profile":"default","catalog":[ctx("every","","FROZEN_MARKER",true,ContextFrequency::EveryTurn)]
+    })).unwrap();
+    let queued = prepare_composer_with_context(Some(dir.path()),"default","codex","hello",false,None,&[],Some(&frozen)).await.unwrap().text;
+    assert_eq!(queued.matches("FROZEN_MARKER").count(),1);
+    assert!(!queued.contains("EVERY_MARKER"));
+    let clear: ComposerContextDelivery = serde_json::from_value(json!({
+        "profile":"default","sendFirst":true,"clearFirst":true,"pending":[{"id":"legacy","entry":null}]
+    })).unwrap();
+    let cleared = prepare_composer_with_context(Some(dir.path()),"default","acp","hello",false,None,&[],Some(&clear)).await.unwrap().text;
+    assert!(cleared.contains("app context cleared"));
+    assert!(!cleared.contains("FIRST_MARKER"));
+    assert_eq!(cleared.matches("EVERY_MARKER").count(),1);
+    let native = prepare_composer_with_context(Some(dir.path()),"default","acp","/compact",false,Some("compact"),&[],Some(&intent)).await.unwrap().text;
+    assert_eq!(native,"/compact");
+    let unrelated = prepare_composer_with_context(Some(dir.path()),"other","codex","hello",true,None,&[],Some(&intent)).await.unwrap().text;
+    assert_eq!(unrelated,"hello");
+}

@@ -406,6 +406,7 @@ internal fun ChatViewModel.sendNow(
         recoveryId: String = origin.conversationId.orEmpty(),
         deferredRejection: Boolean = queueOffline,
         memoryRecall: kotlinx.serialization.json.JsonObject? = null,
+        globalContext: kotlinx.serialization.json.JsonObject? = null,
         onAccepted: (String) -> Unit,
     ): Boolean = turnBackend.sendMessageWithAttachments(
         content = prompt,
@@ -420,6 +421,7 @@ internal fun ChatViewModel.sendNow(
         onQueued = ::queuedLocally,
         memoryExtraction = rustMemoryExtraction,
         memoryRecall = memoryRecall,
+        globalContext = globalContext,
         onNativeDispatch = { draftStore.markDispatching(pendingSubmissionId, batchAttachments) },
         onNativeBound = ::nativeBound,
         onNativeAccepted = ::nativeAccepted,
@@ -442,9 +444,32 @@ internal fun ChatViewModel.sendNow(
         val isCommand = nativeCommand != null || content.trimStart().startsWith("/")
         val basePrompt = content
         val prompt = withTurnContext(basePrompt, nativeCommand = isCommand)
+        // Only an actually bound local ACP runtime can supply local host facts or private recall.
+        val acpRuntime = if (!AuthPreferences.isRemoteEndpoint() && !origin.cloud && !isCommand && voiceTurn == null && !isDotMode)
+            backendRegistry.sessionRuntimeId(store.currentConversation.value)?.let { RuntimeEnvironments.byId(getApplication<Application>(), it) }
+        else null
+        val acpFacts = acpRuntime?.promptFacts
+        val acpMemoryWrite = acpRuntime != null && memoryScope != null && com.agclio.data.memory.AgentMemory.canWrite(memoryAgent)
+        val acpContext = acpRuntime?.let { com.agclio.data.context.GlobalContext.prepareNative(
+            id, messages.value.any { it.role == MessageRole.USER && it.conversationId == id },
+            includeBuiltIn = acpFacts != null, facts = acpFacts, agent = memoryAgent.name,
+            includeMemoryWrite = acpMemoryWrite, freezeCatalog = queueOffline,
+        ) }
+        val acpRecall = if (acpRuntime != null && !queueOffline && !isCurrentChatActivelyRunning.value &&
+            deliveryMode != "steer" && memoryScope != null && content.isNotBlank() &&
+            (memoryScope.startsWith("shared-local:") || memoryScope.startsWith("session:local:")))
+            com.agclio.data.memory.AgentMemory.nativeRecallIntent(memoryAgent, memoryScope,
+                memoryNamespace, origin.workspaceUri, content, append = false)
+        else null
         val dispatched = runCatching {
-            submitRustTurn(prompt, nativeCommand, id, deferredRejection = true) { acceptedId ->
+            submitRustTurn(prompt, nativeCommand, id, deferredRejection = true,
+                memoryRecall = acpRecall, globalContext = acpContext?.intent) { acceptedId ->
                 if (!isCommand && store.currentConversation.value?.id == acceptedId) consumeStagedThreadContexts()
+                if (currentSendOrigin().hostKey == origin.hostKey) acpContext?.fingerprint?.let { fp ->
+                    com.agclio.data.context.GlobalContext.markAccepted(acceptedId, fp,
+                        includeBuiltIn = acpFacts != null, facts = acpFacts, agent = memoryAgent.name,
+                        includeMemoryWrite = acpMemoryWrite)
+                }
                 armMemory(acceptedId)
                 onDeferredOutcome?.invoke(SendMessageResult.SUBMITTED)
             }
@@ -487,7 +512,13 @@ internal fun ChatViewModel.sendNow(
     val ctxModel = backendRegistry.backendOf(origin.agent).selectedModelId.value.takeIf { it.isNotBlank() }
     val ctxWorkspace = currentConversation.value?.workspaceUri
     val allowMemoryWrite = memoryScope != null && com.agclio.data.memory.AgentMemory.canWrite(memoryAgent)
-    val (basePrompt, fp) = if (nativeSlash || voiceTurn != null || isDotMode) expanded to null else
+    val nativeContext = if (!AuthPreferences.isRemoteEndpoint() && !nativeSlash && voiceTurn == null && !isDotMode)
+        gc.prepareNative(chatId, messages.value.any { it.role == MessageRole.USER },
+            includeBuiltIn = localFacts, facts = facts, agent = ctxAgent,
+            includeMemoryWrite = allowMemoryWrite, freezeCatalog = queueOffline)
+    else null
+    val (basePrompt, fp) = if (nativeSlash || voiceTurn != null || isDotMode) expanded to null
+    else if (nativeContext != null) expanded to nativeContext.fingerprint else
         gc.prepare(
             chatId, messages.value.any { it.role == MessageRole.USER }, expanded,
             includeBuiltIn = localFacts, facts = facts,
@@ -518,7 +549,7 @@ internal fun ChatViewModel.sendNow(
         }
         if(!queueOffline) markExplicitNativeUse(origin, memoryAgent)
         return submitRustTurn(prompt, nativeName, chatId ?: origin.conversationId.orEmpty(),
-            memoryRecall = nativeRecall, onAccepted = onAccepted)
+            memoryRecall = nativeRecall, globalContext = nativeContext?.intent, onAccepted = onAccepted)
     }
     if (!nativeSlash && !queueOffline) consumeStagedThreadContexts()
     val legacyCloudRecall = localRecall && origin.cloud && memoryScope != null
