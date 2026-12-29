@@ -117,14 +117,27 @@ fn completion(job:&Job,snap:&SessionSnapshot)->Option<Completion>{
     Some(Completion::Extract{transcript:lines.join("\n\n"),project,reply_digest})
 }
 
-/** The exact native Team input is hashed for receipt matching; only explicitly
- * supplied private Dot user text may be presented to the personal extractor. */
+/** The receiving native session is fixed before this private user intent is
+ * consumed. Optional recall is independent of optional automatic extraction. */
 #[derive(Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 struct DotDispatchMemory {
-    config: Config,
+    #[serde(default)]
+    config: Option<Config>,
+    #[serde(default)]
+    recall: Option<Value>,
+    #[serde(default)]
+    runtime_id: Option<String>,
+    #[serde(default)]
+    execution_id: Option<String>,
     txn: String,
     user_text: String,
+}
+
+#[derive(Default)]
+pub(crate) struct DotMemoryAdmission {
+    job: Option<PathBuf>,
+    recall: Option<super::memory_recall::Receipt>,
 }
 
 fn team_dot_text<'a>(input:&'a Value, personal:&str)->Option<&'a str> {
@@ -135,27 +148,69 @@ fn team_dot_text<'a>(input:&'a Value, personal:&str)->Option<&'a str> {
         text
     };
     let personal=personal.trim();
-    if personal.is_empty() || personal.starts_with('/') || !text.contains(personal){return None}
+    if personal.is_empty() || !text.contains(personal){return None}
     Some(text)
 }
-impl SessionRuntime {
-    pub(crate) async fn reserve_team_dot_memory(&self,ctx:&super::driver::DriverContext,key:&SessionKey,input:&Value,intent:Option<Value>)->Option<PathBuf>{
-        let intent:DotDispatchMemory=serde_json::from_value(intent?).ok()?;
-        if !ctx.team_dispatch || ctx.profile!=key.profile ||
-            ctx.runtime_selection()!=Some(intent.config.runtime_id.as_str()) ||
-            intent.config.namespace!="dot" || intent.config.agent!=key.provider.as_str() ||
-            intent.txn.is_empty() || intent.txn.len()>256 || intent.txn.chars().any(char::is_control){return None}
-        let text=team_dot_text(input,&intent.user_text)?;
-        let personal=cap(&visible(&intent.user_text),1500);
-        if personal.is_empty(){return None}
-        let txn=format!("dot:{}",intent.txn);
-        self.memory_jobs.reserve_text(self,key,&txn,intent.config,text,Some(personal)).await
+
+fn replace_team_dot_text(input:&mut Value,text:String) {
+    if input.is_string() {
+        *input=Value::String(text);
+    } else if let Some(item)=input.as_array_mut().and_then(|parts|
+        parts.iter_mut().find(|part|part["type"]=="text"&&part["text"].is_string())) {
+        item["text"]=Value::String(text);
     }
-    pub(crate) fn finish_team_dot_memory(&self,job:Option<PathBuf>,result:&Result<Value,DriverError>){
+}
+
+fn dot_dispatch_runtime<'a>(ctx:&super::driver::DriverContext,key:&SessionKey,intent:&'a DotDispatchMemory)->Option<&'a str> {
+    // Existing clients may supply only the extraction configuration. ACP's
+    // pinned execution is distinct from a logical runtime; retain its exact ID.
+    let runtime=intent.runtime_id.as_deref().or_else(||intent.config.as_ref().map(|c|c.runtime_id.as_str()))?;
+    if !ctx.team_dispatch || ctx.profile!=key.profile || runtime.is_empty() ||
+        ctx.runtime_id.as_deref().is_some_and(|owner|owner!=runtime) ||
+        intent.execution_id.as_deref().is_some_and(|id|id.is_empty()||ctx.instance_id.as_deref()!=Some(id)) ||
+        !((ctx.runtime_selection()==Some(runtime)) ||
+            intent.execution_id.as_deref().is_some_and(|id|!id.is_empty()&&ctx.instance_id.as_deref()==Some(id))) ||
+        intent.txn.is_empty() || intent.txn.len()>256 || intent.txn.chars().any(char::is_control) {
+        return None;
+    }
+    Some(runtime)
+}
+
+impl SessionRuntime {
+    pub(crate) async fn prepare_team_dot_memory(&self,ctx:&super::driver::DriverContext,key:&SessionKey,
+        mut input:Value,intent:Option<Value>)->(Value,DotMemoryAdmission) {
+        let Some(intent)=intent.and_then(|value|serde_json::from_value::<DotDispatchMemory>(value).ok())
+            else{return (input,DotMemoryAdmission::default())};
+        let Some(runtime_id)=dot_dispatch_runtime(ctx,key,&intent) else{return(input,DotMemoryAdmission::default())};
+        let Some(native_text)=team_dot_text(&input,&intent.user_text).map(str::to_owned)
+            else{return(input,DotMemoryAdmission::default())};
+        let (prompt,recall)=if let Some(policy)=intent.recall.as_ref(){
+            super::memory_recall::prepare_dot(self,key,ctx,runtime_id,policy,&intent.user_text,native_text).await
+        }else{(native_text,None)};
+        // Preserve the native input shape and attachments. The shared hidden
+        // block is visible only to this exact model, not to the room transcript.
+        let mut job=None;
+        if let Some(config)=intent.config.filter(|config|
+            ctx.runtime_selection()==Some(config.runtime_id.as_str()) &&
+            config.namespace=="dot" && config.agent==key.provider.as_str()) {
+            let personal=cap(&visible(&intent.user_text),1500);
+            if !personal.is_empty()&&!intent.user_text.trim().starts_with('/') {
+                let txn=format!("dot:{}",intent.txn);
+                job=self.memory_jobs.reserve_text(self,key,&txn,config,&prompt,Some(personal)).await;
+            }
+        }
+        if recall.is_some(){replace_team_dot_text(&mut input,prompt);}
+        (input,DotMemoryAdmission{job,recall})
+    }
+
+    pub(crate) fn finish_team_dot_memory(&self,admission:DotMemoryAdmission,result:&Result<Value,DriverError>){
         match result {
-            Ok(value) if value["accepted"]==false || value["written"]==false => self.memory_jobs.rejected(job,true),
-            Ok(value)=>self.memory_jobs.accept(job,value),
-            Err(error)=>self.memory_jobs.rejected(job,matches!(error.outcome,Some("notDispatched"|"notSupported"))),
+            Ok(value) if value["accepted"]==false || value["written"]==false => self.memory_jobs.rejected(admission.job,true),
+            Ok(value)=>{
+                self.memory_jobs.accept(admission.job,value);
+                if let Some(receipt)=admission.recall {self.memory_recall.accept(receipt);}
+            }
+            Err(error)=>self.memory_jobs.rejected(admission.job,matches!(error.outcome,Some("notDispatched"|"notSupported"))),
         }
     }
 }
@@ -541,20 +596,21 @@ mod tests {
         let sent=format!("System instructions and prior group history\nUser message:\n{user}");
         let input=json!([{"type":"image","url":"data:fixture"},{"type":"text","text":sent}]);
         let intent=json!({"config":config,"txn":"user-1","userText":user});
-        assert!(rt.reserve_team_dot_memory(&ctx,&key(),&input,None).await.is_none());
+        assert!(rt.prepare_team_dot_memory(&ctx,&key(),input.clone(),None).await.1.job.is_none());
         let mut foreign=ctx.clone();foreign.runtime_id=Some("app:linux:ubuntu".into());
-        assert!(rt.reserve_team_dot_memory(&foreign,&key(),&input,Some(intent.clone())).await.is_none());
+        assert!(rt.prepare_team_dot_memory(&foreign,&key(),input.clone(),Some(intent.clone())).await.1.job.is_none());
         let mut public=intent.clone();public["config"]["namespace"]=json!("default");
-        assert!(rt.reserve_team_dot_memory(&ctx,&key(),&input,Some(public)).await.is_none());
+        assert!(rt.prepare_team_dot_memory(&ctx,&key(),input.clone(),Some(public)).await.1.job.is_none());
         let mut unrelated=intent.clone();unrelated["userText"]=json!("Not the actual submitted user input");
-        assert!(rt.reserve_team_dot_memory(&ctx,&key(),&input,Some(unrelated)).await.is_none());
-        let path=rt.reserve_team_dot_memory(&ctx,&key(),&input,Some(intent.clone())).await.unwrap();
-        assert!(rt.reserve_team_dot_memory(&ctx,&key(),&input,Some(intent.clone())).await.is_none());
+        assert!(rt.prepare_team_dot_memory(&ctx,&key(),input.clone(),Some(unrelated)).await.1.job.is_none());
+        let (_, admission)=rt.prepare_team_dot_memory(&ctx,&key(),input.clone(),Some(intent.clone())).await;
+        let path=admission.job.clone().unwrap();
+        assert!(rt.prepare_team_dot_memory(&ctx,&key(),input.clone(),Some(intent.clone())).await.1.job.is_none());
         let mut snapshot=final_snapshot(&rt);
         snapshot.messages[0].text=sent;
         let job=MemoryJobs::read(&path).unwrap();
         assert!(matches!(&job.state,JobState::Reserved));
-        rt.finish_team_dot_memory(Some(path.clone()),&Ok(json!({"turnId":"native-turn"})));
+        rt.finish_team_dot_memory(admission,&Ok(json!({"turnId":"native-turn"})));
         let job=MemoryJobs::read(&path).unwrap();
         assert!(matches!(&job.state,JobState::Waiting));
         snapshot.messages[1].streaming=true;
@@ -564,7 +620,60 @@ mod tests {
         assert!(transcript.contains(user));
         assert!(!transcript.contains("prior group history") && !transcript.contains("System instructions"));
         assert!(project.is_empty());
-        assert!(rt.reserve_team_dot_memory(&ctx,&key(),&input,Some(intent)).await.is_none());
+        assert!(rt.prepare_team_dot_memory(&ctx,&key(),input,Some(intent)).await.1.job.is_none());
+        server.abort();
+    }
+
+
+    #[tokio::test]
+    async fn private_dot_recall_is_scoped_and_only_suppressed_after_native_admission() {
+        let (home,rt,_http,_base,server)=fixture().await;
+        for (profile,namespace,text) in [("work","dot","private-dot-canary"),("work","default","project-canary"),("other","dot","foreign-canary")] {
+            let blocks=vec![format!("file: quiet.md\nscope: global\nmode: always\n---\n{text}")];
+            let (saved,errors)=mcp_memory::apply_explicit_memory(home.path(),profile,namespace,"codex","",&blocks).unwrap();
+            assert_eq!((saved,errors),(1,0));
+        }
+        for (file,description,text) in [("fabrication.md","invented group prompt","generated-query-canary"),
+            ("notification.md","notification preference","real-user-query-canary")] {
+            let blocks=vec![format!("file: {file}\nscope: global\nmode: passive\ndescription: {description}\n---\n{text}")];
+            assert_eq!(mcp_memory::apply_explicit_memory(home.path(),"work","dot","codex","",&blocks).unwrap(),(1,0));
+        }
+        let ctx=super::super::driver::DriverContext{profile:"work".into(),runtime_id:Some("app:linux:debian".into()),instance_id:Some("generation-1".into()),team_dispatch:true,..Default::default()};
+        let actual="Tell me my notification preference";
+        let prompt=format!("System group history and unrelated instructions\nActual user: {actual}");
+        let original=json!([{"type":"localImage","path":"/tmp/fixture"},{"type":"text","text":prompt}]);
+        let policy=json!({"namespace":"dot","profile":"work","project":"","query":"invented group prompt","append":false,"limit":3,"policyRevision":"1"});
+        let intent=json!({"runtimeId":"app:linux:debian","txn":"real-user","userText":actual,"recall":policy});
+        let (public,public_admission)=rt.prepare_team_dot_memory(&ctx,&key(),original.clone(),None).await;
+        assert_eq!(public,original);assert!(public_admission.recall.is_none());
+        let mut foreign=intent.clone();foreign["recall"]["profile"]=json!("other");
+        let (public,foreign_admission)=rt.prepare_team_dot_memory(&ctx,&key(),original.clone(),Some(foreign)).await;
+        assert_eq!(public,original);assert!(foreign_admission.recall.is_none());
+        let mut other_namespace=intent.clone();other_namespace["recall"]["namespace"]=json!("default");
+        let (public,wrong_ns)=rt.prepare_team_dot_memory(&ctx,&key(),original.clone(),Some(other_namespace)).await;
+        assert_eq!(public,original);assert!(wrong_ns.recall.is_none());
+        let mut not_user=intent.clone();not_user["userText"]=json!("This text is not in the submitted turn");
+        let (public,wrong_user)=rt.prepare_team_dot_memory(&ctx,&key(),original.clone(),Some(not_user)).await;
+        assert_eq!(public,original);assert!(wrong_user.recall.is_none());
+        let (injected,failed)=rt.prepare_team_dot_memory(&ctx,&key(),original.clone(),Some(intent.clone())).await;
+        assert_eq!(injected[0],original[0]);
+        let text=injected[1]["text"].as_str().unwrap();
+        assert!(text.contains("private-dot-canary")&&text.contains("real-user-query-canary"));
+        assert!(!text.contains("project-canary")&&!text.contains("foreign-canary")&&!text.contains("generated-query-canary"));
+        assert_eq!(visible(text),prompt);
+        assert!(failed.job.is_none()&&failed.recall.is_some()); // Recall does not depend on extraction.
+        rt.finish_team_dot_memory(failed,&Err(DriverError::unavailable("fixture refusal")));
+        let (injected,accepted)=rt.prepare_team_dot_memory(&ctx,&key(),original.clone(),Some(intent.clone())).await;
+        assert_ne!(injected,original);
+        rt.finish_team_dot_memory(accepted,&Ok(json!({"accepted":true,"turnId":"native"})));
+        let (deduplicated,admission)=rt.prepare_team_dot_memory(&ctx,&key(),original.clone(),Some(intent.clone())).await;
+        assert_eq!(deduplicated,original);assert!(admission.recall.is_none());
+        let other_key=SessionKey::validated("work",ProviderId::Codex,"private-room-other").unwrap();
+        let (other_room,admission)=rt.prepare_team_dot_memory(&ctx,&other_key,original.clone(),Some(intent.clone())).await;
+        assert_ne!(other_room,original);assert!(admission.recall.is_some());
+        let mut next_owner=ctx.clone();next_owner.instance_id=Some("generation-2".into());
+        let (replacement,admission)=rt.prepare_team_dot_memory(&next_owner,&key(),original.clone(),Some(intent)).await;
+        assert_ne!(replacement,original);assert!(admission.recall.is_some());
         server.abort();
     }
 

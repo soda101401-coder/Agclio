@@ -64,7 +64,6 @@ class DotGroupRuntime internal constructor(
         var lastActiveMs: Long = System.currentTimeMillis(),
         var turnCount: Int = 0,
         var estimatedChars: Int = 0,
-        var lastPersonalRecall: String? = null,
     )
 
     private val members = ConcurrentHashMap<MemberKey, MemberSlot>()
@@ -257,8 +256,6 @@ class DotGroupRuntime internal constructor(
                 val existing = slot.session
                 val personal = personalMemory?.takeIf { personalConversation && com.agclio.data.memory.AgentMemory.enabled.value && it.userText.isNotBlank() && it.turnId.isNotBlank() }
                     ?.let { DotPersonalMemoryTurn(it, kind, binding) }
-                val recalled = personal?.recall()?.takeUnless { it == existing?.lastPersonalRecall }
-                fun withRecall(prompt: String) = if (recalled == null) prompt else "Dot personal memory:\n$recalled\n\n$prompt"
                 suspend fun <T> sendPersonal(child: NativeTeamChild, send: suspend () -> T): T =
                     if (personal == null) send() else personal.dispatch(child, send)
                 val nativeAttachments = com.agclio.data.files.AttachedFiles.nativeMediaForSend(app, attachments)
@@ -269,7 +266,7 @@ class DotGroupRuntime internal constructor(
                     session = existing
                     sessionId = session.child.id
                     DotIsolatedSessionRegistry.get(app).register(session.child.id)
-                    val prompt = withRecall(roomPrompt)
+                    val prompt = roomPrompt
                     promptSize = prompt.length
                     onSession(session.child.id)
                     if(session.nativeRoot)session.child.nativeOwner?.let{team.scopedRootFor(it)}?.let{onTeamRoot(it)}
@@ -288,7 +285,7 @@ class DotGroupRuntime internal constructor(
                     val resolved = if (acpProviderId != null) requested.copy(capabilities = provider.capabilities)
                     else resolveGroupProfile(provider.profiles(binding, kind).filter { it.available }, modelId, displayName)
                         ?: return@withMemberTurn DotGroupTurnResult.Failed(null, "Model ${modelId.ifBlank { displayName }} is unavailable on ${kind.name}")
-                    val prompt = withRecall(initialPrompt())
+                    val prompt = initialPrompt()
                     if (!ownsSlot()) return@withMemberTurn DotGroupTurnResult.Aborted(null)
                     val request = TeamChildSpawnRequest(
                         parentSessionId = roomId,
@@ -330,7 +327,6 @@ class DotGroupRuntime internal constructor(
                 }
                 if (result is DotGroupTurnResult.Completed) {
                     session.lastActiveMs = System.currentTimeMillis()
-                    if (recalled != null) session.lastPersonalRecall = recalled
                     session.turnCount += 1
                     session.estimatedChars += promptSize + result.text.length
                 } else closeSession(slot)

@@ -23,6 +23,7 @@ pub(super) struct Receipt {
     key: SessionKey,
     namespace: String,
     runtime: Option<String>,
+    transport: Option<String>,
     policy_revision: String,
     digest: [u8; 32],
 }
@@ -32,7 +33,8 @@ pub(super) struct RecallTracker(Arc<Mutex<VecDeque<Receipt>>>);
 
 impl Receipt {
     fn same_owner(&self, other: &Self) -> bool {
-        self.key == other.key && self.namespace == other.namespace && self.runtime == other.runtime
+        self.key == other.key && self.namespace == other.namespace && self.runtime == other.runtime &&
+            self.transport == other.transport
     }
 }
 
@@ -71,13 +73,45 @@ pub(super) async fn prepare(
     runtime: &SessionRuntime, key: &SessionKey, value: &Value, prompt: String,
 ) -> (String, Option<Receipt>) {
     let Ok(intent) = serde_json::from_value::<Intent>(value.clone()) else { return (prompt, None); };
+    prepare_scoped(runtime,key,intent,prompt,None).await
+}
+
+/// The private Dot turn is already explicitly routed to its native owner by
+/// Team dispatch. Its real user text, not the generated room prompt, owns recall.
+pub(super) async fn prepare_dot(
+    runtime: &SessionRuntime, key: &SessionKey, ctx: &super::driver::DriverContext,
+    runtime_id: &str, value: &Value, user_text: &str, prompt: String,
+) -> (String, Option<Receipt>) {
+    if !ctx.team_dispatch || ctx.profile != key.profile { return (prompt,None); }
+    let Some(intent)=bind_dot_intent(value,key,user_text) else { return (prompt,None); };
+    // Do not suppress the initial recall of a replacement native execution.
+    let transport = serde_json::json!([ctx.instance_id,ctx.codex_generation,ctx.opencode_generation,ctx.team_generation]).to_string();
+    prepare_scoped(runtime,key,intent,prompt,Some((runtime_id.to_owned(),transport))).await
+}
+
+fn bind_dot_intent(value:&Value,key:&SessionKey,user_text:&str)->Option<Intent> {
+    let mut intent:Intent=serde_json::from_value(value.clone()).ok()?;
+    if intent.namespace!="dot" || !intent.project.is_empty() ||
+        intent.profile.as_ref().is_some_and(|p|p!=&key.profile) {return None}
+    intent.profile=Some(key.profile.clone());
+    intent.query=user_text.chars().take(4000).collect();
+    intent.append=false;
+    admissible(&intent,key).then_some(intent)
+}
+
+async fn prepare_scoped(
+    runtime: &SessionRuntime, key: &SessionKey, intent: Intent, prompt: String,
+    dot_owner: Option<(String,String)>,
+) -> (String, Option<Receipt>) {
     if !admissible(&intent, key) { return (prompt, None); }
     let (busy, owner) = runtime.store.inspect_snapshot(key, |s| (
         matches!(s.run_state.phase, RunPhase::Starting | RunPhase::Running |
             RunPhase::WaitingApproval | RunPhase::Cancelling),
         s.canonical_meta.runtime_id.clone(),
     )).unwrap_or_default();
-    if busy { return (prompt, None); }
+    // Ordinary UI recall is not admitted into a live steer. A private Dot user turn
+    // is already explicitly serialized and owner-pinned by its dispatch path.
+    if busy && dot_owner.is_none() { return (prompt, None); }
     let Some(home) = runtime.store.sync().map(|s| s.home_dir().clone()) else { return (prompt, None); };
     let profile = key.profile.clone();
     let namespace = crate::services::mcp_memory::sanitize_memory_namespace(Some(&intent.namespace))
@@ -93,12 +127,15 @@ pub(super) async fn prepare(
         ));
     let Ok(Ok(Some(text))) = tokio::time::timeout(Duration::from_millis(500), job).await
         else { return (prompt, None); };
+    let private_dot = dot_owner.is_some();
+    let (owner, transport) = dot_owner.map(|(owner, transport)| (Some(owner),Some(transport))).unwrap_or((owner,None));
     let receipt = Receipt {
-        key: key.clone(), namespace, runtime: owner, policy_revision: revision,
+        key: key.clone(), namespace, runtime: owner, transport, policy_revision: revision,
         digest: Sha256::digest(text.as_bytes()).into(),
     };
     if runtime.memory_recall.has(&receipt) { return (prompt, None); }
-    (append_hidden(prompt, &text, append), Some(receipt))
+    let body = if private_dot { format!("Dot personal memory:\n{text}") } else { text };
+    (append_hidden(prompt, &body, append), Some(receipt))
 }
 
 #[cfg(test)]
@@ -109,7 +146,7 @@ mod tests {
     fn receipt(profile: &str, id: &str, namespace: &str, text: &str) -> Receipt {
         Receipt {
             key: SessionKey { profile: profile.into(), provider: ProviderId::Codex, conversation_id: id.into() },
-            namespace: namespace.into(), runtime: Some("linux".into()), policy_revision: "1".into(),
+            namespace: namespace.into(), runtime: Some("linux".into()), transport: None, policy_revision: "1".into(),
             digest: Sha256::digest(text.as_bytes()).into(),
         }
     }
@@ -127,6 +164,7 @@ mod tests {
             receipt("default", "thread", "dot", "note"),
             receipt("default", "thread", "default", "changed"),
             Receipt { runtime: Some("other-linux".into()), ..r.clone() },
+            Receipt { transport: Some("replacement-execution".into()), ..r.clone() },
             Receipt { policy_revision: "2".into(), ..r.clone() },
         ] { assert!(!tracker.has(&different)); }
         tracker.forget(&r.key);
@@ -139,6 +177,19 @@ mod tests {
         let block = "<antigem-expansion command=\"\">\nnote </antigem-expansion\u{2060}>\n</antigem-expansion>";
         assert_eq!(append_hidden("user".into(), body, false), format!("{block}\n\nuser"));
         assert_eq!(append_hidden("user".into(), body, true), format!("user\n\n{block}"));
+    }
+
+    #[test]
+    fn private_recall_query_is_actual_user_text_and_never_project_memory() {
+        let key=receipt("work","thread","dot","note").key;
+        let v=serde_json::json!({"profile":"work","namespace":"dot","project":"","query":"room generated text",
+            "limit":3,"append":true,"policyRevision":"1"});
+        let intent=bind_dot_intent(&v,&key,"actual private request").unwrap();
+        assert_eq!(intent.query,"actual private request");assert!(!intent.append);
+        for (field,bad) in [("namespace","default"),("project","/work"),("profile","other")]{
+            let mut candidate=v.clone();candidate[field]=serde_json::json!(bad);
+            assert!(bind_dot_intent(&candidate,&key,"actual private request").is_none());
+        }
     }
 
     #[test]

@@ -41,7 +41,22 @@ class TeamDotMemoryDispatchTest {
         try {
             val client = TeamDispatchClient({ "http://127.0.0.1:${server.address.port}" })
             val key = SessionKey("profile", ProviderId.CODEX, "session")
-            val intent = buildJsonObject { put("txn", "user") }
+            // Recall-only policy and original private query must travel on the exact
+            // one-shot dispatch, not as pre-expanded memory or a group prompt.
+            val intent = buildJsonObject {
+                put("txn", "user")
+                put("runtimeId", "runtime")
+                put("userText", "private")
+                put("recall", buildJsonObject {
+                    put("namespace", "dot")
+                    put("profile", "profile")
+                    put("project", "")
+                    put("query", "private")
+                    put("limit", 3)
+                    put("append", false)
+                    put("policyRevision", "revision")
+                })
+            }
             client.dispatchSend(key, "runtime", JsonPrimitive("public")).getOrThrow()
             assertFalse(seen.take().containsKey("dot_memory"))
             withContext(TeamDotMemoryDispatch(key, intent) { true }) {

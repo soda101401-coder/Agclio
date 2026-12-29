@@ -3,13 +3,12 @@ package com.agclio.data.agent.team
 import com.agclio.data.memory.AgentMemory
 import com.agclio.data.memory.MemoryAutoExtractor
 import com.agclio.data.memory.MemoryBridgeClient
+import com.agclio.data.local.RustPublicServices
 import com.agclio.data.session.ProviderId
 import com.agclio.data.session.SessionKey
 import com.agclio.data.session.TeamDotMemoryDispatch
 import com.agclio.domain.model.AgentKind
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -27,37 +26,36 @@ internal class DotPersonalMemoryTurn(
         it.profile == binding.profile && it.runtimeId == binding.runtime.id
     }
 
-    suspend fun recall(): String? {
-        if (!binding.isLive() || !AgentMemory.enabled.value || !AgentMemory.canRecall(kind)) return null
-        return try {
-            withTimeoutOrNull(1_500L) {
-                MemoryBridgeClient.recall(project = null, message = input.userText, scope = storage,
-                    limit = AgentMemory.listLimit.value, namespace = MemoryBridgeClient.DOT_NAMESPACE)
-            }?.trim()?.takeIf { it.isNotEmpty() && binding.isLive() }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            null // Optional recall cannot prevent a genuine user turn.
-        }
-    }
-
     suspend fun <T> dispatch(child: NativeTeamChild, send: suspend () -> T): T {
-        val pinned = child.nativeOwner
-        val scope = extraction
-        val provider = pinned?.let { owner -> ProviderId.entries.firstOrNull { it.wire == owner.provider } }
-        val config = if (AgentMemory.enabled.value && binding.isLive() && scope != null)
-            MemoryAutoExtractor.rustIntent(scope, MemoryBridgeClient.DOT_NAMESPACE, kind) else null
-        if (pinned == null || provider == null || config == null || pinned.profile != binding.profile ||
-            pinned.runtimeId != binding.runtime.id || pinned.conversationId != child.id) return send()
+        val pinned = child.nativeOwner ?: return send()
+        val provider = ProviderId.entries.firstOrNull { it.wire == pinned.provider } ?: return send()
+        fun ownsContext() = runCatching {
+            AgentMemory.enabled.value && binding.isLive() &&
+                child.nativeOwner == pinned && RustPublicServices.isPersistenceScopeCurrent(storage)
+        }.getOrDefault(false)
+        if (pinned.profile != binding.profile || pinned.runtimeId != binding.runtime.id ||
+            pinned.conversationId != child.id || !ownsContext()) return send()
+
+        // Only policy and the real private user text cross this existing dispatch.
+        // Rust retrieves and deduplicates the content at the native admission point.
+        val recall = AgentMemory.nativeRecallIntent(kind, storage, MemoryBridgeClient.DOT_NAMESPACE,
+            project = null, message = input.userText, append = false)
+        val config = extraction?.let { MemoryAutoExtractor.rustIntent(it, MemoryBridgeClient.DOT_NAMESPACE, kind) }
+        if (recall == null && config == null) return send()
         val key = SessionKey(pinned.profile, provider, pinned.conversationId)
         val intent = buildJsonObject {
-            put("config", config)
+            config?.let { put("config", it) }
+            recall?.let { put("recall", it) }
+            put("runtimeId", binding.runtime.id)
+            pinned.executionId?.let { put("executionId", it) }
             put("txn", input.turnId)
             put("userText", input.userText)
         }
         val context = TeamDotMemoryDispatch(key, intent) {
-            AgentMemory.enabled.value && binding.isLive() && child.nativeOwner == pinned &&
-                runCatching { scope?.requireCurrent(); scope != null }.getOrDefault(false)
+            ownsContext() &&
+                (recall == null || AgentMemory.canRecall(kind)) &&
+                (config == null || AgentMemory.canWrite(kind) &&
+                    runCatching { extraction?.requireCurrent(); extraction != null }.getOrDefault(false))
         }
         return withContext(context) { send() }
     }

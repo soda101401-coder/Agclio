@@ -74,7 +74,7 @@ pub(super) async fn handle_dispatch(
             {
                 return err_json(StatusCode::BAD_REQUEST, "Team dispatch cannot replace its native execution");
             }
-            let memory = runtime.reserve_team_dot_memory(&ctx, &key, &input, req.dot_memory).await;
+            let (input, memory) = runtime.prepare_team_dot_memory(&ctx, &key, input, req.dot_memory).await;
             let result = driver.send_turn(&ctx, &key, input, attachments, params, timeout_ms).await;
             runtime.finish_team_dot_memory(memory, &result);
             result
