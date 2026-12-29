@@ -3,10 +3,12 @@
 //! `protocol/dsh/DshExtensionsProtocol*.kt`.
 
 mod account_and_automation;
+mod account_state;
 mod agent_configuration;
 mod extensions;
 
 pub use account_and_automation::*;
+pub use account_state::*;
 pub use agent_configuration::*;
 pub use extensions::*;
 
@@ -82,6 +84,44 @@ mod tests {
         assert_eq!(namespaces.len(), 1);
         assert!(!namespaces[0].writable);
         assert_eq!(namespaces[0].revision, Some(3));
+    }
+
+
+    #[test]
+    fn native_plugin_change_receipts_preserve_application_and_recovery() {
+        let applied = normalize_plugin_operation_result(&json!({"changed":false,"application":"applied","stage":"enable","target":"demo"}));
+        assert!(applied.applied);
+        let failed = normalize_plugin_operation_result(&json!({"changed":true,"application":"failed","stage":"enable","target":"demo","error":{"code":"operation-error","diagnostic":"Host could not load bundle"}}));
+        assert!(!failed.applied);
+        assert_eq!(failed.error_message.as_deref(),Some("Host could not load bundle"));
+        for application in ["cancelled", "overridden", "future-state"] {
+            assert!(!normalize_plugin_operation_result(&json!({"changed":true,"application":application,"stage":"install","target":"demo"})).applied);
+        }
+        let restored = normalize_plugin_operation_result(&json!({"from":"1.0.0","to":"2.0.0","step":"install","result":{"changed":false,"application":"failed","error":{"code":"operation-error","diagnostic":"Target install failed"}},"restore":{"application":"applied"}}));
+        assert!(!restored.applied);
+        assert_eq!(restored.error_message.as_deref(),Some("Target install failed"));
+        let restart = normalize_plugin_operation_result(&json!({"result":{"application":"restart-required","restartReason":"package-moved"}}));
+        assert!(restart.applied && restart.restart_required);
+        assert_eq!(restart.restart_reason.as_deref(),Some("package-moved"));
+        assert!(normalize_plugin_operation_result(&json!({"status":"OK"})).applied);
+        assert!(!normalize_plugin_operation_result(&json!({"applied":false})).applied);
+        assert!(!normalize_plugin_operation_result(&json!({"error":{"code":"denied","message":"Refused"}})).applied);
+        assert!(normalize_plugin_operation_result(&json!({"applied":true,"restart":{"reason":"legacy"}})).restart_required);
+        assert!(normalize_plugin_operation_result(&Value::Null).applied);
+    }
+
+    #[test]
+    fn native_probe_and_namespace_legacy_forms_are_normalized_in_rust() {
+        let native = normalize_mcp_probe_result(&json!({"ok":true,"serverInfo":{"name":"test","version":"1"},"toolNames":["lookup","ping"],"closeConfirmed":true}));
+        assert_eq!(native.tool_names, vec!["lookup","ping"]);
+        assert_eq!(native.server_name.as_deref(),Some("test"));
+        assert!(normalize_mcp_probe_result(&json!({"ok":true,"toolNames":[],"tools":["old"]})).tool_names.is_empty());
+        assert_eq!(normalize_mcp_probe_result(&json!({"status":"ok","tools":["old",{"name":"legacy"}]})).tool_names,vec!["old","legacy"]);
+        let rows=json!([{"ns":"agent-loop","value":{"maxParallelToolCalls":10}},{"ns":"web","value":{},"writable":true},{"ns":"subagent","value":{},"writable":false}]);
+        for (catalog,expected) in [(json!({"writable":false,"namespaces":rows}),vec![false,false,false]),(json!({"writable":true,"namespaces":rows}),vec![true,true,false]),(json!({"namespaces":rows}),vec![true,true,false]),(json!({"writable":false,"items":rows}),vec![false,false,false]),(rows,vec![true,true,false])] {
+            assert_eq!(normalize_settings_namespaces(&catalog).into_iter().map(|r|r.writable).collect::<Vec<_>>(),expected);
+        }
+        assert_eq!(normalize_settings_namespace(&json!({"namespace":"llm-pi-ai","revision":8,"value":{}})).unwrap().revision,Some(8));
     }
 
     #[test]

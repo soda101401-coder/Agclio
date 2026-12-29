@@ -143,7 +143,7 @@ impl ProviderDriver for DshDriver {
             let (path,frame_type)=match action.as_str(){"account-watch"=>("account/watch","account"),"connector-watch"=>("connectorAccounts/watch","connector"),"mcp-watch"=>("mcpManager/watch","mcp"),_=>return crate::session_runtime::err_response(DriverError::not_implemented("Unsupported DSH authentication stream"))};
             ctx.host_requests=None;
             let ep=match self.resolve_endpoint(&ctx,None).await{Ok(ep)=>ep,Err(e)=>return crate::session_runtime::err_response(e)};
-            let initial=if path=="account/watch"{match self.call_rpc(&ep,"account/getState",json!({})).await{Ok(v)=>Some(v),Err(e)=>return crate::session_runtime::err_response(e)}}else{None};
+            let initial=if path=="account/watch"{match self.call_rpc(&ep,"account/getState",json!({})).await.and_then(account_view_receipt){Ok(v)=>Some(v),Err(e)=>return crate::session_runtime::err_response(e)}}else{None};
             let mux=match self.ensure_mux(&ep).await{Ok(m)=>m,Err(e)=>return crate::session_runtime::err_response(e)};
             let id=next_id("native-watch");let frame=match encode_mux_open(&id,path,json!({})){Ok(v)=>v,Err(_)=>return crate::session_runtime::err_response(DriverError::internal("Bad DSH watch request"))};
             let (tx,mut rx)=mpsc::channel(32);
@@ -164,7 +164,7 @@ impl ProviderDriver for DshDriver {
                     event=rx.recv()=>{
                         if self.check_endpoint_live(&ep).await.is_err(){break}
                         match event{
-                            Some(DshMuxFrame::Item{value,..})=>{let view=match frame_type{"connector"=>json!(dsh_dtos::normalize_connector_accounts(&value)),"mcp"=>json!(dsh_dtos::normalize_mcp_server_views(&value)),_=>value};if socket.send(Message::Text(json!({"type":frame_type,"generation":generation,"view":view}).to_string().into())).await.is_err(){break}},
+                            Some(DshMuxFrame::Item{value,..})=>{let view=match frame_type{"connector"=>json!(dsh_dtos::normalize_connector_accounts(&value)),"mcp"=>json!(dsh_dtos::normalize_mcp_server_views(&value)),_=>match account_view_receipt(value){Ok(view)=>view,Err(e)=>{let _=socket.send(Message::Text(json!({"type":"error","generation":generation,"code":"account-state-unconfirmed","message":e.message}).to_string().into())).await;break}}};if socket.send(Message::Text(json!({"type":frame_type,"generation":generation,"view":view}).to_string().into())).await.is_err(){break}},
                             Some(DshMuxFrame::Error{code,message,..})=>{let _=socket.send(Message::Text(json!({"type":"error","generation":generation,"code":code,"message":message}).to_string().into())).await;break},
                             Some(DshMuxFrame::End{..})|None=>break,
                         }
@@ -176,9 +176,9 @@ impl ProviderDriver for DshDriver {
     fn probe_auth<'a>(&'a self,ctx:&'a DriverContext)->BoxFuture<'a,Result<crate::session_runtime::auth_catalog::ProviderAuthStatus,DriverError>> {Box::pin(async move {
         use crate::session_runtime::auth_catalog::{AuthPhase,ProviderAuthStatus};
         let ep=self.resolve_endpoint(ctx,None).await?; let state=self.call_rpc(&ep,"account/getState",json!({})).await?; let mut out=ProviderAuthStatus::unknown(&ctx.profile,ProviderId::Dsh); out.runtime_id=ctx.runtime_id.clone();
-        let active=matches!(state["attempt"]["phase"].as_str(),Some("initializing"|"waiting-browser"|"exchanging"|"committing")); out.phase=if active {AuthPhase::SigningIn}else{match state["status"].as_str(){Some("credential-stored")=>AuthPhase::SignedIn,Some("signed-out")=>AuthPhase::SignedOut,_=>AuthPhase::Unknown}};
-        if out.phase==AuthPhase::SignedIn { let meta=json!({"client":{"version":"1.0.0","locale":"zh-CN","timezoneOffsetSeconds":28800}}); if let Ok(profile)=self.call_rpc(&ep,"account/getProfile",meta.clone()).await{if profile["status"].as_str().is_none_or(|s|s=="ready") {let p=profile.get("value").unwrap_or(&profile);out.account_label=p["name"].as_str().or_else(||p["contact"].as_str()).map(str::to_owned);}} if let Ok(balance)=self.call_rpc(&ep,"account/getBalance",meta).await{if balance["status"].as_str().is_none_or(|s|s=="ready"){let wallets=|v:&Value|->Vec<Value>{v.as_array().into_iter().flatten().filter_map(|w|Some(json!({"currency":w["currency"].as_str()?,"balance":w["balance"].as_str()?}))).collect()};out.balance=Some(json!({"recharge":wallets(&balance["value"]),"bonus":wallets(&balance["bonusWallets"])}));}} }
-        out.native_ext=json!({"accountState":state["status"],"attemptPhase":state["attempt"]["phase"]}); Ok(out)
+        let view=dsh_dtos::normalize_account_view(&state); out.phase=match view.as_ref(){Some(v) if v.is_signing_in()=>AuthPhase::SigningIn,Some(v)=>match v.status{dsh_dtos::DshAccountStatus::CredentialStored=>AuthPhase::SignedIn,dsh_dtos::DshAccountStatus::SignedOut=>AuthPhase::SignedOut},None=>AuthPhase::Unknown};
+        if out.phase==AuthPhase::SignedIn { let meta=json!({"client":{"version":"1.0.0","locale":"zh-CN","timezoneOffsetSeconds":28800}}); if let Ok(profile)=self.call_rpc(&ep,"account/getProfile",meta.clone()).await{if let Some(p)=dsh_dtos::normalize_account_profile(&profile){out.account_label=p.name.or(p.contact);}} if let Ok(balance)=self.call_rpc(&ep,"account/getBalance",meta).await{out.balance=dsh_dtos::normalize_account_balance(&balance).map(|b|json!(b));} }
+        let confirmed=json!(view); out.native_ext=json!({"accountState":confirmed["status"],"attemptPhase":confirmed["attempt"]["phase"]}); Ok(out)
     })}
     fn control_catalog<'a>(&'a self,ctx:&'a DriverContext,key:Option<&'a SessionKey>, _cwd: Option<&'a str>)->BoxFuture<'a,Result<crate::session_runtime::types::ProviderControlCatalog,DriverError>> {Box::pin(async move {
 use crate::session_runtime::types::{ProviderControlCatalog,ConfigOption};
@@ -673,22 +673,22 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                     Ok(json!({ "authenticated": true, "cookieName": cookie.split('=').next().unwrap_or("") }))
                 }
                 "account_snapshot" => {
-                    let view=self.call_rpc(&ep,"account/getState",json!({})).await?;
+                    let view=self.call_rpc(&ep,"account/getState",json!({})).await.and_then(account_view_receipt)?;
                     self.check_endpoint_live(&ep).await?;
                     let generation=match &ep.owner{EndpointOwner::Hosted{generation,..}|EndpointOwner::Direct{generation,..}=>generation};
                     Ok(json!({"generation":generation,"view":view}))
                 }
-                "account_state" => self.call_rpc(&ep, "account/getState", json!({})).await,
+                "account_state" => self.call_rpc(&ep, "account/getState", json!({})).await.and_then(account_view_receipt),
                 "account_start_sign_in" => {
                     let origin = loopback_callback_origin(params["callbackOrigin"].as_str().or(Some(ep.base_url.as_str())))
                         .ok_or_else(|| DriverError::bad_request("account_start_sign_in requires loopback callbackOrigin"))?;
                     let source = params["loginSource"].as_str().unwrap_or("web");
-                    self.call_rpc(&ep, "account/startSignIn", json!({ "client": client_meta, "callbackOrigin": origin, "loginSource": source })).await
+                    self.call_rpc(&ep, "account/startSignIn", json!({ "client": client_meta, "callbackOrigin": origin, "loginSource": source })).await.and_then(account_view_receipt)
                 }
-                "account_cancel_sign_in" => self.call_rpc(&ep, "account/cancelSignIn", json!({ "attemptId": params["attemptId"] })).await,
-                "account_sign_out" => self.call_rpc(&ep, "account/signOut", json!({ "client": client_meta })).await,
-                "account_profile" => self.call_rpc(&ep, "account/getProfile", json!({ "client": client_meta })).await,
-                "account_balance" => self.call_rpc(&ep, "account/getBalance", json!({ "client": client_meta })).await,
+                "account_cancel_sign_in" => self.call_rpc(&ep, "account/cancelSignIn", json!({ "attemptId": params["attemptId"] })).await.and_then(account_view_receipt),
+                "account_sign_out" => self.call_rpc(&ep, "account/signOut", json!({ "client": client_meta })).await.and_then(account_view_receipt),
+                "account_profile" => self.call_rpc(&ep, "account/getProfile", json!({ "client": client_meta })).await.map(|v|json!(dsh_dtos::normalize_account_profile(&v))),
+                "account_balance" => self.call_rpc(&ep, "account/getBalance", json!({ "client": client_meta })).await.map(|v|json!(dsh_dtos::normalize_account_balance(&v))),
                 "account_notifications" => self.call_rpc(&ep, "account/getNotifications", json!({ "client": client_meta })).await.map(|v| json!(dsh_dtos::normalize_account_notifications(&v))),
                 "initialize_default_model" => match self.call_rpc(&ep, "models/initializeDefaultModel", json!({})).await {
                     Ok(v) => Ok(v),
@@ -876,7 +876,7 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                     let ops=prepare_dsh_mcp_edit(before,action,&params)?;
                     if ops.is_empty(){return Ok(json!({"confirmed":true}));}
                     let receipt=self.call_rpc(&ep,"settings/mutate",json!({"ns":ns,"ops":ops,"expectedRevision":revision})).await.map_err(|e|private_dsh_failure(e,"DSH MCP settings update was not confirmed"))?;
-                    let after=if confirmed_dsh_namespace(&receipt,ns){receipt}else{let catalog=self.call_rpc(&ep,"settings/describe",json!({})).await.map_err(|e|private_dsh_failure(e,"DSH MCP settings readback failed"))?;dsh_namespace(&catalog,ns).cloned().ok_or_else(||DriverError::internal("DSH MCP settings readback unavailable"))?};
+                    let after=if dsh_dtos::confirmed_settings_namespace(&receipt,ns){receipt}else{let catalog=self.call_rpc(&ep,"settings/describe",json!({})).await.map_err(|e|private_dsh_failure(e,"DSH MCP settings readback failed"))?;dsh_namespace(&catalog,ns).cloned().ok_or_else(||DriverError::internal("DSH MCP settings readback unavailable"))?};
                     if !confirmed_dsh_mcp_edit(&after,action,&params){return Err(DriverError::internal("DSH MCP settings readback unconfirmed"));}
                     Ok(json!({"confirmed":true,"revision":after["revision"]}))
                 },
@@ -887,20 +887,20 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                     let ns = params["ns"].as_str().filter(|ns| !ns.is_empty())
                         .ok_or_else(|| DriverError::bad_request("DSH settings namespace is required"))?.to_owned();
                     let receipt = self.call_rpc(&ep, "settings/mutate", params).await?;
-                    if confirmed_dsh_namespace(&receipt, &ns) {
-                        return Ok(receipt);
+                    if dsh_dtos::confirmed_settings_namespace(&receipt, &ns) {
+                        return Ok(json!(dsh_dtos::normalize_settings_namespace(&receipt).ok_or_else(||DriverError::internal("DSH settings receipt unavailable"))?));
                     }
                     // Some native versions acknowledge a mutation without its descriptor.
                     // Read back once on the same owner; never replay the write.
                     let unconfirmed = || DriverError::internal("DSH settings were not confirmed by the selected runtime");
                     let catalog = self.call_rpc(&ep, "settings/describe", json!({})).await.map_err(|_| unconfirmed())?;
                     let rows = catalog["namespaces"].as_array().or_else(|| catalog["items"].as_array()).or_else(|| catalog.as_array());
-                    let mut confirmed = rows.and_then(|rows| rows.iter().find(|row| confirmed_dsh_namespace(row, &ns)))
+                    let mut confirmed = rows.and_then(|rows| rows.iter().find(|row| dsh_dtos::confirmed_settings_namespace(row, &ns)))
                         .cloned().ok_or_else(unconfirmed)?;
                     if catalog["writable"].as_bool() == Some(false) {
                         confirmed["writable"] = json!(false);
                     }
-                    Ok(confirmed)
+                    Ok(json!(dsh_dtos::normalize_settings_namespace(&confirmed).ok_or_else(unconfirmed)?))
                 }
                 "list_providers" => self.call_rpc(&ep, "llm/listProviders", json!({})).await.map(|v| json!(dsh_dtos::normalize_provider_list(&v))),
                 "list_configurable_providers" => self.call_rpc(&ep, "llm/listConfigurableProviders", json!({})).await.map(|v| json!(dsh_dtos::normalize_configurable_providers(&v))),
@@ -917,7 +917,7 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
     }
 }
 
-fn dsh_namespace<'a>(catalog:&'a Value,ns:&str)->Option<&'a Value>{catalog["namespaces"].as_array().or_else(||catalog["items"].as_array()).or_else(||catalog.as_array())?.iter().find(|row|confirmed_dsh_namespace(row,ns))}
+fn dsh_namespace<'a>(catalog:&'a Value,ns:&str)->Option<&'a Value>{catalog["namespaces"].as_array().or_else(||catalog["items"].as_array()).or_else(||catalog.as_array())?.iter().find(|row|dsh_dtos::confirmed_settings_namespace(row,ns))}
 fn prepare_dsh_mcp_edit(before:&Value,action:&str,params:&Value)->Result<Vec<Value>,DriverError>{
     let servers=before["value"]["servers"].as_object().ok_or_else(||DriverError::unavailable("DSH MCP catalog unavailable"))?;
     let name=params["name"].as_str().filter(|x|!x.is_empty()).ok_or_else(||DriverError::bad_request("DSH MCP name required"))?;
@@ -943,10 +943,9 @@ fn confirmed_dsh_mcp_edit(after:&Value,action:&str,params:&Value)->bool{
     }
 }
 #[cfg(test)]mod dsh_mcp_management_tests{use super::*;#[test]fn exact_revision_edit_preserves_inheritance_and_name_conflicts(){let before=json!({"ns":"mcp-manager","revision":4,"value":{"servers":{"base":{"enabled":true},"user":{"enabled":true}}},"base":{"servers":{"base":{"enabled":true}}}});assert!(prepare_dsh_mcp_edit(&before,"mcp_remove",&json!({"name":"base"})).is_err());assert!(prepare_dsh_mcp_edit(&before,"mcp_upsert",&json!({"name":"user","replaceExisting":false,"config":{}})).is_err());assert_eq!(prepare_dsh_mcp_edit(&before,"mcp_enabled",&json!({"name":"base","enabled":false})).unwrap(),vec![json!({"op":"set","path":["servers","base","enabled"],"value":false})]);assert!(!confirmed_dsh_mcp_edit(&before,"mcp_enabled",&json!({"name":"base","enabled":false})));}}
-fn confirmed_dsh_namespace(receipt: &Value, ns: &str) -> bool {
-    ["ns", "namespace", "id"].iter().find_map(|name| receipt[*name].as_str()) == Some(ns)
-        && receipt["revision"].as_i64().is_some_and(|rev| i32::try_from(rev).is_ok())
-        && receipt["value"].is_object()
+fn account_view_receipt(raw: Value) -> Result<Value, DriverError> {
+    dsh_dtos::normalize_account_view(&raw).map(|view|json!(view))
+        .ok_or_else(||DriverError::internal("DSH native account state was not confirmed"))
 }
 
 fn private_dsh_failure(mut error: DriverError, message: &'static str) -> DriverError {

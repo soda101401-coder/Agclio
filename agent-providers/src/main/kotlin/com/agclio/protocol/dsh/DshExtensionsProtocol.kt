@@ -28,34 +28,9 @@ object DshExtensionsProtocol {
     fun decodePluginEntries(element: JsonElement): List<DshPluginEntry> =
         decodeList(element)
 
-    fun decodePluginOperationResult(element: JsonElement): DshPluginOperationResult {
-        val receipt = element as? JsonObject ?: return DshPluginOperationResult(applied = true)
-        if ("applied" in receipt && "application" !in receipt && "result" !in receipt && "restart" !in receipt && "error" !in receipt && "status" !in receipt) {
-            return runCatching { DshProtocol.json.decodeFromJsonElement<DshPluginOperationResult>(receipt) }
-                .getOrElse { DshPluginOperationResult(applied = false, errorMessage = it.message) }
-        }
-        val obj = (receipt["result"] as? JsonObject)?.takeIf { "application" in it } ?: receipt
-        val application = obj.str("application")
-        val status = obj.str("status")
-        val errorObj = obj["error"] as? JsonObject
-        val applied = when {
-            application != null -> application == "applied" || application == "restart-required"
-            status != null -> status.equals("applied", ignoreCase = true) || status.equals("ok", ignoreCase = true)
-            obj.bool("applied") != null -> obj.bool("applied") == true
-            errorObj != null -> false
-            else -> true
-        }
-        val restartObj = obj["restart"] as? JsonObject
-        return DshPluginOperationResult(
-            applied = applied,
-            restartRequired = if (application != null) application == "restart-required"
-                else obj.bool("restartRequired") == true || restartObj != null || status == "restart-required",
-            restartReason = obj.str("restartReason") ?: restartObj?.str("reason"),
-            errorCode = errorObj?.str("code") ?: obj.str("errorCode") ?: obj.str("code"),
-            errorMessage = errorObj?.str("diagnostic") ?: errorObj?.str("message")
-                ?: obj.str("errorMessage") ?: obj.str("message") ?: obj.str("diagnostic")
-        )
-    }
+    fun decodePluginOperationResult(element: JsonElement): DshPluginOperationResult =
+        runCatching { DshProtocol.json.decodeFromJsonElement<DshPluginOperationResult>(element) }
+            .getOrElse { DshPluginOperationResult(applied = false, errorCode = "unconfirmed", errorMessage = "DSH plugin operation receipt was not confirmed") }
 
     fun decodePluginRegistries(element: JsonElement): DshPluginRegistries =
         runCatching { DshProtocol.json.decodeFromJsonElement<DshPluginRegistries>(element) }
@@ -70,55 +45,18 @@ object DshExtensionsProtocol {
     fun decodeMcpServerViews(element: JsonElement): List<DshMcpServerView> =
         decodeList(element)
 
-    fun decodeMcpProbeResult(element: JsonElement): DshMcpProbeResult {
-        val obj = element as? JsonObject ?: return DshMcpProbeResult(ok = false, errorMessage = "无效响应")
-        if (("toolNames" in obj || "serverName" in obj || "errorMessage" in obj) && "serverInfo" !in obj && "error" !in obj && "tools" !in obj) {
-            return runCatching { DshProtocol.json.decodeFromJsonElement<DshMcpProbeResult>(obj) }
-                .getOrElse { DshMcpProbeResult(ok = false, errorMessage = it.message) }
-        }
-        val serverInfo = obj["serverInfo"] as? JsonObject
-        val tools = ((obj["toolNames"] as? JsonArray) ?: (obj["tools"] as? JsonArray))?.mapNotNull { el ->
-            when (el) {
-                is JsonPrimitive -> el.contentOrNull
-                is JsonObject -> el.str("name")
-                else -> null
-            }
-        }.orEmpty()
-        return DshMcpProbeResult(
-            ok = obj.bool("ok") == true || obj.str("status") == "ok",
-            stage = obj.str("stage"),
-            serverName = serverInfo?.str("name"),
-            serverVersion = serverInfo?.str("version"),
-            toolNames = tools,
-            errorMessage = obj.str("error") ?: (obj["error"] as? JsonObject)?.str("message")
-                ?: obj.str("message") ?: obj.str("cleanupError")
-        )
-    }
+    fun decodeMcpProbeResult(element: JsonElement): DshMcpProbeResult =
+        runCatching { DshProtocol.json.decodeFromJsonElement<DshMcpProbeResult>(element) }
+            .getOrElse { DshMcpProbeResult(ok = false, errorMessage = "无效响应") }
 
     fun decodeSettingsNamespaces(element: JsonElement): List<DshSettingsNamespace> {
-        val arr = when (element) {
-            is JsonArray -> element
-            is JsonObject -> (element["namespaces"] as? JsonArray) ?: (element["items"] as? JsonArray)
-            else -> null
-        } ?: return emptyList()
-        val writable = (element as? JsonObject)?.bool("writable") != false
-        return arr.mapNotNull { entry ->
-            decodeSettingsNamespace(entry)?.let { if (writable) it else it.copy(writable = false) }
-        }
+        val rows = element as? JsonArray ?: throw DshProtocolException("DSH settings receipt was not confirmed")
+        return runCatching { DshProtocol.json.decodeFromJsonElement<List<DshSettingsNamespace>>(rows) }
+            .getOrElse { throw DshProtocolException("DSH settings receipt was not confirmed", it) }
     }
 
-    fun decodeSettingsNamespace(element: JsonElement): DshSettingsNamespace? {
-        val obj = element as? JsonObject ?: return null
-        val ns = obj.str("ns") ?: obj.str("namespace") ?: obj.str("id") ?: return null
-        return DshSettingsNamespace(
-            ns = ns,
-            revision = obj.int("revision"),
-            value = obj["value"] as? JsonObject ?: JsonObject(emptyMap()),
-            base = obj["base"] as? JsonObject,
-            user = obj["user"] as? JsonObject,
-            writable = obj.bool("writable") != false
-        )
-    }
+    fun decodeSettingsNamespace(element: JsonElement): DshSettingsNamespace? =
+        runCatching { DshProtocol.json.decodeFromJsonElement<DshSettingsNamespace>(element) }.getOrNull()
 
     fun decodeCommands(element: JsonElement): List<DshSlashCommand> =
         decodeList(element, "commands", "items")

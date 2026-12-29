@@ -4,7 +4,10 @@ import com.agclio.data.json.bool as jsonBool
 import com.agclio.data.json.int as jsonInt
 import com.agclio.data.json.long as jsonLong
 import com.agclio.data.json.str as jsonStr
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -142,63 +145,20 @@ object DshProtocol {
     }
 
     /** Parses `AccountView` from `account/getState`, `account/watch`, `account/startSignIn`, etc. */
-    fun decodeAccountView(element: JsonElement): DshAccountView {
-        val obj = element.jsonObject
-        val status = when (val raw = obj.str("status")) {
-            "credential-stored" -> DshAccountStatus.CREDENTIAL_STORED
-            "signed-out" -> DshAccountStatus.SIGNED_OUT
-            else -> throw DshProtocolException("Unknown account status: $raw")
-        }
-        val links = (obj["links"] as? JsonObject)?.let { linksObj ->
-            val usage = linksObj.str("usageUrl")
-            val topUp = linksObj.str("topUpUrl")
-            if (usage != null && topUp != null) DshAccountLinks(usageUrl = usage, topUpUrl = topUp) else null
-        }
-
-        val attempt = (obj["attempt"] as? JsonObject)?.let { attemptObj ->
-            val id = attemptObj.str("id")
-            val phase = DshSignInPhase.fromWire(attemptObj.str("phase"))
-            if (!id.isNullOrBlank() && phase != null) {
-                DshSignInAttempt(
-                    id = id,
-                    phase = phase,
-                    authorizeUrl = attemptObj.str("authorizeUrl"),
-                    expiresAtMs = attemptObj.long("expiresAt"),
-                    errorCode = DshSignInErrorCode.fromWire(attemptObj.str("errorCode"))
-                )
-            } else null
-        }
-
-        return DshAccountView(status = status, links = links, attempt = attempt)
-    }
+    fun decodeAccountView(element: JsonElement): DshAccountView =
+        runCatching { json.decodeFromJsonElement<DshAccountView>(element) }
+            .getOrElse { throw DshProtocolException("DSH account state was not confirmed", it) }
 
     fun decodeAccountProfile(element: JsonElement): DshAccountProfile? {
-        val obj = readyObject(element) ?: return null
-        val value = (obj["value"] as? JsonObject) ?: obj
-        fun text(key: String): String? = value.str(key)?.trim()?.takeIf { it.isNotEmpty() }
-        return DshAccountProfile(
-            id = text("id"),
-            name = text("name"),
-            contact = text("contact"),
-            avatarUrl = text("avatarUrl")
-        )
+        val obj = element as? JsonObject ?: return null
+        if (listOf("id", "name", "contact", "avatarUrl").none { it in obj }) return null
+        return runCatching { json.decodeFromJsonElement<DshAccountProfile>(obj) }.getOrNull()
     }
 
     fun decodeAccountBalance(element: JsonElement): DshAccountBalance? {
-        val obj = readyObject(element) ?: return null
-        fun parseWallets(el: JsonElement?): List<DshAccountWallet> {
-            val arr = el as? JsonArray ?: return emptyList()
-            return arr.mapNotNull { item ->
-                val map = item as? JsonObject ?: return@mapNotNull null
-                val currency = map.str("currency") ?: return@mapNotNull null
-                val balance = map.str("balance") ?: return@mapNotNull null
-                DshAccountWallet(currency = currency, balance = balance)
-            }
-        }
-        return DshAccountBalance(
-            recharge = parseWallets(obj["value"]),
-            bonus = parseWallets(obj["bonusWallets"])
-        )
+        val obj = element as? JsonObject ?: return null
+        if (obj["recharge"] !is JsonArray || obj["bonus"] !is JsonArray) return null
+        return runCatching { json.decodeFromJsonElement<DshAccountBalance>(obj) }.getOrNull()
     }
 
     fun decodeModelCatalog(element: JsonElement): DshModelCatalog {
@@ -280,12 +240,6 @@ object DshProtocol {
         return DshModelCatalog(providers = providers, defaultSelection = defaultSelection)
     }
 
-    private fun readyObject(element: JsonElement): JsonObject? {
-        val obj = element as? JsonObject ?: return null
-        val status = obj.str("status")
-        return if (status != null && status != "ready") null else obj
-    }
-
     private fun parseQueryParam(rawQuery: String?, name: String): String? {
         if (rawQuery.isNullOrBlank()) return null
         for (pair in rawQuery.split('&')) {
@@ -318,17 +272,22 @@ class DshRemoteException(
 
 // ── Official DeepSeek Account OAuth Models ──────────────────────────────────
 
-enum class DshAccountStatus { SIGNED_OUT, CREDENTIAL_STORED }
+@Serializable
+enum class DshAccountStatus {
+    @SerialName("signed-out") SIGNED_OUT,
+    @SerialName("credential-stored") CREDENTIAL_STORED
+}
 
+@Serializable
 enum class DshSignInPhase(val wire: String) {
-    INITIALIZING("initializing"),
-    WAITING_BROWSER("waiting-browser"),
-    EXCHANGING("exchanging"),
-    COMMITTING("committing"),
-    SUCCEEDED("succeeded"),
-    CANCELLED("cancelled"),
-    EXPIRED("expired"),
-    FAILED("failed");
+    @SerialName("initializing") INITIALIZING("initializing"),
+    @SerialName("waiting-browser") WAITING_BROWSER("waiting-browser"),
+    @SerialName("exchanging") EXCHANGING("exchanging"),
+    @SerialName("committing") COMMITTING("committing"),
+    @SerialName("succeeded") SUCCEEDED("succeeded"),
+    @SerialName("cancelled") CANCELLED("cancelled"),
+    @SerialName("expired") EXPIRED("expired"),
+    @SerialName("failed") FAILED("failed");
 
     val isActive: Boolean
         get() = this == INITIALIZING || this == WAITING_BROWSER || this == EXCHANGING || this == COMMITTING
@@ -338,13 +297,14 @@ enum class DshSignInPhase(val wire: String) {
     }
 }
 
+@Serializable
 enum class DshSignInErrorCode(val wire: String) {
-    NO_RESPONSE("no-response"),
-    NETWORK("network"),
-    PROTOCOL("protocol"),
-    EXPIRED("expired"),
-    STORAGE("storage"),
-    UNKNOWN("unknown");
+    @SerialName("no-response") NO_RESPONSE("no-response"),
+    @SerialName("network") NETWORK("network"),
+    @SerialName("protocol") PROTOCOL("protocol"),
+    @SerialName("expired") EXPIRED("expired"),
+    @SerialName("storage") STORAGE("storage"),
+    @SerialName("unknown") UNKNOWN("unknown");
 
     companion object {
         fun fromWire(value: String?): DshSignInErrorCode? =
@@ -352,19 +312,22 @@ enum class DshSignInErrorCode(val wire: String) {
     }
 }
 
+@Serializable
 data class DshSignInAttempt(
     val id: String,
     val phase: DshSignInPhase,
     val authorizeUrl: String? = null,
-    val expiresAtMs: Long? = null,
+    @SerialName("expiresAt") val expiresAtMs: Long? = null,
     val errorCode: DshSignInErrorCode? = null
 )
 
+@Serializable
 data class DshAccountLinks(
     val usageUrl: String,
     val topUpUrl: String
 )
 
+@Serializable
 data class DshAccountView(
     val status: DshAccountStatus,
     val links: DshAccountLinks? = null,
@@ -373,6 +336,7 @@ data class DshAccountView(
     val signedIn: Boolean get() = status == DshAccountStatus.CREDENTIAL_STORED
 }
 
+@Serializable
 data class DshAccountProfile(
     val id: String? = null,
     val name: String? = null,
@@ -385,11 +349,13 @@ data class DshAccountProfile(
             ?: "DeepSeek 账号"
 }
 
+@Serializable
 data class DshAccountWallet(
     val currency: String,
     val balance: String
 )
 
+@Serializable
 data class DshAccountBalance(
     val recharge: List<DshAccountWallet> = emptyList(),
     val bonus: List<DshAccountWallet> = emptyList()

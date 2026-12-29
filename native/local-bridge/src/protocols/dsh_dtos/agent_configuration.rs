@@ -78,6 +78,13 @@ pub struct DshCredentialInfo {
     pub masked: Option<String>,
 }
 
+pub fn confirmed_settings_namespace(receipt: &Value, ns: &str) -> bool {
+    ["ns", "namespace", "id"].iter().find_map(|name| receipt[*name].as_str()) == Some(ns)
+        && receipt["revision"].as_i64().is_some_and(|rev| i32::try_from(rev).is_ok())
+        && receipt["value"].is_object()
+}
+
+
 pub fn normalize_settings_namespace(element: &Value) -> Option<DshSettingsNamespace> {
     let obj = element.as_object()?;
     let ns = obj_str(obj, "ns")

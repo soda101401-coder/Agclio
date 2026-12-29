@@ -10,20 +10,14 @@ import org.junit.Test
 
 class DshProtocolTest {
     @Test
-    fun mcpProbeReadsNativeToolNamesAndKeepsLegacyFallback() {
+    fun mcpProbeConsumesRustProjection() {
         fun decode(json: String) =
             DshExtensionsProtocol.decodeMcpProbeResult(DshProtocol.json.parseToJsonElement(json))
-
-        val native = decode(
-            """{"ok":true,"serverInfo":{"name":"test","version":"1"},"toolNames":["lookup","ping"],"closeConfirmed":true}"""
-        )
+        val native = decode("""{"ok":true,"serverName":"test","serverVersion":"1","toolNames":["lookup","ping"]}""")
         assertEquals(listOf("lookup", "ping"), native.toolNames)
         assertEquals("test", native.serverName)
         assertTrue(native.ok)
-        assertEquals(emptyList<String>(), decode("""{"ok":true,"toolNames":[],"tools":["old"]}""").toolNames)
-        assertEquals(listOf("old", "legacy"), decode(
-            """{"status":"ok","tools":["old",{"name":"legacy"}]}"""
-        ).toolNames)
+        assertEquals(emptyList<String>(), decode("""{"ok":true,"toolNames":[]}""").toolNames)
     }
 
     @Test
@@ -35,27 +29,21 @@ class DshProtocolTest {
         assertEquals("llm-pi-ai", accepted?.ns)
         assertEquals(8, accepted?.revision)
         assertEquals(accepted, DshExtensionsProtocol.decodeSettingsNamespaces(
-            DshProtocol.json.parseToJsonElement("""{"namespaces":[$direct]}""")
+            DshProtocol.json.parseToJsonElement("[$direct]")
         ).single())
         assertNull(DshExtensionsProtocol.decodeSettingsNamespace(buildJsonObject {}))
     }
 
     @Test
-    fun settingsDescribePreservesHostAndNamespaceWritability() {
+    fun settingsDescribeConsumesRustWritability() {
         val entries = """
-            {"ns":"agent-loop","value":{"maxParallelToolCalls":10}},
-            {"ns":"web","value":{},"writable":true},
-            {"ns":"subagent","value":{},"writable":false}
+            [{"ns":"agent-loop","value":{"maxParallelToolCalls":10},"writable":false},
+             {"ns":"web","value":{},"writable":true},
+             {"ns":"subagent","value":{},"writable":false}]
         """.trimIndent()
-        fun flags(payload: String) = DshExtensionsProtocol.decodeSettingsNamespaces(
-            DshProtocol.json.parseToJsonElement(payload)
-        ).map { it.writable }
-
-        assertEquals(listOf(false, false, false), flags("""{"writable":false,"namespaces":[$entries]}"""))
-        assertEquals(listOf(true, true, false), flags("""{"writable":true,"namespaces":[$entries]}"""))
-        assertEquals(listOf(true, true, false), flags("""{"namespaces":[$entries]}"""))
-        assertEquals(listOf(false, false, false), flags("""{"writable":false,"items":[$entries]}"""))
-        assertEquals(listOf(true, true, false), flags("[$entries]"))
+        assertEquals(listOf(false, true, false), DshExtensionsProtocol.decodeSettingsNamespaces(
+            DshProtocol.json.parseToJsonElement(entries)
+        ).map { it.writable })
     }
 
     @Test
@@ -106,6 +94,20 @@ class DshProtocolTest {
         assertEquals(DshSignInPhase.WAITING_BROWSER, view.attempt?.phase)
         assertTrue(view.attempt?.phase?.isActive == true)
         assertEquals("https://platform.deepseek.com/oauth/authorize?code_challenge=xyz", view.attempt?.authorizeUrl)
+    }
+
+    @Test
+    fun accountWalletAndProfileConsumeCanonicalRustValues() {
+        val balance = DshProtocol.decodeAccountBalance(DshProtocol.json.parseToJsonElement(
+            """{"recharge":[{"currency":"CNY","balance":"12.34"}],"bonus":[{"currency":"CNY","balance":"1.50"}]}"""
+        ))
+        assertEquals("12.34", balance?.recharge?.single()?.balance)
+        assertEquals("1.50", balance?.bonus?.single()?.balance)
+        val profile = DshProtocol.decodeAccountProfile(DshProtocol.json.parseToJsonElement(
+            """{"id":"user","name":"Demo","contact":null,"avatarUrl":null}"""
+        ))
+        assertEquals("Demo", profile?.name)
+        assertNull(DshProtocol.decodeAccountBalance(buildJsonObject {}))
     }
 
     @Test
