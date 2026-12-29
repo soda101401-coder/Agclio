@@ -1,7 +1,7 @@
 package com.agclio.core.voice
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertArrayEquals
 import org.junit.Test
 
 class PcmSegmentFaderTest {
@@ -68,8 +68,11 @@ class PcmSegmentFaderTest {
 
         val fresh = fader.write(constantPcm16(samples = 6, value = 4_000)) + fader.finish()
         assertEquals(12, fresh.size)
-        assertEquals(0, readSample(fresh, 0).toInt())
-        assertTrue(readSample(fresh, 2).toInt() in 1900..2100)
-        assertEquals(0, readSample(fresh, 5).toInt())
+        // This six-sample segment is shorter than two four-sample fades.
+        // Samples 2 and 3 receive both gains; neither stale PCM nor stale counters survive reset.
+        assertArrayEquals(
+            intArrayOf(0, 1000, 1500, 1500, 1000, 0),
+            IntArray(fresh.size / 2) { readSample(fresh, it).toInt() },
+        )
     }
 }
