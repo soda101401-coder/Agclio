@@ -486,7 +486,11 @@ class VoiceModeSessionController(
         val useLocalTts = effectiveTts.provider == TtsProviderKind.APP_LOCAL
         if (useLocalStt || useLocalTts) {
             com.agclio.data.local.AndroidVoiceInference.prewarm(
-                appContext, settings.dictationLanguage, useLocalStt, useLocalTts, effectiveTts.voice
+                context = appContext,
+                sttLanguage = settings.dictationLanguage,
+                includeStt = useLocalStt,
+                includeTts = useLocalTts,
+                ttsVoice = effectiveTts.voice,
             )
             if (useLocalStt) scope.launch(Dispatchers.IO) { com.agclio.data.local.AppVoiceModels.ensureVadModel(appContext) }
         }
