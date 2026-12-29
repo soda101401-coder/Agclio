@@ -1,5 +1,6 @@
 //! Android host tool sockets. Phone and browser share framing, never connection state.
 use super::{HostRequest, HostRequests};
+use super::super::work_admission::WorkLease;
 use axum::{
     Json, Router,
     extract::{
@@ -59,6 +60,14 @@ struct Call {
     browser_cancelled: Option<Arc<AtomicBool>>,
     request: HostRequest,
     reply: oneshot::Sender<Value>,
+    work: WorkLease,
+}
+
+struct BrowserPending {
+    internal_id: u64,
+    reply: oneshot::Sender<Value>,
+    _work: WorkLease,
+    cancelled: bool,
 }
 
 // Dropping an owning adapter future revokes only that browser command.
@@ -214,8 +223,10 @@ fn upgrade_socket(
     // A later ticket invalidates a handshake still waiting for the catalog.
     slot.as_mut().unwrap().claimed = true;
     drop(slot);
+    let cancel_receipts = capability == DeviceCapability::Browser
+        && headers.get("x-agclio-browser-cancel-receipt").and_then(|h| h.to_str().ok()) == Some("1");
     ws.max_message_size(MAX_FRAME)
-        .on_upgrade(move |socket| serve(host, profile, token, socket, capability))
+        .on_upgrade(move |socket| serve(host, profile, token, socket, capability, cancel_receipts))
 }
 
 impl HostRequests {
@@ -314,8 +325,10 @@ impl HostRequests {
         let (reply, rx) = oneshot::channel();
         let browser_cancelled =
             (capability == DeviceCapability::Browser).then(|| Arc::new(AtomicBool::new(false)));
+        let work = self.inner.work.acquire()?;
         link.tx
             .try_send(Call {
+                work,
                 id,
                 request,
                 reply,
@@ -346,6 +359,7 @@ async fn serve(
     token: String,
     mut ws: WebSocket,
     capability: DeviceCapability,
+    cancel_receipts: bool,
 ) {
     let Ok(Some(Ok(Message::Text(raw)))) = timeout(Duration::from_secs(5), ws.recv()).await else {
         return;
@@ -377,7 +391,7 @@ async fn serve(
         owner.borrow_and_update();
     }
     if capability == DeviceCapability::Browser {
-        serve_browser(&mut ws, &mut owner, &mut rx, &mut cancels).await;
+        serve_browser(&mut ws, &mut owner, &mut rx, &mut cancels, cancel_receipts).await;
     } else {
         let mut id = 0u64;
         loop {
@@ -422,16 +436,20 @@ async fn serve_browser(
     owner: &mut watch::Receiver<Option<Arc<Link>>>,
     rx: &mut mpsc::Receiver<Call>,
     cancels: &mut mpsc::UnboundedReceiver<u64>,
+    cancel_receipts: bool,
 ) {
-    let mut pending = HashMap::<u64, (u64, oneshot::Sender<Value>)>::new();
+    let mut pending = HashMap::<u64, BrowserPending>::new();
     let mut highest_sent = 0u64;
     loop {
         tokio::select! {
             _ = owner.changed() => break,
             cancel = cancels.recv() => {
                 let Some(internal_id) = cancel else { break };
-                if let Some(id) = pending.iter().find_map(|(&id, (candidate, _))| (*candidate == internal_id).then_some(id)) {
-                    pending.remove(&id);
+                if let Some(id) = pending.iter_mut().find_map(|(&id, entry)| {
+                    if entry.internal_id != internal_id || entry.cancelled { return None; }
+                    entry.cancelled = true;
+                    Some(id)
+                }) {
                     if ws.send(Message::Text(json!({"cancel":id}).to_string().into())).await.is_err() { break; }
                 }
             }
@@ -445,7 +463,7 @@ async fn serve_browser(
                 // tasks race to enqueue or a queued request is cancelled.
                 highest_sent += 1;
                 let command = json!({"id":highest_sent,"request":call.request});
-                pending.insert(highest_sent, (call.id, call.reply));
+                pending.insert(highest_sent, BrowserPending { internal_id: call.id, reply: call.reply, _work: call.work, cancelled: false });
                 if ws.send(Message::Text(command.to_string().into())).await.is_err() { break; }
             }
             frame = ws.recv() => {
@@ -462,16 +480,19 @@ async fn serve_browser(
                     _ => break,
                 };
                 let Some((id, value)) = result else { break };
-                let Some((_, reply)) = pending.remove(&id) else {
+                let Some(entry) = pending.remove(&id) else {
                     // A late reply for a cancelled/completed id does not belong
                     // to any new request and must not tear down other owners.
                     if id == 0 || id > highest_sent { break; }
                     continue;
                 };
                 let Some(value) = normalize_browser_result(value) else { break };
-                let _ = reply.send(value);
+                if !entry.cancelled { let _ = entry.reply.send(value); }
             }
         }
+        // Legacy hosts discard canceled receipts. Retire only when no other
+        // issued operation remains, then release leases on this link teardown.
+        if !cancel_receipts && !pending.is_empty() && pending.values().all(|entry| entry.cancelled) { break; }
     }
 }
 

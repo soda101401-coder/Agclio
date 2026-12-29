@@ -81,7 +81,8 @@ private suspend fun connectBrowser(
     val ticket = runInterruptible(Dispatchers.IO) { session.browserTicket(profile).getString("ticket") }
     if (!live()) return@coroutineScope
     val request = Request.Builder().url(session.baseUrl + "/api/local/browser/ws")
-        .header(session.authHeaderName, "1").header("X-Agclio-Browser-Ticket", ticket).build()
+        .header(session.authHeaderName, "1").header("X-Agclio-Browser-Ticket", ticket)
+        .header("X-Agclio-Browser-Cancel-Receipt", "1").build()
     val socket = RustLocalBridge.browserWsClient.newWebSocket(request, object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
             if (!live() || !webSocket.send(catalog)) disconnected.complete(Unit)

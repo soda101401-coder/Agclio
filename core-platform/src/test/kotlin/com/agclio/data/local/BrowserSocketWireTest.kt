@@ -43,11 +43,14 @@ class BrowserSocketWireTest {
         assertEquals(3L, wire.command(3).id)
     }
 
-    @Test fun cancelRevokesOnlyExactIdAndLateReceiptIsIgnored() {
+    @Test fun cancelRevokesOnlyExactIdAndTerminalReceiptIsAnError() {
         val wire = BrowserSocketWire("work", "bridge-A")
         val first = wire.command(1)
         val second = wire.read(request(2, thread = "other-room")) as BrowserSocketWire.Command
         assertEquals(BrowserSocketWire.Cancel(1), wire.read("""{"cancel":1}"""))
+        val canceled = JSONObject(wire.reply(first, JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", "must not publish"))))!!)
+        assertTrue(canceled.getBoolean("isError"))
+        assertFalse(canceled.toString().contains("must not publish"))
         assertNull(wire.reply(first, browserUnknownOutcome()))
         assertNotNull(wire.reply(second, browserUnknownOutcome()))
         assertEquals(BrowserSocketWire.Cancel(2), wire.read("""{"cancel":2}"""))

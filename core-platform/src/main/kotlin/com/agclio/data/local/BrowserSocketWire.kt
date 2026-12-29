@@ -9,6 +9,7 @@ internal class BrowserSocketWire(private val profile: String, private val bridge
     init { require(bridgeGeneration.isNotBlank()) }
     private var lastId = 0L
     private val pending = mutableMapOf<Long, Command>()
+    private val cancelled = mutableSetOf<Long>()
 
     sealed interface Frame
     data class Cancel(val id: Long) : Frame
@@ -26,11 +27,11 @@ internal class BrowserSocketWire(private val profile: String, private val bridge
         if (frame.has("cancel")) {
             val id = frame.getLong("cancel")
             check(id in 1..lastId) { "Unexpected browser cancellation receipt" }
-            pending.remove(id)
+            if (id in pending) cancelled.add(id)
             return Cancel(id)
         }
         val id = frame.getLong("id")
-        check(lastId < Long.MAX_VALUE && id == lastId + 1 && pending.size < 16) {
+        check(lastId < Long.MAX_VALUE && id == lastId + 1 && pending.size - cancelled.size < 16) {
             "Unexpected browser request receipt"
         }
         val request = frame.getJSONObject("request")
@@ -62,14 +63,15 @@ internal class BrowserSocketWire(private val profile: String, private val bridge
     }
 
     fun reply(command: Command, result: JSONObject): String? {
-        // Canceled, already returned or foreign commands cannot publish.
+        // Only actual executor completion may settle a pending command.
         if (pending[command.id] !== command) return null
-        check(result.getJSONArray("content").length() > 0) { "Browser tool outcome is unconfirmed" }
+        val terminal = if (cancelled.remove(command.id)) browserUnknownOutcome() else result
+        check(terminal.getJSONArray("content").length() > 0) { "Browser tool outcome is unconfirmed" }
         pending.remove(command.id)
         // Do not mutate a registry-owned result or reparse large screenshot
         // data just to add the broker's envelope ID.
         val reply = JSONObject()
-        result.keys().forEach { name -> if (name != "id") reply.put(name, result.get(name)) }
+        terminal.keys().forEach { name -> if (name != "id") reply.put(name, terminal.get(name)) }
         return reply.put("id", command.id).toString()
     }
 }

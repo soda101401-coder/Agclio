@@ -238,6 +238,7 @@ async fn native_device_grant_routes_browser_without_phone_and_keeps_scopes_separ
         .send().await.unwrap().json().await.unwrap();
     let mut req = format!("ws://{addr}/api/local/browser/ws").into_client_request().unwrap();
     req.headers_mut().insert("x-agclio-browser-ticket", token.ticket.parse().unwrap());
+    req.headers_mut().insert("x-agclio-browser-cancel-receipt", "1".parse().unwrap());
     let (mut ws, _) = client_async(req, TcpStream::connect(addr).await.unwrap()).await.unwrap();
     ws.send(Message::Text(r#"[{"name":"web_preview_status","inputSchema":{"type":"object"}},{"name":"shared_collision","inputSchema":{"type":"object"}}]"#.into())).await.unwrap();
     tokio::time::timeout(Duration::from_secs(2), async {
@@ -294,6 +295,7 @@ async fn native_device_grant_routes_browser_without_phone_and_keeps_scopes_separ
             let frame = ws.next().await.unwrap().unwrap();
             let frame: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
             assert_eq!(frame["cancel"], request["id"]);
+            ws.send(Message::Text(json!({"id":request["id"],"isError":true,"content":[{"type":"text","text":"cancelled"}]}).to_string().into())).await.unwrap();
         };
         let (response, ()) = tokio::join!(call(9).send(), cancel);
         assert_eq!(response.unwrap().json::<Value>().await.unwrap()["result"]["isError"], true);
@@ -346,4 +348,80 @@ async fn native_device_grant_routes_browser_without_phone_and_keeps_scopes_separ
     let (phone_receipt, ()) = tokio::join!(rpc("tools/call", json!({"name":"android_screenshot","arguments":{}}), 3).send(), respond);
     assert_eq!(phone_receipt.unwrap().json::<Value>().await.unwrap()["result"]["content"][0]["text"], "phone receipt");
     server.abort();
+}
+
+#[tokio::test]
+async fn browser_work_lease_tracks_actual_terminal_or_disconnect() {
+    use super::*;
+    use axum::Router;
+    use futures_util::{SinkExt, StreamExt};
+    use serde_json::json;
+    use std::time::Duration;
+    use tokio::net::{TcpListener, TcpStream};
+    use tokio_tungstenite::{client_async, tungstenite::{Message, client::IntoClientRequest}};
+
+    for receipts in [true, false] {
+        let secret = "c".repeat(64);
+        let host = HostRequests::new_android(secret.clone(), "owner".into()).unwrap();
+        let ledger = host.work_admission();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app: Router = phone_socket::routes().with_state(host.clone());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let token: Value = reqwest::Client::builder().no_proxy().build().unwrap()
+            .post(format!("http://{addr}/api/local/browser/ticket"))
+            .header("x-agclio-host-control", &secret).json(&json!({"profile":"default"}))
+            .send().await.unwrap().json().await.unwrap();
+        let mut req = format!("ws://{addr}/api/local/browser/ws").into_client_request().unwrap();
+        req.headers_mut().insert("x-agclio-browser-ticket", token["ticket"].as_str().unwrap().parse().unwrap());
+        if receipts { req.headers_mut().insert("x-agclio-browser-cancel-receipt", "1".parse().unwrap()); }
+        let (mut ws, _) = client_async(req, TcpStream::connect(addr).await.unwrap()).await.unwrap();
+        ws.send(Message::Text(r#"[{"name":"browser_click","inputSchema":{"type":"object"}}]"#.into())).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while host.device_catalog_now(DeviceCapability::Browser, "default").is_none() {
+                tokio::task::yield_now().await;
+            }
+        }).await.unwrap();
+        assert_eq!(ledger.active_count(), 0);
+
+        let call = |room: &'static str| {
+            let host = host.clone();
+            tokio::spawn(async move { host.device_call(DeviceCapability::Browser, HostRequest {
+                provider: ProviderId::Codex, profile:"default".into(), runtime_id:Some("rt".into()),
+                conversation_id:Some(room.into()), kind:"androidBrowser".into(),
+                intent:json!({"generation":"1","turnId":"turn","tool":"browser_click","args":{}}),
+            }).await })
+        };
+        let a = call("room-a");
+        let read = |msg: Message| serde_json::from_str::<Value>(msg.to_text().unwrap()).unwrap();
+        let first = read(ws.next().await.unwrap().unwrap());
+        let b = call("room-b");
+        let second = read(ws.next().await.unwrap().unwrap());
+        assert_eq!(ledger.active_count(), 2);
+        a.abort();
+        let _ = a.await;
+        assert_eq!(read(ws.next().await.unwrap().unwrap())["cancel"], first["id"]);
+        assert_eq!(ledger.active_count(), 2, "cancel is not actual terminal receipt");
+        assert!(!ledger.close_if_idle(||true));
+        ws.send(Message::Text(json!({"id":second["id"],"content":[{"type":"text","text":"other owner"}]}).to_string().into())).await.unwrap();
+        assert_eq!(b.await.unwrap().unwrap()["content"][0]["text"], "other owner");
+        if receipts {
+            assert_eq!(ledger.active_count(), 1);
+            ws.send(Message::Text(json!({"id":first["id"],"isError":true,"content":[{"type":"text","text":"cancel complete"}]}).to_string().into())).await.unwrap();
+            tokio::time::timeout(Duration::from_secs(2), async { while ledger.is_active(){ tokio::task::yield_now().await; } }).await.unwrap();
+            assert!(host.device_catalog_now(DeviceCapability::Browser,"default").is_some());
+            let c = call("room-c");
+            let _ = ws.next().await.unwrap().unwrap();
+            assert_eq!(ledger.active_count(),1);
+            ws.close(None).await.unwrap();
+            assert!(c.await.unwrap().is_none());
+        } else {
+            // Legacy Android sends no terminal receipt. This link is retired only
+            // after the last unrelated issued command returns.
+            let _ = tokio::time::timeout(Duration::from_secs(2), ws.next()).await.unwrap();
+        }
+        tokio::time::timeout(Duration::from_secs(2), async { while ledger.is_active(){ tokio::task::yield_now().await; } }).await.unwrap();
+        assert!(ledger.close_if_idle(||true));
+        server.abort();
+    }
 }
