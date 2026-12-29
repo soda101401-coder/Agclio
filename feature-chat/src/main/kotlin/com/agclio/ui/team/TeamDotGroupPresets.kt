@@ -140,6 +140,19 @@ internal fun buildVideoTeamPresetMembers(options: List<TeamDotModelOption>): Lis
     )
 }
 
+/** Only repair the recognizable pre-change auto-generated fallback. Keep a
+ * saved room's mention alias and IDs so active/historical messages stay valid. */
+internal fun projectLegacyVideoReviewMember(presetId: String, member: GroupMemberConfig): GroupMemberConfig {
+    if (presetId != TeamDotGroupPreset.VIDEO_TEAM.id || member.modelId.contains("gemini", ignoreCase = true) ||
+        member.displayName != "Gemini 外援" || member.mentionHandle != "Gemini" ||
+        member.roleTitle != "多模态看片 · 只读外援" || member.avatarEmoji != "G" || !member.mentionOnly) return member
+    return member.copy(
+        displayName = "${member.modelId.ifBlank { agentDisplayName(member.agentKind) }} 外援",
+        roleTitle = VIDEO_REVIEW_HELPER_ROLE_TITLE,
+        avatarEmoji = "审",
+    )
+}
+
 internal fun videoTeamRuntimeContractBlock(): String = """
     [Video Editing Team Runtime Contract]
     - Active preset: Video Editing Team (@导演 + read-only review helper; default handle @外援).

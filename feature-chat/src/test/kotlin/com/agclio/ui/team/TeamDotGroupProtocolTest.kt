@@ -19,6 +19,19 @@ class TeamDotGroupProtocolTest {
     }
 
     @Test
+    fun oldAutomaticallyNamedVideoFallbackKeepsIdentityButShowsActualModel() {
+        val old = GroupMemberConfig("member", com.agclio.domain.model.AgentKind.CODEX, "codex-model",
+            "Gemini 外援", "Gemini", roleTitle = "多模态看片 · 只读外援", mentionOnly = true, avatarEmoji = "G")
+        val projected = projectLegacyVideoReviewMember(TeamDotGroupPreset.VIDEO_TEAM.id, old)
+        assertEquals("codex-model 外援", projected.displayName)
+        assertEquals(old.memberId, projected.memberId)
+        assertEquals(old.mentionHandle, projected.mentionHandle)
+        assertEquals(old, projectLegacyVideoReviewMember(TeamDotGroupPreset.GENERAL.id, old))
+        val customized = old.copy(displayName = "自定义外援")
+        assertEquals(customized, projectLegacyVideoReviewMember(TeamDotGroupPreset.VIDEO_TEAM.id, customized))
+    }
+
+    @Test
     fun videoPresetFallbackDisplaysTheActualSelectedModelAndNeutralRole() {
         val codex = TeamDotModelOption(com.agclio.domain.model.AgentKind.CODEX, "codex-model", "Codex")
         val other = TeamDotModelOption(com.agclio.domain.model.AgentKind.OPENCODE, "other-model", "Other model")

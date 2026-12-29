@@ -382,14 +382,14 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
 
     internal fun loadFromDisk(obj: JSONObject?): TeamDotConfig {
         if (obj == null) return TeamDotConfig()
-        fun parseMembers(arr: JSONArray?): List<GroupMemberConfig> = buildList {
+        fun parseMembers(arr: JSONArray?, presetId: String): List<GroupMemberConfig> = buildList {
             if (arr == null) return@buildList
             for (i in 0 until minOf(arr.length(), MAX_GROUP_MEMBERS)) {
                 val m = arr.optJSONObject(i) ?: continue
                 val agent = runCatching { AgentKind.valueOf(m.optString("agentKind")) }.getOrNull() ?: continue
                 val memberId = m.optString("memberId").ifBlank { continue }
                 val displayName = m.optString("displayName").ifBlank { agentDisplayName(agent) }
-                add(
+                add(projectLegacyVideoReviewMember(presetId,
                     GroupMemberConfig(
                         memberId = memberId,
                         agentKind = agent,
@@ -407,7 +407,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                             runCatching { MemberActivityLevel.valueOf(raw) }.getOrNull()
                         } ?: if (m.optBoolean("mentionOnly", false)) MemberActivityLevel.LURKER else MemberActivityLevel.MODERATE,
                     ),
-                )
+                ))
             }
         }
         val parsedRoomProfiles = LinkedHashMap<String, TeamDotRoomProfile>()
@@ -424,7 +424,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                     groupAvatarEmoji = pObj.optString("groupAvatarEmoji", "").take(MAX_AVATAR_EMOJI_CHARS),
                     groupAnnouncement = pObj.optString("groupAnnouncement", "").take(MAX_GROUP_ANNOUNCEMENT_CHARS),
                     groupAnnouncementUpdatedAtMs = pObj.optLong("groupAnnouncementUpdatedAtMs", 0L),
-                    groupMembers = parseMembers(pObj.optJSONArray("groupMembers")),
+                    groupMembers = parseMembers(pObj.optJSONArray("groupMembers"), pObj.optString("groupPresetId", "").trim()),
                     groupRoutingPolicy = pObj.optString("groupRoutingPolicy", "").let { raw ->
                         runCatching { GroupRoutingPolicy.valueOf(raw) }.getOrDefault(GroupRoutingPolicy.ROUND_ROBIN)
                     },
@@ -497,34 +497,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                         if (key.isNotBlank()) add(key)
                     }
                 }.distinct(),
-                groupMembers = buildList {
-                    val arr = obj.optJSONArray("groupMembers") ?: return@buildList
-                    for (i in 0 until minOf(arr.length(), MAX_GROUP_MEMBERS)) {
-                        val m = arr.optJSONObject(i) ?: continue
-                        val agent = runCatching { AgentKind.valueOf(m.optString("agentKind")) }.getOrNull() ?: continue
-                        val memberId = m.optString("memberId").ifBlank { continue }
-                        val displayName = m.optString("displayName").ifBlank { agentDisplayName(agent) }
-                        add(
-                            GroupMemberConfig(
-                                memberId = memberId,
-                                agentKind = agent,
-                                modelId = m.optString("modelId", ""),
-                                displayName = displayName,
-                                mentionHandle = m.optString("mentionHandle").ifBlank { agent.name.lowercase() },
-                                roleTitle = m.optString("roleTitle", "").take(MAX_MEMBER_ROLE_TITLE_CHARS),
-                                persona = m.optString("persona", "").take(MAX_MEMBER_PERSONA_CHARS),
-                                mentionOnly = m.optString("activityLevel", "").let { raw ->
-                                    if (raw.isNotBlank()) raw == MemberActivityLevel.LURKER.name
-                                    else m.optBoolean("mentionOnly", false)
-                                },
-                                avatarEmoji = m.optString("avatarEmoji", "").take(MAX_AVATAR_EMOJI_CHARS),
-                                activityLevel = m.optString("activityLevel", "").let { raw ->
-                                    runCatching { MemberActivityLevel.valueOf(raw) }.getOrNull()
-                                } ?: if (m.optBoolean("mentionOnly", false)) MemberActivityLevel.LURKER else MemberActivityLevel.MODERATE,
-                            ),
-                        )
-                    }
-                },
+                groupMembers = parseMembers(obj.optJSONArray("groupMembers"), obj.optString("groupPresetId", "").trim()),
             )
         }.getOrDefault(TeamDotConfig())
     }
