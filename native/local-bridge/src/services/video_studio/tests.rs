@@ -974,6 +974,7 @@ async fn add_session_asset_http_returns_plan_and_voiceover_preserves_primary_tra
     assert!(payload.get("request").is_some(), "POST /assets must return request for Android client");
     assert_eq!(payload["activeVersion"], 2);
     assert_eq!(payload["versionCount"], 2);
+    assert_eq!(payload["parentVersion"], 1);
 
     // Primary transcript must remain intact so Undo to v1 works cleanly without corruption.
     let rec = required_record(&state, "vp_asset_contract").await.unwrap();
@@ -985,6 +986,28 @@ async fn add_session_asset_http_returns_plan_and_voiceover_preserves_primary_tra
     assert_eq!(v2.kept_segments.len(), 1);
     assert_eq!(v2.kept_segments[0].src_start_ms, 0);
     assert_eq!(v2.kept_segments[0].src_end_ms, v2.probe.duration_ms);
+    assert!(v2.kept_segments[0].muted);
+    assert_eq!(v2.stats.pause_cuts, 0);
+    assert_eq!(v2.stats.output_duration_ms, 8_000);
+    let voice = v2.audio_tracks.iter().find(|t| t.asset_id == "vo_1").unwrap();
+    assert_eq!(voice.role, AudioTrackRole::Voiceover);
+    assert_eq!(voice.src_end_ms, Some(5_000));
+
+    // Explicit time cuts still edit the primary footage, including its silent tail.
+    let patch: EditPatch = serde_json::from_value(json!({
+        "expectedVersion": 2,
+        "rangeEdits": [{ "action": "cut", "startMs": 5500, "endMs": 6500 }]
+    }))
+    .unwrap();
+    let (next, _) = apply_patch_core(&state, "vp_asset_contract", patch).await.unwrap();
+    let spans: Vec<_> = next
+        .plan
+        .kept_segments
+        .iter()
+        .map(|s| (s.src_start_ms, s.src_end_ms))
+        .collect();
+    assert_eq!(spans, vec![(0, 5_500), (6_500, 8_000)]);
+    assert_eq!(next.plan.stats.output_duration_ms, 7_000);
 }
 
 #[tokio::test]

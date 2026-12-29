@@ -249,13 +249,19 @@ pub fn build_plan_with_assets(
         BTreeSet::new()
     };
 
-    let kept_indices: Vec<usize> = tokens
-        .iter()
-        .enumerate()
-        .filter_map(|(idx, t)| {
-            (!t.deleted && t.end_ms > t.start_ms && !auto_silence.contains(&idx)).then_some(idx)
-        })
-        .collect();
+    // An external voiceover has its own audio/caption clock. Its words and
+    // gaps must not decide which frames to keep from the primary video.
+    let kept_indices: Vec<usize> = if has_continuous_voiceover {
+        Vec::new()
+    } else {
+        tokens
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, t)| {
+                (!t.deleted && t.end_ms > t.start_ms && !auto_silence.contains(&idx)).then_some(idx)
+            })
+            .collect()
+    };
 
     let mut spans: Vec<RawSpan> = Vec::new();
     for (pos, &tok_idx) in kept_indices.iter().enumerate() {
@@ -374,10 +380,14 @@ pub fn build_plan_with_assets(
         .into_iter()
         .map(|s| (s.src_start_ms, s.src_end_ms))
         .collect();
-    if source_spans.is_empty() && no_timed_tokens && max_dur > 0 {
-        source_spans.push((0, max_dur));
+    if source_spans.is_empty()
+        && (has_continuous_voiceover || no_timed_tokens)
+        && probe.duration_ms > 0
+    {
+        source_spans.push((0, probe.duration_ms));
     }
-    let (source_spans, range_cuts) = override_spans(source_spans, &req.range_edits, max_dur);
+    let (source_spans, range_cuts) =
+        override_spans(source_spans, &req.range_edits, probe.duration_ms);
     stats.manual_range_cuts = range_cuts;
 
     // Step 6: Assign continuous output timeline offsets, cooldown-gated punch-in, and clamped audio fade.
