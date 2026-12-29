@@ -1,0 +1,272 @@
+package com.agclio.core.video
+
+import android.content.Context
+import android.net.Uri
+import androidx.core.content.FileProvider
+import com.agclio.data.local.KeystoreSecretPrefs
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import org.json.JSONObject
+
+@Serializable
+internal data class ClaimedTranscribeJob(
+    val jobId: String,
+    val planId: String = "standalone",
+    val assetId: String? = null,
+    val transcribeSourceUri: String? = null,
+    val transcribeFilePath: String? = null,
+    val transcribeLanguage: String = "zh",
+    val transcribeSaveAudio: Boolean = true,
+    val transcribePreferOffline: Boolean = true,
+) {
+    fun validate(): ClaimedTranscribeJob {
+        require(jobId.isNotBlank()) { "音频转写任务缺少 jobId" }
+        require(!transcribeSourceUri.isNullOrBlank() || !transcribeFilePath.isNullOrBlank()) {
+            "音频转写任务缺少源文件 URI 或文件路径"
+        }
+        return this
+    }
+}
+
+/**
+ * Offline-first full audio extractor & speech-to-text executor for Agent MCP `transcribe_media`.
+ *
+ * Extracts the complete 16 kHz mono WAV track via Android `MediaExtractor` + `MediaCodec`
+ * ([AudioTrackExtractor]) and transcribes it locally with SenseVoice ([LocalSenseVoiceAsrTranscriber]),
+ * optionally falling back to a user-configured OpenAI-compatible Cloud ASR if offline STT is not installed.
+ */
+internal object VideoMediaTranscriber {
+    private const val STUDIO_PREFS_NAME = "agclio_video_studio_ui"
+    private const val SECRET_NAMESPACE = "video_studio"
+    private const val KEY_ASR_ENDPOINT = "asr_endpoint"
+    private const val KEY_ASR_API_KEY = "asr_api_key"
+    private const val KEY_ASR_MODEL = "asr_model"
+
+    data class TranscribeExecution(
+        val receipt: JSONObject,
+        val savedAudioFile: File?,
+    )
+
+    suspend fun execute(
+        context: Context,
+        spec: ClaimedTranscribeJob,
+    ): TranscribeExecution = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        val sourceUri = resolveSourceUri(appContext, spec)
+        val probe = runCatching { SafMediaProber.probe(appContext, sourceUri) }.getOrNull()
+        val language = spec.transcribeLanguage.ifBlank { "zh" }
+
+        val targetWav = if (spec.transcribeSaveAudio) {
+            val dir = File(appContext.filesDir, "video_audio_extracts").apply { mkdirs() }
+            val stem = sanitizeStem(spec.planId)
+            File(dir, "audio_${stem}_${System.currentTimeMillis()}.wav")
+        } else {
+            File.createTempFile("agclio_mcp_asr_", ".wav", appContext.cacheDir)
+        }
+
+        var keepOutput = false
+        try {
+            when (
+                val extracted = AudioTrackExtractor.extractTo16kMonoWav(
+                    context = appContext,
+                    uri = sourceUri,
+                    outputWav = targetWav,
+                    sourceDurationMs = probe?.durationMs?.takeIf { it > 0L },
+                )
+            ) {
+                AudioTrackExtractor.Result.NoAudioTrack -> {
+                    throw IllegalStateException("源文件中未检测到可提取的音轨")
+                }
+                is AudioTrackExtractor.Result.Silent -> {
+                    val emptyTranscript = Transcript(language = language, tokens = emptyList())
+                    val receipt = buildReceipt(
+                        context = appContext,
+                        spec = spec,
+                        transcript = emptyTranscript,
+                        durationMs = extracted.durationMs,
+                        engine = "silent",
+                        savedAudioFile = null,
+                        peakDbfs = extracted.peakDbfs,
+                        audioProfile = null,
+                        note = "音频峰值为 %.1f dBFS，判定为静音，无语音文案。".format(extracted.peakDbfs),
+                    )
+                    TranscribeExecution(receipt = receipt, savedAudioFile = null)
+                }
+                is AudioTrackExtractor.Result.Extracted -> {
+                    val (transcript, engine, note) = runOfflineFirstAsr(
+                        context = appContext,
+                        wavFile = extracted.wavFile,
+                        language = language,
+                        preferOffline = spec.transcribePreferOffline,
+                    )
+                    val audioProfile = runCatching { AudioBeatAnalyzer.analyzeWav(extracted.wavFile) }.getOrNull()
+                    val persistedAudio = if (spec.transcribeSaveAudio && extracted.wavFile.isFile) {
+                        keepOutput = true
+                        extracted.wavFile
+                    } else {
+                        null
+                    }
+                    val receipt = buildReceipt(
+                        context = appContext,
+                        spec = spec,
+                        transcript = transcript,
+                        durationMs = extracted.durationMs,
+                        engine = engine,
+                        savedAudioFile = persistedAudio,
+                        peakDbfs = extracted.peakDbfs,
+                        audioProfile = audioProfile,
+                        note = note,
+                    )
+                    TranscribeExecution(receipt = receipt, savedAudioFile = persistedAudio)
+                }
+            }
+        } finally {
+            if (!keepOutput) {
+                runCatching { targetWav.delete() }
+            }
+        }
+    }
+
+    private fun resolveSourceUri(context: Context, spec: ClaimedTranscribeJob): Uri {
+        val rawUri = spec.transcribeSourceUri?.trim()
+        if (!rawUri.isNullOrEmpty()) {
+            return VideoSourceAccess.authorized(context, rawUri)
+        }
+        val rawPath = spec.transcribeFilePath?.trim()
+            ?: throw IllegalArgumentException("缺少源文件 URI 或文件路径")
+        require(!rawPath.contains('\u0000')) { "文件路径非法" }
+        if (rawPath.startsWith("content://") || rawPath.startsWith("file://")) {
+            return VideoSourceAccess.authorized(context, rawPath)
+        }
+        val file = File(rawPath).canonicalFile
+        require(file.isFile && file.canRead()) {
+            "无法读取本地媒体文件：$rawPath（请确认文件存在且应用具有读取权限）"
+        }
+        return Uri.fromFile(file)
+    }
+
+    private suspend fun runOfflineFirstAsr(
+        context: Context,
+        wavFile: File,
+        language: String,
+        preferOffline: Boolean,
+    ): Triple<Transcript, String, String?> {
+        val local = LocalSenseVoiceAsrTranscriber(context).takeIf { it.isAvailable() }
+        val cloud = loadConfiguredCloudAsr(context)
+
+        val candidates = if (preferOffline) {
+            listOfNotNull(
+                local?.let { it to "local_sensevoice" },
+                cloud?.let { it to "cloud_asr" },
+            )
+        } else {
+            listOfNotNull(
+                cloud?.let { it to "cloud_asr" },
+                local?.let { it to "local_sensevoice" },
+            )
+        }
+
+        if (candidates.isEmpty()) {
+            throw IllegalStateException(
+                "尚未安装离线 SenseVoice 语音模型，且未配置云端转写。请在应用「语音设置」中下载离线 SenseVoice 模型后重试。",
+            )
+        }
+
+        var lastError: Exception? = null
+        candidates.forEachIndexed { idx, (transcriber, engineName) ->
+            try {
+                val transcript = transcriber.transcribe(wavFile, language = language)
+                val fallbackNote = if (idx > 0) {
+                    "首选识别引擎暂不可用，已自动切换为 $engineName 完成转写。"
+                } else {
+                    null
+                }
+                return Triple(transcript, engineName, fallbackNote)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (err: Exception) {
+                lastError = err
+            }
+        }
+        throw IllegalStateException(
+            "语音转文字失败：${lastError?.message ?: "识别引擎不可用"}",
+            lastError,
+        )
+    }
+
+    private fun loadConfiguredCloudAsr(context: Context): CloudAsrClient? {
+        val prefs = context.getSharedPreferences(STUDIO_PREFS_NAME, Context.MODE_PRIVATE)
+        val endpoint = prefs.getString(KEY_ASR_ENDPOINT, "")?.trim().orEmpty()
+        val apiKey = KeystoreSecretPrefs.getOrMigratePlaintext(
+            context,
+            prefs,
+            KEY_ASR_API_KEY,
+            SECRET_NAMESPACE,
+            KEY_ASR_API_KEY,
+        ).trim()
+        if (endpoint.isEmpty() || apiKey.isEmpty()) return null
+        val model = prefs.getString(KEY_ASR_MODEL, "whisper-1")?.trim().orEmpty().ifEmpty { "whisper-1" }
+        return CloudAsrClient(endpointUrl = endpoint, apiKey = apiKey, model = model)
+    }
+
+    private fun buildReceipt(
+        context: Context,
+        spec: ClaimedTranscribeJob,
+        transcript: Transcript,
+        durationMs: Long,
+        engine: String,
+        savedAudioFile: File?,
+        peakDbfs: Double,
+        audioProfile: AudioProfile?,
+        note: String?,
+    ): JSONObject {
+        val plainText = buildPlainText(transcript)
+        return JSONObject().apply {
+            if (spec.planId.isNotBlank() && spec.planId != "standalone") {
+                put("planId", spec.planId)
+            }
+            spec.assetId?.takeIf { it.isNotBlank() }?.let { put("assetId", it) }
+            put("transcript", JSONObject(VideoBridgeClient.json.encodeToString(transcript)))
+            put("plainText", plainText)
+            put("durationMs", durationMs)
+            put("engine", engine)
+            put("peakDbfs", peakDbfs)
+            if (savedAudioFile != null && savedAudioFile.isFile) {
+                put("audioFilePath", savedAudioFile.absolutePath)
+                put("audioSizeBytes", savedAudioFile.length())
+                runCatching {
+                    val authority = context.packageName + ".fileprovider"
+                    FileProvider.getUriForFile(context, authority, savedAudioFile).toString()
+                }.getOrNull()?.let { put("audioUri", it) }
+            }
+            audioProfile?.let {
+                put("audioProfile", JSONObject(VideoBridgeClient.json.encodeToString(it)))
+            }
+            note?.takeIf { it.isNotBlank() }?.let { put("note", it) }
+        }
+    }
+
+    private fun buildPlainText(transcript: Transcript): String = buildString {
+        var prevAsciiWord = false
+        for (tok in transcript.tokens) {
+            if (tok.kind == TokenKind.SILENCE || tok.deleted) continue
+            val piece = tok.text.trim()
+            if (piece.isEmpty()) continue
+            val firstAscii = piece.first().let { it.code < 128 && it.isLetterOrDigit() }
+            if (prevAsciiWord && firstAscii && !endsWith(' ')) {
+                append(' ')
+            }
+            append(piece)
+            prevAsciiWord = piece.last().let { it.code < 128 && it.isLetterOrDigit() }
+        }
+    }.trim()
+
+    private fun sanitizeStem(raw: String): String {
+        val cleaned = raw.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.take(32)
+        return cleaned.ifEmpty { "media" }
+    }
+}

@@ -26,12 +26,13 @@ struct Entry {
     work: Option<WorkLease>,
     frames: Option<FrameWork>,
     voiceover: Option<VoiceoverWork>,
+    transcribe: Option<transcribe::TranscribeWork>,
     updates: watch::Sender<JobView>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all="snake_case")]
-pub(super) enum JobKind { #[default] Export, Frames, Voiceover }
+pub(super) enum JobKind { #[default] Export, Frames, Voiceover, Transcribe }
 
 struct VoiceoverWork {
     script: String,
@@ -268,7 +269,7 @@ async fn queue_frames(state:&VideoStudioState,plan:EditPlan,samples:Vec<Sample>,
         let (updates, _) = watch::channel(view.clone());
         q.pending.push_back(view.job_id.clone());
         q.entries.insert(view.job_id.clone(),Entry{view:view.clone(),plan:Some(plan),worker:None,work:None,
-            frames:Some(FrameWork{samples,sampling,result:Some(tx),range,asset_id}),voiceover:None,updates});
+            frames:Some(FrameWork{samples,sampling,result:Some(tx),range,asset_id}),voiceover:None,transcribe:None,updates});
     }
     let mut guard=FrameWait{state:state.clone(),id:view.job_id.clone(),armed:true};
     state.ws_hub.broadcast_v1("default","video.frames.requested",&view);
@@ -334,6 +335,7 @@ pub(super) async fn synthesize_voiceover(
                     speed,
                     result: Some(tx),
                 }),
+                transcribe: None,
                 updates,
             },
         );
@@ -369,6 +371,85 @@ pub(super) async fn synthesize_voiceover(
     }
 }
 
+/// Requests offline-first full audio extraction + speech-to-text transcription on the connected
+/// Android host (`VideoMediaTranscriber`) and returns the extracted audio path + timed transcript.
+pub(super) async fn transcribe_media(
+    state: &VideoStudioState,
+    plan: Option<EditPlan>,
+    request: transcribe::TranscribeRequest,
+) -> Result<transcribe::TranscribeReceipt, EditError> {
+    if state.host_requests.is_none() {
+        return Err(edit_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Android transcription host is unavailable",
+        ));
+    }
+    let (tx, rx) = oneshot::channel();
+    let view = JobView {
+        job_id: generate_plan_id(),
+        kind: JobKind::Transcribe,
+        plan_id: request.plan_id.clone().unwrap_or_else(|| "standalone".to_owned()),
+        version: plan.as_ref().map(|p| p.version).unwrap_or(0),
+        resolution: "audio".into(),
+        include_srt: false,
+        ai_interpolation: false,
+        output_duration_ms: plan.as_ref().map(|p| p.stats.output_duration_ms).unwrap_or(0),
+        status: JobStatus::Queued,
+        artifact: None,
+        error: None,
+    };
+    {
+        let mut q = state.jobs.inner.lock().await;
+        let (updates, _) = watch::channel(view.clone());
+        q.pending.push_back(view.job_id.clone());
+        q.entries.insert(
+            view.job_id.clone(),
+            Entry {
+                view: view.clone(),
+                plan,
+                worker: None,
+                work: None,
+                frames: None,
+                voiceover: None,
+                transcribe: Some(transcribe::TranscribeWork {
+                    request,
+                    result: Some(tx),
+                }),
+                updates,
+            },
+        );
+    }
+    let mut guard = FrameWait {
+        state: state.clone(),
+        id: view.job_id.clone(),
+        armed: true,
+    };
+    state
+        .ws_hub
+        .broadcast_v1("default", "video.transcribe.requested", &view);
+    match tokio::time::timeout(std::time::Duration::from_secs(300), rx).await {
+        Ok(Ok(result)) => {
+            guard.armed = false;
+            result
+        }
+        Ok(Err(_)) => {
+            guard.armed = false;
+            Err(edit_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Media transcription job was cancelled",
+            ))
+        }
+        Err(_) => {
+            let _ = cancel_core(state, &view.job_id).await;
+            guard.armed = false;
+            Err(edit_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Android did not finish media transcription before timeout",
+            ))
+        }
+    }
+}
+
 fn is_terminal(status: &JobStatus) -> bool {
     matches!(status, JobStatus::Completed | JobStatus::Failed | JobStatus::Cancelled)
 }
@@ -397,7 +478,7 @@ pub(super) async fn enqueue(state: &VideoStudioState, plan_id: &str, body: Expor
         let mut queue = state.jobs.inner.lock().await;
         let (updates, _) = watch::channel(view.clone());
         queue.pending.push_back(view.job_id.clone());
-        queue.entries.insert(view.job_id.clone(),Entry { view:view.clone(),plan:Some(plan),worker:None,work:None,frames:None,voiceover:None,updates });
+        queue.entries.insert(view.job_id.clone(),Entry { view:view.clone(),plan:Some(plan),worker:None,work:None,frames:None,voiceover:None,transcribe:None,updates });
     }
     state.ws_hub.broadcast_v1("default","video.export.requested",&view);
     Ok(view)
@@ -457,7 +538,8 @@ pub(super) struct ClaimBody { worker_id:String, job_id:Option<String>, #[serde(d
 struct ClaimedJob {
     #[serde(flatten)]
     view:JobView,
-    plan:EditPlan,
+    #[serde(skip_serializing_if="Option::is_none")]
+    plan:Option<EditPlan>,
     srt:Option<String>,
     #[serde(skip_serializing_if="Option::is_none")]
     frame_times_ms:Option<Vec<u64>>,
@@ -477,20 +559,41 @@ struct ClaimedJob {
     voiceover_speaker:Option<String>,
     #[serde(skip_serializing_if="Option::is_none")]
     voiceover_speed:Option<f32>,
+    #[serde(skip_serializing_if="Option::is_none")]
+    transcribe_source_uri:Option<String>,
+    #[serde(skip_serializing_if="Option::is_none")]
+    transcribe_file_path:Option<String>,
+    #[serde(skip_serializing_if="Option::is_none")]
+    transcribe_language:Option<String>,
+    #[serde(skip_serializing_if="Option::is_none")]
+    transcribe_save_audio:Option<bool>,
+    #[serde(skip_serializing_if="Option::is_none")]
+    transcribe_prefer_offline:Option<bool>,
 }
 fn claimed(entry:&Entry)->Result<ClaimedJob,EditError>{
-    let plan=entry.plan.clone().ok_or_else(||edit_error(StatusCode::INTERNAL_SERVER_ERROR,"Claimed job lacks its version"))?;
-    let srt=(entry.view.kind==JobKind::Export&&entry.view.include_srt).then(||render_srt(&plan.captions));
+    if entry.view.kind!=JobKind::Transcribe && entry.plan.is_none() {
+        return Err(edit_error(StatusCode::INTERNAL_SERVER_ERROR,"Claimed job lacks its version"));
+    }
+    let plan=entry.plan.clone();
+    let srt=(entry.view.kind==JobKind::Export&&entry.view.include_srt)
+        .then(||plan.as_ref().map(|p|render_srt(&p.captions)))
+        .flatten();
     Ok(ClaimedJob{view:entry.view.clone(),plan,srt,
         frame_times_ms:entry.frames.as_ref().map(|f|f.samples.iter().map(|s|s.requested_output_ms).collect()),
         samples:entry.frames.as_ref().map(|f|f.samples.clone()),
         sampling:entry.frames.as_ref().map(|f|f.sampling),
         range_start_ms:entry.frames.as_ref().and_then(|f|f.range.map(|r|r.0)),
         range_end_ms:entry.frames.as_ref().and_then(|f|f.range.map(|r|r.1)),
-        asset_id:entry.frames.as_ref().and_then(|f|f.asset_id.clone()),
+        asset_id:entry.frames.as_ref().and_then(|f|f.asset_id.clone())
+            .or_else(||entry.transcribe.as_ref().and_then(|t|t.request.asset_id.clone())),
         voiceover_script:entry.voiceover.as_ref().map(|v|v.script.clone()),
         voiceover_speaker:entry.voiceover.as_ref().and_then(|v|v.speaker.clone()),
-        voiceover_speed:entry.voiceover.as_ref().and_then(|v|v.speed)})
+        voiceover_speed:entry.voiceover.as_ref().and_then(|v|v.speed),
+        transcribe_source_uri:entry.transcribe.as_ref().and_then(|t|t.request.source_uri.clone()),
+        transcribe_file_path:entry.transcribe.as_ref().and_then(|t|t.request.file_path.clone()),
+        transcribe_language:entry.transcribe.as_ref().map(|t|t.request.language.clone()),
+        transcribe_save_audio:entry.transcribe.as_ref().map(|t|t.request.save_audio),
+        transcribe_prefer_offline:entry.transcribe.as_ref().map(|t|t.request.prefer_offline)})
 }
 
 async fn claim_core(state:&VideoStudioState, body:ClaimBody) -> Result<Option<ClaimedJob>,EditError> {
@@ -515,7 +618,7 @@ async fn claim_core(state:&VideoStudioState, body:ClaimBody) -> Result<Option<Cl
     queue.pending.retain(|candidate|candidate!=&id);
     let entry = queue.entries.get_mut(&id).ok_or_else(missing)?;
     if entry.view.status != JobStatus::Queued { return Ok(None); }
-    if entry.plan.is_none(){return Err(edit_error(StatusCode::INTERNAL_SERVER_ERROR,"Queued video job lacks its version"));}
+    if entry.view.kind != JobKind::Transcribe && entry.plan.is_none(){return Err(edit_error(StatusCode::INTERNAL_SERVER_ERROR,"Queued video job lacks its version"));}
     entry.view.status = JobStatus::Running;
     entry.worker = Some(body.worker_id);
     entry.work = Some(WorkLease::new(state.host_work.clone()));
@@ -542,9 +645,9 @@ pub(super) async fn cancel_core(state:&VideoStudioState,id:&str)->Result<JobView
     let view = {
         let entry=queue.entries.get_mut(id).ok_or_else(missing)?;
         match entry.view.status {
-            JobStatus::Queued=>{entry.view.status=JobStatus::Cancelled;entry.plan=None;entry.frames=None;entry.voiceover=None;}
-            JobStatus::Running if matches!(entry.view.kind, JobKind::Frames | JobKind::Voiceover)=>{
-                entry.view.status=JobStatus::Cancelled;entry.plan=None;entry.frames=None;entry.voiceover=None;entry.work=None;
+            JobStatus::Queued=>{entry.view.status=JobStatus::Cancelled;entry.plan=None;entry.frames=None;entry.voiceover=None;entry.transcribe=None;}
+            JobStatus::Running if matches!(entry.view.kind, JobKind::Frames | JobKind::Voiceover | JobKind::Transcribe)=>{
+                entry.view.status=JobStatus::Cancelled;entry.plan=None;entry.frames=None;entry.voiceover=None;entry.transcribe=None;entry.work=None;
             }
             JobStatus::Running=>entry.view.status=JobStatus::Cancelling,
             _=>{}
@@ -558,6 +661,7 @@ pub(super) async fn cancel_core(state:&VideoStudioState,id:&str)->Result<JobView
         let event=match view.kind {
             JobKind::Frames => "video.frames.cancelled",
             JobKind::Voiceover => "video.voiceover.cancelled",
+            JobKind::Transcribe => "video.transcribe.cancelled",
             JobKind::Export => "video.export.cancelled",
         };
         state.ws_hub.broadcast_v1("default",event,&view);
@@ -573,7 +677,20 @@ pub(super) async fn cancel(State(state):State<VideoStudioState>,AxumPath(id):Axu
 
 #[derive(Debug,Deserialize)]
 #[serde(rename_all="camelCase")]
-pub(super) struct FinishBody { worker_id:String,status:JobStatus,artifact:Option<Artifact>,visual:Option<VisualReceipt>,voiceover:Option<VoiceoverReceipt>,error:Option<String> }
+pub(super) struct FinishBody {
+    worker_id:String,
+    status:JobStatus,
+    #[serde(default)]
+    artifact:Option<Artifact>,
+    #[serde(default)]
+    visual:Option<VisualReceipt>,
+    #[serde(default)]
+    voiceover:Option<VoiceoverReceipt>,
+    #[serde(default)]
+    transcribe:Option<transcribe::TranscribeReceipt>,
+    #[serde(default)]
+    error:Option<String>,
+}
 
 async fn finish_core(state:&VideoStudioState,id:&str,body:FinishBody)->Result<JobView,EditError> {
     let mut queue = state.jobs.inner.lock().await;
@@ -603,6 +720,12 @@ async fn finish_core(state:&VideoStudioState,id:&str,body:FinishBody)->Result<Jo
             if let Some(work)=entry.voiceover.as_mut(){
                 if let Some(result)=work.result.take(){let _=result.send(Ok(voiceover));}
             }
+        } else if entry.view.kind==JobKind::Transcribe {
+            let receipt=body.transcribe
+                .ok_or_else(||edit_error(StatusCode::BAD_REQUEST,"Transcription completion needs a real transcript receipt"))?;
+            if let Some(work)=entry.transcribe.as_mut(){
+                if let Some(result)=work.result.take(){let _=result.send(Ok(receipt));}
+            }
         } else {
             let artifact=body.artifact.filter(|a|!a.file_uri.is_empty() && a.size_bytes>0 && a.duration_ms>0)
                 .ok_or_else(||edit_error(StatusCode::BAD_REQUEST,"Completion needs a real exported artifact"))?;
@@ -621,6 +744,10 @@ async fn finish_core(state:&VideoStudioState,id:&str,body:FinishBody)->Result<Jo
         if let Some(result)=vo.result.take(){let _=result.send(Err(edit_error(StatusCode::SERVICE_UNAVAILABLE,
             entry.view.error.clone().unwrap_or_else(||"Voiceover synthesis cancelled".into()))));}
     }
+    if let Some(mut tr)=entry.transcribe.take(){
+        if let Some(result)=tr.result.take(){let _=result.send(Err(edit_error(StatusCode::SERVICE_UNAVAILABLE,
+            entry.view.error.clone().unwrap_or_else(||"Media transcription cancelled".into()))));}
+    }
     entry.plan=None;
     entry.work=None;
     let view=entry.view.clone();
@@ -629,6 +756,7 @@ async fn finish_core(state:&VideoStudioState,id:&str,body:FinishBody)->Result<Jo
     let event=match view.kind {
         JobKind::Frames => "video.frames.finished",
         JobKind::Voiceover => "video.voiceover.finished",
+        JobKind::Transcribe => "video.transcribe.finished",
         JobKind::Export => "video.export.finished",
     };
     state.ws_hub.broadcast_v1("default",event,&view);
@@ -640,6 +768,39 @@ pub(super) async fn finish(State(state):State<VideoStudioState>,headers:HeaderMa
         Ok(job)=>Json(json!({"success":true,"job":job})).into_response(),
         Err(e)=>edit_error_response(e),
     }
+}
+
+#[cfg(test)]
+pub(super) async fn claim_for_test(state: &VideoStudioState, worker_id: &str, kind: JobKind) -> Option<Value> {
+    claim_core(state, ClaimBody { worker_id: worker_id.to_owned(), job_id: None, kind })
+        .await
+        .ok()
+        .flatten()
+        .and_then(|c| serde_json::to_value(c).ok())
+}
+
+#[cfg(test)]
+pub(super) async fn finish_transcribe_for_test(
+    state: &VideoStudioState,
+    job_id: &str,
+    worker_id: &str,
+    receipt: transcribe::TranscribeReceipt,
+) {
+    finish_core(
+        state,
+        job_id,
+        FinishBody {
+            worker_id: worker_id.to_owned(),
+            status: JobStatus::Completed,
+            artifact: None,
+            visual: None,
+            voiceover: None,
+            transcribe: Some(receipt),
+            error: None,
+        },
+    )
+    .await
+    .unwrap();
 }
 
 #[cfg(test)]
@@ -658,19 +819,19 @@ mod tests {
         let mut headers=HeaderMap::new();headers.insert("x-agclio-host-control","a".repeat(64).parse().unwrap());
         assert!(host_authorized(&state,&headers).is_ok());
         let claim=claim_core(&state,ClaimBody{worker_id:"owner".into(),job_id:None,kind:JobKind::Export}).await.unwrap().unwrap();
-        assert_eq!(claim.plan.version,1);
+        assert_eq!(claim.plan.as_ref().unwrap().version,1);
         assert_eq!(state.host_work.load(Ordering::Acquire),1);
         assert_eq!(claim.view.job_id,job.job_id);
         assert_eq!(serde_json::to_value(&claim).unwrap()["aiInterpolation"], true);
         let same=claim_core(&state,ClaimBody{worker_id:"owner".into(),job_id:None,kind:JobKind::Export}).await.unwrap().unwrap();
         assert_eq!(same.view.job_id,job.job_id);
-        assert_eq!(same.plan.version,1);
-        assert_eq!(claim.srt.as_deref(),Some(render_srt(&claim.plan.captions).as_str()));
+        assert_eq!(same.plan.as_ref().unwrap().version,1);
+        assert_eq!(claim.srt.as_deref(),Some(render_srt(&claim.plan.as_ref().unwrap().captions).as_str()));
         assert!(claim_core(&state,ClaimBody{worker_id:"other".into(),job_id:Some(job.job_id.clone()),kind:JobKind::Export}).await.unwrap().is_none());
-        assert!(finish_core(&state,&job.job_id,FinishBody{worker_id:"other".into(),status:JobStatus::Completed,artifact:None,voiceover:None,error:None,visual:None}).await.is_err());
-        assert!(finish_core(&state,&job.job_id,FinishBody{worker_id:"owner".into(),status:JobStatus::Completed,artifact:None,voiceover:None,error:None,visual:None}).await.is_err());
+        assert!(finish_core(&state,&job.job_id,FinishBody{worker_id:"other".into(),status:JobStatus::Completed,artifact:None,voiceover:None,transcribe:None,error:None,visual:None}).await.is_err());
+        assert!(finish_core(&state,&job.job_id,FinishBody{worker_id:"owner".into(),status:JobStatus::Completed,artifact:None,voiceover:None,transcribe:None,error:None,visual:None}).await.is_err());
         let artifact=Artifact{file_uri:"content://agclio/video/actual.mp4".into(),size_bytes:100,duration_ms:1000,srt_uri:None,quality:None,qa:None};
-        let done=finish_core(&state,&job.job_id,FinishBody{worker_id:"owner".into(),status:JobStatus::Completed,voiceover:None,artifact:Some(artifact.clone()),error:None,visual:None}).await.unwrap();
+        let done=finish_core(&state,&job.job_id,FinishBody{worker_id:"owner".into(),status:JobStatus::Completed,voiceover:None,transcribe:None,artifact:Some(artifact.clone()),error:None,visual:None}).await.unwrap();
         assert_eq!(done.status,JobStatus::Completed);
         assert_eq!(state.host_work.load(Ordering::Acquire),0);
         assert_eq!(done.artifact.unwrap().file_uri,artifact.file_uri);
@@ -696,7 +857,7 @@ mod tests {
         assert_eq!(received["job"]["version"],1);
         assert_eq!(received["job"]["plan"]["version"],1);
         let done=body(finish(State(state.clone()),headers,AxumPath(id.clone()),Json(FinishBody{worker_id:"host".into(),status:JobStatus::Completed,
-            voiceover:None,artifact:Some(Artifact{file_uri:"content://agclio/video/result".into(),size_bytes:101,duration_ms:2222,srt_uri:None,quality:None,qa:None}),error:None,visual:None})).await).await;
+            voiceover:None,transcribe:None,artifact:Some(Artifact{file_uri:"content://agclio/video/result".into(),size_bytes:101,duration_ms:2222,srt_uri:None,quality:None,qa:None}),error:None,visual:None})).await).await;
         assert_eq!(done["job"]["status"],"completed");
         let response=mcp::video_mcp(State(state),HeaderMap::new(),rpc(json!({"jobId":id}))).await;
         let result:Value=serde_json::from_str(body(response).await["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
@@ -730,7 +891,7 @@ mod tests {
             frames:vec![FrameInfo{index:0,requested_output_ms:0,requested_source_ms:sample.requested_source_ms,
                 actual_source_ms:sample.requested_source_ms,actual_output_ms:Some(0),x:0,y:0,width:8,height:8}],scenes:vec![],asset_id:None};
         let done=finish_core(&state,&claimed.view.job_id,FinishBody{worker_id:"frames".into(),
-            status:JobStatus::Completed,artifact:None,voiceover:None,visual:Some(visual),error:None}).await.unwrap();
+            status:JobStatus::Completed,artifact:None,voiceover:None,transcribe:None,visual:Some(visual),error:None}).await.unwrap();
         assert_eq!(done.status,JobStatus::Completed);
         assert_eq!(state.host_work.load(Ordering::Acquire),0);
         let response=waiting.await.unwrap();
@@ -774,7 +935,7 @@ mod tests {
                 requested_source_ms:sample.requested_source_ms,actual_source_ms:sample.requested_source_ms,
                 actual_output_ms:Some(sample.requested_output_ms),x:0,y:0,width:8,height:8}],
             scenes:vec![SceneInfo{start_ms:0,end_ms:2000,representative_index:sample.index,approximate}],asset_id:None};
-        let receipt=|approx|FinishBody{worker_id:"scene".into(),status:JobStatus::Completed,artifact:None,voiceover:None,visual:Some(visual(approx)),error:None};
+        let receipt=|approx|FinishBody{worker_id:"scene".into(),status:JobStatus::Completed,artifact:None,voiceover:None,transcribe:None,visual:Some(visual(approx)),error:None};
         assert!(finish_core(&state,&claim.view.job_id,receipt(false)).await.is_err());
         let done=finish_core(&state,&claim.view.job_id,receipt(true)).await.unwrap();
         assert_eq!(done.status,JobStatus::Completed);
@@ -794,10 +955,10 @@ mod tests {
         let job=enqueue(&state,"p",ExportBody{version:None,resolution:"720p".into(),include_srt:false,ai_interpolation:false,wait_seconds:None}).await.unwrap();
         claim_core(&state,ClaimBody{worker_id:"w".into(),job_id:None,kind:JobKind::Export}).await.unwrap();
         assert_eq!(cancel_core(&state,&job.job_id).await.unwrap().status,JobStatus::Cancelling);
-        let done=finish_core(&state,&job.job_id,FinishBody{worker_id:"w".into(),status:JobStatus::Completed,artifact:None,voiceover:None,error:None,visual:None}).await.unwrap();
+        let done=finish_core(&state,&job.job_id,FinishBody{worker_id:"w".into(),status:JobStatus::Completed,artifact:None,voiceover:None,transcribe:None,error:None,visual:None}).await.unwrap();
         assert_eq!(done.status,JobStatus::Cancelled);
         assert!(done.artifact.is_none());
-        let retry=finish_core(&state,&job.job_id,FinishBody{worker_id:"w".into(),status:JobStatus::Cancelled,artifact:None,voiceover:None,error:None,visual:None}).await.unwrap();
+        let retry=finish_core(&state,&job.job_id,FinishBody{worker_id:"w".into(),status:JobStatus::Cancelled,artifact:None,voiceover:None,transcribe:None,error:None,visual:None}).await.unwrap();
         assert_eq!(retry.status,JobStatus::Cancelled);
     }
 
@@ -850,7 +1011,7 @@ mod tests {
             asset_id:Some("broll_1".into()),
         };
         let done=finish_core(&state,&claimed.view.job_id,FinishBody{worker_id:"frames".into(),
-            status:JobStatus::Completed,artifact:None,voiceover:None,visual:Some(visual),error:None}).await.unwrap();
+            status:JobStatus::Completed,artifact:None,voiceover:None,transcribe:None,visual:Some(visual),error:None}).await.unwrap();
         assert_eq!(done.status,JobStatus::Completed);
         let response=waiting.await.unwrap();
         let bytes=axum::body::to_bytes(response.into_body(),2*1024*1024).await.unwrap();
@@ -890,6 +1051,7 @@ mod tests {
                 qa:None,
             }),
             voiceover:None,
+            transcribe:None,
             error:None,
             visual:None,
         }).await.unwrap();

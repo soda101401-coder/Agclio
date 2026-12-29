@@ -90,6 +90,7 @@ object VideoExportHost {
         val artifact: Artifact? = null,
         val visual: JSONObject? = null,
         val voiceover: JSONObject? = null,
+        val transcribe: JSONObject? = null,
     )
     private class Lane(val kind: String) {
         val workerId = UUID.randomUUID().toString()
@@ -112,7 +113,8 @@ object VideoExportHost {
         val export = Lane("export")
         val frames = Lane("frames")
         val voiceover = Lane("voiceover")
-        val lanes = listOf(export, frames, voiceover)
+        val transcribe = Lane("transcribe")
+        val lanes = listOf(export, frames, voiceover, transcribe)
         val events = launch {
             try {
                 while (host.isAlive) {
@@ -132,10 +134,12 @@ object VideoExportHost {
                                 "video.export.requested" -> export.wake.trySend(Unit)
                                 "video.frames.requested" -> frames.wake.trySend(Unit)
                                 "video.voiceover.requested" -> voiceover.wake.trySend(Unit)
-                                "video.export.cancelled", "video.frames.cancelled", "video.voiceover.cancelled" -> {
+                                "video.transcribe.requested" -> transcribe.wake.trySend(Unit)
+                                "video.export.cancelled", "video.frames.cancelled", "video.voiceover.cancelled", "video.transcribe.cancelled" -> {
                                     val lane = when (event.optString("type")) {
                                         "video.frames.cancelled" -> frames
                                         "video.voiceover.cancelled" -> voiceover
+                                        "video.transcribe.cancelled" -> transcribe
                                         else -> export
                                     }
                                     val payload = event.optJSONObject("payload") ?: return@collect
@@ -203,6 +207,12 @@ object VideoExportHost {
                                 val spec = VideoBridgeClient.json.decodeFromString<ClaimedVoiceoverJob>(claimed.toString()).validate()
                                 Outcome(voiceover = synthesizeVoiceoverReceipt(context, spec, ownedOutput))
                             }
+                            "transcribe" -> {
+                                val spec = VideoBridgeClient.json.decodeFromString<ClaimedTranscribeJob>(claimed.toString()).validate()
+                                val execution = VideoMediaTranscriber.execute(context, spec)
+                                execution.savedAudioFile?.let { ownedOutput.set(Output(it, null)) }
+                                Outcome(transcribe = execution.receipt)
+                            }
                             else -> {
                                 val spec = VideoBridgeClient.json.decodeFromString<ClaimedFrameJob>(claimed.toString()).validate()
                                 Outcome(visual = VideoFrameReader.read(context, spec))
@@ -219,6 +229,7 @@ object VideoExportHost {
                         outcome.artifact?.let { result.put("artifact", it.receipt) }
                         outcome.visual?.let { result.put("visual", it) }
                         outcome.voiceover?.let { result.put("voiceover", it) }
+                        outcome.transcribe?.let { result.put("transcribe", it) }
                     } catch (cancelled: CancellationException) {
                         ownedOutput.get()?.remove()
                         currentCoroutineContext().ensureActive()
@@ -237,6 +248,7 @@ object VideoExportHost {
                     result.remove("artifact")
                     result.remove("visual")
                     result.remove("voiceover")
+                    result.remove("transcribe")
                     result.put("status", "cancelled").put("error", "Video job cancelled")
                 }
                 finish(host, id, result, artifact)

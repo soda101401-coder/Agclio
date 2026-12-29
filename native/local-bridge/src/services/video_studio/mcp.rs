@@ -14,7 +14,7 @@ fn mcp_err(id: Value, code: i64, message: impl Into<String>) -> Response {
     .into_response()
 }
 
-fn mcp_tool_text(id: Value, text: String, is_error: bool) -> Response {
+pub(super) fn mcp_tool_text(id: Value, text: String, is_error: bool) -> Response {
     mcp_ok(
         id,
         json!({
@@ -24,7 +24,7 @@ fn mcp_tool_text(id: Value, text: String, is_error: bool) -> Response {
     )
 }
 
-fn mcp_tool_json(id: Value, payload: &Value, is_error: bool) -> Response {
+pub(super) fn mcp_tool_json(id: Value, payload: &Value, is_error: bool) -> Response {
     mcp_tool_text(id, serde_json::to_string(payload).unwrap_or_default(), is_error)
 }
 
@@ -118,6 +118,7 @@ pub(super) async fn handle_mcp_tool(
                     Err((_, err)) => mcp_tool_text(id, err, true),
                 }
             }
+            "transcribe_media" => transcribe::handle_transcribe_media_mcp(state, id, args).await,
             "synthesize_voiceover" => {
                 let plan_id = match resolve_target_plan_id(state, &args).await {
                     Ok(pid) => pid,

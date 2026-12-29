@@ -48,6 +48,7 @@ use export_options::ExportBody;
 mod timeline;
 mod range_edits;
 mod storyboard;
+mod transcribe;
 mod trends;
 #[cfg(test)]
 mod tests;

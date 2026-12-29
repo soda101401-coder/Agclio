@@ -1120,11 +1120,6 @@ async fn mcp_fast_path_brief_with_sheets_and_batched_upsert_sheet_compile() {
     assert!(combo_json.get("diff").is_some());
 }
 
-    assert_eq!(loaded.len(), 1);
-    assert_eq!(loaded[0].jpeg_base64, sample_b64);
-}
-
-
 #[tokio::test]
 async fn rename_and_delete_session_cleans_up_json_and_contact_sheet_blobs() {
     use base64::Engine as _;

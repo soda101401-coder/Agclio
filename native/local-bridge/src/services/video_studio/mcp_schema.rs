@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 pub(super) const VIDEO_MCP_INSTRUCTIONS: &str = "agclio-video fast workflow:\n\
 - Start in ONE call: call video_storyboard(action=\"get_edit_brief\", includeContactSheets=true) to get active version, layout lock, packed transcript, narrationBeats, BGM profile, shot cards, timeline summary, and 3x3 contact sheets together (omit planId to target latest active session).\n\
 - Batch edits in ONE call: after reading contact sheets, call video_storyboard(action=\"upsert_shots\", shots=[...], sheet={...}, compile=true) or set_sheet(sheet={...}, compile=true) to label, arrange, and compile a new version atomically; use video_plan(patches=[...]) for multi-step tweaks.\n\
-- Voiceover: video_session(action=\"synthesize_voiceover\") uses configured official Microsoft Azure Speech online TTS (falling back to local Kokoro) and returns narrationBeats plus usable shot summaries directly.\n\
+- Voiceover & offline transcription: video_session(action=\"synthesize_voiceover\") generates Azure/local TTS voiceover; video_session(action=\"transcribe_media\") extracts full audio from any session asset or standalone local video/audio filePath and runs offline SenseVoice speech-to-text to return clean text, timed transcript, and extracted audio file path.\n\
 - Export in ONE call: call video_export(..., waitSeconds=45) so Android Media3 finishes and returns the verified artifact + QA without polling loops (pass waitSeconds=0 only for fire-and-forget).\n\
 - Other tools: video_trends reads Trend Browser snapshots; video_inspect fetches on-demand source frames/scenes; video_transcript reads detailed transcripts or captionSheet; video_session also handles list/latest/add_asset/undo/select_version.";
 
@@ -12,13 +12,19 @@ pub(super) fn tool_definitions() -> Value {
         json!(
         {
             "name": "video_session",
-            "description": "Discover, rename, or delete saved video editing drafts (list/latest/rename/delete), register extra media assets (add_asset), synthesize narration voiceover directly onto the timeline (synthesize_voiceover, also returning usable shot summaries), or roll back / switch active plan version (undo/select_version).",
+            "description": "Discover, rename, or delete saved video editing drafts (list/latest/rename/delete), register extra media assets (add_asset), extract full audio & transcribe video/audio offline into clean text + timed transcript (transcribe_media, works on session assets or standalone filePath), synthesize narration voiceover directly onto the timeline (synthesize_voiceover), or roll back / switch active plan version (undo/select_version).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "action": { "type": "string", "enum": ["list", "latest", "rename", "delete", "add_asset", "synthesize_voiceover", "undo", "select_version"] },
+                    "action": { "type": "string", "enum": ["list", "latest", "rename", "delete", "add_asset", "transcribe_media", "synthesize_voiceover", "undo", "select_version"] },
                     "title": { "type": "string", "description": "Custom draft title (max 80 chars; empty string clears back to fileName) when action is rename." },
-                    "planId": { "type": "string", "description": "Optional session plan ID (defaults to latest active session)." },
+                    "planId": { "type": "string", "description": "Optional session plan ID (defaults to latest active session; not required when filePath is given for transcribe_media)." },
+                    "assetId": { "type": "string", "description": "Optional asset ID for transcribe_media (defaults to primary video in the session)." },
+                    "filePath": { "type": "string", "description": "Optional local video or audio file path for transcribe_media (e.g. a video dropped directly into chat); works standalone without an existing editing session." },
+                    "language": { "type": "string", "description": "Optional language code for transcribe_media (default 'zh')." },
+                    "saveAudio": { "type": "boolean", "description": "For transcribe_media: keep the extracted full 16kHz WAV audio file on disk and return audioFilePath/audioUri (default true)." },
+                    "preferOffline": { "type": "boolean", "description": "For transcribe_media: prefer on-device offline SenseVoice model first before any configured cloud ASR fallback (default true)." },
+                    "updateSession": { "type": "boolean", "description": "For transcribe_media on a session asset: write the recognized transcript back into the session and rebuild captions (default true)." },
                     "version": { "type": "integer", "description": "1-based version number to activate when action is select_version." },
                     "asset": { "type": "object", "description": "Media asset to register when action is add_asset ({assetId, kind: video|image|audio, probe, label, audioProfile})." },
                     "script": { "type": "string", "description": "Narration script text to synthesize into a 24kHz WAV voiceover + exact sentence-timed transcript and attach as primary voiceover (uses configured official Microsoft Azure Speech online TTS first, falling back to local Kokoro)." },
