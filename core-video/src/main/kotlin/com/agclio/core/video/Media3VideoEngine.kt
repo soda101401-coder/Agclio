@@ -223,6 +223,14 @@ object Media3VideoEngine {
                     }
                 }
             }
+            for (ov in plan.overlays) {
+                val aid = ov.assetId
+                if (!aid.isNullOrBlank() && !containsKey(aid)) {
+                    VideoStickerLibrary.resolveUriIfCatalogSticker(context, aid)?.let { uri ->
+                        put(aid, uri)
+                    }
+                }
+            }
             putAll(assetUris)
         }
 

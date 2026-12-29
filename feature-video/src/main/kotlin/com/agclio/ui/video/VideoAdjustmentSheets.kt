@@ -238,6 +238,7 @@ internal fun VideoPackagingSheet(
     onOpenCaptionFontSheet: () -> Unit = {},
     hasIntroCover: Boolean = false,
     onOpenCoverSheet: () -> Unit = {},
+    onOpenStickerSheet: () -> Unit = {},
     onSelectVisualEffect: (VisualEffectKind?, Float) -> Unit = { _, _ -> },
     onSelectTransition: (TransitionKind, Int) -> Unit = { _, _ -> },
     onSelectColorGrade: (ColorGrade?) -> Unit = {},
@@ -292,6 +293,12 @@ internal fun VideoPackagingSheet(
                     "制作视频封面（抽帧 / 模板 / 写入首帧）"
                 },
                 onClick = onOpenCoverSheet,
+                kind = DsButtonKind.SECONDARY,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            DsButton(
+                text = "在线贴纸库（遮脸表情 / 花草云朵 / 人物）",
+                onClick = onOpenStickerSheet,
                 kind = DsButtonKind.SECONDARY,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -485,6 +492,7 @@ internal fun VideoAssetsSheet(
     onCancelIndexAssetPool: () -> Unit = {},
     onOpenOnlineVoiceover: () -> Unit = {},
     onOpenBuiltinSfx: () -> Unit = {},
+    onOpenStickerSheet: () -> Unit = {},
     onOpenBgmLibrary: () -> Unit = {},
     onImportVoiceover: () -> Unit = {},
     onExportLosslessSlices: () -> Unit,
@@ -518,7 +526,7 @@ internal fun VideoAssetsSheet(
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
             DsButton(
-                text = "微软在线配音（晓晓 / 云希）",
+                text = "配音与直接录音（AI 配音 / 麦克风口播）",
                 onClick = onOpenOnlineVoiceover,
                 kind = DsButtonKind.PRIMARY,
                 enabled = !isAddingAsset,
@@ -545,14 +553,27 @@ internal fun VideoAssetsSheet(
                     modifier = Modifier.weight(1f),
                 )
             }
-            DsButton(
-                text = "我的 BGM 曲库（链接 / 视频抽音）",
-                onClick = onOpenBgmLibrary,
-                kind = DsButtonKind.SECONDARY,
-                size = DsButtonSize.COMPACT,
-                enabled = !isAddingAsset,
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-            )
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+            ) {
+                DsButton(
+                    text = "我的 BGM 曲库",
+                    onClick = onOpenBgmLibrary,
+                    kind = DsButtonKind.SECONDARY,
+                    size = DsButtonSize.COMPACT,
+                    enabled = !isAddingAsset,
+                    modifier = Modifier.weight(1f),
+                )
+                DsButton(
+                    text = "在线贴纸库（26）",
+                    onClick = onOpenStickerSheet,
+                    kind = DsButtonKind.SECONDARY,
+                    size = DsButtonSize.COMPACT,
+                    enabled = !isAddingAsset,
+                    modifier = Modifier.weight(1f),
+                )
+            }
             DsSectionHeader("导入辅助素材")
             Row(
                 modifier = Modifier

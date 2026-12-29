@@ -49,6 +49,7 @@ mod timeline;
 mod range_edits;
 mod bgm_catalog;
 mod sfx_catalog;
+mod sticker_catalog;
 mod storyboard;
 mod transcribe;
 mod trends;

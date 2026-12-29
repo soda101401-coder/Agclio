@@ -464,6 +464,7 @@ fun VideoStudioScreen(
                     onOpenCaptionFontSheet = { controller.openSheet(VideoStudioSheet.CAPTION) },
                     hasIntroCover = controller.hasIntroCover(activePlan),
                     onOpenCoverSheet = { controller.openSheet(VideoStudioSheet.COVER) },
+                    onOpenStickerSheet = { controller.openSheet(VideoStudioSheet.STICKERS) },
                     onSelectVisualEffect = controller::setVisualEffect,
                     onSelectTransition = controller::setClipTransition,
                     onSelectColorGrade = controller::setColorGrade,
@@ -513,6 +514,7 @@ fun VideoStudioScreen(
                     onCancelIndexAssetPool = controller::cancelIndexAssetPool,
                     onOpenOnlineVoiceover = { controller.openSheet(VideoStudioSheet.VOICEOVER) },
                     onOpenBuiltinSfx = { controller.openSheet(VideoStudioSheet.SFX) },
+                    onOpenStickerSheet = { controller.openSheet(VideoStudioSheet.STICKERS) },
                     onOpenBgmLibrary = {
                         controller.refreshPersonalBgms()
                         controller.openSheet(VideoStudioSheet.BGM_LIBRARY)
@@ -534,15 +536,32 @@ fun VideoStudioScreen(
             }
         }
         VideoStudioSheet.VOICEOVER -> {
-            if (state.plan != null) {
+            val activePlan = state.plan
+            if (activePlan != null) {
+                val outPos = activePlan.outputAtSource(state.currentSourceMs)?.coerceAtLeast(0L) ?: 0L
                 VideoVoiceoverSheet(
                     initialProvider = state.voiceoverProvider,
                     initialCustomConfig = state.customTtsConfig,
                     initialAzureConfig = state.azureTtsConfig,
                     isSynthesizing = state.isSynthesizingVoiceover,
+                    currentOutMs = outPos,
+                    onAttachRecordedVoiceover = controller::attachRecordedVoiceover,
                     onSaveCustomConfig = controller::saveCustomTtsConfig,
                     onSaveAzureConfig = controller::saveAzureTtsConfig,
                     onSynthesize = controller::synthesizeVoiceover,
+                    onDismiss = controller::dismissSheet,
+                )
+            }
+        }
+        VideoStudioSheet.STICKERS -> {
+            if (state.plan != null) {
+                VideoStickerSheet(
+                    isApplying = state.isApplyingPatch,
+                    onAddCatalogSticker = controller::addCatalogSticker,
+                    onPickCustomImageSticker = {
+                        controller.dismissSheet()
+                        addImageAssetLauncher.launch(arrayOf("image/*"))
+                    },
                     onDismiss = controller::dismissSheet,
                 )
             }

@@ -1,6 +1,24 @@
 package com.agclio.ui.video
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.media.MediaPlayer
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import com.agclio.core.video.VideoVoiceoverRecorder
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.Locale
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -73,11 +91,19 @@ internal data class VoiceoverSubmitRequest(
 )
 
 @Composable
+private enum class VoiceoverSheetMode {
+    AI_TTS,
+    DIRECT_MIC,
+}
+
+@Composable
 internal fun VideoVoiceoverSheet(
     initialProvider: VoiceoverProvider,
     initialCustomConfig: OpenAiCompatibleTtsConfig,
     initialAzureConfig: AzureSpeechTtsConfig,
     isSynthesizing: Boolean,
+    currentOutMs: Long = 0L,
+    onAttachRecordedVoiceover: (File, Long) -> Unit = { _, _ -> },
     onSaveCustomConfig: (baseUrl: String, apiKey: String, model: String, voice: String, instructions: String) -> Unit,
     onSaveAzureConfig: (region: String, apiKey: String, voice: String, style: String, pitchSemitones: Float) -> Unit,
     onSynthesize: (VoiceoverSubmitRequest) -> Unit,
@@ -95,7 +121,52 @@ internal fun VideoVoiceoverSheet(
             }
         }
     }
+    var sheetMode by remember { mutableStateOf(VoiceoverSheetMode.AI_TTS) }
     var selectedProvider by remember(defaultTab) { mutableStateOf(defaultTab) }
+
+    val context = LocalContext.current
+    val micScope = rememberCoroutineScope()
+    val recorder = remember(micScope) { VideoVoiceoverRecorder(micScope) }
+    val recStatus by recorder.status.collectAsState()
+    var recordedClip by remember { mutableStateOf<VideoVoiceoverRecorder.RecordedClip?>(null) }
+    var micError by remember { mutableStateOf<String?>(null) }
+    var isAuditioning by remember { mutableStateOf(false) }
+    var auditionPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+
+    val stopAudition: () -> Unit = {
+        runCatching { auditionPlayer?.stop() }
+        runCatching { auditionPlayer?.release() }
+        auditionPlayer = null
+        isAuditioning = false
+    }
+
+    val startMicRecording: () -> Unit = {
+        stopAudition()
+        recordedClip?.file?.let { runCatching { it.delete() } }
+        recordedClip = null
+        micError = null
+        val res = recorder.start(context)
+        if (res.isFailure) {
+            micError = res.exceptionOrNull()?.message ?: "启动录音失败"
+        }
+    }
+
+    val micPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            startMicRecording()
+        } else {
+            micError = "未授予麦克风权限，无法直接录音"
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            stopAudition()
+            recorder.cancel()
+        }
+    }
 
     // Custom OpenAI-compatible state
     var customBaseUrl by remember(initialCustomConfig.baseUrl) { mutableStateOf(initialCustomConfig.baseUrl) }
@@ -147,10 +218,13 @@ internal fun VideoVoiceoverSheet(
 
     DsSnapBottomSheet(
         onDismiss = onDismiss,
-        dismissible = !isSynthesizing,
+        dismissible = !isSynthesizing && !recStatus.isRecording,
         heightPolicy = DsSheetHeightPolicy.CONTENT_FIT,
     ) { dismiss ->
-        SheetHeader(title = "AI 配音", onDone = if (isSynthesizing) null else dismiss)
+        SheetHeader(
+            title = if (sheetMode == VoiceoverSheetMode.DIRECT_MIC) "直接录音配音" else "配音与录音",
+            onDone = if (isSynthesizing || recStatus.isRecording) null else dismiss,
+        )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -159,6 +233,176 @@ internal fun VideoVoiceoverSheet(
                 .padding(bottom = AgclioDesign.spacing.xl),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
+            DsSlidingSelector(
+                options = listOf(
+                    DsSegmentOption(VoiceoverSheetMode.AI_TTS, "AI 配音"),
+                    DsSegmentOption(VoiceoverSheetMode.DIRECT_MIC, "直接录音"),
+                ),
+                selected = sheetMode,
+                onSelect = {
+                    if (!isSynthesizing && !recStatus.isRecording) {
+                        stopAudition()
+                        sheetMode = it
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                equalWidth = true,
+                size = DsSlidingSelectorSize.Standard,
+            )
+
+            if (sheetMode == VoiceoverSheetMode.DIRECT_MIC) {
+                val startSecText = String.format(Locale.US, "%.1fs", currentOutMs.coerceAtLeast(0L) / 1000.0)
+                DsCard(
+                    containerColor = dsGroupedCardColor(),
+                    contentPadding = PaddingValues(AgclioDesign.spacing.md),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                        Text(
+                            text = "插入时间轴位置：从 $startSecText 开始挂到配音轨",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        val elapsedSec = if (recStatus.isRecording) {
+                            recStatus.elapsedMs / 1000.0
+                        } else {
+                            (recordedClip?.durationMs ?: 0L) / 1000.0
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = when {
+                                    recStatus.isRecording -> "正在录音…"
+                                    recordedClip != null -> "录音已完成，可试听或挂载"
+                                    else -> "准备就绪，点击下方按钮开始口播录音"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (recStatus.isRecording) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                            )
+                            Text(
+                                text = String.format(Locale.US, "%.1fs", elapsedSec),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        // Live RMS audio level meter
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(10.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                        ) {
+                            val levelFrac = if (recStatus.isRecording) {
+                                recStatus.amplitude.coerceIn(0.04f, 1f)
+                            } else if (recordedClip != null) {
+                                1f
+                            } else {
+                                0f
+                            }
+                            if (levelFrac > 0f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(levelFrac)
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(
+                                            if (recStatus.isRecording) Color(0xFFFF3B30)
+                                            else MaterialTheme.colorScheme.primary,
+                                        ),
+                                )
+                            }
+                        }
+                        if (!micError.isNullOrBlank()) {
+                            Text(
+                                text = micError!!,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                }
+
+                DsButton(
+                    text = if (recStatus.isRecording) "停止录音" else if (recordedClip != null) "重新录制" else "开始录音",
+                    onClick = {
+                        if (recStatus.isRecording) {
+                            micScope.launch {
+                                val clip = recorder.stop()
+                                if (clip == null) {
+                                    micError = "录音时长过短（至少 0.2 秒），请重试"
+                                } else {
+                                    recordedClip = clip
+                                }
+                            }
+                        } else {
+                            val granted = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.RECORD_AUDIO,
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (granted) {
+                                startMicRecording()
+                            } else {
+                                micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        }
+                    },
+                    enabled = !isSynthesizing,
+                    kind = if (recStatus.isRecording) DsButtonKind.DANGER else DsButtonKind.PRIMARY,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                val readyClip = recordedClip
+                if (readyClip != null && !recStatus.isRecording) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                    ) {
+                        DsButton(
+                            text = if (isAuditioning) "停止试听" else "试听录音",
+                            onClick = {
+                                if (isAuditioning) {
+                                    stopAudition()
+                                } else {
+                                    runCatching {
+                                        val mp = MediaPlayer().apply {
+                                            setDataSource(readyClip.file.absolutePath)
+                                            setOnCompletionListener { stopAudition() }
+                                            prepare()
+                                            start()
+                                        }
+                                        auditionPlayer = mp
+                                        isAuditioning = true
+                                    }.onFailure {
+                                        micError = "试听失败：${it.message}"
+                                    }
+                                }
+                            },
+                            kind = DsButtonKind.SECONDARY,
+                            modifier = Modifier.weight(1f),
+                        )
+                        DsButton(
+                            text = if (isSynthesizing) "挂载中…" else "挂载到时间轴",
+                            onClick = {
+                                stopAudition()
+                                val clipToMount = readyClip
+                                recordedClip = null
+                                onAttachRecordedVoiceover(clipToMount.file, clipToMount.durationMs)
+                            },
+                            enabled = !isSynthesizing,
+                            kind = DsButtonKind.PRIMARY,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            } else {
             DsSlidingSelector(
                 options = listOf(
                     DsSegmentOption(VoiceoverProvider.CUSTOM_OPENAI, "通用接口"),
@@ -334,6 +578,7 @@ internal fun VideoVoiceoverSheet(
                 enabled = !isSynthesizing && canSynthesize && charCount > 0,
                 modifier = Modifier.fillMaxWidth(),
             )
+            }
         }
     }
 }

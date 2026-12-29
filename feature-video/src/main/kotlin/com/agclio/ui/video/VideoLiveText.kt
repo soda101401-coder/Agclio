@@ -37,8 +37,23 @@ import com.agclio.core.video.CaptionPreset
 import com.agclio.core.video.CaptionStyleConfig
 import com.agclio.core.video.KeyframeInterpolator
 import com.agclio.core.video.OverlayItem
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import com.agclio.core.video.OverlayKind
 import com.agclio.core.video.OverlayPosition
+import com.agclio.core.video.VideoStickerLibrary
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsSquircleShape
 
@@ -68,6 +83,41 @@ internal fun LiveShortFormOverlay(
         else -> Color.White
     }
     val label = overlay.text.ifBlank { overlay.subtitle.orEmpty().ifBlank { overlay.kind.name } }
+
+    val context = LocalContext.current
+    val stickerAssetId = overlay.assetId?.takeIf {
+        overlay.kind == OverlayKind.STICKER && VideoStickerLibrary.isCatalogSticker(it)
+    }
+    var stickerBitmap by remember(stickerAssetId) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(stickerAssetId) {
+        val aid = stickerAssetId ?: return@LaunchedEffect
+        val file = VideoStickerLibrary.ensureDownloaded(context, aid) ?: return@LaunchedEffect
+        stickerBitmap = withContext(Dispatchers.IO) {
+            runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
+        }
+    }
+
+    if (stickerBitmap != null) {
+        Box(modifier = Modifier.fillMaxSize().padding(14.dp)) {
+            Image(
+                bitmap = stickerBitmap!!.asImageBitmap(),
+                contentDescription = overlay.text.ifBlank { "贴纸" },
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .align(align)
+                    .size(96.dp)
+                    .graphicsLayer {
+                        val s = (overlay.scale * 3.2f * anim.scale).coerceIn(0.35f, 3.0f)
+                        scaleX = s
+                        scaleY = s
+                        rotationZ = overlay.rotationDegrees + anim.rotationDegrees
+                        alpha = (overlay.opacity * anim.opacity).coerceIn(0f, 1f)
+                        translationY = anim.translateY * 40f
+                    },
+            )
+        }
+        return
+    }
 
     Box(modifier = Modifier.fillMaxSize().padding(14.dp)) {
         Column(

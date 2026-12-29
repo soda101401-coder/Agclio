@@ -319,9 +319,12 @@ object VideoExportHost {
                     put(asset.assetId, VideoSourceAccess.authorized(context, asset.probe.contentUri))
                 }
             }
+            VideoStickerLibrary.ensurePlanStickersDownloaded(context, spec.plan)
             for (refId in referencedAssetIds) {
                 if (!containsKey(refId)) {
-                    (VideoSfxLibrary.resolveUriIfBuiltin(context, refId) ?: VideoBgmLibrary.resolveUriIfPersonalBgm(context, refId))?.let { put(refId, it) }
+                    (VideoSfxLibrary.resolveUriIfBuiltin(context, refId)
+                        ?: VideoBgmLibrary.resolveUriIfPersonalBgm(context, refId)
+                        ?: VideoStickerLibrary.resolveUriIfCatalogSticker(context, refId))?.let { put(refId, it) }
                 }
             }
         }

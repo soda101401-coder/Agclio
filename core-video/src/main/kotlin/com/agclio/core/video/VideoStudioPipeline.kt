@@ -495,6 +495,55 @@ class VideoStudioPipeline(
         )
     }
 
+    suspend fun attachRecordedVoiceover(
+        planId: String,
+        wavFile: File,
+        durationMs: Long,
+        outStartMs: Long,
+        label: String = "现场录音配音",
+        scope: VideoBridgeClient.Scope? = null,
+    ): VideoBridgeClient.SessionSnapshot {
+        val captured = scope ?: bridgeClient.captureScope()
+        val safeDuration = durationMs.coerceAtLeast(200L)
+        val probe = MediaProbe(
+            durationMs = safeDuration,
+            width = 0,
+            height = 0,
+            fps = 0f,
+            hasAudio = true,
+            isHdr = false,
+            rotationDegrees = 0,
+            fileName = wavFile.name,
+            contentUri = Uri.fromFile(wavFile).toString(),
+        )
+        val added = bridgeClient.addAsset(
+            planId = planId,
+            probe = probe,
+            kind = AssetKind.AUDIO,
+            label = label,
+            useAsVoiceover = false,
+            scope = captured,
+        )
+        val clip = AudioTrackClip(
+            clipId = "mic_${System.currentTimeMillis()}",
+            assetId = added.asset.assetId,
+            role = AudioTrackRole.VOICEOVER,
+            outStartMs = outStartMs.coerceAtLeast(0L),
+            srcStartMs = 0L,
+            srcEndMs = safeDuration,
+            volume = 1.15f,
+            fadeInMs = 30,
+            fadeOutMs = 60,
+            duckUnderSpeech = false,
+            looping = false,
+        )
+        return bridgeClient.applyPatch(
+            planId = planId,
+            patch = EditPatch(addAudioTracks = listOf(clip)),
+            scope = captured,
+        )
+    }
+
     suspend fun removeCoverIntroFrame(
         planId: String,
         plan: EditPlan,
@@ -630,6 +679,7 @@ class VideoStudioPipeline(
         } else {
             null
         }
+        VideoStickerLibrary.ensurePlanStickersDownloaded(appContext, plan)
         return Media3VideoEngine.exportPlan(
             context = appContext,
             sourceUri = sourceUri,

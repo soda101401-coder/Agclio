@@ -13,13 +13,13 @@ pub(super) fn tool_definitions() -> Value {
         json!(
         {
             "name": "video_session",
-            "description": "Discover, rename, or delete saved video editing drafts (list/latest/rename/delete), list built-in CC0 sound effects (list_sfx), list saved personal BGM tracks (list_bgm), register extra media assets (add_asset), audition a source interval (listen_audio), extract full audio & transcribe video/audio offline into clean text, timed transcript, and SRT subtitles (transcribe_media, works on session assets or standalone filePath), synthesize narration voiceover directly onto the timeline (synthesize_voiceover), or roll back / switch active plan version (undo/select_version).",
+            "description": "Discover, rename, or delete saved video editing drafts (list/latest/rename/delete), list built-in CC0 sound effects (list_sfx), list saved personal BGM tracks (list_bgm), list curated MIT 3D online stickers that Android auto-downloads on demand (list_stickers), register extra media assets (add_asset), audition a source interval (listen_audio), extract full audio & transcribe video/audio offline into clean text, timed transcript, and SRT subtitles (transcribe_media, works on session assets or standalone filePath), synthesize narration voiceover directly onto the timeline (synthesize_voiceover), or roll back / switch active plan version (undo/select_version).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "action": { "type": "string", "enum": ["list", "latest", "rename", "delete", "list_sfx", "list_bgm", "add_asset", "listen_audio", "transcribe_media", "synthesize_voiceover", "undo", "select_version"] },
-                    "category": { "type": "string", "enum": ["transition", "pop_ui", "impact", "chime"], "description": "Optional SFX category filter when action is list_sfx." },
-                    "query": { "type": "string", "description": "Optional keyword filter when action is list_bgm." },
+                    "action": { "type": "string", "enum": ["list", "latest", "rename", "delete", "list_sfx", "list_bgm", "list_stickers", "add_asset", "listen_audio", "transcribe_media", "synthesize_voiceover", "undo", "select_version"] },
+                    "category": { "type": "string", "description": "Optional category filter: transition/pop_ui/impact/chime for list_sfx, or face_cover/nature/people/accent for list_stickers." },
+                    "query": { "type": "string", "description": "Optional keyword filter when action is list_bgm or list_stickers." },
                     "tag": { "type": "string", "description": "Optional mood/scene tag filter when action is list_bgm." },
                     "title": { "type": "string", "description": "Custom draft title (max 80 chars; empty string clears back to fileName) when action is rename." },
                     "planId": { "type": "string", "description": "Optional session plan ID (defaults to latest active session; not required when filePath is given for transcribe_media)." },

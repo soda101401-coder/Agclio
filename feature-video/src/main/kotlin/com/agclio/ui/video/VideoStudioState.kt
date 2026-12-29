@@ -32,7 +32,12 @@ import com.agclio.core.video.PipTrackItem
 import com.agclio.core.video.TransformKeyframe
 import com.agclio.core.video.ShortFormPreset
 import com.agclio.core.video.CoverSpec
+import com.agclio.core.video.OverlayEntranceAnim
+import com.agclio.core.video.OverlayKind
+import com.agclio.core.video.OverlayPosition
 import com.agclio.core.video.StemApplyMode
+import com.agclio.core.video.StickerCatalogEntry
+import com.agclio.core.video.VideoStickerLibrary
 import com.agclio.core.video.VideoCoverRenderer
 import com.agclio.data.local.AppVoiceModels
 import com.agclio.core.video.ShotCard
@@ -101,6 +106,7 @@ enum class VideoStudioSheet {
     ASSETS,
     VOICEOVER,
     SFX,
+    STICKERS,
     BGM_LIBRARY,
     LINK_IMPORT_BGM,
     SHOT_PICKER,
@@ -2077,6 +2083,112 @@ class VideoStudioController(
                         isSavingCover = false,
                         isApplyingPatch = false,
                         errorMessage = failure.message ?: "写入视频首帧失败",
+                    )
+                }
+            }
+        }
+    }
+
+    fun addCatalogSticker(entry: StickerCatalogEntry) {
+        val plan = state.plan ?: return
+        val uri = state.sourceUri ?: return
+        val previous = sessionScope ?: return
+        if (state.isApplyingPatch) return
+        val revision = beginOperation()
+        state = state.copy(isApplyingPatch = true, errorMessage = null)
+        activeJob = scope.launch {
+            try {
+                val owner = selectedScope(previous)
+                if (!operations.isCurrent(revision)) return@launch
+                val cached = VideoStickerLibrary.ensureDownloaded(appContext, entry.assetId)
+                    ?: error("下载贴纸「${entry.title}」失败，请检查网络后重试")
+                check(cached.isFile)
+                if (!operations.isCurrent(revision)) return@launch
+                val outTotal = plan.stats.outputDurationMs.coerceAtLeast(1000L)
+                val outStart = plan.outputAtSource(state.currentSourceMs)
+                    ?.coerceIn(0L, (outTotal - 500L).coerceAtLeast(0L)) ?: 0L
+                val outEnd = (outStart + 2500L).coerceAtMost(outTotal)
+                val overlay = OverlayItem(
+                    overlayId = "stk_${System.currentTimeMillis()}",
+                    kind = OverlayKind.STICKER,
+                    text = entry.title,
+                    outStartMs = outStart,
+                    outEndMs = outEnd,
+                    position = OverlayPosition.CENTER,
+                    assetId = entry.assetId,
+                    x = 0.5f,
+                    y = 0.36f,
+                    scale = 0.28f,
+                    entranceAnim = OverlayEntranceAnim.POP,
+                )
+                val snapshot = pipeline.applyPatch(
+                    planId = plan.planId,
+                    patch = EditPatch(addOverlays = listOf(overlay)),
+                    scope = owner,
+                )
+                if (!operations.isCurrent(revision)) return@launch
+                check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == plan.planId) {
+                    "剪辑工程已切换，请刷新。"
+                }
+                publish(
+                    snapshot = snapshot,
+                    owner = owner,
+                    uri = uri,
+                    replaceSource = false,
+                    syncNotice = "已添加贴纸「${entry.title}」· v${snapshot.activeVersion}",
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (operations.isCurrent(revision)) {
+                    state = state.copy(
+                        isApplyingPatch = false,
+                        errorMessage = failure.message ?: "添加贴纸失败",
+                    )
+                }
+            }
+        }
+    }
+
+    fun attachRecordedVoiceover(wavFile: File, durationMs: Long) {
+        val plan = state.plan ?: return
+        val uri = state.sourceUri ?: return
+        val previous = sessionScope ?: return
+        if (state.isSynthesizingVoiceover || state.isApplyingPatch) return
+        val revision = beginOperation()
+        state = state.copy(isSynthesizingVoiceover = true, isApplyingPatch = true, errorMessage = null)
+        activeJob = scope.launch {
+            try {
+                val owner = selectedScope(previous)
+                if (!operations.isCurrent(revision)) return@launch
+                val outStart = plan.outputAtSource(state.currentSourceMs)?.coerceAtLeast(0L) ?: 0L
+                val snapshot = pipeline.attachRecordedVoiceover(
+                    planId = plan.planId,
+                    wavFile = wavFile,
+                    durationMs = durationMs,
+                    outStartMs = outStart,
+                    scope = owner,
+                )
+                if (!operations.isCurrent(revision)) return@launch
+                check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == plan.planId) {
+                    "剪辑工程已切换，请刷新。"
+                }
+                state = state.copy(isSynthesizingVoiceover = false, activeSheet = VideoStudioSheet.NONE)
+                publish(
+                    snapshot = snapshot,
+                    owner = owner,
+                    uri = uri,
+                    replaceSource = false,
+                    syncNotice = "已挂载现场录音配音 · v${snapshot.activeVersion}",
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (operations.isCurrent(revision)) {
+                    state = state.copy(
+                        isSynthesizingVoiceover = false,
+                        isApplyingPatch = false,
+                        errorMessage = failure.message ?: "挂载录音配音失败",
                     )
                 }
             }
