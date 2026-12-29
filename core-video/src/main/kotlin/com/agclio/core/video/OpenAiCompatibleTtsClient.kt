@@ -99,8 +99,8 @@ object OpenAiCompatibleTtsClient {
         val model: String,
         val input: String,
         val voice: String,
-        val response_format: String = "pcm",
-        val speed: Float = 1.05f,
+        val response_format: String,
+        val speed: Float,
         val instructions: String? = null,
     )
 

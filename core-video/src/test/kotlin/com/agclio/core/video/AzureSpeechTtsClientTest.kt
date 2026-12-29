@@ -125,6 +125,17 @@ class AzureSpeechTtsClientTest {
         // Sentence 2 starts right after the 200ms silence at ~500 + 2000 = 2500ms
         assertTrue(aligned.timings[1].first in 2480L..2520L)
         assertEquals(3100L, aligned.timings[1].second)
+
+        writeTone(seg1Samples, gapSamples)
+        val noValley = AzureSpeechTtsClient.alignBatchSentenceTimingsFromPcm(
+            sentences = listOf("好。", "这是一句字数很多但是语速非常快的测试口播台词。"),
+            pcmBytes = pcm,
+            batchStartMs = 500L,
+            sampleRateHz = sr,
+        )
+        assertFalse(noValley.pcmAligned)
+        assertEquals(500L, noValley.timings.first().first)
+        assertEquals(3100L, noValley.timings.last().second)
     }
 
     @Test
@@ -164,6 +175,10 @@ class AzureSpeechTtsClientTest {
         )
         assertTrue(req.contains("\"response_format\":\"pcm\""))
         assertTrue(req.contains("轻快自然的年轻女声"))
+        val defaultRequest = OpenAiCompatibleTtsClient.buildRequestJson("test", "model", "voice")
+        assertTrue(defaultRequest.contains("\"response_format\":\"pcm\""))
+        assertTrue(defaultRequest.contains("\"speed\":1.05"))
+        assertFalse(defaultRequest.contains("\"instructions\""))
 
         // Build a synthetic 48 kHz mono 16-bit WAV (480 samples = 10ms) and verify resample to 24 kHz (240 samples = 480 bytes).
         val srcSamples = 480

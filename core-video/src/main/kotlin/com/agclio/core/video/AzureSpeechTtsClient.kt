@@ -470,7 +470,9 @@ object AzureSpeechTtsClient {
                 if (v.startMs < prevEndMs + 120L) continue
                 if (v.endMs > latestAllowedStart) break
                 val dist = abs(v.midMs - expected)
-                if (dist > maxSearchRadiusMs) continue
+                // When the PCM has exactly as many unambiguous valleys as sentence boundaries,
+                // use their real order even if speech rates differ from the text estimate.
+                if (valleys.size > splitCount && dist > maxSearchRadiusMs) continue
                 // Require enough remaining valleys after vIdx for subsequent splits.
                 if (valleys.size - 1 - vIdx < remainingAfter) break
                 val score = v.durationMs.toDouble() * 1.6 - dist.toDouble() * 0.55
