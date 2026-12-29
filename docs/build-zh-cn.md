@@ -4,7 +4,7 @@
 
 ## 本地慢动作补帧依赖
 
-`core-video` 复用 NDK 28.2.13676358 与 arm64-v8a，需要 Android SDK CMake 3.22.1 或更高版本。首次原生配置通过 CMake FetchContent 下载并校验腾讯 ncnn 20261020 Android Vulkan 静态 SDK，离线环境可设置 CMake 变量 `FETCHCONTENT_SOURCE_DIR_NCNN_SDK` 指向包含 `arm64-v8a/lib/cmake/ncnn` 的已校验解压目录。RIFE 模型由应用按需下载，未打入 APK。上游 Warp 层来自 nihui/rife-ncnn-vulkan a7532fc3，补充显式标准头文件并移除 ncnn 20261020 已废弃的 Vulkan pack8 路径，许可见 core-video/src/main/resources/META-INF/agclio。
+`core-video` 复用 NDK 28.2.13676358 与 arm64-v8a，需要 Android SDK CMake 3.22.1 或更高版本。首次原生配置通过 CMake FetchContent 下载并校验腾讯 ncnn 20250916 Android Vulkan 静态 SDK（与 NDK 28.2 clang 19.0.1 ABI 匹配），离线环境可设置 CMake 变量 `FETCHCONTENT_SOURCE_DIR_NCNN_SDK` 指向包含 `arm64-v8a/lib/cmake/ncnn` 的已校验解压目录。RIFE 模型由应用按需下载，未打入 APK。上游 Warp 层来自 nihui/rife-ncnn-vulkan a7532fc3，补充显式标准头文件并移除 ncnn 20250916+ 已废弃的 Vulkan pack8 路径，许可见 core-video/src/main/resources/META-INF/agclio。
 
 ## 编译与验证
 

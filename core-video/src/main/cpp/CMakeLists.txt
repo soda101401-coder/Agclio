@@ -2,8 +2,8 @@ cmake_minimum_required(VERSION 3.22)
 project(agclio_rife LANGUAGES C CXX)
 include(FetchContent)
 FetchContent_Declare(ncnn_sdk
-    URL https://github.com/Tencent/ncnn/releases/download/20261020/ncnn-20261020-android-vulkan.zip
-    URL_HASH SHA256=6e0c5f9b397faf32b923de2ef6210af9bf375851869dceff06a8005331981086
+    URL https://github.com/Tencent/ncnn/releases/download/20250916/ncnn-20250916-android-vulkan.zip
+    URL_HASH SHA256=27e94224e63a74359e4cbf37b9ad86bdeff9d751f737ab7a32971c01ff048ee8
     TLS_VERIFY ON)
 FetchContent_MakeAvailable(ncnn_sdk)
 set(ncnn_DIR "${ncnn_sdk_SOURCE_DIR}/${ANDROID_ABI}/lib/cmake/ncnn")
