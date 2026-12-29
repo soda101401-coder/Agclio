@@ -361,6 +361,28 @@ async fn claude_interrupt_waits_for_native_receipt_and_preserves_uncancelled_que
 }
 
 #[tokio::test]
+async fn claude_stop_task_sends_exact_native_task_id() {
+    let (_tx, rx) = watch::channel(false);
+    let host = claude_stdio::Host::new_for_test(rx);
+    let sid = "73333333-6666-4666-8666-666666666668";
+    let (mut written_rx, inject_tx) = host.insert_test_session(sid).await.unwrap();
+    let driver = ClaudeDriver::new(host, SessionStore::new());
+    let ctx = DriverContext { profile: "default".into(), ..Default::default() };
+    let key = SessionKey::validated("default", ProviderId::Claude, sid).unwrap();
+    let (result, ()) = tokio::join!(
+        driver.native_action(&ctx, &key, "stop_task", json!({"taskId":"native-bg-task"})),
+        async {
+            let wire = written_rx.recv().await.unwrap();
+            assert_eq!(wire["request"], json!({"subtype":"stop_task","task_id":"native-bg-task"}));
+            inject_tx.send(json!({"type":"control_response","response":{
+                "request_id":wire["request_id"],"subtype":"success","response":{}
+            }})).await.unwrap();
+        }
+    );
+    assert_eq!(result.unwrap()["taskId"], "native-bg-task");
+}
+
+#[tokio::test]
 async fn claude_session_controls_do_not_project_before_native_receipt() {
     let (_tx, rx) = watch::channel(false);
     let host = claude_stdio::Host::new_for_test(rx);

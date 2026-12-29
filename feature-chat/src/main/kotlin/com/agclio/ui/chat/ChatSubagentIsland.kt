@@ -135,6 +135,7 @@ internal fun UnifiedExecutionStatusBody(
     subagents: List<StructuredBlock.SubagentActivity>,
     onOpenChild: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
+    onStopChild: ((String) -> Unit)? = null,
 ) {
     val hasPlan = latestPlan != null
     val hasSubagents = subagents.isNotEmpty()
@@ -179,7 +180,8 @@ internal fun UnifiedExecutionStatusBody(
                     tab = tab,
                     latestPlan = latestPlan,
                     subagents = subagents,
-                    onOpenChild = onOpenChild
+                    onOpenChild = onOpenChild,
+                    onStopChild = onStopChild
                 )
             }
         } else {
@@ -187,7 +189,8 @@ internal fun UnifiedExecutionStatusBody(
                 tab = if (latestPlan != null) UnifiedStatusTab.PLAN else UnifiedStatusTab.AGENTS,
                 latestPlan = latestPlan,
                 subagents = subagents,
-                onOpenChild = onOpenChild
+                onOpenChild = onOpenChild,
+                    onStopChild = onStopChild
             )
         }
     }
@@ -199,6 +202,7 @@ private fun UnifiedStatusScrollBody(
     latestPlan: StructuredBlock.PlanProgress?,
     subagents: List<StructuredBlock.SubagentActivity>,
     onOpenChild: ((String) -> Unit)?,
+    onStopChild: ((String) -> Unit)?,
 ) {
     Column(
         modifier = Modifier
@@ -217,7 +221,8 @@ private fun UnifiedStatusScrollBody(
             }
             UnifiedStatusTab.AGENTS -> CompactSubagentStatusList(
                 subagents = subagents,
-                onOpenChild = onOpenChild
+                onOpenChild = onOpenChild,
+                    onStopChild = onStopChild
             )
         }
     }
@@ -318,6 +323,7 @@ private fun InlineStatusTabPill(
 private fun CompactSubagentStatusList(
     subagents: List<StructuredBlock.SubagentActivity>,
     onOpenChild: ((String) -> Unit)? = null,
+    onStopChild: ((String) -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val isDark = isAppInDarkTheme()
@@ -440,6 +446,17 @@ private fun CompactSubagentStatusList(
                         color = trailingColor,
                         maxLines = 1,
                         overflow = if (isWaiting) TextOverflow.Clip else TextOverflow.Ellipsis
+                    )
+                }
+                if (childId != null && onStopChild != null && block.canCancel) {
+                    DsCircleIconButton(
+                        icon = DsRoundedIcons.Stop,
+                        contentDescription = stringResource(R.string.agent_tool_call_card_stop_command),
+                        onClick = { onStopChild(childId) },
+                        size = 28.dp,
+                        iconSize = 14.dp,
+                        containerColor = Color.Transparent,
+                        contentColor = scheme.onSurfaceVariant,
                     )
                 }
                 if (childId != null && onOpenChild != null) {

@@ -466,6 +466,9 @@ internal fun ChatComposerArea(
                 subagents = activeSubagents,
                 autoExpandOnAttention = isTopWorkspaceCard,
                 onOpenChild = { childId -> viewModel.selectConversation(childId) },
+                onStopChild = if (currentConv.agent == AgentKind.CLAUDE && currentConv.acpProvider == null && !isReadOnlyChat) {
+                    { taskId -> viewModel.stopClaudeBackgroundTask(currentConv.id, taskId) }
+                } else null,
             )
         }
     } else null

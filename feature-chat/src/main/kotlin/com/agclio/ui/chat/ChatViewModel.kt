@@ -886,6 +886,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
     fun approveAndExecuteTerminalTool(toolCall: com.agclio.domain.model.ToolCall, messageId: String, scope: String? = null) = approveAndExecuteTerminalToolImpl(toolCall, messageId, scope)
     fun rejectTerminalTool(toolCall: com.agclio.domain.model.ToolCall, messageId: String, reason: String? = null) = rejectTerminalToolImpl(toolCall, messageId, reason)
     fun terminateRunningTerminalTool(toolCall: com.agclio.domain.model.ToolCall, messageId: String) = terminateRunningTerminalToolImpl(toolCall, messageId)
+
+    internal fun stopClaudeBackgroundTask(conversationId: String, taskId: String) {
+        val current = store.currentConversation.value?.takeIf {
+            it.id == conversationId && !it.readOnly && it.agent == AgentKind.CLAUDE && it.acpProvider == null
+        } ?: return
+        backendRegistry.rustBackendFor(current)?.dispatchNativeAction(
+            conversationId, "stop_task",
+            kotlinx.serialization.json.buildJsonObject { put("taskId", kotlinx.serialization.json.JsonPrimitive(taskId)) },
+        )
+    }
     fun proceedAfterTermination(toolCall: com.agclio.domain.model.ToolCall, messageId: String, userInstructions: String?) = proceedAfterTerminationImpl(toolCall, messageId, userInstructions)
     fun submitUserChoices(toolCall: com.agclio.domain.model.ToolCall, messageId: String, responses: List<com.agclio.data.remote.dto.AskQuestionResponseItemDto>, summaryDisplay: String) = submitUserChoicesImpl(toolCall, messageId, responses, summaryDisplay)
     fun skipUserChoices(toolCall: com.agclio.domain.model.ToolCall, messageId: String, responses: List<com.agclio.data.remote.dto.AskQuestionResponseItemDto> = emptyList()) = skipUserChoicesImpl(toolCall, messageId, responses)

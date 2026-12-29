@@ -87,4 +87,5 @@ fun SessionSubagent.toSubagentActivity(sequence: Int = 0): StructuredBlock.Subag
         agentType = agentType.orEmpty(),
         taskPrompt = taskPrompt.orEmpty(),
         resultSummary = resultSummary.orEmpty(),
+        canCancel = canCancel,
     )

@@ -226,7 +226,8 @@ sealed interface StructuredBlock {
         val agentType: String = "",
         val taskPrompt: String = "",
         val resultSummary: String = "",
-        val durationMs: Long? = null
+        val durationMs: Long? = null,
+        val canCancel: Boolean = false,
     ) : StructuredBlock
 
     @Serializable

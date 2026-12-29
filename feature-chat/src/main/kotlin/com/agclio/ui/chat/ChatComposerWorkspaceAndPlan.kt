@@ -107,6 +107,7 @@ internal fun ChatComposerExecutionPlanSlot(
     subagents: List<StructuredBlock.SubagentActivity> = emptyList(),
     autoExpandOnAttention: Boolean = false,
     onOpenChild: ((String) -> Unit)? = null,
+    onStopChild: ((String) -> Unit)? = null,
 ) {
     if (!hasLiveComposerExecutionStatus(latestPlan, subagents)) return
     val density = LocalDensity.current
@@ -164,6 +165,7 @@ internal fun ChatComposerExecutionPlanSlot(
                             convId = convId,
                             latestPlan = latestPlan,
                             subagents = subagents,
+                            onStopChild = onStopChild,
                             onOpenChild = onOpenChild?.let { callback ->
                                 { childId ->
                                     processExpanded = false

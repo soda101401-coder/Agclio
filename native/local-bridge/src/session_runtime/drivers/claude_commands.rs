@@ -157,6 +157,7 @@ impl ProviderDriver for ClaudeDriver {
                 "queue_message".to_owned(),
                 "cancel_queued".to_owned(),
                 "rewind_files".to_owned(),
+                "stop_task".to_owned(),
                 "context_usage".to_owned(),
                 "export".to_owned(),
                 "auto_title".to_owned(),
@@ -1300,6 +1301,19 @@ impl ProviderDriver for ClaudeDriver {
                         }
                     }
                     Ok(resp)
+                }
+                "stop_task" => {
+                    let generation = self.confirm_runtime_owner(ctx, key, false).await?;
+                    let task_id = params["taskId"].as_str().or_else(|| params["task_id"].as_str())
+                        .filter(|id| !id.is_empty()).ok_or_else(|| DriverError::bad_request("Claude stop_task requires a native task ID"))?;
+                    let receipt = self.host().session_control_at(&key.conversation_id, generation,
+                        json!({ "subtype": "stop_task", "task_id": task_id }), Duration::from_secs(15))
+                        .await.map_err(map_io_err)?;
+                    if receipt["subtype"] != "success" {
+                        return Err(DriverError::unavailable(receipt["error"].as_str().unwrap_or("Claude native task stop was rejected")));
+                    }
+                    // Acknowledged request; task_notification/task_updated remain authoritative for terminal status.
+                    Ok(json!({ "stopRequested": true, "taskId": task_id, "nativeReceipt": receipt["response"] }))
                 }
                 "context_usage" | "get_context_usage" => {
                     let generation = self.confirm_runtime_owner(ctx, key, false).await?;
