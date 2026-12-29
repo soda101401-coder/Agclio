@@ -353,7 +353,7 @@ object LocalAutomationScheduler {
         synchronized(lock) {
             LocalAutomationStore(File(context.filesDir,"local_automations")).load().tasks.any{
                 it.engine!=AutomationEngine.INSPECTION&&it.dueAt(now)&&
-                (it.manualPending||((!it.requireWifi||isOnWifi(context))&&(!it.requireCharging||isCharging(context))))
+                it.unmetCondition(it.manualPending, { isOnWifi(context) }, { isCharging(context) }) == null
             }
         }
     }.getOrDefault(false)
@@ -403,7 +403,7 @@ object LocalAutomationScheduler {
             name = task.name.trim().ifEmpty { task.engine.displayName },
             prompt = task.prompt.trim().also { require(it.isNotEmpty()) },
             workingDir = task.workingDir.trim().ifEmpty { runtime.homePath },
-            manualPending = runImmediately, deferredUntilMs = 0L, consecutiveFailures = 0, pausedByCircuitBreaker = false
+            manualPending = runImmediately, deferredUntilMs = 0L, deferralReason = null, consecutiveFailures = 0, pausedByCircuitBreaker = false
         )
         val binding = checkNotNull(binding(app, runtime, base, profile))
         // A timing-only edit must not silently adopt a different account or environment.
@@ -419,7 +419,7 @@ object LocalAutomationScheduler {
             val task = state.tasks.single { it.id == taskId }
             require(task.activeRun.isEmpty())
             val base = task.copy(enabled = enabled, revision = task.revision + 1,
-                manualPending = false, deferredUntilMs=0L, pausedByCircuitBreaker = false, consecutiveFailures = 0)
+                manualPending = false, deferredUntilMs=0L, deferralReason = null, pausedByCircuitBreaker = false, consecutiveFailures = 0)
             val next = computeNextRunAtMs(base, System.currentTimeMillis())
             require(!enabled || next > 0L)
             state.replace(base.copy(nextRunAtMs = next))
@@ -440,7 +440,7 @@ object LocalAutomationScheduler {
         update(app, done = { wake(app) {} }) { state ->
             val task = state.tasks.single { it.id == taskId }
             require(task.activeRun.isEmpty())
-            state.replace(task.copy(manualPending = true,deferredUntilMs=0L))
+            state.replace(task.copy(manualPending = true,deferredUntilMs=0L, deferralReason = null))
         }
     }
 
@@ -451,7 +451,7 @@ object LocalAutomationScheduler {
         update(context) { state ->
             val task = state.tasks.single { it.id == taskId }
             if (task.activeRun.isEmpty()) {
-                val pending = task.copy(manualPending = false, deferredUntilMs = 0L)
+                val pending = task.copy(manualPending = false, deferredUntilMs = 0L, deferralReason = null)
                 val stopped = if (task.deferredUntilMs > 0L && !task.manualPending)
                     applyRunOutcome(pending, AutomationRunStatus.CANCELLED, System.currentTimeMillis()).first
                 else pending
@@ -471,8 +471,7 @@ object LocalAutomationScheduler {
         val pi = PendingIntent.getBroadcast(context, ALARM_REQUEST_CODE, intent,
             mode or PendingIntent.FLAG_IMMUTABLE) ?: return
         val now = System.currentTimeMillis()
-        val first = tasks.asSequence().filter { it.activeRun.isEmpty() }
-            .mapNotNull { task -> (if(task.manualPending) now else task.nextRunAtMs.takeIf { it>0L&&task.enabled })?.let { maxOf(it,task.deferredUntilMs) } }
+        val first = tasks.asSequence().mapNotNull { it.effectiveRunAtMs(now) }
             .minOrNull()
         try {
             if (first == null) return alarms.cancel(pi)
@@ -545,16 +544,17 @@ object LocalAutomationScheduler {
     }
 
     private fun result(task: LocalAutomationTask, id: String, now: Long, manual: Boolean,
-        status: AutomationRunStatus, exit: Int = -1, summary: String = ""): LocalAutomationRun {
+        status: AutomationRunStatus, exit: Int = -1, summary: String = "",
+        deferralReason: AutomationDeferralReason? = null): LocalAutomationRun {
         val end = System.currentTimeMillis()
         return LocalAutomationRun(id, task.id, task.name, task.engine, now, end,
-            (end - now).coerceAtLeast(0), status, exit, summary.take(LocalAutomationStore.MAX_SUMMARY_CHARS), manual)
+            (end - now).coerceAtLeast(0), status, exit, summary.take(LocalAutomationStore.MAX_SUMMARY_CHARS), manual, deferralReason)
     }
 
     private suspend fun execute(app: Context, task: LocalAutomationTask, id: String, now: Long,
         manual: Boolean): LocalAutomationRun {
-        if (!manual && ((task.requireWifi && !isOnWifi(app)) || (task.requireCharging && !isCharging(app)))) {
-            return result(task, id, now, false, AutomationRunStatus.DEFERRED)
+        task.unmetCondition(manual, { isOnWifi(app) }, { isCharging(app) })?.let { reason ->
+            return result(task, id, now, false, AutomationRunStatus.DEFERRED, deferralReason = reason)
         }
         if (task.engine == AutomationEngine.INSPECTION) {
             val outcome = inspectProject(app, task)
@@ -570,7 +570,8 @@ object LocalAutomationScheduler {
         // A Worker is a durable wake hint, not Android foreground admission.
         if (LocalAutomationHooks.ensureForeground?.invoke(app) != true) {
             return result(task, id, now, manual, AutomationRunStatus.DEFERRED,
-                summary = "Android did not grant background execution; retry at a later permitted wake")
+                summary = "Android did not grant background execution; retry at a later permitted wake",
+                deferralReason = AutomationDeferralReason.BACKGROUND_EXECUTION)
         }
         fun current() = !AuthPreferences.isRemoteEndpoint() &&
             RuntimeEnvironments.current(app).identity == runtime.identity &&

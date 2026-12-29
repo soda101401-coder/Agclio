@@ -157,6 +157,10 @@
     <string name="local_automations_delete_message">Remove "%1$s" and cancel its upcoming schedule?</string>
     <string name="local_automations_delete_confirm">Delete</string>
     <string name="local_automations_next_run">Next %1$s</string>
+    <string name="local_automations_retry_at">Retry scheduled %1$s</string>
+    <string name="local_automations_defer_wifi">Last attempt: no Wi-Fi</string>
+    <string name="local_automations_defer_charging">Last attempt: not charging</string>
+    <string name="local_automations_defer_background">Last attempt: background execution denied</string>
     <string name="local_automations_tag_charging">Charging</string>
     <string name="local_automations_field_name">Task name</string>
     <string name="local_automations_name_and_directory">Name and working directory</string>

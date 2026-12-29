@@ -53,6 +53,10 @@ enum class AutomationRunStatus(val id: String) {
     }
 }
 
+enum class AutomationDeferralReason {
+    WIFI, CHARGING, BACKGROUND_EXECUTION
+}
+
 data class LocalAutomationTask(
     val id: String = UUID.randomUUID().toString(),
     val revision: Long = 0L,
@@ -82,10 +86,26 @@ data class LocalAutomationTask(
     val createdAtMs: Long = System.currentTimeMillis(),
     val nativeTarget: String = "",
     val nativeIdentity: String = "",
-    val deferredUntilMs: Long = 0L
+    val deferredUntilMs: Long = 0L,
+    val deferralReason: AutomationDeferralReason? = null
 ) {
-    fun dueAt(now:Long):Boolean = activeRun.isEmpty() && deferredUntilMs <= now &&
-        (manualPending || (enabled && nextRunAtMs in 1L..now))
+    /** Earliest eligible attempt; the nominal occurrence remains unchanged during a deferral. */
+    fun effectiveRunAtMs(now: Long): Long? {
+        if (activeRun.isNotEmpty()) return null
+        val nominal = if (manualPending) now else nextRunAtMs.takeIf { enabled && it > 0L }
+        return nominal?.let { maxOf(it, deferredUntilMs) }
+    }
+
+    fun dueAt(now: Long): Boolean = effectiveRunAtMs(now)?.let { it <= now } == true
+
+    /** Observe only the conditions requested by this task, preserving the scheduler's short circuit. */
+    fun unmetCondition(manual: Boolean, onWifi: () -> Boolean, charging: () -> Boolean): AutomationDeferralReason? =
+        when {
+            manual -> null
+            requireWifi && !onWifi() -> AutomationDeferralReason.WIFI
+            requireCharging && !charging() -> AutomationDeferralReason.CHARGING
+            else -> null
+        }
     fun requiresReschedule(nowMs: Long): Boolean =
         engine != AutomationEngine.INSPECTION && !enabled &&
             scheduleType == AutomationScheduleType.ONCE && onceAtMs <= nowMs
@@ -114,7 +134,8 @@ data class LocalAutomationRun(
     val status: AutomationRunStatus,
     val exitCode: Int,
     val summary: String,
-    val manual: Boolean = false
+    val manual: Boolean = false,
+    val deferralReason: AutomationDeferralReason? = null
 )
 
 /** Pure scheduling math: computes next trigger epoch millis in [timeZone], or 0L if disabled/expired. */
@@ -157,14 +178,15 @@ fun applyRunOutcome(
     manual: Boolean = false,
     timeZone: TimeZone = TimeZone.getDefault(),
     maxConsecutiveFailures: Int = 3,
-    deferMinutes: Int = 15
+    deferMinutes: Int = 15,
+    deferralReason: AutomationDeferralReason? = null
 ): Pair<LocalAutomationTask, Boolean> {
     if (status == AutomationRunStatus.DEFERRED) {
         val retryAt = nowMs + deferMinutes.coerceAtLeast(5) * 60_000L
         return task.copy(
             lastRunAtMs = nowMs,
             lastStatus = status,
-            manualPending = manual, deferredUntilMs = retryAt
+            manualPending = manual, deferredUntilMs = retryAt, deferralReason = deferralReason
         ) to false
     }
 
@@ -225,13 +247,13 @@ internal data class AutomationLedger(
         if (task != expected || task.activeRun.isNotEmpty()) return this
         if (!task.dueAt(now)) return this
         return replace(task.copy(
-            activeRun = runId, activeAt = now, manualPending = false, deferredUntilMs = 0L
+            activeRun = runId, activeAt = now, manualPending = false, deferredUntilMs = 0L, deferralReason = null
         ))
     }
 
     fun finish(run: LocalAutomationRun): AutomationLedger {
         val task = tasks.singleOrNull { it.id == run.taskId && it.activeRun == run.id } ?: return this
-        val (updated, _) = applyRunOutcome(task, run.status, run.finishedAtMs, run.manual)
+        val (updated, _) = applyRunOutcome(task, run.status, run.finishedAtMs, run.manual, deferralReason = run.deferralReason)
         return replace(updated.copy(activeRun = "", activeAt = 0L))
             .copy(runs = (listOf(run) + runs).take(LocalAutomationStore.MAX_RUN_HISTORY))
     }
@@ -304,6 +326,7 @@ internal class LocalAutomationStore(private val baseDir: File) {
         put("nativeTarget", t.nativeTarget)
         put("nativeIdentity", t.nativeIdentity)
         put("deferredUntilMs", t.deferredUntilMs)
+        put("deferralReason", t.deferralReason?.name ?: JSONObject.NULL)
     }
 
     private fun taskFromJson(o: JSONObject, engine: AutomationEngine): LocalAutomationTask = LocalAutomationTask(
@@ -336,7 +359,8 @@ internal class LocalAutomationStore(private val baseDir: File) {
         createdAtMs = o.optLong("createdAtMs", System.currentTimeMillis()),
         nativeTarget = o.optString("nativeTarget"),
         nativeIdentity = o.optString("nativeIdentity"),
-        deferredUntilMs = o.optLong("deferredUntilMs",0L)
+        deferredUntilMs = o.optLong("deferredUntilMs",0L),
+        deferralReason = AutomationDeferralReason.entries.firstOrNull { it.name == o.optString("deferralReason") }
     )
 
     private fun runToJson(r: LocalAutomationRun): JSONObject = JSONObject().apply {
@@ -351,6 +375,7 @@ internal class LocalAutomationStore(private val baseDir: File) {
         put("exitCode", r.exitCode)
         put("summary", r.summary.take(MAX_SUMMARY_CHARS))
         put("manual", r.manual)
+        put("deferralReason", r.deferralReason?.name ?: JSONObject.NULL)
     }
 
     private fun runFromJson(o: JSONObject, engine: AutomationEngine): LocalAutomationRun = LocalAutomationRun(
@@ -364,7 +389,8 @@ internal class LocalAutomationStore(private val baseDir: File) {
         status = AutomationRunStatus.fromId(o.optString("status")) ?: AutomationRunStatus.FAILED,
         exitCode = o.optInt("exitCode", -1),
         summary = o.optString("summary"),
-        manual = o.optBoolean("manual", false)
+        manual = o.optBoolean("manual", false),
+        deferralReason = AutomationDeferralReason.entries.firstOrNull { it.name == o.optString("deferralReason") }
     )
 
     companion object {

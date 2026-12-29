@@ -291,4 +291,61 @@ class LocalAutomationSchedulerTest {
         val china = computeNextRunAtMs(task, now, TimeZone.getTimeZone("Asia/Shanghai"))
         assertEquals(8 * 3600000L, utc - china)
     }
+
+    @Test
+    fun actualConstraintReasonAndRetryProjectionSurviveLedgerReload() {
+        val now = 1_700_000_000_000L
+        for ((wifi, charge, expected) in listOf(
+            Triple(false, true, AutomationDeferralReason.WIFI),
+            Triple(true, false, AutomationDeferralReason.CHARGING)
+        )) {
+            val task = LocalAutomationTask(name = "check", prompt = "test", requireWifi = true,
+                requireCharging = true, nextRunAtMs = now)
+            val reason = task.unmetCondition(false, { wifi }, { charge })
+            assertEquals(expected, reason)
+            val first = AutomationLedger(listOf(task)).claim(task, now, "first")
+            val deferred = first.finish(LocalAutomationRun("first", task.id, task.name, task.engine,
+                now, now, 0, AutomationRunStatus.DEFERRED, -1, "", deferralReason = reason))
+            val dir = java.nio.file.Files.createTempDirectory("automation-defer-test").toFile()
+            try {
+                val store = LocalAutomationStore(dir)
+                store.save(deferred)
+                val loaded = store.load()
+                assertEquals(deferred, loaded)
+                val pending = loaded.tasks.single()
+                val retryAt = now + 15 * 60_000L
+                assertEquals(now, pending.nextRunAtMs)
+                assertEquals(retryAt, pending.effectiveRunAtMs(now + 1))
+                assertEquals(expected, pending.deferralReason)
+                assertEquals(null, pending.unmetCondition(false, { true }, { true }))
+                assertFalse(pending.dueAt(retryAt - 1))
+                assertTrue(pending.dueAt(retryAt))
+                val claimed = loaded.claim(pending, retryAt, "second")
+                assertEquals(null, claimed.tasks.single().effectiveRunAtMs(retryAt))
+                assertEquals(null, claimed.tasks.single().deferralReason)
+                val done = claimed.finish(LocalAutomationRun("second", task.id, task.name, task.engine,
+                    retryAt, retryAt, 0, AutomationRunStatus.SUCCESS, 0, ""))
+                assertEquals(retryAt + 60 * 60_000L, done.tasks.single().effectiveRunAtMs(retryAt))
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+    }
+
+    @Test
+    fun effectiveRunAtPreservesImmediateManualAndNormalScheduleSemantics() {
+        val task = LocalAutomationTask(name = "check", prompt = "test", nextRunAtMs = 100,
+            requireWifi = true, requireCharging = true)
+        assertEquals(100L, task.effectiveRunAtMs(99))
+        assertFalse(task.dueAt(99))
+        assertTrue(task.dueAt(100))
+        assertEquals(null, task.copy(enabled = false).effectiveRunAtMs(100))
+        val manual = task.copy(enabled = false, manualPending = true)
+        assertEquals(99L, manual.effectiveRunAtMs(99))
+        assertEquals(null, manual.unmetCondition(true, { error("not checked") }, { error("not checked") }))
+        val retry = manual.copy(deferredUntilMs = 120, deferralReason = AutomationDeferralReason.BACKGROUND_EXECUTION)
+        assertEquals(120L, retry.effectiveRunAtMs(119))
+        assertFalse(retry.dueAt(119))
+        assertTrue(retry.dueAt(120))
+    }
 }

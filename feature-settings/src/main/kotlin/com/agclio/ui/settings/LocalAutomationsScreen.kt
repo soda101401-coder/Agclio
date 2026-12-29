@@ -11,6 +11,7 @@ import com.agclio.data.automation.matchesInspection
 import com.agclio.data.automation.LocalAutomationPermissions
 import com.agclio.data.automation.LocalAutomationRun
 import com.agclio.data.automation.LocalAutomationScheduler
+import com.agclio.data.automation.AutomationDeferralReason
 import com.agclio.data.automation.LocalAutomationTask
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsBottomSheet
@@ -418,9 +419,9 @@ private fun LocalAutomationTaskCard(
     val statusPart = when {
         isRunning -> stringResource(R.string.local_automations_status_running)
         task.pausedByCircuitBreaker -> stringResource(R.string.local_automations_blocked)
+        task.deferredUntilMs > 0L -> automationNextAttemptLabel(task)
         task.lastStatus != null -> runStatusLabel(task.lastStatus!!)
-        task.enabled && task.nextRunAtMs > 0L -> stringResource(R.string.local_automations_next_run, formatShortTime(task.nextRunAtMs))
-        else -> null
+        else -> automationNextAttemptLabel(task)
     }
     val summaryLine = listOfNotNull(schedulePart, statusPart).joinToString(" · ")
 
@@ -444,6 +445,24 @@ private fun LocalAutomationTaskCard(
     )
 }
 
+@Composable
+private fun automationNextAttemptLabel(task: LocalAutomationTask): String? {
+    val now = System.currentTimeMillis()
+    val at = task.effectiveRunAtMs(now) ?: return null
+    if (task.deferredUntilMs > 0L) {
+        val retry = stringResource(R.string.local_automations_retry_at, formatShortTime(at))
+        val reason = when (task.deferralReason) {
+            AutomationDeferralReason.WIFI -> stringResource(R.string.local_automations_defer_wifi)
+            AutomationDeferralReason.CHARGING -> stringResource(R.string.local_automations_defer_charging)
+            AutomationDeferralReason.BACKGROUND_EXECUTION -> stringResource(R.string.local_automations_defer_background)
+            null -> null
+        }
+        return listOfNotNull(retry, reason).joinToString(" · ")
+    }
+    return if (task.manualPending) null
+        else stringResource(R.string.local_automations_next_run, formatShortTime(at))
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun LocalAutomationTaskDetailSheet(
@@ -459,6 +478,7 @@ private fun LocalAutomationTaskDetailSheet(
     val scheduleText = if (needsReschedule) stringResource(R.string.local_automations_summary_once_elapsed)
         else formatScheduleSummary(task)
     val pendingOrActive = isRunning || task.manualPending
+    val nextAttemptLabel = automationNextAttemptLabel(task)
 
     DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
         DsSheetScrollColumn(
@@ -492,9 +512,9 @@ private fun LocalAutomationTaskDetailSheet(
                         tone = DsStatusTone.SUCCESS,
                         lifecycleDot = true
                     )
-                } else if (task.enabled && task.nextRunAtMs > 0L) {
+                } else if (nextAttemptLabel != null) {
                     DsStatusPill(
-                        label = stringResource(R.string.local_automations_next_run, formatShortTime(task.nextRunAtMs)),
+                        label = nextAttemptLabel,
                         tone = DsStatusTone.NEUTRAL
                     )
                 }
