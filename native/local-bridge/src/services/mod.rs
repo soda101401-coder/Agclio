@@ -29,7 +29,7 @@ pub(crate) mod comparison;
 pub mod mcp_memory;
 pub mod novel_memory;
 mod agy_mcp_config;
-mod mcp_protocol;
+pub(crate) mod mcp_protocol;
 pub mod mcp_team;
 pub mod team_control;
 pub(crate) mod attachment_resources;

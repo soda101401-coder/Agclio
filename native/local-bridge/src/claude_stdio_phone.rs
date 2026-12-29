@@ -229,7 +229,7 @@ impl Instance {
         if request["jsonrpc"] != "2.0" { return rpc_error(id,-32600,"Invalid MCP request"); }
         let owner = self.phone.owner();
         match request["method"].as_str() {
-            Some("initialize") => rpc_response(id,json!({"protocolVersion":request["params"]["protocolVersion"].as_str().unwrap_or("2025-03-26"),
+            Some("initialize") => rpc_response(id,json!({"protocolVersion":crate::services::mcp_protocol::negotiate_phone_mcp_version(request),
                 "capabilities":{"tools":{}},"serverInfo":{"name":"agclio-phone-native","version":"1"},"instructions":PHONE_MCP_INSTRUCTIONS})),
             Some("notifications/initialized"|"notifications/cancelled"|"ping") => rpc_response(id,json!({})),
             Some("tools/list") => rpc_response(id,json!({"tools":catalog_tools(owner.filter(Owner::is_current).and_then(|o|o.broker.phone_catalog_now(&o.key.profile)))})),

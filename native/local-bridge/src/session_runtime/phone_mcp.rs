@@ -398,13 +398,7 @@ async fn rpc(
     }
     match method {
         "initialize" => {
-            let requested = req["params"]["protocolVersion"].as_str();
-            let version = match requested {
-                Some("2024-11-05" | "2025-03-26" | "2025-06-18" | "2025-11-25") => {
-                    requested.unwrap()
-                }
-                _ => "2025-03-26",
-            };
+            let version = crate::services::mcp_protocol::negotiate_phone_mcp_version(&req);
             result(
                 id,
                 json!({"protocolVersion":version,"capabilities":{"tools":{}},"serverInfo":{"name":"agclio-phone","version":"1"},"instructions":PHONE_MCP_INSTRUCTIONS}),
