@@ -510,8 +510,10 @@ internal fun VideoPreviewStage(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
+                        val flipH = !isComparingOriginal && activeSegment?.flipHorizontal == true
+                        val flipV = !isComparingOriginal && activeSegment?.flipVertical == true
+                        scaleX = if (flipH) -scale else scale
+                        scaleY = if (flipV) -scale else scale
                         rotationZ = (activeSegment?.rotationDegrees?.toFloat() ?: 0f) + kfState.rotationDegrees
                         alpha = kfState.opacity.coerceIn(0.05f, 1f)
                         // When cropRect is active, pan is already applied in pre-crop source coordinates.

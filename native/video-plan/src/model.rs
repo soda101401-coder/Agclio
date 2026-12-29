@@ -809,7 +809,7 @@ pub enum ClipEditOp {
         #[serde(default, rename = "colorGrade")]
         color_grade: Option<ColorGrade>,
     },
-    /// Adjust crop/zoom/rotation transform on one segment or all segments.
+    /// Adjust crop/zoom/rotation/mirror transform on one segment or all segments.
     SetClipTransform {
         #[serde(default, rename = "segmentIndex")]
         segment_index: Option<usize>,
@@ -821,6 +821,10 @@ pub enum ClipEditOp {
         focus_y: Option<f32>,
         #[serde(default, rename = "rotationDegrees")]
         rotation_degrees: Option<i32>,
+        #[serde(default, rename = "flipHorizontal")]
+        flip_horizontal: Option<bool>,
+        #[serde(default, rename = "flipVertical")]
+        flip_vertical: Option<bool>,
     },
     /// Apply dip-to-black transitions on one segment or all segments.
     SetClipTransition {
@@ -1571,6 +1575,12 @@ pub struct KeptSegment {
     /// Additional user rotation in degrees (e.g. 90, 180, 270).
     #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub rotation_degrees: i32,
+    /// Horizontal mirror flip (`scaleX = -1`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub flip_horizontal: bool,
+    /// Vertical mirror flip (`scaleY = -1`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub flip_vertical: bool,
     /// Optional per-clip color grade.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color_grade: Option<ColorGrade>,

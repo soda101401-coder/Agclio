@@ -1569,10 +1569,24 @@ class VideoStudioController(
             ),
             ClipEditOp.SetClipTransform(
                 segmentIndex = null,
-                scale = scale.coerceIn(1f, 2f),
+                scale = scale.coerceIn(0.5f, 3.0f),
             ),
         )
         applyPatch(EditPatch(addClipOps = ops))
+    }
+
+    fun setFlipTransform(flipHorizontal: Boolean? = null, flipVertical: Boolean? = null) {
+        applyPatch(
+            EditPatch(
+                addClipOps = listOf(
+                    ClipEditOp.SetClipTransform(
+                        segmentIndex = null,
+                        flipHorizontal = flipHorizontal,
+                        flipVertical = flipVertical,
+                    ),
+                ),
+            ),
+        )
     }
 
     fun setPrimaryAudio(volume: Float?, muted: Boolean?) {

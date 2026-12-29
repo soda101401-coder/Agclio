@@ -35,6 +35,8 @@ internal data class VideoExportPolicy(
                         single.muted ||
                         single.audioDetached ||
                         single.rotationDegrees != 0 ||
+                        single.flipHorizontal ||
+                        single.flipVertical ||
                         single.cropRect != null ||
                         (single.mask != null && single.mask.kind != MaskKind.NONE) ||
                         single.effects.isNotEmpty() ||
@@ -44,7 +46,7 @@ internal data class VideoExportPolicy(
                         (single.transitionOut != null && single.transitionOut.kind != TransitionKind.NONE)
                     ))
             val optimizeStartTrim = single != null && single.srcStartMs > 0L &&
-                !forceVideoEncoding && nativeSize && single.scale <= 1.005f && !hasCaptions &&
+                !forceVideoEncoding && nativeSize && abs(single.scale - 1f) <= 0.005f && !hasCaptions &&
                 !hasMultiTrackOrEffects && hdrMode == Composition.HDR_MODE_KEEP_HDR
             return VideoExportPolicy(hdrMode, optimizeStartTrim, forceVideoEncoding)
         }

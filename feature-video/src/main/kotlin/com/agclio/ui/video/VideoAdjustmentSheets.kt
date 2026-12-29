@@ -92,12 +92,16 @@ internal fun VideoAspectSheet(
     cropFitMode: CropFitMode,
     cropRect: CropRect? = null,
     scale: Float = 1f,
+    flipHorizontal: Boolean = false,
+    flipVertical: Boolean = false,
     showSafeZone: Boolean,
     isAutoReframing: Boolean,
     onSelectAspect: (AspectRatio) -> Unit,
     onSelectCropPreset: (CropPreset) -> Unit,
     onSelectCropFitMode: (CropFitMode) -> Unit,
     onApplyCustomCrop: (CropRect?, Float) -> Unit = { _, _ -> },
+    onToggleFlipHorizontal: (Boolean) -> Unit = {},
+    onToggleFlipVertical: (Boolean) -> Unit = {},
     onRunAutoReframe: () -> Unit,
     onToggleSafeZone: (Boolean) -> Unit,
     onDismiss: () -> Unit,
@@ -196,6 +200,18 @@ internal fun VideoAspectSheet(
                         )
                     }
                 }
+                SheetRowDivider()
+                UniformToggleRow(
+                    title = "画面左右镜像（前置自拍矫正）",
+                    checked = flipHorizontal,
+                    onCheckedChange = onToggleFlipHorizontal,
+                )
+                SheetRowDivider()
+                UniformToggleRow(
+                    title = "画面上下翻转",
+                    checked = flipVertical,
+                    onCheckedChange = onToggleFlipVertical,
+                )
                 SheetRowDivider()
                 UniformToggleRow(
                     title = "安全区参考线",

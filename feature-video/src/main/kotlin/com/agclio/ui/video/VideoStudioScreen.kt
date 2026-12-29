@@ -384,6 +384,8 @@ fun VideoStudioScreen(
                 cropFitMode = firstSeg?.cropFitMode ?: CropFitMode.FILL,
                 cropRect = firstSeg?.cropRect,
                 scale = firstSeg?.scale ?: 1f,
+                flipHorizontal = firstSeg?.flipHorizontal ?: false,
+                flipVertical = firstSeg?.flipVertical ?: false,
                 showSafeZone = state.showSafeZone,
                 isAutoReframing = state.isAutoReframing,
                 onSelectAspect = controller::setAspectRatio,
@@ -393,6 +395,12 @@ fun VideoStudioScreen(
                 onSelectCropFitMode = controller::setCropFitMode,
                 onApplyCustomCrop = { rect, scale ->
                     controller.setCustomCrop(rect, scale, firstSeg?.cropFitMode)
+                },
+                onToggleFlipHorizontal = { enabled ->
+                    controller.setFlipTransform(flipHorizontal = enabled)
+                },
+                onToggleFlipVertical = { enabled ->
+                    controller.setFlipTransform(flipVertical = enabled)
                 },
                 onRunAutoReframe = { controller.runAutoReframe(AspectRatio.PORTRAIT_9X16) },
                 onToggleSafeZone = controller::setShowSafeZone,

@@ -176,7 +176,11 @@ object Media3VideoEngine {
      * NDC translation to `±(scale - 1)` so black edges can never appear.
      */
     internal fun buildPunchInMatrix(scale: Float, focusX: Float, focusY: Float): Matrix {
-        val s = scale.coerceIn(1.0f, 1.25f)
+        val s = scale.coerceIn(0.5f, 3.0f)
+        if (s <= 1.0f) {
+            // Zoom-out: keep frame centered inside the target canvas without off-center drift.
+            return Matrix().apply { postScale(s, s) }
+        }
         val maxShift = (s - 1.0f).coerceAtLeast(0f)
         // Media3 NDC: x in [-1, 1] left->right, y in [-1, 1] bottom->top.
         val ndcFocusX = (focusX.coerceIn(0f, 1f) * 2f) - 1f
@@ -267,8 +271,12 @@ object Media3VideoEngine {
             val dstRatio = outW.toFloat() / outH.toFloat()
             val horizontalCropSlack = if (srcRatio > dstRatio * 1.02f) (srcRatio / dstRatio) - 1f else 0f
 
-            if (seg.rotationDegrees % 360 != 0) {
+            if (seg.rotationDegrees % 360 != 0 || seg.flipHorizontal || seg.flipVertical) {
                 videoEffects += ScaleAndRotateTransformation.Builder()
+                    .setScale(
+                        if (seg.flipHorizontal) -1f else 1f,
+                        if (seg.flipVertical) -1f else 1f,
+                    )
                     .setRotationDegrees(seg.rotationDegrees.toFloat())
                     .build()
             }
@@ -304,7 +312,7 @@ object Media3VideoEngine {
             if (outW != assetProbe.width || outH != assetProbe.height || cropRect != null || useFitLetterbox) {
                 videoEffects += Presentation.createForWidthAndHeight(outW, outH, presentationLayout)
             }
-            if (seg.scale > 1.005f) {
+            if (abs(seg.scale - 1f) > 0.005f) {
                 val matrix = buildPunchInMatrix(seg.scale, seg.focusX, seg.focusY)
                 videoEffects += MatrixTransformation { _ -> matrix }
             }

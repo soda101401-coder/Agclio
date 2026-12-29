@@ -372,7 +372,7 @@ internal fun FreeCropControlsSection(
     var insetY by remember(cropRect) {
         mutableFloatStateOf(((initialRect.top + (1f - initialRect.bottom)) * 0.5f).coerceIn(0f, 0.35f))
     }
-    var draftScale by remember(scale) { mutableFloatStateOf(scale.coerceIn(1f, 2f)) }
+    var draftScale by remember(scale) { mutableFloatStateOf(scale.coerceIn(0.5f, 3f)) }
 
     fun commit() {
         val rect = if (insetX < 0.005f && insetY < 0.005f) {
@@ -412,14 +412,14 @@ internal fun FreeCropControlsSection(
         )
         SheetRowDivider()
         LabeledSliderRow(
-            label = "主画面缩放",
+            label = "主画面缩放（缩小↔放大）",
             valueText = String.format("%.2fx", draftScale),
             value = draftScale,
-            valueRange = 1f..2f,
+            valueRange = 0.5f..3f,
             onValueChange = { draftScale = it },
             onValueChangeFinished = ::commit,
         )
-        if (insetX > 0.005f || insetY > 0.005f || draftScale > 1.01f) {
+        if (insetX > 0.005f || insetY > 0.005f || kotlin.math.abs(draftScale - 1f) > 0.01f) {
             SheetRowDivider()
             Row(
                 modifier = Modifier

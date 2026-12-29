@@ -434,6 +434,8 @@ pub fn build_plan_with_assets(
             volume: 1.0,
             muted: false,
             rotation_degrees: 0,
+            flip_horizontal: false,
+            flip_vertical: false,
             color_grade: None,
             transition_in: None,
             transition_out: None,
@@ -708,6 +710,8 @@ fn apply_clip_ops(
                     volume: volume.clamp(0.0, 2.0),
                     muted: *muted || !asset.probe.has_audio,
                     rotation_degrees: 0,
+            flip_horizontal: false,
+            flip_vertical: false,
                     color_grade: color_grade.clone().filter(|g| !g.is_identity()),
                     transition_in: clamp_transition(*transition_in),
                     transition_out: clamp_transition(*transition_out),
@@ -833,6 +837,8 @@ fn apply_clip_ops(
                             volume: if *keep_primary_audio { 0.0 } else { 1.0 },
                             muted: *keep_primary_audio || !asset.probe.has_audio,
                             rotation_degrees: 0,
+            flip_horizontal: false,
+            flip_vertical: false,
                             color_grade: None,
                             transition_in: clamp_transition(*transition_in),
                             transition_out: clamp_transition(*transition_out),
@@ -928,10 +934,12 @@ fn apply_clip_ops(
                 focus_x,
                 focus_y,
                 rotation_degrees,
+                flip_horizontal,
+                flip_vertical,
             } => {
                 let apply = |seg: &mut KeptSegment| {
                     if let Some(s) = scale {
-                        seg.scale = s.clamp(1.0, 2.5);
+                        seg.scale = s.clamp(0.5, 3.0);
                     }
                     if let Some(fx) = focus_x {
                         seg.focus_x = fx.clamp(0.0, 1.0);
@@ -941,6 +949,12 @@ fn apply_clip_ops(
                     }
                     if let Some(rot) = rotation_degrees {
                         seg.rotation_degrees = ((rot % 360) + 360) % 360;
+                    }
+                    if let Some(fh) = flip_horizontal {
+                        seg.flip_horizontal = *fh;
+                    }
+                    if let Some(fv) = flip_vertical {
+                        seg.flip_vertical = *fv;
                     }
                 };
                 match segment_index {
@@ -1159,6 +1173,8 @@ fn apply_clip_ops(
                             focus_x: 0.5,
                             focus_y: 0.38,
                             rotation_degrees: 0,
+            flip_horizontal: false,
+            flip_vertical: false,
                             speed: seg_speed,
                             speed_changes: Vec::new(),
                             volume: if muted { 0.0 } else { 1.0 },

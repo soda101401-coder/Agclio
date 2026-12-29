@@ -532,6 +532,8 @@ sealed interface ClipEditOp {
         val focusX: Float? = null,
         val focusY: Float? = null,
         val rotationDegrees: Int? = null,
+        val flipHorizontal: Boolean? = null,
+        val flipVertical: Boolean? = null,
     ) : ClipEditOp
 
     @Serializable
@@ -795,6 +797,8 @@ data class KeptSegment(
     val volume: Float = 1f,
     val muted: Boolean = false,
     val rotationDegrees: Int = 0,
+    val flipHorizontal: Boolean = false,
+    val flipVertical: Boolean = false,
     val colorGrade: ColorGrade? = null,
     val transitionIn: ClipTransition? = null,
     val transitionOut: ClipTransition? = null,
