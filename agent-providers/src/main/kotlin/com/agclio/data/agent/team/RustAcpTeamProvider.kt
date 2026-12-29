@@ -23,7 +23,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -118,16 +117,14 @@ internal class RustAcpTeamProvider(
             )
             // An ACP agent may perform this assigned task without HTTP MCP. Do not inject
             // a transport it didn't negotiate and don't infer that stdio implies HTTP.
-            val servers = JsonArray(listOfNotNull(
-                request.teamMcpEndpoint?.takeIf { lease.supportsHttpMcp }?.let(::teamMcpAcpEntry),
-            ))
-            val created = wire.create(servers)
+            val scopedTeam = request.teamMcpEndpoint?.takeIf { lease.supportsHttpMcp }?.let(::teamMcpAcpEntry)
+            val created = wire.create(scopedTeam)
             wire.selectModel(created, request.profile.modelId)
-            if(servers.isNotEmpty())wire.attachScopedTeam(created.key,checkNotNull(request.teamMcpEndpoint))
+            if(scopedTeam != null)wire.attachScopedTeam(created.key,checkNotNull(request.teamMcpEndpoint))
             val child = AcpTeamChild(
-                wire, created.key, closed, live, {try{if(servers.isNotEmpty())wire.releaseScopedTeam(created.key)}finally{lease.release()}},
+                wire, created.key, closed, live, {try{if(scopedTeam != null)wire.releaseScopedTeam(created.key)}finally{lease.release()}},
                 TeamNativeOwner(binding.profile, "acp",created.key.conversationId,lease.runtimeId,executionId=lease.executionId),
-                capabilities.copy(supportsSteer = lease.supportsSteering, supportsMultiHop = servers.isNotEmpty()),
+                capabilities.copy(supportsSteer = lease.supportsSteering, supportsMultiHop = scopedTeam != null),
             )
             keep = true
             return child

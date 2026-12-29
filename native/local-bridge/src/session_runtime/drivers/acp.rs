@@ -28,6 +28,8 @@ mod prompt;
 mod native_draft;
 #[path = "acp_phone_setup.rs"]
 mod phone_setup;
+#[path = "acp_mcp_setup.rs"]
+mod mcp_setup;
 
 #[derive(Clone)]
 pub struct AcpDriver {
@@ -82,29 +84,6 @@ impl AcpDriver {
         }
     }
 
-    fn configured_mcp_servers(&self, params: &Value, provider: Option<&str>, runtime_id: Option<&str>) -> Result<Vec<Value>, DriverError> {
-        if let Some(explicit) = params.get("mcpServers") {
-            return explicit.as_array().cloned().ok_or_else(|| DriverError::bad_request("ACP mcpServers must be an array"));
-        }
-        let (Some(home), Some(provider), Some(runtime_id)) = (self.home_dir.as_ref(), provider, runtime_id) else { return Ok(Vec::new()) };
-        let registry = crate::services::acp_discovery::AcpDiscoveryService::new(home.clone()).load_registry().map_err(Self::map_io_err)?;
-        Ok(registry.providers.into_iter().find(|config| config.id == provider && config.enabled && config.detected_runtime_id.as_deref().is_none_or(|id| id == runtime_id)).map(|config| config.mcp_servers).unwrap_or_default())
-    }
-
-    async fn shared_mcp_servers(&self,ctx:&DriverContext,params:&Value,provider:Option<&str>,runtime:Option<&str>,session:Option<&str>,execution:Option<&str>)->Result<Vec<Value>,DriverError>{
-        let existing=self.configured_mcp_servers(params,provider,runtime)?;
-        let (Some(runtime),Some(_))=(runtime,provider)else{return Ok(existing)};
-        let defs=crate::services::shared_mcp::assigned_acp(&ctx.profile,runtime).map_err(|_|DriverError::unavailable("Shared MCP catalog unavailable"))?;
-        if defs.is_empty(){return Ok(existing)}
-        let caps=self.require_host()?.channel_mcp_transports(&ctx.profile,session,execution).ok_or_else(||DriverError::unavailable("ACP native MCP capabilities not negotiated"))?;
-        let revealed=if defs.iter().any(|d|d.get("credential_v1").is_some()){
-            let receipt=ctx.request_host(crate::session_runtime::host_requests::HostRequest{provider:ProviderId::Acp,profile:ctx.profile.clone(),runtime_id:Some(runtime.to_owned()),conversation_id:session.map(str::to_owned),kind:"sharedMcpCredentials".into(),intent:json!({"definitions":defs})}).await?;
-            receipt["definitions"].as_array().cloned().ok_or_else(||DriverError::unavailable("Shared MCP credential receipt incomplete"))?
-        }else{defs.clone()};
-        crate::services::shared_mcp::validate_revealed_acp(&defs,&revealed).map_err(|_|DriverError::conflict("Shared MCP credential receipt changed"))?;
-        if crate::services::shared_mcp::assigned_acp(&ctx.profile,runtime).map_err(|_|DriverError::unavailable("Shared MCP catalog unavailable"))?!=defs{return Err(DriverError::conflict("Shared MCP assignment changed; retry before opening session"));}
-        Ok(crate::services::shared_mcp::merge_acp_servers(existing,&revealed,caps))
-    }
     fn parse_initial_config(params: &Value) -> Result<Vec<AcpInitialConfigValue>, DriverError> {
         let Some(items) = params["configOptions"].as_array() else {
             return Ok(Vec::new());

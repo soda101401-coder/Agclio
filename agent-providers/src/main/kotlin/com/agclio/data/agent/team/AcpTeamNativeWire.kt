@@ -34,14 +34,14 @@ internal class AcpTeamNativeWire(
         }
     }
 
-    suspend fun create(mcpServers: JsonArray): SessionSnapshot {
+    suspend fun create(scopedTeamMcpServer: JsonObject?): SessionSnapshot {
         requireCurrent()
         val created = client.createSession(profile, ProviderId.ACP, buildJsonObject {
             put("providerId", providerId)
             put("runtimeId", runtimeId)
             put("cwd", cwd)
             put("executionId", headers.getValue(AgclioSessionClient.INSTANCE_ID_HEADER))
-            if (mcpServers.isNotEmpty()) put("mcpServers", mcpServers)
+            scopedTeamMcpServer?.let { put("scopedTeamMcpServer", it) }
         }, extraHeaders = headers).getOrThrow()
         requireSnapshot(created, created.key)
         return created
