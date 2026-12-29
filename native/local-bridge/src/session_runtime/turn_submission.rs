@@ -153,6 +153,7 @@ pub(super) async fn create(
     if !runtime.voice.turns.allow_dispatch(&ctx.profile,voice_txn.as_deref()){resources::abort_native(home,resource,true).await;return Err(DriverError::conflict("Voice transaction ended before create"));}
     match driver.create_session(&ctx, params).await {
         Ok(snapshot) => {
+            let snapshot=super::title_generation::arm_creation(runtime,&*driver,snapshot);
             let committed=resources::finish_native(home,resource,&snapshot.key,Some(&snapshot)).await;
             Ok(CreatedSession { snapshot, resources_pending: !committed })
         }
@@ -226,6 +227,9 @@ pub(super) async fn submit_linked(
         }
         Some(f)
     }else{None};
+    let title_description=if link.is_none() && delivery_mode != Some(DeliveryMode::Steer) && driver.supports_automatic_title() {
+        super::title_generation::description_for_new_session(&runtime.store,&key,&input)
+    } else { None };
     // Fingerprint above covers the original frozen intent, not its provider-specific projection.
     if provider != ProviderId::Acp && params["agclioComposer"]["firstTurn"] == true {
         let cwd=runtime.store.inspect_snapshot(&key,|s|s.canonical_meta.cwd.clone()).flatten();
@@ -319,6 +323,9 @@ pub(super) async fn submit_linked(
             else if durable {
                 runtime.memory_jobs.accept(memory_job,&result);
                 if let Some(receipt) = recall { runtime.memory_recall.accept(receipt); }
+                if let Some(description)=title_description {
+                    super::title_generation::after_accepted(runtime,&ctx,&key,driver.clone(),description);
+                }
             } else { runtime.memory_jobs.rejected(memory_job,false); }
             let after=runtime.store.snapshot(&key);
             let committed=resources::finish_native(home,resource,&key,after.as_ref().or(resource_snapshot.as_ref())).await;

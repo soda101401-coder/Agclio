@@ -779,6 +779,28 @@ impl ProviderDriver for ClaudeDriver {
         })
     }
 
+    fn supports_automatic_title(&self) -> bool { true }
+
+    fn automatic_title<'a>(&'a self,ctx:&'a DriverContext,key:&'a SessionKey,description:&'a str)
+        -> Option<BoxFuture<'a,Result<Option<String>,DriverError>>> {
+        Some(Box::pin(async move {
+            let generation=self.confirm_runtime_owner(ctx,key,false).await?;
+            // Native SDK metadata generation; no main-session user/assistant message.
+            // Request a suggestion so a concurrent user rename still wins.
+            let receipt=self.host().session_control_at(&key.conversation_id,generation,
+                json!({"subtype":"generate_session_title","description":description,"persist":false}),
+                Duration::from_secs(30)).await.map_err(map_io_err)?;
+            if self.confirm_runtime_owner(ctx,key,false).await? != generation {
+                return Err(DriverError::conflict("Claude title generation owner changed"));
+            }
+            if receipt["subtype"]!="success" {
+                return Err(DriverError::unavailable(receipt["error"].as_str().unwrap_or("Claude title request rejected")));
+            }
+            Ok(receipt["response"]["title"].as_str().map(str::trim)
+                .filter(|title| !title.is_empty()).map(str::to_owned))
+        }))
+    }
+
     fn rename_session<'a>(
         &'a self,
         ctx: &'a DriverContext,

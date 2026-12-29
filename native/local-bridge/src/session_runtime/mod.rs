@@ -29,6 +29,7 @@ mod voice_worker_source;
 mod voice_worker_link;
 mod turn_receipts;
 mod turn_submission;
+mod title_generation;
 mod memory_jobs;
 mod memory_recall;
 mod github_ci;
@@ -1426,7 +1427,7 @@ async fn dispatch_command(
                     runtime.store.apply_delta(
                         &key,
                         types::SessionDelta::NativeExtPatched {
-                            patch: json!({ "title": title }),
+                            patch: title_generation::manual_rename_patch(&runtime.store,&key,&title),
                         },
                     );
                     if let Some(sync) = runtime.store.sync() {

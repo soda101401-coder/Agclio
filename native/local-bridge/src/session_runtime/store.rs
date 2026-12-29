@@ -350,6 +350,21 @@ impl SessionStore {
             if expected.is_some_and(|revision| revision != slot.snapshot.revision) {
                 return None;
             }
+            // A native refresh replaces protocol data, not the local once-only
+            // metadata request receipt or a user-rename cancellation.
+            if let Some(title_attempt)=slot.snapshot.native_ext.get("automaticTitle") {
+                if !snapshot.native_ext.is_object() {snapshot.native_ext=serde_json::json!({});}
+                snapshot.native_ext["automaticTitle"]=title_attempt.clone();
+                if matches!(title_attempt["state"].as_str(),Some("generated"|"manual"))
+                    && super::title_generation::actual_title(&snapshot).is_none()
+                {
+                    // Keep the previously acknowledged name only while the
+                    // replacement has no native name; a real native change wins.
+                    if let Some(title)=super::title_generation::actual_title(&slot.snapshot) {
+                        snapshot.native_ext["title"]=serde_json::json!(title);
+                    }
+                }
+            }
             let next_rev = slot.snapshot.revision.max(snapshot.revision).saturating_add(1);
             let ts = now_ms();
             snapshot.bridge_epoch = epoch;

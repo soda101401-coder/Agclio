@@ -243,6 +243,13 @@ pub trait ProviderDriver: Send + Sync {
         ctx: &'a DriverContext,
     ) -> BoxFuture<'a, Result<Vec<SessionSummary>, DriverError>>;
 
+    /// Existing native, isolated text-generation path. Native automatic naming
+    /// providers need no additional request.
+    fn supports_automatic_title(&self) -> bool { false }
+
+    fn automatic_title<'a>(&'a self, _ctx:&'a DriverContext, _key:&'a SessionKey, _description:&'a str)
+        -> Option<BoxFuture<'a,Result<Option<String>,DriverError>>> { None }
+
     fn create_session<'a>(
         &'a self,
         ctx: &'a DriverContext,
