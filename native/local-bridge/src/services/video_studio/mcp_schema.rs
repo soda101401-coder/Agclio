@@ -12,11 +12,12 @@ pub(super) fn tool_definitions() -> Value {
         json!(
         {
             "name": "video_session",
-            "description": "Discover saved video editing sessions (list/latest), register extra media assets (add_asset), synthesize narration voiceover directly onto the timeline (synthesize_voiceover, also returning usable shot summaries), or roll back / switch active plan version (undo/select_version).",
+            "description": "Discover, rename, or delete saved video editing drafts (list/latest/rename/delete), register extra media assets (add_asset), synthesize narration voiceover directly onto the timeline (synthesize_voiceover, also returning usable shot summaries), or roll back / switch active plan version (undo/select_version).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "action": { "type": "string", "enum": ["list", "latest", "add_asset", "synthesize_voiceover", "undo", "select_version"] },
+                    "action": { "type": "string", "enum": ["list", "latest", "rename", "delete", "add_asset", "synthesize_voiceover", "undo", "select_version"] },
+                    "title": { "type": "string", "description": "Custom draft title (max 80 chars; empty string clears back to fileName) when action is rename." },
                     "planId": { "type": "string", "description": "Optional session plan ID (defaults to latest active session)." },
                     "version": { "type": "integer", "description": "1-based version number to activate when action is select_version." },
                     "asset": { "type": "object", "description": "Media asset to register when action is add_asset ({assetId, kind: video|image|audio, probe, label, audioProfile})." },

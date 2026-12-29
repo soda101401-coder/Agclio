@@ -90,6 +90,7 @@ enum class VideoStudioSheet {
     LINK_IMPORT,
     AI_EDIT,
     TREND_BROWSER,
+    DRAFTS,
 }
 
 @Immutable
@@ -590,6 +591,101 @@ class VideoStudioController(
             } catch (failure: Exception) {
                 if (operations.isCurrent(revision)) state = state.copy(isApplyingPatch = false,
                     errorMessage = failure.message ?: "恢复剪辑工程失败")
+            }
+        }
+    }
+
+    fun renameSession(planId: String, newTitle: String) {
+        val previous = recentScope ?: sessionScope
+        scope.launch {
+            try {
+                val owner = if (previous != null) selectedScope(previous) else pipeline.captureScope()
+                check(pipeline.isCurrentScope(owner)) { "视频服务所属环境已切换，请重试。" }
+                val updated = pipeline.renameSession(
+                    planId = planId,
+                    title = newTitle.trim().ifEmpty { null },
+                    scope = owner,
+                )
+                if (pipeline.isCurrentScope(owner)) {
+                    recentScope = owner
+                    val nextList = state.recentSessions.map { existing ->
+                        if (existing.planId == planId) updated else existing
+                    }.sortedByDescending { it.updatedAtMs }
+                    state = state.copy(
+                        recentSessions = nextList,
+                        syncBannerMessage = "已重命名草稿",
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                state = state.copy(errorMessage = failure.message ?: "重命名草稿失败")
+            }
+        }
+    }
+
+    fun deleteSession(planId: String) {
+        val previous = recentScope ?: sessionScope
+        val deletingActive = state.plan?.planId == planId
+        scope.launch {
+            try {
+                val owner = if (previous != null) selectedScope(previous) else pipeline.captureScope()
+                check(pipeline.isCurrentScope(owner)) { "视频服务所属环境已切换，请重试。" }
+                pipeline.deleteSession(planId = planId, scope = owner)
+                if (!pipeline.isCurrentScope(owner)) return@launch
+                recentScope = owner
+                val remaining = state.recentSessions.filterNot { it.planId == planId }
+                if (deletingActive) {
+                    beginOperation()
+                    exportRevision++
+                    exportJob?.cancel()
+                    storyboardJob?.cancel()
+                    indexJob?.cancel()
+                    sliceJob?.cancel()
+                    saveGalleryJob?.cancel()
+                    sessionScope = null
+                    state = state.copy(
+                        sourceUri = null,
+                        plan = null,
+                        activeVersion = 0,
+                        versionCount = 0,
+                        parentVersion = null,
+                        request = EditRequest(),
+                        currentSourceMs = 0L,
+                        isPlaying = false,
+                        isComparingOriginal = false,
+                        ingestStage = null,
+                        isApplyingPatch = false,
+                        quotedTokenIds = emptySet(),
+                        activeSheet = VideoStudioSheet.NONE,
+                        exportState = null,
+                        savedToGalleryMessage = null,
+                        audioSkippedReason = null,
+                        errorMessage = null,
+                        syncBannerMessage = "已删除草稿",
+                        workspaceTab = VideoStudioWorkspaceTab.TRANSCRIPT,
+                        shotCards = emptyList(),
+                        shotSheet = null,
+                        contactSheetCount = 0,
+                        replacingEntryId = null,
+                        isAutoReframing = false,
+                        isAddingAsset = false,
+                        isSynthesizingVoiceover = false,
+                        isIndexingShots = false,
+                        indexProgressLabel = null,
+                        isSlicingExport = false,
+                        recentSessions = remaining,
+                    )
+                } else {
+                    state = state.copy(
+                        recentSessions = remaining,
+                        syncBannerMessage = "已删除草稿",
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                state = state.copy(errorMessage = failure.message ?: "删除草稿失败")
             }
         }
     }

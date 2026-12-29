@@ -100,6 +100,7 @@ class VideoBridgeClient(
     @Serializable
     data class SessionSummary(
         val planId: String,
+        val title: String? = null,
         val fileName: String = "",
         val contentUri: String? = null,
         val activeVersion: Int = 1,
@@ -113,6 +114,30 @@ class VideoBridgeClient(
         val aspectRatio: AspectRatio = AspectRatio.PORTRAIT_9X16,
         val captionPreset: CaptionPreset = CaptionPreset.CLEAN,
         val updatedAtMs: Long = 0L,
+    ) {
+        val displayTitle: String
+            get() = title?.trim()?.takeIf { it.isNotEmpty() }
+                ?: fileName.ifBlank { "工程 ${planId.take(8)}" }
+    }
+
+    @Serializable
+    private data class RenameSessionPayload(
+        val title: String? = null,
+    )
+
+    @Serializable
+    private data class RenameSessionEnvelope(
+        val success: Boolean = false,
+        val session: SessionSummary? = null,
+        val error: String? = null,
+    )
+
+    @Serializable
+    private data class DeleteSessionEnvelope(
+        val success: Boolean = false,
+        val planId: String? = null,
+        val deleted: Boolean = false,
+        val error: String? = null,
     )
 
     @Serializable
@@ -328,6 +353,36 @@ class VideoBridgeClient(
         getJson<PlanEnvelope>("${captured.baseUrl}/api/video/sessions/$planId", captured.headers).snapshot()
     }
 
+    suspend fun renameSession(
+        planId: String,
+        title: String?,
+        scope: Scope? = null,
+    ): SessionSummary = scoped(scope) { captured ->
+        val env = patchJson<RenameSessionEnvelope>(
+            "${captured.baseUrl}/api/video/sessions/$planId",
+            captured.headers,
+            json.encodeToString(RenameSessionPayload(title = title)),
+        )
+        if (!env.success || env.session == null) {
+            throw IOException(env.error ?: "重命名草稿失败")
+        }
+        env.session
+    }
+
+    suspend fun deleteSession(
+        planId: String,
+        scope: Scope? = null,
+    ): Boolean = scoped(scope) { captured ->
+        val env = deleteJson<DeleteSessionEnvelope>(
+            "${captured.baseUrl}/api/video/sessions/$planId",
+            captured.headers,
+        )
+        if (!env.success) {
+            throw IOException(env.error ?: "删除草稿失败")
+        }
+        env.deleted
+    }
+
     suspend fun applyPatchSnapshot(planId: String, patch: EditPatch, scope: Scope? = null): SessionSnapshot =
         scoped(scope) { captured ->
             postJson<PlanEnvelope>("${captured.baseUrl}/api/video/sessions/$planId/plan", captured.headers,
@@ -498,6 +553,32 @@ class VideoBridgeClient(
             .url(url)
             .apply { headers.forEach { (k, v) -> header(k, v) } }
             .post(bodyJson.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful && raw.isBlank()) {
+                throw IOException("HTTP ${resp.code} from $url")
+            }
+            return try {
+                json.decodeFromString(raw)
+            } catch (err: Exception) {
+                if (!resp.isSuccessful) {
+                    throw IOException("HTTP ${resp.code}: ${raw.take(240)}", err)
+                }
+                throw err
+            }
+        }
+    }
+
+    private inline fun <reified T> patchJson(
+        url: String,
+        headers: Map<String, String>,
+        bodyJson: String,
+    ): T {
+        val req = Request.Builder()
+            .url(url)
+            .apply { headers.forEach { (k, v) -> header(k, v) } }
+            .patch(bodyJson.toRequestBody(JSON_MEDIA_TYPE))
             .build()
         httpClient.newCall(req).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()

@@ -131,6 +131,17 @@ class VideoStudioPipeline(
 
     suspend fun listSessions(scope: VideoBridgeClient.Scope? = null) = bridgeClient.listSessions(scope)
 
+    suspend fun renameSession(
+        planId: String,
+        title: String?,
+        scope: VideoBridgeClient.Scope? = null,
+    ): VideoBridgeClient.SessionSummary = bridgeClient.renameSession(planId, title, scope)
+
+    suspend fun deleteSession(
+        planId: String,
+        scope: VideoBridgeClient.Scope? = null,
+    ): Boolean = bridgeClient.deleteSession(planId, scope)
+
     suspend fun addAssetFromUri(
         planId: String,
         uri: Uri,

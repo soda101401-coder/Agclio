@@ -164,6 +164,7 @@ fun VideoStudioScreen(
         VideoStudioTopBar(
             state = state,
             onBack = onNavigateBack,
+            onOpenDrafts = { controller.openSheet(VideoStudioSheet.DRAFTS) },
             onOpenTrendBrowser = { controller.openSheet(VideoStudioSheet.TREND_BROWSER) },
             onUndo = controller::undoVersion,
             onOpenExport = { controller.openSheet(VideoStudioSheet.EXPORT) },
@@ -244,6 +245,7 @@ fun VideoStudioScreen(
                     preferCloudAsr = state.preferCloudAsr,
                     recentSessions = state.recentSessions,
                     onResumeSession = controller::openSession,
+                    onOpenDrafts = { controller.openSheet(VideoStudioSheet.DRAFTS) },
                     onPickVideo = launchPicker,
                     onOpenLinkImport = { controller.openSheet(VideoStudioSheet.LINK_IMPORT) },
                     onOpenTrendBrowser = { controller.openSheet(VideoStudioSheet.TREND_BROWSER) },
@@ -587,6 +589,17 @@ fun VideoStudioScreen(
                 onDismiss = controller::dismissSheet,
             )
         }
+        VideoStudioSheet.DRAFTS -> {
+            VideoDraftsSheet(
+                sessions = state.recentSessions,
+                activePlanId = state.plan?.planId,
+                isBusy = state.isApplyingPatch,
+                onOpenSession = controller::openSession,
+                onRenameSession = controller::renameSession,
+                onDeleteSession = controller::deleteSession,
+                onDismiss = controller::dismissSheet,
+            )
+        }
         VideoStudioSheet.NONE -> Unit
     }
 }
@@ -595,6 +608,7 @@ fun VideoStudioScreen(
 private fun VideoStudioTopBar(
     state: VideoStudioUiState,
     onBack: () -> Unit,
+    onOpenDrafts: () -> Unit,
     onOpenTrendBrowser: () -> Unit,
     onUndo: () -> Unit,
     onOpenExport: () -> Unit,
@@ -651,6 +665,14 @@ private fun VideoStudioTopBar(
             }
         }
 
+        if (state.recentSessions.isNotEmpty()) {
+            DsTopBarIconButton(
+                icon = DsRoundedIcons.Folder,
+                contentDescription = "草稿箱",
+                onClick = onOpenDrafts,
+            )
+        }
+
         DsTopBarIconButton(
             icon = DsRoundedIcons.Search,
             contentDescription = "热点浏览器",
@@ -682,6 +704,7 @@ private fun VideoEmptyImportStage(
     preferCloudAsr: Boolean,
     recentSessions: List<VideoBridgeClient.SessionSummary>,
     onResumeSession: (VideoBridgeClient.SessionSummary) -> Unit,
+    onOpenDrafts: () -> Unit,
     onPickVideo: () -> Unit,
     onOpenLinkImport: () -> Unit,
     onOpenTrendBrowser: () -> Unit,
@@ -756,23 +779,34 @@ private fun VideoEmptyImportStage(
             )
         }
 
-        if (resumable.isNotEmpty()) {
+        if (recentSessions.isNotEmpty()) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
             ) {
-                DsSectionHeader("继续上次工程")
-                DsSettingsGroup(count = resumable.size) { index ->
-                    val item = resumable[index]
-                    val title = item.fileName.ifBlank { "工程 ${item.planId.take(8)}" }
-                    val out = VideoStudioUiLogic.formatShortDuration(item.outputDurationMs)
-                    val subtitle = "v${item.activeVersion} · $out · ${item.segmentCount} 段"
-                    DsSettingsRow(
-                        title = title,
-                        subtitle = subtitle,
-                        onClick = { onResumeSession(item) },
-                        showChevron = true,
-                    )
+                DsSectionHeader(
+                    title = "继续上次工程",
+                    trailingAction = {
+                        DsButton(
+                            text = "全部草稿 (${recentSessions.size})",
+                            onClick = onOpenDrafts,
+                            kind = DsButtonKind.TEXT,
+                            size = DsButtonSize.COMPACT,
+                        )
+                    },
+                )
+                if (resumable.isNotEmpty()) {
+                    DsSettingsGroup(count = resumable.size) { index ->
+                        val item = resumable[index]
+                        val out = VideoStudioUiLogic.formatShortDuration(item.outputDurationMs)
+                        val subtitle = "v${item.activeVersion} · $out · ${item.segmentCount} 段"
+                        DsSettingsRow(
+                            title = item.displayTitle,
+                            subtitle = subtitle,
+                            onClick = { onResumeSession(item) },
+                            showChevron = true,
+                        )
+                    }
                 }
             }
         }

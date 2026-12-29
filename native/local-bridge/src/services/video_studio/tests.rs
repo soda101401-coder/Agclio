@@ -38,6 +38,7 @@ pub(super) async fn seed(state: &VideoStudioState, plan_id: &str) {
     let plan = build_plan(plan_id.to_owned(), 1, &probe, &transcript, &EditRequest::default());
     let record = SessionRecord {
         plan_id: plan_id.to_owned(),
+        title: None,
         probe,
         assets: Vec::new(),
         transcript,
@@ -1117,4 +1118,97 @@ async fn mcp_fast_path_brief_with_sheets_and_batched_upsert_sheet_compile() {
     assert_eq!(combo_json["version"], 2);
     assert_eq!(combo_json["activeVersion"], 2);
     assert!(combo_json.get("diff").is_some());
+}
+
+    assert_eq!(loaded.len(), 1);
+    assert_eq!(loaded[0].jpeg_base64, sample_b64);
+}
+
+
+#[tokio::test]
+async fn rename_and_delete_session_cleans_up_json_and_contact_sheet_blobs() {
+    use base64::Engine as _;
+    let dir = tempfile::tempdir().unwrap();
+    let state = test_state(dir.path());
+    seed(&state, "vp_draft_mgmt").await;
+
+    // Attach an externalized contact sheet so we can verify recursive cleanup on delete.
+    let sample_b64 = base64::engine::general_purpose::STANDARD.encode(b"\xff\xd8\xff\xe0draftjpg");
+    let sheet = agclio_video_plan::ContactSheetArtifact {
+        sheet_id: "sheet_01".to_owned(),
+        asset_id: Some("primary".to_owned()),
+        sampling_mode: agclio_video_plan::ShotSamplingMode::Auto,
+        cols: 3,
+        rows: 3,
+        width: 960,
+        height: 1704,
+        mime_type: "image/jpeg".to_owned(),
+        jpeg_base64: sample_b64,
+        cells: vec![],
+        created_at_ms: 1_700_000_000_000,
+    };
+    storyboard::save_contact_sheets_core(&state, "vp_draft_mgmt", vec![sheet], true)
+        .await
+        .unwrap();
+
+    let json_path = state.store_dir.join("vp_draft_mgmt.json");
+    let sheets_dir = state.store_dir.join("vp_draft_mgmt_sheets");
+    assert!(json_path.is_file());
+    assert!(sheets_dir.join("sheet_01.jpg").is_file());
+
+    // Rename via MCP tool
+    let rename_resp = mcp::handle_mcp_tool(
+        &state,
+        json!(11),
+        "video_session",
+        json!({ "action": "rename", "planId": "vp_draft_mgmt", "title": "  夏季新品混剪  " }),
+    )
+    .await;
+    let rename_bytes = axum::body::to_bytes(rename_resp.into_body(), 1024 * 1024).await.unwrap();
+    let rename_v: Value = serde_json::from_slice(&rename_bytes).unwrap();
+    assert_eq!(rename_v["result"]["isError"], Value::Bool(false));
+    let summary_text = rename_v["result"]["content"][0]["text"].as_str().unwrap();
+    let summary_v: Value = serde_json::from_str(summary_text).unwrap();
+    assert_eq!(summary_v["title"], Value::String("夏季新品混剪".to_owned()));
+
+    let summaries = list_session_summaries(&state).await;
+    assert_eq!(summaries.len(), 1);
+    assert_eq!(summaries[0].title.as_deref(), Some("夏季新品混剪"));
+
+    // Blank title clears custom title back to None
+    let cleared = rename_session_core(&state, "vp_draft_mgmt", Some("   ".to_owned()))
+        .await
+        .unwrap();
+    assert!(cleared.title.is_none());
+
+    // Delete without explicit planId must be rejected
+    let bad_del_resp = mcp::handle_mcp_tool(
+        &state,
+        json!(12),
+        "video_session",
+        json!({ "action": "delete" }),
+    )
+    .await;
+    let bad_del_bytes = axum::body::to_bytes(bad_del_resp.into_body(), 1024 * 1024).await.unwrap();
+    let bad_del_v: Value = serde_json::from_slice(&bad_del_bytes).unwrap();
+    assert_eq!(bad_del_v["result"]["isError"], Value::Bool(true));
+
+    // Delete with explicit planId removes session JSON + externalized _sheets directory
+    let del_resp = mcp::handle_mcp_tool(
+        &state,
+        json!(13),
+        "video_session",
+        json!({ "action": "delete", "planId": "vp_draft_mgmt" }),
+    )
+    .await;
+    let del_bytes = axum::body::to_bytes(del_resp.into_body(), 1024 * 1024).await.unwrap();
+    let del_v: Value = serde_json::from_slice(&del_bytes).unwrap();
+    assert_eq!(del_v["result"]["isError"], Value::Bool(false));
+    assert!(!json_path.exists());
+    assert!(!sheets_dir.exists());
+    assert!(list_session_summaries(&state).await.is_empty());
+
+    // Second delete returns 404 Not Found
+    let err = delete_session_core(&state, "vp_draft_mgmt").await.unwrap_err();
+    assert_eq!(err.0, StatusCode::NOT_FOUND);
 }

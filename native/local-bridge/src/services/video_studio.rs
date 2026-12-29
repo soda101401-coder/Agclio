@@ -65,6 +65,8 @@ const MAX_MCP_BODY_BYTES: usize = 2 * 1024 * 1024;
 #[serde(rename_all = "camelCase")]
 pub struct SessionRecord {
     pub plan_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     pub probe: MediaProbe,
     #[serde(default)]
     pub assets: Vec<MediaAsset>,
@@ -139,6 +141,13 @@ struct CreateSessionBody {
     request: EditRequest,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RenameSessionBody {
+    #[serde(default)]
+    title: Option<String>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct AddAssetBody {
@@ -182,7 +191,10 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf, ws_hub
             "/api/video/sessions",
             get(list_sessions).post(create_session).layer(DefaultBodyLimit::max(MAX_SESSION_BODY_BYTES)),
         )
-        .route("/api/video/sessions/{plan_id}", get(get_session))
+        .route(
+            "/api/video/sessions/{plan_id}",
+            get(get_session).patch(rename_session).delete(delete_session),
+        )
         .route(
             "/api/video/sessions/{plan_id}/assets",
             post(add_session_asset).layer(DefaultBodyLimit::max(MAX_SESSION_BODY_BYTES)),
@@ -611,6 +623,8 @@ async fn activate_core(state: &VideoStudioState, id: &str, version: Option<u32>)
 #[serde(rename_all = "camelCase")]
 struct SessionSummary {
     plan_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
     file_name: String,
     content_uri: Option<String>,
     active_version: u32,
@@ -624,6 +638,114 @@ struct SessionSummary {
     aspect_ratio: agclio_video_plan::AspectRatio,
     caption_preset: agclio_video_plan::CaptionPreset,
     updated_at_ms: i64,
+}
+
+fn session_summary_from(rec: &SessionRecord) -> SessionSummary {
+    let active = rec.active_plan();
+    SessionSummary {
+        plan_id: rec.plan_id.clone(),
+        title: rec.title.clone(),
+        file_name: rec.probe.file_name.clone(),
+        content_uri: rec.probe.content_uri.clone(),
+        active_version: rec.active_version,
+        version_count: rec.versions.len(),
+        source_duration_ms: active
+            .map(|p| p.stats.source_duration_ms)
+            .unwrap_or(rec.probe.duration_ms),
+        output_duration_ms: active
+            .map(|p| p.stats.output_duration_ms)
+            .unwrap_or(rec.probe.duration_ms),
+        saved_ms: active.map(|p| p.stats.saved_ms).unwrap_or(0),
+        saved_ratio: active.map(|p| p.stats.saved_ratio).unwrap_or(0.0),
+        segment_count: active.map(|p| p.stats.segment_count).unwrap_or(0),
+        style: active
+            .map(|p| p.style)
+            .unwrap_or(agclio_video_plan::EditStyle::Natural),
+        aspect_ratio: active
+            .map(|p| p.aspect_ratio)
+            .unwrap_or(agclio_video_plan::AspectRatio::Portrait9x16),
+        caption_preset: active
+            .map(|p| p.caption_preset)
+            .unwrap_or(agclio_video_plan::CaptionPreset::Clean),
+        updated_at_ms: rec.updated_at_ms,
+    }
+}
+
+async fn rename_session_core(
+    state: &VideoStudioState,
+    plan_id: &str,
+    raw_title: Option<String>,
+) -> Result<SessionSummary, EditError> {
+    let cleaned = raw_title
+        .map(|s| s.trim().chars().take(80).collect::<String>())
+        .filter(|s| !s.is_empty());
+    let (_, summary) = transact(state, plan_id, move |loaded| {
+        let mut record = loaded
+            .ok_or_else(|| edit_error(StatusCode::NOT_FOUND, "Session not found"))?;
+        record.title = cleaned;
+        record.updated_at_ms = chrono::Utc::now().timestamp_millis();
+        let snap = snapshot(&record, record.active_version)?;
+        let summary = session_summary_from(&record);
+        Ok((record, snap, summary))
+    })
+    .await?;
+    Ok(summary)
+}
+
+async fn delete_session_core(
+    state: &VideoStudioState,
+    plan_id: &str,
+) -> Result<(), EditError> {
+    if !valid_plan_id(plan_id) {
+        return Err(edit_error(StatusCode::BAD_REQUEST, "Invalid planId"));
+    }
+    let state = state.clone();
+    let id = plan_id.to_owned();
+    tokio::spawn(async move {
+        let lock = {
+            let mut locks = state.mutations.lock().await;
+            locks
+                .entry(id.clone())
+                .or_insert_with(|| Arc::new(Mutex::new(())))
+                .clone()
+        };
+        let _write = lock.lock().await;
+        let existed_in_mem = state.sessions.lock().await.remove(&id).is_some();
+        let store_dir = state.store_dir.clone();
+        let id_disk = id.clone();
+        let existed_on_disk = tokio::task::spawn_blocking(move || -> io::Result<bool> {
+            let json_path = store_dir.join(format!("{id_disk}.json"));
+            let removed_json = match fs::remove_file(&json_path) {
+                Ok(()) => true,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+                Err(e) => return Err(e),
+            };
+            let sheets_dir = store_dir.join(format!("{id_disk}_sheets"));
+            if sheets_dir.exists() {
+                match fs::remove_dir_all(&sheets_dir) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e),
+                }
+            }
+            Ok(removed_json)
+        })
+        .await
+        .map_err(|e| edit_error(StatusCode::INTERNAL_SERVER_ERROR, format!("Delete task failed: {e}")))?
+        .map_err(|e| edit_error(StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to delete session: {e}")))?;
+
+        if !existed_in_mem && !existed_on_disk {
+            return Err(edit_error(StatusCode::NOT_FOUND, format!("Session not found: {id}")));
+        }
+        state.ws_hub.broadcast_v1(
+            "default",
+            "video.session.deleted",
+            &json!({ "planId": id }),
+        );
+        Ok(())
+    })
+    .await
+    .map_err(|e| edit_error(StatusCode::INTERNAL_SERVER_ERROR, format!("Delete transaction failed: {e}")))?
 }
 
 async fn list_session_summaries(state: &VideoStudioState) -> Vec<SessionSummary> {
@@ -642,33 +764,7 @@ async fn list_session_summaries(state: &VideoStudioState) -> Vec<SessionSummary>
     let mut summaries = Vec::with_capacity(ids.len());
     for id in ids {
         if let Ok(Some(rec)) = load_or_get_session(state, &id).await {
-            let active = rec.active_plan();
-            summaries.push(SessionSummary {
-                plan_id: rec.plan_id.clone(),
-                file_name: rec.probe.file_name.clone(),
-                content_uri: rec.probe.content_uri.clone(),
-                active_version: rec.active_version,
-                version_count: rec.versions.len(),
-                source_duration_ms: active
-                    .map(|p| p.stats.source_duration_ms)
-                    .unwrap_or(rec.probe.duration_ms),
-                output_duration_ms: active
-                    .map(|p| p.stats.output_duration_ms)
-                    .unwrap_or(rec.probe.duration_ms),
-                saved_ms: active.map(|p| p.stats.saved_ms).unwrap_or(0),
-                saved_ratio: active.map(|p| p.stats.saved_ratio).unwrap_or(0.0),
-                segment_count: active.map(|p| p.stats.segment_count).unwrap_or(0),
-                style: active
-                    .map(|p| p.style)
-                    .unwrap_or(agclio_video_plan::EditStyle::Natural),
-                aspect_ratio: active
-                    .map(|p| p.aspect_ratio)
-                    .unwrap_or(agclio_video_plan::AspectRatio::Portrait9x16),
-                caption_preset: active
-                    .map(|p| p.caption_preset)
-                    .unwrap_or(agclio_video_plan::CaptionPreset::Clean),
-                updated_at_ms: rec.updated_at_ms,
-            });
+            summaries.push(session_summary_from(&rec));
         }
     }
     summaries.sort_by(|a, b| {
@@ -773,7 +869,7 @@ async fn create_session(State(state): State<VideoStudioState>, Json(mut body): J
         range_edits::normalize_initial(&mut body.request,body.probe.duration_ms)?;
         let plan = build_plan_with_assets(id.clone(), 1, &body.probe, &body.assets, &body.transcript, &body.request);
         let record = SessionRecord {
-            plan_id: id, probe: body.probe, assets: body.assets, transcript: body.transcript, asset_transcripts: BTreeMap::new(), active_version: 1,
+            plan_id: id, title: None, probe: body.probe, assets: body.assets, transcript: body.transcript, asset_transcripts: BTreeMap::new(), active_version: 1,
             requests: vec![body.request], versions: vec![plan], parent_versions: vec![None],
             shot_cards: Vec::new(),
             shot_sheet: None,
@@ -813,6 +909,27 @@ async fn add_session_asset(
 async fn get_session(State(state): State<VideoStudioState>, AxumPath(plan_id): AxumPath<String>) -> Response {
     match required_record(&state, &plan_id).await.and_then(|r| snapshot(&r,r.active_version)) {
         Ok(snap) => Json(snap).into_response(),
+        Err(e) => edit_error_response(e),
+    }
+}
+
+async fn rename_session(
+    State(state): State<VideoStudioState>,
+    AxumPath(plan_id): AxumPath<String>,
+    Json(body): Json<RenameSessionBody>,
+) -> Response {
+    match rename_session_core(&state, &plan_id, body.title).await {
+        Ok(session) => Json(json!({ "success": true, "session": session })).into_response(),
+        Err(e) => edit_error_response(e),
+    }
+}
+
+async fn delete_session(
+    State(state): State<VideoStudioState>,
+    AxumPath(plan_id): AxumPath<String>,
+) -> Response {
+    match delete_session_core(&state, &plan_id).await {
+        Ok(()) => Json(json!({ "success": true, "planId": plan_id, "deleted": true })).into_response(),
         Err(e) => edit_error_response(e),
     }
 }

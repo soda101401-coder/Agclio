@@ -207,6 +207,46 @@ pub(super) async fn handle_mcp_tool(
                     Err((_, err)) => mcp_tool_text(id, err, true),
                 }
             }
+            "rename" => {
+                let plan_id = match resolve_target_plan_id(state, &args).await {
+                    Ok(pid) => pid,
+                    Err(err) => return mcp_tool_text(id, err, true),
+                };
+                let title = args.get("title").and_then(Value::as_str).map(str::to_owned);
+                match rename_session_core(state, &plan_id, title).await {
+                    Ok(summary) => mcp_tool_text(
+                        id,
+                        serde_json::to_string_pretty(&summary).unwrap_or_default(),
+                        false,
+                    ),
+                    Err((_, err)) => mcp_tool_text(id, err, true),
+                }
+            }
+            "delete" => {
+                let plan_id = match args
+                    .get("planId")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty() && *s != "latest")
+                {
+                    Some(pid) => pid.to_owned(),
+                    None => {
+                        return mcp_tool_text(
+                            id,
+                            "Deleting a draft requires an explicit planId.".to_owned(),
+                            true,
+                        )
+                    }
+                };
+                match delete_session_core(state, &plan_id).await {
+                    Ok(()) => mcp_tool_text(
+                        id,
+                        json!({ "planId": plan_id, "deleted": true }).to_string(),
+                        false,
+                    ),
+                    Err((_, err)) => mcp_tool_text(id, err, true),
+                }
+            }
             other => mcp_tool_text(id, format!("Unknown video_session action: {other}"), true),
         };
     }
