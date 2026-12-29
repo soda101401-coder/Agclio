@@ -218,8 +218,8 @@ internal class AgyHubTeamProvider(private val app: Application,private val curre
         private suspend fun sendNative(text:String,attachments:List<ChatAttachment>,strategy:String,supplement:Boolean=false):Result<kotlinx.serialization.json.JsonElement>{
             pinned.verify()
             check(host.isAlive && currentHost()===host)
-            val imageItems=attachments.filter { it.isImage && !it.base64.isNullOrBlank() }.map { it.toSessionAttachment().copy(path="",url=null,reference=false) }
-            return dispatch.dispatchSend(key,binding.runtime.id,JsonPrimitive(text),imageItems,params=buildJsonObject {
+            val mediaItems=attachments.map { it.toSessionAttachment() }
+            return dispatch.dispatchSend(key,binding.runtime.id,JsonPrimitive(text),mediaItems,params=buildJsonObject {
                 put("modelEnum",modelEnum);put("autoExecutionPolicy",autoExecutionPolicy);put("deliveryStrategy",strategy);put("clientMessageId",UUID.randomUUID().toString());put("generation",hubOwner.generation);put("isSupplement",supplement)
             },extraHeaders=route)
         }

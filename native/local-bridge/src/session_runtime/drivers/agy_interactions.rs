@@ -221,10 +221,6 @@ pub(crate) fn build_send_message_request(
 
     let mut media_items = Vec::new();
     for att in attachments {
-        if att.reference && att.base64.as_deref().unwrap_or("").is_empty() {
-            // Never pass a raw reference path in Media.uri (Hub moves files given via Media.uri).
-            continue;
-        }
         let mime = att.mime_type.as_deref().unwrap_or(if att.is_image {
             "image/jpeg"
         } else if att.is_audio {
@@ -232,24 +228,28 @@ pub(crate) fn build_send_message_request(
         } else {
             "application/octet-stream"
         });
-        let is_media = mime.starts_with("image/") || mime.starts_with("audio/");
         let mut media = Map::new();
         media.insert("mimeType".to_owned(), json!(mime));
-        if is_media {
-            if let Some(b64) = att.base64.as_deref().filter(|s| !s.is_empty()) {
-                media.insert("inlineData".to_owned(), json!(b64));
+        // Text attachments already travel as composer prompt text. Binary Media
+        // has a generic MIME + bytes contract, including audio/video/documents.
+        let inline_text = mime.starts_with("text/") || matches!(mime,
+            "application/json" | "application/xml" | "application/yaml" |
+            "application/x-yaml" | "application/javascript");
+        if let Some(b64) = att.base64.as_deref().filter(|s| !s.is_empty() && !inline_text) {
+            media.insert("inlineData".to_owned(), json!(b64));
+        } else if !att.reference {
+            // Hub may move files passed as Media.uri. Never pass a shared
+            // upload reference here; its existing native tool path stays in the prompt.
+            if let Some(uri) = att.url.as_deref().filter(|s| !s.is_empty())
+                .or_else(|| (!att.path.is_empty()).then_some(att.path.as_str())) {
+                media.insert("uri".to_owned(), json!(uri));
             }
+        }
+        if !media.contains_key("inlineData") && !media.contains_key("uri") {
+            continue;
         }
         if !att.name.is_empty() {
             media.insert("description".to_owned(), json!(att.name));
-        }
-        if let Some(uri) = att
-            .url
-            .as_deref()
-            .filter(|s| !s.is_empty())
-            .or_else(|| (!att.reference && !att.path.is_empty()).then_some(att.path.as_str()))
-        {
-            media.insert("uri".to_owned(), json!(uri));
         }
         media_items.push(Value::Object(media));
     }
@@ -972,3 +972,7 @@ mod compact_catalog_tests {
         assert!(resolve_native_compact_item(&plugin).is_err());
     }
 }
+
+#[cfg(test)]
+#[path = "agy_media_tests.rs"]
+mod media_tests;
