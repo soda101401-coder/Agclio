@@ -1,0 +1,122 @@
+package com.agclio.data.adb
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class DisplayAudioMuteLedgerTest {
+    private val owner = Any()
+    private val app = DisplayAudioTarget("com.example.target", 10123)
+
+    private class Fake {
+        var modes = DisplayAudioModes(DisplayAudioMode.ALLOW, null, DisplayAudioMode.ALLOW)
+        var readFails = false
+        var failWrites = false
+        var failReadAfterWrite = false
+        val writes = mutableListOf<Triple<DisplayAudioTarget, DisplayAudioScope, DisplayAudioMode>>()
+        val ledger = DisplayAudioMuteLedger(
+            read = { if (readFails) null else modes },
+            write = { target, scope, value ->
+                writes += Triple(target, scope, value)
+                if (!failWrites) {
+                    modes = if (scope == DisplayAudioScope.PACKAGE) modes.copy(packageMode = value)
+                        else modes.copy(uidMode = value.takeUnless { it == modes.platformDefault })
+                }
+                if (failReadAfterWrite) readFails = true
+            },
+        )
+    }
+
+    @Test fun shellParserSeparatesBothModesAndUsesObservedDefault() {
+        assertEquals(DisplayAudioModes(DisplayAudioMode.DEFAULT, DisplayAudioMode.FOREGROUND, DisplayAudioMode.ALLOW),
+            parseDisplayAudioModes("Uid mode: PLAY_AUDIO: foreground\nPLAY_AUDIO: default; time=+1s ago", DisplayAudioMode.ALLOW))
+        assertEquals(DisplayAudioModes(null, null, DisplayAudioMode.ALLOW),
+            parseDisplayAudioModes("No operations.\nDefault mode: allow", null))
+        assertNull(parseDisplayAudioModes("Error: permission denied", DisplayAudioMode.ALLOW))
+        assertNull(parseDisplayAudioModes("PLAY_AUDIO: mode=99", DisplayAudioMode.ALLOW))
+        assertNull(parseDisplayAudioModes("PLAY_AUDIO: allow\nPLAY_AUDIO: ignore", DisplayAudioMode.ALLOW))
+        assertNull(parseDisplayAudioModes("No operations.", null))
+        assertNull(parseDisplayAudioModes("No operations.\\nallow", null))
+    }
+
+    @Test fun packageOriginalDefaultModeIsRestoredExactlyWithoutWritingUid() {
+        val f = Fake()
+        f.modes = DisplayAudioModes(DisplayAudioMode.DEFAULT, null, DisplayAudioMode.ALLOW)
+        assertTrue(f.ledger.mute(owner, app, null))
+        f.ledger.restoreOwner(owner)
+        assertEquals(DisplayAudioMode.DEFAULT, f.modes.packageMode)
+        assertEquals(listOf(Triple(app, DisplayAudioScope.PACKAGE, DisplayAudioMode.IGNORE),
+            Triple(app, DisplayAudioScope.PACKAGE, DisplayAudioMode.DEFAULT)), f.writes)
+        assertEquals(0, f.ledger.pendingCount)
+    }
+
+    @Test fun explicitUidModeWinsAndPackageIsNeverOverwritten() {
+        val f = Fake()
+        f.modes = DisplayAudioModes(DisplayAudioMode.DEFAULT, DisplayAudioMode.FOREGROUND, DisplayAudioMode.ALLOW)
+        assertTrue(f.ledger.mute(owner, app, null))
+        f.ledger.restoreAll()
+        assertEquals(DisplayAudioMode.DEFAULT, f.modes.packageMode)
+        assertEquals(DisplayAudioMode.FOREGROUND, f.modes.uidMode)
+        assertEquals(listOf(DisplayAudioScope.UID, DisplayAudioScope.UID), f.writes.map { it.second })
+    }
+
+    @Test fun existingIgnoreAndDenyAreNotOwnedOrTouched() {
+        for (existing in listOf(DisplayAudioMode.IGNORE, DisplayAudioMode.DENY)) {
+            val f = Fake()
+            f.modes = DisplayAudioModes(existing, null, DisplayAudioMode.ALLOW)
+            assertTrue(f.ledger.mute(owner, app, null))
+            f.ledger.restoreAll()
+            assertTrue(f.writes.isEmpty())
+        }
+    }
+
+    @Test fun concurrentUserModeChangeIsNotRolledBack() {
+        val f = Fake()
+        assertTrue(f.ledger.mute(owner, app, null))
+        f.modes = f.modes.copy(packageMode = DisplayAudioMode.FOREGROUND)
+        f.ledger.restoreAll()
+        assertEquals(DisplayAudioMode.FOREGROUND, f.modes.packageMode)
+        assertEquals(1, f.writes.size)
+        assertEquals(0, f.ledger.pendingCount)
+    }
+
+    @Test fun failedRestoreKeepsOriginalForRetryAndNeverOverwritesItOnNewOwner() {
+        val f = Fake()
+        f.modes = DisplayAudioModes(DisplayAudioMode.DEFAULT, null, DisplayAudioMode.ALLOW)
+        assertTrue(f.ledger.mute(owner, app, null))
+        f.failWrites = true
+        f.ledger.restoreOwner(owner)
+        assertEquals(1, f.ledger.pendingCount)
+        assertFalse(f.ledger.mute(Any(), app, null))
+        f.failWrites = false
+        f.ledger.restoreAll()
+        assertEquals(DisplayAudioMode.DEFAULT, f.modes.packageMode)
+        assertEquals(0, f.ledger.pendingCount)
+    }
+
+    @Test fun unknownAfterWriteKeepsPendingReceiptAndUnknownBeforeWriteDoesNotMutate() {
+        val f = Fake()
+        f.readFails = true
+        assertFalse(f.ledger.mute(owner, app, null))
+        assertTrue(f.writes.isEmpty())
+        f.readFails = false
+        f.failReadAfterWrite = true
+        assertFalse(f.ledger.mute(owner, app, null))
+        assertEquals(1, f.ledger.pendingCount)
+        f.failReadAfterWrite = false
+        f.readFails = false
+        f.ledger.restoreAll()
+        assertEquals(DisplayAudioMode.ALLOW, f.modes.packageMode)
+        assertEquals(0, f.ledger.pendingCount)
+    }
+
+    @Test fun foregroundSameUidNeverGetsMutedAndExistingUidLeaseCanBeRestored() {
+        val f = Fake()
+        f.modes = DisplayAudioModes(DisplayAudioMode.ALLOW, DisplayAudioMode.FOREGROUND, DisplayAudioMode.ALLOW)
+        assertFalse(f.ledger.mute(owner, app, app.uid))
+        assertTrue(f.writes.isEmpty())
+        assertTrue(f.ledger.mute(owner, app, null))
+        f.ledger.restoreForeground("com.example.sibling", app.uid)
+        assertEquals(DisplayAudioMode.FOREGROUND, f.modes.uidMode)
+        assertEquals(0, f.ledger.pendingCount)
+    }
+}

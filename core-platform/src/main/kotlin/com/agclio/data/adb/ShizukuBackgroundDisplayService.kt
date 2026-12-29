@@ -40,7 +40,12 @@ import kotlin.system.exitProcess
 class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder() {
     private val appUid = appContext.applicationInfo.uid
     private val userId = appUid / 100_000
-    private var active: OwnedDisplay? = null
+    @Volatile private var active: OwnedDisplay? = null
+    @Volatile private var audioHost: Context? = null
+    private val audioLedger = DisplayAudioMuteLedger(
+        read = { target -> audioHost?.let { readPlayAudio(it, target) } },
+        write = { target, scope, mode -> audioHost?.let { writePlayAudio(it, target, scope, mode) } },
+    )
     private val lock = Any()
     private val audioExecutor = Executors.newSingleThreadExecutor {
         Thread(it, "agclio-display-audio").apply { isDaemon = true }
@@ -56,7 +61,7 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
     ) {
         // A lookup hint only. Task ids and display membership can change between launches.
         val launched = mutableSetOf<ComponentName>()
-        val muted = mutableSetOf<String>()
+        val audioOwner = Any()
     }
 
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
@@ -166,6 +171,7 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
             )) { "Android refused to create an independent display." }
             policy.verify(virtual.display)
             check(owner.isBinderAlive && isUnlocked(host)) { "Independent display authorization ended." }
+            audioHost = host
             active = OwnedDisplay(owner, death, virtual, surface, host, muteAudio)
             return virtual.display.displayId
         } catch (failure: Exception) {
@@ -277,7 +283,8 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
         current.muteEnabled = enabled
         audioExecutor.execute {
             if (!enabled) {
-                restoreMuted(current)
+                audioLedger.restoreOwner(current.audioOwner)
+                audioLedger.restoreRetired(active?.audioOwner)
             } else if (pkg.isNotBlank()) {
                 muteIfNotOnMain(current, pkg)
             }
@@ -285,59 +292,54 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
     }
 
     private fun muteIfNotOnMain(current: OwnedDisplay, pkg: String) {
-        if (!current.muteEnabled) return
+        if (active !== current || !current.muteEnabled) return
+        audioLedger.restoreRetired(current.audioOwner)
         val mainTop = topPackageOnDisplay(current.host, Display.DEFAULT_DISPLAY)
-        synchronized(current.muted) {
-            if (mainTop != null && current.muted.remove(mainTop)) {
-                runCatching { setPlayAudio(current.host, mainTop, allow = true) }
-            }
-            if (pkg.isBlank() || pkg == appContext.packageName || pkg == mainTop || pkg in current.muted) return
+        val foregroundUid = mainTop?.let { resolveAudioUid(current.host, it) }
+        if (mainTop != null) audioLedger.restoreForeground(mainTop, foregroundUid)
+        if (pkg.isBlank() || pkg == appContext.packageName || pkg == mainTop) return
+        val targetUid = resolveAudioUid(current.host, pkg) ?: return
+        if (active !== current || !current.muteEnabled) return
+        if (!audioLedger.mute(current.audioOwner, DisplayAudioTarget(pkg, targetUid), foregroundUid)) {
+            Log.w("AndroidPhoneHost", "Independent display audio mute not confirmed.")
         }
-        if (setPlayAudio(current.host, pkg, allow = false)) {
-            val shouldRevert = synchronized(current.muted) {
-                if (current.muteEnabled && active === current) {
-                    current.muted.add(pkg)
-                    false
-                } else {
-                    true
-                }
-            }
-            if (shouldRevert) runCatching { setPlayAudio(current.host, pkg, allow = true) }
-        }
+        // The display can close while a real set/readback is in flight.
+        if (active !== current || !current.muteEnabled) audioLedger.restoreOwner(current.audioOwner)
     }
 
-    private fun restoreMuted(current: OwnedDisplay) {
-        val packages = synchronized(current.muted) {
-            val copy = current.muted.toList()
-            current.muted.clear()
-            copy
+    private fun resolveAudioUid(context: Context, pkg: String): Int? {
+        if (!PACKAGE_NAME.matches(pkg)) return null
+        return runCatching { context.packageManager.getPackageUid(pkg, 0) }.getOrNull()
+            ?.takeIf { it >= 0 && it / 100_000 == userId }
+    }
+
+    private fun readPlayAudio(context: Context, target: DisplayAudioTarget): DisplayAudioModes? {
+        if (resolveAudioUid(context, target.packageName) != target.uid) return null
+        val output = readShellOutput("/system/bin/cmd", "appops", "get", "--user", userId.toString(),
+            target.packageName, "PLAY_AUDIO") ?: return null
+        if (resolveAudioUid(context, target.packageName) != target.uid) return null
+        return parseDisplayAudioModes(output, playAudioDefaultMode)
+    }
+
+    private fun writePlayAudio(context: Context, target: DisplayAudioTarget, scope: DisplayAudioScope, mode: DisplayAudioMode) {
+        if (resolveAudioUid(context, target.packageName) != target.uid) return
+        // Only the selected effective scope is written; package and UID AppOps are not interchangeable.
+        val targetArgs = if (scope == DisplayAudioScope.UID) arrayOf("--uid", target.uid.toString())
+            else arrayOf(target.packageName)
+        runShell("/system/bin/cmd", "appops", "set", "--user", userId.toString(),
+            *targetArgs, "PLAY_AUDIO", mode.shellName)
+        // The ledger checks real raw readback, not the command exit code.
+    }
+
+    private fun readShellOutput(vararg cmd: String): String? = runCatching {
+        val process = ProcessBuilder(*cmd).redirectErrorStream(true).start()
+        try {
+            if (!process.waitFor(4, TimeUnit.SECONDS) || process.exitValue() != 0) return null
+            process.inputStream.bufferedReader().use { it.readText() }.takeIf { it.length <= 16_384 }
+        } finally {
+            process.destroyForcibly()
         }
-        packages.forEach { pkg -> runCatching { setPlayAudio(current.host, pkg, allow = true) } }
-    }
-
-    private fun setPlayAudio(context: Context, pkg: String, allow: Boolean): Boolean {
-        if (!PACKAGE_NAME.matches(pkg)) return false
-        val uid = runCatching { context.packageManager.getPackageUid(pkg, 0) }.getOrNull()?.takeIf { it >= 0 }
-        if (uid != null && setPlayAudioDirect(context, uid, pkg, allow)) return true
-        val mode = if (allow) "allow" else "ignore"
-        val u = userId.toString()
-        val pkgOk = runShell("/system/bin/cmd", "appops", "set", "--user", u, pkg, "PLAY_AUDIO", mode)
-        val uidOk = uid != null &&
-            runShell("/system/bin/cmd", "appops", "set", "--user", u, "--uid", uid.toString(), "PLAY_AUDIO", mode)
-        return pkgOk || uidOk
-    }
-
-    private fun setPlayAudioDirect(context: Context, uid: Int, pkg: String, allow: Boolean): Boolean = runCatching {
-        val ops = context.getSystemService(AppOpsManager::class.java) ?: return false
-        val op = playAudioOp ?: return false
-        val mode = if (allow) AppOpsManager.MODE_ALLOWED else AppOpsManager.MODE_IGNORED
-        val setMode = appOpsSetMode
-        val setUidMode = appOpsSetUidMode
-        if (setMode == null && setUidMode == null) return false
-        setMode?.invoke(ops, op, uid, pkg, mode)
-        setUidMode?.invoke(ops, op, uid, mode)
-        true
-    }.getOrDefault(false)
+    }.getOrNull()
 
     @Suppress("DEPRECATION")
     private fun topPackageOnDisplay(context: Context, displayId: Int): String? {
@@ -349,13 +351,30 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
     }
 
     private fun releaseLocked(syncRestoreAudio: Boolean = false) {
-        val current = active ?: return
+        val current = active
         active = null
-        current.muteEnabled = false
-        if (syncRestoreAudio) restoreMuted(current) else audioExecutor.execute { restoreMuted(current) }
-        runCatching { current.owner.unlinkToDeath(current.ownerDeath, 0) }
-        runCatching { current.display.release() }
-        runCatching { current.surface.release() }
+        if (current != null) {
+            current.muteEnabled = false
+            runCatching { current.owner.unlinkToDeath(current.ownerDeath, 0) }
+            runCatching { current.display.release() }
+            runCatching { current.surface.release() }
+        }
+        // One executor serializes in-flight mutations and compensation. A failed restore is kept
+        // for the next lifecycle event; destroying the service makes one final best-effort retry.
+        if (syncRestoreAudio) {
+            runCatching {
+                audioExecutor.submit<Int> {
+                    audioLedger.restoreAll()
+                    audioLedger.pendingCount
+                }.get(12, TimeUnit.SECONDS)
+            }.onSuccess {
+                if (it > 0) Log.w("AndroidPhoneHost", "Independent display audio restore remains unconfirmed ($it).")
+            }.onFailure {
+                Log.w("AndroidPhoneHost", "Independent display audio restore did not finish.")
+            }
+        } else {
+            audioExecutor.execute { audioLedger.restoreRetired(active?.audioOwner) }
+        }
     }
 
     companion object {
@@ -369,21 +388,17 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
                     .invoke(null, "android:play_audio") as? Int
             }.getOrNull()
         }
-        private val appOpsSetMode by lazy {
-            runCatching {
-                AppOpsManager::class.java.getMethod(
-                    "setMode", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType,
-                    String::class.java, Int::class.javaPrimitiveType,
-                )
-            }.getOrNull()
-        }
-        private val appOpsSetUidMode by lazy {
-            runCatching {
-                AppOpsManager::class.java.getMethod(
-                    "setUidMode", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType,
-                    Int::class.javaPrimitiveType,
-                )
-            }.getOrNull()
+        private val playAudioDefaultMode by lazy {
+            val raw = runCatching {
+                AppOpsManager::class.java.getMethod("opToDefaultMode", String::class.java)
+                    .invoke(null, "android:play_audio") as? Int
+            }.getOrNull() ?: playAudioOp?.let { op ->
+                runCatching {
+                    AppOpsManager::class.java.getMethod("opToDefaultMode", Int::class.javaPrimitiveType)
+                        .invoke(null, op) as? Int
+                }.getOrNull()
+            }
+            raw?.let(DisplayAudioMode::fromAndroid)
         }
         private val inputInjector by lazy {
             runCatching {
