@@ -29,6 +29,7 @@ description: Edit short-form vertical videos (talking-head, feed ads, script-to-
 
 1. **`video_session`**：
    - `action="latest"` / `action="list"`：发现或切换已保存会话。
+   - `action="list_bgm"`：查看用户保存在「我的 BGM 曲库」里的个人配乐（含 `assetId`、`bpm`、高潮点 `peakTimesMs` 与标签），返回的 `bgm_*` 可直接传入 `video_plan(addAudioTracks=[...])` 挂轨，无需先 `add_asset`。
    - `action="add_asset"`：向素材池注册新的视频、图片/贴纸或音频素材（含配音 WAV、`asset: { assetId, kind: "video"|"image"|"audio", probe, label, audioProfile }`）。
    - `action="listen_audio"`：判断语气、笑声、环境音或卡点时，按素材时间抽听，例如 `video_session(action="listen_audio", assetId="primary", startMs=12000, endMs=18000)`。单次最长 15 秒。复核混音时将导出结果中的 `fileUri` 传给 `filePath`，按成片时间取样。默认返回 WAV 音频块和文字分析。仅支持文字的客户端传 `includeAudio=false`。节拍和声音标签时码从片段起点算，情绪和事件是本地模型估计。按实际收到的音频或分析结果说明判断依据。
    - `action="transcribe_media"`：离线一键从视频/音频提取完整 16kHz 音频并转写成完整文案、逐词时码与标准 `.srt` 字幕（优先本地离线 SenseVoice，零联网不花钱；传 `filePath` 可直接处理聊天丢过来的任意本地视频/音频并直接产出 `srt` 文本与落盘 `srtFilePath`，无需先建剪辑工程；传 `planId`/`assetId` 还可自动回写字幕并生成新版本；支持 `includeSrt`/`saveSrt`/`srtOutputPath` 控制字幕返回与导出路径，默认 `saveAudio=true` 保留 `audioFilePath`）。

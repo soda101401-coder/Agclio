@@ -103,6 +103,7 @@ fun VideoStudioScreen(
     LaunchedEffect(isVisible, profile, state.plan?.planId) {
         controller.onProfileChanged(profile)
         if (isVisible) {
+            controller.refreshPersonalBgms(syncToBridge = true)
             if (controller.state.plan != null) {
                 controller.refreshActiveSession()
             } else {
@@ -135,6 +136,11 @@ fun VideoStudioScreen(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) controller.addAuxiliaryAsset(uri, AssetKind.AUDIO)
+    }
+    val importBgmMediaLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) controller.importPersonalBgm(uri)
     }
     val addImageAssetLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -475,6 +481,10 @@ fun VideoStudioScreen(
                     onCancelIndexAssetPool = controller::cancelIndexAssetPool,
                     onOpenOnlineVoiceover = { controller.openSheet(VideoStudioSheet.VOICEOVER) },
                     onOpenBuiltinSfx = { controller.openSheet(VideoStudioSheet.SFX) },
+                    onOpenBgmLibrary = {
+                        controller.refreshPersonalBgms()
+                        controller.openSheet(VideoStudioSheet.BGM_LIBRARY)
+                    },
                     onImportVoiceover = { importVoiceoverLauncher.launch(arrayOf("audio/*", "video/*")) },
                     onExportLosslessSlices = controller::batchExportLosslessSlices,
                     onAddVideoAsset = { addVideoAssetLauncher.launch(arrayOf("video/*")) },
@@ -513,6 +523,18 @@ fun VideoStudioScreen(
                     onDismiss = controller::dismissSheet,
                 )
             }
+        }
+        VideoStudioSheet.BGM_LIBRARY -> {
+            VideoBgmLibrarySheet(
+                items = state.personalBgms,
+                hasActiveSession = state.plan != null,
+                isImporting = state.isImportingBgm,
+                onImportFromLink = { controller.openSheet(VideoStudioSheet.LINK_IMPORT_BGM) },
+                onImportFromMediaFile = { importBgmMediaLauncher.launch(arrayOf("video/*", "audio/*")) },
+                onMountBgm = controller::mountPersonalBgm,
+                onDeleteBgm = controller::deletePersonalBgm,
+                onDismiss = controller::dismissSheet,
+            )
         }
         VideoStudioSheet.SHOT_PICKER -> {
             val entryId = state.replacingEntryId
@@ -591,7 +613,31 @@ fun VideoStudioScreen(
                     controller.dismissSheet()
                     controller.ingestVideo(uri)
                 },
+                onExtractBgm = { uri ->
+                    controller.importPersonalBgm(
+                        uri = uri,
+                        sourceLabel = "链接提取",
+                        deleteTempSourceFile = true,
+                    )
+                },
                 onDismiss = controller::dismissSheet,
+            )
+        }
+        VideoStudioSheet.LINK_IMPORT_BGM -> {
+            VideoLinkImportSheet(
+                initialBgmOnly = true,
+                onImported = { uri ->
+                    controller.dismissSheet()
+                    controller.ingestVideo(uri)
+                },
+                onExtractBgm = { uri ->
+                    controller.importPersonalBgm(
+                        uri = uri,
+                        sourceLabel = "链接提取",
+                        deleteTempSourceFile = true,
+                    )
+                },
+                onDismiss = { controller.openSheet(VideoStudioSheet.BGM_LIBRARY) },
             )
         }
         VideoStudioSheet.AI_EDIT -> {

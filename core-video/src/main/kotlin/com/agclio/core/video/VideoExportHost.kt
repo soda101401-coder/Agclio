@@ -321,7 +321,7 @@ object VideoExportHost {
             }
             for (refId in referencedAssetIds) {
                 if (!containsKey(refId)) {
-                    VideoSfxLibrary.resolveUriIfBuiltin(context, refId)?.let { put(refId, it) }
+                    (VideoSfxLibrary.resolveUriIfBuiltin(context, refId) ?: VideoBgmLibrary.resolveUriIfPersonalBgm(context, refId))?.let { put(refId, it) }
                 }
             }
         }

@@ -9,6 +9,7 @@ pub(super) fn test_state(dir: &Path) -> VideoStudioState {
         sessions: Arc::new(Mutex::new(HashMap::new())),
         mutations: Arc::new(Mutex::new(HashMap::new())),
         trends_lock: Arc::new(Mutex::new(())),
+        bgm_lock: Arc::new(Mutex::new(())),
         host_requests: Some(HostRequests::new("a".repeat(64)).unwrap()),
         jobs: jobs::ExportJobs::default(),
         host_work: Arc::new(AtomicUsize::new(0)),

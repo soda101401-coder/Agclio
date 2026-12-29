@@ -216,7 +216,9 @@ object Media3VideoEngine {
             }
             for (clip in plan.audioTracks) {
                 if (!containsKey(clip.assetId)) {
-                    VideoSfxLibrary.resolveUriIfBuiltin(context, clip.assetId)?.let { uri ->
+                    val resolved = VideoSfxLibrary.resolveUriIfBuiltin(context, clip.assetId)
+                        ?: VideoBgmLibrary.resolveUriIfPersonalBgm(context, clip.assetId)
+                    resolved?.let { uri ->
                         put(clip.assetId, uri)
                     }
                 }

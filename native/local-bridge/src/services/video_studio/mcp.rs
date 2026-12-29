@@ -98,6 +98,11 @@ pub(super) async fn handle_mcp_tool(
                 let category = args.get("category").and_then(Value::as_str);
                 mcp_tool_json(id, &sfx_catalog::list_sfx_payload(category), false)
             }
+            "list_bgm" => {
+                let query = args.get("query").and_then(Value::as_str);
+                let tag = args.get("tag").and_then(Value::as_str);
+                mcp_tool_json(id, &bgm_catalog::list_bgm_payload(state, query, tag).await, false)
+            }
             "add_asset" => {
                 let plan_id = match resolve_target_plan_id(state, &args).await {
                     Ok(pid) => pid,

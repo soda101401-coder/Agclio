@@ -47,6 +47,7 @@ mod export_options;
 use export_options::ExportBody;
 mod timeline;
 mod range_edits;
+mod bgm_catalog;
 mod sfx_catalog;
 mod storyboard;
 mod transcribe;
@@ -125,6 +126,7 @@ struct VideoStudioState {
     sessions: Arc<Mutex<HashMap<String, SessionRecord>>>,
     mutations: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
     trends_lock: Arc<Mutex<()>>,
+    bgm_lock: Arc<Mutex<()>>,
     host_requests: Option<HostRequests>,
     jobs: jobs::ExportJobs,
     host_work: Arc<AtomicUsize>,
@@ -183,6 +185,7 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf, ws_hub
         sessions: Arc::new(Mutex::new(HashMap::new())),
         mutations: Arc::new(Mutex::new(HashMap::new())),
         trends_lock: Arc::new(Mutex::new(())),
+        bgm_lock: Arc::new(Mutex::new(())),
         host_requests,
         jobs: jobs::ExportJobs::default(),
         host_work,
@@ -246,6 +249,8 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf, ws_hub
                 .layer(DefaultBodyLimit::max(MAX_SESSION_BODY_BYTES)),
         )
         .route("/api/video/trends/{snapshot_id}", delete(trends::http_delete_trend))
+        .route("/api/video/bgm", get(bgm_catalog::http_list_bgm).post(bgm_catalog::http_upsert_bgm))
+        .route("/api/video/bgm/{asset_id}", delete(bgm_catalog::http_delete_bgm))
         .route("/api/video/skill/sync", post(sync_builtin_skill))
         .route(
             "/api/mcp/video",

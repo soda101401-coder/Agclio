@@ -46,7 +46,10 @@ import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsButtonSize
 import com.agclio.ui.designsystem.DsCard
 import com.agclio.ui.designsystem.DsProgress
+import com.agclio.ui.designsystem.DsSegmentOption
 import com.agclio.ui.designsystem.DsSheetHeader
+import com.agclio.ui.designsystem.DsSlidingSelector
+import com.agclio.ui.designsystem.DsSlidingSelectorSize
 import com.agclio.ui.designsystem.DsSheetHeightPolicy
 import com.agclio.ui.designsystem.DsSnapBottomSheet
 import com.agclio.ui.designsystem.DsSquircleShape
@@ -75,10 +78,13 @@ private sealed interface LinkImportPhase {
 internal fun VideoLinkImportSheet(
     onImported: (Uri) -> Unit,
     onDismiss: () -> Unit,
+    initialBgmOnly: Boolean = false,
+    onExtractBgm: ((Uri) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var rawInput by remember { mutableStateOf("") }
+    var bgmOnlyMode by remember(initialBgmOnly) { mutableStateOf(initialBgmOnly && onExtractBgm != null) }
     var phase by remember { mutableStateOf<LinkImportPhase>(LinkImportPhase.Idle) }
     var expandWebView by remember { mutableStateOf(false) }
     var downloadJob by remember { mutableStateOf<Job?>(null) }
@@ -135,7 +141,12 @@ internal fun VideoLinkImportSheet(
                         phase = LinkImportPhase.Downloading(progress = fraction)
                     },
                 )
-                onImported(Uri.fromFile(file))
+                val resultUri = Uri.fromFile(file)
+                if (bgmOnlyMode && onExtractBgm != null) {
+                    onExtractBgm(resultUri)
+                } else {
+                    onImported(resultUri)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (err: Exception) {
@@ -171,7 +182,7 @@ internal fun VideoLinkImportSheet(
         heightPolicy = DsSheetHeightPolicy.CONTENT_FIT,
     ) { _ ->
         DsSheetHeader(
-            title = "从链接导入",
+            title = if (bgmOnlyMode) "从链接提取 BGM" else "从链接导入",
             showDefaultClose = !isWorking,
             modifier = Modifier.padding(
                 start = AgclioDesign.spacing.screenHorizontal,
@@ -187,6 +198,19 @@ internal fun VideoLinkImportSheet(
                 .padding(bottom = AgclioDesign.spacing.xl),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
+            if (onExtractBgm != null) {
+                DsSlidingSelector(
+                    options = listOf(
+                        DsSegmentOption(false, "导入视频"),
+                        DsSegmentOption(true, "仅存为 BGM"),
+                    ),
+                    selected = bgmOnlyMode,
+                    onSelect = { if (!isWorking) bgmOnlyMode = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    equalWidth = true,
+                    size = DsSlidingSelectorSize.Slim,
+                )
+            }
             DsCard(
                 containerColor = dsGroupedCardColor(),
                 contentPadding = PaddingValues(AgclioDesign.spacing.md),

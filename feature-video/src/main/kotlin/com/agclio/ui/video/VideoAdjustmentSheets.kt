@@ -473,6 +473,7 @@ internal fun VideoAssetsSheet(
     onCancelIndexAssetPool: () -> Unit = {},
     onOpenOnlineVoiceover: () -> Unit = {},
     onOpenBuiltinSfx: () -> Unit = {},
+    onOpenBgmLibrary: () -> Unit = {},
     onImportVoiceover: () -> Unit = {},
     onExportLosslessSlices: () -> Unit,
     onAddVideoAsset: () -> Unit,
@@ -532,6 +533,14 @@ internal fun VideoAssetsSheet(
                     modifier = Modifier.weight(1f),
                 )
             }
+            DsButton(
+                text = "我的 BGM 曲库（链接 / 视频抽音）",
+                onClick = onOpenBgmLibrary,
+                kind = DsButtonKind.SECONDARY,
+                size = DsButtonSize.COMPACT,
+                enabled = !isAddingAsset,
+                modifier = Modifier.fillMaxWidth(),
+            )
             DsSectionHeader("导入辅助素材")
             Row(
                 modifier = Modifier

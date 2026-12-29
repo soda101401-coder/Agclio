@@ -433,6 +433,7 @@ mod tests {
             sessions: Arc::new(Mutex::new(HashMap::new())),
             mutations: Arc::new(Mutex::new(HashMap::new())),
             trends_lock: Arc::new(Mutex::new(())),
+            bgm_lock: Arc::new(Mutex::new(())),
             host_requests: None,
             jobs: jobs::ExportJobs::default(),
             host_work: Arc::new(AtomicUsize::new(0)),

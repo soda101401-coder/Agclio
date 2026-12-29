@@ -301,6 +301,15 @@ internal fun VideoPreviewStage(
         activeCompanionAudioTrack?.let { VideoStudioUiLogic.resolveAssetUri(plan, sourceUri, it.assetId) }
     }
     var loadedVoiceoverUri by remember(voiceoverPlayer) { mutableStateOf<Uri?>(null) }
+
+    BindPreviewBgmPlayer(
+        plan = plan,
+        assetUris = assetUris,
+        currentOutMs = currentOutMs,
+        actualPlaying = actualPlaying,
+        isVisible = isVisible,
+        isComparingOriginal = isComparingOriginal,
+    )
     val latestOutMs by rememberUpdatedState(currentOutMs)
     val latestCompanionTrack by rememberUpdatedState(activeCompanionAudioTrack)
 

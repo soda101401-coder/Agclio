@@ -457,6 +457,21 @@ class VideoBridgeClient(
         env.deleted
     }
 
+    suspend fun upsertPersonalBgm(entry: PersonalBgmEntry, scope: Scope? = null) = scoped(scope) { captured ->
+        postJson<kotlinx.serialization.json.JsonObject>(
+            "${captured.baseUrl}/api/video/bgm",
+            captured.headers,
+            json.encodeToString(PersonalBgmEntry.serializer(), entry),
+        )
+    }
+
+    suspend fun deletePersonalBgm(assetId: String, scope: Scope? = null) = scoped(scope) { captured ->
+        deleteJson<kotlinx.serialization.json.JsonObject>(
+            "${captured.baseUrl}/api/video/bgm/$assetId",
+            captured.headers,
+        )
+    }
+
     suspend fun getStoryboard(
         planId: String,
         scope: Scope? = null,

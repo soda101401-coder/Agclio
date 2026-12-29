@@ -97,6 +97,8 @@ enum class VideoStudioSheet {
     ASSETS,
     VOICEOVER,
     SFX,
+    BGM_LIBRARY,
+    LINK_IMPORT_BGM,
     SHOT_PICKER,
     EXPORT,
     ASR_CONFIG,
@@ -141,6 +143,8 @@ data class VideoStudioUiState(
     val replacingEntryId: String? = null,
     val isAutoReframing: Boolean = false,
     val isAddingAsset: Boolean = false,
+    val personalBgms: List<com.agclio.core.video.PersonalBgmEntry> = emptyList(),
+    val isImportingBgm: Boolean = false,
     val shotSamplingMode: ShotSamplingMode = ShotSamplingMode.AUTO,
     val isIndexingShots: Boolean = false,
     val indexProgressLabel: String? = null,
@@ -1424,6 +1428,105 @@ class VideoStudioController(
             activeSheet = VideoStudioSheet.NONE,
             syncBannerMessage = "已添加音效 · ${sfx.titleZh}",
         )
+    }
+
+    fun refreshPersonalBgms(syncToBridge: Boolean = false) {
+        scope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                com.agclio.core.video.VideoBgmLibrary.listAll(appContext)
+            }
+            state = state.copy(personalBgms = loaded)
+            if (syncToBridge && loaded.isNotEmpty()) {
+                val captured = runCatching { bridgeClient.captureScope() }.getOrNull() ?: return@launch
+                for (entry in loaded) {
+                    runCatching { bridgeClient.upsertPersonalBgm(entry, captured) }
+                }
+            }
+        }
+    }
+
+    fun importPersonalBgm(
+        uri: Uri,
+        sourceLabel: String? = null,
+        deleteTempSourceFile: Boolean = false,
+    ) {
+        if (state.isImportingBgm) return
+        state = state.copy(isImportingBgm = true, errorMessage = null)
+        scope.launch {
+            try {
+                val tempFile = if (deleteTempSourceFile && uri.scheme.equals("file", ignoreCase = true)) {
+                    uri.path?.let { java.io.File(it) }
+                } else {
+                    null
+                }
+                val entry = com.agclio.core.video.VideoBgmLibrary.importFromMediaUri(
+                    context = appContext,
+                    uri = uri,
+                    sourceLabel = sourceLabel,
+                    deleteSourceFileAfter = tempFile,
+                )
+                runCatching { bridgeClient.upsertPersonalBgm(entry) }
+                val updated = withContext(Dispatchers.IO) {
+                    com.agclio.core.video.VideoBgmLibrary.listAll(appContext)
+                }
+                state = state.copy(
+                    personalBgms = updated,
+                    isImportingBgm = false,
+                    activeSheet = VideoStudioSheet.BGM_LIBRARY,
+                    syncBannerMessage = "已存入 BGM 曲库 · ${entry.title}",
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (err: Exception) {
+                state = state.copy(
+                    isImportingBgm = false,
+                    errorMessage = err.message ?: "提取 BGM 失败",
+                )
+            }
+        }
+    }
+
+    fun mountPersonalBgm(entry: com.agclio.core.video.PersonalBgmEntry, startFromPeak: Boolean = false) {
+        if (state.plan == null) return
+        val startMs = if (startFromPeak) entry.peakTimesMs.firstOrNull() ?: 0L else 0L
+        val clip = com.agclio.core.video.AudioTrackClip(
+            clipId = "bgm_main",
+            assetId = entry.assetId,
+            role = com.agclio.core.video.AudioTrackRole.BGM,
+            srcStartMs = startMs,
+            srcEndMs = null,
+            outStartMs = 0L,
+            outEndMs = null,
+            volume = 0.35f,
+            looping = true,
+            fadeInMs = 300,
+            fadeOutMs = 600,
+            duckUnderSpeech = true,
+        )
+        applyPatch(EditPatch(addAudioTracks = listOf(clip)))
+        val suffix = if (startFromPeak && startMs > 0L) "（从高潮切入）" else ""
+        state = state.copy(
+            activeSheet = VideoStudioSheet.NONE,
+            syncBannerMessage = "已挂载 BGM · ${entry.title}$suffix",
+        )
+    }
+
+    fun deletePersonalBgm(assetId: String) {
+        scope.launch {
+            val removed = withContext(Dispatchers.IO) {
+                com.agclio.core.video.VideoBgmLibrary.delete(appContext, assetId)
+            }
+            if (removed) {
+                runCatching { bridgeClient.deletePersonalBgm(assetId) }
+                val updated = withContext(Dispatchers.IO) {
+                    com.agclio.core.video.VideoBgmLibrary.listAll(appContext)
+                }
+                state = state.copy(
+                    personalBgms = updated,
+                    syncBannerMessage = "已从个人曲库移除 BGM",
+                )
+            }
+        }
     }
 
     private fun mapSourceToOutputMs(plan: EditPlan, sourceMs: Long): Long {
