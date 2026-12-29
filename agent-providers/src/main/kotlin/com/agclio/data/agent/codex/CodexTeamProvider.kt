@@ -33,6 +33,7 @@ import com.agclio.data.agent.team.formatTeamPromptWithAttachments
 import com.agclio.domain.model.AgentKind
 import com.agclio.domain.model.ChatAttachment
 import android.app.Application
+import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -161,6 +162,11 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
         val model = request.profile.modelId.takeIf { it.isNotBlank() }
         val normalizedEffort = request.reasoningEffort?.trim()?.takeIf(String::isNotBlank)
         val dotConfig = if (request.dotImMode) client.dotPureChatConfig(codexBinding, cwd).getOrThrow() else null
+        if (request.isolatedDotBranch && !request.dotImMode && !request.readOnly) {
+            client.ensureVideoMcpAttached(app, codexBinding, cwd).onFailure {
+                Log.w("CodexTeamProvider", "Unable to attach video studio MCP", it)
+            }
+        }
         val enrollment = if (team != null) {
             team.enroll(codexBinding.session).also {
                 if (it == null && requireEnrollment) error("Codex native team is unavailable.")
