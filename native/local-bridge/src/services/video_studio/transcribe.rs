@@ -10,6 +10,66 @@ use super::*;
 use agclio_video_plan::{hydrate_shot_cards_from_transcripts, TokenKind};
 use tokio::sync::oneshot;
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ListenRange {
+    start_ms: u64,
+    end_ms: u64,
+    #[serde(default = "include_audio")]
+    include_audio: bool,
+}
+
+fn include_audio() -> bool { true }
+
+impl ListenRange {
+    fn parse(args: &Value) -> Result<Self, &'static str> {
+        let range: Self = serde_json::from_value(args.clone())
+            .map_err(|_| "Supply integer startMs and endMs in source time")?;
+        if range.start_ms >= range.end_ms || range.end_ms - range.start_ms > 15_000
+            || range.end_ms > i64::MAX as u64 / 1000 {
+            return Err("Select a positive source interval up to 15000 ms");
+        }
+        Ok(range)
+    }
+
+    fn respond(self, id: Value, receipt: TranscribeReceipt) -> Response {
+        let Some(listen) = receipt.listen else {
+            return mcp::mcp_tool_text(id, "Android did not return an audio preview".into(), true);
+        };
+        if listen.start_ms != self.start_ms || receipt.duration_ms == 0 ||
+            receipt.duration_ms > self.end_ms - self.start_ms {
+            return mcp::mcp_tool_text(id, "Audio preview interval mismatch".into(), true);
+        }
+        let meta = json!({
+            "planId":receipt.plan_id, "assetId":receipt.asset_id,
+            "startMs":self.start_ms, "endMs":self.start_ms + receipt.duration_ms,
+            "durationMs":receipt.duration_ms, "timeBase":"relative to startMs",
+            "text":receipt.plain_text, "engine":receipt.engine, "note":receipt.note,
+            "estimatedWords":receipt.transcript.tokens.iter()
+                .map(|t| json!([t.start_ms,t.end_ms,t.text])).collect::<Vec<_>>(),
+            "peakDbfs":receipt.peak_dbfs, "audioProfile":receipt.audio_profile,
+            "soundTags":listen.sound_tags, "sampleRate":16000, "channels":1
+        });
+        let mut content = vec![json!({"type":"text","text":meta.to_string()})];
+        if self.include_audio {
+            let Some(data) = listen.wav_base64.filter(|s| !s.is_empty()) else {
+                return mcp::mcp_tool_text(id, "Android returned no WAV data".into(), true);
+            };
+            content.push(json!({"type":"audio","mimeType":"audio/wav","data":data}));
+        }
+        mcp::mcp_ok(id, json!({"isError":false,"content":content}))
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ListenReceipt {
+    start_ms: u64,
+    wav_base64: Option<String>,
+    #[serde(default)]
+    sound_tags: Vec<Value>,
+}
+
 #[derive(Debug, Clone)]
 pub(super) struct TranscribeRequest {
     pub plan_id: Option<String>,
@@ -19,6 +79,7 @@ pub(super) struct TranscribeRequest {
     pub language: String,
     pub save_audio: bool,
     pub prefer_offline: bool,
+    pub listen: Option<ListenRange>,
 }
 
 pub(super) struct TranscribeWork {
@@ -51,6 +112,8 @@ pub(super) struct TranscribeReceipt {
     pub audio_profile: Option<AudioProfile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    listen: Option<ListenReceipt>,
 }
 
 fn assemble_plain_text(transcript: &Transcript, fallback_plain: &str) -> String {
@@ -147,6 +210,12 @@ pub(super) async fn handle_transcribe_media_mcp(
     id: Value,
     args: Value,
 ) -> Response {
+    let listen = if args["action"] == "listen_audio" {
+        match ListenRange::parse(&args) {
+            Ok(range) => Some(range),
+            Err(e) => return mcp::mcp_tool_text(id, e.into(), true),
+        }
+    } else { None };
     let file_path = args
         .get("filePath")
         .and_then(Value::as_str)
@@ -220,7 +289,8 @@ pub(super) async fn handle_transcribe_media_mcp(
         source_uri: source_uri_opt,
         file_path: file_path.clone(),
         language,
-        save_audio,
+        save_audio: listen.is_none() && save_audio,
+        listen,
         prefer_offline,
     };
 
@@ -229,6 +299,9 @@ pub(super) async fn handle_transcribe_media_mcp(
         Err((_, err)) => return mcp::mcp_tool_text(id, err, true),
     };
 
+    if let Some(range) = listen {
+        return range.respond(id, receipt);
+    }
     let plain_text = assemble_plain_text(&receipt.transcript, &receipt.plain_text);
     let packed = pack_transcript(&receipt.transcript, 500);
     let word_count = receipt
@@ -301,6 +374,55 @@ mod tests {
     use crate::services::video_studio::tests::{seed, test_state};
     use agclio_video_plan::Token;
 
+    #[test]
+    fn listen_requires_a_bounded_interval() {
+        for args in [json!({}), json!({"startMs":3,"endMs":3}), json!({"startMs":0,"endMs":15001})] {
+            assert!(ListenRange::parse(&args).is_err());
+        }
+        assert!(ListenRange::parse(&json!({"startMs":100,"endMs":15100})).unwrap().include_audio);
+    }
+
+    #[tokio::test]
+    async fn listen_returns_optional_audio_without_editing_the_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_state(dir.path());
+        seed(&state, "listen").await;
+        let version = required_record(&state, "listen").await.unwrap().active_plan().unwrap().version;
+        for audio in [true, false] {
+            let copy = state.clone();
+            let waiting = tokio::spawn(async move {
+                mcp::handle_mcp_tool(&copy, json!(79), "video_session", json!({
+                    "action":"listen_audio", "planId":"listen", "startMs":1200, "endMs":3200,
+                    "includeAudio":audio, "updateSession":true, "saveAudio":true
+                })).await
+            });
+            let job = tokio::time::timeout(std::time::Duration::from_secs(1), async {
+                loop {
+                    if let Some(c) = jobs::claim_for_test(&state, "ear", jobs::JobKind::Transcribe).await {
+                        break c;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            }).await.unwrap();
+            assert_eq!(job["listen"],json!({"startMs":1200,"endMs":3200,"includeAudio":audio}));
+            assert_eq!(job["transcribeSaveAudio"],false);
+            let receipt: TranscribeReceipt = serde_json::from_value(json!({
+                "transcript":{"tokens":[]}, "durationMs":2000, "plainText":"试听",
+                "listen":{"startMs":1200,"wavBase64":"UklGRg==","soundTags":[{"event":"Speech"}]}
+            })).unwrap();
+            jobs::finish_transcribe_for_test(&state, job["jobId"].as_str().unwrap(), "ear", receipt).await;
+            let bytes = axum::body::to_bytes(waiting.await.unwrap().into_body(), 4096).await.unwrap();
+            let rpc: Value = serde_json::from_slice(&bytes).unwrap();
+            let content = rpc["result"]["content"].as_array().unwrap();
+            assert_eq!(content.len(), if audio {2} else {1});
+            assert!(!content[0]["text"].as_str().unwrap().contains("UklGRg=="));
+            if audio {
+                assert_eq!(content[1],json!({"type":"audio","mimeType":"audio/wav","data":"UklGRg=="}));
+            }
+            assert_eq!(required_record(&state, "listen").await.unwrap().active_plan().unwrap().version,version);
+        }
+    }
+
     #[tokio::test]
     async fn standalone_file_transcribe_returns_text_and_extracted_audio_without_session() {
         let dir = tempfile::tempdir().unwrap();
@@ -358,6 +480,7 @@ mod tests {
                 audio_size_bytes: Some(48_044),
                 peak_dbfs: Some(-4.2),
                 audio_profile: None,
+                listen: None,
                 note: None,
             },
         )
@@ -432,6 +555,7 @@ mod tests {
                 audio_size_bytes: Some(256_000),
                 peak_dbfs: Some(-3.0),
                 audio_profile: None,
+                listen: None,
                 note: None,
             },
         )

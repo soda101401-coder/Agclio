@@ -1,7 +1,7 @@
 use super::mcp_schema::{tool_definitions, VIDEO_MCP_INSTRUCTIONS};
 use super::*;
 
-fn mcp_ok(id: Value, result: Value) -> Response {
+pub(super) fn mcp_ok(id: Value, result: Value) -> Response {
     Json(json!({ "jsonrpc": "2.0", "id": id, "result": result })).into_response()
 }
 
@@ -118,7 +118,7 @@ pub(super) async fn handle_mcp_tool(
                     Err((_, err)) => mcp_tool_text(id, err, true),
                 }
             }
-            "transcribe_media" => transcribe::handle_transcribe_media_mcp(state, id, args).await,
+            "listen_audio" | "transcribe_media" => transcribe::handle_transcribe_media_mcp(state, id, args).await,
             "synthesize_voiceover" => {
                 let plan_id = match resolve_target_plan_id(state, &args).await {
                     Ok(pid) => pid,

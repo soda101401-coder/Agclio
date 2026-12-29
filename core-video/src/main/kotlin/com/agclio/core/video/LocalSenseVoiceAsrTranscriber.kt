@@ -12,6 +12,7 @@ import java.io.File
  */
 class LocalSenseVoiceAsrTranscriber(
     context: Context,
+    private val onSound: ((Long, Long, String, String) -> Unit)? = null,
 ) : AsrTranscriber {
     private val appContext = context.applicationContext
 
@@ -22,6 +23,7 @@ class LocalSenseVoiceAsrTranscriber(
             context = appContext,
             wavFile = wavFile,
             language = language,
+            onSound = onSound,
         )
         return Transcript(
             language = language,

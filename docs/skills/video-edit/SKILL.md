@@ -30,6 +30,7 @@ description: Edit short-form vertical videos (talking-head, feed ads, script-to-
 1. **`video_session`**：
    - `action="latest"` / `action="list"`：发现或切换已保存会话。
    - `action="add_asset"`：向素材池注册新的视频、图片/贴纸或音频素材（含配音 WAV、`asset: { assetId, kind: "video"|"image"|"audio", probe, label, audioProfile }`）。
+   - `action="listen_audio"`：判断语气、笑声、环境音或卡点时，按素材时间抽听，例如 `video_session(action="listen_audio", assetId="primary", startMs=12000, endMs=18000)`。单次最长 15 秒。复核混音时将导出结果中的 `fileUri` 传给 `filePath`，按成片时间取样。默认返回 WAV 音频块和文字分析。仅支持文字的客户端传 `includeAudio=false`。节拍和声音标签时码从片段起点算，情绪和事件是本地模型估计。按实际收到的音频或分析结果说明判断依据。
    - `action="transcribe_media"`：离线一键从视频/音频提取完整 16kHz 音频并转写成完整文案与逐词时码（优先本地离线 SenseVoice，零联网不花钱；传 `filePath` 可直接处理聊天丢过来的任意本地视频/音频，无需先建剪辑工程；传 `planId`/`assetId` 还可自动回写字幕并生成新版本；默认 `saveAudio=true` 保留完整提取音频路径 `audioFilePath`）。
    - `action="synthesize_voiceover"`：直接根据文案（`script`、可选 `speaker` 如微软 `zh-CN-XiaoxiaoNeural`/`zh-CN-YunxiNeural`、`speed`）优先调用已配置的微软 Azure 官方在线配音（未配置时自动回退本地离线 Kokoro）合成配音并自动挂为主配音轨，产出精确句级时码、`narrationBeats` 与精简镜头卡摘要（`usableShots`），零手动下载导入，拿到结果后可直接进入 `set_sheet(compile=true)`。
    - `action="undo"` / `action="select_version"`：一键撤回或切换任意历史版本。

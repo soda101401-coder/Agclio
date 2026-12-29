@@ -7,6 +7,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VideoTimelineEvidenceTest {
+    @Test fun previewJobAcceptsSourceOffsetsAndAnalysisOnly() {
+        val job = Json.decodeFromString<ClaimedTranscribeJob>(
+            """{"jobId":"audition","transcribeSourceUri":"content://demo/1","transcribeSaveAudio":false,
+                "listen":{"startMs":12000,"endMs":18000,"includeAudio":false}}""",
+        ).validate()
+        assertEquals(ListenRange(12000, 18000, false), job.listen)
+        assertThrows(IllegalArgumentException::class.java) {
+            job.copy(listen = ListenRange(0, 15001)).validate()
+        }
+    }
+
     @Test fun preservesLeadingAndInternalGapsAndTrimsOverlap() {
         val t = AudioPtsTimeline(1000)
         val first = t.append(100_000, 4800, 48_000)

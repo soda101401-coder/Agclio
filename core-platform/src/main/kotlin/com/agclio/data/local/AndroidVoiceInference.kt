@@ -312,6 +312,7 @@ object AndroidVoiceInference {
         context: Context,
         wavFile: File,
         language: String = "zh",
+        onSound: ((startMs: Long, endMs: Long, emotion: String, event: String) -> Unit)? = null,
     ): List<TimedVoiceToken> = withContext(Dispatchers.IO) {
         batchSttMutex.withLock {
             check(AppVoiceModels.isInstalled(context, LocalVoiceInstallTarget.STT)) {
@@ -369,6 +370,7 @@ object AndroidVoiceInference {
                             asr.decode(stream)
                             currentCoroutineContext().ensureActive()
                             val decoded = asr.getResult(stream)
+                            onSound?.invoke(windowStartMs, windowStartMs + windowDurationMs, decoded.emotion, decoded.event)
                             result += mergeTimedTokens(
                                 tokens = decoded.tokens,
                                 timestampsSec = decoded.timestamps,

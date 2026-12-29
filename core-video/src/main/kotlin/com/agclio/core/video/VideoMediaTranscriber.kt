@@ -2,6 +2,8 @@ package com.agclio.core.video
 
 import android.content.Context
 import android.net.Uri
+import android.util.Base64
+import org.json.JSONArray
 import androidx.core.content.FileProvider
 import com.agclio.data.local.KeystoreSecretPrefs
 import java.io.File
@@ -13,6 +15,9 @@ import kotlinx.serialization.encodeToString
 import org.json.JSONObject
 
 @Serializable
+internal data class ListenRange(val startMs: Long, val endMs: Long, val includeAudio: Boolean = true)
+
+@Serializable
 internal data class ClaimedTranscribeJob(
     val jobId: String,
     val planId: String = "standalone",
@@ -22,11 +27,15 @@ internal data class ClaimedTranscribeJob(
     val transcribeLanguage: String = "zh",
     val transcribeSaveAudio: Boolean = true,
     val transcribePreferOffline: Boolean = true,
+    val listen: ListenRange? = null,
 ) {
     fun validate(): ClaimedTranscribeJob {
         require(jobId.isNotBlank()) { "音频转写任务缺少 jobId" }
         require(!transcribeSourceUri.isNullOrBlank() || !transcribeFilePath.isNullOrBlank()) {
             "音频转写任务缺少源文件 URI 或文件路径"
+        }
+        listen?.let {
+            require(it.startMs >= 0 && it.endMs - it.startMs in 1L..15_000L) { "试听范围应在 15 秒以内" }
         }
         return this
     }
@@ -60,7 +69,7 @@ internal object VideoMediaTranscriber {
         val probe = runCatching { SafMediaProber.probe(appContext, sourceUri) }.getOrNull()
         val language = spec.transcribeLanguage.ifBlank { "zh" }
 
-        val targetWav = if (spec.transcribeSaveAudio) {
+        val targetWav = if (spec.listen == null && spec.transcribeSaveAudio) {
             val dir = File(appContext.filesDir, "video_audio_extracts").apply { mkdirs() }
             val stem = sanitizeStem(spec.planId)
             File(dir, "audio_${stem}_${System.currentTimeMillis()}.wav")
@@ -76,6 +85,8 @@ internal object VideoMediaTranscriber {
                     uri = sourceUri,
                     outputWav = targetWav,
                     sourceDurationMs = probe?.durationMs?.takeIf { it > 0L },
+                    startMs = spec.listen?.startMs ?: 0L,
+                    endMs = spec.listen?.endMs,
                 )
             ) {
                 AudioTrackExtractor.Result.NoAudioTrack -> {
@@ -97,6 +108,9 @@ internal object VideoMediaTranscriber {
                     TranscribeExecution(receipt = receipt, savedAudioFile = null)
                 }
                 is AudioTrackExtractor.Result.Extracted -> {
+                    spec.listen?.let { range ->
+                        return@withContext listen(appContext, spec, range, extracted, language)
+                    }
                     val (transcript, engine, note) = runOfflineFirstAsr(
                         context = appContext,
                         wavFile = extracted.wavFile,
@@ -131,6 +145,52 @@ internal object VideoMediaTranscriber {
         }
     }
 
+    private suspend fun listen(
+        context: Context,
+        spec: ClaimedTranscribeJob,
+        range: ListenRange,
+        audio: AudioTrackExtractor.Result.Extracted,
+        language: String,
+    ): TranscribeExecution {
+        val tags = JSONArray()
+        val local = LocalSenseVoiceAsrTranscriber(context) { start, end, emotion, event ->
+            if (emotion.isNotBlank() || event.isNotBlank()) {
+                tags.put(JSONObject().put("startMs", start).put("endMs", end)
+                    .put("emotion", emotion).put("event", event))
+            }
+        }
+        var engine = "analysis_only"
+        var note: String? = null
+        val transcript = try {
+            when {
+                audio.peakDbfs < AudioTrackExtractor.SILENCE_THRESHOLD_DBFS -> {
+                    engine = "silent"
+                    null
+                }
+                local.isAvailable() -> local.transcribe(audio.wavFile, language).also { engine = "local_sensevoice" }
+                else -> {
+                    note = "未安装离线 SenseVoice，已跳过转写和声音标签。"
+                    null
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            note = "离线识别失败：${e.message}"
+            null
+        }
+        val receipt = buildReceipt(
+            context, spec, transcript ?: Transcript(language = language, tokens = emptyList()),
+            audio.durationMs, engine, null, audio.peakDbfs,
+            runCatching { AudioBeatAnalyzer.analyzeWav(audio.wavFile) }.getOrNull(), note,
+        )
+        val preview = JSONObject().put("startMs", range.startMs).put("soundTags", tags)
+        if (range.includeAudio) {
+            preview.put("wavBase64", Base64.encodeToString(audio.wavFile.readBytes(), Base64.NO_WRAP))
+        }
+        return TranscribeExecution(receipt.put("listen", preview), null)
+    }
+
     private fun resolveSourceUri(context: Context, spec: ClaimedTranscribeJob): Uri {
         val rawUri = spec.transcribeSourceUri?.trim()
         if (!rawUri.isNullOrEmpty()) {
@@ -140,6 +200,18 @@ internal object VideoMediaTranscriber {
             ?: throw IllegalArgumentException("缺少源文件 URI 或文件路径")
         require(!rawPath.contains('\u0000')) { "文件路径非法" }
         if (rawPath.startsWith("content://") || rawPath.startsWith("file://")) {
+            // Own exports have no external SAF grant. Match the URI emitted by the export host.
+            if (spec.listen != null) {
+                val uri = Uri.parse(rawPath)
+                val name = uri.lastPathSegment
+                if (!name.isNullOrBlank() && name == File(name).name) {
+                    val dir = VideoExportHost.exportDirectory(context).canonicalFile
+                    val output = File(dir, name).canonicalFile
+                    if (output.parentFile == dir && output.isFile &&
+                        FileProvider.getUriForFile(context, context.packageName + ".fileprovider", output) == uri
+                    ) return Uri.fromFile(output)
+                }
+            }
             return VideoSourceAccess.authorized(context, rawPath)
         }
         val file = File(rawPath).canonicalFile

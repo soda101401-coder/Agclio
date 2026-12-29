@@ -81,6 +81,8 @@ object AudioTrackExtractor {
         uri: Uri,
         outputWav: File,
         sourceDurationMs: Long? = null,
+        startMs: Long = 0,
+        endMs: Long? = null,
     ): Result = withContext(Dispatchers.IO) {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
@@ -104,6 +106,16 @@ object AudioTrackExtractor {
             }
 
             extractor.selectTrack(audioTrackIndex)
+            val end = endMs?.let { requested ->
+                require(startMs >= 0 && requested > startMs && requested <= Long.MAX_VALUE / 1000)
+                minOf(requested, sourceDurationMs ?: requested).also {
+                    require(it > startMs) { "试听起点超出素材时长" }
+                }
+            }
+            val originUs = if (end == null) 0L else startMs * 1000
+            val stopUs = end?.times(1000L)
+            val durationLimit = end?.minus(startMs) ?: sourceDurationMs
+            if (originUs > 0L) extractor.seekTo(originUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
             val mime = audioFormat.getString(MediaFormat.KEY_MIME)
                 ?: return@withContext Result.NoAudioTrack
             var srcSampleRate = if (audioFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
@@ -140,7 +152,7 @@ object AudioTrackExtractor {
             val bufferInfo = MediaCodec.BufferInfo()
             var inputDone = false
             var outputDone = false
-            val timeline = AudioPtsTimeline(sourceDurationMs)
+            val timeline = AudioPtsTimeline(durationLimit)
             var decodedFrames = 0L
             var emittedFrames = 0L
             var previousEndUs: Double? = null
@@ -180,7 +192,8 @@ object AudioTrackExtractor {
                     if (inIdx >= 0) {
                         val inBuf = codec.getInputBuffer(inIdx)
                         if (inBuf != null) {
-                            val sampleSize = extractor.readSampleData(inBuf, 0)
+                            val sampleSize = if (stopUs != null && extractor.sampleTime >= stopUs) -1
+                                else extractor.readSampleData(inBuf, 0)
                             if (sampleSize < 0) {
                                 codec.queueInputBuffer(
                                     inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM
@@ -223,7 +236,7 @@ object AudioTrackExtractor {
                             outBuf.limit(bufferInfo.offset + bufferInfo.size)
                             val slice = outBuf.slice().order(ByteOrder.LITTLE_ENDIAN)
 
-                            val pts = bufferInfo.presentationTimeUs
+                            val pts = bufferInfo.presentationTimeUs - originUs
                             if (previousEndUs?.let { abs(pts - it) > 2_000.0 } == true) {
                                 lpf = if (srcSampleRate > TARGET_SAMPLE_RATE) LowPassBiquad(srcSampleRate, ANTI_ALIAS_CUTOFF_HZ) else null
                             }
@@ -295,7 +308,7 @@ object AudioTrackExtractor {
             val durationMs = (sampleCount * 1000L) / TARGET_SAMPLE_RATE
             val peakDbfs = computePeakDbfs(maxAbsSample)
 
-            if (peakDbfs < SILENCE_THRESHOLD_DBFS || sampleCount == 0L) {
+            if ((end == null && peakDbfs < SILENCE_THRESHOLD_DBFS) || sampleCount == 0L) {
                 return@withContext Result.Silent(peakDbfs = peakDbfs, durationMs = durationMs)
             }
 

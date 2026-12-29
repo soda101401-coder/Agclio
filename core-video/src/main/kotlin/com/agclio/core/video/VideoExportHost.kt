@@ -76,6 +76,8 @@ internal data class ClaimedVoiceoverJob(
 
 /** Lives in the same Android owner as the Rust host, even when no editing screen is mounted. */
 object VideoExportHost {
+    internal fun exportDirectory(context: Context) = File(context.filesDir, "video_exports")
+
     private data class Active(val id: String, val task: Job)
     private data class Output(val video: File, val subtitles: File?) {
         fun remove() { video.delete(); subtitles?.delete() }
@@ -315,7 +317,7 @@ object VideoExportHost {
                 }
             }
         }
-        val dir = File(context.filesDir, "video_exports").apply { mkdirs() }
+        val dir = exportDirectory(context).apply { mkdirs() }
         val output = File.createTempFile("agclio_export_", ".mp4", dir)
         val srtFile = File(dir, output.nameWithoutExtension + ".srt")
         owned.set(Output(output, srtFile))
