@@ -244,10 +244,52 @@ internal fun VideoCaptionSheet(
 
                 SheetRowDivider()
                 UniformToggleRow(
-                    title = "细黑描边",
+                    title = "文字描边",
                     checked = effectiveStyle.outline,
                     onCheckedChange = { onUpdateCaptionStyle(effectiveStyle.copy(outline = it)) },
                 )
+                if (effectiveStyle.outline) {
+                    var draftOutlineW by remember(effectiveStyle.outlineWidth) {
+                        mutableFloatStateOf(effectiveStyle.outlineWidth.coerceIn(0.1f, 1f))
+                    }
+                    SheetRowDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "描边色",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val outlineSwatches = listOf("#0C0C0E", "#1E3A8A", "#7C2D12", "#FFFFFF")
+                            if (outlineSwatches.none { it.equals(effectiveStyle.outlineColor, ignoreCase = true) }) {
+                                ColorSwatchDot(hex = effectiveStyle.outlineColor, selected = true, onClick = {})
+                            }
+                            outlineSwatches.forEach { hex ->
+                                ColorSwatchDot(
+                                    hex = hex,
+                                    selected = effectiveStyle.outlineColor.equals(hex, ignoreCase = true),
+                                    onClick = { onUpdateCaptionStyle(effectiveStyle.copy(outlineColor = hex)) },
+                                )
+                            }
+                        }
+                    }
+                    LabeledSliderRow(
+                        label = "描边粗细",
+                        valueText = "${(draftOutlineW * 100f).toInt()}%",
+                        value = draftOutlineW,
+                        valueRange = 0.1f..1f,
+                        onValueChange = { draftOutlineW = it },
+                        onValueChangeFinished = {
+                            onUpdateCaptionStyle(effectiveStyle.copy(outlineWidth = draftOutlineW))
+                        },
+                    )
+                }
                 SheetRowDivider()
                 UniformToggleRow(
                     title = "柔和渐隐进出",
@@ -256,6 +298,21 @@ internal fun VideoCaptionSheet(
                         onUpdateCaptionStyle(effectiveStyle.copy(softFadeMs = if (enabled) 120 else 0))
                     },
                 )
+                if (effectiveStyle.softFadeMs > 0) {
+                    var draftFadeMs by remember(effectiveStyle.softFadeMs) {
+                        mutableFloatStateOf(effectiveStyle.softFadeMs.toFloat().coerceIn(40f, 600f))
+                    }
+                    LabeledSliderRow(
+                        label = "渐隐时长",
+                        valueText = "${draftFadeMs.toInt()}ms",
+                        value = draftFadeMs,
+                        valueRange = 40f..600f,
+                        onValueChange = { draftFadeMs = it },
+                        onValueChangeFinished = {
+                            onUpdateCaptionStyle(effectiveStyle.copy(softFadeMs = draftFadeMs.toInt()))
+                        },
+                    )
+                }
                 SheetRowDivider()
                 UniformToggleRow(
                     title = "显示字幕",

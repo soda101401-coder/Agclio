@@ -38,6 +38,10 @@ import com.agclio.core.video.AspectRatio
 import com.agclio.core.video.AssetKind
 import com.agclio.core.video.CaptionPreset
 import com.agclio.core.video.CropFitMode
+import com.agclio.core.video.AudioTrackClip
+import com.agclio.core.video.CropRect
+import com.agclio.core.video.OverlayItem
+import com.agclio.core.video.PipTrackItem
 import com.agclio.core.video.EditPlan
 import com.agclio.core.video.EditRequest
 import com.agclio.core.video.EditStyle
@@ -81,11 +85,14 @@ internal fun VideoAspectSheet(
     selected: AspectRatio,
     cropPreset: CropPreset,
     cropFitMode: CropFitMode,
+    cropRect: CropRect? = null,
+    scale: Float = 1f,
     showSafeZone: Boolean,
     isAutoReframing: Boolean,
     onSelectAspect: (AspectRatio) -> Unit,
     onSelectCropPreset: (CropPreset) -> Unit,
     onSelectCropFitMode: (CropFitMode) -> Unit,
+    onApplyCustomCrop: (CropRect?, Float) -> Unit = { _, _ -> },
     onRunAutoReframe: () -> Unit,
     onToggleSafeZone: (Boolean) -> Unit,
     onDismiss: () -> Unit,
@@ -191,6 +198,12 @@ internal fun VideoAspectSheet(
                     onCheckedChange = onToggleSafeZone,
                 )
             }
+
+            FreeCropControlsSection(
+                cropRect = cropRect,
+                scale = scale,
+                onApplyCustomCrop = onApplyCustomCrop,
+            )
         }
     }
 }
@@ -329,6 +342,12 @@ internal fun VideoAssetsSheet(
     onAddAudioAsset: () -> Unit,
     onAddImageAsset: () -> Unit,
     onReplacePrimaryVideo: () -> Unit,
+    onUpdateAudioTrack: (AudioTrackClip) -> Unit = {},
+    onRemoveAudioTrack: (String) -> Unit = {},
+    onUpdateOverlay: (OverlayItem) -> Unit = {},
+    onRemoveOverlay: (String) -> Unit = {},
+    onUpdatePipTrack: (PipTrackItem) -> Unit = {},
+    onRemovePipTrack: (String) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val secondaryAssets = remember(plan.assets) {
@@ -423,6 +442,16 @@ internal fun VideoAssetsSheet(
                     )
                 }
             }
+
+            MountedTracksInspectorSection(
+                plan = plan,
+                onUpdateAudioTrack = onUpdateAudioTrack,
+                onRemoveAudioTrack = onRemoveAudioTrack,
+                onUpdateOverlay = onUpdateOverlay,
+                onRemoveOverlay = onRemoveOverlay,
+                onUpdatePipTrack = onUpdatePipTrack,
+                onRemovePipTrack = onRemovePipTrack,
+            )
 
             if (secondaryAssets.isNotEmpty()) {
                 DsSectionHeader("已挂载素材（${secondaryAssets.size}）")
@@ -602,11 +631,16 @@ internal fun VideoAssetsSheet(
 @Composable
 internal fun VideoPacingSheet(
     request: EditRequest,
+    primaryVolume: Float = 1f,
+    primaryMuted: Boolean = false,
+    hasSpeedCurve: Boolean = false,
     onSelectStyle: (EditStyle) -> Unit,
     onTogglePauses: (Boolean) -> Unit,
     onToggleFillers: (Boolean) -> Unit,
     onToggleRetakes: (Boolean) -> Unit,
     onTogglePunchIn: (Boolean) -> Unit,
+    onSetPrimaryAudio: (volume: Float?, muted: Boolean?) -> Unit = { _, _ -> },
+    onApplySpeedCurve: (preset: String?, intensity: Float) -> Unit = { _, _ -> },
     onDismiss: () -> Unit,
 ) {
     DsSnapBottomSheet(
@@ -617,6 +651,7 @@ internal fun VideoPacingSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
                 .padding(bottom = AgclioDesign.spacing.xl),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
@@ -662,6 +697,14 @@ internal fun VideoPacingSheet(
                     onCheckedChange = onTogglePunchIn,
                 )
             }
+
+            SpeedCurveAndAudioSection(
+                primaryVolume = primaryVolume,
+                primaryMuted = primaryMuted,
+                hasSpeedCurve = hasSpeedCurve,
+                onSetPrimaryAudio = onSetPrimaryAudio,
+                onApplySpeedCurve = onApplySpeedCurve,
+            )
         }
     }
 }

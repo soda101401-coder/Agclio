@@ -41,6 +41,7 @@ import com.agclio.core.video.CloudAsrClient
 import com.agclio.core.video.LocalSenseVoiceAsrTranscriber
 import com.agclio.core.video.EditPatch
 import com.agclio.core.video.EditPlan
+import com.agclio.core.video.AudioTrackClip
 import com.agclio.core.video.EditRequest
 import com.agclio.core.video.EditStyle
 import com.agclio.core.video.KeptSegment
@@ -1206,6 +1207,89 @@ class VideoStudioController(
             }
         }
         return plan.keptSegments.lastOrNull { it.srcEndMs <= sourceMs }?.outEndMs ?: 0L
+    }
+
+    fun replaceTranscriptTerm(from: String, to: String) {
+        val src = from.trim()
+        val dst = to.trim()
+        if (src.isEmpty() || dst.isEmpty() || src == dst) return
+        applyPatch(EditPatch(mergeReplaceTerms = mapOf(src to dst)))
+    }
+
+    fun setCustomCrop(cropRect: CropRect?, scale: Float, fitMode: CropFitMode? = null) {
+        val ops = mutableListOf<ClipEditOp>(
+            ClipEditOp.SetClipCrop(
+                segmentIndex = null,
+                cropRect = cropRect,
+                cropFitMode = fitMode,
+            ),
+            ClipEditOp.SetClipTransform(
+                segmentIndex = null,
+                scale = scale.coerceIn(1f, 2f),
+            ),
+        )
+        applyPatch(EditPatch(addClipOps = ops))
+    }
+
+    fun setPrimaryAudio(volume: Float?, muted: Boolean?) {
+        applyPatch(
+            EditPatch(
+                addClipOps = listOf(
+                    ClipEditOp.SetClipAudio(
+                        segmentIndex = null,
+                        volume = volume?.coerceIn(0f, 1.5f),
+                        muted = muted,
+                    ),
+                ),
+            ),
+        )
+    }
+
+    fun applySpeedCurvePreset(preset: String?, intensity: Float = 0.8f) {
+        val plan = state.plan ?: return
+        val activeSeg = VideoStudioUiLogic.findActiveSegment(plan, state.currentSourceMs)
+            ?: plan.keptSegments.firstOrNull()
+            ?: return
+        val op: ClipEditOp = if (preset.isNullOrBlank()) {
+            ClipEditOp.SetClipSpeed(segmentIndex = activeSeg.index, speed = 1f)
+        } else {
+            ClipEditOp.SetSpeedCurve(
+                segmentIndex = activeSeg.index,
+                preset = preset,
+                intensity = intensity.coerceIn(0.3f, 1f),
+            )
+        }
+        applyPatch(EditPatch(addClipOps = listOf(op)))
+    }
+
+    fun updateAudioTrack(updated: AudioTrackClip) {
+        val plan = state.plan ?: return
+        val next = plan.audioTracks.map { if (it.clipId == updated.clipId) updated else it }
+        applyPatch(EditPatch(audioTracks = next))
+    }
+
+    fun removeAudioTrack(clipId: String) {
+        applyPatch(EditPatch(removeAudioTrackIds = listOf(clipId)))
+    }
+
+    fun updateOverlay(updated: OverlayItem) {
+        val plan = state.plan ?: return
+        val next = plan.overlays.map { if (it.overlayId == updated.overlayId) updated else it }
+        applyPatch(EditPatch(overlays = next))
+    }
+
+    fun removeOverlay(overlayId: String) {
+        applyPatch(EditPatch(removeOverlayIds = listOf(overlayId)))
+    }
+
+    fun updatePipTrack(updated: PipTrackItem) {
+        val plan = state.plan ?: return
+        val next = plan.pipTracks.map { if (it.pipId == updated.pipId) updated else it }
+        applyPatch(EditPatch(pipTracks = next))
+    }
+
+    fun removePipTrack(pipId: String) {
+        applyPatch(EditPatch(removePipTrackIds = listOf(pipId)))
     }
 
     fun setShotSamplingMode(mode: ShotSamplingMode) {

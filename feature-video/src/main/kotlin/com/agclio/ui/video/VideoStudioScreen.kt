@@ -322,6 +322,7 @@ fun VideoStudioScreen(
                                 onToggleQuoteToken = controller::toggleQuoteToken,
                                 onClearQuotedTokens = controller::clearQuotedTokens,
                                 onAskAiWithQuotes = { controller.openSheet(VideoStudioSheet.AI_EDIT) },
+                                onReplaceTerm = controller::replaceTranscriptTerm,
                                 onRestoreFillers = controller::restoreAllFillers,
                                 onResetEdits = controller::resetEdits,
                                 onOpenAsrConfig = { controller.openSheet(VideoStudioSheet.ASR_CONFIG) },
@@ -370,6 +371,8 @@ fun VideoStudioScreen(
                 selected = state.plan?.aspectRatio ?: state.request.aspectRatio,
                 cropPreset = VideoStudioUiLogic.matchCropPreset(firstSeg?.cropRect),
                 cropFitMode = firstSeg?.cropFitMode ?: CropFitMode.FILL,
+                cropRect = firstSeg?.cropRect,
+                scale = firstSeg?.scale ?: 1f,
                 showSafeZone = state.showSafeZone,
                 isAutoReframing = state.isAutoReframing,
                 onSelectAspect = controller::setAspectRatio,
@@ -377,6 +380,9 @@ fun VideoStudioScreen(
                     controller.setCropPreset(preset, firstSeg?.cropFitMode)
                 },
                 onSelectCropFitMode = controller::setCropFitMode,
+                onApplyCustomCrop = { rect, scale ->
+                    controller.setCustomCrop(rect, scale, firstSeg?.cropFitMode)
+                },
                 onRunAutoReframe = { controller.runAutoReframe(AspectRatio.PORTRAIT_9X16) },
                 onToggleSafeZone = controller::setShowSafeZone,
                 onDismiss = controller::dismissSheet,
@@ -461,6 +467,12 @@ fun VideoStudioScreen(
                     onAddAudioAsset = { addAudioAssetLauncher.launch(arrayOf("audio/*")) },
                     onAddImageAsset = { addImageAssetLauncher.launch(arrayOf("image/*")) },
                     onReplacePrimaryVideo = launchPicker,
+                    onUpdateAudioTrack = controller::updateAudioTrack,
+                    onRemoveAudioTrack = controller::removeAudioTrack,
+                    onUpdateOverlay = controller::updateOverlay,
+                    onRemoveOverlay = controller::removeOverlay,
+                    onUpdatePipTrack = controller::updatePipTrack,
+                    onRemovePipTrack = controller::removePipTrack,
                     onDismiss = controller::dismissSheet,
                 )
             }
@@ -498,13 +510,20 @@ fun VideoStudioScreen(
             }
         }
         VideoStudioSheet.PACING -> {
+            val activeSeg = state.plan?.let { VideoStudioUiLogic.findActiveSegment(it, state.currentSourceMs) }
+                ?: state.plan?.keptSegments?.firstOrNull()
             VideoPacingSheet(
                 request = state.request,
+                primaryVolume = activeSeg?.volume ?: 1f,
+                primaryMuted = activeSeg?.muted ?: false,
+                hasSpeedCurve = activeSeg?.speedChanges?.isNotEmpty() == true,
                 onSelectStyle = controller::setStyle,
                 onTogglePauses = controller::setRemovePauses,
                 onToggleFillers = controller::setRemoveFillers,
                 onToggleRetakes = controller::setRemoveRetakes,
                 onTogglePunchIn = controller::setPunchIn,
+                onSetPrimaryAudio = controller::setPrimaryAudio,
+                onApplySpeedCurve = controller::applySpeedCurvePreset,
                 onDismiss = controller::dismissSheet,
             )
         }

@@ -44,6 +44,7 @@ import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsButtonSize
 import com.agclio.ui.designsystem.DsCard
+import com.agclio.ui.designsystem.DsInputDialog
 import com.agclio.ui.designsystem.DsSegmentOption
 import com.agclio.ui.designsystem.DsSlidingSelector
 import com.agclio.ui.designsystem.DsSlidingSelectorSize
@@ -216,12 +217,14 @@ internal fun VideoTranscriptPanel(
     onToggleQuoteToken: (Int) -> Unit,
     onClearQuotedTokens: () -> Unit,
     onAskAiWithQuotes: () -> Unit,
+    onReplaceTerm: (from: String, to: String) -> Unit = { _, _ -> },
     onRestoreFillers: () -> Unit,
     onResetEdits: () -> Unit,
     onOpenAsrConfig: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var quoteMode by remember(plan.planId) { mutableStateOf(false) }
+    var editingToken by remember(plan.planId) { mutableStateOf<Token?>(null) }
     val activeTokenId = remember(plan, currentSourceMs) {
         VideoStudioUiLogic.findActiveTokenId(plan, currentSourceMs)
     }
@@ -270,6 +273,17 @@ internal fun VideoTranscriptPanel(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (hasReadableTokens) {
+                    val activeTok = remember(plan.tokens, activeTokenId) {
+                        plan.tokens.firstOrNull { it.id == activeTokenId && !it.deleted && it.text.isNotBlank() }
+                    }
+                    if (activeTok != null) {
+                        DsButton(
+                            text = "改字",
+                            onClick = { editingToken = activeTok },
+                            kind = DsButtonKind.TEXT,
+                            size = DsButtonSize.COMPACT,
+                        )
+                    }
                     DsButton(
                         text = if (quoteMode) "完成引用" else "引用",
                         onClick = { quoteMode = !quoteMode },
@@ -407,6 +421,25 @@ internal fun VideoTranscriptPanel(
                 }
             }
         }
+    }
+
+    editingToken?.let { tok ->
+        DsInputDialog(
+            title = "修改字幕错别字",
+            initialValue = tok.text,
+            confirmLabel = "替换",
+            dismissLabel = "取消",
+            placeholder = "输入修正后的词句",
+            maxLength = 40,
+            onConfirm = { newText ->
+                val cleaned = newText.trim()
+                if (cleaned.isNotEmpty() && cleaned != tok.text) {
+                    onReplaceTerm(tok.text, cleaned)
+                }
+                editingToken = null
+            },
+            onDismiss = { editingToken = null },
+        )
     }
 }
 
