@@ -57,6 +57,7 @@ pub(crate) fn project_claude_stream_event_owned(store: &SessionStore, key: &Sess
             }
         }
     }
+    retry::clear_retry_on_progress(store,key,ev);
     match ev["type"].as_str() {
         Some("stream_event") => project_stream_event(store, key, ev),
         Some("assistant") => project_assistant_message(store, key, ev),
@@ -83,6 +84,7 @@ pub(crate) fn project_claude_stream_event_owned(store: &SessionStore, key: &Sess
 
 fn project_system_event(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: &Value) {
     match ev["subtype"].as_str() {
+        Some("api_retry") => retry::project_retry(store,key,ev),
         Some("init") => {
             let options = build_config_options(store, key, ev);
             if !options.is_empty() {
@@ -624,6 +626,10 @@ fn project_result(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: &Value) {
 
 #[path = "claude_message_events.rs"]
 mod live;
+#[path = "claude_tool_diff.rs"]
+mod tool_diff;
+#[path = "claude_retry.rs"]
+mod retry;
 #[path = "claude_config_projection.rs"]
 mod config_projection;
 #[path = "claude_plan_projection.rs"]

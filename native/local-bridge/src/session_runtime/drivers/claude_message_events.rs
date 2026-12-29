@@ -268,6 +268,9 @@ pub(super) fn project_user_event(store: &ClaudeEventStore<'_>, key: &SessionKey,
     let mut saw_tool_result = false;
     if let Some(blocks) = content.as_array() {
         let snapshot = store.snapshot(key);
+        // The SDK puts tool_use_result on the event, not on each content block.
+        // Without a unique result block its attribution is unconfirmed.
+        let single_result = blocks.iter().filter(|b| b["type"] == "tool_result").count() == 1;
         for block in blocks {
             if block["type"].as_str() != Some("tool_result") {
                 continue;
@@ -300,6 +303,11 @@ pub(super) fn project_user_event(store: &ClaudeEventStore<'_>, key: &SessionKey,
                         "FAILED".to_owned()
                     };
                     updated.output = output;
+                    if single_result && !is_error && updated.kind == "edit_file" {
+                        if let Some(diffs) = super::tool_diff::native_file_diff(&ev["tool_use_result"]) {
+                            ensure_meta_object(&mut updated.meta).insert("diffs".to_owned(), diffs);
+                        }
+                    }
                     attach_parent_meta(&mut updated.meta, parent_id);
                     store.apply_delta(
                         key,

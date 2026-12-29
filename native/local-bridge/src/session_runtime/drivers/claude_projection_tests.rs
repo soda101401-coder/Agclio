@@ -284,3 +284,78 @@ fn claude_model_effort_capabilities_are_native_and_not_a_fixed_list() {
     project_claude_stream_event(&store,&key,&json!({"type":"system","subtype":"status","effortLevel":null}));
     assert!(store.snapshot(&key).unwrap().config_options.iter().find(|o|o.id=="effort").unwrap().value.is_null());
 }
+
+
+#[test]
+fn native_edit_diff_is_kept_with_exact_tool_and_plain_receipt() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Claude, "native-edit-diff").unwrap();
+    project_claude_stream_event(&store, &key, &json!({
+        "type":"assistant", "message":{"id":"m1","content":[
+            {"type":"tool_use","id":"edit-1","name":"Edit","input":{"file_path":"/workspace/file.txt"}}
+        ]}
+    }));
+    let receipt = json!({"filePath":"/workspace/file.txt","structuredPatch":[
+        {"oldStart":2,"oldLines":1,"newStart":2,"newLines":1,"lines":["-old","+new"]}
+    ]});
+    project_claude_stream_event(&store, &key, &json!({
+        "type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"edit-1","content":"Edited"}]},
+        "tool_use_result":receipt
+    }));
+    let snapshot=store.snapshot(&key).unwrap();
+    let tool=&snapshot.messages[0].tool_calls[0];
+    assert_eq!(tool.output,"Edited");
+    assert_eq!(tool.meta["diffs"][0]["path"],"/workspace/file.txt");
+    assert_eq!(tool.meta["diffs"][0]["diff"],"@@ -2,1 +2,1 @@\n-old\n+new");
+}
+
+#[test]
+fn native_failed_write_does_not_fabricate_diff_from_input() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Claude, "native-failed-write").unwrap();
+    project_claude_stream_event(&store, &key, &json!({
+        "type":"assistant", "message":{"id":"m1","content":[
+            {"type":"tool_use","id":"write-1","name":"Write","input":{"file_path":"/workspace/file.txt","content":"planned"}}
+        ]}
+    }));
+    project_claude_stream_event(&store, &key, &json!({
+        "type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"write-1","is_error":true,"content":"Rejected"}]},
+        "tool_use_result":{"filePath":"/workspace/file.txt","type":"create","content":"planned","structuredPatch":[]}
+    }));
+    let snapshot=store.snapshot(&key).unwrap();
+    assert!(snapshot.messages[0].tool_calls[0].meta.get("diffs").is_none());
+}
+
+
+#[test]
+fn native_api_retry_is_transient_and_keeps_turn_identity() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Claude, "native-retry").unwrap();
+    store.apply_delta(&key, SessionDelta::RunStateChanged {
+        run_state: RunState {phase:RunPhase::Running,active_turn_id:Some("turn-1".into()),status_text:None,error:None},
+    });
+    project_claude_stream_event(&store, &key, &json!({
+        "type":"system","subtype":"api_retry","attempt":2,"max_retries":5,
+        "retry_delay_ms":1500,"error_status":529,"error":"overloaded",
+        "usage_limit":{"rate_limit_type":"weekly","resets_at":1893456000}
+    }));
+    let snapshot=store.snapshot(&key).unwrap();
+    assert_eq!(snapshot.run_state.phase,RunPhase::Running);
+    assert_eq!(snapshot.run_state.active_turn_id.as_deref(),Some("turn-1"));
+    assert_eq!(snapshot.native_ext["claudeApiRetry"]["attempt"],2);
+    assert_eq!(snapshot.native_ext["claudeApiRetry"]["retryDelayMs"],1500);
+    assert_eq!(snapshot.native_ext["claudeApiRetry"]["usageLimit"]["rate_limit_type"],"weekly");
+    assert!(snapshot.run_state.status_text.as_deref().unwrap().contains("529"));
+    project_claude_stream_event(&store, &key, &json!({"type":"stream_event","parent_tool_use_id":"child-1","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"child"}}}));
+    assert!(!store.snapshot(&key).unwrap().native_ext["claudeApiRetry"].is_null());
+    project_claude_stream_event(&store, &key, &json!({"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"resumed"}}}));
+    let resumed=store.snapshot(&key).unwrap();
+    assert!(resumed.native_ext["claudeApiRetry"].is_null());
+    assert!(resumed.run_state.status_text.is_none());
+    assert_eq!(resumed.run_state.active_turn_id.as_deref(),Some("turn-1"));
+    project_claude_stream_event(&store,&key,&json!({"type":"system","subtype":"api_retry","attempt":3,"retry_delay_ms":1000}));
+    project_claude_stream_event(&store,&key,&json!({"type":"result","is_error":true,"api_error_status":429}));
+    let complete=store.snapshot(&key).unwrap();
+    assert!(complete.native_ext["claudeApiRetry"].is_null());
+    assert_eq!(complete.run_state.phase,RunPhase::Error);
+}
