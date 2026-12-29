@@ -165,6 +165,8 @@ async fn roundtrip_dsh_mux_and_rpc(with_host: bool) {
     }
     let created = driver.create_session(&ctx, creation).await.unwrap();
     assert_eq!(created.key.conversation_id, "sess-1");
+    // An unconfigured draft starts on the daemon default without a model mutation.
+    assert!(seen_rpcs.lock().unwrap().iter().all(|(ep, _)| ep != "session/selectModel"));
 
     // Wait briefly for mux snapshot + delta + waterfall approval
     for _ in 0..40 {

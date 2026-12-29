@@ -252,7 +252,12 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
             let draft = &params["dshDraft"];
             let model = params["model"].as_str().filter(|value| !value.is_empty()).or_else(|| draft["reasoningModel"].as_str());
             let effort = draft["reasoningEffort"].as_str().filter(|_| model.is_some() && draft["reasoningModel"].as_str() == model);
-            let fallback = json!({ "model": model, "reasoningEffort": effort });
+            // A missing draft effort is not an explicit provider-default reset.
+            let fallback = match (model, effort) {
+                (Some(model), Some(effort)) => json!({ "model": model, "reasoningEffort": effort }),
+                (Some(model), None) => json!({ "model": model }),
+                (None, _) => json!({}),
+            };
             let selection = model_selection_request(params.get("modelSelection").unwrap_or(&fallback), || None)?;
             let mut req_body = serde_json::Map::new();
             for field in ["cwd", "workspaceId", "agentPreset", "sessionId"] {
