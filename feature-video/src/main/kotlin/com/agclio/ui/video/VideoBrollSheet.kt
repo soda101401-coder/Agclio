@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -103,7 +104,7 @@ internal fun VideoBrollSheet(
         onDismiss = onDismiss,
         heightPolicy = DsSheetHeightPolicy.CONTENT_FIT,
     ) { dismiss ->
-        SheetHeader(title = "CC0 空镜库（B-roll）", onDone = dismiss)
+        SheetHeader(title = "空镜库（B-roll）", onDone = dismiss)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -159,7 +160,7 @@ internal fun VideoBrollSheet(
                 text = if (brollConfig.hasLiveProvider) {
                     "已接入免费在线空镜源 · 点击缩略图即按需下载并插入当前播放头"
                 } else {
-                    "内置 CC0 精选免版权空镜开箱即用 · 也可下方配置免费 Pexels/Pixabay Key 解锁百万视频"
+                    "内置精选空镜 · 授权见各素材 · 也可配置 Pexels/Pixabay Key 搜索更多素材"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -218,7 +219,7 @@ internal fun VideoBrollSheet(
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = if (brollConfig.hasLiveProvider) "已配置 · 支持百万免版权 1080p 空镜视频" else "未配置 · 填免费 Key 后智能体和前台均可实时搜视频",
+                                text = if (brollConfig.hasLiveProvider) "已配置 · 可搜索在线空镜视频" else "未配置 · 填免费 Key 后智能体和前台均可实时搜视频",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -268,6 +269,7 @@ private fun BrollGridCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val uriHandler = LocalUriHandler.current
     var thumbBitmap by remember(item.assetId) { mutableStateOf<Bitmap?>(null) }
 
     LaunchedEffect(item.assetId, item.thumbnailUrl) {
@@ -331,9 +333,11 @@ private fun BrollGridCard(
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             ) {
                 Text(
-                    text = if (item.kind == AssetKind.VIDEO) "${item.durationMs / 1000}s 视频" else "CC0 高清",
+                    text = if (item.kind == AssetKind.VIDEO) "${item.durationMs / 1000}s 视频" else item.license,
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -351,7 +355,10 @@ private fun BrollGridCard(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = item.source,
+                text = if (item.kind == AssetKind.VIDEO) "${item.source} · ${item.license}" else item.source,
+                modifier = item.sourcePageUrl?.let { source ->
+                    Modifier.clickable { uriHandler.openUri(source) }
+                } ?: Modifier,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

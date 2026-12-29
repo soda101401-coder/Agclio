@@ -38,15 +38,16 @@ data class BrollCatalogItem(
     val width: Int = 1920,
     val height: Int = 1280,
     val durationMs: Long = 3000L,
-    val source: String = "Wikimedia CC0",
-    val license: String = "CC0 / Public Domain",
+    val source: String,
+    val license: String,
+    val sourcePageUrl: String? = null,
 )
 
 /**
- * Free CC0 / Pexels / Pixabay B-roll stock search & on-demand disk cache for Video Studio.
+ * Curated Commons / Pexels / Pixabay B-roll stock search & on-demand disk cache for Video Studio.
  *
  * - Ships zero media bytes in the APK.
- * - Works immediately without API keys using curated CC0 Wikimedia Commons scenes (`broll_*`).
+ * - Works immediately without API keys using curated Wikimedia Commons scenes (check each item's license) (`broll_*`).
  * - Unlocks live video & photo search when the user saves a free Pexels or Pixabay API key,
  *   and mirrors `broll_config.json` into the Rust video-studio store directory so Agent MCP
  *   `video_session(action="search_broll")` shares the exact same key.
@@ -57,7 +58,7 @@ object VideoBrollLibrary {
     private const val KEY_PEXELS = "pexels_api_key"
     private const val KEY_PIXABAY = "pixabay_api_key"
     private const val CACHE_DIR_NAME = "video-broll"
-    private const val USER_AGENT = "AgclioVideoStudio/1.0 (Android; CC0 B-roll client)"
+    private const val USER_AGENT = "AgclioVideoStudio/1.0 (Android; B-roll client)"
 
     val CURATED: List<BrollCatalogItem> = listOf(
         BrollCatalogItem(
@@ -66,8 +67,13 @@ object VideoBrollLibrary {
             category = BrollCategory.CITY_LIFE,
             kind = AssetKind.IMAGE,
             tags = listOf("城市", "夜景", "霓虹", "city", "night"),
-            thumbnailUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b2/Skyscrapers_of_Shinjuku_2009_January.jpg/640px-Skyscrapers_of_Shinjuku_2009_January.jpg",
-            downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b2/Skyscrapers_of_Shinjuku_2009_January.jpg/1920px-Skyscrapers_of_Shinjuku_2009_January.jpg",
+            thumbnailUrl = "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b2/Skyscrapers_of_Shinjuku_2009_January.jpg/330px-Skyscrapers_of_Shinjuku_2009_January.jpg",
+            downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/b/b2/Skyscrapers_of_Shinjuku_2009_January.jpg",
+            width = 2560,
+            height = 1364,
+            source = "Wikimedia Commons · Morio",
+            license = "CC BY-SA 3.0",
+            sourcePageUrl = "https://commons.wikimedia.org/wiki/File:Skyscrapers_of_Shinjuku_2009_January.jpg",
         ),
         BrollCatalogItem(
             assetId = "broll_city_skyline",
@@ -75,8 +81,13 @@ object VideoBrollLibrary {
             category = BrollCategory.CITY_LIFE,
             kind = AssetKind.IMAGE,
             tags = listOf("城市", "天际线", "商业", "skyline", "sunset"),
-            thumbnailUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/4/47/New_york_times_square-terabass.jpg/640px-New_york_times_square-terabass.jpg",
-            downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/4/47/New_york_times_square-terabass.jpg/1920px-New_york_times_square-terabass.jpg",
+            thumbnailUrl = "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/47/New_york_times_square-terabass.jpg/330px-New_york_times_square-terabass.jpg",
+            downloadUrl = "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/47/New_york_times_square-terabass.jpg/1280px-New_york_times_square-terabass.jpg",
+            width = 1280,
+            height = 853,
+            source = "Wikimedia Commons · Terabass (Oto Godfrey)",
+            license = "CC BY-SA 3.0",
+            sourcePageUrl = "https://commons.wikimedia.org/wiki/File:New_york_times_square-terabass.jpg",
         ),
         BrollCatalogItem(
             assetId = "broll_city_traffic",
@@ -84,8 +95,13 @@ object VideoBrollLibrary {
             category = BrollCategory.CITY_LIFE,
             kind = AssetKind.IMAGE,
             tags = listOf("车流", "通勤", "节奏", "traffic", "street"),
-            thumbnailUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c7/Shibuya_Crossing_%28181547621%29.jpeg/640px-Shibuya_Crossing_%28181547621%29.jpeg",
-            downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c7/Shibuya_Crossing_%28181547621%29.jpeg/1920px-Shibuya_Crossing_%28181547621%29.jpeg",
+            thumbnailUrl = "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e6/Shibuya_Crossing_%28181547621%29.jpeg/330px-Shibuya_Crossing_%28181547621%29.jpeg",
+            downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/e/e6/Shibuya_Crossing_%28181547621%29.jpeg",
+            width = 2048,
+            height = 1356,
+            source = "Wikimedia Commons · Takuya Matsuyama",
+            license = "CC BY 3.0",
+            sourcePageUrl = "https://commons.wikimedia.org/wiki/File:Shibuya_Crossing_%28181547621%29.jpeg",
         ),
         BrollCatalogItem(
             assetId = "broll_tech_desk",
@@ -95,6 +111,8 @@ object VideoBrollLibrary {
             tags = listOf("办公", "电脑", "效率", "desk", "laptop"),
             thumbnailUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/5/59/MacBook_Pro_on_wooden_desk.jpg/640px-MacBook_Pro_on_wooden_desk.jpg",
             downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/5/59/MacBook_Pro_on_wooden_desk.jpg/1920px-MacBook_Pro_on_wooden_desk.jpg",
+            source = "Wikimedia Commons · 原链接失效",
+            license = "授权未核实",
         ),
         BrollCatalogItem(
             assetId = "broll_tech_code",
@@ -104,6 +122,8 @@ object VideoBrollLibrary {
             tags = listOf("代码", "编程", "AI", "code", "tech"),
             thumbnailUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/6/62/Code_on_screen.jpg/640px-Code_on_screen.jpg",
             downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/6/62/Code_on_screen.jpg/1920px-Code_on_screen.jpg",
+            source = "Wikimedia Commons · 原链接失效",
+            license = "授权未核实",
         ),
         BrollCatalogItem(
             assetId = "broll_tech_server",
@@ -113,6 +133,8 @@ object VideoBrollLibrary {
             tags = listOf("算力", "服务器", "云计算", "server", "cloud"),
             thumbnailUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/8/86/Server_room_rack.jpg/640px-Server_room_rack.jpg",
             downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/8/86/Server_room_rack.jpg/1920px-Server_room_rack.jpg",
+            source = "Wikimedia Commons · 原链接失效",
+            license = "授权未核实",
         ),
         BrollCatalogItem(
             assetId = "broll_nature_mountain",
@@ -120,8 +142,13 @@ object VideoBrollLibrary {
             category = BrollCategory.NATURE_MOOD,
             kind = AssetKind.IMAGE,
             tags = listOf("山脉", "日出", "治愈", "mountain", "travel"),
-            thumbnailUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e7/Everest_North_Face_toward_Base_Camp_Tibet_Luca_Galuzzi_2006.jpg/640px-Everest_North_Face_toward_Base_Camp_Tibet_Luca_Galuzzi_2006.jpg",
-            downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e7/Everest_North_Face_toward_Base_Camp_Tibet_Luca_Galuzzi_2006.jpg/1920px-Everest_North_Face_toward_Base_Camp_Tibet_Luca_Galuzzi_2006.jpg",
+            thumbnailUrl = "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e7/Everest_North_Face_toward_Base_Camp_Tibet_Luca_Galuzzi_2006.jpg/330px-Everest_North_Face_toward_Base_Camp_Tibet_Luca_Galuzzi_2006.jpg",
+            downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/e/e7/Everest_North_Face_toward_Base_Camp_Tibet_Luca_Galuzzi_2006.jpg",
+            width = 2000,
+            height = 1333,
+            source = "Wikimedia Commons · Luca Galuzzi",
+            license = "CC BY-SA 2.5",
+            sourcePageUrl = "https://commons.wikimedia.org/wiki/File:Everest_North_Face_toward_Base_Camp_Tibet_Luca_Galuzzi_2006.jpg",
         ),
         BrollCatalogItem(
             assetId = "broll_nature_ocean",
@@ -129,8 +156,13 @@ object VideoBrollLibrary {
             category = BrollCategory.NATURE_MOOD,
             kind = AssetKind.IMAGE,
             tags = listOf("大海", "海浪", "松弛感", "ocean", "beach"),
-            thumbnailUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/0/0a/Sunset_over_the_Pacific_Ocean.jpg/640px-Sunset_over_the_Pacific_Ocean.jpg",
-            downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/0/0a/Sunset_over_the_Pacific_Ocean.jpg/1920px-Sunset_over_the_Pacific_Ocean.jpg",
+            thumbnailUrl = "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1c/Sunset_over_the_Pacific_Ocean.jpg/250px-Sunset_over_the_Pacific_Ocean.jpg",
+            downloadUrl = "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1c/Sunset_over_the_Pacific_Ocean.jpg/1920px-Sunset_over_the_Pacific_Ocean.jpg",
+            width = 1920,
+            height = 2400,
+            source = "Wikimedia Commons · Antoine Imbert",
+            license = "CC BY 2.0",
+            sourcePageUrl = "https://commons.wikimedia.org/wiki/File:Sunset_over_the_Pacific_Ocean.jpg",
         ),
         BrollCatalogItem(
             assetId = "broll_nature_forest",
@@ -138,8 +170,13 @@ object VideoBrollLibrary {
             category = BrollCategory.NATURE_MOOD,
             kind = AssetKind.IMAGE,
             tags = listOf("森林", "阳光", "自然", "forest", "sunlight"),
-            thumbnailUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f6/Sunlight_in_the_forest.jpg/640px-Sunlight_in_the_forest.jpg",
-            downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f6/Sunlight_in_the_forest.jpg/1920px-Sunlight_in_the_forest.jpg",
+            thumbnailUrl = "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9a/Sunlight_in_the_forest.jpg/330px-Sunlight_in_the_forest.jpg",
+            downloadUrl = "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9a/Sunlight_in_the_forest.jpg/1280px-Sunlight_in_the_forest.jpg",
+            width = 1280,
+            height = 960,
+            source = "Wikimedia Commons · Antoloji",
+            license = "CC BY-SA 4.0",
+            sourcePageUrl = "https://commons.wikimedia.org/wiki/File:Sunlight_in_the_forest.jpg",
         ),
         BrollCatalogItem(
             assetId = "broll_food_coffee",
@@ -147,8 +184,13 @@ object VideoBrollLibrary {
             category = BrollCategory.FOOD_COFFEE,
             kind = AssetKind.IMAGE,
             tags = listOf("咖啡", "探店", "早八", "coffee", "cafe"),
-            thumbnailUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/4/45/A_small_cup_of_coffee.JPG/640px-A_small_cup_of_coffee.JPG",
-            downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/4/45/A_small_cup_of_coffee.JPG/1920px-A_small_cup_of_coffee.JPG",
+            thumbnailUrl = "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/45/A_small_cup_of_coffee.JPG/330px-A_small_cup_of_coffee.JPG",
+            downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/4/45/A_small_cup_of_coffee.JPG",
+            width = 1600,
+            height = 1200,
+            source = "Wikimedia Commons · Julius Schorzman",
+            license = "CC BY-SA 2.0",
+            sourcePageUrl = "https://commons.wikimedia.org/wiki/File:A_small_cup_of_coffee.JPG",
         ),
         BrollCatalogItem(
             assetId = "broll_food_brunch",
@@ -156,8 +198,13 @@ object VideoBrollLibrary {
             category = BrollCategory.FOOD_COFFEE,
             kind = AssetKind.IMAGE,
             tags = listOf("美食", "早午餐", "种草", "food", "brunch"),
-            thumbnailUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/6/6d/Good_Food_Display_-_NCI_Visuals_Online.jpg/640px-Good_Food_Display_-_NCI_Visuals_Online.jpg",
-            downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/6/6d/Good_Food_Display_-_NCI_Visuals_Online.jpg/1920px-Good_Food_Display_-_NCI_Visuals_Online.jpg",
+            thumbnailUrl = "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6d/Good_Food_Display_-_NCI_Visuals_Online.jpg/330px-Good_Food_Display_-_NCI_Visuals_Online.jpg",
+            downloadUrl = "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6d/Good_Food_Display_-_NCI_Visuals_Online.jpg/1280px-Good_Food_Display_-_NCI_Visuals_Online.jpg",
+            width = 1280,
+            height = 853,
+            source = "Wikimedia Commons · National Cancer Institute",
+            license = "Public domain (US federal work)",
+            sourcePageUrl = "https://commons.wikimedia.org/wiki/File:Good_Food_Display_-_NCI_Visuals_Online.jpg",
         ),
         BrollCatalogItem(
             assetId = "broll_food_tea",
@@ -165,8 +212,13 @@ object VideoBrollLibrary {
             category = BrollCategory.FOOD_COFFEE,
             kind = AssetKind.IMAGE,
             tags = listOf("茶", "国风", "放松", "tea", "relax"),
-            thumbnailUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d3/Longjing_tea_steeping_in_gaiwan.jpg/640px-Longjing_tea_steeping_in_gaiwan.jpg",
-            downloadUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d3/Longjing_tea_steeping_in_gaiwan.jpg/1920px-Longjing_tea_steeping_in_gaiwan.jpg",
+            thumbnailUrl = "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d3/Longjing_tea_steeping_in_gaiwan.jpg/500px-Longjing_tea_steeping_in_gaiwan.jpg",
+            downloadUrl = "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d3/Longjing_tea_steeping_in_gaiwan.jpg/1280px-Longjing_tea_steeping_in_gaiwan.jpg",
+            width = 1280,
+            height = 1280,
+            source = "Wikimedia Commons · Difference engine",
+            license = "CC BY-SA 4.0",
+            sourcePageUrl = "https://commons.wikimedia.org/wiki/File:Longjing_tea_steeping_in_gaiwan.jpg",
         ),
     )
 
@@ -351,7 +403,7 @@ object VideoBrollLibrary {
                                 height = bestH,
                                 durationMs = durationMs,
                                 source = "Pexels",
-                                license = "Pexels 免费商用",
+                                license = "Pexels License",
                             )
                         }
                     }
@@ -397,7 +449,7 @@ object VideoBrollLibrary {
                                 height = medium.optInt("height", 720),
                                 durationMs = h.optLong("duration", 4L).coerceAtLeast(1L) * 1000L,
                                 source = "Pixabay",
-                                license = "Pixabay 免费商用",
+                                license = "Pixabay Content License",
                             )
                         }
                     }

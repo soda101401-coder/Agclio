@@ -1,11 +1,6 @@
-//! Free CC0 / Pexels / Pixabay B-roll stock search & curated zero-key catalog shared with
-//! Agent MCP (`video_session(action="search_broll")`).
-//!
-//! - Works out of the box with zero API keys via a curated high-resolution Wikimedia Commons CC0
-//!   catalog (`broll_*` asset IDs) that Android lazily downloads on demand.
-//! - When the user configures a free Pexels or Pixabay API key (via `PEXELS_API_KEY` /
-//!   `PIXABAY_API_KEY` env vars or `<store_dir>/broll_config.json`), live video & photo results
-//!   from Pexels / Pixabay are queried asynchronously and returned alongside curated matches.
+//! Wikimedia Commons B-roll catalog shared by Agent MCP `video_session(action="search_broll")`.
+//! Catalog entries carry their actual file licenses. Pexels live discovery is optional;
+//! Pixabay configuration is shared with the Android picker and is not queried by this route.
 
 use super::*;
 use std::time::Duration;
@@ -34,6 +29,8 @@ pub(super) struct BrollCatalogItem {
     pub duration_ms: u64,
     pub source: String,
     pub license: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_page_url: Option<String>,
 }
 
 struct StaticBrollEntry {
@@ -45,10 +42,13 @@ struct StaticBrollEntry {
     download_url: &'static str,
     width: u32,
     height: u32,
+    source: &'static str,
+    license: &'static str,
+    source_page_url: Option<&'static str>,
 }
 
-/// Curated CC0 / Public Domain high-resolution stills on Wikimedia Commons (zero API key needed).
-/// Android auto-downloads any `broll_*` ID on demand and supports Ken Burns / PiP / cutaway motion.
+/// Curated Wikimedia Commons stills with per-file source and license.
+/// Catalog IDs are not registered project assets.
 const CURATED_BROLL: &[StaticBrollEntry] = &[
     // 城市生活 (city_life)
     StaticBrollEntry {
@@ -56,30 +56,39 @@ const CURATED_BROLL: &[StaticBrollEntry] = &[
         title: "霓虹都市夜景",
         category: "city_life",
         tags: &["城市", "夜景", "霓虹", "city", "night", "urban", "street"],
-        thumbnail_url: "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b2/Skyscrapers_of_Shinjuku_2009_January.jpg/640px-Skyscrapers_of_Shinjuku_2009_January.jpg",
-        download_url: "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b2/Skyscrapers_of_Shinjuku_2009_January.jpg/1920px-Skyscrapers_of_Shinjuku_2009_January.jpg",
-        width: 1920,
-        height: 1280,
+        thumbnail_url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b2/Skyscrapers_of_Shinjuku_2009_January.jpg/330px-Skyscrapers_of_Shinjuku_2009_January.jpg",
+        download_url: "https://upload.wikimedia.org/wikipedia/commons/b/b2/Skyscrapers_of_Shinjuku_2009_January.jpg",
+        width: 2560,
+        height: 1364,
+        source: "Wikimedia Commons · Morio",
+        license: "CC BY-SA 3.0",
+        source_page_url: Some("https://commons.wikimedia.org/wiki/File:Skyscrapers_of_Shinjuku_2009_January.jpg"),
     },
     StaticBrollEntry {
         asset_id: "broll_city_skyline",
         title: "黄金时刻天际线",
         category: "city_life",
         tags: &["城市", "天际线", "日落", "skyline", "sunset", "finance", "business"],
-        thumbnail_url: "https://upload.wikimedia.org/wikipedia/commons/thumb/4/47/New_york_times_square-terabass.jpg/640px-New_york_times_square-terabass.jpg",
-        download_url: "https://upload.wikimedia.org/wikipedia/commons/thumb/4/47/New_york_times_square-terabass.jpg/1920px-New_york_times_square-terabass.jpg",
-        width: 1920,
-        height: 1280,
+        thumbnail_url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/47/New_york_times_square-terabass.jpg/330px-New_york_times_square-terabass.jpg",
+        download_url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/47/New_york_times_square-terabass.jpg/1280px-New_york_times_square-terabass.jpg",
+        width: 1280,
+        height: 853,
+        source: "Wikimedia Commons · Terabass (Oto Godfrey)",
+        license: "CC BY-SA 3.0",
+        source_page_url: Some("https://commons.wikimedia.org/wiki/File:New_york_times_square-terabass.jpg"),
     },
     StaticBrollEntry {
         asset_id: "broll_city_traffic",
         title: "城市车流延时感",
         category: "city_life",
         tags: &["车流", "马路", "节奏", "通勤", "traffic", "road", "commute"],
-        thumbnail_url: "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c7/Shibuya_Crossing_%28181547621%29.jpeg/640px-Shibuya_Crossing_%28181547621%29.jpeg",
-        download_url: "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c7/Shibuya_Crossing_%28181547621%29.jpeg/1920px-Shibuya_Crossing_%28181547621%29.jpeg",
-        width: 1920,
-        height: 1280,
+        thumbnail_url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e6/Shibuya_Crossing_%28181547621%29.jpeg/330px-Shibuya_Crossing_%28181547621%29.jpeg",
+        download_url: "https://upload.wikimedia.org/wikipedia/commons/e/e6/Shibuya_Crossing_%28181547621%29.jpeg",
+        width: 2048,
+        height: 1356,
+        source: "Wikimedia Commons · Takuya Matsuyama",
+        license: "CC BY 3.0",
+        source_page_url: Some("https://commons.wikimedia.org/wiki/File:Shibuya_Crossing_%28181547621%29.jpeg"),
     },
     // 科技办公 (tech_work)
     StaticBrollEntry {
@@ -91,6 +100,9 @@ const CURATED_BROLL: &[StaticBrollEntry] = &[
         download_url: "https://upload.wikimedia.org/wikipedia/commons/thumb/5/59/MacBook_Pro_on_wooden_desk.jpg/1920px-MacBook_Pro_on_wooden_desk.jpg",
         width: 1920,
         height: 1280,
+        source: "Wikimedia Commons (broken source link)",
+        license: "License not verified",
+        source_page_url: None,
     },
     StaticBrollEntry {
         asset_id: "broll_tech_code",
@@ -101,6 +113,9 @@ const CURATED_BROLL: &[StaticBrollEntry] = &[
         download_url: "https://upload.wikimedia.org/wikipedia/commons/thumb/6/62/Code_on_screen.jpg/1920px-Code_on_screen.jpg",
         width: 1920,
         height: 1280,
+        source: "Wikimedia Commons (broken source link)",
+        license: "License not verified",
+        source_page_url: None,
     },
     StaticBrollEntry {
         asset_id: "broll_tech_server",
@@ -111,6 +126,9 @@ const CURATED_BROLL: &[StaticBrollEntry] = &[
         download_url: "https://upload.wikimedia.org/wikipedia/commons/thumb/8/86/Server_room_rack.jpg/1920px-Server_room_rack.jpg",
         width: 1920,
         height: 1280,
+        source: "Wikimedia Commons (broken source link)",
+        license: "License not verified",
+        source_page_url: None,
     },
     // 自然空镜 (nature_mood)
     StaticBrollEntry {
@@ -118,30 +136,39 @@ const CURATED_BROLL: &[StaticBrollEntry] = &[
         title: "晨雾雪山日出",
         category: "nature_mood",
         tags: &["山脉", "日出", "治愈", "旅行", "mountain", "sunrise", "nature", "travel"],
-        thumbnail_url: "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e7/Everest_North_Face_toward_Base_Camp_Tibet_Luca_Galuzzi_2006.jpg/640px-Everest_North_Face_toward_Base_Camp_Tibet_Luca_Galuzzi_2006.jpg",
-        download_url: "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e7/Everest_North_Face_toward_Base_Camp_Tibet_Luca_Galuzzi_2006.jpg/1920px-Everest_North_Face_toward_Base_Camp_Tibet_Luca_Galuzzi_2006.jpg",
-        width: 1920,
-        height: 1280,
+        thumbnail_url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e7/Everest_North_Face_toward_Base_Camp_Tibet_Luca_Galuzzi_2006.jpg/330px-Everest_North_Face_toward_Base_Camp_Tibet_Luca_Galuzzi_2006.jpg",
+        download_url: "https://upload.wikimedia.org/wikipedia/commons/e/e7/Everest_North_Face_toward_Base_Camp_Tibet_Luca_Galuzzi_2006.jpg",
+        width: 2000,
+        height: 1333,
+        source: "Wikimedia Commons · Luca Galuzzi",
+        license: "CC BY-SA 2.5",
+        source_page_url: Some("https://commons.wikimedia.org/wiki/File:Everest_North_Face_toward_Base_Camp_Tibet_Luca_Galuzzi_2006.jpg"),
     },
     StaticBrollEntry {
         asset_id: "broll_nature_ocean",
         title: "海浪与晚霞海岸",
         category: "nature_mood",
         tags: &["大海", "海浪", "治愈", "松弛感", "ocean", "sea", "beach", "sunset"],
-        thumbnail_url: "https://upload.wikimedia.org/wikipedia/commons/thumb/0/0a/Sunset_over_the_Pacific_Ocean.jpg/640px-Sunset_over_the_Pacific_Ocean.jpg",
-        download_url: "https://upload.wikimedia.org/wikipedia/commons/thumb/0/0a/Sunset_over_the_Pacific_Ocean.jpg/1920px-Sunset_over_the_Pacific_Ocean.jpg",
+        thumbnail_url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1c/Sunset_over_the_Pacific_Ocean.jpg/250px-Sunset_over_the_Pacific_Ocean.jpg",
+        download_url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1c/Sunset_over_the_Pacific_Ocean.jpg/1920px-Sunset_over_the_Pacific_Ocean.jpg",
         width: 1920,
-        height: 1280,
+        height: 2400,
+        source: "Wikimedia Commons · Antoine Imbert",
+        license: "CC BY 2.0",
+        source_page_url: Some("https://commons.wikimedia.org/wiki/File:Sunset_over_the_Pacific_Ocean.jpg"),
     },
     StaticBrollEntry {
         asset_id: "broll_nature_forest",
         title: "林间阳光光束",
         category: "nature_mood",
         tags: &["森林", "阳光", "清新", "自然", "forest", "trees", "sunlight", "green"],
-        thumbnail_url: "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f6/Sunlight_in_the_forest.jpg/640px-Sunlight_in_the_forest.jpg",
-        download_url: "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f6/Sunlight_in_the_forest.jpg/1920px-Sunlight_in_the_forest.jpg",
-        width: 1920,
-        height: 1280,
+        thumbnail_url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9a/Sunlight_in_the_forest.jpg/330px-Sunlight_in_the_forest.jpg",
+        download_url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9a/Sunlight_in_the_forest.jpg/1280px-Sunlight_in_the_forest.jpg",
+        width: 1280,
+        height: 960,
+        source: "Wikimedia Commons · Antoloji",
+        license: "CC BY-SA 4.0",
+        source_page_url: Some("https://commons.wikimedia.org/wiki/File:Sunlight_in_the_forest.jpg"),
     },
     // 美食咖啡 (food_coffee)
     StaticBrollEntry {
@@ -149,30 +176,39 @@ const CURATED_BROLL: &[StaticBrollEntry] = &[
         title: "手冲拉花咖啡",
         category: "food_coffee",
         tags: &["咖啡", "拿铁", "探店", "早八", "coffee", "latte", "cafe", "drink"],
-        thumbnail_url: "https://upload.wikimedia.org/wikipedia/commons/thumb/4/45/A_small_cup_of_coffee.JPG/640px-A_small_cup_of_coffee.JPG",
-        download_url: "https://upload.wikimedia.org/wikipedia/commons/thumb/4/45/A_small_cup_of_coffee.JPG/1920px-A_small_cup_of_coffee.JPG",
-        width: 1920,
-        height: 1280,
+        thumbnail_url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/45/A_small_cup_of_coffee.JPG/330px-A_small_cup_of_coffee.JPG",
+        download_url: "https://upload.wikimedia.org/wikipedia/commons/4/45/A_small_cup_of_coffee.JPG",
+        width: 1600,
+        height: 1200,
+        source: "Wikimedia Commons · Julius Schorzman",
+        license: "CC BY-SA 2.0",
+        source_page_url: Some("https://commons.wikimedia.org/wiki/File:A_small_cup_of_coffee.JPG"),
     },
     StaticBrollEntry {
         asset_id: "broll_food_brunch",
         title: "精致早午餐拼盘",
         category: "food_coffee",
         tags: &["美食", "早午餐", "探店", "种草", "food", "brunch", "meal", "breakfast"],
-        thumbnail_url: "https://upload.wikimedia.org/wikipedia/commons/thumb/6/6d/Good_Food_Display_-_NCI_Visuals_Online.jpg/640px-Good_Food_Display_-_NCI_Visuals_Online.jpg",
-        download_url: "https://upload.wikimedia.org/wikipedia/commons/thumb/6/6d/Good_Food_Display_-_NCI_Visuals_Online.jpg/1920px-Good_Food_Display_-_NCI_Visuals_Online.jpg",
-        width: 1920,
-        height: 1280,
+        thumbnail_url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6d/Good_Food_Display_-_NCI_Visuals_Online.jpg/330px-Good_Food_Display_-_NCI_Visuals_Online.jpg",
+        download_url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6d/Good_Food_Display_-_NCI_Visuals_Online.jpg/1280px-Good_Food_Display_-_NCI_Visuals_Online.jpg",
+        width: 1280,
+        height: 853,
+        source: "Wikimedia Commons · National Cancer Institute",
+        license: "Public domain (US federal work)",
+        source_page_url: Some("https://commons.wikimedia.org/wiki/File:Good_Food_Display_-_NCI_Visuals_Online.jpg"),
     },
     StaticBrollEntry {
         asset_id: "broll_food_tea",
         title: "中式茶饮静物",
         category: "food_coffee",
         tags: &["茶", "饮品", "国风", "放松", "tea", "cup", "relax"],
-        thumbnail_url: "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d3/Longjing_tea_steeping_in_gaiwan.jpg/640px-Longjing_tea_steeping_in_gaiwan.jpg",
-        download_url: "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d3/Longjing_tea_steeping_in_gaiwan.jpg/1920px-Longjing_tea_steeping_in_gaiwan.jpg",
-        width: 1920,
+        thumbnail_url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d3/Longjing_tea_steeping_in_gaiwan.jpg/500px-Longjing_tea_steeping_in_gaiwan.jpg",
+        download_url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d3/Longjing_tea_steeping_in_gaiwan.jpg/1280px-Longjing_tea_steeping_in_gaiwan.jpg",
+        width: 1280,
         height: 1280,
+        source: "Wikimedia Commons · Difference engine",
+        license: "CC BY-SA 4.0",
+        source_page_url: Some("https://commons.wikimedia.org/wiki/File:Longjing_tea_steeping_in_gaiwan.jpg"),
     },
 ];
 
@@ -258,7 +294,8 @@ async fn search_pexels(
                                     height: h,
                                     duration_ms: duration_s * 1000,
                                     source: "Pexels".to_owned(),
-                                    license: "Pexels License (Free Commercial)".to_owned(),
+                                    license: "Pexels License".to_owned(),
+                                    source_page_url: None,
                                 });
                             }
                         }
@@ -310,7 +347,8 @@ async fn search_pexels(
                                 height: h,
                                 duration_ms: 3000,
                                 source: "Pexels".to_owned(),
-                                license: "Pexels License (Free Commercial)".to_owned(),
+                                license: "Pexels License".to_owned(),
+                                source_page_url: None,
                             });
                         }
                     }
@@ -387,8 +425,9 @@ pub(super) async fn search_broll_payload(
                     width: entry.width,
                     height: entry.height,
                     duration_ms: 3000,
-                    source: "Wikimedia CC0".to_owned(),
-                    license: "CC0 / Public Domain".to_owned(),
+                    source: entry.source.to_owned(),
+                    license: entry.license.to_owned(),
+                    source_page_url: entry.source_page_url.map(str::to_owned),
                 });
             }
         }
