@@ -305,7 +305,7 @@ async fn provider_host_rpc(State(state):State<TeamMcpState>,headers:HeaderMap,Js
     let host={let hosts=state.provider_hosts.lock().unwrap_or_else(|e|e.into_inner());hosts.iter().find(|(candidate,_)|constant_time_eq(candidate.as_bytes(),token.as_bytes())).map(|(_,h)|h.clone())};
     let Some(host)=host else{return denied()};
     let action=req["action"].as_str().unwrap_or_default();
-    if matches!(action,"phone-catalog"|"phone-call"|"phone-cancel"|"browser-call"|"browser-cancel") {
+    if matches!(action,"phone-catalog"|"phone-call"|"phone-cancel"|"browser-call"|"browser-cancel"|"extension-preview"|"extension-call"|"extension-cancel"|"extension-confirm") {
         return provider_phone::dispatch(&host,&req).await;
     }
     if action=="register"{let Some(directory)=req["directory"].as_str().filter(|v|!v.is_empty())else{return denied()};host.registered.lock().unwrap_or_else(|e|e.into_inner()).insert(directory.to_owned());return Json(json!({"ok":true})).into_response()}

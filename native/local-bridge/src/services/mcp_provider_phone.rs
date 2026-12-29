@@ -8,6 +8,8 @@ use crate::session_runtime::{
 };
 use std::{collections::HashMap,sync::Mutex};
 use tokio::sync::watch;
+#[path = "mcp_provider_extension.rs"]
+mod extension;
 
 #[derive(Clone)]
 pub(crate) struct OpenCodePhoneHost {
@@ -23,13 +25,14 @@ struct NativeCall {
     session: String,
     message: String,
     call: String,
+    phase: u8,
 }
 impl NativeCall {
     fn from_request(req:&Value) -> Option<Self> {
         fn id(value:&Value)->Option<String>{
             value.as_str().filter(|s|!s.is_empty()&&!s.chars().any(char::is_control)).map(str::to_owned)
         }
-        Some(Self{session:id(&req["sessionId"])?,message:id(&req["messageId"])?,call:id(&req["callId"])?})
+        Some(Self{session:id(&req["sessionId"])?,message:id(&req["messageId"])?,call:id(&req["callId"])?,phase:0})
     }
 }
 
@@ -54,8 +57,16 @@ impl ProviderPhone {
     }
     pub(super) fn cancel_session(&self, session:&str){
         let mut calls=self.calls.lock().unwrap_or_else(|e|e.into_inner());
+        // A native extension request may be between its preview/approval and
+        // publication. Retire every phase of its same tool identity together.
+        let extension_calls:Vec<_>=calls.slots.keys().filter(|call|call.session==session&&call.phase!=0).cloned().collect();
         for (call,slot) in &mut calls.slots{
             if call.session==session{if let Some(tx)=slot.take(){tx.send_replace(true);}}
+        }
+        for call in extension_calls{
+            for phase in 1..=3{
+                if let Some(Some(tx))=calls.slots.insert(NativeCall{phase,..call.clone()},None){tx.send_replace(true);}
+            }
         }
     }
     fn owns(&self, owner:&ProviderHostScope, key:&SessionKey)->bool{
@@ -77,10 +88,11 @@ impl ProviderPhone {
 struct Finish<'a> { phone:&'a ProviderPhone, call:NativeCall }
 impl Drop for Finish<'_>{fn drop(&mut self){self.phone.stop(self.call.clone());}}
 
-fn catalog(phone: &ProviderPhone, profile: &str) -> Value {
+fn catalog(phone: &ProviderPhone, profile: &str, extension_tools: Value) -> Value {
     json!({
         "tools": phone.host.broker.phone_catalog_now(profile).unwrap_or_else(|| json!([])),
         "browserTools": phone.host.broker.device_catalog_now(DeviceCapability::Browser, profile).unwrap_or_else(|| json!([])),
+        "extensionTools": extension_tools,
     })
 }
 
@@ -92,19 +104,24 @@ pub(super) async fn dispatch(owner:&ProviderHostScope,req:&Value)->Response{
     let action=req["action"].as_str().unwrap_or_default();
     // Process-private inventory is schema only; it cannot issue any tool call.
     if action=="phone-catalog" && req["sessionId"].is_null(){
-        return Json(catalog(&phone,&owner.profile)).into_response()
+        return Json(catalog(&phone,&owner.profile,extension::catalog(owner,&phone,req,None))).into_response()
     }
     let Some(session)=req["sessionId"].as_str() else{return denied()};
     let Ok(key)=SessionKey::validated(&owner.profile,owner.provider,session) else{return denied()};
-    if matches!(action,"phone-cancel"|"browser-cancel"){
+    if matches!(action,"phone-cancel"|"browser-cancel"|"extension-cancel"){
         let Some(call)=NativeCall::from_request(req)else{return denied()};
         // Revocation is safe even when the owner is being retired.
-        phone.stop(call);
+        if action=="extension-cancel"{
+            for phase in 1..=3 { phone.stop(NativeCall{phase,..call.clone()}); }
+        }else{phone.stop(call);}
         return StatusCode::ACCEPTED.into_response()
     }
     if !phone.owns(owner,&key){return denied()}
     if action=="phone-catalog"{
-        return Json(catalog(&phone,&owner.profile)).into_response()
+        return Json(catalog(&phone,&owner.profile,extension::catalog(owner,&phone,req,Some(&key)))).into_response()
+    }
+    if matches!(action,"extension-preview"|"extension-call"|"extension-confirm"){
+        return extension::dispatch(owner,&phone,&key,req,action).await;
     }
     let capability=match action{
         "phone-call"=>DeviceCapability::Phone,
@@ -194,7 +211,7 @@ mod tests {
     #[test]
     fn cancellation_and_duplicate_native_identity_do_not_readmit() {
         let phone=ProviderPhone::new(OpenCodePhoneHost::new(HostRequests::new("a".repeat(64)).unwrap(),SessionStore::new()));
-        let call=NativeCall{session:"session".into(),message:"assistant".into(),call:"tool".into()};
+        let call=NativeCall{session:"session".into(),message:"assistant".into(),call:"tool".into(),phase:0};
         phone.stop(call.clone());assert!(phone.start(&call).is_none());
         let other=NativeCall{call:"other-tool".into(),..call.clone()};
         let rx=phone.start(&other).unwrap();assert!(phone.start(&other).is_none());

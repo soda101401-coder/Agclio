@@ -122,3 +122,49 @@ test('browser catalogue arrives at native prompt and stale browser aliases are h
   await hooks.get('context')(contextEvent);
   assert.deepEqual(Object.keys(contextEvent.tools),[legacy]);
 });
+
+test('native authoring preserves edit permission, real owner, same workspace and exact refresh receipt', async () => {
+  const directory='/opt/agclio/projects/a', definition={name:'agclio_extension',description:'Skill authoring',inputSchema:{type:'object'}};
+  const tools=new Map(),hooks=new Map(),requests=[],permissions=[];
+  const effect={dispose:async()=>{}};
+  let denied=false, nativePath=directory+'/.agents/skills/review/SKILL.md',reloads=0;
+  const ctx={
+    location:{directory},
+    tool:{transform:async fn=>{fn({get:n=>tools.get(n),add:t=>tools.set(t.name,t)});return effect;},reload:async()=>{}},
+    mcp:{transform:async fn=>{fn({list:()=>[]});return effect;}},
+    session:{hook:async (kind,fn)=>{hooks.set(kind,fn);return effect;}},
+    permission:{assert:async req=>{permissions.push(req);if(denied&&req.action==='edit')throw new Error('native plan denies edit');}},
+    skill:{reload:async()=>{reloads++;},list:async()=>({location:{directory},data:[{id:'review',path:nativePath}]})},
+  };
+  await installPhoneTools(ctx,async request=>{
+    requests.push(request);
+    if(request.action==='phone-catalog')return {extensionTools:request.sessionId==='foreign'?[]:[definition]};
+    if(request.action==='extension-preview')return {result:{success:true,skills:[{id:'review'}]}};
+    if(request.action==='extension-call')return {result:{success:true,installed:['review'],receiptId:'native-receipt',availability:'next-session'}};
+    if(request.action==='extension-confirm')return {result:{success:true,installed:['review'],receiptId:'native-receipt',availability:'native-discovered'}};
+    return {};
+  });
+  assert.ok(tools.has(definition.name));
+  const event={sessionID:'foreign',tools:{agclio_extension:{}}};await hooks.get('context')(event);
+  assert.deepEqual(event.tools,{});
+  const invoke=(id,signal)=>tools.get(definition.name).execute({action:'install',markdown:'---\nname: review\n---'},{sessionID:'native-a',messageID:'native-message',id,agent:'plan',signal});
+  denied=true;
+  await assert.rejects(invoke('denied'),/native plan denies edit/);
+  assert.equal(requests.filter(r=>r.action==='extension-call').length,0);
+  denied=false;
+  const accepted=JSON.parse((await invoke('actual')).content);
+  assert.equal(accepted.availability,'native-discovered');
+  assert.equal(reloads,1);
+  const write=requests.find(r=>r.action==='extension-call');
+  assert.equal(write.approvedId,'review');assert.equal(write.directory,directory);
+  assert.equal(write.sessionId,'native-a');assert.equal(write.callId,'actual');assert.equal(write.messageId,'native-message');
+  const edit=permissions.find(p=>p.action==='edit'&&p.source.id==='actual');
+  assert.deepEqual(edit.resources,['.agents/skills/review/SKILL.md','.agents/skills/review/.agclio-local-source.json']);
+  const confirmation=requests.find(r=>r.action==='extension-confirm');
+  assert.equal(confirmation.receiptId,'native-receipt');
+  assert.deepEqual(confirmation.inventory,{directory,skills:[{id:'review',path:nativePath}]});
+  nativePath='/opt/agclio/projects/b/.agents/skills/review/SKILL.md';
+  const stale=JSON.parse((await invoke('stale')).content);
+  assert.equal(stale.availability,'next-session');
+  assert.equal(requests.filter(r=>r.action==='extension-confirm').length,1);
+});

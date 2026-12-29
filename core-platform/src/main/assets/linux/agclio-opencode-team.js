@@ -48,14 +48,67 @@ export function appPhoneMcpNames(rows){
   const n=normalized(name);return namespaces.get(n)===1?[n]:[];
  });
 }
+// The same native ToolContext owns the mutation, its actual destination
+// permission and optional native inventory refresh. No model-supplied scope.
+export async function executeExtension(ctx,rpc,name,input,context,ids){
+ const directory=ctx.location?.directory, signal=context.signal;
+ if(typeof directory!=='string'||!directory.startsWith('/'))throw new Error('Native extension location is missing');
+ const source={type:'tool',messageID:ids.messageId,id:ids.callId};
+ const assertPermission=(action,resources)=>ctx.permission.assert({sessionID:ids.sessionId,agent:context.agent,source,action,resources,save:resources});
+ signal?.throwIfAborted();
+ await assertPermission(name,[directory]);
+ signal?.throwIfAborted();
+ const cancel=()=>{void rpc({action:'extension-cancel',...ids}).catch(()=>{})};
+ signal?.addEventListener('abort',cancel,{once:true});
+ const invoke=async(action,extra={})=>{
+   const reply=await rpc({action,...ids,directory,...extra},signal);
+   const result=reply?.result;
+   if(!result||result.success!==true)throw new Error(result?.error||'Native extension outcome unconfirmed. Inspect before retrying.');
+   return result;
+ };
+ const validId=id=>typeof id==='string'&&id.length<=64&&/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(id);
+ try{
+   if(input?.action==='read'){
+     if(!validId(input.id))throw new Error('Invalid workspace Skill ID');
+     await assertPermission('skill',[input.id]);signal?.throwIfAborted();
+   }
+   let approvedId;
+   if(input?.action==='install'){
+     const preview=await invoke('extension-preview',{arguments:input});
+     const id=preview.skills?.length===1?preview.skills[0].id:null;
+     if(!validId(id))throw new Error('Native Skill destination was not resolved');
+     // Native edit rules use location-relative resources. The archive core
+     // publishes only SKILL.md plus its app-owned source receipt for text input.
+     await assertPermission('edit',[`.agents/skills/${id}/SKILL.md`,`.agents/skills/${id}/.agclio-local-source.json`]);
+     signal?.throwIfAborted();approvedId=id;
+   }
+   let result=await invoke('extension-call',{arguments:input,approvedId});
+   if(input?.action==='install'&&result.installed?.length===1&&result.installed[0]===approvedId){
+     try{
+       await ctx.skill.reload();
+       signal?.throwIfAborted();
+       const native=await ctx.skill.list();
+       signal?.throwIfAborted();
+       if(Array.isArray(native.data)&&native.location?.directory===directory){
+         const skills=native.data.filter(row=>row.id===approvedId).map(row=>({id:row.id,path:row.path}));
+         if(skills.length===1&&skills[0].path===`${directory.replace(/\/$/,'')}/.agents/skills/${approvedId}/SKILL.md`){
+           result=await invoke('extension-confirm',{receiptId:result.receiptId,inventory:{directory,skills}});
+         }
+       }
+     }catch(error){signal?.throwIfAborted();/* installed, native refresh unconfirmed */}
+   }
+   signal?.throwIfAborted();
+   return {content:JSON.stringify(result)};
+ }finally{signal?.removeEventListener('abort',cancel)}
+}
 export async function installPhoneTools(ctx,rpc){
- const nameOf=tool=>`agclio_${tool.capability}_${tool.name}`;
+ const nameOf=tool=>tool.capability==='extension'?tool.name:`agclio_${tool.capability}_${tool.name}`;
  const effectiveName=(server,tool)=>`${server}_${tool.replace(/[^a-zA-Z0-9_-]/g,'_')}`;
  let legacyNames=[];
  const catalog=async sessionId=>{try{
-  const result=await rpc({action:'phone-catalog',sessionId});
+  const result=await rpc({action:'phone-catalog',sessionId,directory:ctx.location?.directory});
   const actual=(rows,capability)=>Array.isArray(rows)?rows.filter(t=>typeof t.name==='string'&&typeof t.description==='string'&&t.inputSchema&&typeof t.inputSchema==='object').map(t=>({...t,capability})):[];
-  return [...actual(result.tools,'phone'),...actual(result.browserTools,'browser')];
+  return [...actual(result.tools,'phone'),...actual(result.browserTools,'browser'),...actual(result.extensionTools,'extension')];
  }catch{return []}};
  let definitions=await catalog(), signature=JSON.stringify(definitions), refresh=Promise.resolve();
  let registered=new Set();
@@ -66,6 +119,7 @@ export async function installPhoneTools(ctx,rpc){
    editor.add({name,description:tool.description,input:tool.inputSchema,options:{codemode:false},execute:async(input,context)=>{
     if(typeof context.sessionID!=='string'||typeof context.messageID!=='string'||typeof context.id!=='string'||context.automation)throw new Error('Native device context is missing');
     const ids={sessionId:context.sessionID,messageId:context.messageID,callId:context.id};
+    if(tool.capability==='extension')return executeExtension(ctx,rpc,name,input,context,ids);
     const signal=context.signal;signal?.throwIfAborted();
     await ctx.permission.assert({sessionID:ids.sessionId,agent:context.agent,source:{type:'tool',messageID:ids.messageId,id:ids.callId},action:name,resources:[ids.sessionId],save:[ids.sessionId]});
     signal?.throwIfAborted();
