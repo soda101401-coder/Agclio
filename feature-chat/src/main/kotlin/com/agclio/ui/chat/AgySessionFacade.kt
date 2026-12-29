@@ -22,6 +22,7 @@ import com.agclio.data.agent.MessageEditOutcome
 import com.agclio.data.agent.AgentControl
 import com.agclio.data.session.AgclioV2ServicesClient
 import com.agclio.data.session.toAgentControl
+import com.agclio.data.session.ProviderId
 import com.agclio.data.session.RustBridgeControlStore
 import com.agclio.data.session.RustAgentChatBackend
 import com.agclio.data.session.SessionRuntimeJson
@@ -52,6 +53,9 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -347,6 +351,7 @@ class AgySessionFacade(
     private var loginScopeCurrent: (() -> Boolean)? = null
 
     init {
+        observeQuotaReceipts()
         scope.launch {
             rustBackend.nativeExt.map {
                 rustBackend.currentConversation.value?.id?.let(::nativeRuntimeId)
@@ -363,6 +368,30 @@ class AgySessionFacade(
             agyBridgeService.agyAccountEvents.collect {
                 checkAgyAuthStatus(userInitiated = false)
             }
+        }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private fun observeQuotaReceipts() {
+        scope.launch {
+            rustBackend.currentConversation.map { it?.takeIf { c -> c.agent == AgentKind.AGY && c.acpProvider == null && !rustBackend.isDraft(c.id) }?.id }
+                .distinctUntilChanged().flatMapLatest { id ->
+                    if (id == null) flowOf(null) else rustBackend.observeFocusedSnapshot(id)
+                }.map { snap ->
+                    val receipt = (snap?.nativeExt as? JsonObject)?.get("agyQuotaRefresh") as? JsonObject
+                    if (snap == null || receipt == null) null else Triple(snap.key, snap.bridgeEpoch, receipt)
+                }.distinctUntilChanged().collectLatest { observation ->
+                    val (key, _, receipt) = observation ?: return@collectLatest
+                    val runtime = (receipt["runtimeId"] as? JsonPrimitive)?.contentOrNull ?: return@collectLatest
+                    val generation = (receipt["generation"] as? JsonPrimitive)?.contentOrNull ?: return@collectLatest
+                    fun current() = rustBackend.currentConversation.value?.id == key.conversationId &&
+                        nativeRuntimeId(key.conversationId) == runtime &&
+                        ((rustBackend.nativeExt.value as? JsonObject)?.get("agyHub") as? JsonObject)?.let {
+                            (it["generation"] as? JsonPrimitive)?.contentOrNull == generation
+                        } == true
+                    if (current()) RustBridgeControlStore.readScopedAuthStatus(ProviderId.AGY, runtime, key.profile,
+                        probe = false, mayPublish = ::current)
+                }
         }
     }
 

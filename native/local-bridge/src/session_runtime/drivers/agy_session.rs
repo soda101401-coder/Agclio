@@ -109,7 +109,7 @@ impl ProviderDriver for AgyDriver {
 
     fn probe_auth<'a>(&'a self,ctx:&'a DriverContext)->BoxFuture<'a,Result<crate::session_runtime::auth_catalog::ProviderAuthStatus,DriverError>>{
         Box::pin(async move{
-            use crate::session_runtime::auth_catalog::{AuthPhase,ProviderAuthStatus,QuotaWindow};
+            use crate::session_runtime::auth_catalog::{AuthPhase,ProviderAuthStatus};
             let scoped=self.ready_catalog_context(ctx).await?;let ctx=&scoped;
             let key=SessionKey {profile:ctx.profile.clone(),provider:ProviderId::Agy,conversation_id:"provider-auth".into()};
             let target=self.resolve_catalog_target(ctx,&key,&json!({})).await?;
@@ -122,12 +122,7 @@ impl ProviderDriver for AgyDriver {
                 let user_body=json!({"metadata":{}});let quota_body=json!({"forceRefresh":false});
                 let(user,quota)=tokio::join!(self.rpc(&target,"GetUserStatus",&user_body,DEFAULT_RPC_TIMEOUT),self.rpc(&target,"RetrieveUserQuotaSummary",&quota_body,DEFAULT_RPC_TIMEOUT));
                 if let Ok(user)=user{let u=&user["userStatus"];status.account_label=u["name"].as_str().map(str::to_owned);status.email=u["email"].as_str().map(str::to_owned);status.plan=u["planStatus"]["planInfo"]["planName"].as_str().or_else(||u["planInfo"]["planName"].as_str()).map(str::to_owned);}
-                if let Ok(quota)=quota{for (g,group) in quota["response"]["groups"].as_array().into_iter().flatten().enumerate(){for (b,bucket) in group["buckets"].as_array().into_iter().flatten().enumerate(){
-                    let Some(remaining)=bucket["remainingFraction"].as_f64().filter(|n|(0.0..=1.0).contains(n))else{continue;};
-                    let window=bucket["window"].as_str().unwrap_or("");let reset=&bucket["resetTime"];
-                    let reset_ms=reset.as_str().and_then(|s|chrono::DateTime::parse_from_rfc3339(s).ok()).map(|d|d.timestamp_millis()).or_else(||{let sec=reset["seconds"].as_i64().or_else(||reset["seconds"].as_str()?.parse().ok())?;let nanos=reset["nanos"].as_i64().unwrap_or(0);sec.checked_mul(1000)?.checked_add(nanos/1_000_000)});
-                    status.quotas.push(QuotaWindow{id:format!("{}:{}:{g}:{b}",group["displayName"].as_str().unwrap_or("group"),window),label:bucket["displayName"].as_str().map(str::to_owned),used_percent:Some((1.0-remaining)*100.0),remaining_percent:Some(remaining*100.0),window_duration_mins:if window.to_ascii_lowercase().contains("5h"){Some(300)}else if window.to_ascii_lowercase().contains("7d")||window.to_ascii_lowercase().contains("week"){Some(10080)}else{None},resets_at_ms:reset_ms,delta_used_percent:None});
-                }}}
+                if let Ok(quota)=quota{status.quotas=super::quota_refresh::quota_windows(&quota);}
             }
             let current=self.resolve_catalog_target(ctx,&key,&json!({})).await?;
             if current.runtime_binding!=target.runtime_binding || current.base_url!=target.base_url || current.csrf!=target.csrf{return Err(DriverError::conflict("AGY account runtime changed"));}

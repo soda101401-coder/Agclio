@@ -4,6 +4,8 @@
 //! Codex, Claude, OpenCode, ACP, AGY, and DSH without ever storing or
 //! returning raw credentials.
 
+mod observed_quota;
+
 use super::inventory_receipt::{self, Revision};
 use super::{
     at_rest_catalog::scope_filename,

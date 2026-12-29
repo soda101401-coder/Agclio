@@ -27,6 +27,8 @@ mod summary;
 mod recovery;
 #[path = "agy_queue.rs"]
 mod queue;
+#[path = "agy_quota_refresh.rs"]
+mod quota_refresh;
 
 #[cfg(test)]
 #[path = "agy_tests.rs"]
@@ -132,6 +134,7 @@ pub struct AgyDriver {
     active_streams: Arc<Mutex<HashMap<SessionKey, watch::Sender<bool>>>>,
     session_configs: Arc<Mutex<HashMap<SessionKey, SessionCascadeConfig>>>,
     cached_annotations: Arc<Mutex<HashMap<SessionKey, Value>>>,
+    auth_catalog: Option<crate::session_runtime::auth_catalog::AuthCatalog>,
 }
 
 impl AgyDriver {
@@ -146,7 +149,12 @@ impl AgyDriver {
             active_streams: Arc::new(Mutex::new(HashMap::new())),
             session_configs: Arc::new(Mutex::new(HashMap::new())),
             cached_annotations: Arc::new(Mutex::new(HashMap::new())),
+            auth_catalog: None,
         }
+    }
+
+    pub(crate) fn with_auth_catalog(mut self, catalog:crate::session_runtime::auth_catalog::AuthCatalog)->Self{
+        self.auth_catalog=Some(catalog);self
     }
 
     async fn resolve_target(
@@ -356,6 +364,9 @@ impl AgyDriver {
         let target_key = key.clone();
         let cascade_id = key.conversation_id.clone();
         let cloud_account = self.session_config(key).cloud_account;
+        let quota_catalog=self.auth_catalog.clone();
+        let quota_resolver=self.resolver.clone();let quota_ctx=ctx.clone();let quota_target=target.clone();
+        let mut quota_observer=quota_refresh::TurnQuotaObservation::default();
 
         spawn_grpc_web_stream_pump(
             self.active_streams.clone(),
@@ -396,8 +407,15 @@ impl AgyDriver {
             move |frame| {
                 let current = store.inspect_snapshot(&target_key, Self::snapshot_binding).flatten();
                 if current != stream_binding { return None; }
+                let before=quota_catalog.as_ref().and_then(|_|store.inspect_snapshot(&target_key,quota_refresh::observation));
                 let cursor=project_agy_event_inner(&store,&target_key,frame);
                 if let Some((runtime,generation))=stream_binding.as_ref(){projection::project_agy_team_receipt(&store,&target_key,frame,runtime,*generation);}
+                if let Some(catalog)=quota_catalog.as_ref(){
+                    let after=store.inspect_snapshot(&target_key,quota_refresh::observation);
+                    if let Some(receipt)=quota_observer.observe(before,after){
+                        quota_refresh::refresh(catalog.clone(),store.clone(),target_key.clone(),quota_resolver.clone(),quota_ctx.clone(),quota_target.clone(),receipt);
+                    }
+                }
                 cursor
             },
         );

@@ -615,7 +615,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             capabilities.push("opencode-native-directory-actions-v1");
             capabilities.push("opencode-native-transfer-v1");
         }
-        let agy_driver = session_runtime::drivers::agy::AgyDriver::new(session_builder.store());
+        let agy_driver = session_runtime::drivers::agy::AgyDriver::new(session_builder.store()).with_auth_catalog(session_builder.auth_catalog());
         session_builder = session_builder.register_driver(Arc::new(agy_driver));
         if host_core.is_none() {
             let acp_driver = session_runtime::drivers::acp::AcpDriver::new(session_builder.store());
