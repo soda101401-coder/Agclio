@@ -325,18 +325,22 @@ fn mutate_native_group(
     }).map_err(|_|DriverError::internal("Group native dispatch journal is unconfirmed"))
 }
 
-pub(super) fn bind_native_group(
+pub(super) async fn bind_native_group(
     plane:&TeamControlPlane, reference:&GroupDispatchRef, binding:GroupNativeBinding,
 )->Result<(),DriverError>{
-    if mutate_native_group(plane,reference,|queue|queue.bind_native(reference,binding))?{Ok(())}
-    else{Err(DriverError::conflict("Group member dispatch was already bound or its claim changed"))}
+    let plane=plane.clone();let reference=reference.clone();
+    let changed=tokio::task::spawn_blocking(move||mutate_native_group(&plane,&reference,|queue|queue.bind_native(&reference,binding)))
+        .await.map_err(|_|DriverError::internal("Group dispatch journal unavailable"))??;
+    if changed {Ok(())}else{Err(DriverError::conflict("Group member dispatch was already bound or its claim changed"))}
 }
 
-pub(super) fn record_native_group(
+pub(super) async fn record_native_group(
     plane:&TeamControlPlane,reference:&GroupDispatchRef,binding:&GroupNativeBinding,evidence:NativeDispatchEvidence,
 )->Result<(),DriverError>{
-    if mutate_native_group(plane,reference,|queue|queue.record_native(reference,binding,evidence))?{Ok(())}
-    else{Err(DriverError::conflict("Group member native dispatch receipt is unconfirmed"))}
+    let plane=plane.clone();let reference=reference.clone();let binding=binding.clone();
+    let changed=tokio::task::spawn_blocking(move||mutate_native_group(&plane,&reference,|queue|queue.record_native(&reference,&binding,evidence)))
+        .await.map_err(|_|DriverError::internal("Group dispatch receipt journal unavailable"))??;
+    if changed {Ok(())}else{Err(DriverError::conflict("Group member native dispatch receipt is unconfirmed"))}
 }
 
 fn execute_action(

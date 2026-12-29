@@ -16,19 +16,19 @@ static MENTIONS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"@([\p{L}\p{N}_-
 static MENTION_PREDECESSOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{L}\p{N}_@]").unwrap());
 static ROLE_TOKENS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\s,，、/|()（）:：]+").unwrap());
 
-#[derive(Clone, Copy, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 enum Activity { Lurker, Moderate, Chatty }
 
-#[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub(super) enum Policy { MentionOnly, AutoRelay, RoundRobin, Autonomous }
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub(super) enum Pace { Quiet, Balanced, Lively }
 
-#[derive(Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Member {
     id: String,
@@ -44,7 +44,7 @@ impl Member {
     fn lurks(&self) -> bool { self.mention_only || self.activity == Activity::Lurker }
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(tag = "phase", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub(super) enum Request {
     Wave {
@@ -73,7 +73,7 @@ pub(super) enum Request {
     },
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 enum Shape { Parallel, Sequential, Relay, Autonomous }
 
@@ -99,6 +99,80 @@ impl<'a> Plan<'a> {
             max_rounds: None, public_discussion: false, allow_silent_pass: false,
             task_targeted: false, continue_on_silence: false,
         }
+    }
+}
+
+
+use serde_json::Value;
+
+/// One immutable group policy snapshot per claimed user message. Selection and
+/// continuation are product policy; native drivers are never reimplemented here.
+#[derive(Serialize, Deserialize)]
+pub(super) struct WaveProgress {
+    members: Vec<Member>,
+    shape: Shape,
+    pace: Pace,
+    pub(super) step: u32,
+    max_rounds: u32,
+    pub(super) speaker: Option<String>,
+    pub(super) current_members: Vec<String>,
+    public_discussion: bool,
+    task_targeted: bool,
+    pub(super) may_continue: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all="camelCase")]
+pub(super) struct WaveReply {
+    pub(super) member_id: String,
+    pub(super) attempt_id: String,
+    text: String,
+    stop: bool,
+    silent: bool,
+}
+
+impl WaveProgress {
+    pub(super) fn begin(request: Request, pace: Pace) -> Option<(Self,Value)> {
+        let Request::Wave{members,..}=&request else{return None};
+        let planned=plan(&request);
+        let shape=planned.shape;
+        let max_rounds=planned.max_rounds.unwrap_or(1).max(1) as u32;
+        let may_continue=match shape{Shape::Relay=>max_rounds>1,Shape::Autonomous=>true,_=>false}&&!planned.targets.is_empty();
+        let progress=Self{members:members.clone(),shape,pace,step:0,max_rounds,
+            speaker:planned.targets.first().map(|s|(*s).to_owned()),
+            current_members:planned.deliveries.iter().map(|s|(*s).to_owned()).collect(),
+            public_discussion:planned.public_discussion,task_targeted:planned.task_targeted,may_continue};
+        let batch=progress.batch(&planned.targets.iter().map(|v|(*v).to_owned()).collect::<Vec<_>>(),false);
+        Some((progress,batch))
+    }
+    pub(super) fn attempt_id(&self, member:&str)->String {format!("wave-{}:{member}",self.step)}
+    fn batch(&self, targets:&[String], peer_followup:bool)->Value{
+        let attempts:std::collections::BTreeMap<_,_>=self.current_members.iter().map(|member|(member.as_str(),self.attempt_id(member))).collect();
+        json!({"step":self.step,"targets":targets,"deliveries":self.current_members,"attempts":attempts,
+            "publicDiscussion":self.public_discussion,"taskTargeted":self.task_targeted&&!peer_followup,
+            "peerFollowUp":peer_followup,"mayContinue":self.may_continue})
+    }
+    /// A caller must provide only the verified current speaker terminal. No
+    /// second user delivery; peers are the optional, bounded agent conversation.
+    pub(super) fn advance(&mut self, reply: Option<&WaveReply>, interjected: bool) -> Option<Value>{
+        if !self.may_continue{return None}
+        self.may_continue=false;
+        let reply=reply.filter(|r|!interjected&&!r.stop&&!r.silent&&!r.text.trim().is_empty())?;
+        let speaker=self.speaker.as_deref()?;
+        if speaker!=reply.member_id||reply.attempt_id!=self.attempt_id(speaker){return None}
+        let request=match self.shape{
+            Shape::Relay if self.step+1<self.max_rounds=>Request::Relay{members:self.members.clone(),text:reply.text.clone(),speaker:speaker.to_owned()},
+            Shape::Autonomous if self.step==0=>Request::Peers{members:self.members.clone(),text:reply.text.clone(),speaker:speaker.to_owned(),task_targeted:self.task_targeted,already_delivered:true,pace:self.pace},
+            _=>return None,
+        };
+        let planned=plan(&request);
+        let next:Vec<String>=planned.targets.into_iter().map(str::to_owned).collect();
+        if next.is_empty(){return None}
+        self.step+=1;
+        self.current_members=next.clone();
+        self.speaker=next.first().cloned();
+        self.may_continue=self.shape==Shape::Relay&&self.step+1<self.max_rounds;
+        Some(self.batch(&next,true))
     }
 }
 

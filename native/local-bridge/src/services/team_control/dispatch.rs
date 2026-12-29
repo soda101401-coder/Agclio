@@ -84,8 +84,10 @@ pub(super) async fn handle_dispatch(
                     // an ambiguous group journal response.
                     let group_binding=if let Some(reference)=req.group_attempt.as_ref(){
                         let binding=runtime.store().inspect_snapshot(&key,|s|super::group_native_receipt::bind(&ctx,&key,s)).flatten();
-                        let admitted=binding.ok_or_else(||crate::session_runtime::driver::DriverError::conflict("Group member native owner unavailable"))
-                            .and_then(|binding|{super::dot_store::bind_native_group(&plane,reference,binding.clone())?;Ok(binding)});
+                        let admitted=match binding{
+                            Some(binding)=>super::dot_store::bind_native_group(&plane,reference,binding.clone()).await.map(|()|binding),
+                            None=>Err(crate::session_runtime::driver::DriverError::conflict("Group member native owner unavailable")),
+                        };
                         match admitted {
                             Ok(binding)=>Some(binding),
                             Err(error)=>{
@@ -99,7 +101,7 @@ pub(super) async fn handle_dispatch(
                     let result=driver.send_turn(&ctx,&key,native_input.unwrap_or(input),attachments,params,timeout_ms).await;
                     if let (Some(reference),Some(binding),Ok(receipt))=(req.group_attempt.as_ref(),group_binding.as_ref(),&result){
                         let evidence=super::group_native_receipt::evidence(key.provider,receipt);
-                        if let Err(error)=super::dot_store::record_native_group(&plane,reference,binding,evidence){
+                        if let Err(error)=super::dot_store::record_native_group(&plane,reference,binding,evidence).await{
                             // The native request has already occurred. Do not return a
                             // retryable failure or issue another native request.
                             eprintln!("group native receipt journal: {}",error.message);

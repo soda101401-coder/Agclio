@@ -217,8 +217,6 @@ internal class GroupChatRouter(
         _readingMemberIds.value = emptySet()
     }
 
-    private fun hasInterjection(roomId: String): Boolean = store.groupHasPending(roomId)
-
     private suspend fun runSingleUserWave(
         roomId: String,
         user: TeamDotThreadItem.UserBubble,
@@ -231,11 +229,12 @@ internal class GroupChatRouter(
             .filterIsInstance<TeamDotThreadItem.DotBubble>()
             .lastOrNull { it.groupMemberId != null && !it.failed && it.groupStatus == GroupBubbleStatus.COMPLETED }
             ?.groupMemberId
-        val routing = RustGroupChatRouting(context, members)
+        val claim = currentCoroutineContext()[GroupDispatchClaim] ?: return
+        val routing = RustGroupChatRouting(members)
         val policy = config.groupRoutingPolicy
-        val plan = routing.wave(user, config, lastSpeaker, attachments.isNotEmpty()) ?: run {
+        var batch = routing.wave(claim, user, config, lastSpeaker, attachments.isNotEmpty()) ?: run {
             currentCoroutineContext().ensureActive()
-            currentCoroutineContext()[GroupDispatchClaim]?.failedBeforeDispatch = true
+            claim.failedBeforeDispatch = true
             store.appendMessage(roomId, TeamDotThreadItem.SystemNotice(
                 id = "group-routing-${UUID.randomUUID()}",
                 timestampMs = System.currentTimeMillis(),
@@ -243,48 +242,25 @@ internal class GroupChatRouter(
             ))
             return
         }
-        // User delivery and response routing are separate. Every member gets one real
-        // native turn now; targets retain the selected task/response responsibility.
-        val responders = plan.targets.mapTo(hashSetOf()) { it.memberId }
-        val initial = runMembersParallel(
-            roomId, user, plan.deliveries, members, config, policy, attachments,
-            allowSilentPass = true,
-            isTaskOwner = plan.taskTargeted,
-            publicDiscussion = plan.publicDiscussion,
-            initialResponders = responders,
-        ).associate { (member, reply) -> member.memberId to reply }
-        if (hasInterjection(roomId)) return
-        when (plan.shape) {
-            RustGroupChatRouting.Shape.PARALLEL, RustGroupChatRouting.Shape.SEQUENTIAL -> Unit
-            RustGroupChatRouting.Shape.RELAY -> {
-                var speaker = plan.targets.firstOrNull() ?: return
-                var reply = initial[speaker.memberId] ?: return
-                repeat((plan.maxRounds - 1).coerceAtLeast(0)) {
-                    currentCoroutineContext().ensureActive()
-                    if (reply.stop || reply.silent || reply.text.isBlank() || hasInterjection(roomId)) return
-                    val next = routing.relay(reply.text, speaker.memberId)?.targets?.firstOrNull() ?: return
-                    if (hasInterjection(roomId)) return
-                    speaker = next
-                    reply = runMember(
-                        roomId, user, speaker, members, config, policy,
-                        allowSilentPass = true, publicDiscussion = plan.publicDiscussion,
-                        personalUserTurn = false, peerFollowUp = true,
-                    ) ?: return
-                }
+        // Rust owns the continuation. The host only executes the exact batch of
+        // native-member reservations, never decides the next speaker or round.
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val replies = runMembersParallel(
+                roomId, user, batch.deliveries, members, config, policy,
+                attachments = if (batch.peerFollowUp) emptyList() else attachments,
+                allowSilentPass = true, isTaskOwner = batch.taskTargeted,
+                publicDiscussion = batch.publicDiscussion,
+                initialResponders = if (batch.peerFollowUp) null else batch.targets.mapTo(hashSetOf()) { it.memberId },
+                peerFollowUp = batch.peerFollowUp, reservedAttempts = batch.attempts,
+            )
+            if (!batch.mayContinue) return
+            val outcomes = org.json.JSONArray().apply {
+                for ((member, reply) in replies) if (reply != null) put(org.json.JSONObject()
+                    .put("memberId", member.memberId).put("attemptId", batch.attempts.getValue(member.memberId))
+                    .put("text", reply.text).put("stop", reply.stop).put("silent", reply.silent))
             }
-            RustGroupChatRouting.Shape.AUTONOMOUS -> {
-                val primary = plan.targets.firstOrNull() ?: return
-                val reply = initial[primary.memberId] ?: return
-                if (reply.stop || reply.silent || reply.text.isBlank()) return
-                val peers = routing.peers(
-                    reply.text, primary.memberId, plan.taskTargeted, config.autonomousChatPace,
-                )?.targets ?: return
-                runMembersParallel(
-                    roomId, user, peers, members, config, policy,
-                    allowSilentPass = true, publicDiscussion = plan.publicDiscussion,
-                    peerFollowUp = true,
-                )
-            }
+            batch = routing.advance(claim, batch, outcomes) ?: return
         }
     }
 
@@ -301,6 +277,7 @@ internal class GroupChatRouter(
         publicDiscussion: Boolean = false,
         initialResponders: Set<String>? = null,
         peerFollowUp: Boolean = false,
+        reservedAttempts: Map<String, String>,
     ): List<Pair<GroupMemberConfig, Reply?>> = coroutineScope {
         targets.map { member ->
             async {
@@ -320,6 +297,7 @@ internal class GroupChatRouter(
                     personalUserTurn = !deliveryOnly && !peerFollowUp,
                     deliveryOnly = deliveryOnly,
                     peerFollowUp = peerFollowUp,
+                    reservedAttempt = reservedAttempts.getValue(member.memberId),
                 )
             }
         }.awaitAll()
@@ -460,6 +438,7 @@ internal class GroupChatRouter(
         personalUserTurn: Boolean = true,
         deliveryOnly: Boolean = false,
         peerFollowUp: Boolean = false,
+        reservedAttempt: String? = null,
     ): Reply? {
         currentCoroutineContext().ensureActive()
         val claim = currentCoroutineContext()[GroupDispatchClaim] ?: return null
@@ -477,6 +456,7 @@ internal class GroupChatRouter(
             peerFollowUp = peerFollowUp,
         ) ?: run {
             claim.failedBeforeDispatch = true
+            reservedAttempt?.let { claim.settle(it, "failed", null) }
             store.appendMessage(roomId, TeamDotThreadItem.SystemNotice(
                 id = "group-context-${UUID.randomUUID()}",
                 timestampMs = System.currentTimeMillis(),
@@ -484,7 +464,7 @@ internal class GroupChatRouter(
             ))
             return null
         }
-        val attempt = claim.reserve(member.memberId) ?: run {
+        val attempt = reservedAttempt ?: claim.reserve(member.memberId) ?: run {
             claim.failedBeforeDispatch = true
             return null
         }
@@ -613,7 +593,7 @@ internal class GroupChatRouter(
             val confirmed = claim.settle(attempt, attemptState, nativeSessionId)
             nativeReceiptSettled = confirmed != null
             if (result is DotGroupTurnResult.Completed && confirmed != "completed") {
-                result = DotGroupTurnResult.Failed(nativeSessionId, "The native member completion could not be confirmed")
+                result = DotGroupTurnResult.Failed(nativeSessionId, context.getString(R.string.team_dot_group_dispatch_unknown))
             }
             when (result) {
                 is DotGroupTurnResult.Completed -> {
@@ -633,7 +613,7 @@ internal class GroupChatRouter(
                             if (bubbleInserted) {
                                 store.removeMessage(roomId, streamingBubble.id, persist = true)
                             }
-                            settleReceipt(GroupReadStatus.PASSED)
+                            settleReceipt(if (cleaned.isBlank()) GroupReadStatus.READ else GroupReadStatus.PASSED)
                             return Reply("", stop = publicDiscussion && parsed.stopRelay, silent = true)
                         }
                         if (parsed.visibleText.isBlank() && latestTools.isEmpty()) {
