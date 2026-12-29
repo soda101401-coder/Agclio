@@ -15,6 +15,7 @@ import com.agclio.data.agent.team.TeamRuntimeBinding
 import com.agclio.data.agent.team.TeamSessionStatus
 import com.agclio.data.agent.team.TeamTurnFeed
 import com.agclio.data.agent.team.formatTeamPromptWithAttachments
+import com.agclio.data.agent.team.nativeTeamReasoningEffort
 import com.agclio.data.agent.team.resolveValidatedTeamCwd
 import com.agclio.data.local.LocalServerManager
 import com.agclio.data.local.RustClaudeRuntime
@@ -143,7 +144,7 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
             cwd = cwd,
             model = request.profile.modelId.ifBlank { "default" },
             permission_mode = if (request.readOnly) "plan" else "acceptEdits",
-            effort = request.reasoningEffort?.lowercase()?.takeIf { it in setOf("low", "medium", "high") } ?: "default",
+            effort = nativeTeamReasoningEffort(request.reasoningEffort),
             thinking = "on",
             mcp_config = if (request.dotImMode) null else request.teamMcpEndpoint?.let { buildTeamMcpConfig(it) },
             disallowed_tools = if (request.dotImMode) listOf("*") else null,

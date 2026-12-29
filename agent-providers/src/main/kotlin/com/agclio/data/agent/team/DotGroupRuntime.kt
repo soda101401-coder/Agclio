@@ -223,7 +223,7 @@ class DotGroupRuntime internal constructor(
                 AgentPersistentStorage.activeProfile(app) == profileId
         }
         evictSessions(System.currentTimeMillis(), runtime.id, profileId)
-        val effort = reasoningEffort.takeIf { kind == AgentKind.CLAUDE || kind == AgentKind.CODEX }
+        val effort = nativeTeamReasoningEffort(reasoningEffort)
 
         withMemberTurn(key) { slot ->
             fun ownsSlot() = members[key] === slot && binding.isLive()
@@ -407,3 +407,6 @@ internal suspend fun NativeTeamChild.runSerializedDotTurn(
         else runWithAttachments(prompt, attachments, update = {}, onText = onText)
     }
 }
+
+/** Native providers decide whether an explicitly selected effort/variant is supported. */
+internal fun nativeTeamReasoningEffort(value: String?): String? = value?.trim()?.takeIf(String::isNotEmpty)

@@ -7,6 +7,15 @@ import org.junit.Test
 
 class DotGroupDispatchTest {
     @Test
+    fun nativeReasoningChoiceIsNotRestrictedToProviderOrThreeBuiltInTiers() {
+        for (effort in listOf("low", "medium", "high", "xhigh", "max", "ultracode", "native-depth", "default")) {
+            assertEquals(effort, nativeTeamReasoningEffort(effort))
+        }
+        assertNull(nativeTeamReasoningEffort(""))
+        assertNull(nativeTeamReasoningEffort(null))
+    }
+
+    @Test
     fun selectedAcpIdentityDoesNotCollapseIntoNativeProvider() {
         assertNull(dotAcpProviderId("", "agy"))
         assertEquals("agy", dotAcpProviderId("acp", "agy"))
