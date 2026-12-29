@@ -286,8 +286,6 @@ mod tests {
             has_audio: false,
             is_hdr: false,
             rotation_degrees: 0,
-            flip_horizontal: false,
-            flip_vertical: false,
             file_name: "speed.mp4".into(),
             content_uri: None,
         };
