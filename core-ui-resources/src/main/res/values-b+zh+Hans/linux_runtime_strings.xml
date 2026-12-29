@@ -146,9 +146,14 @@
     <string name="linux_import_local_archive_title">导入本地镜像包</string>
     <string name="linux_import_local_archive_subtitle">选择与当前发行版和版本匹配的 ARM64 Linux tar、tar.gz、tar.xz 或 ZIP 文件。仅导入信任来源的镜像。</string>
     <string name="linux_root_mode_status_enabled">已启用（%1$s）· 完整 Root 与宿主机调度能力已开放</string>
+    <string name="linux_root_mode_status_verifying">已选择 Root（%1$s）· 正在验证 Root 权限…</string>
+    <string name="linux_root_mode_status_inactive">已选择 Root（%1$s），但当前未检测到有效 Root 权限</string>
     <string name="linux_root_mode_status_ready">Root 已授权并自检通过 · 可立即启用完整模式</string>
     <string name="linux_root_mode_status_idle">未启用 · 在 Root 管理器授权后即可开放完整 Linux 与宿主控制能力</string>
     <string name="linux_root_mode_recheck_action">重新检测</string>
+    <string name="linux_root_mode_disable_action">关闭 Root 模式</string>
+    <string name="linux_root_mode_disabled_hint">已切回非 Root Linux 执行器。</string>
+    <string name="linux_root_mode_cap_inactive">未生效</string>
     <string name="linux_root_mode_copy_report">复制体检报告</string>
     <string name="linux_root_mode_copied_report">已复制 Root 体检报告</string>
     <string name="linux_root_mode_checking">正在检测 Root 授权与原生 Chroot 后端…</string>

@@ -8,6 +8,7 @@ mod codex_stdio;
 mod codex_host;
 mod claude_stdio;
 mod agy_hub;
+mod agy_hub_args;
 mod agy_hub_owner;
 mod agy_hub_image;
 mod agy_hub_feedback;

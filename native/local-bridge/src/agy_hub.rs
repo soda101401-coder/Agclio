@@ -40,11 +40,9 @@ impl HubLaunchPlan {
     fn reserve_local_port(&mut self) -> io::Result<TcpListener> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, self.port))
             .or_else(|_| TcpListener::bind((Ipv4Addr::LOCALHOST, 0)))?;
-        let requested = format!("--hub-port={}", self.port);
+        let old_port = self.port;
         self.port = listener.local_addr()?.port();
-        for arg in &mut self.argv {
-            if *arg == requested { *arg = format!("--hub-port={}", self.port); }
-        }
+        crate::agy_hub_args::rewrite_hub_port_argv(&mut self.argv, old_port, self.port)?;
         Ok(listener)
     }
 

@@ -222,6 +222,14 @@ class LinuxExecutorSelectionTest {
         assertTrue(cmd.contains("'--bind-optional' '/data/adb:/mnt/android/data-adb'"))
         assertTrue(cmd.contains("'--bind-optional' '/data:/mnt/android/data:norec'"))
         assertTrue(cmd.contains("'--env' 'MSG=a'\"'\"'b'"))
+
+        val (absProg, absArgs) = suLaunchCommand("/system/bin/su", cmd)
+        assertEquals("/system/bin/su", absProg)
+        assertEquals(listOf("/system/bin/su", "-c", cmd), absArgs.toList())
+
+        val (relProg, relArgs) = suLaunchCommand("su", cmd)
+        assertEquals("/system/bin/env", relProg)
+        assertEquals(listOf("/system/bin/env", "su", "-c", cmd), relArgs.toList())
     }
 
     @Test fun componentSnapshotRejectsWrongExecutorAndMissingRequiredTool() {

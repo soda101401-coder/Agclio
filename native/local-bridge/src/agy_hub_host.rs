@@ -297,11 +297,7 @@ impl Host {
         let account_home = request.account_home;
         let account_scope = AccountScope::for_profile(account_home.clone(), profile)?;
         let framed = agy_hub_rpc::header(&request.framed_token)?;
-        if plan.argv.iter().filter(|arg| arg.as_str() == "--hub").count() != 1
-            || plan.argv.iter().filter(|arg| arg.starts_with("--hub-port=")).count() != 1
-            || !plan.argv.contains(&format!("--hub-port={}", plan.port)) {
-            return Err(io::Error::other("Invalid native Hub arguments"));
-        }
+        crate::agy_hub_args::validate_hub_argv(&plan.argv, plan.port)?;
         // Only the native owner decides whether to retire a previous process.
         // Replays have already returned above; ordinary admission never replaces
         // a live Hub. Do this before taking the image lease for the new execution.

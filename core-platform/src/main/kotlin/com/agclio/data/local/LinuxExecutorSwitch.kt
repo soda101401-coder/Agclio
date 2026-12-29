@@ -20,6 +20,18 @@ internal fun LinuxEnvironmentManager.executorPreferenceImpl(context: Context, di
     return LinuxExecutorSelector.savedPreference(file.readText().trim())
 }
 
+private fun requireVerifiedRootForExecutorSwitch(
+    context: Context,
+    verifiedRoot: RootDiagnosticReport?,
+): RootDiagnosticReport {
+    val report = verifiedRoot?.takeIf { it.isGrantedFull } ?: RootAccessManager.probeRoot(context)
+    check(report.isGrantedFull) {
+        report.errorDetail?.takeIf { it.isNotBlank() }
+            ?: "Root access is not granted or Root Chroot verification failed"
+    }
+    return report
+}
+
 internal fun LinuxEnvironmentManager.setExecutorPreferenceImpl(
     context: Context,
     distro: LinuxTerminalRuntime,
@@ -27,9 +39,13 @@ internal fun LinuxEnvironmentManager.setExecutorPreferenceImpl(
     migrateHardlinks: Boolean = false,
     onStage: (LinuxEnvironmentManager.ExecutorSwitchStage) -> Unit = {},
     recoverInactive: Boolean = false,
+    verifiedRoot: RootDiagnosticReport? = null,
 ) {
     check(!LinuxMaintenanceTransaction.pending(context, distro)) {
         "Interrupted Linux environment maintenance; recover it before switching executors"
+    }
+    if (preference == LinuxExecutorPreference.ROOT) {
+        requireVerifiedRootForExecutorSwitch(context, verifiedRoot)
     }
     val needsMigration = migrateHardlinks && requiresHardlinkMigration(context, distro, preference)
     require(canSelectExecutor(context, distro, preference) || needsMigration) {
@@ -54,8 +70,11 @@ internal fun LinuxEnvironmentManager.setExecutorPreferenceImpl(
         } finally { Files.deleteIfExists(stage) }
         _executorChanges.value++
     }
+    val clearingRootOwner = requested == null &&
+        LinuxSystemBindings.executorOwner(root) == LinuxExecutor.ROOT.name
     val needsExclusive = installed(context, distro) && (
         needsMigration ||
+        clearingRootOwner ||
         (requested != null && LinuxSystemBindings.executorOwner(root) != requested.name)
     )
     if (needsExclusive) {
@@ -84,7 +103,7 @@ internal fun LinuxEnvironmentManager.setExecutorPreferenceImpl(
                     // Persist the new owner under the same exclusive lease.
                     LinuxSystemBindings.writeExecutorOwner(root, requested)
                 }
-            } else if (convert) {
+            } else if (convert || clearingRootOwner) {
                 require(LinuxSystemBindings.hardlinkMetadata(root) == LinuxSystemBindings.HardlinkMetadata.CLEAR) {
                     "This Linux filesystem already uses a different hardlink format"
                 }
@@ -106,10 +125,14 @@ internal suspend fun LinuxEnvironmentManager.releaseAndSetExecutorPreferenceImpl
     preference: LinuxExecutorPreference,
     migrateHardlinks: Boolean = false,
     onStage: (LinuxEnvironmentManager.ExecutorSwitchStage) -> Unit = {},
+    verifiedRoot: RootDiagnosticReport? = null,
 ): Unit = kotlinx.coroutines.withContext(Dispatchers.IO) {
     val app = context.applicationContext
+    val confirmedRoot = if (preference == LinuxExecutorPreference.ROOT) {
+        requireVerifiedRootForExecutorSwitch(app, verifiedRoot)
+    } else null
     fun applyConfirmedSwitch() = setExecutorPreferenceImpl(
-        app, distro, preference, migrateHardlinks, onStage, recoverInactive = true,
+        app, distro, preference, migrateHardlinks, onStage, recoverInactive = true, verifiedRoot = confirmedRoot,
     )
     try {
         applyConfirmedSwitch()

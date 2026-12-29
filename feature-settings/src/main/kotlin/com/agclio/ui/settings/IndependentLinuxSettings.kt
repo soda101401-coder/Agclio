@@ -31,6 +31,8 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import com.agclio.data.local.LinuxTerminalRuntime
 import com.agclio.data.local.LocalTerminalManager
+import com.agclio.data.local.RootAccessManager
+import com.agclio.data.local.RootDiagnosticReport
 import com.agclio.data.local.RuntimeEnvironments
 import com.agclio.navigation.AppRoute
 import com.agclio.navigation.LocalAppNavigator
@@ -226,6 +228,7 @@ internal fun LinuxExecutorSection(
     var checkingPolicy by remember(selected) { mutableStateOf(false) }
     var executorError by remember(selected) { mutableStateOf<String?>(null) }
     var pendingSwitch by remember(selected) { mutableStateOf<Pair<LinuxExecutorPreference, SwitchConfirmation>?>(null) }
+    var verifiedRootReport by remember(selected) { mutableStateOf<RootDiagnosticReport?>(null) }
     var retryTarget by remember(selected) { mutableStateOf<LinuxExecutorPreference?>(null) }
     var localRefresh by remember(selected) { mutableStateOf(0) }
 
@@ -264,14 +267,34 @@ internal fun LinuxExecutorSection(
         if (!available && !requiresMigration) return
         retryTarget = null
         executorError = null
-        if (requiresMigration) {
+        if (requiresMigration && choice != LinuxExecutorPreference.ROOT) {
             pendingSwitch = choice to SwitchConfirmation.CONVERT
         } else {
             savingExecutor = true
             executorScope.launch {
                 try {
+                    val rootReport = if (choice == LinuxExecutorPreference.ROOT) {
+                        val probed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            RootAccessManager.probeRoot(context)
+                        }
+                        if (!probed.isGrantedFull) {
+                            verifiedRootReport = null
+                            executorError = probed.errorDetail?.takeIf { it.isNotBlank() }
+                                ?: context.getString(R.string.linux_root_mode_not_granted_hint)
+                            retryTarget = choice
+                            return@launch
+                        }
+                        verifiedRootReport = probed
+                        if (requiresMigration) {
+                            pendingSwitch = choice to SwitchConfirmation.CONVERT
+                            return@launch
+                        }
+                        probed
+                    } else null
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        LinuxEnvironmentManager.setExecutorPreference(context, selected, choice)
+                        LinuxEnvironmentManager.setExecutorPreference(
+                            context, selected, choice, verifiedRoot = rootReport,
+                        )
                     }
                     openPolicy = null
                     localRefresh++
@@ -404,6 +427,7 @@ internal fun LinuxExecutorSection(
                             preference = targetChoice,
                             migrateHardlinks = true,
                             onStage = { switchStage = it },
+                            verifiedRoot = if (targetChoice == LinuxExecutorPreference.ROOT) verifiedRootReport else null,
                         )
                         openPolicy = null
                         localRefresh++

@@ -146,9 +146,14 @@
     <string name="linux_import_local_archive_title">Import a local image</string>
     <string name="linux_import_local_archive_subtitle">Choose an ARM64 Linux tar, tar.gz, tar.xz, or ZIP for the selected distribution and version. Use only images you trust.</string>
     <string name="linux_root_mode_status_enabled">Enabled on %1$s · Full Root &amp; Android host control active</string>
+    <string name="linux_root_mode_status_verifying">Root selected on %1$s · Verifying Root access…</string>
+    <string name="linux_root_mode_status_inactive">Root selected on %1$s, but Root access is not active</string>
     <string name="linux_root_mode_status_ready">Root verified · Ready to enable full mode</string>
     <string name="linux_root_mode_status_idle">Not enabled · Grant Root in your manager to unlock full Linux &amp; host capabilities</string>
     <string name="linux_root_mode_recheck_action">Re-check</string>
+    <string name="linux_root_mode_disable_action">Disable Root Mode</string>
+    <string name="linux_root_mode_disabled_hint">Switched back to a non-Root Linux executor.</string>
+    <string name="linux_root_mode_cap_inactive">Not active</string>
     <string name="linux_root_mode_copy_report">Copy diagnostics</string>
     <string name="linux_root_mode_copied_report">Diagnostic report copied</string>
     <string name="linux_root_mode_checking">Checking Root authorization and chroot backend…</string>

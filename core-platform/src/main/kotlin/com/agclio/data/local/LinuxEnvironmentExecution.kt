@@ -301,7 +301,8 @@ internal fun LinuxEnvironmentManager.selectExecutorImpl(context: Context, distro
             val hostPlan = if (executor == LinuxExecutor.ROOT) {
                 val su = resolveSuBinary()
                 val probeCmd = "exec " + quoteShellArgument(binary.absolutePath) + " '--probe'"
-                LocalPtyLaunch(su, context.filesDir.absolutePath, arrayOf(su, "-c", probeCmd), hostEnvArray)
+                val (program, execArgs) = suLaunchCommand(su, probeCmd)
+                LocalPtyLaunch(program, context.filesDir.absolutePath, execArgs, hostEnvArray)
             } else {
                 val hostArgs = when (executor) {
                     LinuxExecutor.CREST -> arrayOf(binary.absolutePath, "--probe")
@@ -432,6 +433,11 @@ private fun LinuxEnvironmentManager.burrowPlan(
 
 internal fun resolveSuBinary(): String = RootAccessManager.resolveSuBinary()
 
+/** Keep argv[0] absolute even when Root managers hide `su` from app-UID stat and resolve via PATH. */
+internal fun suLaunchCommand(su: String, shellCommand: String): Pair<String, Array<String>> =
+    if (su.startsWith("/")) su to arrayOf(su, "-c", shellCommand)
+    else "/system/bin/env" to arrayOf("/system/bin/env", su, "-c", shellCommand)
+
 private const val ANDROID_ROOT_HELPER_NAME = "android-root"
 
 private val ANDROID_HOST_OPTIONAL_BINDS = listOf(
@@ -550,10 +556,11 @@ private fun LinuxEnvironmentManager.rootChrootPlan(
         optionalBinds = optionalBinds,
     )
     val hostEnvironment = AndroidHostRuntime.environment(context)
+    val (program, execArgs) = suLaunchCommand(su, shellCommand)
     return LocalPtyLaunch(
-        su,
+        program,
         context.filesDir.absolutePath,
-        arrayOf(su, "-c", shellCommand),
+        execArgs,
         hostEnvironment.map { "${it.key}=${it.value}" }.toTypedArray(),
     )
 }

@@ -5,6 +5,7 @@ import com.agclio.ui.components.copyPlainTextToClipboard
 import com.agclio.core.resources.R
 import com.agclio.data.automation.AndroidAutomation
 import com.agclio.data.local.LinuxEnvironmentManager
+import com.agclio.data.local.LinuxExecPolicy
 import com.agclio.data.local.LinuxExecutorPreference
 import com.agclio.data.local.LinuxTerminalRuntime
 import com.agclio.data.local.RootAccessManager
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,13 +89,76 @@ internal fun RootAccessSettingsScreen(
     var report by remember { mutableStateOf<RootDiagnosticReport?>(null) }
     var feedback by remember { mutableStateOf<Pair<String, DsStatusTone>?>(null) }
 
+    // Never report Root as active from the preference file alone; verify actual su + chroot on entry.
+    LaunchedEffect(targetDistro, targetIsRoot) {
+        if (targetIsRoot && report == null) {
+            val verified = withContext(Dispatchers.IO) {
+                RootAccessManager.probeRoot(context)
+            }
+            report = verified
+            if (!verified.isGrantedFull && feedback == null) {
+                feedback = when (verified.state) {
+                    RootAccessState.GRANTED_RESTRICTED -> context.getString(
+                        R.string.linux_root_mode_restricted_hint,
+                        verified.errorDetail ?: "restricted",
+                    ) to DsStatusTone.WARNING
+                    RootAccessState.NOT_GRANTED_OR_HIDDEN ->
+                        context.getString(R.string.linux_root_mode_not_granted_hint) to DsStatusTone.WARNING
+                    RootAccessState.UNAVAILABLE -> (verified.errorDetail
+                        ?: context.getString(R.string.linux_executor_not_available)) to DsStatusTone.WARNING
+                    RootAccessState.GRANTED_FULL -> null
+                }
+            }
+        }
+    }
+
+    val rootVerified = report?.isGrantedFull == true
+    val rootUnverified = targetIsRoot && report != null && !rootVerified
+    val rootActive = targetIsRoot && rootVerified
+
     val statusHeadline = when {
-        targetIsRoot && targetDistro != null ->
+        rootActive && targetDistro != null ->
             stringResource(R.string.linux_root_mode_status_enabled, targetDistro.title)
-        report?.isGrantedFull == true ->
+        rootUnverified && targetDistro != null ->
+            stringResource(R.string.linux_root_mode_status_inactive, targetDistro.title)
+        targetIsRoot && targetDistro != null ->
+            stringResource(R.string.linux_root_mode_status_verifying, targetDistro.title)
+        rootVerified ->
             stringResource(R.string.linux_root_mode_status_ready)
         else ->
             stringResource(R.string.linux_root_mode_status_idle)
+    }
+
+    fun disableRootMode() {
+        val distro = targetDistro ?: return
+        if (working || enablingA11y) return
+        working = true
+        workingLabel = context.getString(R.string.linux_executor_switching)
+        feedback = null
+        scope.launch {
+            try {
+                val fallback = if (LinuxEnvironmentManager.canExecute(context, LinuxExecPolicy.DEFAULT)) {
+                    LinuxExecutorPreference.CREST
+                } else {
+                    LinuxExecutorPreference.AUTO
+                }
+                LinuxEnvironmentManager.releaseAndSetExecutorPreference(
+                    context = context,
+                    distro = distro,
+                    preference = fallback,
+                    migrateHardlinks = true,
+                )
+                feedback = context.getString(R.string.linux_root_mode_disabled_hint) to DsStatusTone.NEUTRAL
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                feedback = (failure.message
+                    ?: context.getString(R.string.linux_executor_cleanup_unconfirmed)) to DsStatusTone.WARNING
+            } finally {
+                working = false
+                workingLabel = null
+            }
+        }
     }
 
     fun runOneTapEnable() {
@@ -121,6 +186,7 @@ internal fun RootAccessSettingsScreen(
                                     distro = targetDistro,
                                     preference = LinuxExecutorPreference.ROOT,
                                     migrateHardlinks = true,
+                                    verifiedRoot = result,
                                 )
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
@@ -175,7 +241,11 @@ internal fun RootAccessSettingsScreen(
                     Text(
                         text = statusHeadline,
                         style = AgclioDesign.typography.rowTitle,
-                        color = if (targetIsRoot) QuotaGreen else MaterialTheme.colorScheme.onSurface,
+                        color = when {
+                            rootActive -> QuotaGreen
+                            rootUnverified -> MaterialTheme.colorScheme.error
+                            else -> MaterialTheme.colorScheme.onSurface
+                        },
                     )
                     Text(
                         text = stringResource(R.string.linux_root_mode_simple_hint),
@@ -198,6 +268,15 @@ internal fun RootAccessSettingsScreen(
                             loading = working,
                             enabled = !enablingA11y,
                         )
+                        if (targetIsRoot && targetDistro != null) {
+                            DsButton(
+                                text = stringResource(R.string.linux_root_mode_disable_action),
+                                onClick = { disableRootMode() },
+                                kind = if (rootUnverified) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
+                                size = DsButtonSize.STANDARD,
+                                enabled = !working && !enablingA11y,
+                            )
+                        }
                         if (showInstallLinux) {
                             DsButton(
                                 text = stringResource(R.string.linux_root_mode_open_linux_install),
@@ -245,8 +324,10 @@ internal fun RootAccessSettingsScreen(
                 when (index) {
                     0 -> {
                         val linuxValue = when {
-                            targetIsRoot && targetDistro != null ->
+                            rootActive && targetDistro != null ->
                                 "${stringResource(R.string.agclio_agent_enabled)} · ${targetDistro.title}"
+                            rootUnverified && targetDistro != null ->
+                                "${stringResource(R.string.linux_root_mode_cap_inactive)} · ${targetDistro.title}"
                             targetDistro != null -> targetDistro.title
                             else -> stringResource(R.string.android_dev_screen_not_installed)
                         }
@@ -257,7 +338,11 @@ internal fun RootAccessSettingsScreen(
                             trailing = {
                                 Text(
                                     text = linuxValue,
-                                    color = if (targetIsRoot) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = when {
+                                        rootActive -> QuotaGreen
+                                        rootUnverified -> MaterialTheme.colorScheme.error
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
                                     style = AgclioDesign.typography.rowSubtitle,
                                 )
                             },
@@ -266,7 +351,7 @@ internal fun RootAccessSettingsScreen(
                         )
                     }
                     1 -> {
-                        val hostActive = targetIsRoot || report?.isGrantedFull == true
+                        val hostActive = rootVerified
                         DsSettingsRow(
                             title = stringResource(R.string.linux_root_mode_cap_host_title),
                             subtitle = stringResource(R.string.linux_root_mode_cap_host_subtitle),
@@ -274,17 +359,24 @@ internal fun RootAccessSettingsScreen(
                             trailing = {
                                 Text(
                                     text = stringResource(
-                                        if (hostActive) R.string.agclio_agent_enabled
-                                        else R.string.linux_root_mode_cap_auto_with_root
+                                        when {
+                                            hostActive -> R.string.agclio_agent_enabled
+                                            rootUnverified -> R.string.linux_root_mode_cap_inactive
+                                            else -> R.string.linux_root_mode_cap_auto_with_root
+                                        }
                                     ),
-                                    color = if (hostActive) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = when {
+                                        hostActive -> QuotaGreen
+                                        rootUnverified -> MaterialTheme.colorScheme.error
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
                                     style = AgclioDesign.typography.rowSubtitle,
                                 )
                             },
                         )
                     }
                     else -> {
-                        val canEnableA11y = !a11yRunning && (targetIsRoot || report?.isGrantedFull == true)
+                        val canEnableA11y = !a11yRunning && rootVerified
                         DsSettingsRow(
                             title = stringResource(R.string.android_automation_screen_accessibility_service),
                             subtitle = stringResource(R.string.linux_root_mode_cap_a11y_subtitle),

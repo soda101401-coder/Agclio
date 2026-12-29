@@ -92,7 +92,8 @@ object LinuxEnvironmentManager {
         distro: LinuxTerminalRuntime,
         preference: LinuxExecutorPreference,
         migrateHardlinks: Boolean = false,
-    ) = setExecutorPreferenceImpl(context, distro, preference, migrateHardlinks)
+        verifiedRoot: RootDiagnosticReport? = null,
+    ) = setExecutorPreferenceImpl(context, distro, preference, migrateHardlinks, verifiedRoot = verifiedRoot)
 
     /**
      * Only after the user confirms stopping sessions and retiring inactive run records.
@@ -105,7 +106,10 @@ object LinuxEnvironmentManager {
         preference: LinuxExecutorPreference,
         migrateHardlinks: Boolean = false,
         onStage: (ExecutorSwitchStage) -> Unit = {},
-    ): Unit = releaseAndSetExecutorPreferenceImpl(context, distro, preference, migrateHardlinks, onStage)
+        verifiedRoot: RootDiagnosticReport? = null,
+    ): Unit = releaseAndSetExecutorPreferenceImpl(
+        context, distro, preference, migrateHardlinks, onStage, verifiedRoot = verifiedRoot,
+    )
 
     fun canExecute(context: Context, preference: LinuxExecutorPreference): Boolean =
         canExecutePreferenceImpl(context, preference)
