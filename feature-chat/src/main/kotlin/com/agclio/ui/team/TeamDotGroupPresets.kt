@@ -20,6 +20,15 @@ internal enum class TeamDotGroupPreset(val id: String) {
     }
 }
 
+
+/** A named dedicated room is not initialized until its native members exist. */
+internal fun isGroupPresetInitialized(
+    current: TeamDotGroupPreset,
+    target: TeamDotGroupPreset,
+    memberCount: Int,
+): Boolean = current == target &&
+    (target == TeamDotGroupPreset.GENERAL || memberCount >= TeamDotPreferences.MIN_GROUP_MEMBERS)
+
 internal const val NOVEL_TEAM_DEFAULT_GROUP_NAME = "小说团队"
 internal const val NOVEL_TEAM_DEFAULT_AVATAR = "书"
 internal const val NOVEL_TEAM_DEFAULT_ANNOUNCEMENT =

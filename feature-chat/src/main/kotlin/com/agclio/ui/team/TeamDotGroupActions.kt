@@ -163,7 +163,8 @@ internal class TeamDotGroupActions(
         availableOptions: List<TeamDotModelOption>,
     ) {
         val roomId = currentGroupRoom() ?: return
-        if (TeamDotGroupPreset.fromId(prefs.config.value.groupPresetId) == preset) return
+        val current = prefs.config.value
+        if (isGroupPresetInitialized(TeamDotGroupPreset.fromId(current.groupPresetId), preset, current.groupMembers.size)) return
         when (preset) {
             TeamDotGroupPreset.NOVEL_TEAM -> {
                 val leads = buildNovelTeamPresetMembers(availableOptions)

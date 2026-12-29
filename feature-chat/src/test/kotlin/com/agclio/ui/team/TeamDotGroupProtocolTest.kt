@@ -8,6 +8,17 @@ import org.junit.Test
 
 class TeamDotGroupProtocolTest {
     @Test
+    fun presetAlreadyNamedButWithoutMembersMustStillInitialize() {
+        for (preset in listOf(TeamDotGroupPreset.VIDEO_TEAM, TeamDotGroupPreset.NOVEL_TEAM)) {
+            assertFalse(isGroupPresetInitialized(preset, preset, 0))
+            assertFalse(isGroupPresetInitialized(preset, preset, 1))
+            assertTrue(isGroupPresetInitialized(preset, preset, TeamDotPreferences.MIN_GROUP_MEMBERS))
+        }
+        assertTrue(isGroupPresetInitialized(TeamDotGroupPreset.GENERAL, TeamDotGroupPreset.GENERAL, 0))
+        assertFalse(isGroupPresetInitialized(TeamDotGroupPreset.VIDEO_TEAM, TeamDotGroupPreset.NOVEL_TEAM, 2))
+    }
+
+    @Test
     fun workGroupDoesNotInheritPureChatPersona() {
         val member = GroupMemberConfig("member", com.agclio.domain.model.AgentKind.CODEX, "model", "Sol", "sol")
         val config = TeamDotConfig()
