@@ -633,7 +633,7 @@ object VideoShotIndexer {
         } finally {
             extractor?.let { ex ->
                 withContext(NonCancellable + Dispatchers.Main.immediate) {
-                    runCatching { ex.release() }
+                    runCatching { ex.close() }
                 }
             }
             for (bmp in selectedBitmaps.values) {

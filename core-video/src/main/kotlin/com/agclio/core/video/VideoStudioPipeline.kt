@@ -483,7 +483,7 @@ class VideoStudioPipeline(
             durationMs = safeDurationMs,
             width = coverWidth,
             height = coverHeight,
-            fps = 30.0,
+            fps = 30f,
             hasAudio = false,
             isHdr = false,
             rotationDegrees = 0,
@@ -519,7 +519,7 @@ class VideoStudioPipeline(
                 add(ClipEditOp.ReorderSegments(order = listOf(appendedIndex) + (0 until appendedIndex)))
             }
         }
-        return bridgeClient.applyPatch(
+        return bridgeClient.applyPatchSnapshot(
             planId = planId,
             patch = EditPatch(clipOps = ops),
             scope = captured,
@@ -568,7 +568,7 @@ class VideoStudioPipeline(
             duckUnderSpeech = false,
             looping = false,
         )
-        return bridgeClient.applyPatch(
+        return bridgeClient.applyPatchSnapshot(
             planId = planId,
             patch = EditPatch(addAudioTracks = listOf(clip)),
             scope = captured,
@@ -582,7 +582,7 @@ class VideoStudioPipeline(
     ): VideoBridgeClient.SessionSnapshot? {
         if (!hasIntroCoverSegment(plan)) return null
         val captured = scope ?: bridgeClient.captureScope()
-        return bridgeClient.applyPatch(
+        return bridgeClient.applyPatchSnapshot(
             planId = planId,
             patch = EditPatch(clipOps = listOf(ClipEditOp.DeleteSegment(segmentIndex = 0))),
             scope = captured,

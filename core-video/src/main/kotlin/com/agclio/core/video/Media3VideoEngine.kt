@@ -218,24 +218,24 @@ object Media3VideoEngine {
                     putIfAbsent(asset.assetId, Uri.parse(raw))
                 }
             }
-            for (clip in plan.audioTracks) {
-                if (!containsKey(clip.assetId)) {
-                    val resolved = VideoSfxLibrary.resolveUriIfBuiltin(context, clip.assetId)
-                        ?: VideoBgmLibrary.resolveUriIfPersonalBgm(context, clip.assetId)
-                    resolved?.let { uri ->
-                        put(clip.assetId, uri)
-                    }
-                }
-            }
-            for (ov in plan.overlays) {
-                val aid = ov.assetId
-                if (!aid.isNullOrBlank() && !containsKey(aid)) {
-                    VideoStickerLibrary.resolveUriIfCatalogSticker(context, aid)?.let { uri ->
-                        put(aid, uri)
-                    }
-                }
-            }
             if (context != null) {
+                for (clip in plan.audioTracks) {
+                    if (!containsKey(clip.assetId)) {
+                        val resolved = VideoSfxLibrary.resolveUriIfBuiltin(context, clip.assetId)
+                            ?: VideoBgmLibrary.resolveUriIfPersonalBgm(context, clip.assetId)
+                        resolved?.let { uri ->
+                            put(clip.assetId, uri)
+                        }
+                    }
+                }
+                for (ov in plan.overlays) {
+                    val aid = ov.assetId
+                    if (!aid.isNullOrBlank() && !containsKey(aid)) {
+                        VideoStickerLibrary.resolveUriIfCatalogSticker(context, aid)?.let { uri ->
+                            put(aid, uri)
+                        }
+                    }
+                }
                 for (seg in plan.keptSegments) {
                     if (!seg.isPrimaryAsset && !containsKey(seg.assetId)) {
                         VideoBrollLibrary.resolveUriIfCachedBroll(context, seg.assetId)?.let { uri ->

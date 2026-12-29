@@ -205,7 +205,7 @@ object VideoAutoReframer {
         } finally {
             extractor?.let { ex ->
                 withContext(NonCancellable + Dispatchers.Main.immediate) {
-                    runCatching { ex.release() }
+                    runCatching { ex.close() }
                 }
             }
         }
