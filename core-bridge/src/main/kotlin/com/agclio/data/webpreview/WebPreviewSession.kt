@@ -406,7 +406,9 @@ open class WebPreviewSession {
         )
     }
 
-    fun statusJson(): JSONObject = previewStatusJson(_state.value, docEpoch)
+    fun statusJson(): JSONObject = previewStatusJson(_state.value, docEpoch).apply {
+        activeHost?.storageIsolated?.let { put("storageIsolated", it) }
+    }
 
     suspend fun navigate(
         url: String,

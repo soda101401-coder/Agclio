@@ -660,7 +660,8 @@ class WebPreviewBridgeTest {
     @Test
     fun browserSessionOperationsStayOnTheirOwnRendererWhenAnotherSessionAttaches() = runBlocking {
         val agentBrowser = WebPreviewSession()
-        val developerPreview = WebPreviewSession()
+        // This is still the actual Run developer preview compatibility entrypoint.
+        val developerPreview = WebPreviewBridge
         val agentHost = TestHandoffHost()
         val devHost = TestHandoffHost()
         agentBrowser.attachHost(agentHost)

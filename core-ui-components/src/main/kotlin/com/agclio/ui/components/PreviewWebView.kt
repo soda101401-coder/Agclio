@@ -12,10 +12,12 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 
 /** Shared rendering and main-frame lifecycle for chat documents and development URLs. */
 @SuppressLint("SetJavaScriptEnabled")
-open class PreviewWebView(context: Context) : WebView(context) {
+open class PreviewWebView(context: Context, profileName: String? = null) : WebView(context) {
     var onNavigationStarted: ((String) -> Unit)? = null
     var onNavigationFinished: ((String) -> Unit)? = null
     var onPageVisible: (() -> Unit)? = null
@@ -34,6 +36,9 @@ open class PreviewWebView(context: Context) : WebView(context) {
     private var released = false
 
     init {
+        if (profileName != null && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            WebViewCompat.setProfile(this, profileName)
+        }
         setBackgroundColor(Color.TRANSPARENT)
         settings.apply {
             javaScriptEnabled = true

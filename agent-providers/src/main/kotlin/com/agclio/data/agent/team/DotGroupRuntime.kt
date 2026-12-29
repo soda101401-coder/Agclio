@@ -70,14 +70,22 @@ class DotGroupRuntime internal constructor(
     private val _activeTurnCount = MutableStateFlow(0)
     val activeTurnCount: StateFlow<Int> = _activeTurnCount.asStateFlow()
 
-    /** The screen grants focus only to actually bound native work members and their descendants. */
+    private fun ownsNativeSession(roomId: String, matches: (TeamNativeOwner) -> Boolean,
+        matchesChild: (TeamNativeOwner) -> Boolean): Boolean = members.entries.any { (key, slot) ->
+        if (key.roomId != roomId) return@any false
+        val session = slot.session?.takeUnless { it.pureChat } ?: return@any false
+        val native = session.child.nativeOwner ?: return@any false
+        matches(native) || (session.nativeRoot && matchesChild(native))
+    }
+    /** Screen focus grants phone use only to actual native work members and descendants. */
     fun ownsPhoneSession(roomId: String, owner: com.agclio.data.local.RuntimeBridgeHooks.PhoneFocusScope): Boolean =
-        members.entries.any { (key, slot) ->
-            if (key.roomId != roomId) return@any false
-            val session = slot.session?.takeUnless { it.pureChat } ?: return@any false
-            val native = session.child.nativeOwner ?: return@any false
-            native.matchesPhoneScope(owner) || (session.nativeRoot &&
-                team.ownsPhoneChild(native.provider, native.conversationId, owner))
+        ownsNativeSession(roomId, { it.matchesPhoneScope(owner) }) {
+            team.ownsPhoneChild(it.provider, it.conversationId, owner)
+        }
+    /** Display ownership for an already authenticated browser action, independent of phone focus. */
+    fun ownsBrowserSession(roomId: String, owner: com.agclio.data.local.RuntimeBridgeHooks.BrowserSessionOwner): Boolean =
+        ownsNativeSession(roomId, { it.matchesBrowserScope(owner) }) {
+            team.ownsBrowserChild(it.provider, it.conversationId, owner)
         }
 
     fun supports(kind: AgentKind): Boolean =

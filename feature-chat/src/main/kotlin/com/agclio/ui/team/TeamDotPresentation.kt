@@ -13,8 +13,9 @@ internal fun TeamDotScreen(
     onStartVoiceCall: (() -> Unit)?,
     onOpenVideoStudio: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    isBrowserSurfaceVisible: Boolean = true,
 ) {
-    TeamDotConversation(controller, onBackToChat, onStartVoiceCall, onOpenVideoStudio, modifier)
+    TeamDotConversation(controller, onBackToChat, onStartVoiceCall, onOpenVideoStudio, modifier, isBrowserSurfaceVisible)
 }
 
 @Composable

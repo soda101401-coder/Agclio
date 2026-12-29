@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -65,6 +66,8 @@ import com.agclio.core.resources.R
 import com.agclio.data.webpreview.AgentActionVisual
 import com.agclio.data.webpreview.WebPreviewBridge
 import com.agclio.data.webpreview.WebPreviewState
+import com.agclio.data.webpreview.WebPreviewSession
+import com.agclio.data.local.RuntimeBridgeHooks.BrowserSessionOwner
 import com.agclio.data.webpreview.WebPreviewTabSummary
 import com.agclio.data.webpreview.WebPreviewViewport
 import com.agclio.theme.AgclioDesign
@@ -93,8 +96,11 @@ fun AgentBrowserHostBridge() {
     }
 
     DisposableEffect(host) {
+        val content = rootView.requireViewById<ViewGroup>(android.R.id.content)
         BackgroundWebPreviewHostRegistry.attach(host)
+        NativeBrowserSessions.attachActivity(context, content)
         onDispose {
+            NativeBrowserSessions.detachActivity(content)
             BackgroundWebPreviewHostRegistry.detach(host)
             host.destroy()
         }
@@ -105,6 +111,7 @@ fun AgentBrowserHostBridge() {
         AgentBrowserTakeoverSheet(
             state = previewState,
             host = host,
+            session = WebPreviewBridge,
             onDismiss = {
                 WebPreviewBridge.closeTakeoverSheet(host)
             },
@@ -149,6 +156,50 @@ fun AgentBrowserInlinePreviewHost(
             )
         }
     }
+}
+
+/** Project only browser entries belonging to the conversation/room being presented. */
+@Composable
+fun OwnedAgentBrowserInlinePreviewHost(
+    visible: Boolean,
+    ownerMatches: (BrowserSessionOwner) -> Boolean,
+    modifier: Modifier = Modifier,
+): Boolean {
+    val entries by NativeBrowserSessions.entries.collectAsStateWithLifecycle()
+    val projected = entries.filter { ownerMatches(it.owner) }.map { entry ->
+        key(entry.owner) {
+            entry to entry.session.state.collectAsStateWithLifecycle().value
+        }
+    }
+    val selected = projected.filter { (entry, _) -> entry.session.isActiveHost(entry.host) }
+        .maxWithOrNull(compareBy({ it.second.handoff != null }, { it.second.takeoverSheetOpen },
+            { it.second.agentDriving }, { it.second.lastAgentActivityTs }))
+    if (selected == null || !visible) return false
+    val (entry, state) = selected
+    val presenting = state.agentDriving || state.handoff != null || state.takeoverSheetOpen
+    val reduced = AgclioDesign.reducedMotion
+    key(entry.owner) {
+        if (state.takeoverSheetOpen) {
+            AgentBrowserTakeoverSheet(state, entry.host, entry.session) {
+                entry.session.closeTakeoverSheet(entry.host)
+            }
+        } else {
+            AnimatedVisibility(
+                visible = presenting && (state.url.isNotBlank() || state.tabs.isNotEmpty() || state.handoff != null),
+                enter = fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reduced)),
+                exit = fadeOut(AppMotion.standardTween(AppMotion.Durations.FAST, reduced)),
+                modifier = modifier,
+            ) {
+                AgentBrowserInlinePreviewCard(
+                    state = state,
+                    host = entry.host,
+                    onOpenTakeover = { entry.session.openTakeoverSheet(entry.host, state.activeTabId) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                )
+            }
+        }
+    }
+    return presenting
 }
 
 @Composable
@@ -227,6 +278,7 @@ private fun AgentBrowserInlinePreviewCard(
 private fun AgentBrowserTakeoverSheet(
     state: WebPreviewState,
     host: BackgroundWebPreviewHost,
+    session: WebPreviewSession,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -307,7 +359,7 @@ private fun AgentBrowserTakeoverSheet(
                             .clip(CircleShape)
                             .background(pillBg)
                             .clickable(role = Role.Button) {
-                                WebPreviewBridge.setAgentPaused(!paused, host)
+                                session.setAgentPaused(!paused, host)
                             }
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -373,14 +425,14 @@ private fun AgentBrowserTakeoverSheet(
                         activeTabId = state.activeTabId,
                         onSelectTab = { tabId ->
                             showTabGrid = false
-                            scope.launch { WebPreviewBridge.manageTabs("select", tabId = tabId) }
+                            scope.launch { session.manageTabs("select", tabId = tabId) }
                         },
                         onCloseTab = { tabId ->
-                            scope.launch { WebPreviewBridge.manageTabs("close", tabId = tabId) }
+                            scope.launch { session.manageTabs("close", tabId = tabId) }
                         },
                         onNewTab = {
                             showTabGrid = false
-                            scope.launch { WebPreviewBridge.manageTabs("new") }
+                            scope.launch { session.manageTabs("new") }
                         },
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -411,15 +463,15 @@ private fun AgentBrowserTakeoverSheet(
                         onToggleViewport = {
                             val next = if (state.viewport == WebPreviewViewport.DESKTOP) "mobile" else "desktop"
                             showSecondaryMenu = false
-                            scope.launch { WebPreviewBridge.setViewport(next) }
+                            scope.launch { session.setViewport(next) }
                         },
                         onTogglePause = {
-                            WebPreviewBridge.setAgentPaused(!state.agentPaused, host)
+                            session.setAgentPaused(!state.agentPaused, host)
                             showSecondaryMenu = false
                         },
                         onDismissPreview = {
                             showSecondaryMenu = false
-                            WebPreviewBridge.dismissLivePreview(host)
+                            session.dismissLivePreview(host)
                             dismissSheet()
                         },
                         modifier = Modifier
@@ -447,7 +499,7 @@ private fun AgentBrowserTakeoverSheet(
                                     backdropBase = scheme.surfaceContainerHigh.copy(alpha = 0.88f),
                                 )
                                 .clickable(role = Role.Button) {
-                                    WebPreviewBridge.completeHandoff(resume = false, expectedId = handoff.id, expectedHost = host)
+                                    session.completeHandoff(resume = false, expectedId = handoff.id, expectedHost = host)
                                 }
                                 .padding(horizontal = 16.dp, vertical = 11.dp),
                             contentAlignment = Alignment.Center,
@@ -465,7 +517,7 @@ private fun AgentBrowserTakeoverSheet(
                                 .clip(CircleShape)
                                 .background(scheme.primary)
                                 .clickable(role = Role.Button) {
-                                    if (WebPreviewBridge.completeHandoff(resume = true, expectedId = handoff.id, expectedHost = host)) dismissSheet()
+                                    if (session.completeHandoff(resume = true, expectedId = handoff.id, expectedHost = host)) dismissSheet()
                                 }
                                 .padding(horizontal = 20.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -505,21 +557,21 @@ private fun AgentBrowserTakeoverSheet(
                             icon = DsRoundedIcons.Back,
                             label = stringResource(R.string.agent_browser_back),
                             enabled = state.canGoBack && !showTabGrid,
-                            onClick = { scope.launch { WebPreviewBridge.goBack() } },
+                            onClick = { scope.launch { session.goBack() } },
                             iconSize = 18.dp,
                         )
                         DsIconButton(
                             icon = DsRoundedIcons.Forward,
                             label = stringResource(R.string.agent_browser_forward),
                             enabled = state.canGoForward && !showTabGrid,
-                            onClick = { scope.launch { WebPreviewBridge.goForward() } },
+                            onClick = { scope.launch { session.goForward() } },
                             iconSize = 18.dp,
                         )
                         DsIconButton(
                             icon = DsRoundedIcons.Refresh,
                             label = stringResource(R.string.agent_browser_refresh),
                             enabled = !showTabGrid,
-                            onClick = { scope.launch { WebPreviewBridge.act("reload", null, null, null) } },
+                            onClick = { scope.launch { session.act("reload", null, null, null) } },
                             iconSize = 18.dp,
                         )
                         // Tab count switcher button

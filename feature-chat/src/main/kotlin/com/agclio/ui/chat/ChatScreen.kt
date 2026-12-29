@@ -649,6 +649,7 @@ fun ChatScreen(
                     isReadOnlyChat = isReadOnlyChat,
                     isActivelyRunning = isActivelyRunning,
                     isVisible = isVisible,
+                    isBrowserSurfaceVisible = isVisible && teamDotPagerState.currentPage == 0 && teamDotPagerState.targetPage == 0,
                     isTopBarVisible = isTopBarVisible,
                     contextNavStyle = contextNavStyle,
                     showTopContext = showTopContext,
@@ -690,6 +691,8 @@ fun ChatScreen(
                                     }
                                 } else null,
                                 onOpenVideoStudio = onNavigateToVideo,
+                                isBrowserSurfaceVisible = isVisible && dialogs.settingsRequest == null &&
+                                    teamDotPagerState.currentPage == 1 && teamDotPagerState.targetPage == 1,
                             )
                         }
                     }

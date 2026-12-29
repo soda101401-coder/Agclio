@@ -1,6 +1,7 @@
 package com.agclio.ui.components
 
 import android.content.Context
+import android.content.MutableContextWrapper
 import android.graphics.Bitmap
 import android.view.View
 import android.view.ViewGroup
@@ -10,12 +11,14 @@ import android.widget.FrameLayout
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.agclio.data.webpreview.WebPreviewBridge
+import com.agclio.data.webpreview.WebPreviewSession
 import com.agclio.data.webpreview.WebPreviewHost
 import com.agclio.data.webpreview.WebPreviewScripts
 import com.agclio.data.webpreview.WebPreviewTabSummary
 import com.agclio.data.webpreview.WebPreviewViewport
 import com.agclio.data.webpreview.previewOwnerChanged
 import java.io.File
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
@@ -37,16 +40,22 @@ private const val BACKGROUND_DESKTOP_USER_AGENT =
 /**
  * Process-scoped background multi-tab [PreviewWebView] host backing [WebPreviewBridge].
  *
- * Keeps up to [WebPreviewBridge.MAX_TABS] live Android System WebView tabs hosted inside
+ * Keeps up to [WebPreviewSession.MAX_TABS] live Android System WebView tabs hosted inside
  * an invisible offscreen container attached to the Activity window so models can navigate,
  * snapshot, act, and capture screenshots even when no preview UI is open. When the user
  * views the inline chat preview card or opens the fullscreen takeover sheet, the active
  * tab's [PreviewWebView] is reparented seamlessly with zero page reload.
  */
 class BackgroundWebPreviewHost(
-    private val context: Context,
-    private val activityContent: ViewGroup,
+    context: Context,
+    activityContent: ViewGroup,
+    private val session: WebPreviewSession = WebPreviewBridge,
+    private val profileName: String? = null,
 ) : WebPreviewHost {
+    private val context = MutableContextWrapper(context)
+    private var activityContent: ViewGroup? = activityContent
+    private val isolatedStorage = profileName != null && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
+    override val storageIsolated: Boolean? get() = if (profileName == null) null else isolatedStorage
 
     private class BrowserTab(
         val id: String,
@@ -62,7 +71,7 @@ class BackgroundWebPreviewHost(
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val offscreenContainer = FrameLayout(context).apply {
+    private val offscreenContainer = FrameLayout(this.context).apply {
         visibility = View.INVISIBLE
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     }
@@ -73,6 +82,25 @@ class BackgroundWebPreviewHost(
     private var inlineSurface: FrameLayout? = null
     private var sheetSurface: FrameLayout? = null
     private var destroyed = false
+
+    /** Preserve the real WebView across Activity recreation; only the rendering surface changes. */
+    fun attachActivity(context: Context, content: ViewGroup) {
+        if (destroyed || activityContent === content) return
+        activityContent?.let(::detachActivity)
+        this.context.baseContext = context
+        activityContent = content
+        reconcileActiveSurface()
+    }
+
+    fun detachActivity(content: ViewGroup) {
+        if (activityContent !== content) return
+        inlineSurface = null
+        sheetSurface = null
+        reconcileActiveSurface()
+        content.removeView(offscreenContainer)
+        activityContent = null
+        context.baseContext = context.applicationContext
+    }
 
     fun bindInlineSurface(surface: FrameLayout) {
         if (destroyed) return
@@ -116,10 +144,12 @@ class BackgroundWebPreviewHost(
             }
         }
         tabs.clear()
-        activityContent.removeView(offscreenContainer)
+        activityContent?.removeView(offscreenContainer)
+        activityContent = null
+        context.baseContext = context.applicationContext
         activeTabId = ""
         scope.cancel()
-        WebPreviewBridge.detachHost(this)
+        session.detachHost(this)
     }
 
     private fun activeTab(): BrowserTab? = tabs.firstOrNull { it.id == activeTabId }
@@ -131,14 +161,15 @@ class BackgroundWebPreviewHost(
     private fun createTabLocked(initialUrl: String?, makeActive: Boolean): BrowserTab {
         val id = "tab-${tabCounter.incrementAndGet()}"
         lateinit var tab: BrowserTab
-        val webView = PreviewWebView(context).apply {
+        val webView = PreviewWebView(context, profileName).apply {
             settings.loadWithOverviewMode = true
             settings.cacheMode = WebSettings.LOAD_DEFAULT
             settings.builtInZoomControls = true
             if (viewport == WebPreviewViewport.DESKTOP) {
                 settings.userAgentString = BACKGROUND_DESKTOP_USER_AGENT
             }
-            CookieManager.getInstance().setAcceptCookie(true)
+            if (isolatedStorage) WebViewCompat.getProfile(this).cookieManager.setAcceptCookie(true)
+            else CookieManager.getInstance().setAcceptCookie(true)
             onNavigationStarted = { url ->
                 tab.url = url
                 tab.loading = true
@@ -146,8 +177,8 @@ class BackgroundWebPreviewHost(
                 tab.canGoBack = canGoBack()
                 tab.canGoForward = canGoForward()
                 registerBridgeListenerIfNeeded(tab, url)
-                if (tab.id == activeTabId && WebPreviewBridge.isActiveHost(this@BackgroundWebPreviewHost)) {
-                    WebPreviewBridge.onPageStarted()
+                if (tab.id == activeTabId && session.isActiveHost(this@BackgroundWebPreviewHost)) {
+                    session.onPageStarted()
                 }
                 publishState()
             }
@@ -203,7 +234,7 @@ class BackgroundWebPreviewHost(
 
     private fun registerBridgeListenerIfNeeded(tab: BrowserTab, targetUrl: String) {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
-        val rules = WebPreviewBridge.allowedOriginRulesFor(targetUrl)
+        val rules = session.allowedOriginRulesFor(targetUrl)
         if (rules.isEmpty() || rules == tab.bridgeRules) return
         runCatching {
             WebViewCompat.removeWebMessageListener(tab.webView, WebPreviewScripts.BRIDGE_OBJECT_NAME)
@@ -214,13 +245,13 @@ class BackgroundWebPreviewHost(
                 WebPreviewScripts.BRIDGE_OBJECT_NAME,
                 rules,
             ) { view, message, sourceOrigin, isMainFrame, _ ->
-                if (!WebPreviewBridge.isActiveHost(this) || tab.id != activeTabId || view !== tab.webView || !isMainFrame) return@addWebMessageListener
+                if (!session.isActiveHost(this) || tab.id != activeTabId || view !== tab.webView || !isMainFrame) return@addWebMessageListener
                 val originStr = sourceOrigin.toString().trimEnd('/')
                 if (originStr !in rules) return@addWebMessageListener
                 val raw = message.data ?: return@addWebMessageListener
-                val epoch = WebPreviewBridge.currentDocumentEpoch()
+                val epoch = session.currentDocumentEpoch()
                 scope.launch(Dispatchers.Default) {
-                    WebPreviewBridge.handleBridgeMessage(raw, epoch)
+                    session.handleBridgeMessage(raw, epoch)
                 }
             }
             tab.bridgeRules = rules
@@ -268,7 +299,7 @@ class BackgroundWebPreviewHost(
         offscreenContainer.translationY = -height.toFloat()
         if (offscreenContainer.parent == null) {
             // Keep background rendering outside the Compose input tree.
-            activityContent.addView(offscreenContainer, 0, ViewGroup.LayoutParams(width, height))
+            activityContent?.addView(offscreenContainer, 0, ViewGroup.LayoutParams(width, height))
         } else {
             val lp = offscreenContainer.layoutParams
             if (lp == null || lp.width != width || lp.height != height) {
@@ -280,7 +311,7 @@ class BackgroundWebPreviewHost(
     private fun reconcileActiveSurface() {
         if (destroyed) return
         if (tabs.isEmpty()) {
-            activityContent.removeView(offscreenContainer)
+            activityContent?.removeView(offscreenContainer)
             return
         }
         val visibleTarget = sheetSurface ?: inlineSurface ?: offscreenContainer
@@ -306,7 +337,7 @@ class BackgroundWebPreviewHost(
     }
 
     private fun publishState() {
-        if (destroyed || !WebPreviewBridge.isActiveHost(this)) return
+        if (destroyed || !session.isActiveHost(this)) return
         val active = tabs.firstOrNull { it.id == activeTabId }
         val summaries = tabs.map { tab ->
             WebPreviewTabSummary(
@@ -317,8 +348,8 @@ class BackgroundWebPreviewHost(
                 active = tab.id == activeTabId,
             )
         }
-        WebPreviewBridge.updateTabs(summaries, activeTabId)
-        WebPreviewBridge.updateState { cur ->
+        session.updateTabs(summaries, activeTabId)
+        session.updateState { cur ->
             cur.copy(
                 attached = !destroyed,
                 url = active?.url ?: cur.url,
@@ -362,7 +393,7 @@ class BackgroundWebPreviewHost(
         val loaded = withTimeoutOrNull(8_000L) { ready.await() } ?: false
         return withContext(Dispatchers.Main) {
             if (tab.pendingNavReady === ready) tab.pendingNavReady = null
-            if (destroyed || !WebPreviewBridge.isActiveHost(this@BackgroundWebPreviewHost) || activeTab() !== tab)
+            if (destroyed || !session.isActiveHost(this@BackgroundWebPreviewHost) || activeTab() !== tab)
                 return@withContext previewOwnerChanged().put("loaded", false)
             if (!loaded || tab.webView.rendererGone)
                 return@withContext hostError("Page did not finish loading").put("loaded", false).put("tabId", tab.id)
@@ -465,7 +496,7 @@ class BackgroundWebPreviewHost(
                     File(savePath).also { it.parentFile?.mkdirs() }
                 } else {
                     val dir = File(context.cacheDir, "web-preview").apply { mkdirs() }
-                    File(dir, "browser-${System.currentTimeMillis()}.png")
+                    File(dir, "browser-${UUID.randomUUID()}.png")
                 }
                 check(file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 92, it) })
                 file
@@ -486,14 +517,14 @@ class BackgroundWebPreviewHost(
         JSONObject()
             .put("ok", true)
             .put("activeTabId", activeTabId)
-            .put("maxTabs", WebPreviewBridge.MAX_TABS)
+            .put("maxTabs", WebPreviewSession.MAX_TABS)
             .put("tabs", tabsJson())
     }
 
     override suspend fun newTab(url: String?): JSONObject = withContext(Dispatchers.Main) {
         if (destroyed) return@withContext hostError("Browser host is no longer active")
-        if (tabs.size >= WebPreviewBridge.MAX_TABS) {
-            return@withContext hostError("Maximum of ${WebPreviewBridge.MAX_TABS} open tabs reached. Close an existing tab first.")
+        if (tabs.size >= WebPreviewSession.MAX_TABS) {
+            return@withContext hostError("Maximum of ${WebPreviewSession.MAX_TABS} open tabs reached. Close an existing tab first.")
         }
         val created = createTabLocked(initialUrl = url, makeActive = true)
         JSONObject()

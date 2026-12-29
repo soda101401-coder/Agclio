@@ -124,6 +124,8 @@ data class WebPreviewState(
 
 /** Live WebView host attached by either RunScreen Preview or the background offscreen host. */
 interface WebPreviewHost {
+    /** Android WebView profile storage, if a native browser owner requested isolation. */
+    val storageIsolated: Boolean? get() = null
     suspend fun navigate(url: String): JSONObject
     suspend fun reload(): JSONObject
     suspend fun evaluateJson(script: String): JSONObject

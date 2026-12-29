@@ -283,11 +283,22 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         val phoneWork: Boolean,
         val workspaceBinding: TeamRuntimeBinding,
     )
-    // User focus may include only the writable native descendants of this exact selected root.
-    fun ownsPhoneChild(rootProvider:String, rootConversation:String, owner: com.agclio.data.local.RuntimeBridgeHooks.PhoneFocusScope):Boolean =
-        roots.entries.any { (id,root) -> root.nativeOwner.profile == owner.profile && root.nativeOwner.provider == rootProvider &&
+    private fun ownsNativeChild(rootProvider: String, rootConversation: String, profile: String,
+        matches: (Child) -> Boolean): Boolean = roots.entries.any { (id, root) ->
+        root.nativeOwner.profile == profile && root.nativeOwner.provider == rootProvider &&
             root.nativeOwner.conversationId == rootConversation && root.binding.isLive() && children.values.any { child ->
-                child.rootId == id && child.phoneWork && child.native.nativeOwner?.matchesPhoneScope(owner) == true } }
+                child.rootId == id && matches(child)
+            }
+    }
+    // Native phone focus retains its own writable-work policy; browser presentation does not inherit it.
+    fun ownsPhoneChild(rootProvider:String, rootConversation:String, owner: com.agclio.data.local.RuntimeBridgeHooks.PhoneFocusScope):Boolean =
+        ownsNativeChild(rootProvider, rootConversation, owner.profile) { child ->
+            child.phoneWork && child.native.nativeOwner?.matchesPhoneScope(owner) == true
+        }
+    fun ownsBrowserChild(rootProvider: String, rootConversation: String, owner: com.agclio.data.local.RuntimeBridgeHooks.BrowserSessionOwner): Boolean =
+        ownsNativeChild(rootProvider, rootConversation, owner.profile) { child ->
+            child.native.nativeOwner?.matchesBrowserScope(owner) == true
+        }
     private val tokens = SecureRandom()
 
     init {

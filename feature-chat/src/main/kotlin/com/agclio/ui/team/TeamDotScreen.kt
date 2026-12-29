@@ -82,6 +82,7 @@ internal fun TeamDotConversation(
     onStartVoiceCall: (() -> Unit)?,
     onOpenVideoStudio: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    isBrowserSurfaceVisible: Boolean = true,
 ) {
     val state by controller.chromeStateFlow.collectAsStateWithLifecycle()
     DisposableEffect(controller) {
@@ -405,6 +406,10 @@ internal fun TeamDotConversation(
                     )
                 }
                 TeamDotGroupNativeRequests(controller, state.activeThreadId)
+                com.agclio.ui.components.OwnedAgentBrowserInlinePreviewHost(
+                    visible = isBrowserSurfaceVisible && activePage == TeamDotScreenPage.CHAT,
+                    ownerMatches = { owner -> controller.viewModel.teamRuntime.dotGroup.ownsBrowserSession(state.activeThreadId, owner) },
+                )
                 if (executionProjection.subagents.isNotEmpty() || hasLiveComposerExecutionStatus(executionProjection.plan, executionProjection.subagents)) {
                     Box(
                         modifier = Modifier
