@@ -353,6 +353,9 @@ class VideoStudioController(
         val revision = operations.advance()
         activeJob?.cancel()
         refreshJob?.cancel()
+        if (state.isSeparatingStems) {
+            state = state.copy(isSeparatingStems = false, isApplyingPatch = false, stemSeparationProgress = null, stemSeparationStatus = null)
+        }
         return revision
     }
 
@@ -1026,43 +1029,45 @@ class VideoStudioController(
     fun separatePrimaryStems(mode: StemApplyMode) {
         val currentPlan = state.plan ?: return
         val sourceUri = state.sourceUri ?: return
+        val previous = sessionScope ?: return
         if (state.isSeparatingStems || state.isDownloadingSpleeter) return
         if (!AppVoiceModels.isSpleeterInstalled(appContext)) {
             state = state.copy(errorMessage = "请先下载 Spleeter 人声/伴奏分离模型")
             return
         }
+        val revision = beginOperation()
         state = state.copy(
             isSeparatingStems = true,
+            isApplyingPatch = true,
             stemSeparationProgress = 0.02f,
             stemSeparationStatus = "正在端侧分离人声与伴奏…",
             errorMessage = null,
         )
-        scope.launch {
-            runCatching {
-                pipeline.separateStems(
+        activeJob = scope.launch {
+            try {
+                val owner = selectedScope(previous)
+                if (!operations.isCurrent(revision)) return@launch
+                val separated = pipeline.separateStems(
                     planId = currentPlan.planId,
                     sourceUri = sourceUri,
+                    scope = owner,
                     onProgress = { frac ->
-                        state = state.copy(
-                            stemSeparationProgress = frac,
-                            stemSeparationStatus = "正在分离人声与伴奏 ${(frac * 100f).toInt()}%…",
-                        )
+                        scope.launch {
+                            if (current(revision, owner) && state.isSeparatingStems) {
+                                state = state.copy(
+                                    stemSeparationProgress = frac,
+                                    stemSeparationStatus = "正在分离人声与伴奏 ${(frac * 100f).toInt()}%…",
+                                )
+                            }
+                        }
                     },
                 )
-            }.onSuccess { separated ->
-                val updatedUris = state.assetUris.toMutableMap().apply {
-                    put(separated.vocalsAssetId, separated.vocalsUri)
-                    put(separated.accompanimentAssetId, separated.accompanimentUri)
-                }
-                state = state.copy(
-                    assetUris = updatedUris,
-                    isSeparatingStems = false,
-                    stemSeparationProgress = null,
-                )
+                if (!operations.isCurrent(revision)) return@launch
+                check(pipeline.isCurrentScope(owner)) { "剪辑工程所属连接已切换，请重新打开工程。" }
                 val clips = mutableListOf<com.agclio.core.video.AudioTrackClip>()
                 if (mode == StemApplyMode.KEEP_VOCALS_ONLY || mode == StemApplyMode.SPLIT_BOTH_TRACKS) {
                     clips += com.agclio.core.video.AudioTrackClip(
-                        trackId = "stem_vocals",
+                        clipId = "stem_vocals",
                         assetId = separated.vocalsAssetId,
                         role = com.agclio.core.video.AudioTrackRole.DETACHED_VOICE,
                         srcStartMs = 0L,
@@ -1078,7 +1083,7 @@ class VideoStudioController(
                 }
                 if (mode == StemApplyMode.KEEP_BGM_ONLY || mode == StemApplyMode.SPLIT_BOTH_TRACKS) {
                     clips += com.agclio.core.video.AudioTrackClip(
-                        trackId = "stem_accompaniment",
+                        clipId = "stem_accompaniment",
                         assetId = separated.accompanimentAssetId,
                         role = com.agclio.core.video.AudioTrackRole.BGM,
                         srcStartMs = 0L,
@@ -1092,7 +1097,8 @@ class VideoStudioController(
                         duckUnderSpeech = mode == StemApplyMode.SPLIT_BOTH_TRACKS,
                     )
                 }
-                applyPatch(
+                val snapshot = pipeline.applyPatchSnapshot(
+                    currentPlan.planId,
                     EditPatch(
                         addClipOps = listOf(
                             ClipEditOp.SetClipAudio(segmentIndex = null, muted = true),
@@ -1100,23 +1106,35 @@ class VideoStudioController(
                         removeAudioTrackIds = listOf("stem_vocals", "stem_accompaniment"),
                         addAudioTracks = clips,
                     ),
+                    scope = owner,
                 )
+                if (!operations.isCurrent(revision)) return@launch
+                check(pipeline.isCurrentScope(owner) && snapshot.plan.planId == currentPlan.planId) {
+                    "剪辑工程已切换，请刷新。"
+                }
                 val label = when (mode) {
                     StemApplyMode.KEEP_VOCALS_ONLY -> "已提取纯人声并静音原背景音"
                     StemApplyMode.KEEP_BGM_ONLY -> "已提取纯伴奏并消除原人声"
                     StemApplyMode.SPLIT_BOTH_TRACKS -> "已拆分为纯人声 + 纯伴奏双轨，可在音轨里独立调音量"
                 }
                 state = state.copy(
-                    stemSeparationStatus = label,
-                    syncBannerMessage = label,
-                )
-            }.onFailure { err ->
-                state = state.copy(
                     isSeparatingStems = false,
                     stemSeparationProgress = null,
-                    stemSeparationStatus = null,
-                    errorMessage = err.message ?: "人声/伴奏分离失败",
+                    stemSeparationStatus = label,
                 )
+                publish(snapshot, owner, sourceUri, replaceSource = false, syncNotice = label)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (err: Exception) {
+                if (operations.isCurrent(revision)) {
+                    state = state.copy(
+                        isSeparatingStems = false,
+                        isApplyingPatch = false,
+                        stemSeparationProgress = null,
+                        stemSeparationStatus = null,
+                        errorMessage = err.message ?: "人声/伴奏分离失败",
+                    )
+                }
             }
         }
     }
@@ -1497,9 +1515,9 @@ class VideoStudioController(
             }
             state = state.copy(personalBgms = loaded)
             if (syncToBridge && loaded.isNotEmpty()) {
-                val captured = runCatching { bridgeClient.captureScope() }.getOrNull() ?: return@launch
+                val captured = runCatching { pipeline.captureScope() }.getOrNull() ?: return@launch
                 for (entry in loaded) {
-                    runCatching { bridgeClient.upsertPersonalBgm(entry, captured) }
+                    runCatching { pipeline.upsertPersonalBgm(entry, captured) }
                 }
             }
         }
@@ -1525,7 +1543,7 @@ class VideoStudioController(
                     sourceLabel = sourceLabel,
                     deleteSourceFileAfter = tempFile,
                 )
-                runCatching { bridgeClient.upsertPersonalBgm(entry) }
+                runCatching { pipeline.upsertPersonalBgm(entry) }
                 val updated = withContext(Dispatchers.IO) {
                     com.agclio.core.video.VideoBgmLibrary.listAll(appContext)
                 }
@@ -1577,7 +1595,7 @@ class VideoStudioController(
                 com.agclio.core.video.VideoBgmLibrary.delete(appContext, assetId)
             }
             if (removed) {
-                runCatching { bridgeClient.deletePersonalBgm(assetId) }
+                runCatching { pipeline.deletePersonalBgm(assetId) }
                 val updated = withContext(Dispatchers.IO) {
                     com.agclio.core.video.VideoBgmLibrary.listAll(appContext)
                 }
@@ -2189,8 +2207,8 @@ class VideoStudioController(
                 }
                 if (!operations.isCurrent(revision)) return@launch
                 val outTotal = plan.stats.outputDurationMs.coerceAtLeast(1000L)
-                val outStart = plan.outputAtSource(state.currentSourceMs)
-                    ?.coerceIn(0L, (outTotal - 500L).coerceAtLeast(0L)) ?: 0L
+                val outStart = VideoStudioUiLogic.mapSourceToOutputMs(plan, state.currentSourceMs)
+                    .coerceIn(0L, (outTotal - 500L).coerceAtLeast(0L))
                 val clipDur = item.durationMs.coerceIn(2000L, 4000L)
                 val outEnd = (outStart + clipDur).coerceAtMost(outTotal)
                 val patch = if (asPip) {
@@ -2267,8 +2285,8 @@ class VideoStudioController(
                 check(cached.isFile)
                 if (!operations.isCurrent(revision)) return@launch
                 val outTotal = plan.stats.outputDurationMs.coerceAtLeast(1000L)
-                val outStart = plan.outputAtSource(state.currentSourceMs)
-                    ?.coerceIn(0L, (outTotal - 500L).coerceAtLeast(0L)) ?: 0L
+                val outStart = VideoStudioUiLogic.mapSourceToOutputMs(plan, state.currentSourceMs)
+                    .coerceIn(0L, (outTotal - 500L).coerceAtLeast(0L))
                 val outEnd = (outStart + 2500L).coerceAtMost(outTotal)
                 val overlay = OverlayItem(
                     overlayId = "stk_${System.currentTimeMillis()}",
@@ -2283,7 +2301,7 @@ class VideoStudioController(
                     scale = 0.28f,
                     entranceAnim = OverlayEntranceAnim.POP,
                 )
-                val snapshot = pipeline.applyPatch(
+                val snapshot = pipeline.applyPatchSnapshot(
                     planId = plan.planId,
                     patch = EditPatch(addOverlays = listOf(overlay)),
                     scope = owner,
@@ -2323,7 +2341,7 @@ class VideoStudioController(
             try {
                 val owner = selectedScope(previous)
                 if (!operations.isCurrent(revision)) return@launch
-                val outStart = plan.outputAtSource(state.currentSourceMs)?.coerceAtLeast(0L) ?: 0L
+                val outStart = VideoStudioUiLogic.mapSourceToOutputMs(plan, state.currentSourceMs).coerceAtLeast(0L)
                 val snapshot = pipeline.attachRecordedVoiceover(
                     planId = plan.planId,
                     wavFile = wavFile,

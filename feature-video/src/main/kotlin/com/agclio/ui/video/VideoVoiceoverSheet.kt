@@ -90,7 +90,6 @@ internal data class VoiceoverSubmitRequest(
     val localVoice: String,
 )
 
-@Composable
 private enum class VoiceoverSheetMode {
     AI_TTS,
     DIRECT_MIC,

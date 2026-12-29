@@ -554,7 +554,7 @@ fun VideoStudioScreen(
         VideoStudioSheet.VOICEOVER -> {
             val activePlan = state.plan
             if (activePlan != null) {
-                val outPos = activePlan.outputAtSource(state.currentSourceMs)?.coerceAtLeast(0L) ?: 0L
+                val outPos = VideoStudioUiLogic.mapSourceToOutputMs(activePlan, state.currentSourceMs).coerceAtLeast(0L)
                 VideoVoiceoverSheet(
                     initialProvider = state.voiceoverProvider,
                     initialCustomConfig = state.customTtsConfig,

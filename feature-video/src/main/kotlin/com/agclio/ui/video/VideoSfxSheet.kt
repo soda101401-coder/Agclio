@@ -159,13 +159,14 @@ internal fun VideoSfxSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(DsSquircleShape(AgclioDesign.radius.md))
+                            .clip(DsSquircleShape(AgclioDesign.radii.md))
                             .background(dsGroupedCardColor())
                             .clickable(
                                 interactionSource = interaction,
-                                indication = dsRowPressHighlight(),
+                                indication = null,
                                 onClick = { audition(sfx) },
                             )
+                            .dsRowPressHighlight()
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),

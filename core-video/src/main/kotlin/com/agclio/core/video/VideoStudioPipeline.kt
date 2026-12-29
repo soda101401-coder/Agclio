@@ -170,6 +170,12 @@ class VideoStudioPipeline(
 
     suspend fun listSessions(scope: VideoBridgeClient.Scope? = null) = bridgeClient.listSessions(scope)
 
+    suspend fun upsertPersonalBgm(entry: PersonalBgmEntry, scope: VideoBridgeClient.Scope? = null) =
+        bridgeClient.upsertPersonalBgm(entry, scope)
+
+    suspend fun deletePersonalBgm(assetId: String, scope: VideoBridgeClient.Scope? = null) =
+        bridgeClient.deletePersonalBgm(assetId, scope)
+
     fun cloudSyncTargetInfo(): VideoDraftCloudSync.RemoteTargetInfo? =
         VideoDraftCloudSync.targetInfo(appContext)
 
@@ -433,8 +439,10 @@ class VideoStudioPipeline(
     suspend fun separateStems(
         planId: String,
         sourceUri: Uri,
+        scope: VideoBridgeClient.Scope? = null,
         onProgress: (Float) -> Unit = {},
     ): SeparatedStemAssets {
+        val captured = scope ?: bridgeClient.captureScope()
         val result = StemSeparatorEngine.separate(
             context = appContext,
             sourceUri = sourceUri,
@@ -445,12 +453,14 @@ class VideoStudioPipeline(
             probe = result.vocalsProbe,
             kind = AssetKind.AUDIO,
             label = "纯人声（Spleeter）",
+            scope = captured,
         )
         val accAdded = bridgeClient.addAsset(
             planId = planId,
             probe = result.accompanimentProbe,
             kind = AssetKind.AUDIO,
             label = "纯伴奏（Spleeter）",
+            scope = captured,
         )
         return SeparatedStemAssets(
             vocalsAssetId = vocalsAdded.asset.assetId,

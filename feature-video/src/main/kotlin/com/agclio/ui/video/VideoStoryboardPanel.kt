@@ -545,7 +545,7 @@ internal fun VideoShotPickerSheet(
                                 if (card.hasEmbeddedText == true) {
                                     append(" · 含字")
                                 }
-                                if (card.sharpnessScore != null && card.sharpnessScore < 0.25f) {
+                                if (card.sharpnessScore?.let { it < 0.25f } == true) {
                                     append(" · 偏糊")
                                 }
                                 if (card.tags.isNotEmpty()) {
