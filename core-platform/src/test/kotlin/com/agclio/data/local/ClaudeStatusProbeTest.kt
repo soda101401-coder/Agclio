@@ -15,20 +15,21 @@ class ClaudeStatusProbeTest {
 
     @Test fun authOnlyDoesNotStartVersionProcess() = runBlocking<Unit> {
         val commands = mutableListOf<Pair<List<String>, Long>>()
-        val status = readClaudeAuthStatus("/native/claude", false) { argv, timeout ->
+        val status = observeClaudeAuthStatus("/native/claude", false) { argv, timeout ->
             commands += argv to timeout
             result(1, """{"loggedIn":false}""")
         }
         assertEquals(listOf(listOf("/native/claude", "auth", "status") to 20L), commands)
-        assertFalse(status.getJSONObject("auth").getBoolean("loggedIn"))
+        assertEquals(1, status.getJSONObject("authResult").getInt("exitCode"))
+        assertEquals("""{"loggedIn":false}""", status.getJSONObject("authResult").getString("output"))
         assertTrue(status.getBoolean("installed"))
-        assertFalse(status.has("version"))
-        assertFalse(status.has("version_error"))
+        assertFalse(status.has("versionResult"))
+        assertFalse(status.has("versionError"))
     }
 
     @Test fun explicitStatusReadsRealVersion() = runBlocking<Unit> {
         val commands = mutableListOf<Pair<List<String>, Long>>()
-        val status = readClaudeAuthStatus("/native/claude", true) { argv, timeout ->
+        val status = observeClaudeAuthStatus("/native/claude", true) { argv, timeout ->
             commands += argv to timeout
             if ("--version" in argv) result(0, " 2.1.200 (Claude Code)\n")
             else result(0, """{"loggedIn":true}""")
@@ -38,43 +39,37 @@ class ClaudeStatusProbeTest {
             commands.toSet()
         )
         assertEquals(2, commands.size)
-        assertEquals("2.1.200 (Claude Code)", status.getString("version"))
-        assertTrue(status.getJSONObject("auth").getBoolean("loggedIn"))
+        assertEquals(" 2.1.200 (Claude Code)\n", status.getJSONObject("versionResult").getString("output"))
+        assertEquals("""{"loggedIn":true}""", status.getJSONObject("authResult").getString("output"))
     }
 
-    @Test fun optionalVersionFailuresDoNotInvalidateNativeAuth() = runBlocking<Unit> {
-        val failures = listOf<() -> LocalCommandResult>(
-            { result(1, "") },
-            { result(0, "x".repeat(513)) },
-            { result(0, "  ") },
-            { throw IOException("version unavailable") }
-        )
-        for (failure in failures) {
-            val status = readClaudeAuthStatus("/native/claude", true) { argv, _ ->
-                if ("--version" in argv) failure() else result(0, """{"loggedIn":true}""")
-            }
-            assertTrue(status.getJSONObject("auth").getBoolean("loggedIn"))
-            assertTrue(status.has("version_error"))
-            assertFalse(status.has("version"))
+    @Test fun nativeCommandReceiptsAreNotParsedOrJudgedByHost() = runBlocking<Unit> {
+        val version = result(1, "native error")
+        val auth = result(2, "invalid auth JSON")
+        val observed = observeClaudeAuthStatus("/native/claude", true) { argv, _ ->
+            if ("--version" in argv) version else auth
         }
+        assertEquals(2, observed.getJSONObject("authResult").getInt("exitCode"))
+        assertEquals("invalid auth JSON", observed.getJSONObject("authResult").getString("output"))
+        assertEquals(1, observed.getJSONObject("versionResult").getInt("exitCode"))
+        assertEquals("native error", observed.getJSONObject("versionResult").getString("output"))
     }
 
-    @Test fun successfulVersionCannotRescueFailedAuth() = runBlocking<Unit> {
-        for (auth in listOf(result(2, """{"loggedIn":true}"""), result(0, "invalid"))) {
-            val failure = runCatching {
-                readClaudeAuthStatus("/native/claude", true) { argv, _ ->
-                    if ("--version" in argv) result(0, "2.1.200") else auth
-                }
-            }
-            assertTrue(failure.isFailure)
+    @Test fun physicalVersionFailureIsASeparateReceipt() = runBlocking<Unit> {
+        val observed = observeClaudeAuthStatus("/native/claude", true) { argv, _ ->
+            if ("--version" in argv) throw IOException("version unavailable")
+            else result(0, """{"loggedIn":true}""")
         }
+        assertTrue(observed.has("versionError"))
+        assertFalse(observed.has("versionResult"))
+        assertEquals(0, observed.getJSONObject("authResult").getInt("exitCode"))
     }
 
     @Test fun cancellationIsNeitherVersionErrorNorSuccessfulAuth() = runBlocking<Unit> {
         val versionStarted = CompletableDeferred<Unit>()
         val versionClosed = CompletableDeferred<Unit>()
         val job = async {
-            readClaudeAuthStatus("/native/claude", true) { argv, _ ->
+            observeClaudeAuthStatus("/native/claude", true) { argv, _ ->
                 if ("--version" in argv) {
                     versionStarted.complete(Unit)
                     try { awaitCancellation() } finally { versionClosed.complete(Unit) }
@@ -86,7 +81,7 @@ class ClaudeStatusProbeTest {
         assertTrue(versionClosed.isCompleted)
         assertTrue(job.isCancelled)
         val failed = runCatching {
-            readClaudeAuthStatus("/native/claude", true) { argv, _ ->
+            observeClaudeAuthStatus("/native/claude", true) { argv, _ ->
                 if ("--version" in argv) throw CancellationException("cancelled")
                 else result(0, """{"loggedIn":true}""")
             }

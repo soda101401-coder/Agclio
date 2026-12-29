@@ -172,7 +172,7 @@ internal object AndroidCliHost {
                 suspend fun read(operation: String, includeVersion: Boolean = false): JSONObject =
                     JSONObject(checkNotNull(RustClaudeRuntime.read(operation,
                         cwd = intent.string("cwd"), sessionId = id, targetRuntimeId = runtime.id,
-                        expectedProfile = profile, includeVersion = includeVersion)))
+                        expectedProfile = profile, includeVersion = includeVersion, rawStatus = operation == "status")))
                 fun merge(native: JSONObject) { for (key in native.keys()) if (key != "runtimeId") result.put(key, native.get(key)) }
                 when (kind) {
                     "controlCatalog" -> {
@@ -184,11 +184,7 @@ internal object AndroidCliHost {
                         "status" -> {
                             val status = read("status", includeVersion = intent.optBoolean("includeVersion"))
                             result.put("status", status)
-                            if (intent.optBoolean("includeUsage") && status.optJSONObject("auth")?.optBoolean("loggedIn") == true) {
-                                try { merge(read("usage")) }
-                                catch(cancelled:kotlinx.coroutines.CancellationException){throw cancelled}
-                                catch(_:Exception){ /* Native usage absent; preserve confirmed auth. */ }
-                            }
+
                         }
                         else -> error("Unsupported Claude auth observation")
                     }

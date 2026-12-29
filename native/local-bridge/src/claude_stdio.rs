@@ -19,7 +19,7 @@ mod phone;
 use socket_frame::SocketFrame;
 #[path = "claude_remote.rs"]
 mod remote;
-pub(crate) use control::Plan as ControlPlan;
+pub(crate) use control::{Plan as ControlPlan, supervised_status_payload};
 pub(crate) use native_history as history;
 pub(crate) use remote::{
     routes as remote_routes, routes_with_handle as remote_routes_with_handle, RemoteHandle,

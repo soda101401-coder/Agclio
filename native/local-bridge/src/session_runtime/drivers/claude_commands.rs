@@ -2,34 +2,10 @@ use super::*;
 
 #[path = "claude_config.rs"]
 mod config;
+#[path = "claude_host_control.rs"]
+mod host_control;
 
 impl ClaudeDriver {
-    fn scoped_host_runtime(&self, ctx: &DriverContext, key: Option<&SessionKey>) -> Result<Option<String>, DriverError> {
-        if let Some(key) = key {
-            if key.profile != ctx.profile { return Err(DriverError::conflict("Claude storage profile changed")); }
-            let owner = self.store.inspect_snapshot(key, |s| s.canonical_meta.runtime_id.clone()).flatten()
-                .ok_or_else(|| DriverError::unavailable("Claude session runtime owner is not established"))?;
-            if ctx.runtime_id.as_ref().is_some_and(|id| id != &owner) { return Err(DriverError::conflict("Claude session belongs to another runtime")); }
-            Ok(Some(owner))
-        } else { Ok(ctx.runtime_id.clone()) }
-    }
-
-    async fn request_claude_host(&self, ctx: &DriverContext, key: Option<&SessionKey>, kind: &str, intent: Value) -> Result<Value, DriverError> {
-        if !ctx.has_host_requests() { return Err(DriverError::unavailable("Claude trusted host is unavailable")); }
-        let runtime_id = self.scoped_host_runtime(ctx, key)?;
-        let reply = ctx.request_host(crate::session_runtime::host_requests::HostRequest {
-            provider: ProviderId::Claude, profile: ctx.profile.clone(), runtime_id: runtime_id.clone(),
-            conversation_id: key.map(|k| k.conversation_id.clone()), kind: kind.to_owned(), intent,
-        }).await?;
-        let observed = reply["runtimeId"].as_str().filter(|id| !id.is_empty())
-            .ok_or_else(|| DriverError::unavailable("Claude host did not attest runtime identity"))?;
-        if runtime_id.as_deref().is_some_and(|id| id != observed) ||
-            key.is_some() && self.scoped_host_runtime(ctx, key)?.as_deref() != Some(observed) {
-            return Err(DriverError::conflict("Claude host runtime changed"));
-        }
-        Ok(reply)
-    }
-
     // The native interrupt response is the acknowledgement, not merely a successful pipe write.
     // Old CLIs return an empty success body; do not invent a queue snapshot for them.
     async fn interrupt_native(&self, key: &SessionKey, generation: Option<u64>) -> Result<Value, DriverError> {
@@ -193,7 +169,7 @@ impl ProviderDriver for ClaudeDriver {
             use crate::session_runtime::auth_catalog::{AuthPhase,ProviderAuthStatus,QuotaWindow};
             let managed=self.managed_profile_config(&ctx.profile)?.is_some();
             let control=self.host().control();
-            let receipt=if managed { Some(self.request_claude_host(ctx,None,"authStatus",json!({"operation":"status","includeUsage":true})).await?) } else { None };
+            let receipt=if managed { Some(self.request_claude_host(ctx,None,"authStatus",json!({"operation":"status"})).await?) } else { None };
             if !managed && ctx.runtime_id.is_some(){return Err(DriverError::unavailable("Claude auth needs its trusted host control plan"));}
             let native=if let Some(receipt)=receipt.as_ref(){receipt["status"].clone()}else{control.status(self.resolve_control_plan(&json!({}))?,false).await.map_err(map_io_err)?};
             let auth=&native["auth"];
@@ -203,7 +179,10 @@ impl ProviderDriver for ClaudeDriver {
             status.phase=if logged{AuthPhase::SignedIn}else{AuthPhase::SignedOut};
             status.email=auth["email"].as_str().map(str::to_owned);status.plan=auth["subscriptionType"].as_str().map(str::to_owned);status.auth_mode=auth["authMethod"].as_str().map(str::to_owned);
             if logged{
-                let quota_receipt = if managed { receipt } else {
+                let quota_receipt = if managed {
+                    let mut usage_ctx = ctx.clone(); usage_ctx.runtime_id = status.runtime_id.clone();
+                    self.request_claude_host(&usage_ctx,None,"authStatus",json!({"operation":"usage"})).await.ok()
+                } else {
                     control.query_kind(self.resolve_control_plan(&json!({}))?, "usage").await.ok()
                 };
                 if let Some(usage) = quota_receipt.as_ref().filter(|receipt| {

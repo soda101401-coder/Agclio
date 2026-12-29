@@ -608,7 +608,8 @@ object RustClaudeRuntime {
      * retried on Go. All calls use the authenticated current host.
      */
     suspend fun read(operation: String, cwd: String? = null, sessionId: String? = null,
-        targetRuntimeId: String? = null, expectedProfile: String? = null, includeVersion: Boolean = true): String? = withContext(Dispatchers.IO) {
+        targetRuntimeId: String? = null, expectedProfile: String? = null, includeVersion: Boolean = true,
+        rawStatus: Boolean = false): String? = withContext(Dispatchers.IO) {
         require(operation in setOf("status", "info", "usage", "mcp", "settings"))
         val context = app ?: return@withContext null
         if (AuthPreferences.isRemoteEndpoint()) return@withContext null
@@ -625,6 +626,14 @@ object RustClaudeRuntime {
             fun stillRuntime(): Boolean =
                 AgentPersistentStorage.configuredProfile(context) == profile && selected(context, if (sessionId != null || targetRuntimeId != null) origin.id else null)?.identity == runtime.identity
             check(stillRuntime())
+            suspend fun statusResult(raw: JSONObject): JSONObject {
+                if (rawStatus) return raw
+                val host = LocalServerManager.ensureRustHost(context)
+                check(stillRuntime() && LocalServerManager.isCurrentRustHost(host))
+                return host.call("/api/local/claude/control/status", JSONObject().put("supervised", raw)).also {
+                    check(stillRuntime() && LocalServerManager.isCurrentRustHost(host))
+                }
+            }
             suspend fun scopedArgv(argv: List<String>, timeoutSeconds: Long,
                 workingDir: String = runtime.homePath, environment: Map<String, String> = emptyMap()): LocalCommandResult {
                 check(stillRuntime())
@@ -650,12 +659,8 @@ object RustClaudeRuntime {
                         val plan = RustClaudeLinux.launch(context, runtime, guestCwd, profile)
                         check(stillRuntime() && LocalServerManager.isCurrentRustHost(host))
                         val result = RustClaudeLinux.management(context, runtime, host, plan) {
+                            if (operation == "info") it.put("config_dir", config.absolutePath)
                             host.call("/api/local/claude/control/query/$operation", it, 110)
-                        }
-                        if (operation == "info") {
-                            val settings = host.call("/api/local/claude/control/settings/read", JSONObject().put("config_dir", config.absolutePath))
-                            val mode = settings.optJSONObject("settings")?.optJSONObject("permissions")?.optString("defaultMode")
-                            result.put("default_mode", mode?.takeIf { it.isNotBlank() && it != "bypassPermissions" } ?: "auto")
                         }
                         check(stillRuntime() && LocalServerManager.isCurrentRustHost(host))
                         return@withLock result.toString()
@@ -663,13 +668,13 @@ object RustClaudeRuntime {
                 }
                 val executable = try { RustClaudeLinux.executable(runtime) } catch (_: java.io.IOException) {
                     check(stillRuntime())
-                    return@withLock JSONObject().put("success", true).put("installed", false).toString()
+                    return@withLock statusResult(JSONObject().put("installed", false)).toString()
                 }
-                val status = readClaudeAuthStatus(executable, includeVersion) { argv, timeout ->
+                val status = observeClaudeAuthStatus(executable, includeVersion) { argv, timeout ->
                     scopedArgv(argv, timeout)
                 }
                 check(stillRuntime())
-                return@withLock status.toString()
+                return@withLock statusResult(status).toString()
             }
             val home = File(runtime.homePath).canonicalFile
             val host = LocalServerManager.ensureRustHost(context)
@@ -708,26 +713,20 @@ object RustClaudeRuntime {
             } catch (e: java.io.IOException) {
                 if (operation != "status") throw e
                 stillSelected()
-                return@withLock JSONObject().put("success", true).put("installed", false)
-                    .put("error", "Claude executable not found in the selected runtime.").toString()
+                return@withLock statusResult(JSONObject().put("installed", false)
+                    .put("error", "Claude executable not found in the selected runtime.")).toString()
             }
             val result = if (operation == "status") {
-                readClaudeAuthStatus(executable.absolutePath, includeVersion) { argv, timeout ->
+                statusResult(observeClaudeAuthStatus(executable.absolutePath, includeVersion) { argv, timeout ->
                     scopedArgv(argv, timeout, workingDir = directory.absolutePath, environment = environment)
-                }
+                })
             } else {
                 val plan = RustClaudeLinux.protocolPlan(runtime.buildLaunchPlan(RuntimeLaunchRequest(
                     listOf(executable.absolutePath), directory.absolutePath, environment, storageProfile = profile)))
                 stillSelected()
                 RustClaudeLinux.management(context, runtime, host, plan) {
+                    if (operation == "info") it.put("config_dir", config.absolutePath)
                     host.call("/api/local/claude/control/query/$operation", it, 110)
-                }.apply {
-                    if (operation == "info") {
-                        val mode = settings().optJSONObject("settings")
-                            ?.optJSONObject("permissions")?.optString("defaultMode")
-                            ?.takeIf { it.isNotBlank() && it != "bypassPermissions" } ?: "auto"
-                        put("default_mode", mode)
-                    }
                 }
             }
             stillSelected()

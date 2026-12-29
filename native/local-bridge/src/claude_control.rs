@@ -17,13 +17,15 @@ pub(crate) struct Plan {
     cwd:PathBuf,
     env:BTreeMap<String,String>,
     execution_id:Option<String>,
+    #[serde(default)]
+    config_dir: Option<PathBuf>,
 }
 impl Plan {
     pub(crate) fn from_value(value:&Value)->io::Result<Self> {
         serde_json::from_value(value.clone()).map_err(|_|invalid("Invalid Claude management plan"))
     }
     pub(crate) fn new(argv_prefix:Vec<String>,cwd:PathBuf,env:BTreeMap<String,String>)->Self {
-        Self { argv_prefix, cwd, env, execution_id: None }
+        Self { argv_prefix, cwd, env, execution_id: None, config_dir: None }
     }
     fn record(&self)->io::Result<Option<PathBuf>>{self.execution_id.as_deref().map(execution_record).transpose()}
     fn frame(&self,args:&[&str])->io::Result<Vec<u8>> {
@@ -269,7 +271,17 @@ async fn query(host:ControlHost,plan:Plan,kind:&str)->io::Result<Value> {
         let init=managed_request(&proc,host.shutdown.clone(),json!({"subtype":"initialize"}),CONTROL_TIMEOUT).await?;
         if !init.is_object() { return Err(invalid("Missing native Claude initialization object")); }
         match kind {
-            "info"=>Ok(json!({"success":true,"info":init})),
+            "info"=>{
+                let mut result=json!({"success":true,"info":init});
+                if let Some(dir)=plan.config_dir.clone() {
+                    let mode=tokio::task::spawn_blocking(move || match default_permission_mode(&dir) {
+                        Err(error) if error.kind()==io::ErrorKind::NotFound=>Ok("default".to_owned()),
+                        other=>other,
+                    }).await.map_err(|_|invalid("Claude settings read stopped"))??;
+                    result["default_mode"]=json!(mode);
+                }
+                Ok(result)
+            },
             "usage"=>{
                 let value=managed_request(&proc,host.shutdown.clone(),json!({"subtype":"get_usage"}),CONTROL_TIMEOUT).await?;
                 native_usage_receipt(&init, value)
@@ -477,11 +489,41 @@ fn status_payload(auth:io::Result<(i32,Vec<u8>)>,version:Option<io::Result<(i32,
     Ok(result)
 }
 
-async fn status_route(State(host):State<ControlHost>,Json(plan):Json<Plan>)->Response {
+pub(crate) fn supervised_status_payload(raw: &Value) -> io::Result<Value> {
+    let installed=raw["installed"].as_bool().ok_or_else(|| invalid("Missing supervised Claude status"))?;
+    if !installed {
+        return Ok(json!({"success":true,"installed":false,"error":raw["error"]}));
+    }
+    fn command(value:&Value)->io::Result<(i32,Vec<u8>)>{
+        let code=value["exitCode"].as_i64().and_then(|n|i32::try_from(n).ok()).ok_or_else(||invalid("Missing native command exit code"))?;
+        let output=value["output"].as_str().ok_or_else(||invalid("Missing native command output"))?;
+        Ok((code,output.as_bytes().to_vec()))
+    }
+    let version=if let Some(result)=raw.get("versionResult") {Some(command(result))}
+        else {raw["versionError"].as_str().map(|error|Err(io::Error::other(error.to_owned())))};
+    let mut result=status_payload(command(&raw["authResult"]),version)?;
+    if let Some(path)=raw["bin_path"].as_str(){result["bin_path"]=json!(path);}
+    Ok(result)
+}
+
+async fn status_response(host:ControlHost,plan:Plan)->Response {
     match tokio::spawn(status_query(host,plan,true)).await {
         Ok(Ok(v))=>response(StatusCode::OK,v),
         Ok(Err(e))=>fail(StatusCode::CONFLICT,&e.to_string()),
         _=>fail(StatusCode::CONFLICT,"Claude status query stopped"),
+    }
+}
+
+async fn status_route(State(host):State<ControlHost>,Json(body):Json<Value>)->Response {
+    if let Some(raw)=body.get("supervised") {
+        return match supervised_status_payload(raw) {
+            Ok(value)=>response(StatusCode::OK,value),
+            Err(error)=>fail(StatusCode::CONFLICT,&error.to_string()),
+        };
+    }
+    match Plan::from_value(&body) {
+        Ok(plan)=>status_response(host,plan).await,
+        Err(error)=>fail(StatusCode::CONFLICT,&error.to_string()),
     }
 }
 
@@ -528,6 +570,7 @@ pub(super) fn remote_plan(config: &super::remote::Config, cwd: Option<PathBuf>) 
         cwd: config.directory(cwd.as_deref())?,
         env: config.env.clone(),
         execution_id: None,
+        config_dir: None,
     })
 }
 
@@ -535,7 +578,7 @@ async fn remote_status(State(host):State<ControlHost>, axum::Extension(config):a
     let plan = match remote_plan(&config, None) {
         Ok(plan) => plan, Err(_) => return fail(StatusCode::CONFLICT,"Invalid remote Claude plan"),
     };
-    status_route(State(host), Json(plan)).await
+    status_response(host,plan).await
 }
 
 async fn remote_query(State(host):State<ControlHost>, axum::Extension(config):axum::Extension<super::remote::Config>,
@@ -620,6 +663,33 @@ mod tests {
         }
         let signed_out=status_payload(Ok((1,br#"{"loggedIn":false}"#.to_vec())),None).unwrap();
         assert_eq!(signed_out["auth"]["loggedIn"],false);
+    }
+
+    #[test]
+    fn supervised_host_receipt_uses_the_same_native_status_parser() {
+        let raw=json!({"installed":true,"bin_path":"/native/claude",
+            "authResult":{"exitCode":1,"output":"{\"loggedIn\":false}"},
+            "versionResult":{"exitCode":0,"output":" 2.1.200 \n"}});
+        let status=supervised_status_payload(&raw).unwrap();
+        assert_eq!(status["auth"]["loggedIn"],false);
+        assert_eq!(status["version"],"2.1.200");
+        assert_eq!(status["bin_path"],"/native/claude");
+        let mut invalid_auth=raw.clone(); invalid_auth["authResult"]["exitCode"]=json!(2);
+        assert!(supervised_status_payload(&invalid_auth).is_err());
+        let mut invalid_version=raw; invalid_version["versionResult"]["output"]=json!("x".repeat(513));
+        let status=supervised_status_payload(&invalid_version).unwrap();
+        assert!(status["version_error"].is_string());
+        assert_eq!(status["auth"]["loggedIn"],false);
+        assert_eq!(supervised_status_payload(&json!({"installed":false})).unwrap()["installed"],false);
+    }
+
+    #[test]
+    fn projected_default_mode_matches_the_mode_used_by_native_launch() {
+        let dir=tempfile::tempdir().unwrap();
+        for (configured, effective) in [("plan","plan"),("auto","auto"),("bypassPermissions","default")] {
+            std::fs::write(dir.path().join("settings.json"),json!({"permissions":{"defaultMode":configured}}).to_string()).unwrap();
+            assert_eq!(default_permission_mode(dir.path()).unwrap(), effective);
+        }
     }
 
     #[test]
