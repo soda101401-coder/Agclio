@@ -11,9 +11,10 @@ internal fun TeamDotScreen(
     controller: TeamDotController,
     onBackToChat: () -> Unit,
     onStartVoiceCall: (() -> Unit)?,
+    onOpenVideoStudio: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    TeamDotConversation(controller, onBackToChat, onStartVoiceCall, modifier)
+    TeamDotConversation(controller, onBackToChat, onStartVoiceCall, onOpenVideoStudio, modifier)
 }
 
 @Composable

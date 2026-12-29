@@ -656,8 +656,8 @@ class MainActivity : ComponentActivity() {
                                                             goBack()
                                                         },
                                                         onAskAiToEdit = { prompt ->
+                                                            com.agclio.ui.team.TeamDotVideoHandoff.requestEdit(prompt)
                                                             navigateToRoute(AppRoute.Chat)
-                                                            chatViewModel.sendMessage(prompt)
                                                         }
                                                     )
                                                 }

@@ -305,6 +305,14 @@ fun ChatScreen(
     val teamDotController = com.agclio.ui.team.rememberTeamDotController(
         viewModel = viewModel,
     )
+
+    val pendingVideoEditPrompt by com.agclio.ui.team.TeamDotVideoHandoff.pendingPrompt.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingVideoEditPrompt, isVisible) {
+        if (!isVisible || pendingVideoEditPrompt.isNullOrBlank()) return@LaunchedEffect
+        val prompt = com.agclio.ui.team.TeamDotVideoHandoff.consume() ?: return@LaunchedEffect
+        teamDotPagerState.animateScrollToPage(1)
+        teamDotController.openOrCreateVideoRoomAndSend(prompt)
+    }
     val dotVoiceBridge = remember(teamDotController) {
         DotVoiceBridge(
             canSend = teamDotController::canDispatchVoiceTurn,
@@ -681,6 +689,7 @@ fun ChatScreen(
                                         }
                                     }
                                 } else null,
+                                onOpenVideoStudio = onNavigateToVideo,
                             )
                         }
                     }

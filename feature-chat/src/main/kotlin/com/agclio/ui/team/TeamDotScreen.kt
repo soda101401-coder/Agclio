@@ -80,6 +80,7 @@ internal fun TeamDotConversation(
     controller: TeamDotController,
     onBackToChat: () -> Unit,
     onStartVoiceCall: (() -> Unit)?,
+    onOpenVideoStudio: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val state by controller.chromeStateFlow.collectAsStateWithLifecycle()
@@ -132,6 +133,7 @@ internal fun TeamDotConversation(
     var hubInitialPage by remember { mutableStateOf(DotHubPage.PROFILE) }
     var showDotMemorySheet by rememberSaveable { mutableStateOf(false) }
     var showDotBuiltInPromptSheet by rememberSaveable { mutableStateOf(false) }
+    var showRoomSwitcher by remember { mutableStateOf(false) }
     var showAttachPicker by remember { mutableStateOf(false) }
     var attachmentAnchor by remember { mutableStateOf<IntRect?>(null) }
     val attachmentMenuTrigger = rememberDsPopupTriggerState()
@@ -344,13 +346,7 @@ internal fun TeamDotConversation(
                     members = members,
                     onBackToChat = onBackToChat,
                     onOpenHub = {
-                        if (inGroup) {
-                            activePage = TeamDotScreenPage.GROUP_INFO
-                        } else {
-                            hubReturnPage = TeamDotScreenPage.CHAT
-                            hubInitialPage = DotHubPage.PROFILE
-                            activePage = TeamDotScreenPage.HUB
-                        }
+                        showRoomSwitcher = true
                     },
                     onOpenMore = {
                         if (inGroup) {
@@ -373,6 +369,12 @@ internal fun TeamDotConversation(
                     },
                     hudPull = dotHudPull,
                 )
+                if (inGroup &&
+                    TeamDotGroupPreset.fromId(state.groupPresetId) == TeamDotGroupPreset.VIDEO_TEAM &&
+                    onOpenVideoStudio != null
+                ) {
+                    TeamDotVideoContextBar(onOpenVideoStudio = onOpenVideoStudio)
+                }
                 if (inGroup) {
                     TeamDotGroupBanners(
                         announcement = state.groupAnnouncement,
@@ -508,6 +510,7 @@ internal fun TeamDotConversation(
             controller = controller,
             members = members,
             onSwitchMode = controller::setMode,
+            onSelectRoom = controller::switchToRoom,
             onOpenSettings = {
                 if (inGroup) {
                     activePage = TeamDotScreenPage.GROUP_INFO
@@ -699,6 +702,18 @@ internal fun TeamDotConversation(
             state = state,
             onSave = controller::setDotBuiltInTemplate,
             onDismiss = { showDotBuiltInPromptSheet = false },
+        )
+    }
+
+    if (showRoomSwitcher) {
+        TeamDotRoomSwitcherSheet(
+            rooms = state.rooms,
+            activeRoomId = state.activeThreadId,
+            onDismiss = { showRoomSwitcher = false },
+            onSelectRoom = controller::switchToRoom,
+            onCreateRoom = { preset, mode ->
+                controller.createAndEnterRoom(preset, mode)
+            },
         )
     }
 }

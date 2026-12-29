@@ -171,7 +171,65 @@ internal class TeamDotController(
     fun setMode(mode: TeamDotMode) {
         if (mode == activeMode()) return
         if (activeMode() == TeamDotMode.GROUP_CHAT) group.pause()
-        convStore.switchToMode(mode)
+        val target = convStore.switchToMode(mode)
+        if (target.mode == TeamDotMode.GROUP_CHAT) {
+            prefs.activateRoom(target.id, target.presetId, target.title, target.avatarEmoji)
+        }
+    }
+
+    fun switchToRoom(roomId: String) {
+        if (roomId == convStore.activeThreadId.value) return
+        if (activeMode() == TeamDotMode.GROUP_CHAT) group.pause()
+        val target = convStore.switchToRoom(roomId) ?: return
+        if (target.mode == TeamDotMode.GROUP_CHAT) {
+            prefs.activateRoom(target.id, target.presetId, target.title, target.avatarEmoji)
+        }
+    }
+
+    fun createAndEnterRoom(
+        preset: TeamDotGroupPreset?,
+        mode: TeamDotMode,
+        customTitle: String = "",
+    ) {
+        if (activeMode() == TeamDotMode.GROUP_CHAT) group.pause()
+        val resolvedPreset = preset ?: TeamDotGroupPreset.GENERAL
+        val (target, isNew) = when {
+            mode == TeamDotMode.COORDINATOR -> convStore.createRoom(
+                title = customTitle.ifBlank { "Dot" },
+                mode = TeamDotMode.COORDINATOR,
+            ) to true
+            resolvedPreset == TeamDotGroupPreset.VIDEO_TEAM -> convStore.ensurePresetRoom(
+                preset = TeamDotGroupPreset.VIDEO_TEAM,
+                defaultTitle = customTitle.ifBlank { VIDEO_TEAM_DEFAULT_GROUP_NAME },
+                defaultAvatar = VIDEO_TEAM_DEFAULT_AVATAR,
+            )
+            resolvedPreset == TeamDotGroupPreset.NOVEL_TEAM -> convStore.ensurePresetRoom(
+                preset = TeamDotGroupPreset.NOVEL_TEAM,
+                defaultTitle = customTitle.ifBlank { NOVEL_TEAM_DEFAULT_GROUP_NAME },
+                defaultAvatar = NOVEL_TEAM_DEFAULT_AVATAR,
+            )
+            else -> convStore.createRoom(
+                title = customTitle.ifBlank { appContext.getString(R.string.team_dot_group_default_name) },
+                mode = TeamDotMode.GROUP_CHAT,
+                presetId = TeamDotGroupPreset.GENERAL.id,
+            ) to true
+        }
+        convStore.switchToRoom(target.id)
+        if (target.mode == TeamDotMode.GROUP_CHAT) {
+            prefs.activateRoom(target.id, target.presetId, target.title, target.avatarEmoji)
+            if ((isNew || prefs.config.value.groupMembers.size < TeamDotPreferences.MIN_GROUP_MEMBERS) &&
+                resolvedPreset != TeamDotGroupPreset.GENERAL
+            ) {
+                groupActions.applyGroupPreset(resolvedPreset, _uiState.value.groupModelOptions)
+            }
+        }
+    }
+
+    fun openOrCreateVideoRoomAndSend(prompt: String) {
+        val clean = prompt.trim()
+        if (clean.isEmpty()) return
+        createAndEnterRoom(TeamDotGroupPreset.VIDEO_TEAM, TeamDotMode.GROUP_CHAT)
+        sendMessage(clean)
     }
 
     fun toggleGroupMember(option: TeamDotModelOption) {

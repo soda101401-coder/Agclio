@@ -16,7 +16,22 @@ import java.util.UUID
  * 2) Voice call fast profile (defaults to auto-picking the fastest low-latency model + low/off reasoning).
  * 3) WeChat/Telegram-style group chat metadata (group profile, owner profile, announcement, pins, files, members).
  */
+internal data class TeamDotRoomProfile(
+    val groupPresetId: String = "",
+    val groupName: String = "",
+    val groupAvatarEmoji: String = "",
+    val groupAnnouncement: String = "",
+    val groupAnnouncementUpdatedAtMs: Long = 0L,
+    val pinnedMessages: List<TeamDotPinnedMessage> = emptyList(),
+    val groupFiles: List<TeamDotGroupFile> = emptyList(),
+    val groupMembers: List<GroupMemberConfig> = emptyList(),
+    val groupRoutingPolicy: GroupRoutingPolicy = GroupRoutingPolicy.ROUND_ROBIN,
+    val dotWorkProfile: DotWorkProfile = DotWorkProfile.PURE_CHAT,
+)
+
 internal data class TeamDotConfig(
+    val activeRoomProfileId: String = "",
+    val roomProfiles: Map<String, TeamDotRoomProfile> = emptyMap(),
     val dotAgent: AgentKind? = null,
     val dotModelId: String = "",
     val dotReasoningOptionId: String = "",
@@ -59,8 +74,77 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
     }
 
     fun update(transform: (TeamDotConfig) -> TeamDotConfig) {
-        val next = transform(_config.value)
+        val raw = transform(_config.value)
+        val next = syncActiveRoomProfile(raw)
         if (next == _config.value) return
+        _config.value = next
+        saveToDisk(next)
+    }
+
+    private fun extractRoomProfile(cfg: TeamDotConfig): TeamDotRoomProfile = TeamDotRoomProfile(
+        groupPresetId = cfg.groupPresetId,
+        groupName = cfg.groupName,
+        groupAvatarEmoji = cfg.groupAvatarEmoji,
+        groupAnnouncement = cfg.groupAnnouncement,
+        groupAnnouncementUpdatedAtMs = cfg.groupAnnouncementUpdatedAtMs,
+        pinnedMessages = cfg.pinnedMessages,
+        groupFiles = cfg.groupFiles,
+        groupMembers = cfg.groupMembers,
+        groupRoutingPolicy = cfg.groupRoutingPolicy,
+        dotWorkProfile = cfg.dotWorkProfile,
+    )
+
+    private fun syncActiveRoomProfile(cfg: TeamDotConfig): TeamDotConfig {
+        val roomId = cfg.activeRoomProfileId.ifBlank { return cfg }
+        val snapshot = extractRoomProfile(cfg)
+        if (cfg.roomProfiles[roomId] == snapshot) return cfg
+        return cfg.copy(roomProfiles = cfg.roomProfiles + (roomId to snapshot))
+    }
+
+    /** Switches active room profile so each Dot room retains independent preset, members, and metadata. */
+    fun activateRoom(
+        roomId: String,
+        fallbackPresetId: String = "",
+        fallbackName: String = "",
+        fallbackAvatar: String = "",
+    ) {
+        if (roomId.isBlank()) return
+        val prev = _config.value
+        val savedProfiles = if (prev.activeRoomProfileId.isNotBlank()) {
+            prev.roomProfiles + (prev.activeRoomProfileId to extractRoomProfile(prev))
+        } else {
+            prev.roomProfiles + (TeamDotConversationStore.GROUP_STREAM_ID to extractRoomProfile(prev))
+        }
+        val target = savedProfiles[roomId] ?: TeamDotRoomProfile(
+            groupPresetId = fallbackPresetId,
+            groupName = fallbackName.take(MAX_GROUP_NAME_CHARS),
+            groupAvatarEmoji = fallbackAvatar.take(MAX_AVATAR_EMOJI_CHARS),
+            groupMembers = if (roomId == TeamDotConversationStore.GROUP_STREAM_ID) prev.groupMembers else emptyList(),
+            groupRoutingPolicy = when (TeamDotGroupPreset.fromId(fallbackPresetId)) {
+                TeamDotGroupPreset.VIDEO_TEAM -> GroupRoutingPolicy.AUTO_RELAY
+                TeamDotGroupPreset.NOVEL_TEAM -> GroupRoutingPolicy.AUTONOMOUS
+                TeamDotGroupPreset.GENERAL -> prev.groupRoutingPolicy
+            },
+            dotWorkProfile = when (TeamDotGroupPreset.fromId(fallbackPresetId)) {
+                TeamDotGroupPreset.VIDEO_TEAM, TeamDotGroupPreset.NOVEL_TEAM -> DotWorkProfile.WORK
+                TeamDotGroupPreset.GENERAL -> prev.dotWorkProfile
+            },
+        )
+        val next = prev.copy(
+            activeRoomProfileId = roomId,
+            roomProfiles = savedProfiles + (roomId to target),
+            groupPresetId = target.groupPresetId,
+            groupName = target.groupName,
+            groupAvatarEmoji = target.groupAvatarEmoji,
+            groupAnnouncement = target.groupAnnouncement,
+            groupAnnouncementUpdatedAtMs = target.groupAnnouncementUpdatedAtMs,
+            pinnedMessages = target.pinnedMessages,
+            groupFiles = target.groupFiles,
+            groupMembers = target.groupMembers,
+            groupRoutingPolicy = target.groupRoutingPolicy,
+            dotWorkProfile = target.dotWorkProfile,
+        )
+        if (next == prev) return
         _config.value = next
         saveToDisk(next)
     }
@@ -109,6 +193,12 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                     groupMembers = members ?: prev.groupMembers,
                     dotWorkProfile = DotWorkProfile.WORK,
                     groupRoutingPolicy = GroupRoutingPolicy.AUTONOMOUS,
+                )
+                TeamDotGroupPreset.VIDEO_TEAM -> prev.copy(
+                    groupPresetId = preset.id,
+                    groupMembers = members ?: prev.groupMembers,
+                    dotWorkProfile = DotWorkProfile.WORK,
+                    groupRoutingPolicy = GroupRoutingPolicy.AUTO_RELAY,
                 )
                 TeamDotGroupPreset.GENERAL -> prev.copy(
                     groupPresetId = "",
@@ -292,8 +382,62 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
 
     internal fun loadFromDisk(obj: JSONObject?): TeamDotConfig {
         if (obj == null) return TeamDotConfig()
+        fun parseMembers(arr: JSONArray?): List<GroupMemberConfig> = buildList {
+            if (arr == null) return@buildList
+            for (i in 0 until minOf(arr.length(), MAX_GROUP_MEMBERS)) {
+                val m = arr.optJSONObject(i) ?: continue
+                val agent = runCatching { AgentKind.valueOf(m.optString("agentKind")) }.getOrNull() ?: continue
+                val memberId = m.optString("memberId").ifBlank { continue }
+                val displayName = m.optString("displayName").ifBlank { agentDisplayName(agent) }
+                add(
+                    GroupMemberConfig(
+                        memberId = memberId,
+                        agentKind = agent,
+                        modelId = m.optString("modelId", ""),
+                        displayName = displayName,
+                        mentionHandle = m.optString("mentionHandle").ifBlank { agent.name.lowercase() },
+                        roleTitle = m.optString("roleTitle", "").take(MAX_MEMBER_ROLE_TITLE_CHARS),
+                        persona = m.optString("persona", "").take(MAX_MEMBER_PERSONA_CHARS),
+                        mentionOnly = m.optString("activityLevel", "").let { raw ->
+                            if (raw.isNotBlank()) raw == MemberActivityLevel.LURKER.name
+                            else m.optBoolean("mentionOnly", false)
+                        },
+                        avatarEmoji = m.optString("avatarEmoji", "").take(MAX_AVATAR_EMOJI_CHARS),
+                        activityLevel = m.optString("activityLevel", "").let { raw ->
+                            runCatching { MemberActivityLevel.valueOf(raw) }.getOrNull()
+                        } ?: if (m.optBoolean("mentionOnly", false)) MemberActivityLevel.LURKER else MemberActivityLevel.MODERATE,
+                    ),
+                )
+            }
+        }
+        val parsedRoomProfiles = LinkedHashMap<String, TeamDotRoomProfile>()
+        val profilesObj = obj.optJSONObject("roomProfiles")
+        if (profilesObj != null) {
+            val keys = profilesObj.keys()
+            while (keys.hasNext()) {
+                val roomId = keys.next().trim()
+                if (roomId.isBlank()) continue
+                val pObj = profilesObj.optJSONObject(roomId) ?: continue
+                parsedRoomProfiles[roomId] = TeamDotRoomProfile(
+                    groupPresetId = pObj.optString("groupPresetId", "").trim(),
+                    groupName = pObj.optString("groupName", "").take(MAX_GROUP_NAME_CHARS),
+                    groupAvatarEmoji = pObj.optString("groupAvatarEmoji", "").take(MAX_AVATAR_EMOJI_CHARS),
+                    groupAnnouncement = pObj.optString("groupAnnouncement", "").take(MAX_GROUP_ANNOUNCEMENT_CHARS),
+                    groupAnnouncementUpdatedAtMs = pObj.optLong("groupAnnouncementUpdatedAtMs", 0L),
+                    groupMembers = parseMembers(pObj.optJSONArray("groupMembers")),
+                    groupRoutingPolicy = pObj.optString("groupRoutingPolicy", "").let { raw ->
+                        runCatching { GroupRoutingPolicy.valueOf(raw) }.getOrDefault(GroupRoutingPolicy.ROUND_ROBIN)
+                    },
+                    dotWorkProfile = pObj.optString("dotWorkProfile", "").let { raw ->
+                        runCatching { DotWorkProfile.valueOf(raw) }.getOrDefault(DotWorkProfile.PURE_CHAT)
+                    },
+                )
+            }
+        }
         return runCatching {
             TeamDotConfig(
+                activeRoomProfileId = obj.optString("activeRoomProfileId", "").trim(),
+                roomProfiles = parsedRoomProfiles,
                 dotAgent = obj.optString("dotAgent", "").takeIf { it.isNotBlank() }?.let { runCatching { AgentKind.valueOf(it) }.getOrNull() },
                 dotModelId = obj.optString("dotModelId", ""),
                 dotReasoningOptionId = obj.optString("dotReasoningOptionId", ""),
@@ -385,7 +529,46 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
         }.getOrDefault(TeamDotConfig())
     }
 
+    private fun encodeMembersArray(members: List<GroupMemberConfig>): JSONArray = JSONArray().apply {
+        members.take(MAX_GROUP_MEMBERS).forEach { m ->
+            put(
+                JSONObject().apply {
+                    put("memberId", m.memberId)
+                    put("agentKind", m.agentKind.name)
+                    put("modelId", m.modelId)
+                    put("displayName", m.displayName)
+                    put("mentionHandle", m.mentionHandle)
+                    if (m.roleTitle.isNotBlank()) put("roleTitle", m.roleTitle.take(MAX_MEMBER_ROLE_TITLE_CHARS))
+                    if (m.persona.isNotBlank()) put("persona", m.persona.take(MAX_MEMBER_PERSONA_CHARS))
+                    if (m.isLurker) put("mentionOnly", true)
+                    put("activityLevel", if (m.isLurker) MemberActivityLevel.LURKER.name else m.activityLevel.name)
+                    if (m.avatarEmoji.isNotBlank()) put("avatarEmoji", m.avatarEmoji.take(MAX_AVATAR_EMOJI_CHARS))
+                },
+            )
+        }
+    }
+
     internal fun encodeConfig(cfg: TeamDotConfig): JSONObject = JSONObject().apply {
+                if (cfg.activeRoomProfileId.isNotBlank()) put("activeRoomProfileId", cfg.activeRoomProfileId)
+                if (cfg.roomProfiles.isNotEmpty()) {
+                    val profilesObj = JSONObject()
+                    cfg.roomProfiles.forEach { (roomId, rp) ->
+                        profilesObj.put(
+                            roomId,
+                            JSONObject().apply {
+                                if (rp.groupPresetId.isNotBlank()) put("groupPresetId", rp.groupPresetId)
+                                if (rp.groupName.isNotBlank()) put("groupName", rp.groupName.take(MAX_GROUP_NAME_CHARS))
+                                if (rp.groupAvatarEmoji.isNotBlank()) put("groupAvatarEmoji", rp.groupAvatarEmoji.take(MAX_AVATAR_EMOJI_CHARS))
+                                if (rp.groupAnnouncement.isNotBlank()) put("groupAnnouncement", rp.groupAnnouncement.take(MAX_GROUP_ANNOUNCEMENT_CHARS))
+                                if (rp.groupAnnouncementUpdatedAtMs > 0L) put("groupAnnouncementUpdatedAtMs", rp.groupAnnouncementUpdatedAtMs)
+                                put("groupRoutingPolicy", rp.groupRoutingPolicy.name)
+                                put("dotWorkProfile", rp.dotWorkProfile.name)
+                                put("groupMembers", encodeMembersArray(rp.groupMembers))
+                            },
+                        )
+                    }
+                    put("roomProfiles", profilesObj)
+                }
                 put("dotAgent", cfg.dotAgent?.name ?: "")
                 put("dotModelId", cfg.dotModelId)
                 put("dotReasoningOptionId", cfg.dotReasoningOptionId)

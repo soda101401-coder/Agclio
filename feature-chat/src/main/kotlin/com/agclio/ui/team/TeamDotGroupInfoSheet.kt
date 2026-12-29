@@ -189,6 +189,7 @@ internal fun TeamDotGroupInfoSheet(
                                         title = stringResource(R.string.team_dot_group_preset_row_title),
                                         subtitle = stringResource(
                                             when (activePreset) {
+                                                TeamDotGroupPreset.VIDEO_TEAM -> R.string.team_dot_group_preset_video_title
                                                 TeamDotGroupPreset.NOVEL_TEAM -> R.string.team_dot_group_preset_novel_title
                                                 TeamDotGroupPreset.GENERAL -> R.string.team_dot_group_preset_general_title
                                             },
@@ -364,6 +365,18 @@ internal fun TeamDotGroupInfoSheet(
                         bottom = AgclioDesign.spacing.md,
                     ),
             ) {
+                DsChoiceRow(
+                    title = stringResource(R.string.team_dot_group_preset_video_title),
+                    subtitle = stringResource(R.string.team_dot_group_preset_video_subtitle),
+                    selected = currentPreset == TeamDotGroupPreset.VIDEO_TEAM,
+                    onClick = {
+                        showPresetPicker = false
+                        if (currentPreset != TeamDotGroupPreset.VIDEO_TEAM) {
+                            onApplyGroupPreset(TeamDotGroupPreset.VIDEO_TEAM)
+                        }
+                    },
+                )
+                DsInsetDivider(startIndent = AgclioDesign.spacing.md)
                 DsChoiceRow(
                     title = stringResource(R.string.team_dot_group_preset_novel_title),
                     subtitle = stringResource(R.string.team_dot_group_preset_novel_subtitle),

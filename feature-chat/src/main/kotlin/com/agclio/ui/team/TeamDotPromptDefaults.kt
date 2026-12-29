@@ -117,9 +117,18 @@ internal fun buildDotGroupSystemHeader(
         appendLine(custom)
     }
     appendLine()
-    if (work && TeamDotGroupPreset.fromId(config.groupPresetId) == TeamDotGroupPreset.NOVEL_TEAM) {
-        appendLine(novelTeamRuntimeContractBlock())
-        appendLine()
+    if (work) {
+        when (TeamDotGroupPreset.fromId(config.groupPresetId)) {
+            TeamDotGroupPreset.NOVEL_TEAM -> {
+                appendLine(novelTeamRuntimeContractBlock())
+                appendLine()
+            }
+            TeamDotGroupPreset.VIDEO_TEAM -> {
+                appendLine(videoTeamRuntimeContractBlock())
+                appendLine()
+            }
+            TeamDotGroupPreset.GENERAL -> Unit
+        }
     }
     if (work) {
         appendLine("Communicate concise progress and actual outcomes without echoing your own [Name]: prefix. Do not duplicate work another member has already completed or claimed. Never report success without real evidence.")

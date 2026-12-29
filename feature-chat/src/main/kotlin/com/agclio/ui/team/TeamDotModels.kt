@@ -178,6 +178,7 @@ internal sealed interface TeamDotThreadItem {
 internal data class TeamDotUiState(
     val rootSessionId: String = DEFAULT_TEAM_DOT_ROOT_ID,
     val activeThreadId: String = "",
+    val rooms: List<TeamDotRoomSummary> = emptyList(),
     val mode: TeamDotMode = TeamDotMode.COORDINATOR,
     val groupPresetId: String = "",
     val groupName: String = "",
@@ -226,6 +227,18 @@ internal data class TeamDotUiState(
     val coordinatorTyping: Boolean = false,
     val coordinatorRunning: Boolean = false,
     val cancelingNodeIds: Set<String> = emptySet(),
+)
+
+@Immutable
+internal data class TeamDotRoomSummary(
+    val id: String,
+    val title: String,
+    val mode: TeamDotMode,
+    val presetId: String = "",
+    val avatarEmoji: String = "",
+    val lastPreview: String = "",
+    val updatedAtMs: Long = 0L,
+    val memberCount: Int = 1,
 )
 
 const val DEFAULT_TEAM_DOT_ROOT_ID = "dot-main"

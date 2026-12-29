@@ -329,10 +329,37 @@ private fun TeamDotController.projectUiState(
     val heldCount = snap.mailbox.count { it.recipientSessionId in dotRoots && it.status == TeamControlMailboxStatus.HELD }
 
     val mode = conv.threads.firstOrNull { it.id == conv.activeThreadId }?.mode ?: TeamDotMode.COORDINATOR
+    val roomSummaries = conv.threads.map { meta ->
+        val profile = extras.config.roomProfiles[meta.id]
+        val resolvedPreset = profile?.groupPresetId?.takeIf { it.isNotBlank() } ?: meta.presetId
+        val resolvedTitle = profile?.groupName?.takeIf { it.isNotBlank() } ?: meta.title
+        val resolvedAvatar = profile?.groupAvatarEmoji?.takeIf { it.isNotBlank() } ?: meta.avatarEmoji
+        val memberCount = when {
+            meta.mode == TeamDotMode.COORDINATOR -> 1
+            meta.id == conv.activeThreadId -> extras.config.groupMembers.size.coerceAtLeast(1)
+            else -> (profile?.groupMembers?.size ?: 0).coerceAtLeast(1)
+        }
+        TeamDotRoomSummary(
+            id = meta.id,
+            title = resolvedTitle,
+            mode = meta.mode,
+            presetId = resolvedPreset,
+            avatarEmoji = resolvedAvatar,
+            lastPreview = meta.lastPreview,
+            updatedAtMs = meta.updatedAtMs,
+            memberCount = memberCount,
+        )
+    }.sortedWith(
+        compareBy<TeamDotRoomSummary>(
+            { it.id != TeamDotConversationStore.SOLO_STREAM_ID },
+            { -it.updatedAtMs },
+        ),
+    )
     val groupOptions = modelOptions.filter {
         it.modelId.isNotBlank() && viewModel.teamRuntime.dotGroup.supports(it.agentKind)
     }
     return TeamDotUiState(
+        rooms = roomSummaries,
         mode = mode,
         groupPresetId = extras.config.groupPresetId,
         groupName = extras.config.groupName,

@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -211,6 +212,12 @@ internal fun TeamDotTopHeader(
                                         groupLabel = groupHeaderLabel,
                                         direction = lastSwipeDir,
                                         wrapCoordinatorInCircle = true,
+                                    )
+                                    Icon(
+                                        imageVector = DsRoundedIcons.Down,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(14.dp),
                                     )
                                 }
                             }

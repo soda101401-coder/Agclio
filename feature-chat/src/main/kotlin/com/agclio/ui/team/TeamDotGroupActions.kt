@@ -74,6 +74,11 @@ internal class TeamDotGroupActions(
                         .put("owner_nickname", ownerNickname)
                         .put("owner_avatar_emoji", ownerAvatarEmoji),
                 ) ?: return@withLock
+                convStore.updateRoomMeta(
+                    roomId = roomId,
+                    title = groupName,
+                    avatarEmoji = groupAvatarEmoji,
+                )
                 val nextName = saved.groupName.trim()
                 if (nextName.isNotEmpty() && nextName != prevName) {
                     appendNotice(
@@ -210,8 +215,77 @@ internal class TeamDotGroupActions(
                             }
                         }
                     }
+                    convStore.updateRoomMeta(
+                        roomId = roomId,
+                        title = targetName,
+                        avatarEmoji = targetAvatar,
+                        presetId = preset.id,
+                    )
                     appendNotice(
                         appContext.getString(R.string.team_dot_notice_preset_novel_applied),
+                        SystemNoticeKind.INFO,
+                        roomId,
+                    )
+                }
+            }
+            TeamDotGroupPreset.VIDEO_TEAM -> {
+                val members = buildVideoTeamPresetMembers(availableOptions)
+                if (members.size < TeamDotPreferences.MIN_GROUP_MEMBERS) {
+                    AppToastHelper.showToast(
+                        appContext.getString(R.string.team_dot_group_preset_video_no_models),
+                        ChatToastType.ERROR,
+                    )
+                    return
+                }
+                group.onTopicReset(roomId)
+                prefs.applyGroupPreset(preset, members)
+                val cfg = prefs.config.value
+                val targetName = cfg.groupName.trim().ifBlank { VIDEO_TEAM_DEFAULT_GROUP_NAME }
+                val targetAvatar = cfg.groupAvatarEmoji.trim().ifBlank { VIDEO_TEAM_DEFAULT_AVATAR }
+                val shouldSeedAnnouncement = cfg.groupAnnouncement.isBlank()
+                if (roomId.isNotBlank()) {
+                    scope.launch {
+                        groupFileRequests.withLock {
+                            val profileSaved = groupFileRequest(
+                                roomId,
+                                JSONObject()
+                                    .put("action", "set_profile")
+                                    .put("group_name", targetName)
+                                    .put("group_avatar_emoji", targetAvatar)
+                                    .put("owner_nickname", cfg.ownerNickname)
+                                    .put("owner_avatar_emoji", cfg.ownerAvatarEmoji),
+                            )
+                            if (profileSaved == null) {
+                                AppToastHelper.showToast(
+                                    appContext.getString(R.string.team_dot_announcement_save_failed),
+                                    ChatToastType.ERROR,
+                                )
+                                return@withLock
+                            }
+                            if (shouldSeedAnnouncement) {
+                                val annSaved = groupFileRequest(
+                                    roomId,
+                                    JSONObject()
+                                        .put("action", "set_announcement")
+                                        .put("text", VIDEO_TEAM_DEFAULT_ANNOUNCEMENT),
+                                )
+                                if (annSaved == null) {
+                                    AppToastHelper.showToast(
+                                        appContext.getString(R.string.team_dot_announcement_save_failed),
+                                        ChatToastType.ERROR,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    convStore.updateRoomMeta(
+                        roomId = roomId,
+                        title = targetName,
+                        avatarEmoji = targetAvatar,
+                        presetId = preset.id,
+                    )
+                    appendNotice(
+                        appContext.getString(R.string.team_dot_notice_preset_video_applied),
                         SystemNoticeKind.INFO,
                         roomId,
                     )

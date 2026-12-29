@@ -33,8 +33,10 @@ internal data class TeamDotThreadMeta(
     val updatedAtMs: Long,
     val lastPreview: String = "",
     val mode: TeamDotMode = TeamDotMode.COORDINATOR,
+    val presetId: String = "",
+    val avatarEmoji: String = "",
     val boundBackendConversationIds: Set<String> = emptySet(),
-    val boundTeamRootIds:Set<String> = emptySet(),
+    val boundTeamRootIds: Set<String> = emptySet(),
 )
 
 /**
@@ -127,15 +129,106 @@ internal class TeamDotConversationStore private constructor(private val appConte
         meta
     }
 
-    /** Switches the active single continuous stream to [mode] (Solo or Group). */
-    fun switchToMode(mode: TeamDotMode): TeamDotThreadMeta = synchronized(lock) {
-        val meta = ensureModeStream(mode)
-        if (_activeThreadId.value != meta.id) {
-            _activeThreadId.value = meta.id
-            setActiveMessagesLocked(messagesOfThreadLocked(meta.id))
+    /** Switches the active room to [roomId] if it exists. */
+    fun switchToRoom(roomId: String): TeamDotThreadMeta? = synchronized(lock) {
+        val target = _threads.value.firstOrNull { it.id == roomId } ?: return@synchronized null
+        if (_activeThreadId.value != target.id) {
+            _activeThreadId.value = target.id
+            setActiveMessagesLocked(messagesOfThreadLocked(target.id))
             saveIndexLocked()
         }
+        target
+    }
+
+    /** Creates a new Dot room (group or solo) and returns its metadata. */
+    fun createRoom(
+        title: String,
+        mode: TeamDotMode,
+        presetId: String = "",
+        avatarEmoji: String = "",
+        explicitId: String? = null,
+    ): TeamDotThreadMeta = synchronized(lock) {
+        val id = explicitId?.takeIf { it.isNotBlank() } ?: "dot-room-${UUID.randomUUID().toString().take(8)}"
+        _threads.value.firstOrNull { it.id == id }?.let { return@synchronized it }
+        val now = System.currentTimeMillis()
+        val meta = TeamDotThreadMeta(
+            id = id,
+            title = title.trim().ifBlank { DEFAULT_THREAD_TITLE },
+            createdAtMs = now,
+            updatedAtMs = now,
+            mode = mode,
+            presetId = presetId.trim(),
+            avatarEmoji = avatarEmoji.trim(),
+        )
+        messagesCache[meta.id] = emptyList()
+        _threads.update { listOf(meta) + it }
+        saveIndexLocked()
         meta
+    }
+
+    /** Finds or creates a dedicated room for [preset] (e.g., VIDEO_TEAM or NOVEL_TEAM). */
+    fun ensurePresetRoom(
+        preset: TeamDotGroupPreset,
+        defaultTitle: String,
+        defaultAvatar: String,
+    ): Pair<TeamDotThreadMeta, Boolean> = synchronized(lock) {
+        val existing = _threads.value.firstOrNull {
+            it.mode == TeamDotMode.GROUP_CHAT &&
+                TeamDotGroupPreset.fromId(it.presetId) == preset
+        }
+        if (existing != null) return@synchronized existing to false
+        val id = when (preset) {
+            TeamDotGroupPreset.VIDEO_TEAM -> VIDEO_ROOM_ID
+            TeamDotGroupPreset.NOVEL_TEAM -> NOVEL_ROOM_ID
+            TeamDotGroupPreset.GENERAL -> GROUP_STREAM_ID
+        }
+        val created = createRoom(
+            title = defaultTitle,
+            mode = TeamDotMode.GROUP_CHAT,
+            presetId = preset.id,
+            avatarEmoji = defaultAvatar,
+            explicitId = id,
+        )
+        created to true
+    }
+
+    /** Updates display metadata (title, avatar, preset) for an existing room. */
+    fun updateRoomMeta(
+        roomId: String,
+        title: String? = null,
+        avatarEmoji: String? = null,
+        presetId: String? = null,
+    ) = synchronized(lock) {
+        var changed = false
+        _threads.update { list ->
+            list.map { meta ->
+                if (meta.id != roomId) meta
+                else {
+                    val next = meta.copy(
+                        title = title?.trim()?.takeIf { it.isNotBlank() } ?: meta.title,
+                        avatarEmoji = avatarEmoji?.trim() ?: meta.avatarEmoji,
+                        presetId = presetId?.trim() ?: meta.presetId,
+                    )
+                    if (next != meta) changed = true
+                    next
+                }
+            }
+        }
+        if (changed) saveIndexLocked()
+    }
+
+    /** Switches the active room to the most recent room matching [mode] (creating canonical stream if missing). */
+    fun switchToMode(mode: TeamDotMode): TeamDotThreadMeta = synchronized(lock) {
+        val preferred = _threads.value
+            .filter { it.mode == mode }
+            .maxByOrNull { it.updatedAtMs }
+            ?: ensureModeStream(mode)
+        if (_activeThreadId.value != preferred.id) {
+            _activeThreadId.value = preferred.id
+            setActiveMessagesLocked(messagesOfThreadLocked(preferred.id))
+            saveIndexLocked()
+        }
+        preferred
     }
 
     /** Inserts a topic divider while keeping the earlier conversation visible. */
@@ -352,20 +445,23 @@ internal class TeamDotConversationStore private constructor(private val appConte
         // Local cached projection is immediately readable. Only an already published
         // bridge connection triggers reconciliation; opening history never wakes a CLI.
         persistScope.launch {
-            synchronized(lock) {
-                for (id in listOf(SOLO_STREAM_ID, GROUP_STREAM_ID)) {
+            val allIds = synchronized(lock) {
+                val ids = (_threads.value.map { it.id } + listOf(SOLO_STREAM_ID, GROUP_STREAM_ID)).distinct()
+                for (id in ids) {
                     if (id !in messagesCache) messagesCache[id] = loadMessagesLocked(id)
                 }
+                ids
             }
-            requestHistorySync(null, SOLO_STREAM_ID, GROUP_STREAM_ID)
+            requestHistorySync(null, *allIds.toTypedArray())
         }
         persistScope.launch {
             RustPublicServices.localTeamHosts.collect { host ->
                 if (host != null) {
-                    synchronized(lock) {
+                    val allIds = synchronized(lock) {
                         if (dirtyThreadSnapshots.isNotEmpty() || indexDirty) scheduleFlushLocked()
+                        (_threads.value.map { it.id } + listOf(SOLO_STREAM_ID, GROUP_STREAM_ID)).distinct()
                     }
-                    requestHistorySync(null, SOLO_STREAM_ID, GROUP_STREAM_ID)
+                    requestHistorySync(null, *allIds.toTypedArray())
                 }
             }
         }
@@ -470,11 +566,12 @@ internal class TeamDotConversationStore private constructor(private val appConte
         val parsed = ArrayList<TeamDotThreadMeta>(arr.length())
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
-            val id = obj.optString("id", "")
+            val id = obj.optString("id", "").trim()
+            if (id.isBlank()) continue
             val mode = when (id) {
                 SOLO_STREAM_ID -> TeamDotMode.COORDINATOR
                 GROUP_STREAM_ID -> TeamDotMode.GROUP_CHAT
-                else -> continue
+                else -> runCatching { TeamDotMode.valueOf(obj.optString("mode", "")) }.getOrNull() ?: continue
             }
             val boundArr = obj.optJSONArray("boundBackendConversationIds")
             val bound = LinkedHashSet<String>()
@@ -490,6 +587,8 @@ internal class TeamDotConversationStore private constructor(private val appConte
                 updatedAtMs = obj.optLong("updatedAtMs", System.currentTimeMillis()),
                 lastPreview = obj.optString("lastPreview", ""),
                 mode = mode,
+                presetId = obj.optString("presetId", "").trim(),
+                avatarEmoji = obj.optString("avatarEmoji", "").trim(),
                 boundBackendConversationIds = bound,
                 boundTeamRootIds = obj.optJSONArray("boundTeamRootIds")?.let { a ->
                     (0 until a.length()).mapNotNull { a.optString(it).takeIf(String::isNotBlank) }.toSet()
@@ -498,17 +597,22 @@ internal class TeamDotConversationStore private constructor(private val appConte
         }
         if (parsed.isNotEmpty()) {
             val now = System.currentTimeMillis()
-            _threads.value = TeamDotMode.entries.map { mode ->
+            val byId = LinkedHashMap<String, TeamDotThreadMeta>()
+            parsed.forEach { byId[it.id] = it }
+            for (mode in TeamDotMode.entries) {
                 val id = canonicalStreamId(mode)
-                parsed.firstOrNull { it.id == id } ?: TeamDotThreadMeta(
-                    id = id,
-                    title = DEFAULT_THREAD_TITLE,
-                    mode = mode,
-                    createdAtMs = now,
-                    updatedAtMs = now,
-                )
-            }.sortedByDescending { it.updatedAtMs }
-            if (savedActiveId == SOLO_STREAM_ID || savedActiveId == GROUP_STREAM_ID) {
+                if (id !in byId) {
+                    byId[id] = TeamDotThreadMeta(
+                        id = id,
+                        title = DEFAULT_THREAD_TITLE,
+                        mode = mode,
+                        createdAtMs = now,
+                        updatedAtMs = now,
+                    )
+                }
+            }
+            _threads.value = byId.values.sortedByDescending { it.updatedAtMs }
+            if (savedActiveId.isNotBlank() && savedActiveId in byId) {
                 _activeThreadId.value = savedActiveId
             }
             recomputeHiddenIdsLocked()
@@ -765,6 +869,8 @@ internal class TeamDotConversationStore private constructor(private val appConte
                     put("updatedAtMs", meta.updatedAtMs)
                     put("lastPreview", meta.lastPreview)
                     put("mode", meta.mode.name)
+                    if (meta.presetId.isNotBlank()) put("presetId", meta.presetId)
+                    if (meta.avatarEmoji.isNotBlank()) put("avatarEmoji", meta.avatarEmoji)
                     put("boundBackendConversationIds", JSONArray(meta.boundBackendConversationIds.toList()))
                     put("boundTeamRootIds",JSONArray(meta.boundTeamRootIds.toList()))
                 }
@@ -779,8 +885,10 @@ internal class TeamDotConversationStore private constructor(private val appConte
 
     companion object {
         private const val DEFAULT_THREAD_TITLE = "Dot"
-        private const val SOLO_STREAM_ID = "dot-stream-solo"
-        private const val GROUP_STREAM_ID = "dot-stream-group"
+        internal const val SOLO_STREAM_ID = "dot-stream-solo"
+        internal const val GROUP_STREAM_ID = "dot-stream-group"
+        internal const val VIDEO_ROOM_ID = "dot-room-video"
+        internal const val NOVEL_ROOM_ID = "dot-room-novel"
         private const val MAX_PERSISTED_MESSAGES = 500
 
         private fun canonicalStreamId(mode: TeamDotMode): String = when (mode) {

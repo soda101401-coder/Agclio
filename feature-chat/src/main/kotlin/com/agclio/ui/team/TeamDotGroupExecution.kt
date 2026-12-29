@@ -1,5 +1,7 @@
 package com.agclio.ui.team
 
+import android.content.res.Resources
+import com.agclio.core.resources.R
 import com.agclio.data.agent.team.DotGroupExecutionUpdate
 import com.agclio.data.agent.team.DotGroupNativeRequest
 import com.agclio.data.session.ToolRecord
@@ -120,16 +122,44 @@ internal fun TeamDotGroupNativeRequests(controller: TeamDotController, roomId: S
     }
 }
 
+internal fun formatDotToolDisplayName(tool: ToolRecord, resources: Resources): String {
+    val raw = tool.name.ifBlank { tool.kind }.trim()
+    val norm = raw.lowercase()
+    val cmd = tool.command.orEmpty().lowercase()
+    return when {
+        norm.contains("video_inspect") -> resources.getString(R.string.team_dot_tool_video_inspect)
+        norm.contains("listen_audio") || (norm.contains("video_session") && cmd.contains("listen_audio")) ->
+            resources.getString(R.string.team_dot_tool_video_listen_audio)
+        norm.contains("transcribe_media") || (norm.contains("video_session") && cmd.contains("transcribe_media")) ->
+            resources.getString(R.string.team_dot_tool_video_transcribe)
+        norm.contains("synthesize_voiceover") || (norm.contains("video_session") && cmd.contains("synthesize_voiceover")) ->
+            resources.getString(R.string.team_dot_tool_video_voiceover)
+        norm.contains("list_bgm") || (norm.contains("video_session") && cmd.contains("list_bgm")) ->
+            resources.getString(R.string.team_dot_tool_video_bgm)
+        norm.contains("list_sfx") || (norm.contains("video_session") && cmd.contains("list_sfx")) ->
+            resources.getString(R.string.team_dot_tool_video_sfx)
+        norm.contains("video_plan") -> resources.getString(R.string.team_dot_tool_video_plan)
+        norm.contains("video_transcript") -> resources.getString(R.string.team_dot_tool_video_transcript)
+        norm.contains("video_trends") -> resources.getString(R.string.team_dot_tool_video_trends)
+        norm.contains("video_session") -> resources.getString(R.string.team_dot_tool_video_session)
+        else -> SecretMasking.mask(raw).maskedText
+    }
+}
+
 @Composable
 internal fun TeamDotGroupExecutionSteps(controller: TeamDotController, item: TeamDotThreadItem.DotBubble) {
     if (item.groupMemberId == null) return
     val publications by controller.group.executions.collectAsStateWithLifecycle()
     val tools = publications[item.id]?.state?.tools ?: item.executionTools
     if (tools.isEmpty()) return
+    val resources = LocalContext.current.resources
     val phases = tools.map { ExecutionState.fromLegacyStatus(it.status) }
     var expanded by remember(item.stableKey) { mutableStateOf(false) }
+    val activeTool = tools.lastOrNull { ExecutionState.fromLegacyStatus(it.status).isActive }
+    val groupTitle = activeTool?.let { formatDotToolDisplayName(it, resources) }
+        ?: executionStateLabel(ExecutionState.worstOf(phases))
     AgentExecutionGroup(
-        title = executionStateLabel(ExecutionState.worstOf(phases)),
+        title = groupTitle,
         summary = tools.size.toString(),
         expanded = expanded,
         onToggle = { expanded = !expanded },
@@ -141,7 +171,7 @@ internal fun TeamDotGroupExecutionSteps(controller: TeamDotController, item: Tea
             key(tool.id) {
                 Column {
                     Text(
-                        text = SecretMasking.mask(tool.name.ifBlank { tool.kind }).maskedText +
+                        text = formatDotToolDisplayName(tool, resources) +
                             " · " + executionStateLabel(phases[index]),
                         style = AgclioDesign.typography.rowSubtitle,
                     )

@@ -115,6 +115,7 @@ internal fun TeamDotPullDownHudHost(
     controller: TeamDotController,
     members: List<GroupMemberConfig>,
     onSwitchMode: (TeamDotMode) -> Unit,
+    onSelectRoom: ((String) -> Unit)? = null,
     onOpenSettings: () -> Unit,
     onNudgeMember: ((String) -> Unit)? = null,
 ) {
@@ -124,6 +125,7 @@ internal fun TeamDotPullDownHudHost(
             state = chromeState,
             members = members,
             onSwitchMode = onSwitchMode,
+            onSelectRoom = onSelectRoom,
             onOpenSettings = onOpenSettings,
             onNudgeMember = onNudgeMember,
         )
@@ -141,6 +143,7 @@ internal fun TeamDotPullDownHudHost(
         state = hudState,
         members = members,
         onSwitchMode = onSwitchMode,
+        onSelectRoom = onSelectRoom,
         onOpenSettings = onOpenSettings,
         onNudgeMember = onNudgeMember,
     )

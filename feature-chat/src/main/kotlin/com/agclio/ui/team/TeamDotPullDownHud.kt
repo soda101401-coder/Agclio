@@ -36,6 +36,7 @@ internal fun TeamDotPullDownHudOverlay(
     state: TeamDotUiState,
     members: List<GroupMemberConfig>,
     onSwitchMode: (TeamDotMode) -> Unit,
+    onSelectRoom: ((String) -> Unit)? = null,
     onOpenSettings: () -> Unit,
     onNudgeMember: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -101,31 +102,51 @@ internal fun TeamDotPullDownHudOverlay(
             }
         },
     ) { dismiss, inputEnabled ->
-                            // Mode quick-switch row
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                            ) {
-                                DsPresetChip(
-                                    label = stringResource(R.string.team_dot_hud_mode_direct),
-                                    selected = !inGroup,
-                                    enabled = inputEnabled,
-                                    onClick = {
-                                        dismiss()
-                                        if (inGroup) onSwitchMode(TeamDotMode.COORDINATOR)
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                )
-                                DsPresetChip(
-                                    label = stringResource(R.string.team_dot_hud_mode_group, members.size + 1),
-                                    selected = inGroup,
-                                    enabled = inputEnabled,
-                                    onClick = {
-                                        dismiss()
-                                        if (!inGroup) onSwitchMode(TeamDotMode.GROUP_CHAT)
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                )
+                            // Room quick-switch row (multi-room chips when >2 rooms exist)
+                            if (state.rooms.size > 2 && onSelectRoom != null) {
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    state.rooms.forEach { room ->
+                                        DsPresetChip(
+                                            label = roomDisplayTitle(room),
+                                            selected = room.id == state.activeThreadId,
+                                            enabled = inputEnabled,
+                                            onClick = {
+                                                dismiss()
+                                                onSelectRoom(room.id)
+                                            },
+                                        )
+                                    }
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                                ) {
+                                    DsPresetChip(
+                                        label = stringResource(R.string.team_dot_hud_mode_direct),
+                                        selected = !inGroup,
+                                        enabled = inputEnabled,
+                                        onClick = {
+                                            dismiss()
+                                            if (inGroup) onSwitchMode(TeamDotMode.COORDINATOR)
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    DsPresetChip(
+                                        label = stringResource(R.string.team_dot_hud_mode_group, members.size + 1),
+                                        selected = inGroup,
+                                        enabled = inputEnabled,
+                                        onClick = {
+                                            dismiss()
+                                            if (!inGroup) onSwitchMode(TeamDotMode.GROUP_CHAT)
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
                             }
 
                             if (inGroup) {
