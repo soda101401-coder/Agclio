@@ -192,6 +192,9 @@ object WorkspaceGitRepository {
                 changes = projectChanges(status.stagedFiles, status.unstagedFiles, status.untrackedFiles),
                 worktrees = worktrees,
                 repositoryId = reply.getValue("repositoryId").jsonPrimitive.content,
+                ownerScope = scope.scope,
+                nativeHead = if (status.hasCommits == false) "0".repeat(40)
+                    else worktrees.firstOrNull { it.isCurrent }?.head?.takeIf(String::isNotBlank),
                 tracking = status.tracking,
                 unpushedCount = status.unpushedCount,
                 hasStash = status.hasStash,
@@ -262,11 +265,16 @@ object WorkspaceGitRepository {
         runtime: RuntimeEnvironment = RuntimeEnvironments.current(context), selectedSnapshot: GitRepoSnapshot? = null,
     ): Result<Unit> = runCatching {
         if (shared(context, repoRoot)) {
+            val selected = checkNotNull(selectedSnapshot) { "Repository selection unavailable; refresh before discarding" }
             val scope = connection(runtime)
-            check(GitApiClient.discard(repoRoot, listOf(change.path), resetIndex = change.staged, connection = scope)) {
+            checkConnection(scope)
+            check(selected.repoRoot == repoRoot && selected.ownerScope == scope.scope) { "Repository selection changed; refresh before discarding" }
+            val result = GitApiClient.discardDetailed(repoRoot, listOf(change.path), resetIndex = change.staged,
+                connection = scope, expectedUntracked = change.untracked, expectedHead = selected.nativeHead, expectedStatus = change.status)
+            check(result.success) { result.error.ifBlank {
                 context.getString(if (change.untracked) R.string.agclio_git_workbench_delete_untracked_failed
                     else R.string.agclio_git_workbench_restore_failed)
-            }
+            } }
             checkConnection(scope)
             return@runCatching
         }

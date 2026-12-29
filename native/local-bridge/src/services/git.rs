@@ -383,6 +383,12 @@ pub struct GitActionReq {
     pub create: bool,
     #[serde(default)]
     pub reset_index: bool,
+    #[serde(default)]
+    pub expected_untracked: Option<bool>,
+    #[serde(default)]
+    pub expected_status: Option<String>,
+    #[serde(default)]
+    pub expected_head: Option<String>,
     #[serde(default, rename = "startPoint")]
     pub start_point: String,
     #[serde(default, rename = "stashRef")]
@@ -581,22 +587,83 @@ pub async fn git_discard(Json(req): Json<GitActionReq>) -> Response {
             return (StatusCode::BAD_REQUEST, Json(json!({"success":false,"error":"invalid discard path"}))).into_response();
         }
     }
+    let head = match run_git(&req.project, &["rev-parse", "--verify", "--quiet", "HEAD"]).await {
+        Ok((true, out, _)) => Some(out.trim().to_owned()),
+        Ok((false, out, err)) if out.is_empty() && err.is_empty() => None,
+        other => return action_response(other),
+    };
+    let conflict = |message: &str| (StatusCode::CONFLICT, Json(json!({"success":false,"error":message}))).into_response();
+    if req.expected_head.as_ref().is_some_and(|expected|
+        head.as_deref() != Some(expected.as_str()) && !(head.is_none() && !expected.is_empty() && expected.bytes().all(|b| b == b'0')))
+    {
+        return conflict("Git HEAD changed; refresh before discarding");
+    }
     for path in &req.paths {
+        // Revalidate selected categories in the native repo; an untracked row
+        // may now refer to a newly staged file or a staged deletion's replacement.
+        let status = match run_git(&req.project, &["status", "--porcelain=v1", "-z", "-b", "--", path]).await {
+            Ok((true, out, _)) => match decode_status_porcelain(&out) {
+                Ok(status) => status,
+                Err(error) => return action_response(Err(error)),
+            },
+            other => return action_response(other),
+        };
+        let staged = status.staged_files.iter().any(|file| file.path == *path);
+        let unstaged = status.unstaged_files.iter().any(|file| file.path == *path);
+        let untracked = status.untracked_files.iter().any(|file| file.path == *path);
+        // Same status precedence as the confirmed Workbench row. A staged
+        // deletion that became a staged modification is not the same edit.
+        let actual_status = if untracked && !staged && !unstaged { "?" } else {
+            ["U", "A", "D", "R", "C", "T"].into_iter().find(|code|
+                status.staged_files.iter().chain(&status.unstaged_files)
+                    .any(|file| file.path == *path && file.status == *code)).unwrap_or("M")
+        };
+        if req.expected_status.as_deref().is_some_and(|selected| selected != actual_status) {
+            return conflict("Selected file status changed; refresh before discarding");
+        }
+        if req.expected_untracked.is_some_and(|selected|
+            selected != untracked || req.reset_index != staged || !(staged || unstaged || untracked))
+        {
+            return conflict("File changes changed; refresh before discarding");
+        }
         let tracked = match run_git(&req.project, &["ls-files", "-z", "--", path]).await {
             Ok((true, out, _)) => !out.is_empty(),
             other => return action_response(other),
         };
+        let head_tracked = match head.as_deref() {
+            Some(base) if !tracked => match run_git(&req.project, &["ls-tree", "-z", base, "--", path]).await {
+                Ok((true, out, _)) => !out.is_empty(),
+                other => return action_response(other),
+            },
+            _ => false,
+        };
         let result = if tracked {
             if req.reset_index {
-                // Workbench asks to discard the staged edit too. Do not
-                // silently use the current (staged) content as source.
-                run_git(&req.project, &["restore", "--source=HEAD", "--staged", "--worktree", "--", path]).await
+                let Some(base) = head.as_deref() else { return conflict("Git HEAD unavailable; cannot restore staged changes"); };
+                run_git(&req.project, &["restore", &format!("--source={base}"), "--staged", "--worktree", "--", path]).await
             } else {
                 run_git(&req.project, &["restore", "--worktree", "--", path]).await
             }
+        } else if head_tracked {
+            // A staged deletion is tracked in HEAD even though absent from the
+            // index. Never clean a replacement, even if ignored by Git status.
+            let replacement = match run_git(&req.project, &["ls-files", "--others", "-z", "--", path]).await {
+                Ok((true, out, _)) => !out.is_empty(),
+                other => return action_response(other),
+            };
+            if replacement || !req.reset_index || !staged {
+                return conflict("Staged deletion or replacement at this path; refresh before discarding. New content was preserved.");
+            }
+            let base = head.as_deref().expect("head_tracked requires HEAD");
+            let restored = run_git(&req.project, &["restore", &format!("--source={base}"), "--staged", "--", path]).await;
+            if !matches!(&restored, Ok((true, _, _))) { return action_response(restored); }
+            // No --force: if a file appears after the earlier read, checkout-index
+            // refuses to overwrite it. Report the collision rather than claiming success.
+            run_git(&req.project, &["checkout-index", "--", path]).await
         } else {
-            // -f (not -ff) respects nested repositories; ignored files are
-            // excluded by default. Never run a repository-wide clean.
+            if !untracked {
+                return conflict("No matching untracked file to remove; refresh before discarding");
+            }
             run_git(&req.project, &["clean", "-f", "-d", "--", path]).await
         };
         if !matches!(&result, Ok((true, _, _))) { return action_response(result); }

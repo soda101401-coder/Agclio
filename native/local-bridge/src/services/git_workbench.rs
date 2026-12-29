@@ -87,4 +87,86 @@ mod tests {
             assert!(ok && diff.contains("+one"), "{err}");
         }).await;
     }
+    #[tokio::test]
+    async fn workbench_discard_staged_deletion_restores_and_never_cleans_replacement() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().to_str().unwrap();
+        super::super::git_runtime::standalone_scope(root.path().to_owned(), async {
+            for args in [&["init", "-q"][..], &["config", "user.name", "Test"], &["config", "user.email", "test@example.invalid"]] {
+                assert!(run_git(project, args).await.unwrap().0);
+            }
+            let file = root.path().join("target");
+            std::fs::write(&file, "original").unwrap();
+            assert!(run_git(project, &["add", "--", "target"]).await.unwrap().0);
+            assert!(run_git(project, &["commit", "-qm", "initial"]).await.unwrap().0);
+            let head = run_git(project, &["rev-parse", "HEAD"]).await.unwrap().1.trim().to_owned();
+            let discard = |path: &str, staged: bool, untracked: bool| serde_json::from_value::<super::super::git::GitActionReq>(
+                serde_json::json!({"project":project,"paths":[path],"reset_index":staged,
+                    "expected_untracked":untracked,"expected_head":head,"expected_status":if staged {"D"} else {"?"}})
+            ).unwrap();
+            assert!(run_git(project, &["rm", "--", "target"]).await.unwrap().0);
+            let result = super::super::git::git_discard(axum::Json(discard("target", true, false))).await;
+            assert!(result.status().is_success());
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), "original");
+            assert!(run_git(project,&["status","--porcelain"]).await.unwrap().1.is_empty());
+
+            assert!(run_git(project, &["rm", "--", "target"]).await.unwrap().0);
+            std::fs::write(&file, "new content").unwrap();
+            for (staged, untracked) in [(true,false),(false,true)] {
+                assert_eq!(super::super::git::git_discard(axum::Json(discard("target",staged,untracked))).await.status(),
+                    axum::http::StatusCode::CONFLICT);
+                assert_eq!(std::fs::read_to_string(&file).unwrap(),"new content");
+            }
+
+            // The same name may be ignored after deletion; it is still user data.
+            std::fs::write(root.path().join(".gitignore"),"target\n").unwrap();
+            assert_eq!(super::super::git::git_discard(axum::Json(discard("target",true,false))).await.status(),
+                axum::http::StatusCode::CONFLICT);
+            assert_eq!(std::fs::read_to_string(&file).unwrap(),"new content");
+            assert!(run_git(project,&["add","-f","--","target"]).await.unwrap().0);
+            assert_eq!(super::super::git::git_discard(axum::Json(discard("target",true,false))).await.status(),
+                 axum::http::StatusCode::CONFLICT);
+            assert_eq!(std::fs::read_to_string(&file).unwrap(),"new content");
+
+            let scratch = root.path().join("scratch");
+            std::fs::write(&scratch,"untracked").unwrap();
+            assert!(super::super::git::git_discard(axum::Json(discard("scratch",false,true))).await.status().is_success());
+            assert!(!scratch.exists());
+            std::fs::write(&scratch,"now staged").unwrap();
+            assert!(run_git(project,&["add","--","scratch"]).await.unwrap().0);
+            assert_eq!(super::super::git::git_discard(axum::Json(discard("scratch",false,true))).await.status(),
+                axum::http::StatusCode::CONFLICT);
+            assert_eq!(std::fs::read_to_string(&scratch).unwrap(),"now staged");
+            assert!(run_git(project,&["commit","--allow-empty","-qm","changed HEAD"]).await.unwrap().0);
+            let newer = root.path().join("newer");
+            std::fs::write(&newer,"keep").unwrap();
+            assert_eq!(super::super::git::git_discard(axum::Json(discard("newer",false,true))).await.status(),
+                axum::http::StatusCode::CONFLICT);
+            assert_eq!(std::fs::read_to_string(&newer).unwrap(),"keep");
+        }).await;
+    }
+    #[tokio::test]
+    async fn workbench_discard_untracked_unborn_head_and_unknown_head() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().to_str().unwrap();
+        super::super::git_runtime::standalone_scope(root.path().to_owned(), async {
+            assert!(run_git(project,&["init","-q"]).await.unwrap().0);
+            for expected in [Some("0".repeat(40)), None] {
+                let file=root.path().join("scratch");
+                std::fs::write(&file,"remove").unwrap();
+                let req=serde_json::from_value::<super::super::git::GitActionReq>(serde_json::json!({
+                    "project":project,"paths":["scratch"],"expected_untracked":true,"expected_status":"?","expected_head":expected
+                })).unwrap();
+                assert!(super::super::git::git_discard(axum::Json(req)).await.status().is_success());
+                assert!(!file.exists());
+            }
+            let file=root.path().join("scratch");
+            std::fs::write(&file,"preserve").unwrap();
+            let req=serde_json::from_value::<super::super::git::GitActionReq>(serde_json::json!({
+                "project":project,"paths":["scratch"],"expected_untracked":true,"expected_status":"?","expected_head":""
+            })).unwrap();
+            assert_eq!(super::super::git::git_discard(axum::Json(req)).await.status(),axum::http::StatusCode::CONFLICT);
+            assert_eq!(std::fs::read_to_string(file).unwrap(),"preserve");
+        }).await;
+    }
 }

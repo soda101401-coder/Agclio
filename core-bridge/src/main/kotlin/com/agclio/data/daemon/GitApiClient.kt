@@ -429,12 +429,20 @@ object GitApiClient {
         }
     }
 
-    suspend fun discard(projectPath: String, paths: List<String> = emptyList(), resetIndex: Boolean = false, connection: GitConnection? = null): Boolean = withContext(Dispatchers.IO) {
+    suspend fun discard(projectPath: String, paths: List<String> = emptyList(), resetIndex: Boolean = false, connection: GitConnection? = null): Boolean =
+        discardDetailed(projectPath, paths, resetIndex, connection).success
+
+    suspend fun discardDetailed(projectPath: String, paths: List<String>, resetIndex: Boolean = false,
+        connection: GitConnection? = null, expectedUntracked: Boolean? = null, expectedHead: String? = null, expectedStatus: String? = null
+    ): GitActionResult = withContext(Dispatchers.IO) {
         try {
             val payload = JSONObject().apply {
                 put("project", projectPath)
                 put("paths", JSONArray(paths))
                 if (resetIndex) put("reset_index", true)
+                expectedUntracked?.let { put("expected_untracked", it) }
+                expectedHead?.let { put("expected_head", it) }
+                expectedStatus?.let { put("expected_status", it) }
             }.toString()
 
             val request = gitRequest(connection)
@@ -445,11 +453,12 @@ object GitApiClient {
             client.newCall(request).execute().use { response ->
                 val bodyStr = response.body?.string().orEmpty()
                 val json = try { JSONObject(bodyStr) } catch (_: Exception) { JSONObject() }
-                response.isSuccessful && json.optBoolean("success", false)
+                val success = response.isSuccessful && json.optBoolean("success", false)
+                GitActionResult(success, json.optString("output"), json.optString("error", if (success) "" else "Discard failed with HTTP ${response.code}"))
             }
         } catch (e: Exception) {
             Log.d(TAG, "discard failed: ${e.message}")
-            false
+            GitActionResult(false, error = e.message ?: "Discard failed")
         }
     }
 
