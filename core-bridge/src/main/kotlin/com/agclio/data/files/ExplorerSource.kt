@@ -29,7 +29,7 @@ interface ExplorerSource {
     suspend fun stat(path: String): Result<ExplorerStat>
     suspend fun create(dir: String, name: String, isDir: Boolean): FsResult
     suspend fun rename(path: String, newName: String): FsResult
-    suspend fun transfer(sources: List<String>, targetDir: String, move: Boolean, conflict: ConflictPolicy): FsResult
+    suspend fun transfer(sources: List<String>, targetDir: String, move: Boolean, conflict: ConflictPolicy, overwriteNames: Set<String>? = null): FsResult
     suspend fun delete(paths: List<String>): FsResult
     suspend fun compress(sources: List<String>, target: String): FsResult
     suspend fun extract(path: String, targetDir: String? = null): FsResult
@@ -49,13 +49,61 @@ object BridgeSource : ExplorerSource {
     override suspend fun stat(path: String) = FileExplorerApi.stat(path)
     override suspend fun create(dir: String, name: String, isDir: Boolean) = FileExplorerApi.create(dir, name, isDir)
     override suspend fun rename(path: String, newName: String) = FileExplorerApi.rename(path, newName)
-    override suspend fun transfer(sources: List<String>, targetDir: String, move: Boolean, conflict: ConflictPolicy) =
-        FileExplorerApi.transfer(sources, targetDir, move, conflict)
+    override suspend fun transfer(sources: List<String>, targetDir: String, move: Boolean, conflict: ConflictPolicy, overwriteNames: Set<String>?) =
+        FileExplorerApi.transfer(sources, targetDir, move, conflict, overwriteNames = overwriteNames)
     override suspend fun delete(paths: List<String>) = FileExplorerApi.delete(paths)
     override suspend fun compress(sources: List<String>, target: String) = FileExplorerApi.compress(sources, target)
     override suspend fun extract(path: String, targetDir: String?) = FileExplorerApi.extract(path, targetDir)
     override suspend fun archiveEntries(path: String) = FileExplorerApi.archiveEntries(path)
     override suspend fun search(dir: String, query: String, includeHidden: Boolean) = FileExplorerApi.search(dir, query, includeHidden)
+}
+
+/** Resolve an entire batch's top-level names before publishing any item. */
+internal class TransferTargetNames(
+    private val existing: Set<String>,
+    private val originals: Set<String>,
+    private val protectedNames: Set<String> = emptySet(),
+    private val overwriteNames: Set<String>? = null
+) {
+    data class Target(val name: String, val overwrite: Boolean)
+    private val reserved = mutableSetOf<String>()
+
+    fun allocate(name: String, policy: ConflictPolicy): Target? {
+        if (name !in reserved && name !in protectedNames) {
+            val present = name in existing
+            if (!present || (policy == ConflictPolicy.OVERWRITE && (overwriteNames == null || name in overwriteNames))) {
+                reserved += name
+                return Target(name, present)
+            }
+        }
+        if (policy == ConflictPolicy.SKIP) return null
+        val stem = name.substringBeforeLast('.', name)
+        val extension = name.substringAfterLast('.', "").let { if (it.isEmpty() || it == name) "" else ".$it" }
+        for (i in 2..10_000) {
+            val candidate = "$stem ($i)$extension"
+            if (candidate !in existing && candidate !in originals && reserved.add(candidate)) {
+                return Target(candidate, false)
+            }
+        }
+        throw IOException("无法分配目标名称：$name")
+    }
+}
+
+/** Stage bytes in the target directory; never truncate an existing file during copying. */
+internal fun publishPhoneFile(target: File, overwrite: Boolean, write: (File) -> Unit) {
+    val temporary = File.createTempFile(".agclio-copy-", ".part", target.absoluteFile.parentFile)
+    try {
+        write(temporary)
+        if (overwrite) {
+            // Rename within the same directory atomically; no delete-and-retry fallback.
+            Files.move(temporary.toPath(), target.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        } else {
+            Files.move(temporary.toPath(), target.toPath())
+        }
+    } finally {
+        Files.deleteIfExists(temporary.toPath())
+    }
 }
 
 /** This phone's storage (shared storage, SD cards, the app's own folders), read and changed directly. */
@@ -244,48 +292,103 @@ object PhoneSource : ExplorerSource {
         if (f.renameTo(to)) FsResult(true, to.absolutePath) else FsResult(false, error = "无法重命名 ${f.name}")
     }
 
-    override suspend fun transfer(sources: List<String>, targetDir: String, move: Boolean, conflict: ConflictPolicy): FsResult = withContext(Dispatchers.IO) {
+    private fun existsEntry(file: File): Boolean = Files.exists(file.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)
+
+    // A directory overwrite merges as before; each file is committed independently.
+    private fun copyTreeSafely(src: File, to: File, overwrite: Boolean, checkActive: () -> Unit) {
+        checkActive()
+        if (existsEntry(to) && (!overwrite || src.isDirectory != to.isDirectory))
+            throw IOException("源与目标冲突，未覆盖目标：${to.name}")
+        if (src.isDirectory) {
+            if (!existsEntry(to)) Files.createDirectory(to.toPath())
+            for (child in src.listFiles() ?: throw IOException("无法读取 ${src.name}")) {
+                copyTreeSafely(child, File(to, child.name), overwrite, checkActive)
+            }
+        } else {
+            publishPhoneFile(to, overwrite) { temporary ->
+                val length = src.length()
+                val modified = src.lastModified()
+                var copied = 0L
+                src.inputStream().use { input ->
+                    temporary.outputStream().use { out ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            checkActive()
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            out.write(buffer, 0, count)
+                            copied += count
+                        }
+                        if (copied != length || src.length() != length || src.lastModified() != modified)
+                            throw IOException("源文件在复制期间发生变化：${src.name}")
+                        out.fd.sync()
+                    }
+                }
+                checkActive()
+            }
+        }
+    }
+
+    override suspend fun transfer(sources: List<String>, targetDir: String, move: Boolean, conflict: ConflictPolicy, overwriteNames: Set<String>?): FsResult = withContext(Dispatchers.IO) {
         val dest = resolve(targetDir)
         runCatching { requirePhonePath(dest) }.exceptionOrNull()?.let { return@withContext FsResult(false, error = it.message, failed = sources.size) }
+        val original = sources.map(::resolve)
+        val sameParent = original.map { it.parentFile?.canonicalFile == dest.canonicalFile }
+        val allocator = TransferTargetNames(
+            dest.list()?.toSet() ?: return@withContext FsResult(false, error = "无法打开目标文件夹", failed = sources.size),
+            original.map { it.name }.toSet(), original.filterIndexed { index, _ -> sameParent[index] }.map { it.name }.toSet(), overwriteNames
+        )
+        val targets = original.mapIndexed { index, src ->
+            runCatching {
+                if (move && sameParent[index]) null
+                else allocator.allocate(src.name, if (sameParent[index]) ConflictPolicy.RENAME else conflict)
+            }
+        }
         var done = 0
         var failed = 0
         var skipped = 0
+        val completed = mutableSetOf<String>()
         var error: String? = null
-        for (s in sources) {
-            coroutineContext.ensureActive()
-            val src = resolve(s)
-            var to = File(dest, src.name)
-            val invalid = runCatching { requirePhonePath(src); requirePhonePath(to) }.exceptionOrNull()
-            if (invalid != null) { failed++; error = invalid.message; continue }
-            if (to.absolutePath == src.absolutePath) {
-                if (move) { skipped++; continue }
-                to = uniqueFile(dest, src.name) // duplicate next to itself
-            } else if (to.exists()) {
-                when (conflict) {
-                    ConflictPolicy.SKIP -> { skipped++; continue }
-                    ConflictPolicy.RENAME -> to = uniqueFile(dest, src.name)
-                    ConflictPolicy.OVERWRITE -> {}
-                }
-            }
-            if (src.canonicalFile == to.canonicalFile || (src.isDirectory && to.canonicalFile.toPath().startsWith(src.canonicalFile.toPath()))) { failed++; error = "无法将文件复制到其自身或文件夹内部"; continue }
-            val ok = runCatching {
-                requirePhonePath(to)
+        val transferContext = coroutineContext
+        val checkActive = { transferContext.ensureActive() }
+        for ((index, src) in original.withIndex()) {
+            checkActive()
+            val ok = try {
+                val target = targets[index].getOrThrow()
+                if (target == null) { skipped++; continue }
+                val to = File(dest, target.name)
+                requirePhonePath(src); requirePhonePath(to)
+                if (src.canonicalFile == to.canonicalFile || (src.isDirectory && to.canonicalFile.toPath().startsWith(src.canonicalFile.toPath())))
+                    throw IOException("无法将文件复制到其自身或文件夹内部")
+                if (!target.overwrite && existsEntry(to))
+                    throw IOException("目标已出现同名文件，源文件已保留：${to.name}")
                 // Never retire a live source tree after an unverified copy.
                 if (move) {
-                    if (src.renameTo(to)) true else {
-                        error = "无法原子移动 " + src.name + "，源文件已保留；请先复制并核对，再删除源文件。"
-                        false
+                    if (target.overwrite) {
+                        if (!src.renameTo(to))
+                            throw IOException("无法原子移动 ${src.name}，源文件已保留；请先复制并核对，再删除源文件。")
+                    } else {
+                        // Default NIO move has no-replace semantics, but can copy/delete across
+                        // filesystems. Keep the original same-volume-only move contract.
+                        if (Files.getFileStore(src.absoluteFile.parentFile.toPath()) != Files.getFileStore(dest.toPath()))
+                            throw IOException("无法跨存储卷原子移动 ${src.name}，源文件已保留；请先复制并核对，再删除源文件。")
+                        Files.move(src.toPath(), to.toPath())
                     }
                 } else {
-                    if (to.exists() && src.isDirectory != to.isDirectory)
-                        throw java.io.IOException("源与目标类型不一致，未覆盖目标。")
-                    require(src.walkTopDown().onFail { _, error -> throw error }.none { java.nio.file.Files.isSymbolicLink(it.toPath()) }) { "不支持复制包含符号链接的目录" }
-                    src.copyRecursively(to, overwrite = conflict == ConflictPolicy.OVERWRITE)
+                    require(src.walkTopDown().onFail { _, failure -> throw failure }.none { Files.isSymbolicLink(it.toPath()) }) { "不支持复制包含符号链接的目录" }
+                    copyTreeSafely(src, to, target.overwrite, checkActive)
                 }
-            }.getOrElse { e -> error = e.message; false }
-            if (ok) done++ else { failed++; if (error == null) error = "无法${if (move) "移动" else "复制"} ${src.name}" }
+                true
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                error = failure.message
+                false
+            }
+            if (ok) { done++; completed += sources[index] }
+            else { failed++; if (error == null) error = "无法${if (move) "移动" else "复制"} ${src.name}" }
         }
-        FsResult(failed == 0, dest.absolutePath, error, failed, done, skipped = skipped)
+        FsResult(failed == 0, dest.absolutePath, error, failed, done, completedPaths = completed, skipped = skipped)
     }
 
     override suspend fun delete(paths: List<String>): FsResult = withContext(Dispatchers.IO) {
@@ -568,6 +671,7 @@ object CrossTransfer {
         destDir: String,
         move: Boolean,
         policy: ConflictPolicy,
+        overwriteNames: Set<String>? = null,
         onProgress: (Float) -> Unit
     ): FsResult {
         // Cross-device protocols do not expose transactional source deletion.
@@ -578,29 +682,19 @@ object CrossTransfer {
         val existing = (if (to == ExplorerSide.BRIDGE) FileExplorerApi.listScoped(destDir, bridgeScope, destMarker)
             else PhoneSource.listForTransfer(destDir)).getOrElse { return FsResult(false, error = it.message ?: "无法打开目标文件夹") }
         val destPath = existing.path
-        val taken = existing.entries.map { it.name }.toMutableSet()
-        // the name each selected item gets there
+        val allocator = TransferTargetNames(existing.entries.map { it.name }.toSet(),
+            items.map { it.name }.toSet(), overwriteNames = overwriteNames)
         val topNames = linkedMapOf<String, String>()
+        val overwriteTops = mutableSetOf<String>()
         var skipped = 0
         for (e in items) {
             if (!validName(e.name) || e.symlink) return FsResult(false, error = "不支持跨设备传输符号链接或无效路径。", failed = items.size)
-            val name = when {
-                e.name !in taken -> e.name
-                policy == ConflictPolicy.SKIP -> { skipped++; null }
-                policy == ConflictPolicy.OVERWRITE -> e.name
-                else -> {
-                    val stem = e.name.substringBeforeLast('.', e.name)
-                    val ext = if (e.isDir) "" else e.name.substringAfterLast('.', "").let { if (it.isEmpty() || it == e.name) "" else ".$it" }
-                    val base = if (e.isDir) e.name else stem
-                    var i = 2
-                    var n = "$base ($i)$ext"
-                    while (n in taken) { i++; n = "$base ($i)$ext" }
-                    n
-                }
-            } ?: continue
-            if (name in topNames.values) return FsResult(false, error = "多个源文件映射到同一个目标名称。", failed = items.size)
-            taken += name
-            topNames[e.path] = name
+            val target = try { allocator.allocate(e.name, policy) } catch (failure: IOException) {
+                return FsResult(false, error = failure.message, failed = items.size)
+            }
+            if (target == null) { skipped++; continue }
+            topNames[e.path] = target.name
+            if (target.overwrite) overwriteTops += target.name
         }
         val sourceMarker = if (from == ExplorerSide.BRIDGE) com.agclio.data.local.RustPublicServices.homeMutationMarker(items.map { it.path }) else null
         val plan = try { plan(from, items, topNames, bridgeScope, sourceMarker) } catch (e: Exception) {
@@ -620,6 +714,7 @@ object CrossTransfer {
                 return FsResult(false, destPath, "连接已切换，传输已停止。", failed = items.size)
             val target = "${destPath.trimEnd('/')}/${it.rel}"
             val top = it.rel.substringBefore('/')
+            val overwrite = top in overwriteTops
             // A failed parent creation must not publish descendants into an
             // existing directory that the user did not choose to overwrite.
             if (top in failedTops) continue
@@ -630,12 +725,12 @@ object CrossTransfer {
                     error = "目标路径包含符号链接，已跳过。"
                     false
                 } else if (it.isDir) {
-                    localTarget.mkdirs() || (policy == ConflictPolicy.OVERWRITE && localTarget.isDirectory)
+                    localTarget.mkdirs() || (overwrite && localTarget.isDirectory)
                 } else {
                     val base = sent
                     val r = FileExplorerApi.downloadScoped(it.src, localTarget,
                         sourceMarker,
-                        editorScope = bridgeScope, overwrite = policy == ConflictPolicy.OVERWRITE) { d, _ ->
+                        editorScope = bridgeScope, overwrite = overwrite) { d, _ ->
                         onProgress(((base + d).toFloat() / total).coerceIn(0f, 1f))
                     }
                     if (!r.ok) error = r.error
@@ -646,11 +741,11 @@ object CrossTransfer {
                     val parent = target.substringBeforeLast('/')
                     val r = FileExplorerApi.createScoped(parent, target.substringAfterLast('/'), true, bridgeScope, destMarker)
                     // already there (overwrite into an existing folder) is fine
-                    r.ok || (policy == ConflictPolicy.OVERWRITE && FileExplorerApi.listScoped(target, bridgeScope, destMarker).isSuccess)
+                    r.ok || (overwrite && FileExplorerApi.listScoped(target, bridgeScope, destMarker).isSuccess)
                 } else {
                     val f = File(it.src)
                     val base = sent
-                    val r = FileExplorerApi.uploadScoped({ FileInputStream(f) }, f.length(), target, if (policy == ConflictPolicy.OVERWRITE) "overwrite" else "fail", bridgeScope, destMarker) { d ->
+                    val r = FileExplorerApi.uploadScoped({ FileInputStream(f) }, f.length(), target, if (overwrite) "overwrite" else "fail", bridgeScope, destMarker) { d ->
                         onProgress(((base + d).toFloat() / total).coerceIn(0f, 1f))
                     }
                     if (!r.ok) error = r.error

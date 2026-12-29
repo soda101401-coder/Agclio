@@ -200,9 +200,9 @@ internal fun IncomingShareHost(
 ) {
     val incomingFiles by com.agclio.data.files.IncomingShare.pending.collectAsStateWithLifecycle()
     val shareScope = rememberCoroutineScope()
-    incomingFiles?.let { items ->
-        com.agclio.ui.files.IncomingShareDialog(
-            items = items,
+    incomingFiles?.let { batch ->
+        key(batch.id) { com.agclio.ui.files.IncomingShareDialog(
+            items = batch.items,
             onOpenInEditor = onOpenInEditor,
             onPreviewMarkdown = { item -> item.uri?.let { chatViewModel.loadMarkdownFromUri(context, it) } },
             onOpenSavedInIde = { path, name, size ->
@@ -224,7 +224,7 @@ internal fun IncomingShareHost(
                 com.agclio.data.files.ExplorerNav.open("screen", folder)
                 onNavigateToRoute(AppRoute.Files)
             },
-            onDismiss = { com.agclio.data.files.IncomingShare.clear() }
-        )
+            onDismiss = { com.agclio.data.files.IncomingShare.consume(batch.id) }
+        ) }
     }
 }

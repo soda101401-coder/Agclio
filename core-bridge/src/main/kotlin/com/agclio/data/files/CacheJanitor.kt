@@ -49,6 +49,28 @@ object CacheJanitor {
 
     @Volatile private var lastRun = 0L
 
+    // A share chooser provides no callback proving every receiving app has finished reading.
+    // Keep its staged directory through the existing transfer age window, not forever.
+    private val activeShareBatches = mutableSetOf<File>()
+
+    @Synchronized
+    fun beginShareBatch(explorerCache: File): File =
+        File(explorerCache, "share-${java.util.UUID.randomUUID()}").absoluteFile.also {
+            check(it.mkdirs()) { "无法创建分享缓存" }
+            activeShareBatches += it
+        }
+
+    @Synchronized
+    fun finishShareBatch(directory: File, handedOff: Boolean, now: Long = System.currentTimeMillis()) {
+        if (!activeShareBatches.remove(directory.absoluteFile)) return
+        if (handedOff) directory.setLastModified(now) else directory.deleteRecursively()
+    }
+
+    private fun isHeldShareBatch(directory: File, now: Long): Boolean =
+        directory.absoluteFile in activeShareBatches ||
+            (directory.parentFile?.name == "explorer_open" && directory.name.startsWith("share-") &&
+                now - directory.lastModified() <= MAX_AGE_MS)
+
     data class StorageBreakdown(
         val agentPersistentBytes: Long,
         val chatAttachmentsBytes: Long,
@@ -118,7 +140,7 @@ object CacheJanitor {
         (PREVIEW_FOLDERS + TRANSFER_FOLDERS).forEach { folder ->
             val dir = File(cacheDir, folder)
             if (!dir.isDirectory) return@forEach
-            dir.walkBottomUp().forEach { entry ->
+            dir.walkBottomUp().onEnter { !isHeldShareBatch(it, now) }.forEach { entry ->
                 if (entry.isFile) {
                     if (!entry.name.endsWith(".part")) managedFiles.add(entry to entry.lastModified())
                 } else if (entry != dir && entry.isDirectory) {
@@ -151,7 +173,7 @@ object CacheJanitor {
         if (!dir.isDirectory) return
         val directories = mutableListOf<File>()
         val files = mutableListOf<Pair<File, Long>>()
-        for (entry in dir.walkBottomUp()) {
+        for (entry in dir.walkBottomUp().onEnter { !isHeldShareBatch(it, now) }) {
             if (entry.isDirectory && entry != dir) {
                 directories.add(entry)
             } else if (entry.isFile) {
@@ -252,17 +274,17 @@ object CacheJanitor {
             TRANSFER_FOLDERS.forEach { folder ->
                 val dir = File(cacheDir, folder)
                 if (!dir.exists()) return@forEach
-                if (!skipActiveCliCache) {
+                if (!skipActiveCliCache && folder != "explorer_open") {
                     reclaimed += safeDirSize(dir)
                     dir.deleteRecursively()
                 } else {
-                    dir.walkBottomUp().forEach { entry ->
+                    dir.walkBottomUp().onEnter { !isHeldShareBatch(it, now) }.forEach { entry ->
                         if (entry.isFile && !isRecentlyModified(entry)) {
                             val sz = entry.length()
                             if (entry.delete()) reclaimed += sz
                         }
                     }
-                    pruneEmptyDirs(dir)
+                    pruneEmptyDirs(dir, now)
                 }
             }
             // Keep agent-xdg-cache root directory intact (it may be bind-mounted into Linux).
@@ -316,9 +338,9 @@ object CacheJanitor {
         return reclaimed
     }
 
-    private fun pruneEmptyDirs(root: File) {
+    private fun pruneEmptyDirs(root: File, now: Long = System.currentTimeMillis()) {
         if (!root.isDirectory) return
-        root.walkBottomUp().forEach { entry ->
+        root.walkBottomUp().onEnter { !isHeldShareBatch(it, now) }.forEach { entry ->
             if (entry.isDirectory && entry != root && entry.list().isNullOrEmpty()) {
                 entry.delete()
             }

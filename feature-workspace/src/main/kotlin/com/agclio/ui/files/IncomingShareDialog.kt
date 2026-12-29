@@ -69,7 +69,7 @@ fun IncomingShareDialog(
     val single = items.singleOrNull()
     val totalSize = items.sumOf { it.size.coerceAtLeast(0) }
 
-    fun save(folder: String, singleName: String?) {
+    fun save(folder: String, singleName: String?, overwrite: Boolean = false) {
         scope.launch {
             val saved = mutableListOf<String>()
             val failed = mutableListOf<String>()
@@ -84,10 +84,11 @@ fun IncomingShareDialog(
                     },
                     length = item.size,
                     targetPath = "${folder.trimEnd('/')}/$name",
-                    conflict = "rename"
+                    conflict = incomingShareConflict(singleName != null, overwrite)
                 ) { sent -> if (item.size > 0) step = ShareStep.Saving(i, items.size, name, (sent.toFloat() / item.size).coerceIn(0f, 1f)) }
                 val savedPath = r.path
-                if (r.ok && savedPath != null) saved += savedPath else failed += "$name：${r.error ?: "失败"}"
+                if (r.ok && incomingShareSavedPath(savedPath, if (singleName == null) null else name) != null) saved += requireNotNull(savedPath)
+                else failed += "$name：${r.error ?: "未确认保存路径"}"
             }
             step = ShareStep.Saved(folder, saved, failed)
         }
@@ -100,7 +101,7 @@ fun IncomingShareDialog(
                     stateKey = "import",
                     title = stringResource(R.string.workspace_file_save_shared),
                     saveFileName = single.name,
-                    onSave = { folder, name -> save(folder, name) },
+                    onSave = { folder, name, overwrite -> save(folder, name, overwrite) },
                     showClipboard = false,
                     onDismiss = { step = ShareStep.Choose }
                 )
@@ -402,3 +403,9 @@ private fun ShareOption(icon: ImageVector, title: String, subtitle: String? = nu
         onClick = onClick
     )
 }
+
+internal fun incomingShareConflict(singleTarget: Boolean, overwrite: Boolean): String =
+    if (!singleTarget) "rename" else if (overwrite) "overwrite" else "fail"
+
+internal fun incomingShareSavedPath(receipt: String?, exactName: String?): String? =
+    receipt?.takeIf { it.isNotBlank() && (exactName == null || it.substringAfterLast('/') == exactName) }

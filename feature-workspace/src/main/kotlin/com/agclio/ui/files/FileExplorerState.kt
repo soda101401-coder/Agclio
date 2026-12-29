@@ -110,7 +110,7 @@ internal class FileExplorerState(
     onConfirmFolder: ((String) -> Unit)?,
     onPickFile: ((ExplorerEntry) -> Unit)?,
     onPickFiles: ((List<ExplorerEntry>) -> Unit)?,
-    onSave: ((folder: String, name: String) -> Unit)?,
+    onSave: ((folder: String, name: String, overwrite: Boolean) -> Unit)?,
     onOpenedInIde: (() -> Unit)?,
     onOpenFolderInIde: ((String) -> Unit)?,
     onProjectCreated: ((ProjectItem) -> Unit)?,
@@ -124,7 +124,7 @@ internal class FileExplorerState(
     var onConfirmFolder: ((String) -> Unit)? = onConfirmFolder
     var onPickFile: ((ExplorerEntry) -> Unit)? = onPickFile
     var onPickFiles: ((List<ExplorerEntry>) -> Unit)? = onPickFiles
-    var onSave: ((folder: String, name: String) -> Unit)? = onSave
+    var onSave: ((folder: String, name: String, overwrite: Boolean) -> Unit)? = onSave
     var onOpenedInIde: (() -> Unit)? = onOpenedInIde
     var onOpenFolderInIde: ((String) -> Unit)? = onOpenFolderInIde
     var onProjectCreated: ((ProjectItem) -> Unit)? = onProjectCreated
@@ -252,7 +252,7 @@ internal class FileExplorerState(
     var notText by mutableStateOf<Pair<ExplorerEntry, String>?>(null)
     var markdownDoc by mutableStateOf<Pair<String, String>?>(null)
     var imageView by mutableStateOf<Pair<String, String>?>(null)
-    var confirmOverwrite by mutableStateOf<String?>(null)
+    var confirmOverwrite by mutableStateOf<PendingSave?>(null)
     var nativePreview by mutableStateOf<NativeArtifactPreview?>(null)
 
     val pickingFolder: Boolean
@@ -569,17 +569,7 @@ internal class FileExplorerState(
     }
 
     /** "Share" in the Open with sheet: sends the file to another app. */
-    fun shareOne(e: ExplorerEntry) {
-        if (busy != null) return
-        scope.launch {
-            busy = context.getString(R.string.workspace_file_prepare, e.name)
-            busyProgress = null
-            val uri = FileOpener.uriFor(context, e.path, e.size, local = side == ExplorerSide.PHONE) { busyProgress = it }
-            busy = null
-            uri.onSuccess { FileOpener.share(context, listOf(it to e.name))?.let(::snack) }
-                .onFailure { snack(it.message ?: context.getString(R.string.workspace_file_could_not_share, e.name)) }
-        }
-    }
+    fun shareOne(e: ExplorerEntry) = shareEntries(listOf(e))
 
     fun openInIde(e: ExplorerEntry, force: Boolean = false) {
         scope.launch {
@@ -672,7 +662,8 @@ internal class FileExplorerState(
         move: Boolean,
         policy: ConflictPolicy?,
         from: ExplorerSide = side,
-        to: ExplorerSide = side
+        to: ExplorerSide = side,
+        overwriteNames: Set<String>? = null
     ) {
         if (items.isEmpty()) return
         val connection = com.agclio.data.local.RustPublicServices.editorConnectionScope()
@@ -686,13 +677,16 @@ internal class FileExplorerState(
             val across = from != to
             if (!stillCurrent()) { snack("文件所属环境已切换，请重新选择。"); return@launch }
             if (policy == null) {
-                val destNames = if (dest == path && to == side) entries.map { it.name }.toSet()
-                else ExplorerSource.of(to).list(dest).getOrNull()?.entries?.map { it.name }?.toSet().orEmpty()
-                val clashes = items.filter { it.name in destNames && (across || parentOf(it.path) != dest.trimEnd('/')) }
+                val listing = ExplorerSource.of(to).list(dest).getOrElse {
+                    snack(it.message ?: "无法打开目标文件夹")
+                    return@launch
+                }
+                val destNames = listing.entries.map { it.name }.toSet()
+                val clashes = items.filter { it.name in destNames && (across || parentOf(it.path) != dest.trimEnd('/')) }.map { it.name }.distinct()
                 if (clashes.isNotEmpty()) {
-                    conflict = PendingConflict(clashes.map { it.name }, move) { p ->
+                    conflict = PendingConflict(clashes, move) { p ->
                         conflict = null
-                        if (stillCurrent()) transfer(items, dest, move, p, from, to)
+                        if (stillCurrent()) transfer(items, dest, move, p, from, to, clashes.toSet())
                         else snack("文件所属环境已切换，请重新选择。")
                     }
                     return@launch
@@ -704,9 +698,9 @@ internal class FileExplorerState(
             val streaming = !across && rustFileProgress(to)
             runOp(if (move) context.getString(R.string.workspace_file_moving, noun, where) else context.getString(R.string.workspace_file_copying, noun, where), {
                 if (!stillCurrent()) FsResult(false, error = "文件所属环境已切换，请重新选择。")
-                else if (across) CrossTransfer.run(from, items, dest, move, policy ?: ConflictPolicy.RENAME) { busyProgress = it }
-                else if (streaming) FileExplorerApi.transfer(items.map { it.path }, dest, move, policy ?: ConflictPolicy.RENAME, fileProgress())
-                else ExplorerSource.of(to).transfer(items.map { it.path }, dest, move, policy ?: ConflictPolicy.RENAME)
+                else if (across) CrossTransfer.run(from, items, dest, move, policy ?: ConflictPolicy.RENAME, overwriteNames) { busyProgress = it }
+                else if (streaming) FileExplorerApi.transfer(items.map { it.path }, dest, move, policy ?: ConflictPolicy.RENAME, fileProgress(), overwriteNames)
+                else ExplorerSource.of(to).transfer(items.map { it.path }, dest, move, policy ?: ConflictPolicy.RENAME, overwriteNames)
             }, cancelable = streaming) { r ->
                 if (r.ok) {
                     if (ExplorerClipboard.entries.map { it.path }.toSet() == items.map { it.path }.toSet()) ExplorerClipboard.clear()
@@ -730,23 +724,18 @@ internal class FileExplorerState(
     }
 
     fun shareEntries(items: List<ExplorerEntry>) {
+        if (busy != null) return
         val files = items.filter { !it.isDir }
         if (files.isEmpty()) { snack(context.getString(R.string.workspace_file_folder_share)); return }
         val local = side == ExplorerSide.PHONE
         scope.launch {
             busy = context.getString(R.string.workspace_file_preparing_share)
-            val uris = try {
-                files.map { f ->
-                    val uri = FileOpener.uriFor(context, f.path, f.size, local = local).getOrElse {
-                        snack(context.getString(R.string.workspace_file_could_not_share, f.name))
-                        return@launch
-                    }
-                    uri to f.name
-                }
+            try {
+                FileOpener.shareFiles(context, files, local) { busyProgress = it }?.let(::snack)
             } finally {
                 busy = null
+                busyProgress = null
             }
-            FileOpener.share(context, uris)?.let(::snack)
         }
     }
 

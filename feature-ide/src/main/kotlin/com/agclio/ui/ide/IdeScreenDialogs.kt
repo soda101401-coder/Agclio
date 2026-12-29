@@ -251,7 +251,7 @@ internal fun IdeScreenDialogs(
             initialPath = initialSavePath,
             title = stringResource(R.string.workspace_ide_save_as, tabToSave.name),
             saveFileName = tabToSave.name,
-            onSave = { folderPath, fileName ->
+            onSave = { folderPath, fileName, _ ->
                 val cleanFolder = folderPath.trim().trimEnd('/')
                 val cleanFileName = fileName.trim().trimStart('/').trimEnd('/').ifBlank { "file.txt" }
                 val fullPath = if (cleanFolder.isBlank() || cleanFolder == "~") {

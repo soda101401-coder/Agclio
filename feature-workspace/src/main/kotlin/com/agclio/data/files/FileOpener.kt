@@ -35,7 +35,7 @@ object FileOpener {
     suspend fun materialize(context: Context, path: String, size: Long = -1, local: Boolean = false, onProgress: (Float) -> Unit = {}): Result<File> =
         materializeScoped(context, path, if (local) null else com.agclio.data.local.RustPublicServices.homeMutationMarker(listOf(path)), size, local, onProgress)
 
-    suspend fun materializeScoped(context: Context, path: String, homeMarker: String?, size: Long = -1, local: Boolean = false, onProgress: (Float) -> Unit = {}, editorScope: String? = null): Result<File> {
+    suspend fun materializeScoped(context: Context, path: String, homeMarker: String?, size: Long = -1, local: Boolean = false, onProgress: (Float) -> Unit = {}, editorScope: String? = null, shareBatch: File? = null): Result<File> {
         if (editorScope != null && editorScope != com.agclio.data.local.RustPublicServices.editorConnectionScope())
             return Result.failure(java.io.IOException("编辑器所属连接已切换，请重新打开文件。"))
         val source = File(path)
@@ -45,8 +45,8 @@ object FileOpener {
         } else if (shared != null) {
             shared
         } else {
-            trimCache(context)
-            val dir = File(cacheDir(context), java.util.UUID.randomUUID().toString()).apply { mkdirs() }
+            if (shareBatch == null) trimCache(context)
+            val dir = File(shareBatch ?: cacheDir(context), java.util.UUID.randomUUID().toString()).apply { mkdirs() }
             val dest = File(dir, source.name.ifBlank { "file" })
             try {
                 val res = FileExplorerApi.downloadScoped(path, dest, homeMarker, editorScope) { done, total ->
@@ -97,6 +97,31 @@ object FileOpener {
             }
         } catch (e: Exception) {
             e.message ?: context.getString(R.string.native_could_not_open, name)
+        }
+    }
+
+    /** Prepare an entire share under one cache hold, then hand off all URIs together. */
+    suspend fun shareFiles(context: Context, files: List<ExplorerEntry>, local: Boolean, onProgress: (Float) -> Unit = {}): String? {
+        var batch: File? = null
+        var handedOff = false
+        try {
+            trimCache(context)
+            val staging = CacheJanitor.beginShareBatch(cacheDir(context))
+            batch = staging
+            val uris = files.mapIndexed { index, entry ->
+                val marker = if (local) null else com.agclio.data.local.RustPublicServices.homeMutationMarker(listOf(entry.path))
+                val file = materializeScoped(context, entry.path, marker, entry.size, local,
+                    onProgress = { onProgress((index + it) / files.size) }, shareBatch = staging)
+                    .getOrElse { return context.getString(R.string.workspace_file_could_not_share, entry.name) }
+                FileProvider.getUriForFile(context, authority(context), file) to entry.name
+            }
+            return share(context, uris).also { handedOff = it == null }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return e.message ?: context.getString(R.string.native_file_could_not_share)
+        } finally {
+            batch?.let { CacheJanitor.finishShareBatch(it, handedOff) }
         }
     }
 

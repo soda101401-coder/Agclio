@@ -44,12 +44,10 @@ object IncomingShare {
     private val deliveryScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val deliveryOrder = Mutex()
 
-    private val _pending = MutableStateFlow<List<IncomingItem>?>(null)
-    val pending: StateFlow<List<IncomingItem>?> = _pending.asStateFlow()
+    private val batches = IncomingShareQueue()
+    val pending: StateFlow<IncomingShareBatch?> = batches.pending
 
-    fun clear() {
-        _pending.value = null
-    }
+    fun consume(batchId: String) = batches.consume(batchId)
 
     /** Resolve providers off-main, without reordering deliveries or tying them to Activity recreation. */
     fun receive(context: Context, intent: Intent?, openConversation: (Uri) -> Unit) {
@@ -73,7 +71,7 @@ object IncomingShare {
                     items to items.singleOrNull()?.takeIf { isConversationFile(app, it) }?.uri
                 }
                 if (archive != null) openConversation(archive)
-                else _pending.value = items
+                else batches.enqueue(items)
             }
         }
     }
@@ -146,6 +144,28 @@ object IncomingShare {
         val base = subject?.trim()?.replace(Regex("[^A-Za-z0-9._-]+"), "-")?.trim('-')?.take(40)?.ifBlank { null } ?: "shared-$stamp"
         val name = if (base.contains('.')) base else "$base.${if (looksLikeCode) "txt" else "md"}"
         return IncomingItem(uri = null, name = name, mime = "text/plain", size = text.toByteArray().size.toLong(), text = text)
+    }
+}
+
+/** Separate deliveries can contain identical files; only the current batch ID can dismiss it. */
+data class IncomingShareBatch(val id: String, val items: List<IncomingItem>)
+
+internal class IncomingShareQueue {
+    private val waiting = ArrayDeque<IncomingShareBatch>()
+    private val _pending = MutableStateFlow<IncomingShareBatch?>(null)
+    val pending = _pending.asStateFlow()
+
+    @Synchronized
+    fun enqueue(items: List<IncomingItem>) {
+        waiting.addLast(IncomingShareBatch(java.util.UUID.randomUUID().toString(), items.toList()))
+        _pending.value = waiting.first()
+    }
+
+    @Synchronized
+    fun consume(batchId: String) {
+        if (waiting.firstOrNull()?.id != batchId) return
+        waiting.removeFirst()
+        _pending.value = waiting.firstOrNull()
     }
 }
 

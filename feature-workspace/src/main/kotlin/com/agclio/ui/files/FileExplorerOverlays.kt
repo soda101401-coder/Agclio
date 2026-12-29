@@ -297,14 +297,20 @@ internal fun FileExplorerOverlays(
         )
     }
 
-    state.confirmOverwrite?.let { name ->
+    state.confirmOverwrite?.let { pending ->
+        val name = pending.name
         DsConfirmDialog(
             title = stringResource(R.string.file_explorer_replace, name.toString()),
             message = stringResource(R.string.file_explorer_a_file_with_this_name_already_exists, folderName.toString()),
             confirmLabel = stringResource(R.string.file_explorer_replace_2),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
-            onConfirm = { state.confirmOverwrite = null; if (state.checkListing()) state.onSave?.invoke(state.path, name) },
+            onConfirm = {
+                state.confirmOverwrite = null
+                if (state.checkListing() && pending.folder == state.path && pending.generation == state.listingGeneration)
+                    state.onSave?.invoke(pending.folder, name, true)
+                else state.snack("目标文件夹已切换，请重新选择。")
+            },
             onDismiss = { state.confirmOverwrite = null }
         )
     }

@@ -22,7 +22,7 @@ internal fun rememberFileExplorerState(
     onConfirmFolder: ((String) -> Unit)?,
     onPickFile: ((ExplorerEntry) -> Unit)?,
     onPickFiles: ((List<ExplorerEntry>) -> Unit)?,
-    onSave: ((folder: String, name: String) -> Unit)?,
+    onSave: ((folder: String, name: String, overwrite: Boolean) -> Unit)?,
     onOpenedInIde: (() -> Unit)?,
     onOpenFolderInIde: ((String) -> Unit)?,
     onProjectCreated: ((ProjectItem) -> Unit)?,

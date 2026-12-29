@@ -267,7 +267,7 @@ internal fun FileExplorerBottomBar(
                             else PhoneSource.list(folder)
                             if (generation != state.listingGeneration || folder != state.path || !state.checkListing()) return@launch
                             result.onSuccess { listing ->
-                                if (listing.entries.any { it.name == n }) state.confirmOverwrite = n else saveAction(folder, n)
+                                if (listing.entries.any { it.name == n }) state.confirmOverwrite = PendingSave(folder, n, generation) else saveAction(folder, n, false)
                             }.onFailure { state.snack(it.message ?: "无法检查目标文件是否已存在。") }
                         }
                     }
@@ -595,3 +595,5 @@ internal fun FileExplorerFloatingBottomDock(
         }
     }
 }
+
+internal data class PendingSave(val folder: String, val name: String, val generation: Long)

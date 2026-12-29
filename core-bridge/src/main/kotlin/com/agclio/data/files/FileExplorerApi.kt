@@ -421,10 +421,12 @@ object FileExplorerApi {
 
     suspend fun transfer(
         sources: List<String>, targetDir: String, move: Boolean, conflict: ConflictPolicy,
-        onProgress: ((FsTransferProgress) -> Unit)? = null
+        onProgress: ((FsTransferProgress) -> Unit)? = null,
+        overwriteNames: Set<String>? = null
     ): FsResult {
         val payload = JSONObject().put("sources", JSONArray(sources)).put("targetDir", targetDir)
             .put("move", move).put("conflict", conflict.wire)
+        if (overwriteNames != null) payload.put("overwriteNames", JSONArray(overwriteNames))
         if (onProgress == null) {
             return post("/api/fs/transfer", payload).let { (c, o) -> batch(c, o, sources.size) }
         }

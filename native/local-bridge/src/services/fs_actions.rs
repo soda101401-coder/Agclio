@@ -3,7 +3,7 @@ use super::{fs::FsState, fs_stream::{c_name, open_at, parent_and_name}};
 use axum::{body::Body, extract::State, http::{header, HeaderMap, StatusCode}, response::{IntoResponse, Response}, Json};
 use serde::Deserialize;
 use serde_json::json;
-use std::{ffi::{CString, OsStr}, fs::{self, File}, io::{self, Read, Write}, os::{fd::AsRawFd, unix::{ffi::OsStrExt, fs::{MetadataExt, PermissionsExt}}}, path::Path};
+use std::{collections::HashSet, ffi::{CString, OsStr}, fs::{self, File}, io::{self, Read, Write}, os::{fd::AsRawFd, unix::{ffi::OsStrExt, fs::{MetadataExt, PermissionsExt}}}, path::Path};
 
 fn bad(message: &str) -> io::Error { io::Error::new(io::ErrorKind::InvalidInput, message) }
 fn valid_name(name: &str) -> io::Result<CString> {
@@ -291,6 +291,9 @@ pub struct TransferReq {
     moving: bool,
     #[serde(default = "rename_policy")]
     conflict: String,
+    // Names shown in the client's replacement confirmation. Older clients
+    // omit this field and can replace targets present at the start of the batch.
+    overwrite_names: Option<HashSet<String>>,
 }
 fn rename_policy() -> String { "rename".into() }
 
@@ -369,7 +372,43 @@ fn retire_source(parent: &File, shown: &Path, name: &CString, before: &fs::Metad
     }
 }
 
-fn transfer_one(root: &Path, source: &str, dest: &File, req: &TransferReq, nodes: &mut usize, bytes: &mut u64, buffer: &mut Vec<u8>,
+/// Allocate every requested name before any mutation. A suffix must not take
+/// another selected item's original name, and an overwrite can only consume
+/// an existing, confirmed destination once, never a sibling source.
+fn transfer_targets(root: &Path, dest: &File, req: &TransferReq) -> io::Result<Vec<io::Result<Option<(CString, bool)>>>> {
+    let existing: HashSet<CString> = fs::read_dir(format!("/proc/self/fd/{}", dest.as_raw_fd()))?
+        .map(|entry| c_name(&entry?.file_name())).collect::<io::Result<_>>()?;
+    let source_names: Vec<_> = req.sources.iter().map(|source| {
+        let (parent, _, name) = parent_and_name(root, Path::new(source))?;
+        Ok((name, same_file(&parent, dest)?))
+    }).collect::<Vec<io::Result<(CString, bool)>>>();
+    let originals: HashSet<_> = source_names.iter().filter_map(|item| item.as_ref().ok().map(|(name, _)| name.clone())).collect();
+    let protected: HashSet<_> = source_names.iter().filter_map(|item| item.as_ref().ok().filter(|(_, same)| *same).map(|(name, _)| name.clone())).collect();
+    let mut reserved = HashSet::new();
+    Ok(source_names.into_iter().map(|item| {
+        let (name, same_parent) = item?;
+        if same_parent && req.moving { return Ok(None); }
+        let policy = if same_parent { "rename" } else { req.conflict.as_str() };
+        let confirmed = req.overwrite_names.as_ref().is_none_or(|names| name.to_str().is_ok_and(|n| names.contains(n)));
+        if !reserved.contains(&name) && !protected.contains(&name) {
+            let present = existing.contains(&name);
+            if !present || (policy == "overwrite" && confirmed) {
+                reserved.insert(name.clone());
+                return Ok(Some((name, present)));
+            }
+        }
+        if policy == "skip" { return Ok(None); }
+        for i in 2..=10_000 {
+            let candidate = unique_name(&name, i)?;
+            if !existing.contains(&candidate) && !originals.contains(&candidate) && reserved.insert(candidate.clone()) {
+                return Ok(Some((candidate, false)));
+            }
+        }
+        Err(io::Error::other("could not reserve destination name"))
+    }).collect())
+}
+
+fn transfer_one(root: &Path, source: &str, dest: &File, req: &TransferReq, target: Option<(CString, bool)>, nodes: &mut usize, bytes: &mut u64, buffer: &mut Vec<u8>,
     progress: &mut impl FnMut(u64) -> io::Result<()>, validate_target: &impl Fn(&Path) -> io::Result<()>) -> io::Result<serde_json::Value> {
     progress(0)?;
     let (parent, shown, name) = parent_and_name(root, Path::new(source))?;
@@ -378,11 +417,10 @@ fn transfer_one(root: &Path, source: &str, dest: &File, req: &TransferReq, nodes
     let metadata = input.metadata()?;
     if !metadata.is_file() && !metadata.is_dir() { return Err(bad("unsupported file type")); }
     if metadata.is_dir() && inside(&input, dest)? { return Err(bad("cannot put a folder inside itself")); }
-    let same_parent = same_file(&parent, dest)?;
-    if same_parent && req.moving {
-        return Ok(json!({"source": source, "target": source, "skipped": true}));
-    }
-    let policy = if same_parent { "rename" } else { req.conflict.as_str() };
+    let Some((candidate, overwrite)) = target else {
+        let target = Path::new(&req.target_dir).join(original);
+        return Ok(json!({"source": source, "target": target.to_string_lossy(), "skipped": true}));
+    };
     let mut stage = None;
     let mut snapshot = None;
     let payload = CString::new("payload").unwrap();
@@ -391,58 +429,50 @@ fn transfer_one(root: &Path, source: &str, dest: &File, req: &TransferReq, nodes
         copy_opened_with(input.try_clone()?, &prepared.dir, OsStr::new("payload"), 0, nodes, bytes, buffer, progress)?;
         stage = Some(prepared);
     }
-    for i in 1..=10_000 {
+    progress(0)?;
+    let target = Path::new(&req.target_dir).join(OsStr::from_bytes(candidate.as_bytes()));
+    validate_target(&target)?;
+    let mut result = if let Some(prepared) = &stage {
+        rename_entry(&prepared.dir, &payload, dest, &candidate, overwrite)
+    } else {
+        rename_entry(&parent, &name, dest, &candidate, overwrite)
+    };
+    if req.moving && stage.is_none() && result.as_ref().err().and_then(io::Error::raw_os_error) == Some(libc::EXDEV) {
+        let before = move_file_metadata(&input)?;
+        verify_source(&parent, &name, &before, true)?;
+        let prepared = Stage::new(dest)?;
+        copy_opened_with(input.try_clone()?, &prepared.dir, OsStr::new("payload"), 0, nodes, bytes, buffer, progress)?;
+        let copied = open_at(&prepared.dir, OsStr::new("payload"), libc::O_RDONLY | libc::O_NONBLOCK, 0)?;
+        let meta = copied.metadata()?;
+        if meta.uid() != before.uid() || meta.gid() != before.gid() || meta.mode() & 0o777 != before.mode() & 0o777 {
+            return Err(bad("destination cannot preserve file ownership or permissions; source retained"));
+        }
+        let times = [
+            libc::timespec { tv_sec: before.atime() as _, tv_nsec: before.atime_nsec() as _ },
+            libc::timespec { tv_sec: before.mtime() as _, tv_nsec: before.mtime_nsec() as _ },
+        ];
+        checked(unsafe { libc::futimens(copied.as_raw_fd(), times.as_ptr()) })?;
+        copied.sync_all()?;
+        verify_source(&parent, &name, &before, true)?;
         progress(0)?;
-        let candidate = unique_name(&name, i)?;
-        let overwrite = policy == "overwrite";
-        let target = Path::new(&req.target_dir).join(OsStr::from_bytes(candidate.as_bytes()));
-        validate_target(&target)?;
-        let mut result = if let Some(prepared) = &stage {
-            rename_entry(&prepared.dir, &payload, dest, &candidate, overwrite)
-        } else {
-            rename_entry(&parent, &name, dest, &candidate, overwrite)
-        };
-        if req.moving && stage.is_none() && result.as_ref().err().and_then(io::Error::raw_os_error) == Some(libc::EXDEV) {
-            let before = move_file_metadata(&input)?;
-            verify_source(&parent, &name, &before, true)?;
-            let prepared = Stage::new(dest)?;
-            copy_opened_with(input.try_clone()?, &prepared.dir, OsStr::new("payload"), 0, nodes, bytes, buffer, progress)?;
-            let copied = open_at(&prepared.dir, OsStr::new("payload"), libc::O_RDONLY | libc::O_NONBLOCK, 0)?;
-            let meta = copied.metadata()?;
-            if meta.uid() != before.uid() || meta.gid() != before.gid() || meta.mode() & 0o777 != before.mode() & 0o777 {
-                return Err(bad("destination cannot preserve file ownership or permissions; source retained"));
-            }
-            let times = [
-                libc::timespec { tv_sec: before.atime() as _, tv_nsec: before.atime_nsec() as _ },
-                libc::timespec { tv_sec: before.mtime() as _, tv_nsec: before.mtime_nsec() as _ },
-            ];
-            checked(unsafe { libc::futimens(copied.as_raw_fd(), times.as_ptr()) })?;
-            copied.sync_all()?;
-            verify_source(&parent, &name, &before, true)?;
-            progress(0)?;
-            result = rename_entry(&prepared.dir, &payload, dest, &candidate, overwrite);
-            snapshot = Some(before);
-            stage = Some(prepared);
-        }
-        match result {
-            Ok(()) => {
-                if let Some(before) = &snapshot {
-                    // Sync the published directory before removing the only
-                    // original. On failure, report both copies, never delete.
-                    let retired = dest.sync_all().and_then(|_| retire_source(&parent, &shown, &name, before, progress));
-                    if let Err(error) = retired {
-                        return Err(io::Error::other(format!("copied to {}; source not removed: {error}", target.display())));
-                    }
-                }
-                return Ok(json!({"source": source, "target": target.to_string_lossy()}));
-            }
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && policy == "skip" =>
-                return Ok(json!({"source": source, "target": Path::new(&req.target_dir).join(original).to_string_lossy(), "skipped": true})),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && policy == "rename" => continue,
-            Err(e) => return Err(e),
-        }
+        result = rename_entry(&prepared.dir, &payload, dest, &candidate, overwrite);
+        snapshot = Some(before);
+        stage = Some(prepared);
     }
-    Err(io::Error::other("could not reserve destination name"))
+    match result {
+        Ok(()) => {
+            if let Some(before) = &snapshot {
+                // Sync the published directory before removing the only
+                // original. On failure, report both copies, never delete.
+                let retired = dest.sync_all().and_then(|_| retire_source(&parent, &shown, &name, before, progress));
+                if let Err(error) = retired {
+                    return Err(io::Error::other(format!("copied to {}; source not removed: {error}", target.display())));
+                }
+            }
+            Ok(json!({"source": source, "target": target.to_string_lossy()}))
+        }
+        Err(e) => Err(e),
+    }
 }
 
 // The existing JSON contract remains available to clone publication and older clients.
@@ -466,6 +496,7 @@ pub(super) fn transfer_sync(source_root: &Path, target_root: &Path, req: Transfe
     }
     check_connected(sender)?;
     let dest = open_directory(target_root, Path::new(&req.target_dir))?;
+    let targets = transfer_targets(source_root, &dest, &req)?;
     let total = req.sources.len();
     let mut results = Vec::with_capacity(total);
     let mut failed = 0;
@@ -473,7 +504,7 @@ pub(super) fn transfer_sync(source_root: &Path, target_root: &Path, req: Transfe
     let mut bytes = 8u64 << 30;
     let mut copied = 0u64;
     let mut buffer = Vec::new();
-    for source in &req.sources {
+    for (source, target) in req.sources.iter().zip(targets) {
         check_connected(sender)?;
         let processed = results.len();
         let mut last = std::time::Instant::now();
@@ -491,7 +522,10 @@ pub(super) fn transfer_sync(source_root: &Path, target_root: &Path, req: Transfe
             }
             Ok(())
         };
-        let result = transfer_one(source_root, source, &dest, &req, &mut nodes, &mut bytes, &mut buffer, &mut progress, &validate_target);
+        let result = match target {
+            Ok(target) => transfer_one(source_root, source, &dest, &req, target, &mut nodes, &mut bytes, &mut buffer, &mut progress, &validate_target),
+            Err(error) => Err(error),
+        };
         check_connected(sender)?;
         match result {
             Ok(value) => results.push(value),
@@ -532,4 +566,47 @@ pub(super) async fn progress_job(headers: HeaderMap,
         .header(header::CACHE_CONTROL, "no-store")
         .body(Body::from_stream(stream))
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+#[cfg(test)]
+mod transfer_batch_tests {
+    use super::*;
+
+    #[test]
+    fn overwrite_allocates_distinct_targets_before_moving() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for folder in ["a", "b", "c", "dest"] {
+            fs::create_dir(root.join(folder)).unwrap();
+        }
+        for (path, content) in [("a/x.txt", "A"), ("b/x.txt", "B"), ("c/x (2).txt", "C"), ("dest/x.txt", "old")] {
+            fs::write(root.join(path), content).unwrap();
+        }
+        let request = serde_json::from_value(json!({
+            "sources": [root.join("a/x.txt"), root.join("b/x.txt"), root.join("c/x (2).txt")],
+            "targetDir": root.join("dest"), "move": true, "conflict": "overwrite", "overwriteNames": ["x.txt"]
+        })).unwrap();
+        let receipt = transfer_sync(root, root, request, None, |_| Ok(())).unwrap();
+        assert_eq!(receipt["failed"], 0);
+        assert_eq!(fs::read(root.join("dest/x.txt")).unwrap(), b"A");
+        assert_eq!(fs::read(root.join("dest/x (3).txt")).unwrap(), b"B");
+        assert_eq!(fs::read(root.join("dest/x (2).txt")).unwrap(), b"C");
+    }
+
+    #[test]
+    fn newly_created_unconfirmed_target_never_replaces_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let src = root.join("x");
+        fs::write(&src, "source").unwrap();
+        fs::create_dir(root.join("dest")).unwrap();
+        let request = serde_json::from_value(json!({
+            "sources": [&src], "targetDir": root.join("dest"), "move": true,
+            "conflict": "overwrite", "overwriteNames": []
+        })).unwrap();
+        let receipt = transfer_sync(root, root, request, None, |target| fs::write(target, "late")).unwrap();
+        assert_eq!(receipt["failed"], 1);
+        assert_eq!(fs::read(&src).unwrap(), b"source");
+        assert_eq!(fs::read(root.join("dest/x")).unwrap(), b"late");
+    }
 }
