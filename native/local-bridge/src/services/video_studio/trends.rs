@@ -428,6 +428,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let state = VideoStudioState {
             home_dir: dir.path().to_path_buf(),
+            workspace_root: dir.path().to_path_buf(),
             store_dir: dir.path().join(".agclio").join("video-studio"),
             ws_hub: WsHub::new(),
             sessions: Arc::new(Mutex::new(HashMap::new())),

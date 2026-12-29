@@ -312,7 +312,8 @@ object LocalServerManager {
 
     fun initializeRustHost(context: Context) = initializeRustHostImpl(context)
 
-    internal suspend fun ensureRustHost(context: Context): RustLocalBridge.Session =
+    /** Await the same host for native provider operations, including explicit cold starts. */
+    suspend fun ensureRustHost(context: Context): RustLocalBridge.Session =
         ensureRustHostImpl(context)
 
     suspend fun prepareLocalChatHost(context: Context) {

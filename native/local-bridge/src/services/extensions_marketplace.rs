@@ -315,7 +315,7 @@ mod tests {
         let old_file = state.home_dir.join(".agclio/marketplace/installed_default.json");
         fs::write(&old_file, b"not a catalog").unwrap();
         let router: axum::Router =
-            super::super::routes(home.path().to_path_buf(), state.session_store.clone());
+            super::super::routes(home.path().to_path_buf(), state.session_store.clone(), None);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let route_url = format!(
             "http://{}/api/v2/extensions/marketplace?source={source}&cacheOnly=true",
