@@ -90,6 +90,16 @@ Rust CLI 核心不扩展为 Android 系统服务；APP 控制系统进程与设�
 - Dot 独立会话按用户实际选择的原生或 ACP provider ID 绑定；配置信息改变时不复用旧协议会话。已串行的后续消息按原生队列能力选择队列或直接 prompt；空回复和失败不能当作模型主动静默。
 - 普通聊天和 Team 共用同一请求 ID 的通用选择、结构化回答（questionId/选项/补充内容/跳过）及取消意图；AGY Hub、Claude 与 Codex 原生回执由现有 Rust 请求适配器根据已发布请求生成，保留各自专属计划、权限建议、表单与旧原生协议路径。
 
+### 外部扩展与能力登记
+
+**现状与长期归属。** 用户上传、自制或安装的 Skill、原生插件、MCP 及其对 Agent 暴露的外部能力统一由 Rust 管理，而非由设置页、聊天页或各 Provider 各建一套目录。统一管理身份、来源（含本地目录/原生市场/仓库）、版本、作用域（profile、实际 runtime、Provider、工作区及必要的原生账号/会话）、安装/更新/卸载、刷新和真实回执；APP 持有物理存储、系统凭据与权限，UI 消费统一状态。不同原生事实仍由其所有者保有，不能通过汇总目录覆盖原生用户配置。不因后台具备能力就自动添加开关：明确需要操作的能力才有入口，同一用户意图可从设置或聊天发起并使用同一接口。
+
+- **已实现的基础：** `services/skills_catalog.rs`、`skills_archive.rs` 已有同归属 Skill 目录、安装本地文件/更新/移除、原子发布和恢复；`services/shared_mcp_ops.rs` 与 `session_runtime/shared_mcp_native.rs` 已有共享 MCP 指派及真实原生回读。OpenCode/AGY 已有 Rust 原生插件操作（`opencode_plugin_install.rs` / `agy_plugin_actions.rs`）；Codex、Claude、DSH 保留自己的真实插件接口。三者不强制转成 MCP：Skill 是原生可发现的指令/资源，原生插件遵循相应 CLI manifest、安装与激活语义，MCP 保持 stdio/HTTP 等协议和原生工具发现。
+- **待实施的统一演进：** 现有安装和原生注册后端是统一扩展意图的执行者。允许 Agent 在会话中创建插件目录/manifest、测试、提交本地安装或开发加载（dev load），按源版本更新/reload、卸载/unload 并核验实际 provider inventory/工具目录。有效回执绑定当前所有者与代次；已安装、已登记、已激活/可调用、等待授权、失败、结果未知分开，支持立即重载的原生能力才返回本会话可用，否则说明下一会话生效；未知结果不重放，活跃插件调用保有真实 lease，不因刷新或空闲回收中断。此流程及全 Provider 热重载尚未作为统一接口实现，亦未完成真机验收。
+- **部署与权限边界：** Skill、数据/声明、现有执行器可运行的脚本或 CLI 原生插件不应等待 APK 构建；调用已暴露宿主能力应复用现有协议和实际权限。需要新增 Android 系统 API、宿主权限、原生 UI 组件或未提供的二进制桥接时，才需要宿主更新。用户或 Agent 编写插件不等于授予系统权限；按实际执行环境、原生权限和真实授权执行，权限/代码变化按现有授权语义处理，不新增通用 CLI 启动白名单。
+- **两个独立的按需机制：** 模型上下文只按 Provider 实际支持能力 deferred tool loading（已登记工具按需搜索/暴露 schema）或采用其原生目录；不支持则保留原生完整工具集。MCP server 的 lazy process startup 指缓存真实工具目录、首次需要时启动进程，不能将目录缓存当成在线/激活回执。两者可组合但不互相替代，配置/工具目录真实变化时更新，静态读取不为探测唤醒 CLI。
+- **上游依据（2026-12-29 main 源码，只读对照）：** [Codex 原生 dynamicTools/deferLoading 测试](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/tui/src/app/tests/session_lifecycle_requests.rs#L6164-L6174)；T3 Code `6925883324ebe91ee05340027e7370416c42494b` 的 [原生工具投影](https://github.com/pingdotgg/t3code/blob/6925883324ebe91ee05340027e7370416c42494b/apps/server/src/mcp/resolveAgentTools.ts)、[deferred/deferred-proxy](https://github.com/pingdotgg/t3code/blob/6925883324ebe91ee05340027e7370416c42494b/packages/provider-core/src/server/mcpSession.ts)、[stdio 目录缓存与按需连接](https://github.com/pingdotgg/t3code/blob/6925883324ebe91ee05340027e7370416c42494b/apps/server/src/mcp/StdioMcp.ts)；Orca `8f039c87194707131f41c015218370a983353eb3` 的 [manifest](https://github.com/stablyai/orca/blob/8f039c87194707131f41c015218370a983353eb3/src/shared/plugins/manifest/plugin-manifest.ts)、[真实 devLoad/devUnload RPC](https://github.com/stablyai/orca/blob/8f039c87194707131f41c015218370a983353eb3/src/main/runtime/rpc/methods/plugins/plugins.ts) 与 [开发插件 CLI](https://github.com/stablyai/orca/blob/8f039c87194707131f41c015218370a983353eb3/src/cli/skills/guides/orca-plugin-authoring/references/cli.md)。借鉴目录投影、版本化加载与热更新/回执机制，不复制 Electron/Node 插件宿主或供应商专属审批机制。
+
 ### 内置浏览器操作
 
 浏览器宿主在 Activity 注册，第一次需要后台渲染时才把 WebView 容器挂到 Activity 的原生内容层，放在 Compose 界面下方及屏幕外。可见 WebView 只挂到聊天预览或浏览器接管面板。关闭最后一个标签页或销毁宿主时移除后台容器。
