@@ -12,10 +12,9 @@ import java.security.DigestOutputStream
 import java.util.Base64
 
 /**
- * Files attached to a chat message by path, the same way for every agent. The agent never receives the file itself: the
- * message carries a hidden list of paths (a [PromptExpansion.hidden] block, so the chat never shows it) and the agent
- * opens the files in place with its own tools. The list is read back from the agent's history to show the files as
- * cards again.
+ * Shared attachment identity: real MIME, native file paths and optional inline bytes. Native protocol adapters
+ * deliver supported media directly; other files keep the hidden [PromptExpansion.hidden] path list for the
+ * agent's own tools. History can recover these paths for the existing file cards.
  *
  * Persistent phone copies are deduplicated by SHA-256 content hash under `filesDir/chat_attachments/blobs/` and
  * reference-counted by the native Rust session resource index; the underlying file is reclaimed once the last referencing
@@ -234,6 +233,10 @@ object AttachedFiles {
                 base64 = java.util.Base64.getEncoder().encodeToString(shrunk.bytes),
             )
         }
+        if (isNativeMediaMime(attachment.mimeType.orEmpty())) {
+            val hydrated = nativeMediaForSend(context, listOf(attachment)).single()
+            return hydrated.takeIf { !it.base64.isNullOrBlank() }
+        }
         if (!isInlineTextMime(attachment.mimeType.orEmpty())) return null
         val bytes = file.inputStream().use(::readInlineText) ?: return null
         return attachment.copy(size = bytes.size.toLong(), base64 = java.util.Base64.getEncoder().encodeToString(bytes))
@@ -427,6 +430,44 @@ object AttachedFiles {
             }
         }
         return total
+    }
+
+
+    // A bounded optional inline copy uses the same native attachment contract.
+    // Oversize media retains its physical CLI file reference; never reject it here.
+    const val NATIVE_MEDIA_INLINE_BYTES = 20 * 1024 * 1024
+    private const val NATIVE_MEDIA_PROMPT_BYTES = 30 * 1024 * 1024
+
+    fun isNativeMediaMime(mime: String): Boolean =
+        mime.startsWith("audio/") || mime.startsWith("video/") || mime == "application/pdf"
+
+    fun nativeMediaInlineBudget(attachments: List<ChatAttachment>): Int =
+        (NATIVE_MEDIA_PROMPT_BYTES.toLong() - attachments.sumOf {
+            (it.base64?.length?.toLong() ?: 0L) * 3 / 4
+        }).coerceIn(0L, NATIVE_MEDIA_PROMPT_BYTES.toLong()).toInt()
+
+    fun readInlineNativeMedia(input: InputStream, mime: String, remaining: Int): ByteArray? {
+        if (!isNativeMediaMime(mime) || remaining <= 0) return null
+        val limit = minOf(remaining, NATIVE_MEDIA_INLINE_BYTES)
+        return input.readNBytes(limit + 1).takeIf { it.isNotEmpty() && it.size <= limit }
+    }
+
+    /** The host can reopen an immutable APP-owned attachment blob. Keep its native
+     * path, MIME, and reference identity alongside optional bounded inline bytes. */
+    fun nativeMediaForSend(context: Context, attachments: List<ChatAttachment>): List<ChatAttachment> {
+        var remaining = nativeMediaInlineBudget(attachments)
+        return attachments.map { attachment ->
+            val mime = attachment.mimeType.orEmpty()
+            if (remaining <= 0 || !isNativeMediaMime(mime) || !attachment.base64.isNullOrBlank()) {
+                return@map attachment
+            }
+            val file = localFile(context, attachment)?.takeIf { it.length() in 1L..minOf(remaining, NATIVE_MEDIA_INLINE_BYTES).toLong() }
+                ?: return@map attachment
+            val bytes = runCatching { file.inputStream().use { readInlineNativeMedia(it, mime, remaining) } }
+                .getOrNull() ?: return@map attachment
+            remaining -= bytes.size
+            attachment.copy(base64 = Base64.getEncoder().encodeToString(bytes))
+        }
     }
 
     // Inline text is a bounded message input, not a document parsing service.

@@ -625,3 +625,14 @@ fn ultracode_native_toggle_keeps_effort_and_requires_native_observation() {
     assert_eq!(observed["settings"]["ultracode"],false);
     assert!(observed["settings"].get("effortLevel").is_none());
 }
+#[test]
+fn unsupported_inline_audio_video_keep_the_existing_file_reference() {
+    let media:Vec<_> = [("audio/mpeg","/uploads/song.mp3"), ("video/mp4","/uploads/clip.mp4")]
+        .into_iter().map(|(mime,path)|SessionAttachment {
+            path:path.into(),mime_type:Some(mime.into()),reference:true,base64:Some("AA==".into()),..Default::default()
+        }).collect();
+    let blocks=build_user_content_blocks("Inspect",&media,None);
+    let text=blocks.last().unwrap()["text"].as_str().unwrap();
+    assert!(text.contains("/uploads/song.mp3") && text.contains("/uploads/clip.mp4"));
+    assert!(!text.contains("could not be sent"));
+}

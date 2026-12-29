@@ -758,3 +758,11 @@ async fn native_codex_media_inputs_preserve_uploaded_audio_and_inline_bytes() {
         json!({"type":"image","url":"data:image/png;base64,Ag=="}),
     ]);
 }
+#[tokio::test]
+async fn shared_audio_path_takes_precedence_over_optional_inline_copy() {
+    let input = build_codex_turn_inputs(&json!("Listen"), &[SessionAttachment {
+        path:"/runtime/uploads/song.mp3".into(), mime_type:Some("audio/mpeg".into()),
+        reference:true, base64:Some("AA==".into()), ..Default::default()
+    }], &json!({}), None).await.unwrap();
+    assert_eq!(input[1], json!({"type":"localAudio","path":"/runtime/uploads/song.mp3"}));
+}

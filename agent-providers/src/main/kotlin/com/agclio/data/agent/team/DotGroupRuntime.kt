@@ -261,6 +261,7 @@ class DotGroupRuntime internal constructor(
                 fun withRecall(prompt: String) = if (recalled == null) prompt else "Dot personal memory:\n$recalled\n\n$prompt"
                 suspend fun <T> sendPersonal(child: NativeTeamChild, send: suspend () -> T): T =
                     if (personal == null) send() else personal.dispatch(child, send)
+                val nativeAttachments = com.agclio.data.files.AttachedFiles.nativeMediaForSend(app, attachments)
                 val session: MemberSession
                 val promptSize: Int
                 val outcome: NativeTeamOutcome?
@@ -278,7 +279,7 @@ class DotGroupRuntime internal constructor(
                         sendPersonal(session.child) {
                             // The slot serializes user turns. A provider without a native queue
                             // must receive a fresh prompt on its current session, not fake QUEUE.
-                            session.child.runSerializedDotTurn(prompt, attachments, provider.capabilities, ::publishReply)
+                            session.child.runSerializedDotTurn(prompt, nativeAttachments, provider.capabilities, ::publishReply)
                         }
                     }
                 } else {
@@ -317,8 +318,8 @@ class DotGroupRuntime internal constructor(
                     if(nativeRoot)child.nativeOwner?.let{team.scopedRootFor(it)}?.let{onTeamRoot(it)}
                     outcome = child.observeDotExecution(::ownsSlot, onExecution) {
                         sendPersonal(child) {
-                            if (attachments.isEmpty()) child.run(prompt, update = {}, onText = ::publishReply)
-                            else child.runWithAttachments(prompt, attachments, update = {}, onText = ::publishReply)
+                            if (nativeAttachments.isEmpty()) child.run(prompt, update = {}, onText = ::publishReply)
+                            else child.runWithAttachments(prompt, nativeAttachments, update = {}, onText = ::publishReply)
                         }
                     }
                 }

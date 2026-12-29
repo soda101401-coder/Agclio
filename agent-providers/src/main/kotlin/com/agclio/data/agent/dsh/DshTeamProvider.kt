@@ -63,7 +63,7 @@ internal class DshTeamProvider(private val app:Application,private val currentHo
         private suspend fun native(action:String){check(live());client.nativeAction(key,action,buildJsonObject{put("generation",generation);scopedActor?.let{put("actor",it)}},runtimeId=runtimeId).getOrThrow()}
         private suspend fun send(text:String,attachments:List<ChatAttachment>,mode:TeamDeliveryMode):Boolean{
             check(live()&&!closed.get()&&!cancelled.get());snapshot()
-            val receipt=dispatch.dispatchSend(key,generation,JsonPrimitive(formatTeamPromptWithAttachments(text,attachments)),attachments.filter{it.isImage&&!it.base64.isNullOrBlank()}.map{it.toSessionAttachment()},buildJsonObject{put("mode",if(mode==TeamDeliveryMode.STEER)"steer" else "queue");put("generation",generation)}).getOrThrow() as? JsonObject
+            val receipt=dispatch.dispatchSend(key,generation,JsonPrimitive(formatTeamPromptWithAttachments(text,attachments)),attachments.filter{!it.base64.isNullOrBlank()}.map{it.toSessionAttachment()},buildJsonObject{put("mode",if(mode==TeamDeliveryMode.STEER)"steer" else "queue");put("generation",generation)}).getOrThrow() as? JsonObject
             return (receipt?.get("result") as? JsonObject)?.get("accepted")?.jsonPrimitive?.booleanOrNull==true
         }
         override suspend fun run(prompt:String,update:suspend(TeamSessionStatus)->Unit,onText:suspend(String)->Unit)=runWithAttachments(prompt,emptyList(),update,onText)

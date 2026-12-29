@@ -667,8 +667,12 @@ async fn append_codex_attachment(
     let is_image = att.is_image || mime.starts_with("image/");
     let is_audio = mime.starts_with("audio/") ||
         ((mime.is_empty() || mime == "application/octet-stream") && att.is_audio);
-    // The shared upload path is the CLI-readable original. Native LocalAudio
-    // must survive a reference-only attachment, unlike ordinary text file refs.
+    // Use the actual shared audio file directly; its optional inline copy
+    // need not be saved a second time in CODEX_HOME.
+    if att.reference && is_audio && att.path.starts_with('/') {
+        items.push(json!({ "type": "localAudio", "path": att.path }));
+        return Ok(());
+    }
     if att.reference && b64.is_none() && !att.path.is_empty() && !is_audio {
         return Ok(());
     }

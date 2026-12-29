@@ -102,7 +102,8 @@ internal class NativeOutboxController(
                 txn,attachments)
             val withResources = if (physical.isEmpty()) params else
                 JsonObject(params + ("hostResourceKeys" to JsonArray(physical.map(::JsonPrimitive))))
-            val body = client.freezeOutboxSend(owner.key,JsonPrimitive(text),attachments.map { it.toSessionAttachment() },
+            val nativeAttachments = AttachedFiles.nativeMediaForSend(context, attachments).map { it.toSessionAttachment() }
+            val body = client.freezeOutboxSend(owner.key,JsonPrimitive(text),nativeAttachments,
                 withResources,id,owner.runtimeId,deliveryMode,owner.isCurrent)
             check(owner.isCurrent()) { "Original session changed before enqueue" }
             // Never release staged references on an ambiguous journal write.

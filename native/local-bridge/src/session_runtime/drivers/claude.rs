@@ -411,7 +411,7 @@ pub(crate) fn build_user_content_blocks(
                 }));
                 continue;
             }
-            if approx_bytes <= INLINE_TEXT_BYTES {
+            if !mime.starts_with("audio/") && !mime.starts_with("video/") && approx_bytes <= INLINE_TEXT_BYTES {
                 if let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(data) {
                     if let Ok(utf8) = String::from_utf8(decoded) {
                         blocks.push(json!({
@@ -422,7 +422,13 @@ pub(crate) fn build_user_content_blocks(
                     }
                 }
             }
-            notes.push(format!("[Attachment {label} could not be sent]"));
+            if !att.path.is_empty() {
+                path_refs.push(format!("- {label} ({})", att.path));
+            } else if let Some(url) = att.url.as_deref().filter(|s| !s.is_empty()) {
+                path_refs.push(format!("- {label} ({url})"));
+            } else {
+                notes.push(format!("[Attachment {label} could not be sent]"));
+            }
             continue;
         }
 

@@ -304,8 +304,9 @@ fn build_prompt_blocks(input: &Value, attachments: &[SessionAttachment]) -> Resu
     }
     for att in attachments {
         let mime = att.mime_type.as_deref().unwrap_or("application/octet-stream");
-        let is_img = att.is_image || mime.starts_with("image/");
-        let is_audio = att.is_audio || mime.starts_with("audio/");
+        let unspecified = mime == "application/octet-stream";
+        let is_img = mime.starts_with("image/") || (unspecified && att.is_image);
+        let is_audio = mime.starts_with("audio/") || (unspecified && att.is_audio);
         if (is_img || is_audio) && att.base64.as_deref().is_some_and(|s| !s.is_empty()) {
             blocks.push(json!({
                 "type": if is_img { "image" } else { "audio" },
@@ -348,6 +349,9 @@ fn build_prompt_blocks(input: &Value, attachments: &[SessionAttachment]) -> Resu
                     "text": format!("Attachment: {} ({})", att.name, att.path),
                 }));
             }
+        } else if let Some(uri) = att.url.as_deref().filter(|uri| !uri.is_empty()) {
+            blocks.push(json!({"type":"resource_link","uri":uri,
+                "name":if att.name.is_empty() { uri } else { &att.name },"mimeType":mime}));
         }
     }
     if blocks.is_empty() {
@@ -1529,3 +1533,6 @@ mod usage_projection;
 
 #[path = "acp_title.rs"]
 mod title;
+#[cfg(test)]
+#[path="acp_media_tests.rs"]
+mod media_tests;

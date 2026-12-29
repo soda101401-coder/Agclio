@@ -659,3 +659,14 @@ async fn followup_and_steer_reach_the_native_prompt_command_skill_and_compaction
         }
     }
 }
+#[test]
+fn media_uses_native_file_url_or_exact_inline_mime() {
+    let attachments = [
+        SessionAttachment { path:"/uploads/song clip.mp3".into(), mime_type:Some("audio/mpeg".into()),
+            reference:true, ..Default::default() },
+        SessionAttachment { mime_type:Some("video/mp4".into()),base64:Some("YQ==".into()),..Default::default() },
+    ];
+    let body=build_opencode_prompt_body(&json!("Inspect"),&attachments,&json!({}),None).unwrap();
+    assert_eq!(body["files"][0]["uri"],"file:///uploads/song%20clip.mp3");
+    assert_eq!(body["files"][1]["uri"],"data:video/mp4;base64,YQ==");
+}

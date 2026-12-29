@@ -319,6 +319,29 @@ internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: and
             }
             if (!origin.snapshot().matchesDestination(currentSendOrigin().snapshot())) return
         }
+        val budget = com.agclio.data.files.AttachedFiles.nativeMediaInlineBudget(
+            _attachments.value + pendingBatch.orEmpty()
+        )
+        if (com.agclio.data.files.AttachedFiles.isNativeMediaMime(mimeType) && fileSize <= minOf(budget, com.agclio.data.files.AttachedFiles.NATIVE_MEDIA_INLINE_BYTES) && budget > 0) {
+            val media = withContext(Dispatchers.IO) {
+                try {
+                    contentResolver.openInputStream(uri)?.use {
+                        com.agclio.data.files.AttachedFiles.readInlineNativeMedia(it, mimeType, budget)
+                    }?.let { bytes -> bytes to android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP) }
+                } catch (_: java.io.IOException) {
+                    null // The existing file upload remains the authoritative reference.
+                } catch (_: SecurityException) {
+                    null
+                }
+            }
+            if (attachmentFocus() != focus || !sameDestination()) return
+            if (media != null) {
+                // Upload exactly the bytes supplied as the native media payload.
+                startCopy(uri, context, fileName, media.first.size.toLong(), mimeType,
+                    bytesOverride = media.first, mediaBase64 = media.second)
+                return
+            }
+        }
         startCopy(uri, context, fileName, fileSize, mimeType)
     } catch (t: Throwable) {
         if (t is kotlinx.coroutines.CancellationException) throw t
@@ -335,7 +358,8 @@ internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: and
 internal fun ChatViewModel.startCopy(uri: android.net.Uri, context: android.content.Context, fileName: String, fileSize: Long, mimeType: String,
     image: com.agclio.data.files.ImageShrinker.Shrunk? = null,
     imageBase64: String? = null,
-    bytesOverride: ByteArray? = null) {
+    bytesOverride: ByteArray? = null,
+    mediaBase64: String? = null) {
     val id = newAttachmentId()
     val connection = com.agclio.data.local.RustPublicServices.editorConnectionScope()
     val folder = com.agclio.data.files.AttachedFiles.newUploadFolder(
@@ -349,11 +373,11 @@ internal fun ChatViewModel.startCopy(uri: android.net.Uri, context: android.cont
         id = id,
         name = fileName,
         path = "",
-        localUri = if (bytesOverride != null) null else uri.toString(),
+        localUri = if (bytesOverride != null && mediaBase64 == null) null else uri.toString(),
         size = fileSize,
         mimeType = image?.mimeType ?: mimeType,
         isImage = image != null,
-        base64 = imageBase64 ?: image?.let { android.util.Base64.encodeToString(it.bytes, android.util.Base64.NO_WRAP) },
+        base64 = mediaBase64 ?: imageBase64 ?: image?.let { android.util.Base64.encodeToString(it.bytes, android.util.Base64.NO_WRAP) },
         reference = true
     )
     _attachments.update { it + copyAtt }

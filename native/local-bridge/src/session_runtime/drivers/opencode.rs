@@ -782,7 +782,14 @@ fn append_attachment_part(
     notes: &mut Vec<String>,
 ) {
     let b64 = att.base64.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let media_ref = att.mime_type.as_deref().is_some_and(|m|
+        m.starts_with("audio/") || m.starts_with("video/") || m == "application/pdf");
     if att.reference && b64.is_none() {
+        if media_ref {
+            if let Ok(uri) = Url::from_file_path(&att.path) {
+                files.push(json!({"uri":uri.as_str(),"name":att.name}));
+            }
+        }
         return;
     }
     let name = if att.name.is_empty() {
@@ -805,7 +812,7 @@ fn append_attachment_part(
         });
 
     if let Some(b64) = b64 {
-        let is_media = att.is_image || mime.starts_with("image/") || mime == "application/pdf";
+        let is_media = att.is_image || mime.starts_with("image/") || media_ref;
         let uri_mime = if is_media {
             mime
         } else if is_inline_text(mime, b64) {
