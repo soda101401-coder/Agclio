@@ -233,13 +233,13 @@ internal fun ChatHistoryDrawerHost(
                     scope.launch { drawerState.close() }
                 },
                 onDeleteConversation = { id ->
-                    ConversationScrollCache.clear(id)
-                    onRemoveConversationFromBackStack(id)
-                    viewModel.deleteConversation(id)
+                    viewModel.deleteConversation(id) {
+                        ConversationScrollCache.clear(id)
+                        onRemoveConversationFromBackStack(id)
+                    }
                 },
                 onForkConversation = { id ->
-                    onClearConversationBackStack()
-                    viewModel.forkConversation(id)
+                    viewModel.forkConversation(id) { onClearConversationBackStack() }
                     scope.launch { drawerState.close() }
                 },
                 onHandoffConversation = { conv ->

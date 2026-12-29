@@ -134,12 +134,15 @@ class AgentBackendRegistry(val rustHub: RustSessionHub) {
         rustBackendFor(conversation)?.setArchived(conversation.id, archived)
     }
 
-    fun deleteConversation(conversation: Conversation) {
-        rustBackendFor(conversation)?.deleteConversation(conversation.id)
+    fun deleteConversation(conversation: Conversation, onDeleted: () -> Unit, onFailure: (String) -> Unit) {
+        val backend = rustBackendFor(conversation) ?: return onFailure("会话所属后端不可用。")
+        backend.deleteConversationWithReceipt(conversation.id, onDeleted, onFailure)
     }
 
-    fun forkConversation(conversation: Conversation) {
-        rustBackendFor(conversation)?.forkConversation(conversation.id)
+    fun forkConversation(conversation: Conversation, maySelect: () -> Boolean, beforeSelect: () -> Unit,
+        afterSelect: (String) -> Unit, onFailure: (String) -> Unit) {
+        val backend = rustBackendFor(conversation) ?: return onFailure("会话所属后端不可用。")
+        backend.forkConversationWithSelection(conversation.id, maySelect, beforeSelect, afterSelect, onFailure)
     }
 
     fun sessionRuntimeId(conversation: Conversation?): String? =

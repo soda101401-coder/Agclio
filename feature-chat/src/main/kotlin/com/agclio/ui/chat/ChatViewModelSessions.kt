@@ -448,26 +448,53 @@ internal fun ChatViewModel.startPersistentStreamImpl(conversationId: String) {
     }
 }
 
-internal fun ChatViewModel.deleteConversationImpl(id: String) {
+internal fun ChatViewModel.deleteConversationImpl(id: String, onDeleted: () -> Unit = {}) {
     val target = requireConversation(id) ?: return
-    backendRegistry.deleteConversation(target)
-    if (discardConversationDraft(id)) startNewChat()
-    // The owning backend releases saved copies after confirming native deletion.
-}
-/** Clear local draft resources after the owning backend accepts deletion. */
-
-internal fun ChatViewModel.discardConversationDraft(id: String): Boolean {
-    clearDraft(id)
-    (attachmentScopeKey(id)?.let { _conversationAttachments.remove(it) } ?: _conversationAttachments.remove(id))?.forEach({ discardAttachment(it) })
-    if (store.currentConversation.value?.id != id) return false
-    val activeAttachments = _attachments.value
-    _attachments.value = emptyList()
-    activeAttachments.forEach({ discardAttachment(it) })
-    return true
+    // Freeze the deleted row's true draft owner before starting the async native command.
+    val scope = pendingInputScope(currentSendOrigin(target), id, newChatAgent.value.name)
+    backendRegistry.deleteConversation(target, onDeleted = {
+        discardConversationDraft(id, scope)
+        onDeleted()
+    }, onFailure = { agentUiHooks.onErrorMessage(it) })
 }
 
+internal fun ChatViewModel.discardConversationDraft(id: String, scope: String) {
+    clearDraft(id, scope)
+    val parked = _conversationAttachments.remove(scope).orEmpty()
+    val active = store.currentConversation.value?.id == id && attachmentScopeKey(id) == scope
+    val visible = if (active) _attachments.value else emptyList()
+    if (active) {
+        // Stop only preparation for the deleted conversation, not another owner's picks.
+        restoreAttachmentsFor(null)
+        clearPendingThreadContexts()
+    }
+    (parked + visible).distinctBy { it.id }.forEach { discardAttachment(it) }
+}
 
-internal fun ChatViewModel.forkConversationImpl(id: String) {
+private fun ChatViewModel.forkWithReceipt(target: Conversation, lastTurnId: String? = null,
+    onSelected: () -> Unit = {}) {
+    val original = currentSendOrigin()
+    val originalFocus = attachmentFocus()
+    val maySelect = { attachmentFocus() == originalFocus && original.matchesSendOwner(currentSendOrigin()) }
+    val beforeSelect = {
+        saveCurrentAttachments()
+        backendRegistry.detachAllExceptProvider(target.toProviderId())
+    }
+    val afterSelect: (String) -> Unit = { id ->
+        restoreAttachmentsFor(id)
+        clearPendingThreadContexts()
+        onSelected()
+    }
+    val failure: (String) -> Unit = { agentUiHooks.onErrorMessage(it) }
+    if (lastTurnId == null) {
+        backendRegistry.forkConversation(target, maySelect, beforeSelect, afterSelect, failure)
+    } else {
+        val backend = backendRegistry.rustBackendFor(target) ?: return failure("会话所属后端不可用。")
+        backend.forkCodexConversationThroughTurn(target.id, lastTurnId, maySelect, beforeSelect, afterSelect, failure)
+    }
+}
+
+internal fun ChatViewModel.forkConversationImpl(id: String, onSelected: () -> Unit = {}) {
     val target = requireConversation(id) ?: return
     val owner = backendRegistry.ownerOf(target)
     if (owner == AgentBackendRegistry.Owner.ACP &&
@@ -475,20 +502,14 @@ internal fun ChatViewModel.forkConversationImpl(id: String) {
         agentUiHooks.onErrorMessage("当前 ACP 尚未开放可安全使用的原生分叉。")
         return
     }
-    saveCurrentAttachments()
-    backendRegistry.detachAllExceptProvider(target.toProviderId())
-    restoreAttachmentsFor(null)
-    backendRegistry.forkConversation(target)
+    forkWithReceipt(target, onSelected = onSelected)
 }
 
 internal fun ChatViewModel.forkCodexReplyThroughTurn(id: String, lastTurnId: String) {
     val target = store.currentConversation.value?.takeIf { it.id == id && !it.readOnly && it.agent == AgentKind.CODEX && it.acpProvider == null } ?: return
-    val backend = backendRegistry.rustBackendFor(target) ?: return
-    saveCurrentAttachments()
-    backendRegistry.detachAllExceptProvider(target.toProviderId())
-    restoreAttachmentsFor(null)
-    backend.forkCodexConversationThroughTurn(id, lastTurnId)
+    forkWithReceipt(target, lastTurnId = lastTurnId)
 }
+
 
 internal fun ChatViewModel.reconnectChatControlsImpl() {
     val chat = store.currentConversation.value?.takeUnless { it.readOnly } ?: return

@@ -19,6 +19,7 @@ import androidx.lifecycle.viewModelScope
 import com.agclio.data.preferences.AuthPreferences
 import com.agclio.data.remote.PromptExpansion
 import com.agclio.domain.model.AgentKind
+import com.agclio.domain.model.Conversation
 import com.agclio.domain.model.ChatMessage
 import com.agclio.domain.model.ChatAttachment
 import com.agclio.domain.model.MessageRole
@@ -48,8 +49,7 @@ private fun ChatViewModel.nativeCommandsForOrigin(origin: SendOrigin): List<com.
     return focusedSlashCommandsFor(store.currentConversation.value, newChatAgent.value)
 }
 
-internal fun ChatViewModel.currentSendOrigin(): SendOrigin {
-    val conv = store.currentConversation.value
+internal fun ChatViewModel.currentSendOrigin(conv: Conversation? = store.currentConversation.value): SendOrigin {
     val app = getApplication<Application>()
     val localRuntimeId = if (!AuthPreferences.isRemoteEndpoint() && conv?.isCloud != true) {
         val bound = conv?.let {

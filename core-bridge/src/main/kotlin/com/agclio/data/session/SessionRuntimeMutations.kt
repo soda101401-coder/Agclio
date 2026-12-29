@@ -10,7 +10,9 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-internal fun RustAgentChatBackend.deleteNativeConversation(id: String) {
+internal fun RustAgentChatBackend.deleteNativeConversation(
+    id: String, onDeleted: () -> Unit = {}, onFailure: ((String) -> Unit)? = null,
+) {
     val route = currentRoute()
     val owner = focus
     val key = SessionKey(profile = route.profile, provider = provider, conversationId = id)
@@ -19,18 +21,26 @@ internal fun RustAgentChatBackend.deleteNativeConversation(id: String) {
         client.deleteSession(key, extraHeaders = headersForSession(key))
             .onSuccess {
                 if (!isCurrentRoute(route)) return@onSuccess
+                onDeleted()
                 forgetLocalCatalogConversation(id)
                 _conversations.value = _conversations.value.filterNot { it.id == id }
-                if (focus === owner && activeKey == key) startNewChat()
+                if (activeKey == key && store.currentConversation.value?.let { it.id == id && it.toProviderId() == provider } == true) startNewChat()
             }
             .onFailure { err ->
                 if (err is CancellationException) throw err
-                if (isCurrentRoute(route) && focus === owner) store.conversationError.value = err.message
+                if (isCurrentRoute(route)) {
+                    if (onFailure != null) onFailure(err.message ?: "删除会话失败。")
+                    else if (focus === owner) store.conversationError.value = err.message
+                }
             }
     }
 }
 
-internal fun RustAgentChatBackend.forkNativeConversation(id: String, params: JsonElement = JsonObject(emptyMap())) {
+internal fun RustAgentChatBackend.forkNativeConversation(
+    id: String, params: JsonElement = JsonObject(emptyMap()),
+    maySelect: () -> Boolean = { true }, beforeSelect: () -> Unit = {},
+    afterSelect: (String) -> Unit = {}, onFailure: ((String) -> Unit)? = null,
+) {
     val route = currentRoute()
     val owner = focus
     val originalDraft = draftId
@@ -40,17 +50,35 @@ internal fun RustAgentChatBackend.forkNativeConversation(id: String, params: Jso
         client.forkSession(key, params = params, extraHeaders = headersForSession(key))
             .onSuccess { forked ->
                 if (!isCurrentRoute(route)) return@onSuccess
-                if (focus === owner && draftId == originalDraft &&
-                    forked.key.profile == route.profile && forked.key.provider == provider) {
+                if (forked.key.profile != route.profile || forked.key.provider != provider ||
+                    forked.key.conversationId.isBlank() || forked.key == key) {
+                    onFailure?.invoke("分叉返回的会话归属不一致。")
+                    return@onSuccess
+                }
+                val forkedConversation = SessionSummary(
+                    key = forked.key, title = forked.canonicalMeta.title.orEmpty(),
+                    cwd = forked.canonicalMeta.cwd, updatedAtMs = forked.updatedAtMs,
+                    phase = forked.runState.phase, pendingApprovalCount = forked.pendingApprovals.size,
+                    canonicalMeta = forked.canonicalMeta, nativeExt = forked.nativeExt,
+                ).toConversation()
+                upsertCatalogConversation(forkedConversation, route, forked.canonicalMeta.runtimeId)
+                if (focus === owner && draftId == originalDraft && maySelect()) {
+                    beforeSelect()
+                    draftId = null
                     val next = selectFocus(forked.key, route)
+                    store.currentConversation.value = forkedConversation
                     attachStream(next)
                     applySnapshot(forked)
+                    afterSelect(forked.key.conversationId)
                 }
                 refreshSessions()
             }
             .onFailure { err ->
                 if (err is CancellationException) throw err
-                if (isCurrentRoute(route) && focus === owner) store.conversationError.value = err.message
+                if (isCurrentRoute(route)) {
+                    if (onFailure != null) onFailure(err.message ?: "分叉会话失败。")
+                    else if (focus === owner) store.conversationError.value = err.message
+                }
             }
     }
 }

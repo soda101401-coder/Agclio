@@ -686,8 +686,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
 
     fun selectConversation(id: String) = selectConversationImpl(id)
     fun startPersistentStream(conversationId: String) = startPersistentStreamImpl(conversationId)
-    fun deleteConversation(id: String) = deleteConversationImpl(id)
-    fun forkConversation(id: String) = forkConversationImpl(id)
+    fun deleteConversation(id: String, onDeleted: () -> Unit = {}) = deleteConversationImpl(id, onDeleted)
+    fun forkConversation(id: String, onSelected: () -> Unit = {}) = forkConversationImpl(id, onSelected)
     fun reconnectChatControls() = reconnectChatControlsImpl()
     fun selectChatOption(optionId: String, choiceId: String) = selectChatOption(optionId, choiceId, null)
     internal fun selectChatOption(optionId: String, choiceId: String, expectedConversationId: String?) = selectChatOptionImpl(optionId, choiceId, expectedConversationId)

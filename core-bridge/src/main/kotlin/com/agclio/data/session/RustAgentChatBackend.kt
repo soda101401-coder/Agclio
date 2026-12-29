@@ -1581,8 +1581,18 @@ class RustAgentChatBackend(
     override fun deleteConversation(id: String) = deleteNativeConversation(id)
     override fun forkConversation(id: String) = forkNativeConversation(id)
 
-    fun forkCodexConversationThroughTurn(id: String, lastTurnId: String) = forkNativeConversation(
+    fun deleteConversationWithReceipt(id: String, onDeleted: () -> Unit, onFailure: (String) -> Unit) =
+        deleteNativeConversation(id, onDeleted, onFailure)
+
+    fun forkConversationWithSelection(id: String, maySelect: () -> Boolean, beforeSelect: () -> Unit,
+        afterSelect: (String) -> Unit, onFailure: (String) -> Unit) =
+        forkNativeConversation(id, maySelect = maySelect, beforeSelect = beforeSelect, afterSelect = afterSelect, onFailure = onFailure)
+
+    fun forkCodexConversationThroughTurn(id: String, lastTurnId: String,
+        maySelect: () -> Boolean = { true }, beforeSelect: () -> Unit = {},
+        afterSelect: (String) -> Unit = {}, onFailure: ((String) -> Unit)? = null) = forkNativeConversation(
         id, kotlinx.serialization.json.buildJsonObject { put("lastTurnId", kotlinx.serialization.json.JsonPrimitive(lastTurnId)) },
+        maySelect, beforeSelect, afterSelect, onFailure,
     )
     override fun renameConversation(id: String, title: String) = renameNativeConversation(id, title)
     override fun setArchived(id: String, archived: Boolean) = archiveNativeConversation(id, archived)
