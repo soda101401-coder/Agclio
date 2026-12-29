@@ -9,13 +9,14 @@ pub(crate) struct RootScope {pub profile:String,pub runtime_id:String,pub receip
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)] #[serde(rename_all="camelCase")]
 pub(crate) struct NativeOwner {pub profile:String,pub provider:ProviderId,pub conversation_id:String,pub runtime_id:Option<String>,pub generation:Option<String>,pub execution_id:Option<String>}
 #[derive(Debug,Clone,Serialize,Deserialize)] #[serde(rename_all="camelCase")]
-pub(crate) struct Attempt {pub attempt_id:String,pub task_id:String,pub scope:String,pub root:String,pub caller:String,pub epoch:String,pub request_key:Option<String>,pub fingerprint:String,pub profile_id:String,pub agent_kind:String,pub model_id:String,pub title:String,pub read_only:bool,pub state:String,pub observed_at_ms:u64,pub owner:Option<NativeOwner>,#[serde(default)]pub workspace_path:Option<String>}
+pub(crate) struct Attempt {pub attempt_id:String,pub task_id:String,pub scope:String,pub root:String,pub caller:String,pub epoch:String,pub request_key:Option<String>,pub fingerprint:String,pub profile_id:String,pub agent_kind:String,pub model_id:String,pub title:String,pub read_only:bool,pub state:String,pub observed_at_ms:u64,pub owner:Option<NativeOwner>,#[serde(default)]pub workspace_path:Option<String>,#[serde(default)]pub workspace_prepared:bool}
 #[derive(Deserialize)] #[serde(tag="action",rename_all="snake_case")]
 pub(super) enum Action {
  RegisterRoot{node:TeamNodeRecord,owner:NativeOwner,receipt_scope:String},
  Reserve{caller:String,epoch:String,attempt_id:String,task_id:String,request_key:Option<String>,request:Value,profile_id:String,agent_kind:String,model_id:String,title:String,read_only:bool},
  Commit{attempt_id:String,epoch:String,owner:NativeOwner,capabilities:TeamProviderCapabilities,worktree_path:Option<String>},
  Refuse{attempt_id:String,epoch:String,definitely_not_started:bool},
+ RecordWorkspace{attempt_id:String,epoch:String,workspace_path:String},
  EnqueueSend{caller:String,target:String,epoch:String,mode:DeliveryMode,body:String},
  ResolveCancel{caller:String,target:String,epoch:String},
  Status{caller:String,epoch:String,target:Option<String>},
@@ -78,15 +79,21 @@ fn mutate_with_claim(plane:&TeamControlPlane,action:Action,max_depth:Option<u32>
    let active_children=state.nodes.values().filter(|n|n.parent_session_id.as_deref()==Some(caller.as_str())&&n.binding_epoch==epoch&&!n.status.is_terminal()).count()+state.attempts.values().filter(|a|a.caller==caller&&a.epoch==epoch&&a.state=="reserved").count();
    let active_total=state.nodes.values().filter(|n|n.root_session_id==root&&n.binding_epoch==epoch&&!n.status.is_terminal()).count()+state.attempts.values().filter(|a|a.root==root&&a.epoch==epoch&&a.state=="reserved").count();
    if active_children>=32||active_total>=64{return Err(conflict("Team active delegation capacity reached"))}
-   let a=Attempt{attempt_id:attempt_id.clone(),task_id,scope:receipt_scope,root:root.clone(),caller,epoch,request_key,fingerprint,profile_id,agent_kind,model_id,title,read_only,state:"reserved".into(),observed_at_ms:ts,owner:None,workspace_path:request.get("worktree_path").or_else(||request.get("workspace")).and_then(Value::as_str).filter(|v|!v.is_empty()).map(str::to_owned)};let mut attempts=state.attempts.clone();attempts.insert(attempt_id,a.clone());
+   let a=Attempt{attempt_id:attempt_id.clone(),task_id,scope:receipt_scope,root:root.clone(),caller,epoch,request_key,fingerprint,profile_id,agent_kind,model_id,title,read_only,state:"reserved".into(),observed_at_ms:ts,owner:None,workspace_path:request.get("worktree_path").or_else(||request.get("workspace")).and_then(Value::as_str).filter(|v|!v.is_empty()).map(str::to_owned),workspace_prepared:false};let mut attempts=state.attempts.clone();attempts.insert(attempt_id,a.clone());
    let mut terminal_unkeyed=attempts.values().filter(|a|a.request_key.is_none()&&matches!(a.state.as_str(),"rejected"|"completed"|"failed"|"cancelled")).map(|a|(a.observed_at_ms,a.attempt_id.clone())).collect::<Vec<_>>();terminal_unkeyed.sort();let drop_count=terminal_unkeyed.len().saturating_sub(128);for(_,id)in terminal_unkeyed.into_iter().take(drop_count){attempts.remove(&id);}
    if serde_json::to_vec(&attempts).map_err(|_|offline("Team receipt serialization failed"))?.len()>384*1024{return Err(offline("Existing durable Team receipt budget exhausted"))}state.attempts=attempts;event=Some(("attempt_reserved",root,json!(a)));json!({"replayed":false,"attempt":a})
+  }
+  Action::RecordWorkspace{attempt_id,epoch,workspace_path}=>{
+   if !workspace_path.starts_with('/')||workspace_path.chars().any(char::is_control){return Err(bad("Invalid native worktree path"))}
+   let a=state.attempts.get(&attempt_id).filter(|a|a.state=="reserved"&&a.epoch==epoch).cloned().ok_or_else(||conflict("Team attempt is not reserved"))?;
+   caller_scope(state,&a.caller,&epoch)?;
+   let entry=state.attempts.get_mut(&attempt_id).unwrap();entry.workspace_path=Some(workspace_path);entry.workspace_prepared=true;entry.observed_at_ms=ts;event=Some(("attempt_workspace_prepared",a.root,json!(entry)));json!({"attempt":entry})
   }
   Action::Commit{attempt_id,epoch,owner,capabilities,worktree_path}=>{
    let baseline=plane.session_runtime().and_then(|runtime|SessionKey::validated(&owner.profile,owner.provider,&owner.conversation_id).ok().and_then(|key|runtime.store().inspect_snapshot(&key,|snap|snap.native_ext["teamTurnReceipt"]["turnId"].as_str().filter(|id|!id.is_empty()).map(str::to_owned)).flatten()));
    let a=state.attempts.get(&attempt_id).filter(|a|a.state=="reserved"&&a.epoch==epoch).cloned().ok_or_else(||conflict("Team attempt is not reserved"))?;let(caller,scope)=caller_scope(state,&a.caller,&epoch)?;if owner.profile!=scope.profile||owner.runtime_id.as_deref()!=Some(scope.runtime_id.as_str())||state.nodes.contains_key(&node_id(&owner,&epoch)){return Err(conflict("Prepared native owner conflicts with Team scope"))}
    let node=TeamNodeRecord{session_id:node_id(&owner,&epoch),root_session_id:a.root.clone(),parent_session_id:Some(a.caller.clone()),depth:caller.depth+1,profile_id:a.profile_id.clone(),agent_kind:a.agent_kind.clone(),model_id:a.model_id.clone(),title:a.title.clone(),status:TeamNodeStatus::Pending,turn_count:0,read_only:a.read_only,worktree_path,binding_epoch:epoch.clone(),native_owner:Some(owner.clone()),last_native_turn_id:baseline,last_summary:String::new(),error:None,error_code:None,capabilities,checkpoints:Vec::new(),last_triggered_by:None,last_heartbeat_ms:ts,created_at_ms:ts,updated_at_ms:ts};
-   state.nodes.insert(node.session_id.clone(),node.clone());let entry=state.attempts.get_mut(&attempt_id).unwrap();entry.state="prepared".into();entry.owner=Some(owner);entry.observed_at_ms=ts;event=Some(("node_upserted",a.root,json!(node)));json!({"node":node,"attempt":entry})
+   state.nodes.insert(node.session_id.clone(),node.clone());let entry=state.attempts.get_mut(&attempt_id).unwrap();entry.state="prepared".into();entry.owner=Some(owner);entry.workspace_path=node.worktree_path.clone();entry.workspace_prepared=entry.workspace_path.is_some();entry.observed_at_ms=ts;event=Some(("node_upserted",a.root,json!(node)));json!({"node":node,"attempt":entry})
   }
   Action::Refuse{attempt_id,epoch,definitely_not_started}=>{let a=state.attempts.get_mut(&attempt_id).filter(|a|a.epoch==epoch&&a.state=="reserved").ok_or_else(||conflict("Team attempt is not pending"))?;a.state=if definitely_not_started{"rejected"}else{"uncertain"}.into();a.observed_at_ms=ts;event=Some(("attempt_settled",a.root.clone(),json!(a)));json!({"attempt":a})}
   Action::EnqueueSend{caller,target,epoch,mode,body}=>{
@@ -132,7 +139,7 @@ pub(super) async fn handle(State(plane):State<TeamControlPlane>,Json(action):Jso
      return match result {Ok(value)=>ok_json(value),Err((status,error))=>err_json(status,error)};
    }
  }
- let _workspace_guard=if matches!(&action,Action::Reserve{..}|Action::RegisterRoot{..}|Action::Commit{..}){if let Some(runtime)=plane.session_runtime(){Some(runtime.workspace_read_guard().await)}else{None}}else{None};
+ let _workspace_guard=if matches!(&action,Action::Reserve{..}|Action::RegisterRoot{..}|Action::Commit{..}|Action::RecordWorkspace{..}){if let Some(runtime)=plane.session_runtime(){Some(runtime.workspace_read_guard().await)}else{None}}else{None};
  if let Action::Commit{owner,..}|Action::RegisterRoot{owner,..}=&action{if let Err((code,msg))=pin_owner(&plane,owner).await{return err_json(code,msg)}}
  let depth=if let Action::Reserve{caller,epoch,..}=&action{let profile={let inner=plane.inner.lock().unwrap_or_else(|e|e.into_inner());match caller_scope(&inner.state,caller,epoch){Ok((_,scope))=>scope.profile.clone(),Err((code,msg))=>return err_json(code,msg)}};match roles::current_depth(&plane.store,&profile){Ok(n)=>Some(n),Err(_)=>return err_json(StatusCode::SERVICE_UNAVAILABLE,"Team role depth unavailable")}}else{None};
  match tokio::task::spawn_blocking(move||mutate(&plane,action,depth)).await{Ok(Ok(value))=>ok_json(value),Ok(Err((code,msg)))=>err_json(code,msg),Err(_)=>err_json(StatusCode::SERVICE_UNAVAILABLE,"Team authority unavailable")}
@@ -188,6 +195,21 @@ pub(super) async fn handle(State(plane):State<TeamControlPlane>,Json(action):Jso
    assert_eq!(inner.state.nodes[&child.session_id].status,TeamNodeStatus::Completed);
    assert_eq!(inner.state.nodes[&child.session_id].last_native_turn_id.as_deref(),Some("old-turn"));
    assert_eq!(inner.state.mailbox.len(),1);
+ }
+
+ #[test]
+ fn reserved_workspace_path_is_real_receipt_before_child_binding() {
+   let dir=tempfile::tempdir().unwrap();let plane=TeamControlPlane::new(dir.path().to_path_buf(),WsHub::new());
+   plane.load_and_recover().unwrap();let owner=owner("work",ProviderId::Codex);let parent=root(&owner,"e");
+   mutate(&plane,Action::RegisterRoot{node:parent.clone(),owner,receipt_scope:"a".repeat(64)},None).unwrap();
+   mutate(&plane,Action::Reserve{caller:parent.session_id.clone(),epoch:"e".into(),attempt_id:"a".into(),task_id:"t".into(),request_key:None,request:json!({"workspace_strategy":"new_worktree"}),profile_id:"claude".into(),agent_kind:"CLAUDE".into(),model_id:"".into(),title:"Review".into(),read_only:false},Some(3)).unwrap();
+   let record=|epoch:&str,path:&str|Action::RecordWorkspace{attempt_id:"a".into(),epoch:epoch.into(),workspace_path:path.into()};
+   assert!(mutate(&plane,record("expired","/repo-wt"),None).is_err());
+   assert!(mutate(&plane,record("e","relative-path"),None).is_err());
+   let receipt=mutate(&plane,record("e","/repo-wt"),None).unwrap();
+   assert_eq!(receipt["attempt"]["workspacePath"],"/repo-wt");
+   assert_eq!(receipt["attempt"]["workspacePrepared"],true);
+   assert_eq!(receipt["attempt"]["state"],"reserved");
  }
 
 }

@@ -281,6 +281,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         val native: NativeTeamChild,
         val enrollment: Enrollment? = null,
         val phoneWork: Boolean,
+        val workspaceBinding: TeamRuntimeBinding,
     )
     // User focus may include only the writable native descendants of this exact selected root.
     fun ownsPhoneChild(rootProvider:String, rootConversation:String, owner: com.agclio.data.local.RuntimeBridgeHooks.PhoneFocusScope):Boolean =
@@ -679,19 +680,24 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
             check(children.containsKey(request.parentSessionId)) { "Team child caller unavailable" }
         }
         val adapter = providers.firstOrNull { it.supports(request.profile) } ?: error("Native provider unavailable")
-        val binding = root.binding.let { pinned ->
-            TeamRuntimeBinding(pinned.runtime, pinned.workspace, pinned.cwd, pinned.profile) {
-                roots[request.rootSessionId] === root && pinned.live()
-            }
+        val pinned = if (isRootCaller) root.binding else children[request.parentSessionId]?.workspaceBinding
+            ?: error("Team parent workspace unavailable")
+        val parentBinding = TeamRuntimeBinding(pinned.runtime, pinned.workspace, pinned.cwd, pinned.profile) {
+            roots[request.rootSessionId] === root && pinned.live()
         }
         val maxDepth = nativeRoleDepth(request.parentSessionId) ?: error("Team settings unavailable")
-        check(binding.isLive() && request.depth <= maxDepth) { "Team delegation depth changed" }
+        check(parentBinding.isLive() && request.depth <= maxDepth) { "Team delegation depth changed" }
+        val placement = prepareTeamWorkspace(app, parentBinding, request) { path ->
+            controlBridge.admission(JSONObject().put("action", "record_workspace")
+                .put("attempt_id", request.attemptId).put("epoch", request.bindingEpoch).put("workspace_path", path)) != null
+        }
+        val binding = placement.binding
         val childEnrollment = enroll(
             host = root.enrollment.host,
             depth = request.depth,
             allowSpawn = request.depth < maxDepth,
         )
-        val enrichedRequest = request.copy(teamMcpEndpoint = childEnrollment?.endpoint)
+        val enrichedRequest = request.copy(teamMcpEndpoint = childEnrollment?.endpoint, worktreePath = placement.path)
         val native = try {
             adapter.prepare(binding, enrichedRequest)
         } catch (t: Throwable) {
@@ -712,8 +718,8 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
             throw TeamDispatchRefused("Native provider did not publish a Team owner")
         }
         val scopedId=teamNodeId(owner,root.bindingEpoch)
-        val child = Child(request.rootSessionId, native, childEnrollment, phoneWork = !request.readOnly && !request.dotImMode)
-        return TeamSpawnedSession(scopedId, nativeOwner=owner, initialStatus = TeamSessionStatus.PENDING, capabilities = native.nativeCapabilities, abandon = {
+        val child = Child(request.rootSessionId, native, childEnrollment, phoneWork = !request.readOnly && !request.dotImMode, workspaceBinding = binding)
+        return TeamSpawnedSession(scopedId, worktreePath = placement.path, nativeOwner=owner, initialStatus = TeamSessionStatus.PENDING, capabilities = native.nativeCapabilities, abandon = {
             try { native.close() } finally { childEnrollment?.let { revoke(it) } }
         }, start = {
             jobScope.launch {

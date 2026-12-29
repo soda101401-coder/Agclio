@@ -90,7 +90,7 @@ internal fun projectTeamExecutionRows(
                     else -> ExecutionState.UNKNOWN
                 },
                 role = attempt.agentKind, agentType = attempt.agentKind,
-                taskPrompt = attempt.title, statusDetail = when (attempt.status) {
+                taskPrompt = attempt.title, resultSummary = attempt.workspacePath.orEmpty(), statusDetail = when (attempt.status) {
                     "reserved" -> label(R.string.team_dispatch_preparing)
                     "uncertain" -> label(R.string.team_dispatch_unconfirmed)
                     else -> ""

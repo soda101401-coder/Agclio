@@ -33,6 +33,10 @@ pub(super) enum SubagentScheduleAction {
         #[serde(default)]
         handoff_context: Option<Value>,
         #[serde(default)]
+        workspace_strategy: Option<String>,
+        #[serde(default)]
+        worktree_path: Option<String>,
+        #[serde(default)]
         read_only: bool,
         #[serde(default = "default_true")]
         supports_read_only: bool,
@@ -128,6 +132,8 @@ pub(super) fn execute_action(
             requested_role,
             raw_prompt,
             handoff_context,
+            workspace_strategy,
+            worktree_path,
             read_only,
             supports_read_only,
             idempotency_key,
@@ -148,6 +154,13 @@ pub(super) fn execute_action(
                         "Profile {profile_id} ({agent_kind}) does not support read_only mode. Inspect list_profiles capabilities to pick a read_only-capable profile."
                     ),
                 ));
+            }
+            let workspace_strategy = workspace_strategy.as_deref().unwrap_or("shared");
+            if !matches!(workspace_strategy,"shared"|"new_worktree") {
+                return Err((StatusCode::BAD_REQUEST,"Unknown Team workspace strategy".into()));
+            }
+            if workspace_strategy=="new_worktree" && worktree_path.as_ref().is_some_and(|path|!path.trim().is_empty()) {
+                return Err((StatusCode::BAD_REQUEST,"Choose a new worktree or an existing workspace path, not both".into()));
             }
             let title = if requested_title.trim().is_empty() {
                 display_name.clone()
@@ -182,6 +195,7 @@ pub(super) fn execute_action(
                 "title": title,
                 "roleInstructions": role_instructions,
                 "handoffSection": handoff_section,
+                "workspaceStrategy": workspace_strategy,
                 "prompt": prompt,
             }))
         }
@@ -428,6 +442,8 @@ mod tests {
                 requested_role: None,
                 raw_prompt: "Check diff".to_owned(),
                 handoff_context: Some(json!(["PR #42", "Focus on locks"])),
+                workspace_strategy: Some("new_worktree".to_owned()),
+                worktree_path: None,
                 read_only: true,
                 supports_read_only: true,
                 idempotency_key: Some("req_123.ok".to_owned()),
@@ -438,6 +454,7 @@ mod tests {
         let prompt = out["prompt"].as_str().unwrap();
         assert!(prompt.contains("[Role Instructions (Reviewer / codex-review)]"));
         assert!(prompt.contains("[Handoff Context]\n- PR #42\n- Focus on locks"));
+        assert_eq!(out["workspaceStrategy"], "new_worktree");
         assert!(prompt.contains("[Delegated Task]\nCheck diff"));
         assert!(prompt.contains("[READ-ONLY MODE]"));
     }
@@ -456,6 +473,8 @@ mod tests {
                 requested_role: None,
                 raw_prompt: "hi".to_owned(),
                 handoff_context: None,
+                workspace_strategy: None,
+                worktree_path: None,
                 read_only: false,
                 supports_read_only: true,
                 idempotency_key: Some("bad key with spaces".to_owned()),
@@ -475,6 +494,8 @@ mod tests {
                 requested_role: None,
                 raw_prompt: "hi".to_owned(),
                 handoff_context: None,
+                workspace_strategy: None,
+                worktree_path: None,
                 read_only: true,
                 supports_read_only: false,
                 idempotency_key: None,

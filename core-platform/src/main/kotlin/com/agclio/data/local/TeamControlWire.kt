@@ -526,13 +526,14 @@ data class TeamControlAttempt(
     val status: String,
     val observedAtMs: Long,
     val childSessionId: String?,
+    val workspacePath: String? = null,
 ) {
     companion object {
         fun fromJson(obj: JSONObject) = TeamControlAttempt(
             obj.optString("attempt_id"), obj.optString("task_id"), obj.optString("root_session_id"),
             obj.optString("parent_session_id"), obj.optString("binding_epoch"), obj.optString("title"),
             obj.optString("agent_kind"), obj.optString("model_id"), obj.optString("status"),
-            obj.optLong("observed_at_ms"), obj.teamControlNullableString("child_session_id"),
+            obj.optLong("observed_at_ms"), obj.teamControlNullableString("child_session_id"), obj.teamControlNullableString("workspace_path"),
         )
     }
 }

@@ -25,14 +25,14 @@
   - Corrupt JSON quarantine (`state.corrupt-{now_ms}.json`) so startup never hard-crashes on a torn file.
   - **Startup Crash Reconciliation (`load_and_recover`)**:
     - Any node left in `Pending`, `Running`, `WaitingApproval`, `WaitingInput`, or `CancelRequested` from a dead process transitions to `Interrupted` (with `last_summary = "Interrupted by bridge restart"`).
-    - Any mailbox message left in `Dispatching` transitions back to `Queued` for safe redelivery.
+    - An in-flight `Dispatching` mailbox after process loss becomes `Uncertain`; it is never automatically replayed.
     - Any Task DAG node left in `InProgress` whose `assigned_session_id` is absent or interrupted transitions back to `Pending` with `assigned_session_id = None`.
 - **`mailbox.rs`** — Durable per-recipient mailbox & wakeup coalescer:
   - Bounded queue (`MAX_MAILBOX_PER_RECIPIENT = 100`).
   - Capability-aware delivery fallback: requesting `Interrupt` or `Steer` against a provider lacking that capability automatically downgrades `effective_mode` to `Queue` (recording `degraded_to_queue = true`).
   - **Stop-Hold Semantics**: `hold_queued_for_recipient` transitions `Queued -> Held` so an explicit Stop does not immediately re-trigger queued work; `resume_held_for_recipient` transitions `Held -> Queued`.
-  - **Two-Phase Delivery**: `claim_next_queued` (`Queued -> Dispatching`) followed by `resolve_dispatching` (strictly guarded on `status == Dispatching`, transitioning to `Delivered` or back to `Queued`).
-  - **2s Quiet / 10s Max Wakeup Coalescer**: child completion/failure notices accumulate in `PendingWakeupBatch` per parent and flush into a single merged `MailboxMessage` once `2000ms` of quiet time elapses or `10000ms` since the first notice passes (or immediately on graceful shutdown drain; retained for retry if recipient mailbox is at cap).
+  - **Two-Phase Delivery**: `claim_next_queued` (`Queued -> Dispatching`) followed by `resolve_dispatching` (strictly guarded on `status == Dispatching`, transitioning to `Delivered` or `Uncertain`).
+  - **Wakeup delivery**: terminal results, failures and actionable blocks flush immediately. Low-priority progress alone may use the existing 2s quiet / 10s maximum coalescer. Pending mail is retained if the recipient mailbox is full.
 - **`graph.rs`** — Dependency graph & Task DAG invariants:
   - Cycle-checked subscription edges (`add_subscription` rejects blank IDs, self-loops, and transitive cycles).
   - Completion loop suppression (`should_suppress_completion_notice`): suppresses completion notices when `target.last_triggered_by == Some(subscriber_session_id)` and `target.status` is not `Failed`, `Cancelled`, or `Interrupted`.
@@ -117,3 +117,6 @@ The explicit `PURE_CHAT` / `WORK` selection is carried to both the native member
 WORK turns observe the exact member native session's v2 snapshot and event stream, pinned to its profile, runtime, provider, conversation, execution/generation and bridge epoch. The group displays native tool progress and uses the existing request panels; an answer is dispatched only to the still-current request publication on that member's native route. The local transcript keeps display summaries, not permission state or complete tool logs. WORK waits for a native terminal result or user cancellation rather than the short IM reply timeout.
 
 The obsolete mutating `/rooms` API and the redundant room fields in live control-plane snapshots are retired. The three legacy persisted room fields are inert and still round-trip on disk so normal saves do not erase historical data. Current Dot group turns use the Android transcript directly through the existing stateless routing and context APIs; neither the group transcript nor CLI-native histories are removed. Dot coordinator teams continue using the existing Team Control channel for native team state, approvals, mailbox operations, and wakeups.
+
+### Cross-model workspace and status projection
+A delegated child uses its immediate parent's admitted native working directory by default. `worktree_path` retains the existing-path contract; the explicit `workspace_strategy: new_worktree` alone asks the shared Rust Git manager to create an isolated checkout from the parent's actual HEAD. Rust records the returned path on the existing reservation before native session preparation, then on the committed child. Nested delegations inherit the actual child working directory. Uncommitted edits stay in the source checkout. Neither completion nor cancellation merges or deletes a working tree. The public chat/Dot task capsule consumes scoped attempts, native graph nodes and mailbox receipts; delivery acceptance is not a running or successful turn. An ambiguous outcome is not replayed or shown as successful.

@@ -8,6 +8,7 @@ pub(super) fn snapshot_attempts(state:&PersistedControlState,root_filter:Option<
         "parent_session_id":a.caller,"binding_epoch":a.epoch,"title":a.title,
         "agent_kind":a.agent_kind,"model_id":a.model_id,"status":a.state,
         "observed_at_ms":a.observed_at_ms,
+        "workspace_path": if a.workspace_prepared { a.workspace_path.as_deref() } else { None },
         "child_session_id":a.owner.as_ref().map(|owner|super::admission::node_id(owner,&a.epoch)),
     })).collect()
 }

@@ -313,6 +313,7 @@ internal class TeamOrchestrator(
         val requestedTitle = (arguments.stringArg("title") ?: arguments.stringArg("name"))?.trim().orEmpty()
         val worktreePath = (arguments.stringArg("worktree_path") ?: arguments.stringArg("workspace"))?.trim()?.takeIf { it.isNotBlank() }
         val readOnly = arguments.booleanArg("read_only") ?: false
+        val requestedWorkspaceStrategy = arguments.stringArg("workspace_strategy") ?: "shared"
 
         val requestKey = (arguments["idempotency_key"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
         if ("idempotency_key" in arguments && requestKey == null) {
@@ -335,6 +336,8 @@ internal class TeamOrchestrator(
                 .put("requested_role", requestedRole ?: JSONObject.NULL)
                 .put("raw_prompt", rawPrompt)
                 .put("handoff_context", arguments["handoff_context"]?.let { runCatching { org.json.JSONTokener(it.toString()).nextValue() }.getOrNull() } ?: JSONObject.NULL)
+                .put("workspace_strategy", requestedWorkspaceStrategy)
+                .put("worktree_path", worktreePath ?: JSONObject.NULL)
                 .put("read_only", readOnly)
                 .put("supports_read_only", profile.capabilities.supportsReadOnly)
                 .put("idempotency_key", requestKey ?: JSONObject.NULL),
@@ -345,6 +348,8 @@ internal class TeamOrchestrator(
             ?: return TeamToolResult(false, "Rust Team delegation returned no role receipt")
         val prompt = prepared.optString("prompt").takeIf { it.isNotBlank() }
             ?: return TeamToolResult(false, "Rust Team delegation returned no prompt")
+        val confirmedWorkspaceStrategy = prepared.optString("workspaceStrategy", "shared")
+        if (confirmedWorkspaceStrategy != requestedWorkspaceStrategy) return TeamToolResult(false, "Rust Team workspace strategy was not confirmed")
         val intent = TeamAttemptReceipt.begin(profile.agentKind, clockMs())
 
         val payload=JSONObject().put("action","reserve").put("caller",callerSnapshot.sessionId).put("epoch",checkNotNull(callerSnapshot.bindingEpoch)).put("attempt_id",intent.attemptId).put("task_id",intent.taskId).put("request_key",requestKey ?: JSONObject.NULL).put("request",JSONObject(arguments.toString())).put("profile_id",profile.id).put("agent_kind",profile.agentKind.name).put("model_id",profile.modelId).put("title",title).put("read_only",readOnly)
@@ -362,6 +367,7 @@ internal class TeamOrchestrator(
                 title = title,
                 prompt = prompt,
                 worktreePath = worktreePath,
+                workspaceStrategy = confirmedWorkspaceStrategy,
                 readOnly = readOnly,
                 attemptId = intent.attemptId,
                 bindingEpoch = callerSnapshot.bindingEpoch,
@@ -374,10 +380,10 @@ internal class TeamOrchestrator(
             controlPlane.admission(JSONObject().put("action","refuse").put("attempt_id",intent.attemptId).put("epoch",callerSnapshot.bindingEpoch).put("definitely_not_started",true))
             releasePreparation(intent.attemptId)
             return TeamToolResult(false, e.message.orEmpty())
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
             controlPlane.admission(JSONObject().put("action","refuse").put("attempt_id",intent.attemptId).put("epoch",callerSnapshot.bindingEpoch).put("definitely_not_started",false))
             releasePreparation(intent.attemptId)
-            return TeamToolResult(false, "Team dispatch could not be confirmed. Inspect the parent chat.")
+            return TeamToolResult(false, failure.message?.takeIf { it.isNotBlank() } ?: "Team dispatch could not be confirmed. Inspect the parent chat.")
         }
 
         // Once prepared, either register and start the exact reservation, or leave a durable no-retry receipt.

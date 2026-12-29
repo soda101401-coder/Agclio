@@ -169,6 +169,7 @@ data class TeamChildSpawnRequest(
     internal val bindingEpoch: String? = null,
     internal val teamMcpEndpoint: RustPublicServices.TeamMcpEndpoint? = null,
     val workSurface: TeamWorkSurface? = null,
+    val workspaceStrategy: String = "shared",
 )
 
 /** A provider's preflight refused before it could create or start a child. */
