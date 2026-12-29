@@ -374,6 +374,7 @@ class OpenCodeSessionFacade(
 
     fun start() {
         if (revertReadJob?.isActive != true) revertReadJob = scope.launch {
+            launch { observeNativeInventoryChanges("openCodeCatalogChange").collect { change -> refreshCatalog(chat=true,nativeChange=change) } }
             openCodeSessionId.collectLatest { id ->
                 if (id == null || rustBackend.isDraft(id)) {
                     _nativeRevert.value = null
@@ -464,7 +465,9 @@ class OpenCodeSessionFacade(
     fun refreshModels() = refreshCatalog(chat = false)
     fun refreshChatModels() = refreshCatalog(chat = true)
 
-    private fun refreshCatalog(chat: Boolean) {
+    fun refreshSettingsFromNativeChange(change:OpenCodeInventoryChange) = refreshCatalog(chat=false,nativeChange=change)
+
+    private fun refreshCatalog(chat: Boolean, nativeChange:OpenCodeInventoryChange?=null) {
         val request = Any()
         val conversation = if (chat) focusedOpenCode() else null
         if (chat) chatCatalogAttempt = request else settingsCatalogAttempt = request
@@ -472,16 +475,18 @@ class OpenCodeSessionFacade(
             focusedOpenCode()?.let { it.id to it.workspaceUri } == conversation?.let { it.id to it.workspaceUri }
         else settingsCatalogAttempt === request
         scope.launch {
-            if (chat) {
+            if (chat && nativeChange==null) {
                 _chatIsRefreshingModels.value = true
                 _chatModelsError.value = null
             }
             try {
-                val location = catalogLocation(conversation, start = !chat)
+                val location = catalogLocation(conversation, start = !chat && nativeChange==null)
+                if (nativeChange!=null && !nativeChange.matches(location)) return@launch
                 val ownerScope = RustPublicServices.sharedBridgeScope()
                 val realId=conversation?.id?.takeUnless(rustBackend::isDraft)
                 val proof=location.connection?.let { connection -> mapOf("x-agclio-opencode-generation" to connection.generation) }.orEmpty()
-                val reply=rustBackend.readProviderControls(realId,location.runtimeId,proof,cwd=location.directory).getOrThrow()
+                val reply=rustBackend.readProviderControls(realId,location.runtimeId,proof,cwd=location.directory,
+                    allowWake=nativeChange==null,refresh=nativeChange!=null).getOrThrow()
                 val catalogError = reply.catalogError
                 if (!catalogError.isNullOrBlank() && reply.catalog.configOptions.isEmpty() && reply.catalog.nativeExt == null) error(catalogError)
                 val catalog=readOpenCodeCatalog(reply.catalog)
@@ -501,7 +506,7 @@ class OpenCodeSessionFacade(
                         ?: catalog.models.firstOrNull { it.isDefault }?.id
                     if (suggested != null) rustBackend.selectModel(suggested)
                 }
-                rustBackend.refreshSessions()
+                if(nativeChange==null) rustBackend.refreshSessions()
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure
                 if (current() && chat) _chatModelsError.value = failure.message

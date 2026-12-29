@@ -5,6 +5,8 @@ import com.agclio.data.agent.extensions.SharedMcpDefinition
 import com.agclio.data.agent.extensions.SharedMcpManager
 import com.agclio.data.agent.extensions.SharedMcpSnapshot
 import com.agclio.data.agent.extensions.SharedMcpState
+import com.agclio.data.agent.opencode.OpenCodeSessionFacade
+import com.agclio.data.agent.opencode.observeNativeInventoryChanges
 import com.agclio.domain.model.AgentKind
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.components.BrandLogoBadge
@@ -45,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -53,6 +56,7 @@ import java.util.Locale
 internal fun AgentNativeMcpPage(
     agent: AgentKind,
     manager: SharedMcpManager?,
+    openCode: OpenCodeSessionFacade? = null,
 ) {
     if (manager == null) {
         SettingsPageBody {
@@ -125,6 +129,20 @@ internal fun AgentNativeMcpPage(
             failed = true
         } finally {
             busy = false
+        }
+    }
+
+    LaunchedEffect(owner,agent,openCode) {
+        if (openCode==null) return@LaunchedEffect
+        openCode.observeNativeInventoryChanges("openCodeMcpChange").collect { change ->
+            if (busy || importBusy) return@collect
+            // Only re-read the selected native location; do not wake a stopped CLI.
+            val location=try { openCode.client.mcpLocation(null,existingObservedOnly=true) }
+            catch (cancelled:CancellationException){throw cancelled}
+            catch (_:Exception){return@collect}
+            if (!change.matches(location) || manager.readOwner()!=owner) return@collect
+            try { refresh() } catch (cancelled:CancellationException){throw cancelled}
+            catch (_:Exception){failed=true}
         }
     }
 

@@ -7,6 +7,7 @@ import com.agclio.ui.designsystem.DsEmptyStateKind
 import com.agclio.ui.designsystem.DsEmptyState
 import com.agclio.data.agent.opencode.OpenCodeBridgeClient
 import com.agclio.data.agent.opencode.OpenCodeSessionFacade
+import com.agclio.data.agent.opencode.observeNativeInventoryChanges
 import com.agclio.data.daemon.IdeDaemonManager
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.components.AppToastHelper
@@ -83,6 +84,20 @@ private fun OpenCodeNativePluginsContent(backend: OpenCodeSessionFacade, canInst
     LaunchedEffect(backend,project?.path) {
         backend.nativePluginChanges.collect { receipt ->
             if(inventory?.directory==receipt.directory) pageOperation.run { reload() }
+        }
+    }
+    LaunchedEffect(backend,project?.path) {
+        backend.observeNativeInventoryChanges("openCodePluginChange").collect { change ->
+            val previous=inventory ?: return@collect
+            if (busy || !change.matches(previous)) return@collect
+            pageOperation.run {
+                backend.readNativePlugins(previous).onSuccess { fresh ->
+                    if (inventory === previous) inventory=fresh
+                }.onFailure { error ->
+                    if (error is CancellationException) throw error
+                    failure=error.message
+                }
+            }
         }
     }
     DsSpacedColumn(Modifier.fillMaxWidth(), verticalSpacing = AgclioDesign.spacing.sm) {
