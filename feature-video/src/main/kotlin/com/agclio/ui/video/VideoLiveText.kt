@@ -241,7 +241,7 @@ internal fun LiveCaptionOverlay(
 
     val joinedText = remember(lines) { lines.joinToString("\n") }
     val activeRange = remember(joinedText, caption.words, activeWordIdx, useWordHighlight) {
-        if (useWordHighlight && activeWordIdx >= 0 && caption.words.isNotEmpty()) {
+        if (useWordHighlight && activeWordIdx != null && activeWordIdx >= 0 && caption.words.isNotEmpty()) {
             CaptionBitmapOverlay.findActiveWordRange(joinedText, caption.words, activeWordIdx)
         } else {
             null

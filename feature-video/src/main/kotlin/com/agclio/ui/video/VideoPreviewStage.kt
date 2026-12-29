@@ -293,7 +293,7 @@ internal fun VideoPreviewStage(
                 (clip.role == AudioTrackRole.VOICEOVER || clip.role == AudioTrackRole.DETACHED_VOICE) &&
                     clip.volume > 0.01f &&
                     currentOutMs >= clip.outStartMs &&
-                    (clip.outEndMs == null || currentOutMs <= clip.outEndMs)
+                    (clip.outEndMs?.let { currentOutMs <= it } ?: true)
             }
         }
     }
@@ -304,7 +304,7 @@ internal fun VideoPreviewStage(
 
     BindPreviewBgmPlayer(
         plan = plan,
-        assetUris = assetUris,
+        sourceUri = sourceUri,
         currentOutMs = currentOutMs,
         actualPlaying = actualPlaying,
         isVisible = isVisible,

@@ -99,7 +99,7 @@ internal fun VideoDraftsSheet(
                 ),
                 selected = activeTab,
                 onSelect = { activeTab = it },
-                size = DsSlidingSelectorSize.COMPACT,
+                size = DsSlidingSelectorSize.Compact,
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -310,7 +310,7 @@ private fun LocalDraftsList(
 
             if (index < sessions.lastIndex) {
                 HorizontalDivider(
-                    thickness = AgclioDesign.stroke.hairline,
+                    thickness = AgclioDesign.borders.hairline,
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                 )
             }
@@ -425,7 +425,7 @@ private fun CloudDraftsList(
 
             if (index < remoteDrafts.lastIndex) {
                 HorizontalDivider(
-                    thickness = AgclioDesign.stroke.hairline,
+                    thickness = AgclioDesign.borders.hairline,
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                 )
             }

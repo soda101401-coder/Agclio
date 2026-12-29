@@ -36,6 +36,7 @@ import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsButtonSize
 import com.agclio.ui.designsystem.DsSegmentOption
 import com.agclio.ui.designsystem.DsSheetHeightPolicy
+import com.agclio.ui.designsystem.DsSheetHeader
 import com.agclio.ui.designsystem.DsSlidingSelector
 import com.agclio.ui.designsystem.DsSlidingSelectorSize
 import com.agclio.ui.designsystem.DsSnapBottomSheet
@@ -121,13 +122,20 @@ internal fun VideoSfxSheet(
     }
 
     DsSnapBottomSheet(
-        onDismissRequest = {
+        onDismiss = {
             stopPreview()
             onDismiss()
         },
-        title = "内置音效",
         heightPolicy = DsSheetHeightPolicy.STANDARD,
-    ) {
+    ) { _ ->
+        DsSheetHeader(
+            title = "内置音效",
+            modifier = Modifier.padding(
+                start = AgclioDesign.spacing.screenHorizontal,
+                end = AgclioDesign.spacing.screenHorizontal,
+                bottom = AgclioDesign.spacing.sm,
+            ),
+        )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -143,7 +151,7 @@ internal fun VideoSfxSheet(
                 options = options,
                 selected = selectedCategory,
                 onSelect = { selectedCategory = it },
-                size = DsSlidingSelectorSize.COMPACT,
+                size = DsSlidingSelectorSize.Compact,
                 modifier = Modifier.fillMaxWidth(),
             )
 

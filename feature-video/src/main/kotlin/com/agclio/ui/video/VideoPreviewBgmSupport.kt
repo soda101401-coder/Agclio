@@ -15,6 +15,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.agclio.core.video.AudioTrackRole
 import com.agclio.core.video.EditPlan
+import com.agclio.core.video.PRIMARY_ASSET_ID
 import com.agclio.core.video.VideoBgmLibrary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -29,7 +30,7 @@ import kotlin.math.pow
 @Composable
 internal fun BindPreviewBgmPlayer(
     plan: EditPlan,
-    assetUris: Map<String, Uri>,
+    sourceUri: Uri,
     currentOutMs: Long,
     actualPlaying: Boolean,
     isVisible: Boolean,
@@ -53,13 +54,19 @@ internal fun BindPreviewBgmPlayer(
                 clip.role == AudioTrackRole.BGM &&
                     clip.volume > 0.01f &&
                     currentOutMs >= clip.outStartMs &&
-                    (clip.outEndMs == null || currentOutMs < clip.outEndMs)
+                    (clip.outEndMs?.let { currentOutMs < it } ?: true)
             }
         }
     }
-    val activeBgmUri = remember(activeBgmTrack?.assetId, assetUris, context) {
+    val activeBgmUri = remember(activeBgmTrack?.assetId, plan.assets, sourceUri, context) {
         val aid = activeBgmTrack?.assetId ?: return@remember null
-        assetUris[aid] ?: VideoBgmLibrary.resolveUriIfPersonalBgm(context, aid)
+        if (aid == PRIMARY_ASSET_ID) {
+            sourceUri
+        } else {
+            plan.assets.firstOrNull { it.assetId == aid }?.probe?.contentUri
+                ?.takeIf { it.isNotBlank() }?.let(Uri::parse)
+                ?: VideoBgmLibrary.resolveUriIfPersonalBgm(context, aid)
+        }
     }
 
     var loadedBgmUri by remember(bgmPlayer) { mutableStateOf<Uri?>(null) }
