@@ -31,8 +31,10 @@ object RuntimeBridgeHooks {
         val profile: String, val provider: String, val runtimeId: String,
         val conversationId: String, val generation: String, val bridgeGeneration: String = "",
     )
+    /** Explicit renderer lease supplied by Rust's verified Dev preview route. */
+    data class BrowserDevLease(val id: String, val revision: Long)
     @Volatile var browserToolCatalog: (suspend (Context) -> org.json.JSONArray)? = null
-    @Volatile var executeBrowserTool: (suspend (BrowserSessionOwner, String, String, org.json.JSONObject) -> org.json.JSONObject)? = null
+    @Volatile var executeBrowserTool: (suspend (BrowserSessionOwner, String, String, org.json.JSONObject, BrowserDevLease?) -> org.json.JSONObject)? = null
     @Volatile var retireBrowserHost: (suspend (String) -> Unit)? = null
 
     data class SessionHostReceipt(val result: org.json.JSONObject, val releaseIfUnclaimed: suspend () -> Unit = {})

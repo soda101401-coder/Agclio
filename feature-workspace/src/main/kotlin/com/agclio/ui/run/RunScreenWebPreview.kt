@@ -66,6 +66,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -207,15 +210,30 @@ internal fun WebPreviewPanel(
         }
     }
 
+    val host = remember(context) {
+        createDevPreviewHost(context, { activeWebView }, { url ->
+            // Same-origin Agent navigation retains the actual run provenance; public web navigation does not.
+            val source = WebPreviewBridge.state.value.source?.takeIf { it.permits(url) }
+            loadTarget(url, source)
+        }) { view, viewport ->
+            applyRunPreviewViewport(view, viewport, reload = false)
+        }
+    }
+
     fun currentOwnedPage(source: WebPreviewSource, page: String): Boolean =
         owner == source.binding.target && selectedCheck(source.binding.target) &&
             WebPreviewBridge.state.value.source === source && source.permits(page)
 
-    LaunchedEffect(isVisible, lifecycle, state.source, readyPage, owner) {
+    // Lease follows the actual run renderer, not each document navigation within its verified origin.
+    LaunchedEffect(isVisible, lifecycle, state.source, activeWebView, owner) {
         val source = state.source ?: return@LaunchedEffect
-        val page = readyPage ?: return@LaunchedEffect
-        if (!isVisible || !lifecycle.isAtLeast(Lifecycle.State.RESUMED) || !currentOwnedPage(source, page)) return@LaunchedEffect
-        WebPreviewBridge.holdOwnership(source, page) { currentOwnedPage(source, page) && readyPage == page }
+        val renderer = activeWebView ?: return@LaunchedEffect
+        if (!isVisible || !lifecycle.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
+        val page = snapshotFlow { readyPage }.filterNotNull().first { currentOwnedPage(source, it) }
+        if (!currentOwnedPage(source, page) || activeWebView !== renderer) return@LaunchedEffect
+        WebPreviewBridge.holdOwnership(source, page, host) {
+            activeWebView === renderer && currentOwnedPage(source, WebPreviewBridge.state.value.url)
+        }
     }
 
     suspend fun sendRenderedPageToChat(text: String, path: String?): Boolean = sendOwnedWebPreviewPageToChat(
@@ -267,12 +285,6 @@ internal fun WebPreviewPanel(
                     AppToastHelper.showToast(context.getString(R.string.run_preview_before_saved), ChatToastType.SUCCESS)
                 }
             }
-        }
-    }
-
-    val host = remember(context) {
-        createDevPreviewHost(context, { activeWebView }, { loadTarget(it) }) { view, viewport ->
-            applyRunPreviewViewport(view, viewport, reload = false)
         }
     }
 

@@ -10,9 +10,9 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BrowserSocketExecutorTest {
-    private fun command(id: Long, room: String) = BrowserSocketWire.Command(
+    private fun command(id: Long, room: String, devPreview: RuntimeBridgeHooks.BrowserDevLease? = null) = BrowserSocketWire.Command(
         id, RuntimeBridgeHooks.BrowserSessionOwner("work", "codex", "runtime", room, "generation", "bridge"),
-        "turn", "browser_tool", JSONObject().put("id", id),
+        "turn", "browser_tool", JSONObject().put("id", id), devPreview,
     )
     private fun receipt(value: Long) = JSONObject().put("content",
         JSONArray().put(JSONObject().put("type", "text").put("text", value.toString())))
@@ -23,7 +23,7 @@ class BrowserSocketExecutorTest {
         val releaseA = CompletableDeferred<Unit>()
         val releaseB = CompletableDeferred<Unit>()
         val releaseA2 = CompletableDeferred<Unit>()
-        val executor = BrowserSocketExecutor(this, { _, _, _, args ->
+        val executor = BrowserSocketExecutor(this, { _, _, _, args, _ ->
             val id = args.getLong("id")
             started.send(id)
             when (id) {
@@ -66,7 +66,7 @@ class BrowserSocketExecutorTest {
         val started = Channel<Long>(4)
         val completed = Channel<BrowserSocketExecutor.Completion>(4)
         val never = CompletableDeferred<Unit>()
-        val executor = BrowserSocketExecutor(this, { _, _, _, args ->
+        val executor = BrowserSocketExecutor(this, { _, _, _, args, _ ->
             started.send(args.getLong("id"))
             never.await()
             receipt(args.getLong("id"))
@@ -82,4 +82,39 @@ class BrowserSocketExecutorTest {
         results.forEach { executor.settle(it.command.id) }
         assertTrue(started.tryReceive().isFailure)
     }
+    @Test fun actualDevLeaseAndOrdinaryBrowserAreIndependentButDevRevisionsSerialize() = runBlocking {
+        val started = Channel<Pair<Long, RuntimeBridgeHooks.BrowserDevLease?>>(8)
+        val completed = Channel<BrowserSocketExecutor.Completion>(8)
+        val waiting = CompletableDeferred<Unit>()
+        val dev1 = RuntimeBridgeHooks.BrowserDevLease("preview-a", 1)
+        val dev2 = RuntimeBridgeHooks.BrowserDevLease("preview-a", 2)
+        val executor = BrowserSocketExecutor(this, { owner, _, _, args, lease ->
+            assertEquals("room", owner.conversationId)
+            val id = args.getLong("id")
+            started.send(id to lease)
+            if (id == 1L) waiting.await()
+            receipt(id)
+        }) { completed.trySend(it) }
+        executor.start(command(1, "room", dev1))
+        executor.start(command(2, "room", dev2))
+        executor.start(command(3, "room"))
+        assertEquals(setOf(1L to dev1, 3L to null), setOf(
+            withTimeout(1_000) { started.receive() }, withTimeout(1_000) { started.receive() }))
+        assertTrue(started.tryReceive().isFailure)
+        val browser = withTimeout(1_000) { completed.receive() }
+        assertEquals(3L, browser.command.id)
+        executor.settle(browser.command.id)
+        executor.cancel(1)
+        val canceled = withTimeout(1_000) { completed.receive() }
+        assertEquals(1L, canceled.command.id)
+        assertNull(canceled.result)
+        executor.settle(canceled.command.id)
+        assertEquals(2L to dev2, withTimeout(1_000) { started.receive() })
+        val newer = withTimeout(1_000) { completed.receive() }
+        assertEquals(2L, newer.command.id)
+        assertNotNull(newer.result)
+        executor.settle(newer.command.id)
+        executor.cancelAll()
+    }
+
 }

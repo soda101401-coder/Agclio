@@ -107,7 +107,7 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
                 memory.extractMode, memory.opencodeModel, memory.opencodeFallback).map { flow -> flow.map { Unit } }.merge()
             executeSessionHostCapability = { ctx, req -> AndroidCliHost.execute(ctx.applicationContext as Application, req) }
             serveVideoExportJobs = com.agclio.core.video.VideoExportHost::serve
-            browserToolCatalog = com.agclio.data.webpreview.WebPreviewMcp::tools
+            browserToolCatalog = com.agclio.data.webpreview.WebPreviewMcp::nativeTools
             executeBrowserTool = com.agclio.ui.components.NativeBrowserSessions::execute
             retireBrowserHost = com.agclio.ui.components.NativeBrowserSessions::retireBridge
             notifyLocalStopped = { com.agclio.data.remote.AgyBridgeService.instance.notifyLocalStopped() }

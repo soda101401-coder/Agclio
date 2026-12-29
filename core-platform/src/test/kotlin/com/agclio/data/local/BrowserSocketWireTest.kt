@@ -93,4 +93,35 @@ class BrowserSocketWireTest {
         assertNotEquals(previous.owner, current.owner)
     }
 
+    @Test fun devProjectionUsesOnlyAuthenticatedIntentNotModelArguments() {
+        val wire = BrowserSocketWire("work", "bridge-A")
+        val modelArgs = JSONObject(request(1))
+        modelArgs.getJSONObject("request").getJSONObject("intent").getJSONObject("args")
+            .put("devPreview", JSONObject().put("id", "spoof").put("revision", 999))
+        val plain = wire.read(modelArgs.toString()) as BrowserSocketWire.Command
+        assertNull(plain.devPreview)
+        val scoped = JSONObject(request(2))
+        scoped.getJSONObject("request").getJSONObject("intent")
+            .put("devPreview", JSONObject().put("id", "preview-native").put("revision", 12))
+        val dev = wire.read(scoped.toString()) as BrowserSocketWire.Command
+        assertEquals(RuntimeBridgeHooks.BrowserDevLease("preview-native", 12), dev.devPreview)
+        assertEquals(plain.owner, dev.owner)
+    }
+
+    @Test fun malformedDevLeaseDoesNotBecomeBrowserFallback() {
+        val wire = BrowserSocketWire("work", "bridge-A")
+        for (bad in listOf(
+            JSONObject().put("id", "").put("revision", 1),
+            JSONObject().put("id", "preview").put("revision", 0),
+            JSONObject().put("id", "preview").put("revision", 1.1),
+            JSONObject().put("id", "preview").put("revision", "1"),
+            JSONObject().put("id", "preview"),
+        )) {
+            val frame = JSONObject(request(1))
+            frame.getJSONObject("request").getJSONObject("intent").put("devPreview", bad)
+            assertThrows(IllegalStateException::class.java) { wire.read(frame.toString()) }
+        }
+        assertEquals(1L, wire.command(1).id)
+    }
+
 }

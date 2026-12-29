@@ -17,19 +17,24 @@ import org.json.JSONObject
  * the same authenticated renderer owner is serialized without blocking others. */
 internal class BrowserSocketExecutor(
     private val scope: CoroutineScope,
-    private val execute: suspend (RuntimeBridgeHooks.BrowserSessionOwner, String, String, JSONObject) -> JSONObject,
+    private val execute: suspend (RuntimeBridgeHooks.BrowserSessionOwner, String, String, JSONObject, RuntimeBridgeHooks.BrowserDevLease?) -> JSONObject,
     private val onComplete: (Completion) -> Unit,
 ) {
     data class Completion(val command: BrowserSocketWire.Command, val result: JSONObject?)
     private class Gate(val lock: Mutex = Mutex(), var active: Int = 0)
-    private data class Entry(val owner: RuntimeBridgeHooks.BrowserSessionOwner, val gate: Gate, val job: Job)
+    // Dev's renderer and the ordinary Agent browser are distinct owners in
+    // the same native session. Dev revisions reuse their own serial queue
+    // instead of racing a previous revision's in-flight renderer action.
+    private data class RouteOwner(val native: RuntimeBridgeHooks.BrowserSessionOwner, val dev: Boolean)
+    private data class Entry(val owner: RouteOwner, val gate: Gate, val job: Job)
 
-    private val owners = mutableMapOf<RuntimeBridgeHooks.BrowserSessionOwner, Gate>()
+    private val owners = mutableMapOf<RouteOwner, Gate>()
     private val jobs = mutableMapOf<Long, Entry>()
 
     fun start(command: BrowserSocketWire.Command) {
         check(command.id !in jobs)
-        val gate = owners.getOrPut(command.owner) { Gate() }.also { it.active++ }
+        val route = RouteOwner(command.owner, command.devPreview != null)
+        val gate = owners.getOrPut(route) { Gate() }.also { it.active++ }
         val result = AtomicReference<JSONObject?>()
         val job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             gate.lock.withLock {
@@ -38,7 +43,7 @@ internal class BrowserSocketExecutor(
                 yield()
                 currentCoroutineContext().ensureActive()
                 result.set(try {
-                    execute(command.owner, command.turnId, command.tool, command.args)
+                    execute(command.owner, command.turnId, command.tool, command.args, command.devPreview)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -46,7 +51,7 @@ internal class BrowserSocketExecutor(
                 })
             }
         }
-        jobs[command.id] = Entry(command.owner, gate, job)
+        jobs[command.id] = Entry(route, gate, job)
         job.invokeOnCompletion { onComplete(Completion(command, result.get())) }
     }
 

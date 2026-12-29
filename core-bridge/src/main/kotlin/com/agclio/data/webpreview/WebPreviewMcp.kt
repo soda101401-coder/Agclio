@@ -6,6 +6,16 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import com.agclio.data.remote.AndroidLocalBridgeServer
 import com.agclio.data.remote.LocalMcpEndpointProvider
+import com.agclio.data.local.RuntimeBridgeHooks.BrowserSessionOwner
+import com.agclio.data.local.RuntimeBridgeHooks.BrowserDevLease
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -184,6 +194,63 @@ object WebPreviewMcp : LocalMcpEndpointProvider {
             },
             required = listOf("reason"),
         ))
+    }
+
+    /** Native discovery explicitly distinguishes browser sessions from the live owned Run renderer. */
+    suspend fun nativeTools(context: Context): JSONArray {
+        val standard = tools(context)
+        return JSONArray(standard.toString()).apply {
+            for (index in 0 until standard.length()) {
+                val spec = JSONObject(standard.getJSONObject(index).toString())
+                val name = spec.getString("name")
+                // The development renderer is a real single WebView, not a fake multi-tab host.
+                if (name == "web_preview_tabs") continue
+                val description = if (name == "web_preview_navigate")
+                    "Navigate the live owned Run renderer within its verified dev-server origin. Open other origins with the independent browser tool."
+                else "Operate the live Run preview bound to this actual native session (not the independent browser). " + spec.getString("description")
+                put(spec.put("name", "dev_$name").put("description", description))
+            }
+        }
+    }
+
+    fun unavailable(message: String): JSONObject = JSONObject().put("isError", true)
+        .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", message)))
+
+    fun retireDevelopmentBridge(generation: String) = LiveDevelopmentPreviewRegistry.retireBridge(generation)
+
+    suspend fun callDevelopmentTool(owner: BrowserSessionOwner, lease: BrowserDevLease, tool: String, args: JSONObject): JSONObject = coroutineScope {
+        val operation = tool.removePrefix("dev_")
+        if (!tool.startsWith("dev_web_preview_") || operation == "web_preview_tabs") {
+            return@coroutineScope unavailable("This tool is not available for the single Run preview renderer.")
+        }
+        val binding = LiveDevelopmentPreviewRegistry.resolve(owner, lease)
+            ?: return@coroutineScope unavailable("The verified development preview renderer or lease changed; reopen the matching Run preview.")
+        if (operation == "web_preview_navigate") {
+            val url = binding.session.normalizeUrl(args.optString("url"))
+            if (!binding.permitsUrl(url)) {
+                return@coroutineScope unavailable("This Run preview belongs to a different dev-server origin. Use independent browser navigation for other URLs.")
+            }
+        }
+        val reply = async(start = CoroutineStart.LAZY) {
+            binding.session.withPinnedHost(binding.host, binding::isCurrent) {
+                callSessionTool(binding.session, operation, args)
+            }
+        }
+        val watch = launch(start = CoroutineStart.UNDISPATCHED) {
+            binding.active.first { !it }
+            reply.cancel()
+        }
+        try {
+            val result = reply.await()
+            if (binding.owns(owner, lease)) result else unavailable("Development preview ownership changed; result is unconfirmed. Stop and do not replay.")
+        } catch (cancelled: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            if (!binding.isCurrent()) unavailable("Development preview ownership changed; result is unconfirmed. Stop and do not replay.") else throw cancelled
+        } catch (failure: IllegalStateException) {
+            if (!binding.isCurrent()) unavailable("Development preview ownership changed; result is unconfirmed. Stop and do not replay.") else throw failure
+        } finally {
+            watch.cancel()
+        }
     }
 
     override fun canHandleTool(toolName: String): Boolean = toolName.startsWith("web_preview_")

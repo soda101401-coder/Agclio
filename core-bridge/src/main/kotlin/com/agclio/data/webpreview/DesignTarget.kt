@@ -17,6 +17,8 @@ class WebPreviewBinding private constructor(
     private val scope: String,
     private val generation: String,
 ) {
+    val bridgeGeneration: String get() = generation
+
     fun isCurrent(): Boolean =
         LocalServerManager.rustHostConnection().generation == generation &&
             RustPublicServices.localSharedBridgeScope(AgclioSessionClient.CAPABILITY) == scope

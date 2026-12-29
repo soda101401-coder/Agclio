@@ -18,6 +18,7 @@ internal class BrowserSocketWire(private val profile: String, private val bridge
         val turnId: String,
         val tool: String,
         val args: JSONObject,
+        val devPreview: RuntimeBridgeHooks.BrowserDevLease? = null,
     ) : Frame
 
     fun read(raw: String): Frame {
@@ -44,7 +45,17 @@ internal class BrowserSocketWire(private val profile: String, private val bridge
             profile, request.required("provider"), request.required("runtimeId"),
             request.required("conversationId"), intent.required("generation"), bridgeGeneration,
         )
-        val command = Command(id, owner, intent.required("turnId"), intent.required("tool"), intent.getJSONObject("args"))
+        // Only this authenticated native intent field can select the Dev
+        // renderer. Model arguments are not an owner or lease receipt.
+        val devPreview = if (intent.has("devPreview") && !intent.isNull("devPreview")) {
+            val lease = intent.getJSONObject("devPreview")
+            val leaseId = lease.required("id")
+            check(leaseId.none(Char::isISOControl)) { "Invalid Dev preview lease" }
+            val revision = (lease.opt("revision") as? Number)?.toString()?.toLongOrNull()
+            check(revision != null && revision > 0) { "Invalid Dev preview revision" }
+            RuntimeBridgeHooks.BrowserDevLease(leaseId, revision)
+        } else null
+        val command = Command(id, owner, intent.required("turnId"), intent.required("tool"), intent.getJSONObject("args"), devPreview)
         lastId = id
         pending[id] = command
         return command

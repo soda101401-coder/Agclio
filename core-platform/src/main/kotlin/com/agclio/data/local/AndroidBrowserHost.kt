@@ -68,7 +68,7 @@ private suspend fun connectBrowser(
     session: RustLocalBridge.Session,
     profile: String,
     catalog: String,
-    execute: suspend (RuntimeBridgeHooks.BrowserSessionOwner, String, String, JSONObject) -> JSONObject,
+    execute: suspend (RuntimeBridgeHooks.BrowserSessionOwner, String, String, JSONObject, RuntimeBridgeHooks.BrowserDevLease?) -> JSONObject,
 ) = coroutineScope {
     val disconnected = CompletableDeferred<Unit>()
     val events = Channel<BrowserHostEvent>(64)

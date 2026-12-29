@@ -51,3 +51,43 @@ class OwnedWebPreviewRegistry<H : WebPreviewHost>(
         profile == other.profile && provider == other.provider && runtimeId == other.runtimeId &&
             conversationId == other.conversationId
 }
+
+/** The other browser product uses a real Rust Run-preview lease, not a UI-selected host. */
+internal object LiveDevelopmentPreviewRegistry {
+    private val bindings = java.util.concurrent.ConcurrentHashMap<String, Binding>()
+
+    class Binding(
+        val target: DesignTarget,
+        val bridgeGeneration: String,
+        val receipt: com.agclio.data.session.AgclioV2ServicesClient.WebPreviewReceipt,
+        val session: WebPreviewSession,
+        val host: WebPreviewHost,
+        val stillCurrent: () -> Boolean,
+        val permitsUrl: (String) -> Boolean,
+    ) {
+        val active = MutableStateFlow(true)
+        fun isCurrent() = active.value && session.isActiveHost(host) && stillCurrent()
+        fun owns(owner: BrowserSessionOwner, lease: com.agclio.data.local.RuntimeBridgeHooks.BrowserDevLease): Boolean =
+            lease.id == receipt.id && lease.revision == receipt.revision &&
+                owner.profile == target.key.profile.removePrefix("shared:") && owner.provider == target.key.provider.wire &&
+                owner.runtimeId == target.runtimeId && owner.conversationId == target.key.conversationId &&
+                owner.bridgeGeneration == bridgeGeneration && isCurrent()
+    }
+
+    fun attach(binding: Binding) {
+        check(binding.receipt.active && binding.receipt.revision > 0 && binding.isCurrent())
+        bindings.put(binding.receipt.id, binding)?.active?.value = false
+    }
+
+    fun detach(binding: Binding) {
+        bindings.remove(binding.receipt.id, binding)
+        binding.active.value = false
+    }
+
+    fun resolve(owner: BrowserSessionOwner, lease: com.agclio.data.local.RuntimeBridgeHooks.BrowserDevLease): Binding? =
+        bindings[lease.id]?.takeIf { it.owns(owner, lease) }
+
+    fun retireBridge(generation: String) {
+        bindings.values.filter { it.bridgeGeneration == generation }.forEach(::detach)
+    }
+}

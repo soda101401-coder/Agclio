@@ -6,6 +6,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -45,14 +48,17 @@ open class WebPreviewSession {
     suspend fun holdOwnership(
         source: WebPreviewSource,
         pageUrl: String,
+        host: WebPreviewHost,
         mayAttach: () -> Boolean,
     ) = ownerHandoff.withLock {
-        if (!mayAttach()) return@withLock
+        fun current() = isActiveHost(host) && mayAttach()
+        if (!current()) return@withLock
         val client = AgclioV2ServicesClient.forPinnedSharedBridge(nativeHostTimeoutSeconds = 5)
         val target = source.binding.target
         var claimed: AgclioV2ServicesClient.WebPreviewReceipt? = null
+        var binding: LiveDevelopmentPreviewRegistry.Binding? = null
         try {
-            val base = client.webPreviewCommand("inspect", target, mayDispatch = mayAttach)
+            val base = client.webPreviewCommand("inspect", target, mayDispatch = ::current)
             val page = _state.value
             withContext(NonCancellable) {
                 // Retain the real receipt across disposal while the attach request is in flight.
@@ -61,15 +67,18 @@ open class WebPreviewSession {
                     "attach", target,
                     JSONObject().put("expectedRevision", base.revision).put("url", pageUrl)
                         .put("title", page.title).put("viewport", page.viewport.name.lowercase()),
-                    mayDispatch = mayAttach,
+                    mayDispatch = ::current,
                 ).also { check(it.active && it.id == base.id && it.revision > base.revision) }
             }
             val receipt = checkNotNull(claimed)
-            while (mayAttach()) {
+            if (!current()) return@withLock
+            binding = LiveDevelopmentPreviewRegistry.Binding(target, source.binding.bridgeGeneration, receipt,
+                this, host, ::current, source::permits).also(LiveDevelopmentPreviewRegistry::attach)
+            while (current()) {
                 delay(6_000)
-                if (!mayAttach()) break
+                if (!current()) break
                 val renewed = client.webPreviewCommand(
-                    "renew", target, JSONObject().put("revision", receipt.revision), mayDispatch = mayAttach,
+                    "renew", target, JSONObject().put("revision", receipt.revision), mayDispatch = ::current,
                 )
                 check(renewed == receipt)
             }
@@ -78,6 +87,7 @@ open class WebPreviewSession {
         } catch (_: Exception) {
             // The WebView remains usable; networking cannot invent an active Rust preview.
         } finally {
+            binding?.let(LiveDevelopmentPreviewRegistry::detach)
             val receipt = claimed
             if (receipt != null && source.binding.isCurrent()) withContext(NonCancellable) {
                 runCatching {
@@ -166,7 +176,15 @@ open class WebPreviewSession {
         }
     }
 
+    /** A trusted Dev lease pins the physical renderer for every operation in this coroutine. */
+    internal suspend fun <T> withPinnedHost(host: WebPreviewHost, isCurrent: () -> Boolean, block: suspend () -> T): T =
+        withContext(PreviewHostPin(this, host, isCurrent)) { block() }
+
     private suspend fun ensureHost(): WebPreviewHost? {
+        currentCoroutineContext()[PreviewHostPin]?.takeIf { it.session === this }?.let { pin ->
+            check(isActiveHost(pin.host) && pin.isCurrent()) { "Development preview renderer changed" }
+            return pin.host
+        }
         activeHost?.let { return it }
         return hostEnsureMutex.withLock {
             activeHost?.let { return@withLock it }
@@ -769,4 +787,9 @@ open class WebPreviewSession {
         put("error", msg)
     }
 
+}
+
+private class PreviewHostPin(val session: WebPreviewSession, val host: WebPreviewHost, val isCurrent: () -> Boolean) :
+    AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<PreviewHostPin>
 }

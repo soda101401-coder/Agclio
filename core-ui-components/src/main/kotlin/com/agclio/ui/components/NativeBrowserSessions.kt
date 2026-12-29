@@ -3,12 +3,12 @@ package com.agclio.ui.components
 import android.content.Context
 import android.view.ViewGroup
 import com.agclio.data.local.RuntimeBridgeHooks.BrowserSessionOwner
+import com.agclio.data.local.RuntimeBridgeHooks.BrowserDevLease
 import com.agclio.data.webpreview.OwnedWebPreviewRegistry
 import com.agclio.data.webpreview.WebPreviewMcp
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import org.json.JSONObject
 
 /** Actual native browser sessions live independently of which conversation or Run page is visible. */
@@ -39,22 +39,26 @@ object NativeBrowserSessions {
 
     suspend fun retireBridge(generation: String) = withContext(Dispatchers.Main.immediate) {
         registry.retireBridge(generation)
+        WebPreviewMcp.retireDevelopmentBridge(generation)
     }
 
-    suspend fun execute(owner: BrowserSessionOwner, turnId: String, tool: String, args: JSONObject): JSONObject {
+    suspend fun execute(owner: BrowserSessionOwner, turnId: String, tool: String, args: JSONObject,
+        devPreview: BrowserDevLease? = null): JSONObject {
         // Scope and active turn authority were established by the private Rust socket;
         // neither UI selection nor another room's renderer participates in this route.
-        if (turnId.isBlank()) return unavailable("Browser turn owner is unavailable.")
+        if (turnId.isBlank()) return WebPreviewMcp.unavailable("Browser turn owner is unavailable.")
+        if (tool.startsWith("dev_web_preview_")) {
+            val lease = devPreview ?: return WebPreviewMcp.unavailable("No active development preview lease was confirmed by Rust.")
+            return WebPreviewMcp.callDevelopmentTool(owner, lease, tool, args)
+        }
+        if (devPreview != null) return WebPreviewMcp.unavailable("Development preview lease does not authorize independent browser tools.")
         val entry = withContext(Dispatchers.Main.immediate) { registry.resolve(owner) }
-            ?: return unavailable("The Android browser renderer is not mounted.")
+            ?: return WebPreviewMcp.unavailable("The Android browser renderer is not mounted.")
         val result = WebPreviewMcp.callSessionTool(entry.session, tool, args)
         // A newer native generation may have retired the old renderer during a suspended call.
         return if (entries.value.any { it === entry }) result
-        else unavailable("Browser owner changed; operation outcome is unconfirmed. Stop and do not replay.")
+        else WebPreviewMcp.unavailable("Browser owner changed; operation outcome is unconfirmed. Stop and do not replay.")
     }
-
-    private fun unavailable(message: String): JSONObject = JSONObject().put("isError", true)
-        .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", message)))
 
     // Storage remains private to the same logical native session across its runtime generations.
     private fun storageName(owner: BrowserSessionOwner): String {
