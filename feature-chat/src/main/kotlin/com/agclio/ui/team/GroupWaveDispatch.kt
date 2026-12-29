@@ -133,7 +133,7 @@ internal class GroupDispatchClaim(
         op("begin_wave", JSONObject().put("request", request).put("pace", pace))?.optJSONObject("batch")
 
     suspend fun advanceWave(step: Int, replies: org.json.JSONArray): JSONObject? =
-        op("advance_wave", JSONObject().put("step", step).put("replies", replies))?.optJSONObject("batch")
+        op("advance_wave", JSONObject().put("step", step).put("replies", replies))
 
     suspend fun reserve(memberId: String): String? {
         val id = UUID.randomUUID().toString()

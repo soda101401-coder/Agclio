@@ -115,10 +115,10 @@ impl GroupQueue {
                 WaveState::Claimed => {
                     changed = true;
                     if wave.has_native_risk(){
-                        wave.state=WaveState::Unknown;wave.unknown_unsettled();
+                        wave.settle_unfinished();wave.state=wave.interrupted_state();
                     }else{
                         wave.state=WaveState::Cancelled;
-                        for attempt in wave.attempts.values_mut().filter(|a|a.state==AttemptState::Reserved){attempt.state=AttemptState::Cancelled;}
+                        wave.settle_unfinished();
                     }
                     wave.progress=None;
                 }
@@ -169,11 +169,12 @@ impl GroupQueue {
         let result = match command {
             Command::Claim { worker, claim_id } => {
                 // The worker is a process lifetime identity. Never recover a dispatch from a
-                // predecessor once it reserved an attempt: the native send may have occurred.
+                // predecessor once it bound an attempt: the native send may have occurred.
+                // Older individual reservations remain conservative.
                 for wave in &mut self.waves {
                     if wave.state == WaveState::Claimed && (wave.worker != worker || wave.claim_id != claim_id) {
                         if wave.has_native_risk(){
-                            wave.state=WaveState::Unknown;wave.unknown_unsettled();wave.progress=None;
+                            wave.settle_unfinished();wave.state=wave.interrupted_state();wave.progress=None;
                         }else{
                             wave.state=WaveState::Queued;wave.attempts.clear();wave.progress=None;
                         }
@@ -260,10 +261,12 @@ impl GroupQueue {
             Command::Finish { worker, claim_id, successful, abandoned } => {
                 let mut finished = false;
                 if let Some(wave) = self.claim_mut(&worker, &claim_id) {
-                    wave.unknown_unsettled();
+                    wave.settle_unfinished();
                     wave.state = if abandoned && !wave.has_native_risk() {
                         wave.attempts.clear();wave.progress=None;WaveState::Queued
-                    } else if abandoned || wave.attempts.values().any(|a| a.state == AttemptState::Unknown) {
+                    } else if abandoned {
+                        wave.interrupted_state()
+                    } else if wave.attempts.values().any(|a| a.state == AttemptState::Unknown) {
                         WaveState::Unknown
                     } else if !successful || wave.attempts.values().any(|a| a.state == AttemptState::Failed) {
                         WaveState::Failed
@@ -298,12 +301,28 @@ impl Wave {
             self.attempts.entry(progress.attempt_id(member)).or_insert_with(||Attempt{member_id:member.clone(),state:AttemptState::Reserved,session_id:String::new(),native:None});
         }
     }
-    fn unknown_unsettled(&mut self) {
+    fn settle_unfinished(&mut self) {
+        let batch_reservations = self.progress.is_some();
         for attempt in self.attempts.values_mut() {
-            if matches!(attempt.state, AttemptState::Reserved | AttemptState::Dispatched | AttemptState::Accepted) {
+            if batch_reservations && attempt.native.is_none() &&
+                matches!(attempt.state, AttemptState::Reserved | AttemptState::Unknown) {
+                // New batches bind durably before their one native send. A
+                // lost batch response or interrupted host cannot have sent
+                // any still-unbound attempts.
+                attempt.state = AttemptState::Cancelled;
+            } else if matches!(attempt.state, AttemptState::Reserved | AttemptState::Dispatched | AttemptState::Accepted) {
                 attempt.state = AttemptState::Unknown;
             }
         }
+    }
+
+    fn interrupted_state(&self) -> WaveState {
+        // Preserve conservative recovery for old individual reservations.
+        let Some(progress)=self.progress.as_ref() else{return WaveState::Unknown};
+        if self.attempts.values().any(|a|a.state==AttemptState::Unknown){WaveState::Unknown}
+        else if self.attempts.values().any(|a|a.state==AttemptState::Failed){WaveState::Failed}
+        else if !progress.may_continue&&self.attempts.values().all(|a|a.state==AttemptState::Completed){WaveState::Completed}
+        else{WaveState::Cancelled}
     }
 }
 
@@ -465,6 +484,66 @@ mod tests {
         finish_batch(&mut q,&third,"first");
         assert!(command(&mut q,json!({"operation":"advance_wave","worker":"worker","claim_id":"claim","step":2,
             "replies":[{"memberId":"c","attemptId":third["attempts"]["c"],"text":"@a","stop":false,"silent":false}]}))["batch"].is_null());
+    }
+
+    fn reserved_peer_after_confirmed_first_wave(q:&mut GroupQueue) -> String {
+        q.enqueue("first".into());claim(q,"worker","claim");
+        let first=begin_for(q,"worker","claim","AUTO_RELAY")["batch"].clone();
+        finish_batch(q,&first,"first");
+        let next=command(q,json!({"operation":"advance_wave","worker":"worker","claim_id":"claim","step":0,
+            "replies":[{"memberId":"a","attemptId":first["attempts"]["a"],"text":"@b","stop":false,"silent":false}]}));
+        next["batch"]["attempts"]["b"].as_str().unwrap().to_owned()
+    }
+
+    #[test]
+    fn lost_peer_batch_response_can_finish_without_unknown_native_delivery() {
+        let mut q=GroupQueue::default();
+        let peer=reserved_peer_after_confirmed_first_wave(&mut q);
+        q.enqueue("next".into());
+        let result=command(&mut q,json!({"operation":"finish","worker":"worker","claim_id":"claim","successful":false,"abandoned":false}));
+        assert_eq!(result["unknown"],json!([]));
+        assert!(q.waves[0].state==WaveState::Failed);
+        assert_eq!(q.waves[0].attempts[&peer].state,AttemptState::Cancelled);
+        assert_eq!(q.waves[0].attempts["wave-0:a"].state,AttemptState::Completed);
+        assert_eq!(claim(&mut q,"new-worker","new-claim")["messageId"],"next");
+    }
+
+    #[test]
+    fn interrupted_peer_batch_distinguishes_reserved_from_bound_delivery() {
+        let mut q=GroupQueue::default();
+        let peer=reserved_peer_after_confirmed_first_wave(&mut q);
+        q.enqueue("next".into());
+        let raw=serde_json::to_vec(&q).unwrap();
+        let mut unbound:GroupQueue=serde_json::from_slice(&raw).unwrap();
+        let result=claim(&mut unbound,"new-worker","new-claim");
+        assert_eq!(result["messageId"],"next");
+        assert_eq!(result["unknown"],json!([]));
+        assert_eq!(unbound.waves[0].attempts[&peer].state,AttemptState::Cancelled);
+        assert_eq!(unbound.waves[0].attempts["wave-0:a"].state,AttemptState::Completed);
+        assert!(unbound.waves[0].state==WaveState::Cancelled);
+
+        let attempt=reference("first",&peer,"b");
+        assert!(q.bind_native(&attempt,binding("B")));
+        let result=claim(&mut q,"new-worker","new-claim");
+        assert_eq!(result["messageId"],"next");
+        assert_eq!(result["unknown"],json!(["first"]));
+        assert_eq!(q.waves[0].attempts[&peer].state,AttemptState::Unknown);
+        assert_eq!(q.waves[0].attempts["wave-0:a"].state,AttemptState::Completed);
+    }
+
+    #[test]
+    fn cancellation_never_claims_unbound_member_delivery_is_unknown() {
+        let mut q=GroupQueue::default();
+        q.enqueue("first".into());claim(&mut q,"worker","claim");
+        let first=begin_for(&mut q,"worker","claim","AUTO_RELAY")["batch"].clone();
+        let a=first["attempts"]["a"].as_str().unwrap();
+        let b=first["attempts"]["b"].as_str().unwrap();
+        assert!(q.bind_native(&reference("first",a,"a"),binding("A")));
+        q.cancel();
+        assert!(q.waves[0].state==WaveState::Unknown);
+        assert_eq!(q.waves[0].attempts[a].state,AttemptState::Unknown);
+        assert_eq!(q.waves[0].attempts[b].state,AttemptState::Cancelled);
+        assert!(!q.bind_native(&reference("first",b,"b"),binding("B")));
     }
 
     #[test]

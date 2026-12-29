@@ -46,8 +46,17 @@ internal class RustGroupChatRouting(members: List<GroupMemberConfig>) {
         .put("pureChat", config.dotWorkProfile == DotWorkProfile.PURE_CHAT)
         .put("maxRelayRounds", config.maxRelayRounds), config.autonomousChatPace.name))
 
-    suspend fun advance(claim: GroupDispatchClaim, batch: Batch, replies: JSONArray): Batch? =
-        decode(claim.advanceWave(batch.step, replies))
+    class ContinuationUnavailable : IllegalStateException("Group wave continuation was not confirmed")
+
+    suspend fun advance(claim: GroupDispatchClaim, batch: Batch, replies: JSONArray): Batch? {
+        // A successful null batch ends the wave. A missing or malformed
+        // journal response does not, and must not turn into a successful finish.
+        val response = claim.advanceWave(batch.step, replies) ?: throw ContinuationUnavailable()
+        currentCoroutineContext().ensureActive()
+        if (!response.has("batch")) throw ContinuationUnavailable()
+        if (response.isNull("batch")) return null
+        return decode(response.optJSONObject("batch")) ?: throw ContinuationUnavailable()
+    }
 
     private suspend fun decode(raw: JSONObject?): Batch? {
         currentCoroutineContext().ensureActive()

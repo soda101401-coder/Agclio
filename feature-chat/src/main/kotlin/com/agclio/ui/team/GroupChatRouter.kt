@@ -260,7 +260,18 @@ internal class GroupChatRouter(
                     .put("memberId", member.memberId).put("attemptId", batch.attempts.getValue(member.memberId))
                     .put("text", reply.text).put("stop", reply.stop).put("silent", reply.silent))
             }
-            batch = routing.advance(claim, batch, outcomes) ?: return
+            batch = try {
+                routing.advance(claim, batch, outcomes) ?: return
+            } catch (_: RustGroupChatRouting.ContinuationUnavailable) {
+                currentCoroutineContext().ensureActive()
+                claim.failedBeforeDispatch = true
+                store.appendMessage(roomId, TeamDotThreadItem.SystemNotice(
+                    id = "group-continuation-${UUID.randomUUID()}",
+                    timestampMs = System.currentTimeMillis(),
+                    text = context.getString(R.string.team_dot_status_offline),
+                ))
+                return
+            }
         }
     }
 
