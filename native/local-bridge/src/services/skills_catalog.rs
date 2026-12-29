@@ -15,6 +15,15 @@ use std::{
 
 #[path = "skills_archive.rs"]
 mod archive;
+#[path = "skills_authoring.rs"]
+mod authoring;
+pub(crate) use authoring::{AuthorAction, execute as execute_authored_skill, verifies_workspace_entry};
+
+fn author_lock() -> &'static Arc<Mutex<()>> {
+    static LOCK: std::sync::OnceLock<Arc<Mutex<()>>> = std::sync::OnceLock::new();
+    LOCK.get_or_init(|| Arc::new(Mutex::new(())))
+}
+
 #[path = "skills_remote.rs"]
 mod remote;
 pub(super) use remote::{remote_root_dispatch, remote_subroute_dispatch};
@@ -62,7 +71,7 @@ struct Request {
 pub(super) fn routes<S: Clone + Send + Sync + 'static>(home: PathBuf) -> Router<S> {
     if crate::bootstrap::shared_mcp_catalog().is_none() { return Router::new(); }
     Router::new().route("/api/local/extensions/skills", post(dispatch))
-        .with_state(Store { home, lock: Arc::new(Mutex::new(())) })
+        .with_state(Store { home, lock: author_lock().clone() })
 }
 
 fn invalid(message: &str) -> io::Error { io::Error::new(io::ErrorKind::InvalidInput, message) }

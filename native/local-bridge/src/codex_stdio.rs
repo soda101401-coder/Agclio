@@ -687,7 +687,10 @@ impl Codex {
         if method == "item/tool/call" && value.get("id").is_some() {
             drop(session);
             let owner = self.clone();
-            tokio::spawn(async move { owner.handle_phone_call(value).await });
+            tokio::spawn(async move {
+                if value["params"]["tool"]==extension::NAME && value["params"]["namespace"].is_null() {owner.handle_extension_call(value).await;}
+                else{owner.handle_phone_call(value).await;}
+            });
             return;
         }
         if value.get("id").is_none() {
@@ -803,6 +806,7 @@ impl Codex {
 mod http;
 pub(crate) use self::http::{codex_status, protocol_routes};
 mod phone;
+mod extension;
 
 #[cfg(test)]
 mod subscription_tests;

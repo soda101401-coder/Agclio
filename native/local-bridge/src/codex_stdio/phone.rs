@@ -11,9 +11,10 @@ use std::{collections::{HashMap, HashSet}, sync::Mutex};
 const BROWSER_PREFIX: &str = "agclio_browser_";
 
 pub(super) struct PhoneHost {
-    runtime: String,
-    broker: HostRequests,
-    owners: SessionStore,
+    pub(super) runtime: String,
+    pub(super) broker: HostRequests,
+    pub(super) owners: SessionStore,
+    pub(super) extension_threads: Mutex<HashSet<String>>,
     browser_tools: Mutex<HashMap<String, HashSet<String>>>,
 }
 
@@ -28,11 +29,12 @@ impl Codex {
                 broker: broker.clone(),
                 owners: owners.clone(),
                 browser_tools: Default::default(),
+                extension_threads: Default::default(),
             });
         }
     }
 
-    fn phone_session_owned(&self, thread: &str) -> bool {
+    pub(super) fn phone_session_owned(&self, thread: &str) -> bool {
         let Some(host) = self.phone.get() else { return false; };
         let Ok(key) = SessionKey::validated(self.profile(), ProviderId::Codex, thread) else { return false; };
         // The store's already-confirmed native create/resume owner is authoritative,
@@ -99,6 +101,7 @@ impl Codex {
     pub(super) fn retire_browser_tools(&self, thread: &str) {
         if let Some(host) = self.phone.get() {
             host.browser_tools.lock().unwrap_or_else(|e| e.into_inner()).remove(thread);
+            host.extension_threads.lock().unwrap_or_else(|e| e.into_inner()).remove(thread);
         }
     }
 
@@ -218,7 +221,7 @@ impl Codex {
     }
 }
 
-fn same_browser_spec(saved: &Value, current: &Value) -> bool {
+pub(super) fn same_browser_spec(saved: &Value, current: &Value) -> bool {
     // Modern Codex serializes a canonical function type; older versions use the
     // flat schema. Neither namespaced nor deferred tools use this callback path.
     (saved["type"].is_null() || saved["type"] == "function")
@@ -233,7 +236,7 @@ fn same_browser_spec(saved: &Value, current: &Value) -> bool {
         && saved["outputSchema"] == current["outputSchema"]
 }
 
-fn append_tools(params: &mut Value, catalog: Value) -> HashSet<String> {
+pub(super) fn append_tools(params: &mut Value, catalog: Value) -> HashSet<String> {
     let mut inserted = HashSet::new();
     let Value::Array(entries) = catalog else {
         return inserted;

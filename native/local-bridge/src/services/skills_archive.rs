@@ -8,6 +8,7 @@ const ARCHIVE_LIMIT: u64 = 256 * 1024 * 1024;
 const TOTAL_LIMIT: u64 = 128 * 1024 * 1024;
 const FILE_LIMIT: u64 = 32 * 1024 * 1024;
 const SOURCE: &str = ".antigem-source.json";
+const AUTHORED_SOURCE: &str = ".agclio-local-source.json";
 
 fn valid_path(s: &str) -> bool {
     s.is_empty() || (s.len() <= 4096 && s.split('/').all(|p| !p.is_empty() && p != "." && p != ".."
@@ -149,7 +150,7 @@ impl Snapshot {
         for (path, &(index,size)) in &self.files {
             if !under(path, prefix) { continue; }
             let rel = if prefix.is_empty() { path.as_str() } else { path.strip_prefix(prefix).unwrap_or_default().trim_start_matches('/') };
-            if rel.is_empty() || rel == SOURCE { continue; }
+            if rel.is_empty() || rel == SOURCE || rel == AUTHORED_SOURCE { continue; }
             count += 1;
             if count > 2000 || size > FILE_LIMIT || size > *remaining { return Err(invalid("Skill extraction exceeds limits")); }
             *remaining -= size;
@@ -323,7 +324,7 @@ pub(super) fn recover(home: &Layout, agent: &str) -> io::Result<()> {
     Ok(())
 }
 
-fn install(snapshot: &mut Snapshot, home: &Layout, req: &Request, skills: Vec<Skill>) -> io::Result<Value> {
+fn install(snapshot: &mut Snapshot, home: &Layout, req: &Request, skills: Vec<Skill>, authored_source: Option<&Value>) -> io::Result<Value> {
     if skills.is_empty() { return Err(invalid("No selected skills")); }
     let dest = dir(home, &req.agent, true)?;
     recover(home, &req.agent)?;
@@ -365,6 +366,11 @@ fn install(snapshot: &mut Snapshot, home: &Layout, req: &Request, skills: Vec<Sk
                 let meta = json!({"repo":req.repo,"ref":req.reference,"path":skill.path,"installed_at":crate::timestamp()});
                 let mut file = OpenOptions::new().write(true).create_new(true).open(incoming.join(SOURCE))?;
                 file.write_all(&serde_json::to_vec_pretty(&meta).map_err(io::Error::other)?)?;
+                file.sync_all()?;
+            }
+            if let Some(source) = authored_source {
+                let mut file = OpenOptions::new().write(true).create_new(true).open(incoming.join(AUTHORED_SOURCE))?;
+                file.write_all(&serde_json::to_vec(source).map_err(io::Error::other)?)?;
                 file.sync_all()?;
             }
             sync_tree(&incoming)?;
@@ -442,6 +448,15 @@ pub(super) fn cleanup_plugin(home: &Layout, req: &Request) -> io::Result<Value> 
 }
 
 pub(super) fn operate(host: &Path, home: &Layout, req: &Request) -> io::Result<Value> {
+    operate_inner(host, home, req, None)
+}
+
+pub(super) fn operate_authored(host: &Path, home: &Layout, req: &Request, source: &Value) -> io::Result<Value> {
+    if req.operation != "install-local" || req.replace { return Err(invalid("Invalid authored skill installation")); }
+    operate_inner(host, home, req, Some(source))
+}
+
+fn operate_inner(host: &Path, home: &Layout, req: &Request, authored_source: Option<&Value>) -> io::Result<Value> {
     let local = matches!(req.operation.as_str(), "inspect-local" | "install-local");
     if local {
         if !req.repo.is_empty() || !req.reference.is_empty() || !req.subpath.is_empty() || req.expected_source.is_some() ||
@@ -484,7 +499,7 @@ pub(super) fn operate(host: &Path, home: &Layout, req: &Request) -> io::Result<V
         skills.retain(|s| wanted.contains(&s.path));
         if skills.len() != wanted.len() { return Err(invalid("Selected skill folder not found")); }
     }
-    install(&mut snapshot,home,req,skills)
+    install(&mut snapshot,home,req,skills,authored_source)
 }
 
 #[cfg(test)]
