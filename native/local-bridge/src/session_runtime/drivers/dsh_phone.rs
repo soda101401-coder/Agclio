@@ -1,7 +1,7 @@
 //! DSH phone and browser tools are mounted in the native agent context, not global MCP config.
 //! Native follow events (never history snapshots or inbox admission) own the call lease.
 use super::*;
-use crate::session_runtime::host_requests::{DeviceCapability, HostRequests, PhoneGrant, PhoneTurnLease};
+use crate::session_runtime::host_requests::{HostRequests, PhoneGrant, PhoneTurnLease};
 
 #[derive(Default)]
 pub(super) struct FollowPhone {
@@ -69,8 +69,6 @@ impl DshDriver {
                 eprintln!("[dsh] Video MCP registration not confirmed");
             }
         }
-        if broker.phone_catalog_now(&key.profile).is_none()
-            && broker.device_catalog_now(DeviceCapability::Browser, &key.profile).is_none() { return; }
         let store = self.store.clone();
         let owner = ep.owner.clone();
         let weak = Arc::downgrade(mux);

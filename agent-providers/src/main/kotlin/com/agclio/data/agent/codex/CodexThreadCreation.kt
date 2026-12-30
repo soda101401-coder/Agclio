@@ -66,8 +66,7 @@ internal suspend fun CodexSessionFacade.createThread(
     }
     val r = localTeam.start(conv, newSessionBinding, buildJsonObject {
         if (!pureChat && !conv.isCloud && !conv.readOnly && conv.acpProvider == null &&
-            newSessionBinding != null && newSessionBinding.sharedServerUrl == null &&
-            com.agclio.data.automation.AndroidAutomation.phoneControlReady()) put("agclioPhone", true)
+            newSessionBinding != null && newSessionBinding.sharedServerUrl == null) put("agclioPhone", true)
         cwd?.let { put("cwd", it) }
         _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
         threadPermParams.forEach { (k, v) -> put(k, v) }

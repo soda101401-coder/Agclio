@@ -2,7 +2,7 @@
 //! Session-scoped Video Studio shares the native server set with SDK device tools.
 use super::{control, Host, Instance, Stream, MAX_PENDING, Value, json, watch, Duration};
 use crate::session_runtime::{
-    host_requests::{DeviceCapability, HostRequests, PHONE_MCP_INSTRUCTIONS, phone_mcp_result},
+    host_requests::{DeviceCapability, HostRequests, PHONE_MCP_INSTRUCTIONS, phone_mcp_result, PHONE_DISCOVERY, PhoneDiscoveryRequest, phone_catalog_with_discovery, resolve_phone_discovery},
     store::SessionStore,
     types::{ProviderId, SessionKey},
 };
@@ -94,7 +94,7 @@ struct Owner {
 
 impl Owner {
     fn device_tools(&self) -> Vec<(DeviceCapability, String, Value)> {
-        device_catalog_tools(self.broker.device_catalog_now(DeviceCapability::Phone, &self.key.profile),
+        device_catalog_tools(Some(phone_catalog_with_discovery(self.broker.phone_catalog_now(&self.key.profile))),
             self.broker.device_catalog_now(DeviceCapability::Browser, &self.key.profile))
     }
 
@@ -323,10 +323,17 @@ impl Instance {
                 let Some((turn, mut lease)) = self.stream.lock().await.phone_activity.lease() else { return rpc_response(id,unavailable()); };
                 if *self.stop.borrow() || *lease.borrow() || owner.generation != self.generation { return rpc_response(id,unavailable()); }
                 let native_generation = owner.generation.to_string();
-                let result = tokio::select! {
-                    biased;
-                    _ = lease.wait_for(|s|*s) => None,
-                    response = owner.broker.device_call_owned(capability,&owner.key,&owner.runtime,&native_generation,&turn,&raw_tool,Value::Object(args)) => response,
+                let action = if capability == DeviceCapability::Phone && raw_tool == PHONE_DISCOVERY {
+                    resolve_phone_discovery(owner.broker.phone_catalog_now(&owner.key.profile), &Value::Object(args))
+                } else { Some(PhoneDiscoveryRequest::Call(raw_tool, Value::Object(args))) };
+                let result = match action {
+                    Some(PhoneDiscoveryRequest::Reply(reply)) => Some(reply),
+                    Some(PhoneDiscoveryRequest::Call(tool, arguments)) => tokio::select! {
+                        biased;
+                        _ = lease.wait_for(|s|*s) => None,
+                        response = owner.broker.device_call_owned(capability,&owner.key,&owner.runtime,&native_generation,&turn,&tool,arguments) => response,
+                    },
+                    None => None,
                 };
                 if *lease.borrow() || *self.stop.borrow() || !owner.is_current() { return rpc_response(id,unavailable()); }
                 rpc_response(id,result.and_then(phone_mcp_result).unwrap_or_else(unavailable))

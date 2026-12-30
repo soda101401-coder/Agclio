@@ -487,7 +487,7 @@ mod wake_tests {
     #[tokio::test]
     async fn sleeping_codex_rpc_triggers_host_prepare_request() {
         let (_shutdown_tx, shutdown_rx) = watch::channel(false);
-        let (router, host) = routes::<()>(std::env::current_exe().unwrap(), shutdown_rx).unwrap();
+        let (router, host) = routes::<()>(std::env::current_exe().unwrap(), shutdown_rx, None).unwrap();
         let broker = HostRequests::new("c".repeat(64)).unwrap();
         host.attach_host_requests(broker.clone(), SessionStore::new());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

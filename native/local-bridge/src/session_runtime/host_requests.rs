@@ -7,6 +7,9 @@ pub(crate) use phone_socket::DeviceCapability;
 #[path = "phone_mcp.rs"]
 mod phone_mcp;
 pub(crate) use phone_mcp::{PHONE_MCP_INSTRUCTIONS, PhoneGrant, PhoneTurnLease, phone_mcp_result};
+#[path = "phone_discovery.rs"]
+mod phone_discovery;
+pub(crate) use phone_discovery::{PHONE_DISCOVERY, PhoneDiscoveryRequest, phone_discovery_spec, discover_phone, phone_catalog_with_discovery, resolve_phone_discovery};
 #[cfg(test)]
 #[path = "phone_mcp_tests.rs"]
 mod phone_mcp_tests;

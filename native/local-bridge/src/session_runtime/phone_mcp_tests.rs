@@ -259,7 +259,8 @@ async fn native_device_grant_routes_browser_without_phone_and_keeps_scopes_separ
                 .json(&json!({"jsonrpc":"2.0","id":id,"method":name,"params":params}))
         };
         let tools = rpc("tools/list", json!({}), 1).send().await.unwrap().json::<Value>().await.unwrap();
-        assert_eq!(tools["result"]["tools"][0]["name"], "web_preview_status");
+        assert_eq!(tools["result"]["tools"][0]["name"], "agclio_phone");
+        assert_eq!(tools["result"]["tools"][1]["name"], "web_preview_status");
         let initial = rpc("initialize", json!({}), 2).send().await.unwrap().json::<Value>().await.unwrap();
         let instructions = initial["result"]["instructions"].as_str().unwrap();
         assert!(instructions.contains("Browser"));
@@ -311,7 +312,12 @@ async fn native_device_grant_routes_browser_without_phone_and_keeps_scopes_separ
     let _turn = phone.begin_turn("turn").unwrap();
     let list: Value = http.post(phone.url()).header("x-agclio-phone-scope", phone.token())
         .json(&json!({"jsonrpc":"2.0","id":1,"method":"tools/list"})).send().await.unwrap().json().await.unwrap();
-    assert_eq!(list["result"]["tools"], json!([]));
+    assert_eq!(list["result"]["tools"][0]["name"], "agclio_phone");
+    assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 1);
+    let before: Value = http.post(phone.url()).header("x-agclio-phone-scope", phone.token())
+        .json(&json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"agclio_phone","arguments":{"action":"discover"}}}))
+        .send().await.unwrap().json().await.unwrap();
+    assert_eq!(before["result"]["isError"], true);
     let call: Value = http.post(phone.url()).header("x-agclio-phone-scope", phone.token())
         .json(&json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"web_preview_status","arguments":{}}}))
         .send().await.unwrap().json().await.unwrap();
@@ -327,6 +333,11 @@ async fn native_device_grant_routes_browser_without_phone_and_keeps_scopes_separ
     let (mut phone_ws, _) = client_async(req, TcpStream::connect(addr).await.unwrap()).await.unwrap();
     phone_ws.send(Message::Text(r#"[{"name":"android_screenshot","inputSchema":{"type":"object"}},{"name":"shared_collision","inputSchema":{"type":"object"}}]"#.into())).await.unwrap();
     tokio::time::timeout(Duration::from_secs(2), host.phone_catalog("default")).await.unwrap().unwrap();
+    let late: Value = http.post(phone.url()).header("x-agclio-phone-scope", phone.token())
+        .json(&json!({"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"agclio_phone","arguments":{"action":"discover","tool":"android_screenshot"}}}))
+        .send().await.unwrap().json().await.unwrap();
+    assert_eq!(late["result"]["isError"], false);
+    assert!(late["result"]["content"][0]["text"].as_str().unwrap().contains("android_screenshot"));
     let key = SessionKey::validated("default", ProviderId::Dsh, "mixed").unwrap();
     let mixed = host.device_grant("default", ProviderId::Dsh, "runtime", "generation", Arc::new(|_| true)).unwrap();
     assert!(mixed.bind(&key));
@@ -335,7 +346,7 @@ async fn native_device_grant_routes_browser_without_phone_and_keeps_scopes_separ
         .json(&json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}));
     let list: Value = rpc("tools/list", json!({}), 1).send().await.unwrap().json().await.unwrap();
     let names: Vec<_> = list["result"]["tools"].as_array().unwrap().iter().map(|v|v["name"].as_str().unwrap()).collect();
-    assert_eq!(names, vec!["android_screenshot", "web_preview_status"]);
+    assert_eq!(names, vec!["android_screenshot", "agclio_phone", "web_preview_status"]);
     let ambiguous: Value = rpc("tools/call", json!({"name":"shared_collision","arguments":{}}), 2)
         .send().await.unwrap().json().await.unwrap();
     assert_eq!(ambiguous["result"]["isError"], true);
@@ -345,7 +356,7 @@ async fn native_device_grant_routes_browser_without_phone_and_keeps_scopes_separ
         assert_eq!(request["request"]["intent"]["turnId"], "mixed-turn");
         phone_ws.send(Message::Text(json!({"id":request["id"],"content":[{"type":"text","text":"phone receipt"}]}).to_string().into())).await.unwrap();
     };
-    let (phone_receipt, ()) = tokio::join!(rpc("tools/call", json!({"name":"android_screenshot","arguments":{}}), 3).send(), respond);
+    let (phone_receipt, ()) = tokio::join!(rpc("tools/call", json!({"name":"agclio_phone","arguments":{"action":"call","tool":"android_screenshot","args":{}}}), 3).send(), respond);
     assert_eq!(phone_receipt.unwrap().json::<Value>().await.unwrap()["result"]["content"][0]["text"], "phone receipt");
     server.abort();
 }

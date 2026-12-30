@@ -179,8 +179,7 @@ internal class CodexTeamProvider(private val app: Application) : NativeTeamProvi
                 put("cwd", cwd)
                 model?.let { put("model", it) }
                 put("serviceName", "Agclio")
-                if (!request.readOnly && !request.dotImMode &&
-                    com.agclio.data.automation.AndroidAutomation.phoneControlReady()) {
+                if (!request.readOnly && !request.dotImMode) {
                     put("agclioPhone", true)
                 }
                 if (request.readOnly) {

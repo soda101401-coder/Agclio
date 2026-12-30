@@ -142,7 +142,7 @@ private suspend fun CodexSessionFacade.codexLaunchIntent(
                 ?: throw IOException("Codex 权限作用域已改变，请重新确认。"))
         }
         mapped.putIfAbsent("serviceName",JsonPrimitive("Agclio"))
-        if (focused?.readOnly != true && com.agclio.data.automation.AndroidAutomation.phoneControlReady()) {
+        if (focused?.readOnly != true && focused?.isCloud != true) {
             mapped["agclioPhone"] = JsonPrimitive(true)
         }
         creationTier = focused?.let { conv -> nativeServiceTierChoice.value?.takeIf { staged ->

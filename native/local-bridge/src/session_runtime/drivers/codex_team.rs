@@ -20,12 +20,13 @@ impl CodexDriver {
         let mut launch = self.prepare_team_root(&codex, ctx, params);
         let phone = launch.params.as_object_mut().and_then(|p| p.remove("agclioPhone"));
         let worker = launch.params.as_object_mut().and_then(|p| p.remove("agclioPhoneWorker"));
+        let mut phone_discovery = (false, false);
         if method == "thread/start" && worker == Some(Value::Bool(true)) {
             if turn_denies_team(&launch.params) || !codex.register_worker_phone_tools(&mut launch.params).await {
                 return Err(DriverError::unavailable("Native phone tools are not available to the selected operator session"));
             }
         } else if method == "thread/start" && phone == Some(Value::Bool(true)) && !turn_denies_team(&launch.params) {
-            codex.register_phone_tools(&mut launch.params).await;
+            phone_discovery = codex.register_phone_tools(&mut launch.params);
         }
         let browser_tools = if method == "thread/start" && worker != Some(Value::Bool(true))
             && !turn_denies_team(&launch.params) {
@@ -36,6 +37,7 @@ impl CodexDriver {
         let reply = codex.dispatch(method.to_owned(), std::mem::take(&mut launch.params), Duration::from_secs(60)).await;
         if let Ok(result) = extract_rpc_result(&reply) {
             if let Some(thread) = result["thread"]["id"].as_str().or_else(|| result["threadId"].as_str()) {
+                codex.remember_phone_discovery(thread, phone_discovery);
                 codex.remember_browser_tools(thread, browser_tools);
                 codex.remember_extension_tool(thread,extension_tool);
             }

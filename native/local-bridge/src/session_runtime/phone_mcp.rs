@@ -23,6 +23,7 @@ use std::{
 use tokio::sync::watch;
 
 pub(crate) const PHONE_MCP_INSTRUCTIONS: &str = "Phone control workflow:\n\
+- Discover: if the Android tools are not listed, use the advertised agclio_phone discovery/call tool or native tool search. Only the current display's real catalog is available; never replace it with shell input.\n\
 - Start: open a known app/link directly via android_launch_app or android_open_intent (required first when the secondary display is empty); otherwise call android_get_ui_tree(compact=true).\n\
 - Read: use android_screenshot for visual details, android_get_status for display mode and screen state, android_list_apps to find package names.\n\
 - Act: chain same-screen steps with android_batch; use single actions for navigation and back via android_global_action(action=\"back\") or android_press_key(key=\"BACK\").\n\
@@ -347,7 +348,11 @@ fn scoped_catalog(host: &HostRequests, scope: &Scope) -> Vec<(DeviceCapability, 
     let mut tools = Vec::new();
     let mut counts = HashMap::<String, usize>::new();
     for capability in scope.capabilities.iter().copied() {
-        if let Some(Value::Array(catalog)) = host.device_catalog_now(capability, &scope.profile) {
+        let live = host.device_catalog_now(capability, &scope.profile);
+        let catalog = if capability == DeviceCapability::Phone {
+            Some(super::phone_catalog_with_discovery(live))
+        } else { live };
+        if let Some(Value::Array(catalog)) = catalog {
             for item in catalog {
                 if let Some(name) = item["name"].as_str().filter(|name| !name.is_empty()) {
                     *counts.entry(name.to_owned()).or_default() += 1;
@@ -411,10 +416,16 @@ async fn call(host: &HostRequests, scope: &Scope, id: &Value, params: &Value) ->
             return None;
         }
     }
-    let value = tokio::select! {
-        biased;
-        _ = signal.changed() => return None,
-        value = host.device_call_owned(capability,&key,&scope.runtime,&scope.generation,&active.id,tool,args) => value?,
+    let request = if capability == DeviceCapability::Phone && tool == super::PHONE_DISCOVERY {
+        super::resolve_phone_discovery(host.phone_catalog_now(&scope.profile), &args)?
+    } else { super::PhoneDiscoveryRequest::Call(tool.to_owned(), args) };
+    let value = match request {
+        super::PhoneDiscoveryRequest::Reply(reply) => reply,
+        super::PhoneDiscoveryRequest::Call(tool, args) => tokio::select! {
+            biased;
+            _ = signal.changed() => return None,
+            value = host.device_call_owned(capability,&key,&scope.runtime,&scope.generation,&active.id,&tool,args) => value?,
+        },
     };
     if scope.revoked.load(Ordering::Acquire)
         || !(scope.guard)(&key)

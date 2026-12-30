@@ -2,7 +2,7 @@
 //! only the verified native ToolContext/permission/cancellation identity.
 use super::{ProviderHostScope, Response, StatusCode, Json, Value, json, IntoResponse};
 use crate::session_runtime::{
-    host_requests::{DeviceCapability,HostRequests},
+    host_requests::{DeviceCapability,HostRequests,PHONE_DISCOVERY,PhoneDiscoveryRequest,phone_catalog_with_discovery,resolve_phone_discovery},
     store::SessionStore,
     types::{ProviderId,SessionKey},
 };
@@ -91,7 +91,9 @@ impl Drop for Finish<'_>{fn drop(&mut self){self.phone.stop(self.call.clone());}
 fn catalog(phone: &ProviderPhone, profile: &str, extension_tools: Value) -> Value {
     json!({
         "androidLocal": phone.host.broker.has_android_binding(),
-        "tools": phone.host.broker.phone_catalog_now(profile).unwrap_or_else(|| json!([])),
+        "tools": if phone.host.broker.has_android_binding() {
+            phone_catalog_with_discovery(phone.host.broker.phone_catalog_now(profile))
+        } else { phone.host.broker.phone_catalog_now(profile).unwrap_or_else(|| json!([])) },
         "browserTools": phone.host.broker.device_catalog_now(DeviceCapability::Browser, profile).unwrap_or_else(|| json!([])),
         "extensionTools": extension_tools,
     })
@@ -136,10 +138,17 @@ pub(super) async fn dispatch(owner:&ProviderHostScope,req:&Value)->Response{
     let _finish=Finish{phone:&phone,call:call.clone()};
     // The native plugin supplied the real assistant message ID from its ToolContext,
     // not from arguments or the asynchronous SSE/UI projection.
-    let result=tokio::select!{
-        biased;
-        _=cancelled.wait_for(|v|*v)=>None,
-        result=phone.host.broker.device_call_owned(capability,&key,&owner.runtime,&owner.generation,&call.message,tool,req["arguments"].clone())=>result,
+    let action = if capability == DeviceCapability::Phone && tool == PHONE_DISCOVERY && phone.host.broker.has_android_binding() {
+        resolve_phone_discovery(phone.host.broker.phone_catalog_now(&key.profile), &req["arguments"])
+    } else { Some(PhoneDiscoveryRequest::Call(tool.to_owned(), req["arguments"].clone())) };
+    let result=match action{
+        Some(PhoneDiscoveryRequest::Reply(reply))=>Some(reply),
+        Some(PhoneDiscoveryRequest::Call(tool,args))=>tokio::select!{
+            biased;
+            _=cancelled.wait_for(|v|*v)=>None,
+            result=phone.host.broker.device_call_owned(capability,&key,&owner.runtime,&owner.generation,&call.message,&tool,args)=>result,
+        },
+        None=>None,
     };
     if !phone.owns(owner,&key)||*cancelled.borrow(){return unavailable()}
     match result{Some(result)=>Json(json!({"result":result})).into_response(),None=>unavailable()}
@@ -156,7 +165,7 @@ mod tests {
         let remote = ProviderPhone::new(OpenCodePhoneHost::new(
             HostRequests::new("b".repeat(64)).unwrap(), store));
         assert_eq!(catalog(&android, "default", json!([]))["androidLocal"], true);
-        assert_eq!(catalog(&android, "default", json!([]))["tools"], json!([]));
+        assert_eq!(catalog(&android, "default", json!([]))["tools"][0]["name"], PHONE_DISCOVERY);
         assert_eq!(catalog(&remote, "default", json!([]))["androidLocal"], false);
     }
     #[tokio::test]
@@ -195,7 +204,7 @@ mod tests {
         }}).await.unwrap();
         let catalogue=dispatch(&owner,&json!({"action":"phone-catalog","sessionId":"actual"})).await;
         let value:Value=serde_json::from_slice(&axum::body::to_bytes(catalogue.into_body(),4096).await.unwrap()).unwrap();
-        assert_eq!(value["tools"],json!([]));
+        assert_eq!(value["tools"][0]["name"], PHONE_DISCOVERY);
         assert_eq!(value["browserTools"][0]["name"],"web_preview_screenshot");
         let request=|session:&str|json!({"action":"browser-call","sessionId":session,"messageId":"native-message","callId":"native-call",
             "name":"web_preview_screenshot","arguments":{"sessionId":"foreign"}});

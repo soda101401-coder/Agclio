@@ -1,7 +1,7 @@
 //! Local Codex device tools. Native server requests own phone and browser actions.
 use super::{Codex, Duration, Value, json, timeout};
 use crate::session_runtime::{
-    host_requests::{DeviceCapability, HostRequest, HostRequests},
+    host_requests::{DeviceCapability, HostRequest, HostRequests, PHONE_DISCOVERY as DISCOVERY, phone_discovery_spec, resolve_phone_discovery, PhoneDiscoveryRequest},
     store::SessionStore,
     types::{ProviderId, SessionKey},
 };
@@ -9,6 +9,7 @@ use crate::session_runtime::{
 use std::{collections::{HashMap, HashSet}, sync::Mutex};
 
 const BROWSER_PREFIX: &str = "agclio_browser_";
+const PHONE_NAMESPACE: &str = "agclio_android";
 
 pub(super) struct PhoneHost {
     pub(super) runtime: String,
@@ -16,6 +17,7 @@ pub(super) struct PhoneHost {
     pub(super) owners: SessionStore,
     pub(super) extension_threads: Mutex<HashMap<String,bool>>,
     browser_tools: Mutex<HashMap<String, HashSet<String>>>,
+    phone_discoveries: Mutex<HashMap<String, bool>>,
 }
 
 impl Codex {
@@ -29,6 +31,7 @@ impl Codex {
                 broker: broker.clone(),
                 owners: owners.clone(),
                 browser_tools: Default::default(),
+                phone_discoveries: Default::default(),
                 extension_threads: Default::default(),
             });
         }
@@ -60,13 +63,55 @@ impl Codex {
             .await
     }
 
-    pub(crate) async fn register_phone_tools(&self, params: &mut Value) {
-        // Discovery is optional. A slow/unavailable device must not prevent thread creation.
-        let Some(host) = self.phone.get() else { return };
-        let request = host.broker.phone_catalog(self.profile());
-        if let Ok(Some(catalog)) = timeout(Duration::from_secs(2), request).await {
-            append_tools(params, catalog);
+    /// One small native entry is independent of accessibility readiness. A
+    /// model discovers the currently advertised schemas only when it needs them.
+    pub(crate) fn register_phone_tools(&self, params: &mut Value) -> (bool, bool) {
+        let Some(host) = self.phone.get() else { return (false, false); };
+        let discover = append_tools(params, json!([phone_discovery_spec()])).contains(DISCOVERY);
+        let direct = discover && host.broker.phone_catalog_now(self.profile()).and_then(phone_namespace)
+            .is_some_and(|namespace| {
+                let Some(tools) = params["dynamicTools"].as_array_mut() else { return false; };
+                if tools.iter().any(|tool| tool["name"] == PHONE_NAMESPACE || tool["namespace"] == PHONE_NAMESPACE) {
+                    return false;
+                }
+                tools.push(namespace);
+                true
+            });
+        (discover, direct)
+    }
+
+    pub(crate) fn remember_phone_discovery(&self, thread: &str, registration: (bool, bool)) {
+        if let Some(host) = self.phone.get().filter(|_| registration.0) {
+            host.phone_discoveries.lock().unwrap_or_else(|e| e.into_inner()).insert(thread.into(), registration.1);
         }
+    }
+
+    async fn ensure_phone_discovery(&self, thread: &str) -> Option<bool> {
+        let host = self.phone.get()?;
+        if let Some(direct) = host.phone_discoveries.lock().unwrap_or_else(|e| e.into_inner()).get(thread).copied() {
+            return Some(direct);
+        }
+        let key = SessionKey::validated(self.profile(), ProviderId::Codex, thread).ok()?;
+        let path = host.owners.inspect_snapshot(&key, |snapshot| {
+            let native = &snapshot.native_ext["thread"];
+            (native["id"].as_str() == Some(thread)).then(|| native["path"].as_str().map(str::to_owned)).flatten()
+        })??;
+        let paths = self.rollout_paths()?;
+        let owner = thread.to_owned();
+        let saved = tokio::task::spawn_blocking(move || paths.read_dynamic_tools(std::path::Path::new(&path), &owner))
+            .await.ok()?.ok()??;
+        let mut expected = json!({});
+        let (discover, direct) = self.register_phone_tools(&mut expected);
+        if !discover || !self.phone_session_owned(thread)
+            || !saved.iter().any(|spec| same_browser_spec(spec, &expected["dynamicTools"][0])) { return None; }
+        let direct = direct && saved.iter().any(|spec| same_phone_namespace(spec, &expected["dynamicTools"][1]));
+        // If the current catalog was absent at resume, don't cache a negative
+        // direct-registration result. The discovery tool remains usable now;
+        // a later direct call can recover its genuine saved namespace.
+        if direct || host.broker.phone_catalog_now(self.profile()).is_some() {
+            self.remember_phone_discovery(thread, (true, direct));
+        }
+        Some(direct)
     }
 
     /// A newly created native thread may advertise owner-routed browser tools.
@@ -102,6 +147,7 @@ impl Codex {
         if let Some(host) = self.phone.get() {
             host.browser_tools.lock().unwrap_or_else(|e| e.into_inner()).remove(thread);
             host.extension_threads.lock().unwrap_or_else(|e| e.into_inner()).remove(thread);
+            host.phone_discoveries.lock().unwrap_or_else(|e| e.into_inner()).remove(thread);
         }
     }
 
@@ -158,7 +204,8 @@ impl Codex {
         let thread = p["threadId"].as_str()?;
         let turn = p["turnId"].as_str()?;
         let tool = p["tool"].as_str()?;
-        if !p["namespace"].is_null() || !p["arguments"].is_object()
+        let direct_namespace = p["namespace"].as_str() == Some(PHONE_NAMESPACE);
+        if (!p["namespace"].is_null() && !direct_namespace) || !p["arguments"].is_object()
             || !self.is_running_fast() || !self.phone_session_owned(thread) {
             return None;
         }
@@ -176,23 +223,48 @@ impl Codex {
                 restored = self.restore_browser_tools(thread) => restored?,
             }
         }
-        let (capability, tool) = self.device_route(thread, tool)?;
-        let generation = match capability {
-            DeviceCapability::Phone => json!(self.generation),
-            DeviceCapability::Browser => json!(self.generation.to_string()),
+        if tool == DISCOVERY || direct_namespace {
+            let direct = tokio::select! {
+                biased;
+                _ = stopped.wait_for(|stop| *stop) => return None,
+                _ = lease.changed() => return None,
+                registered = self.ensure_phone_discovery(thread) => registered?,
+            };
+            if direct_namespace && !direct { return None; }
+        }
+        let mut args = p["arguments"].clone();
+        let mut discovery_result = None;
+        let routed = if direct_namespace {
+            Some((DeviceCapability::Phone, tool.to_owned()))
+        } else if tool == DISCOVERY {
+            let host = self.phone.get()?;
+            match resolve_phone_discovery(host.broker.phone_catalog_now(self.profile()), &args)? {
+                PhoneDiscoveryRequest::Reply(reply) => { discovery_result = Some(reply); None }
+                PhoneDiscoveryRequest::Call(tool, input) => {
+                    args = input;
+                    Some((DeviceCapability::Phone, tool))
+                }
+            }
+        } else {
+            let (capability, name) = self.device_route(thread, tool)?;
+            Some((capability, name.to_owned()))
         };
-        let result = tokio::select! {
-            biased;
-            _ = stopped.wait_for(|stop| *stop) => return None,
-            _ = lease.changed() => return None,
-            result = self.device_request(
-                capability,
-                thread,
-                json!({
-                    "generation":generation, "turnId":turn, "tool":tool, "args":p["arguments"]
-                }),
-            ) => result?,
-        };
+        let result = if let Some((capability, tool)) = routed {
+            let generation = match capability {
+                DeviceCapability::Phone => json!(self.generation),
+                DeviceCapability::Browser => json!(self.generation.to_string()),
+            };
+            tokio::select! {
+                biased;
+                _ = stopped.wait_for(|stop| *stop) => return None,
+                _ = lease.changed() => return None,
+                result = self.device_request(
+                    capability,
+                    thread,
+                    json!({"generation":generation, "turnId":turn, "tool":tool, "args":args}),
+                ) => result?,
+            }
+        } else { discovery_result? };
         let session = self.inner.lock().await;
         if !self.is_running_fast()
             || !session.subscribed.contains(thread)
@@ -264,6 +336,29 @@ pub(super) fn append_tools(params: &mut Value, catalog: Value) -> HashSet<String
     inserted
 }
 
+fn phone_namespace(catalog: Value) -> Option<Value> {
+    let mut tools = catalog.as_array()?.clone();
+    tools.retain(|spec| spec["name"].is_string() && spec["description"].is_string() && spec["inputSchema"].is_object());
+    if tools.is_empty() { return None; }
+    for spec in &mut tools {
+        spec["type"] = json!("function");
+        // Upstream supports deferred function tools *within* a namespace.
+        // Flat deferred tools are rejected by thread/start.
+        spec["deferLoading"] = json!(true);
+    }
+    Some(json!({"type":"namespace","name":PHONE_NAMESPACE,"description":"Android phone operation tools; discover their schemas as needed.","tools":tools}))
+}
+
+fn same_phone_namespace(saved: &Value, current: &Value) -> bool {
+    saved["type"] == "namespace" && saved["name"] == PHONE_NAMESPACE && saved["description"] == current["description"]
+        && saved["tools"].as_array().zip(current["tools"].as_array()).is_some_and(|(a,b)| {
+            a.len()==b.len() && b.iter().all(|expected| a.iter().any(|actual|
+                actual["name"]==expected["name"] && actual["description"]==expected["description"]
+                && actual["inputSchema"]==expected["inputSchema"] && actual["outputSchema"]==expected["outputSchema"]
+                && actual["deferLoading"]==true))
+        })
+}
+
 fn dynamic_result(mut result: Value) -> Option<Value> {
     let Value::Array(mut items) = result["content"].take() else {
         return None;
@@ -286,6 +381,35 @@ fn dynamic_result(mut result: Value) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn phone_discovery_is_live_and_only_exposes_requested_schema() {
+        use crate::session_runtime::host_requests::discover_phone;
+        let absent = discover_phone(None, None);
+        assert_eq!(absent["isError"], true);
+        let catalog = json!([{"name":"android_type_text","description":"Type","inputSchema":{"type":"object"}},
+            {"name":"android_tap","description":"Tap","inputSchema":{"type":"object"}}]);
+        let list = discover_phone(Some(catalog.clone()), None);
+        let names: Value = serde_json::from_str(list["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(names["tools"].as_array().unwrap().len(), 2);
+        assert!(names["tools"][0].get("inputSchema").is_none());
+        let exact = discover_phone(Some(catalog.clone()), Some("android_type_text"));
+        let details: Value = serde_json::from_str(exact["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(details["tools"], json!([catalog[0]]));
+        assert_eq!(discover_phone(Some(catalog),Some("unknown"))["isError"], true);
+    }
+
+    #[test]
+    fn deferred_phone_namespace_has_exact_native_schema() {
+        let spec = phone_namespace(json!([{"name":"android_type_text","description":"Type","inputSchema":{"type":"object"}}])).unwrap();
+        assert_eq!(spec["name"], PHONE_NAMESPACE);
+        assert_eq!(spec["type"], "namespace");
+        assert_eq!(spec["tools"][0]["deferLoading"], true);
+        assert!(same_phone_namespace(&spec,&spec));
+        let mut changed = spec.clone();
+        changed["tools"][0]["deferLoading"] = json!(false);
+        assert!(!same_phone_namespace(&changed,&spec));
+    }
 
     #[test]
     fn resumed_browser_spec_requires_exact_registration() {
@@ -498,8 +622,10 @@ mod tests {
         snapshot.native_ext = json!({"codexOwner":{"runtimeId":"another-runtime","generation":codex.generation()}});
         store.replace_snapshot(snapshot.clone());
         let mut start = json!({});
-        codex.register_phone_tools(&mut start).await;
-        assert_eq!(start["dynamicTools"][0]["name"], "android_screenshot");
+        assert_eq!(codex.register_phone_tools(&mut start), (true, false));
+        codex.remember_phone_discovery("chat", (true, false));
+        assert_eq!(start["dynamicTools"][0]["name"], DISCOVERY);
+        assert_eq!(start["dynamicTools"].as_array().unwrap().len(), 1);
         assert!(
             timeout(Duration::from_millis(30), host.phone_catalog("other"))
                 .await
@@ -518,11 +644,16 @@ mod tests {
         assert!(codex.run_phone_call(&params).await.is_none());
         params["turnId"] = json!("live");
         assert!(codex.run_phone_call(&params).await.is_none()); // Same native ID on wrong runtime.
+        let discovery = json!({"threadId":"chat","turnId":"live","tool":DISCOVERY,"arguments":{"action":"discover","tool":"android_screenshot"}});
+        assert!(codex.run_phone_call(&discovery).await.is_none());
         snapshot.native_ext = json!({"codexOwner":{"runtimeId":"runtime","generation":codex.generation()+1}});
         store.replace_snapshot(snapshot.clone());
         assert!(codex.run_phone_call(&params).await.is_none()); // Retired generation.
         snapshot.native_ext = json!({"codexOwner":{"runtimeId":"runtime","generation":codex.generation()}});
         store.replace_snapshot(snapshot);
+        let discovered = codex.run_phone_call(&discovery).await.unwrap();
+        assert_eq!(discovered["success"],true);
+        assert!(discovered["contentItems"][0]["text"].as_str().unwrap().contains("android_screenshot"));
         // Deliberately never update snapshot.runState: it is a projection, not authority.
         params["tool"] = json!("android_not_registered");
         assert!(codex.run_phone_call(&params).await.is_none());
@@ -543,8 +674,10 @@ mod tests {
             bytes.push(0);
             ws.send(Message::Binary(bytes.into())).await.unwrap();
         };
+        let via_discovery = json!({"threadId":"chat","turnId":"live","tool":DISCOVERY,
+            "arguments":{"action":"call","tool":"android_screenshot","args":{}}});
         let reply = timeout(Duration::from_secs(3), async {
-            tokio::join!(codex.run_phone_call(&params), respond).0
+            tokio::join!(codex.run_phone_call(&via_discovery), respond).0
         })
         .await
         .unwrap()
@@ -589,7 +722,9 @@ mod tests {
         req.headers_mut().insert("x-agclio-phone-ticket", grant["ticket"].as_str().unwrap().parse().unwrap());
         let (mut ws, _) = client_async(req, TcpStream::connect(addr).await.unwrap()).await.unwrap();
         ws.send(Message::Text(r#"[{"name":"android_screenshot"}]"#.into())).await.unwrap();
-        codex.register_phone_tools(&mut start).await;
+        // Registration intentionally no longer waits for a handshake; direct
+        // legacy calls test the actual reconnected host catalogue.
+        timeout(Duration::from_secs(2), host.phone_catalog("default")).await.unwrap().unwrap();
         params["turnId"] = json!("next");
         let mismatch = async {
             let _ = ws.next().await.unwrap().unwrap();
