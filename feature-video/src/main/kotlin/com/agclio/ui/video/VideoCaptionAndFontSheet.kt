@@ -21,7 +21,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +43,7 @@ import com.agclio.core.video.VideoFontLibrary
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsBlockScanIndicator
 import com.agclio.ui.designsystem.DsButton
+import com.agclio.ui.designsystem.DsTextField
 import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsButtonSize
 import com.agclio.ui.designsystem.DsCard
@@ -435,14 +435,15 @@ internal fun VideoCaptionSheet(
                             .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
                         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                     ) {
-                        OutlinedTextField(
+                        DsTextField(
                             value = draftTranslationsText,
                             onValueChange = { draftTranslationsText = it },
                             modifier = Modifier.fillMaxWidth(),
+                            singleLine = false,
                             minLines = 3,
                             maxLines = 6,
-                            label = { Text("每行对应一条字幕的译文（共 ${captionsList.size} 条）") },
-                            placeholder = { Text("第 1 行对应第 1 条字幕，依次类推…") },
+                            label = "每行对应一条字幕的译文（共 ${captionsList.size} 条）",
+                            placeholder = "第 1 行对应第 1 条字幕，依次类推…",
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),

@@ -4,7 +4,9 @@ import com.agclio.core.resources.R
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.components.AgentBrandLogo
 import com.agclio.ui.components.MarkdownContent
+import com.agclio.ui.designsystem.DsActionItem
 import com.agclio.ui.designsystem.DsAdaptiveSlidingSelector
+import com.agclio.ui.designsystem.DsAnchoredPopup
 import com.agclio.ui.designsystem.DsAnimatedSelectionCheck
 import com.agclio.ui.designsystem.DsCircleIconButton
 import com.agclio.ui.designsystem.DsDangerRow
@@ -39,12 +41,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -356,45 +354,16 @@ private fun DotBubbleStylePickerRow(
         DotBubbleStyle.MINIMAL_WHITE to stringResource(R.string.team_dot_bubble_style_minimal_white),
         DotBubbleStyle.COOL_GRAY to stringResource(R.string.team_dot_bubble_style_cool_gray),
     )
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-    ) {
-        Text(
-            text = stringResource(R.string.team_dot_bubble_style_section),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            options.forEach { (style, label) ->
-                val palette = resolveDotBubblePalette(style, isDark)
-                val isSelected = selected == style
-                val chipShape = RoundedCornerShape(AgclioDesign.radii.pill)
-                val borderColor = if (isSelected) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.45f else 0.55f)
-                }
-                val bgColor = if (isSelected) {
-                    MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.16f else 0.08f)
-                } else {
-                    MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.35f else 0.65f)
-                }
+    var expanded by remember { mutableStateOf(false) }
+    val selectedLabel = options.firstOrNull { it.first == selected }?.second.orEmpty()
+    val selectedPalette = resolveDotBubblePalette(selected, isDark)
+
+    Box(modifier = Modifier.fillMaxWidth()) {
+        DsSettingsRow(
+            title = stringResource(R.string.team_dot_bubble_style_section),
+            icon = DsRoundedIcons.Palette,
+            trailing = {
                 Row(
-                    modifier = Modifier
-                        .clip(chipShape)
-                        .background(bgColor)
-                        .border(if (isSelected) 1.5.dp else 0.75.dp, borderColor, chipShape)
-                        .clickable { onSelect(style) }
-                        .padding(horizontal = 11.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -402,7 +371,7 @@ private fun DotBubbleStylePickerRow(
                         modifier = Modifier
                             .size(12.dp)
                             .clip(CircleShape)
-                            .background(palette.userBackground)
+                            .background(selectedPalette.userBackground)
                             .border(
                                 0.5.dp,
                                 MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
@@ -410,12 +379,44 @@ private fun DotBubbleStylePickerRow(
                             ),
                     )
                     Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        text = selectedLabel,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                     )
                 }
+            },
+            onClick = { expanded = true },
+        )
+        DsAnchoredPopup(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            fitContent = true,
+            belowAnchor = true,
+        ) {
+            options.forEach { (style, label) ->
+                val palette = resolveDotBubblePalette(style, isDark)
+                DsActionItem(
+                    text = { Text(label) },
+                    selected = style == selected,
+                    leadingIcon = {
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clip(CircleShape)
+                                .background(palette.userBackground)
+                                .border(
+                                    0.5.dp,
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
+                                    CircleShape,
+                                ),
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelect(style)
+                    },
+                )
             }
         }
     }

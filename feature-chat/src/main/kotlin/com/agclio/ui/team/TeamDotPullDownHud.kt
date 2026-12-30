@@ -7,12 +7,14 @@ import com.agclio.ui.chat.HudPull
 import com.agclio.ui.chat.TopBarPullDownHudScaffold
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonSize
+import com.agclio.ui.designsystem.DsAdaptiveSlidingSelector
 import com.agclio.ui.designsystem.DsHairlineDivider
+import com.agclio.ui.designsystem.DsPresetChip
+import com.agclio.ui.designsystem.DsSegmentOption
+import com.agclio.ui.designsystem.DsSlidingSelectorSize
 import com.agclio.ui.designsystem.DsStatusPill
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.width
-import com.agclio.ui.designsystem.DsPresetChip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
@@ -102,52 +104,29 @@ internal fun TeamDotPullDownHudOverlay(
             }
         },
     ) { dismiss, inputEnabled ->
-                            // Room quick-switch row (multi-room chips when >2 rooms exist)
-                            if (state.rooms.size > 2 && onSelectRoom != null) {
-                                FlowRow(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    state.rooms.forEach { room ->
-                                        DsPresetChip(
-                                            label = roomDisplayTitle(room),
-                                            selected = room.id == state.activeThreadId,
-                                            enabled = inputEnabled,
-                                            onClick = {
-                                                dismiss()
-                                                onSelectRoom(room.id)
-                                            },
-                                        )
+                            // Mode header uses canonical DsAdaptiveSlidingSelector instead of FlowRow preset chips.
+                            DsAdaptiveSlidingSelector(
+                                options = listOf(
+                                    DsSegmentOption(
+                                        TeamDotMode.COORDINATOR,
+                                        stringResource(R.string.team_dot_hud_mode_direct),
+                                    ),
+                                    DsSegmentOption(
+                                        TeamDotMode.GROUP_CHAT,
+                                        stringResource(R.string.team_dot_hud_mode_group, members.size + 1),
+                                    ),
+                                ),
+                                selected = state.mode,
+                                onSelect = { next ->
+                                    if (next != state.mode) {
+                                        dismiss()
+                                        onSwitchMode(next)
                                     }
-                                }
-                            } else {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                                ) {
-                                    DsPresetChip(
-                                        label = stringResource(R.string.team_dot_hud_mode_direct),
-                                        selected = !inGroup,
-                                        enabled = inputEnabled,
-                                        onClick = {
-                                            dismiss()
-                                            if (inGroup) onSwitchMode(TeamDotMode.COORDINATOR)
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    DsPresetChip(
-                                        label = stringResource(R.string.team_dot_hud_mode_group, members.size + 1),
-                                        selected = inGroup,
-                                        enabled = inputEnabled,
-                                        onClick = {
-                                            dismiss()
-                                            if (!inGroup) onSwitchMode(TeamDotMode.GROUP_CHAT)
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                            }
+                                },
+                                enabled = inputEnabled,
+                                size = DsSlidingSelectorSize.Compact,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
 
                             if (inGroup) {
                                 val routingText = when (state.groupRoutingPolicy) {

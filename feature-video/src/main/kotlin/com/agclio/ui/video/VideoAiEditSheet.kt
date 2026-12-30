@@ -30,8 +30,9 @@ import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsButtonSize
 import com.agclio.ui.designsystem.DsSectionHeader
 import com.agclio.ui.designsystem.DsSegmentOption
-import com.agclio.ui.designsystem.DsSettingsGroup
-import com.agclio.ui.designsystem.DsSettingsRow
+import com.agclio.ui.designsystem.DsRoundedIcons
+import com.agclio.ui.designsystem.DsSheetActionRow
+import com.agclio.ui.designsystem.DsSheetDivider
 import com.agclio.ui.designsystem.DsSheetScrollColumn
 import com.agclio.ui.designsystem.DsSlidingSelector
 import com.agclio.ui.designsystem.DsSlidingSelectorSize
@@ -235,10 +236,11 @@ internal fun VideoAiEditSheet(
 
             Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
                 DsSectionHeader("快捷指令")
-                DsSettingsGroup(count = presets.size) { index ->
-                    val (title, task) = presets[index]
-                    DsSettingsRow(
+                presets.forEachIndexed { index, (title, task) ->
+                    DsSheetActionRow(
                         title = title,
+                        icon = DsRoundedIcons.AutoFix,
+                        showChevron = true,
                         onClick = {
                             onSubmitInstruction(
                                 buildVideoAgentPrompt(
@@ -253,8 +255,10 @@ internal fun VideoAiEditSheet(
                                 )
                             )
                         },
-                        showChevron = true,
                     )
+                    if (index < presets.lastIndex) {
+                        DsSheetDivider(hasLeadingIcon = true)
+                    }
                 }
             }
 

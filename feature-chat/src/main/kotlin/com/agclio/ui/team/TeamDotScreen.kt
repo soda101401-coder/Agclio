@@ -1,7 +1,6 @@
 package com.agclio.ui.team
 
 import com.agclio.core.resources.R
-import com.agclio.data.memory.MemoryBridgeClient
 import com.agclio.theme.AgclioDesign
 import com.agclio.theme.AppMotion
 import androidx.compose.animation.AnimatedContent
@@ -17,7 +16,6 @@ import com.agclio.ui.chat.HudPull
 import com.agclio.ui.chat.hasLiveComposerExecutionStatus
 import com.agclio.ui.components.AttachmentSelectorBottomSheet
 import androidx.compose.ui.unit.IntRect
-import com.agclio.ui.designsystem.DsBottomSheet
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.core.content.ContextCompat
@@ -31,9 +29,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.agclio.ui.components.copyPlainTextToClipboard
 import android.os.Build
-import com.agclio.ui.designsystem.DsSheetHeader
-import com.agclio.ui.designsystem.dsSheetHeightCap
-import com.agclio.ui.settings.AgentMemoryScreen
 import com.agclio.ui.designsystem.DsPageFrame
 import com.agclio.ui.designsystem.LocalPageFooterHeight
 import com.agclio.ui.designsystem.LocalPageHeaderHeight
@@ -132,7 +127,6 @@ internal fun TeamDotConversation(
     var receiptSheetMessageId by remember { mutableStateOf<String?>(null) }
     var showQuickAnnouncementEditor by rememberSaveable { mutableStateOf(false) }
     var hubInitialPage by remember { mutableStateOf(DotHubPage.PROFILE) }
-    var showDotMemorySheet by rememberSaveable { mutableStateOf(false) }
     var showDotBuiltInPromptSheet by rememberSaveable { mutableStateOf(false) }
     var showRoomSwitcher by remember { mutableStateOf(false) }
     var showAttachPicker by remember { mutableStateOf(false) }
@@ -369,6 +363,20 @@ internal fun TeamDotConversation(
                         }
                     },
                     hudPull = dotHudPull,
+                    roomSwitcherPopup = {
+                        if (state.rooms.size < DOT_ROOM_SHEET_UPGRADE_THRESHOLD) {
+                            TeamDotRoomSwitcherPopup(
+                                expanded = showRoomSwitcher,
+                                rooms = state.rooms,
+                                activeRoomId = state.activeThreadId,
+                                onDismiss = { showRoomSwitcher = false },
+                                onSelectRoom = controller::switchToRoom,
+                                onCreateRoom = { preset, mode ->
+                                    controller.createAndEnterRoom(preset, mode)
+                                },
+                            )
+                        }
+                    },
                 )
                 if (inGroup &&
                     TeamDotGroupPreset.fromId(state.groupPresetId) == TeamDotGroupPreset.VIDEO_TEAM &&
@@ -581,9 +589,6 @@ internal fun TeamDotConversation(
         onSelectChatStyle = controller::setDotChatStyle,
         onSelectBubbleStyle = controller::setDotBubbleStyle,
         onUpdateCustomInstructions = controller::setDotCustomInstructions,
-        onOpenDotMemory = {
-            showDotMemorySheet = true
-        },
         onStartNewTopic = controller::startNewTopic,
         onCancelNode = controller::cancelNode,
         onDismissNode = controller::dismissNode,
@@ -684,26 +689,6 @@ internal fun TeamDotConversation(
     }
 
 
-    if (showDotMemorySheet) {
-        DsBottomSheet(
-            onDismiss = { showDotMemorySheet = false },
-            skipPartiallyExpanded = true,
-        ) {
-            DsSheetHeader(
-                title = stringResource(R.string.team_dot_memory_title),
-                subtitle = stringResource(R.string.team_dot_memory_sheet_subtitle),
-                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal),
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .dsSheetHeightCap(0.84f),
-            ) {
-                AgentMemoryScreen(namespace = MemoryBridgeClient.DOT_NAMESPACE)
-            }
-        }
-    }
-
     if (showDotBuiltInPromptSheet) {
         TeamDotBuiltInPromptSheet(
             state = state,
@@ -712,7 +697,7 @@ internal fun TeamDotConversation(
         )
     }
 
-    if (showRoomSwitcher) {
+    if (showRoomSwitcher && state.rooms.size >= DOT_ROOM_SHEET_UPGRADE_THRESHOLD) {
         TeamDotRoomSwitcherSheet(
             rooms = state.rooms,
             activeRoomId = state.activeThreadId,

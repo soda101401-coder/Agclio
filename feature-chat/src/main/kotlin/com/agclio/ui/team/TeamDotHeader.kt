@@ -66,6 +66,7 @@ internal fun TeamDotTopHeader(
     onSwitchMode: (TeamDotMode) -> Unit = {},
     onLongPressCapsule: () -> Unit = onOpenHub,
     hudPull: HudPull? = null,
+    roomSwitcherPopup: (@Composable () -> Unit)? = null,
 ) {
     val reducedMotion = AgclioDesign.reducedMotion
     val haptic = LocalHapticFeedback.current
@@ -223,6 +224,7 @@ internal fun TeamDotTopHeader(
                             }
                         }
                         }
+                        roomSwitcherPopup?.invoke()
                     }
                 }
             }

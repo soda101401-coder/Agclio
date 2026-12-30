@@ -16,6 +16,8 @@ import com.agclio.ui.designsystem.DsActionGroup
 import com.agclio.ui.designsystem.DsPageFrame
 import com.agclio.ui.designsystem.DsTopBar
 import com.agclio.ui.designsystem.DsTopBarIconButton
+import com.agclio.data.memory.MemoryBridgeClient
+import com.agclio.ui.settings.AgentMemoryScreen
 import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsButtonSize
 import com.agclio.ui.designsystem.DsCircleIconButton
@@ -65,6 +67,7 @@ import androidx.compose.ui.unit.dp
 internal enum class DotHubPage {
     PROFILE,
     PERSONA,
+    MEMORY,
     SETTINGS,
     MODEL_PROVIDERS,
     PROVIDER_MODELS,
@@ -75,7 +78,7 @@ private data class DotHubRoute(val page: DotHubPage, val provider: AgentKind? = 
         get() = when (page) {
             DotHubPage.PROFILE -> 0
             DotHubPage.PERSONA, DotHubPage.SETTINGS -> 1
-            DotHubPage.MODEL_PROVIDERS -> 2
+            DotHubPage.MEMORY, DotHubPage.MODEL_PROVIDERS -> 2
             DotHubPage.PROVIDER_MODELS -> 3
         }
 }
@@ -110,7 +113,7 @@ internal fun TeamDotHubSheet(
     onSelectChatStyle: (DotChatStyle) -> Unit,
     onSelectBubbleStyle: (DotBubbleStyle) -> Unit,
     onUpdateCustomInstructions: (String) -> Unit,
-    onOpenDotMemory: () -> Unit,
+    onOpenDotMemory: () -> Unit = {},
     onStartNewTopic: () -> Unit,
     onCancelNode: (TeamControlNode) -> Unit,
     onDismissNode: (TeamControlNode) -> Unit,
@@ -133,6 +136,7 @@ internal fun TeamDotHubSheet(
         when (route.page) {
             DotHubPage.PROFILE -> onDismiss()
             DotHubPage.PERSONA, DotHubPage.SETTINGS -> route = DotHubRoute(DotHubPage.PROFILE)
+            DotHubPage.MEMORY -> route = DotHubRoute(DotHubPage.PERSONA)
             DotHubPage.MODEL_PROVIDERS -> route = DotHubRoute(DotHubPage.SETTINGS)
             DotHubPage.PROVIDER_MODELS -> route = DotHubRoute(DotHubPage.MODEL_PROVIDERS)
         }
@@ -172,11 +176,20 @@ internal fun TeamDotHubSheet(
                             state = state,
                             onBack = navigateBack,
                             onSelectChatStyle = onSelectChatStyle,
-                            onOpenDotMemory = onOpenDotMemory,
+                            onOpenDotMemory = { route = DotHubRoute(DotHubPage.MEMORY) },
                             onSetBuiltInEnabled = onSetBuiltInEnabled,
                             onOpenBuiltInPrompt = onOpenBuiltInPrompt,
                             onUpdateCustomInstructions = onUpdateCustomInstructions,
                         )
+                        DotHubPage.MEMORY -> Column(modifier = Modifier.fillMaxSize()) {
+                            DsTopBar(
+                                title = stringResource(R.string.team_dot_memory_title),
+                                onNavigateBack = navigateBack,
+                            )
+                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                AgentMemoryScreen(namespace = MemoryBridgeClient.DOT_NAMESPACE)
+                            }
+                        }
                         DotHubPage.SETTINGS -> DotSettingsPage(
                             state = state,
                             onBack = navigateBack,

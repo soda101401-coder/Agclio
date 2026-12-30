@@ -6,6 +6,11 @@ import com.agclio.theme.AppMotion
 import com.agclio.ui.designsystem.DsAdaptiveSlidingSelector
 import com.agclio.ui.designsystem.DsBottomSheet
 import com.agclio.ui.designsystem.DsChoiceRow
+import com.agclio.ui.designsystem.DsSheetActionRow
+import com.agclio.ui.designsystem.DsSheetDivider
+import com.agclio.ui.designsystem.DsSheetHeader
+import com.agclio.ui.designsystem.DsSheetHeightPolicy
+import com.agclio.ui.designsystem.DsSnapBottomSheet
 import com.agclio.ui.designsystem.DsInsetDivider
 import com.agclio.ui.designsystem.DsPageFrame
 import com.agclio.ui.designsystem.DsTopBar
@@ -351,55 +356,70 @@ internal fun TeamDotGroupInfoSheet(
 
     if (showPresetPicker) {
         val currentPreset = TeamDotGroupPreset.fromId(state.groupPresetId)
-        DsBottomSheet(
+        DsSnapBottomSheet(
             onDismiss = { showPresetPicker = false },
-            skipPartiallyExpanded = true,
-            title = stringResource(R.string.team_dot_group_preset_sheet_title),
-        ) {
+            heightPolicy = DsSheetHeightPolicy.CONTENT_FIT,
+        ) { dismiss ->
+            DsSheetHeader(
+                title = stringResource(R.string.team_dot_group_preset_sheet_title),
+                modifier = Modifier.padding(
+                    start = AgclioDesign.spacing.screenHorizontal,
+                    end = AgclioDesign.spacing.screenHorizontal,
+                    bottom = AgclioDesign.spacing.sm,
+                ),
+            )
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(
-                        start = AgclioDesign.spacing.screenHorizontal,
-                        end = AgclioDesign.spacing.screenHorizontal,
-                        bottom = AgclioDesign.spacing.md,
-                    ),
+                    .padding(bottom = AgclioDesign.spacing.lg),
             ) {
-                DsChoiceRow(
-                    title = stringResource(R.string.team_dot_group_preset_video_title),
-                    subtitle = stringResource(R.string.team_dot_group_preset_video_subtitle),
-                    selected = currentPreset == TeamDotGroupPreset.VIDEO_TEAM,
-                    onClick = {
-                        showPresetPicker = false
-                        if (currentPreset != TeamDotGroupPreset.VIDEO_TEAM) {
-                            onApplyGroupPreset(TeamDotGroupPreset.VIDEO_TEAM)
-                        }
-                    },
+                val presetEntries = listOf(
+                    Triple(
+                        TeamDotGroupPreset.VIDEO_TEAM,
+                        DsRoundedIcons.Video,
+                        R.string.team_dot_group_preset_video_title to R.string.team_dot_group_preset_video_subtitle,
+                    ),
+                    Triple(
+                        TeamDotGroupPreset.NOVEL_TEAM,
+                        DsRoundedIcons.Edit,
+                        R.string.team_dot_group_preset_novel_title to R.string.team_dot_group_preset_novel_subtitle,
+                    ),
+                    Triple(
+                        TeamDotGroupPreset.GENERAL,
+                        DsRoundedIcons.Agent,
+                        R.string.team_dot_group_preset_general_title to R.string.team_dot_group_preset_general_subtitle,
+                    ),
                 )
-                DsInsetDivider(startIndent = AgclioDesign.spacing.md)
-                DsChoiceRow(
-                    title = stringResource(R.string.team_dot_group_preset_novel_title),
-                    subtitle = stringResource(R.string.team_dot_group_preset_novel_subtitle),
-                    selected = currentPreset == TeamDotGroupPreset.NOVEL_TEAM,
-                    onClick = {
-                        showPresetPicker = false
-                        if (currentPreset != TeamDotGroupPreset.NOVEL_TEAM) {
-                            onApplyGroupPreset(TeamDotGroupPreset.NOVEL_TEAM)
-                        }
-                    },
-                )
-                DsInsetDivider(startIndent = AgclioDesign.spacing.md)
-                DsChoiceRow(
-                    title = stringResource(R.string.team_dot_group_preset_general_title),
-                    subtitle = stringResource(R.string.team_dot_group_preset_general_subtitle),
-                    selected = currentPreset == TeamDotGroupPreset.GENERAL,
-                    onClick = {
-                        showPresetPicker = false
-                        if (currentPreset != TeamDotGroupPreset.GENERAL) {
-                            onApplyGroupPreset(TeamDotGroupPreset.GENERAL)
-                        }
-                    },
-                )
+                presetEntries.forEachIndexed { idx, (preset, icon, copy) ->
+                    val selected = currentPreset == preset
+                    DsSheetActionRow(
+                        title = stringResource(copy.first),
+                        subtitle = stringResource(copy.second),
+                        icon = icon,
+                        showChevron = false,
+                        trailing = if (selected) {
+                            {
+                                Icon(
+                                    imageVector = DsRoundedIcons.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        onClick = {
+                            dismiss()
+                            if (currentPreset != preset) {
+                                onApplyGroupPreset(preset)
+                            }
+                        },
+                    )
+                    if (idx < presetEntries.lastIndex) {
+                        DsSheetDivider(hasLeadingIcon = true)
+                    }
+                }
             }
         }
     }

@@ -5,14 +5,17 @@ import com.agclio.theme.AgclioDesign
 import com.agclio.theme.AppMotion
 import com.agclio.theme.isAppInDarkTheme
 import com.agclio.ui.components.MarkdownContent
-import com.agclio.ui.designsystem.DsBottomSheet
+import com.agclio.ui.designsystem.DsButton
+import com.agclio.ui.designsystem.DsButtonKind
+import com.agclio.ui.designsystem.DsButtonSize
+import com.agclio.ui.designsystem.DsSheetHeightPolicy
+import com.agclio.ui.designsystem.DsSnapBottomSheet
 import com.agclio.ui.designsystem.dsGroupedCardColor
 import androidx.compose.foundation.layout.height
 import com.agclio.ui.designsystem.DsSheetHeader
 import com.agclio.ui.designsystem.DsBlockScanIndicator
 import com.agclio.ui.designsystem.DsTypingDotsIndicator
 import com.agclio.ui.designsystem.DsMorphingContent
-import com.agclio.ui.designsystem.DsPresetChip
 import com.agclio.ui.designsystem.DsLabeledDivider
 import com.agclio.ui.designsystem.DsSettingsGroup
 import com.agclio.ui.designsystem.DsRoundedIcons
@@ -468,7 +471,7 @@ internal fun TeamDotUserReadReceiptPill(
                 .border(
                     BorderStroke(
                         AgclioDesign.borders.hairline,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.32f else 0.45f),
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.14f else 0.10f),
                     ),
                     RoundedCornerShape(AgclioDesign.radii.pill),
                 )
@@ -513,7 +516,6 @@ internal fun TeamDotUserReadReceiptPill(
     }
 }
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun TeamDotReadReceiptSheet(
     members: List<GroupMemberConfig>,
@@ -521,10 +523,10 @@ internal fun TeamDotReadReceiptSheet(
     onNudgeMember: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    DsBottomSheet(
+    DsSnapBottomSheet(
         onDismiss = onDismiss,
-        skipPartiallyExpanded = true,
-    ) {
+        heightPolicy = DsSheetHeightPolicy.CONTENT_FIT,
+    ) { dismissSheet ->
         DsSheetHeader(
             title = stringResource(R.string.team_dot_receipt_sheet_title),
             subtitle = stringResource(R.string.team_dot_receipt_sheet_subtitle),
@@ -589,11 +591,12 @@ internal fun TeamDotReadReceiptSheet(
                         }
                     }
                     if (canNudge) {
-                        DsPresetChip(
-                            label = stringResource(R.string.team_dot_nudge_action),
-                            selected = false,
+                        DsButton(
+                            text = stringResource(R.string.team_dot_nudge_action),
+                            kind = DsButtonKind.SECONDARY,
+                            size = DsButtonSize.COMPACT,
                             onClick = {
-                                onDismiss()
+                                dismissSheet()
                                 onNudgeMember(member.memberId)
                             },
                         )

@@ -52,7 +52,7 @@
 
 - **三档严格分流，禁止混用配方**：公共悬浮菜单、操作卡、对话框和半屏卡按当前材质档位各自走对应光学管线——`SOLID` 走实底色 + `DsElevatedSurfaceTheme`、`FROSTED` 走 `dsDrawFrostedBackdrop` + `dsFrostedOpticalRim`、`LIQUID_GLASS` 走 `dsDrawLiquidCardBackdrop` + `dsLiquidOpticalRim`。展开类浮窗、扩展卡片与 HUD 的可读性底线由 `DsMaterialPreset.expandedFloor`（深 `0.92f` / 浅 `0.96f`）统一兜底，前景文字与图标独立绘制。
 - **面板圆角**：按[公共圆角令牌与轮廓](geometry.md#圆角令牌与轮廓)选用 `AgclioDesign.radii` 和公共轮廓，材质档位不另设半径或改变半屏贴边规则。
-- **单层面板原则（严禁卡套卡）**：`DsBottomSheet` / `SettingsSheet` / `DsModalDialog` / `DsSettingsGroup` 本身已是 `Card` 级容器（自动透传 `LocalSurfaceLevel`），内部直接放置表单行、设置项、输入槽或列表项并以 `DsInsetDivider` 分隔；**禁止在半屏 Sheet 或设置分组卡内部再额外包裹一层带圆角与底色的外框卡片**，避免出现双层圆角嵌套与多余留白。
+- **单层卡片原则（严禁卡内套卡）**：半屏 Sheet（`DsBottomSheet` / `DsSnapBottomSheet` / `SettingsSheet`）采用 FlClash / iOS「画布底 Sheet + 单层内容卡」层级——Sheet 自身以 `dsSheetContainerColor()` 作为画布托底，内部允许放置**单层** `DsSettingsGroup`、`DsFormGroup` 或独立对象卡（或纯轻量动作半屏直接平铺 `DsSheetActionRow` + `DsSheetDivider`）；**严禁在 `DsSettingsGroup` / `DsGroupedCard` 或任何内容卡内部再嵌套第二层带圆角与底色的卡片**，避免双层圆角套娃与多余留白。
 - **同窗捕获与柔边阴影**：锚点流体弹窗统一挂入 Activity 根部同窗覆盖层（`DsFluidPopupOverlayHost`），与触发器共享同一 Android Window、Choreographer VSync 与 `LayerBackdrop`；独立 Dialog 仍通过屏幕坐标读取已有捕获层且须位于 `dsMaterialSource` 子树之外，无可用背景源时退回原容器实色底。常规弹层沿用 `DS_POPOVER_SHADOW_INSET` 和双层全向 `dsSoftPopoverShadow`；流体弹层用原有动画轮廓裁切背板，与光学边缘和外阴影使用同一帧的几何和透明度。
 
 - **移除重复材质层**：已由公共浮面绘制光学边缘的普通顶栏按钮与胶囊，不再叠业务描边。可关闭的文件夹／运行标签保留中性选中填充与独立关闭动作，不靠另画一圈表示选中。代码、媒体与图表保留内容绘制；真实状态边圈和滚动线索不当作普通材质移除，也不另建背板捕获源。

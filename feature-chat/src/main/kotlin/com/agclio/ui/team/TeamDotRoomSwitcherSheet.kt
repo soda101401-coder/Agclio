@@ -2,15 +2,25 @@ package com.agclio.ui.team
 
 import com.agclio.core.resources.R
 import com.agclio.theme.AgclioDesign
-import com.agclio.ui.designsystem.DsBottomSheet
+import com.agclio.ui.designsystem.DsActionItem
+import com.agclio.ui.designsystem.DsAnchoredPopup
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsButtonSize
-import com.agclio.ui.designsystem.DsChoiceRow
+import com.agclio.ui.designsystem.DsHairlineDivider
 import com.agclio.ui.designsystem.DsInsetDivider
+import com.agclio.ui.designsystem.DsMorphingContent
+import com.agclio.ui.designsystem.DsNestedPopupContent
+import com.agclio.ui.designsystem.DsPopupBackHeader
 import com.agclio.ui.designsystem.DsRoundedIcons
-import com.agclio.ui.designsystem.DsSectionHeader
+import com.agclio.ui.designsystem.DsSearchField
+import com.agclio.ui.designsystem.DsSheetActionRow
+import com.agclio.ui.designsystem.DsSheetDivider
+import com.agclio.ui.designsystem.DsSheetHeader
+import com.agclio.ui.designsystem.DsSheetHeightPolicy
+import com.agclio.ui.designsystem.DsSnapBottomSheet
 import com.agclio.ui.designsystem.DsSquircleShape
+import com.agclio.ui.designsystem.DsTopBarIconButton
 import com.agclio.ui.designsystem.dsElevatedFloatingSurfaceColor
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -18,25 +28,33 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+
+internal const val DOT_ROOM_SHEET_UPGRADE_THRESHOLD = 6
 
 /**
  * Lightweight handoff channel allowing Video Studio to send an editing prompt
@@ -58,11 +76,233 @@ object TeamDotVideoHandoff {
     }
 }
 
+internal fun roomDisplayIcon(room: TeamDotRoomSummary): ImageVector = when {
+    room.id == TeamDotConversationStore.SOLO_STREAM_ID || room.mode == TeamDotMode.COORDINATOR ->
+        DsRoundedIcons.Chat
+    TeamDotGroupPreset.fromId(room.presetId) == TeamDotGroupPreset.VIDEO_TEAM ->
+        DsRoundedIcons.Video
+    TeamDotGroupPreset.fromId(room.presetId) == TeamDotGroupPreset.NOVEL_TEAM ->
+        DsRoundedIcons.Edit
+    else -> DsRoundedIcons.Agent
+}
+
 /**
- * Plan B top-bar room switcher sheet: keeps Dot chat-first on launch while letting
- * the user switch between Solo, Video Editing, Novel Team, and custom rooms in one tap.
+ * L1 top-bar anchored room switcher popup (used when room count < 6).
+ * Uses in-place [DsNestedPopupContent] for creating Video/Novel/Custom rooms
+ * without FlowRow pill clutter or empty half-sheet dead space.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TeamDotRoomSwitcherPopup(
+    expanded: Boolean,
+    rooms: List<TeamDotRoomSummary>,
+    activeRoomId: String,
+    onDismiss: () -> Unit,
+    onSelectRoom: (String) -> Unit,
+    onCreateRoom: (preset: TeamDotGroupPreset?, mode: TeamDotMode) -> Unit,
+) {
+    var showingCreateMenu by remember { mutableStateOf(false) }
+    LaunchedEffect(expanded) {
+        if (!expanded) showingCreateMenu = false
+    }
+
+    DsAnchoredPopup(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        maxMenuWidth = 304.dp,
+        fitContent = true,
+        belowAnchor = true,
+    ) {
+        DsNestedPopupContent(
+            targetState = showingCreateMenu,
+            isForward = { from, to -> !from && to },
+        ) { inCreateMenu ->
+            if (!inCreateMenu) {
+                rooms.forEachIndexed { index, room ->
+                    val title = roomDisplayTitle(room)
+                    val subtitle = roomDisplaySubtitle(room)
+                    val selected = room.id == activeRoomId
+                    DsActionItem(
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = title,
+                                    style = AgclioDesign.typography.rowTitle,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = subtitle,
+                                    style = AgclioDesign.typography.rowSubtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = roomDisplayIcon(room),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        selected = selected,
+                        onClick = {
+                            onDismiss()
+                            onSelectRoom(room.id)
+                        },
+                    )
+                    if (index < rooms.lastIndex) {
+                        DsInsetDivider(startIndent = 54.dp)
+                    }
+                }
+                DsHairlineDivider()
+                DsActionItem(
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = stringResource(R.string.team_dot_room_create_section),
+                                style = AgclioDesign.typography.rowTitle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${stringResource(R.string.team_dot_room_create_video)} · ${stringResource(R.string.team_dot_room_create_novel)} · ${stringResource(R.string.team_dot_room_create_general)}",
+                                style = AgclioDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = DsRoundedIcons.Add,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    trailingIcon = {
+                        Icon(
+                            imageVector = DsRoundedIcons.Right,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                    onClick = { showingCreateMenu = true },
+                )
+            } else {
+                DsPopupBackHeader(
+                    title = stringResource(R.string.team_dot_room_create_section),
+                    onBack = { showingCreateMenu = false },
+                )
+                DsActionItem(
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = stringResource(R.string.team_dot_room_create_video),
+                                style = AgclioDesign.typography.rowTitle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = stringResource(R.string.team_dot_group_preset_video_subtitle),
+                                style = AgclioDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = DsRoundedIcons.Video,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    onClick = {
+                        onDismiss()
+                        onCreateRoom(TeamDotGroupPreset.VIDEO_TEAM, TeamDotMode.GROUP_CHAT)
+                    },
+                )
+                DsInsetDivider(startIndent = 54.dp)
+                DsActionItem(
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = stringResource(R.string.team_dot_room_create_novel),
+                                style = AgclioDesign.typography.rowTitle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = stringResource(R.string.team_dot_group_preset_novel_subtitle),
+                                style = AgclioDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = DsRoundedIcons.Edit,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    onClick = {
+                        onDismiss()
+                        onCreateRoom(TeamDotGroupPreset.NOVEL_TEAM, TeamDotMode.GROUP_CHAT)
+                    },
+                )
+                DsInsetDivider(startIndent = 54.dp)
+                DsActionItem(
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = stringResource(R.string.team_dot_room_create_general),
+                                style = AgclioDesign.typography.rowTitle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = stringResource(R.string.team_dot_group_preset_general_subtitle),
+                                style = AgclioDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = DsRoundedIcons.Agent,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    onClick = {
+                        onDismiss()
+                        onCreateRoom(TeamDotGroupPreset.GENERAL, TeamDotMode.GROUP_CHAT)
+                    },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * L3 content-fit room switcher sheet (used when room count >= 6).
+ * Includes search filtering and in-place [DsMorphingContent] for room creation.
+ */
 @Composable
 internal fun TeamDotRoomSwitcherSheet(
     rooms: List<TeamDotRoomSummary>,
@@ -72,74 +312,146 @@ internal fun TeamDotRoomSwitcherSheet(
     onCreateRoom: (preset: TeamDotGroupPreset?, mode: TeamDotMode) -> Unit,
 ) {
     val spacing = AgclioDesign.spacing
-    DsBottomSheet(
-        onDismiss = onDismiss,
-        skipPartiallyExpanded = true,
-        title = stringResource(R.string.team_dot_room_switcher_title),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    start = spacing.screenHorizontal,
-                    end = spacing.screenHorizontal,
-                    bottom = spacing.md,
-                ),
-            verticalArrangement = Arrangement.spacedBy(spacing.xs),
-        ) {
-            rooms.forEachIndexed { index, room ->
-                val title = roomDisplayTitle(room)
-                val subtitle = roomDisplaySubtitle(room)
-                DsChoiceRow(
-                    title = title,
-                    subtitle = subtitle,
-                    selected = room.id == activeRoomId,
-                    onClick = {
-                        onDismiss()
-                        onSelectRoom(room.id)
-                    },
-                )
-                if (index < rooms.lastIndex) {
-                    DsInsetDivider(startIndent = spacing.md)
-                }
-            }
+    var query by remember { mutableStateOf("") }
+    var showingCreatePage by remember { mutableStateOf(false) }
 
-            DsSectionHeader(
-                title = stringResource(R.string.team_dot_room_create_section),
-                modifier = Modifier.padding(top = spacing.sm),
-            )
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                verticalArrangement = Arrangement.spacedBy(spacing.xs),
-            ) {
-                DsButton(
-                    text = stringResource(R.string.team_dot_room_create_video),
-                    kind = DsButtonKind.SECONDARY,
-                    size = DsButtonSize.COMPACT,
-                    onClick = {
-                        onDismiss()
-                        onCreateRoom(TeamDotGroupPreset.VIDEO_TEAM, TeamDotMode.GROUP_CHAT)
-                    },
-                )
-                DsButton(
-                    text = stringResource(R.string.team_dot_room_create_novel),
-                    kind = DsButtonKind.SECONDARY,
-                    size = DsButtonSize.COMPACT,
-                    onClick = {
-                        onDismiss()
-                        onCreateRoom(TeamDotGroupPreset.NOVEL_TEAM, TeamDotMode.GROUP_CHAT)
-                    },
-                )
-                DsButton(
-                    text = stringResource(R.string.team_dot_room_create_general),
-                    kind = DsButtonKind.SECONDARY,
-                    size = DsButtonSize.COMPACT,
-                    onClick = {
-                        onDismiss()
-                        onCreateRoom(TeamDotGroupPreset.GENERAL, TeamDotMode.GROUP_CHAT)
-                    },
-                )
+    DsSnapBottomSheet(
+        onDismiss = onDismiss,
+        heightPolicy = DsSheetHeightPolicy.CONTENT_FIT,
+    ) { dismiss ->
+        DsSheetHeader(
+            title = if (showingCreatePage) {
+                stringResource(R.string.team_dot_room_create_section)
+            } else {
+                stringResource(R.string.team_dot_room_switcher_title)
+            },
+            leading = if (showingCreatePage) {
+                {
+                    DsTopBarIconButton(
+                        icon = DsRoundedIcons.Back,
+                        contentDescription = stringResource(R.string.team_dot_back_cd),
+                        onClick = { showingCreatePage = false },
+                    )
+                }
+            } else {
+                null
+            },
+            modifier = Modifier.padding(
+                start = spacing.screenHorizontal,
+                end = spacing.screenHorizontal,
+                bottom = spacing.sm,
+            ),
+        )
+
+        DsMorphingContent(
+            targetState = showingCreatePage,
+            direction = { from, to -> if (!from && to) 1 else -1 },
+            modifier = Modifier.fillMaxWidth(),
+        ) { inCreate ->
+            if (!inCreate) {
+                val filteredRooms = rooms.filter { room ->
+                    val q = query.trim()
+                    q.isEmpty() ||
+                        room.title.contains(q, ignoreCase = true) ||
+                        room.lastPreview.contains(q, ignoreCase = true)
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = spacing.lg),
+                ) {
+                    if (rooms.size >= DOT_ROOM_SHEET_UPGRADE_THRESHOLD) {
+                        DsSearchField(
+                            value = query,
+                            onValueChange = { query = it },
+                            placeholder = stringResource(R.string.team_dot_room_switcher_title),
+                            clearDescription = stringResource(R.string.accounts_ui_close),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = spacing.screenHorizontal,
+                                    end = spacing.screenHorizontal,
+                                    bottom = spacing.sm,
+                                ),
+                        )
+                    }
+                    filteredRooms.forEachIndexed { index, room ->
+                        val selected = room.id == activeRoomId
+                        DsSheetActionRow(
+                            title = roomDisplayTitle(room),
+                            subtitle = roomDisplaySubtitle(room),
+                            icon = roomDisplayIcon(room),
+                            showChevron = false,
+                            trailing = if (selected) {
+                                {
+                                    Icon(
+                                        imageVector = DsRoundedIcons.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                            onClick = {
+                                dismiss()
+                                onSelectRoom(room.id)
+                            },
+                        )
+                        if (index < filteredRooms.lastIndex) {
+                            DsSheetDivider(hasLeadingIcon = true)
+                        }
+                    }
+                    DsHairlineDivider(modifier = Modifier.padding(vertical = spacing.xs))
+                    DsSheetActionRow(
+                        title = stringResource(R.string.team_dot_room_create_section),
+                        subtitle = "${stringResource(R.string.team_dot_room_create_video)} · ${stringResource(R.string.team_dot_room_create_novel)} · ${stringResource(R.string.team_dot_room_create_general)}",
+                        icon = DsRoundedIcons.Add,
+                        showChevron = true,
+                        onClick = { showingCreatePage = true },
+                    )
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = spacing.lg),
+                ) {
+                    DsSheetActionRow(
+                        title = stringResource(R.string.team_dot_room_create_video),
+                        subtitle = stringResource(R.string.team_dot_group_preset_video_subtitle),
+                        icon = DsRoundedIcons.Video,
+                        showChevron = true,
+                        onClick = {
+                            dismiss()
+                            onCreateRoom(TeamDotGroupPreset.VIDEO_TEAM, TeamDotMode.GROUP_CHAT)
+                        },
+                    )
+                    DsSheetDivider(hasLeadingIcon = true)
+                    DsSheetActionRow(
+                        title = stringResource(R.string.team_dot_room_create_novel),
+                        subtitle = stringResource(R.string.team_dot_group_preset_novel_subtitle),
+                        icon = DsRoundedIcons.Edit,
+                        showChevron = true,
+                        onClick = {
+                            dismiss()
+                            onCreateRoom(TeamDotGroupPreset.NOVEL_TEAM, TeamDotMode.GROUP_CHAT)
+                        },
+                    )
+                    DsSheetDivider(hasLeadingIcon = true)
+                    DsSheetActionRow(
+                        title = stringResource(R.string.team_dot_room_create_general),
+                        subtitle = stringResource(R.string.team_dot_group_preset_general_subtitle),
+                        icon = DsRoundedIcons.Agent,
+                        showChevron = true,
+                        onClick = {
+                            dismiss()
+                            onCreateRoom(TeamDotGroupPreset.GENERAL, TeamDotMode.GROUP_CHAT)
+                        },
+                    )
+                }
             }
         }
     }
@@ -186,7 +498,7 @@ internal fun TeamDotVideoContextBar(
             .clip(shape)
             .background(dsElevatedFloatingSurfaceColor())
             .border(
-                BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant),
+                BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)),
                 shape,
             )
             .padding(horizontal = spacing.sm, vertical = spacing.xs),
