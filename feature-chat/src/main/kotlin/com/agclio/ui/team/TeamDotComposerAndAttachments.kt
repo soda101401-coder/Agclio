@@ -66,6 +66,8 @@ import com.agclio.ui.designsystem.dsMessageSendEnter
 import com.agclio.ui.designsystem.dsObjectItemMotion
 import com.agclio.ui.designsystem.dsOnHighContrastFill
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -223,93 +225,106 @@ internal fun TeamDotComposerFooter(
                 onRemove = onRemovePendingAttachment,
             )
         }
-        DsSolidFloatingSurface(
+        val plusRotation by animateFloatAsState(
+            targetValue = if (isAttachmentMenuOpen && !AgclioDesign.reducedMotion) 45f else 0f,
+            animationSpec = AppMotion.Springs.snappy(AgclioDesign.reducedMotion),
+            label = "team_dot_plus_rotation",
+        )
+        val controlBg = dsElevatedFloatingSurfaceColor()
+        val attachCarry = attachmentMenuTrigger.dragSelection
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(AgclioDesign.radii.composer),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 50.dp)
-                    .padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-            ) {
-                val attachCarry = attachmentMenuTrigger.dragSelection
-                DsCircleIconButton(
-                    icon = DsRoundedIcons.Add,
-                    contentDescription = stringResource(R.string.team_dot_attach_cd),
-                    onClick = onPickAttachment,
-                    onLongClick = {
-                        if (!isAttachmentMenuOpen) {
-                            attachCarry.openedFromLongPress()
-                            onPickAttachment()
-                        }
-                    },
-                    longClickLabel = stringResource(R.string.team_dot_attach_cd),
-                    modifier = Modifier
-                        .dsPopupAnchorCarry(attachCarry)
-                        .dsReportButtonAnchor(onAttachmentAnchorChanged)
-                        .dsJellyPopupRebound(expanded = isAttachmentMenuOpen, trigger = attachmentMenuTrigger),
-                    size = AgclioDesign.sizes.composerActionButton,
-                    iconSize = 18.dp,
-                    containerColor = Color.Transparent, // ui-native: clean inline composer icon
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                BasicTextField(
-                    value = draft,
-                    onValueChange = onDraftChange,
-                    modifier = Modifier
-                        .weight(1f)
-                        .focusRequester(replyFocusRequester)
-                        .padding(vertical = AgclioDesign.spacing.xs),
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(
-                        color = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    maxLines = 4,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
-                    decorationBox = { innerTextField ->
-                        Box(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentAlignment = Alignment.CenterStart,
-                        ) {
-                            if (draft.isEmpty()) {
-                                Text(
-                                    text = stringResource(
-                                        if (inGroup) R.string.team_dot_group_composer_placeholder
-                                        else R.string.team_dot_composer_placeholder
-                                    ),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            innerTextField()
-                        }
-                    },
-                )
-                if (inGroup && members.isNotEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .size(AgclioDesign.sizes.composerActionButton)
-                            .clip(CircleShape)
-                            .clickable(
-                                role = Role.Button,
-                                onClickLabel = stringResource(R.string.team_dot_mention_header),
-                            ) { onDraftChange(appendAtTrigger(draft)) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "@",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (showMentionCard) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+            DsCircleIconButton(
+                icon = DsRoundedIcons.Add,
+                contentDescription = stringResource(R.string.team_dot_attach_cd),
+                onClick = onPickAttachment,
+                onLongClick = {
+                    if (!isAttachmentMenuOpen) {
+                        attachCarry.openedFromLongPress()
+                        onPickAttachment()
                     }
-                }
-                DsMorphingContent(
+                },
+                longClickLabel = stringResource(R.string.team_dot_attach_cd),
+                modifier = Modifier
+                    .dsPopupAnchorCarry(attachCarry)
+                    .dsReportButtonAnchor(onAttachmentAnchorChanged)
+                    .dsJellyPopupRebound(expanded = isAttachmentMenuOpen, trigger = attachmentMenuTrigger)
+                    .graphicsLayer { rotationZ = plusRotation },
+                size = 42.dp,
+                iconSize = 20.dp,
+                containerColor = controlBg,
+                separatedSurface = true,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            )
+            DsSolidFloatingSurface(
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(AgclioDesign.radii.composer),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 44.dp)
+                        .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                ) {
+                    BasicTextField(
+                        value = draft,
+                        onValueChange = onDraftChange,
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(replyFocusRequester)
+                            .padding(vertical = AgclioDesign.spacing.xs),
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        maxLines = 4,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
+                        decorationBox = { innerTextField ->
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (draft.isEmpty()) {
+                                    Text(
+                                        text = stringResource(
+                                            if (inGroup) R.string.team_dot_group_composer_placeholder
+                                            else R.string.team_dot_composer_placeholder
+                                        ),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        },
+                    )
+                    if (inGroup && members.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .size(AgclioDesign.sizes.composerActionButton)
+                                .clip(CircleShape)
+                                .clickable(
+                                    role = Role.Button,
+                                    onClickLabel = stringResource(R.string.team_dot_mention_header),
+                                ) { onDraftChange(appendAtTrigger(draft)) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "@",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (showMentionCard) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    DsMorphingContent(
                         targetState = actionSlot,
                         contentAlignment = Alignment.Center,
                         label = "team_dot_composer_action",
@@ -335,7 +350,8 @@ internal fun TeamDotComposerFooter(
                                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                        ComposerActionSlot.NONE -> Spacer(Modifier.size(1.dp))
+                            ComposerActionSlot.NONE -> Spacer(Modifier.size(1.dp))
+                        }
                     }
                 }
             }

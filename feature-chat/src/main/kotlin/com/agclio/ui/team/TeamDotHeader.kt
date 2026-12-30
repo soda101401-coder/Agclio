@@ -6,31 +6,39 @@ import com.agclio.theme.AgclioDesign
 import com.agclio.theme.AppMotion
 import com.agclio.ui.chat.HudPull
 import com.agclio.ui.chat.topBarPullDownHud
-import com.agclio.ui.components.AgentBrandLogo
-import com.agclio.ui.designsystem.dsReportButtonAnchor
-import androidx.compose.foundation.layout.height
+import com.agclio.ui.components.shortModelName
 import com.agclio.ui.designsystem.DsCircleIconButton
-import com.agclio.ui.designsystem.DsTopBarCapsuleSurface
 import com.agclio.ui.designsystem.DsRollingText
 import com.agclio.ui.designsystem.DsRoundedIcons
+import com.agclio.ui.designsystem.DsTopBarCapsuleSurface
 import com.agclio.ui.designsystem.DsWorkspaceTopBar
 import com.agclio.ui.designsystem.dsElevatedFloatingSurfaceColor
+import com.agclio.ui.designsystem.dsHighContrastFill
+import com.agclio.ui.designsystem.dsOnHighContrastFill
+import com.agclio.ui.designsystem.dsReportButtonAnchor
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -44,8 +52,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -53,6 +61,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import kotlin.math.abs
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -65,6 +74,8 @@ internal fun TeamDotTopHeader(
     onOpenMore: () -> Unit = onOpenHub,
     onSwitchMode: (TeamDotMode) -> Unit = {},
     onLongPressCapsule: () -> Unit = onOpenHub,
+    isScrolled: Boolean = false,
+    badgeCount: Int = 0,
     hudPull: HudPull? = null,
     roomSwitcherPopup: (@Composable () -> Unit)? = null,
 ) {
@@ -94,8 +105,21 @@ internal fun TeamDotTopHeader(
         animationSpec = AppMotion.Springs.snappy(reducedMotion),
         label = "dot_capsule_drag_scale",
     )
+    val avatarScrollScale by animateFloatAsState(
+        targetValue = if (isScrolled && !reducedMotion) 0.86f else 1f,
+        animationSpec = AppMotion.Springs.snappy(reducedMotion),
+        label = "dot_avatar_scroll_scale",
+    )
+
     val groupHeaderLabel = state.groupName.ifBlank {
         stringResource(R.string.team_dot_group_default_name)
+    }
+    val soloHeaderLabel = state.dotNickname.trim().ifBlank {
+        state.coordinatorDisplayName.trim()
+            .takeIf { it.isNotBlank() && !it.equals("Dot", ignoreCase = true) }
+            ?.let(::shortModelName)
+            ?: state.coordinatorModelId.trim().takeIf { it.isNotBlank() }?.let(::shortModelName)
+            ?: "Dot"
     }
 
     DsWorkspaceTopBar(
@@ -168,61 +192,88 @@ internal fun TeamDotTopHeader(
                                 }
                             },
                     ) {
-                        DsTopBarCapsuleSurface(
-                            color = controlBg,
-                            backdropBase = controlBg,
-                        ) {
-                        Row(
-                            modifier = Modifier
-                                .height(40.dp)
-                                .clip(CircleShape)
-                                .combinedClickable(
-                                    interactionSource = pillInteraction,
-                                    indication = LocalIndication.current,
-                                    role = Role.Button,
-                                    onClick = onOpenHub,
-                                    onLongClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        onLongPressCapsule()
-                                    },
+                        AnimatedContent(
+                            targetState = state.mode,
+                            transitionSpec = {
+                                AppMotion.Transitions.tickerSlide(
+                                    horizontal = true,
+                                    direction = lastSwipeDir,
+                                    reducedMotion = reducedMotion,
                                 )
-                                .padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        ) {
-                            AnimatedContent(
-                                targetState = state.mode,
-                                transitionSpec = {
-                                    AppMotion.Transitions.tickerSlide(
-                                        horizontal = true,
-                                        direction = lastSwipeDir,
-                                        reducedMotion = reducedMotion,
+                            },
+                            label = "dot_capsule_mode_content",
+                        ) { targetMode ->
+                            val isGroup = targetMode != TeamDotMode.COORDINATOR
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(AgclioDesign.radii.lg))
+                                    .combinedClickable(
+                                        interactionSource = pillInteraction,
+                                        indication = LocalIndication.current,
+                                        role = Role.Button,
+                                        onClick = onOpenHub,
+                                        onLongClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onLongPressCapsule()
+                                        },
                                     )
-                                },
-                                label = "dot_capsule_mode_content",
-                            ) { targetMode ->
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .zIndex(1f)
+                                        .graphicsLayer {
+                                            scaleX = avatarScrollScale
+                                            scaleY = avatarScrollScale
+                                        },
+                                    contentAlignment = Alignment.Center,
                                 ) {
-                                    TeamDotHeaderIdentity(
-                                        isGroup = targetMode != TeamDotMode.COORDINATOR,
+                                    TeamDotFloatingHeaderAvatar(
+                                        isGroup = isGroup,
                                         coordinatorAgent = state.coordinatorAgent,
+                                        dotAvatarEmoji = state.dotAvatarEmoji,
                                         groupAvatarEmoji = state.groupAvatarEmoji,
                                         members = members,
-                                        groupLabel = groupHeaderLabel,
-                                        direction = lastSwipeDir,
-                                        wrapCoordinatorInCircle = true,
-                                    )
-                                    Icon(
-                                        imageVector = DsRoundedIcons.Down,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(14.dp),
                                     )
                                 }
+                                Box(
+                                    modifier = Modifier
+                                        .offset(y = (-10).dp)
+                                        .zIndex(2f),
+                                ) {
+                                    DsTopBarCapsuleSurface(
+                                        color = controlBg,
+                                        backdropBase = controlBg,
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .height(28.dp)
+                                                .padding(start = 12.dp, end = 9.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        ) {
+                                            DsRollingText(
+                                                text = if (isGroup) groupHeaderLabel else soloHeaderLabel,
+                                                style = MaterialTheme.typography.labelLarge.copy(
+                                                    fontSize = 13.sp,
+                                                    letterSpacing = (-0.1).sp,
+                                                ),
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                direction = lastSwipeDir,
+                                            )
+                                            Icon(
+                                                imageVector = DsRoundedIcons.Right,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                                modifier = Modifier.size(13.dp),
+                                            )
+                                        }
+                                    }
+                                }
                             }
-                        }
                         }
                         roomSwitcherPopup?.invoke()
                     }
@@ -230,21 +281,69 @@ internal fun TeamDotTopHeader(
             }
         },
         navigationIcon = {
-            DsCircleIconButton(
-                icon = DsRoundedIcons.Back,
-                contentDescription = stringResource(R.string.team_dot_back_cd),
-                onClick = onBackToChat,
-                containerColor = controlBg,
-                separatedSurface = true,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(start = AgclioDesign.spacing.md),
-            )
+            if (badgeCount > 0) {
+                Box(modifier = Modifier.padding(start = AgclioDesign.spacing.md)) {
+                    DsTopBarCapsuleSurface(
+                        color = controlBg,
+                        backdropBase = controlBg,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .height(42.dp)
+                                .clip(CircleShape)
+                                .clickable(
+                                    role = Role.Button,
+                                    onClickLabel = stringResource(R.string.team_dot_back_cd),
+                                    onClick = onBackToChat,
+                                )
+                                .padding(start = 9.dp, end = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                imageVector = DsRoundedIcons.Back,
+                                contentDescription = stringResource(R.string.team_dot_back_cd),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = 20.dp, minHeight = 20.dp)
+                                    .clip(CircleShape)
+                                    .background(dsHighContrastFill())
+                                    .padding(horizontal = 5.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    color = dsOnHighContrastFill(),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                DsCircleIconButton(
+                    icon = DsRoundedIcons.Back,
+                    contentDescription = stringResource(R.string.team_dot_back_cd),
+                    onClick = onBackToChat,
+                    containerColor = controlBg,
+                    separatedSurface = true,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(start = AgclioDesign.spacing.md),
+                )
+            }
         },
-        expandedHeight = 60.dp,
+        expandedHeight = 82.dp,
         containerColor = Color.Transparent, // ui-native: transparent floating IM header
         actions = {
             DsCircleIconButton(
-                icon = DsRoundedIcons.MoreHorizontal,
+                icon = DsRoundedIcons.Settings,
                 contentDescription = stringResource(R.string.team_dot_profile_settings_cd),
                 onClick = onOpenMore,
                 containerColor = controlBg,
@@ -254,6 +353,54 @@ internal fun TeamDotTopHeader(
             )
         },
     )
+}
+
+@Composable
+private fun TeamDotFloatingHeaderAvatar(
+    isGroup: Boolean,
+    coordinatorAgent: AgentKind,
+    dotAvatarEmoji: String,
+    groupAvatarEmoji: String,
+    members: List<GroupMemberConfig>,
+) {
+    when {
+        !isGroup -> TeamDotAvatarBadge(
+            avatarText = dotAvatarEmoji,
+            agentKind = coordinatorAgent,
+            size = 48.dp,
+        )
+        groupAvatarEmoji.isNotBlank() -> TeamDotAvatarBadge(
+            avatarText = groupAvatarEmoji,
+            agentKind = null,
+            size = 48.dp,
+        )
+        members.isNotEmpty() -> Row(
+            modifier = Modifier.height(48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy((-10).dp),
+        ) {
+            members.take(3).forEachIndexed { idx, member ->
+                val yOffset = when (idx) {
+                    1 -> 4.dp
+                    2 -> (-3).dp
+                    else -> 0.dp
+                }
+                TeamDotAvatarBadge(
+                    avatarText = member.avatarEmoji,
+                    agentKind = member.agentKind,
+                    size = 34.dp,
+                    modifier = Modifier
+                        .offset(y = yOffset)
+                        .zIndex(if (idx == 1) 2f else 1f),
+                )
+            }
+        }
+        else -> TeamDotAvatarBadge(
+            avatarText = "",
+            agentKind = coordinatorAgent,
+            size = 48.dp,
+        )
+    }
 }
 
 @Composable
@@ -267,24 +414,11 @@ internal fun TeamDotHeaderIdentity(
     wrapCoordinatorInCircle: Boolean = false,
 ) {
     if (!isGroup) {
-        if (wrapCoordinatorInCircle) {
-            Box(
-                modifier = Modifier
-                    .size(22.dp)
-                    .clip(CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                AgentBrandLogo(
-                    agent = coordinatorAgent,
-                    size = 18.dp,
-                )
-            }
-        } else {
-            AgentBrandLogo(
-                agent = coordinatorAgent,
-                size = 18.dp,
-            )
-        }
+        TeamDotAvatarBadge(
+            avatarText = "",
+            agentKind = coordinatorAgent,
+            size = if (wrapCoordinatorInCircle) 22.dp else 20.dp,
+        )
     } else if (groupAvatarEmoji.isNotBlank()) {
         TeamDotAvatarBadge(
             avatarText = groupAvatarEmoji,

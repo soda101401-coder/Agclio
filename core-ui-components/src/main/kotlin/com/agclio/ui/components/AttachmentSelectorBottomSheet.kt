@@ -92,6 +92,7 @@ fun AttachmentSelectorBottomSheet(
     onOpenDshSessionRef: (() -> Unit)? = null,
     onOpenDshTrajectory: (() -> Unit)? = null,
     onOpenDshGoal: (() -> Unit)? = null,
+    customActions: List<Triple<String, ImageVector, () -> Unit>> = emptyList(),
     anchor: IntRect? = null,
     trigger: DsPopupTriggerState? = null,
 ) {
@@ -199,6 +200,11 @@ fun AttachmentSelectorBottomSheet(
                     if (onOpenNativeCli != null) {
                         AttachmentAction(stringResource(R.string.agclio_session_native_cli), DsRoundedIcons.Terminal, afterClose == null) {
                             close { onOpenNativeCli() }
+                        }
+                    }
+                    customActions.forEach { (title, icon, action) ->
+                        AttachmentAction(title, icon, afterClose == null) {
+                            close { action() }
                         }
                     }
                 }

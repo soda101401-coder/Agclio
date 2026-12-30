@@ -34,6 +34,8 @@ internal data class TeamDotConfig(
     val roomProfiles: Map<String, TeamDotRoomProfile> = emptyMap(),
     val dotAgent: AgentKind? = null,
     val dotModelId: String = "",
+    val dotNickname: String = "",
+    val dotAvatarEmoji: String = "",
     val dotReasoningOptionId: String = "",
     val dotReasoningChoiceId: String = "",
     val voiceAutoFastModel: Boolean = true,
@@ -182,6 +184,15 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
 
     fun setDotWorkProfile(profile: DotWorkProfile) {
         update { prev -> prev.copy(dotWorkProfile = profile) }
+    }
+
+    fun updateDotProfile(nickname: String, avatarEmoji: String) {
+        update { prev ->
+            prev.copy(
+                dotNickname = nickname.trim().take(MAX_GROUP_NAME_CHARS),
+                dotAvatarEmoji = avatarEmoji.trim().take(MAX_AVATAR_EMOJI_CHARS),
+            )
+        }
     }
 
     fun applyGroupPreset(
@@ -442,6 +453,8 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                 roomProfiles = parsedRoomProfiles,
                 dotAgent = obj.optString("dotAgent", "").takeIf { it.isNotBlank() }?.let { runCatching { AgentKind.valueOf(it) }.getOrNull() },
                 dotModelId = obj.optString("dotModelId", ""),
+                dotNickname = obj.optString("dotNickname", "").take(MAX_GROUP_NAME_CHARS),
+                dotAvatarEmoji = obj.optString("dotAvatarEmoji", "").take(MAX_AVATAR_EMOJI_CHARS),
                 dotReasoningOptionId = obj.optString("dotReasoningOptionId", ""),
                 dotReasoningChoiceId = obj.optString("dotReasoningChoiceId", ""),
                 voiceAutoFastModel = obj.optBoolean("voiceAutoFastModel", true),
@@ -546,6 +559,8 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                 }
                 put("dotAgent", cfg.dotAgent?.name ?: "")
                 put("dotModelId", cfg.dotModelId)
+                if (cfg.dotNickname.isNotBlank()) put("dotNickname", cfg.dotNickname.take(MAX_GROUP_NAME_CHARS))
+                if (cfg.dotAvatarEmoji.isNotBlank()) put("dotAvatarEmoji", cfg.dotAvatarEmoji.take(MAX_AVATAR_EMOJI_CHARS))
                 put("dotReasoningOptionId", cfg.dotReasoningOptionId)
                 put("dotReasoningChoiceId", cfg.dotReasoningChoiceId)
                 put("voiceAutoFastModel", cfg.voiceAutoFastModel)

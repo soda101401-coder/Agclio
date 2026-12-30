@@ -103,8 +103,15 @@
     <string name="team_dot_clear_history_cancel">Cancel</string>
     <string name="team_dot_remote_unsupported">Dot runs in an isolated local session and is unavailable on remote endpoints. Switch to a local engine to chat with Dot.</string>
     <string name="team_dot_profile_settings_cd">Open Dot settings</string>
-    <string name="team_dot_profile_edit_persona_cd">Edit persona and memory</string>
+    <string name="team_dot_profile_edit_persona_cd">Edit avatar, name and memory</string>
     <string name="team_dot_profile_persona_title">Persona &amp; Memory</string>
+    <string name="team_dot_identity_section">Avatar &amp; Name</string>
+    <string name="team_dot_identity_nickname_label">Display name</string>
+    <string name="team_dot_identity_nickname_hint">Leave blank to show active model</string>
+    <string name="team_dot_identity_avatar_label">Avatar label</string>
+    <string name="team_dot_identity_avatar_hint">Leave blank to show model logo</string>
+    <string name="team_dot_quick_switch_model">Switch model</string>
+    <string name="team_dot_quick_switch_room">Switch room / group</string>
     <string name="team_dot_profile_filter_all">All (%1$d)</string>
     <string name="team_dot_profile_filter_running">Active (%1$d)</string>
     <string name="team_dot_profile_filter_done">Completed (%1$d)</string>

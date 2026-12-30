@@ -368,6 +368,8 @@ internal class TeamDotController(
 
     fun setDotCustomInstructions(instructions: String) = prefs.setDotCustomInstructions(instructions)
 
+    fun updateDotProfile(nickname: String, avatarEmoji: String) = prefs.updateDotProfile(nickname, avatarEmoji)
+
     /** Prepare only after microphone permission has been granted; never borrow the text slot. */
     fun prepareVoiceCall(): String? {
         if (activeMode() == TeamDotMode.GROUP_CHAT || coordinatorRunning.value) return null

@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -318,6 +319,13 @@ internal fun TeamDotConversation(
         Modifier
     }
 
+    val isHeaderScrolled by remember(listState) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 24
+        }
+    }
+    val backBadgeCount = state.waitingApprovalNodes.size + state.activeNodes.size
+
     Box(modifier = modifier.fillMaxSize()) {
     AnimatedContent(
         targetState = activePage,
@@ -342,9 +350,6 @@ internal fun TeamDotConversation(
                     members = members,
                     onBackToChat = onBackToChat,
                     onOpenHub = {
-                        showRoomSwitcher = true
-                    },
-                    onOpenMore = {
                         if (inGroup) {
                             activePage = TeamDotScreenPage.GROUP_INFO
                         } else {
@@ -353,16 +358,17 @@ internal fun TeamDotConversation(
                             activePage = TeamDotScreenPage.HUB
                         }
                     },
+                    onOpenMore = {
+                        hubReturnPage = TeamDotScreenPage.CHAT
+                        hubInitialPage = DotHubPage.SETTINGS
+                        activePage = TeamDotScreenPage.HUB
+                    },
                     onSwitchMode = controller::setMode,
                     onLongPressCapsule = {
-                        if (inGroup) {
-                            activePage = TeamDotScreenPage.GROUP_INFO
-                        } else {
-                            hubReturnPage = TeamDotScreenPage.CHAT
-                            hubInitialPage = DotHubPage.MODEL_PROVIDERS
-                            activePage = TeamDotScreenPage.HUB
-                        }
+                        showRoomSwitcher = true
                     },
+                    isScrolled = isHeaderScrolled,
+                    badgeCount = backBadgeCount,
                     hudPull = dotHudPull,
                     roomSwitcherPopup = {
                         if (state.rooms.size < DOT_ROOM_SHEET_UPGRADE_THRESHOLD) {
@@ -595,6 +601,7 @@ internal fun TeamDotConversation(
         onSelectChatStyle = controller::setDotChatStyle,
         onSelectBubbleStyle = controller::setDotBubbleStyle,
         onUpdateCustomInstructions = controller::setDotCustomInstructions,
+        onUpdateDotProfile = controller::updateDotProfile,
         onStartNewTopic = controller::startNewTopic,
         onCancelNode = controller::cancelNode,
         onDismissNode = controller::dismissNode,
@@ -678,6 +685,31 @@ internal fun TeamDotConversation(
                 runCatching { filePickerLauncher.launch(arrayOf("*/*")) }
             },
             onPickFromFiles = {},
+            customActions = listOf(
+                Triple(
+                    stringResource(R.string.team_dot_quick_switch_model),
+                    com.agclio.ui.designsystem.DsRoundedIcons.Model,
+                    {
+                        hubReturnPage = TeamDotScreenPage.CHAT
+                        hubInitialPage = DotHubPage.MODEL_PROVIDERS
+                        activePage = TeamDotScreenPage.HUB
+                    },
+                ),
+                Triple(
+                    stringResource(R.string.team_dot_memory_title),
+                    com.agclio.ui.designsystem.DsRoundedIcons.Memory,
+                    {
+                        hubReturnPage = TeamDotScreenPage.CHAT
+                        hubInitialPage = DotHubPage.MEMORY
+                        activePage = TeamDotScreenPage.HUB
+                    },
+                ),
+                Triple(
+                    stringResource(R.string.team_dot_quick_switch_room),
+                    com.agclio.ui.designsystem.DsRoundedIcons.Hub,
+                    { showRoomSwitcher = true },
+                ),
+            ),
             onDismiss = { showAttachPicker = false },
             showCamera = true,
             showWorkspace = false,

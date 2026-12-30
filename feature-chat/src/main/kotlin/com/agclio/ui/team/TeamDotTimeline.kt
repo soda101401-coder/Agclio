@@ -285,7 +285,9 @@ internal fun TeamDotTimelineHost(
                 key = { _, it -> (it as? TeamDotThreadItem.DotBubble)?.stableKey ?: it.id },
             ) { index, item ->
                 val prev = timeline.getOrNull(index - 1)
+                val next = timeline.getOrNull(index + 1)
                 val sameSenderAsPrev = isSameBubbleSender(prev, item)
+                val sameSenderAsNext = next != null && isSameBubbleSender(item, next)
                 val topGap = when {
                     index == 0 -> 0.dp
                     sameSenderAsPrev -> 3.dp
@@ -311,6 +313,8 @@ internal fun TeamDotTimelineHost(
                                 TeamDotUserBubble(
                                     item = item,
                                     bubbleStyle = bubbleStyle,
+                                    isFirstInCluster = !sameSenderAsPrev,
+                                    isLastInCluster = !sameSenderAsNext,
                                     animateEnter = shouldAnimate,
                                     onEnterFinished = { animatedIds.add(stableKey) },
                                     onLongPress = { onOpenContext(target(it)) },
@@ -351,6 +355,8 @@ internal fun TeamDotTimelineHost(
                                     bubbleStyle = bubbleStyle,
                                     memberConfig = item.groupMemberId?.let { membersById[it] },
                                     showSenderHeader = inGroup && !sameSenderAsPrev,
+                                    isFirstInCluster = !sameSenderAsPrev,
+                                    isLastInCluster = !sameSenderAsNext,
                                     animateEnter = shouldAnimate,
                                     onEnterFinished = { animatedIds.add(stableKey) },
                                     onNudgeMember = if (inGroup) controller::nudgeGroupMember else null,

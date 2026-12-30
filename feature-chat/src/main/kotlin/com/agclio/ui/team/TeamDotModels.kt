@@ -208,6 +208,8 @@ internal data class TeamDotUiState(
     val coordinatorAgent: AgentKind = AgentKind.AGY,
     val coordinatorModelId: String = "",
     val coordinatorDisplayName: String = "Dot",
+    val dotNickname: String = "",
+    val dotAvatarEmoji: String = "",
     val modelOptions: List<TeamDotModelOption> = emptyList(),
     val reasoningOption: TeamDotReasoningOption? = null,
     val isAutoReasoning: Boolean = true,

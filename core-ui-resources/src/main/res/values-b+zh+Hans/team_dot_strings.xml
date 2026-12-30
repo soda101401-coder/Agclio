@@ -103,8 +103,15 @@
     <string name="team_dot_clear_history_cancel">取消</string>
     <string name="team_dot_remote_unsupported">Dot 仅在独立本地会话中运行，当前远程端点模式下不会借用工作区对话，请切换本地引擎后使用。</string>
     <string name="team_dot_profile_settings_cd">打开 Dot 设置</string>
-    <string name="team_dot_profile_edit_persona_cd">编辑个性与记忆</string>
+    <string name="team_dot_profile_edit_persona_cd">编辑头像、名称与记忆</string>
     <string name="team_dot_profile_persona_title">个性与记忆</string>
+    <string name="team_dot_identity_section">头像与名称</string>
+    <string name="team_dot_identity_nickname_label">显示名称</string>
+    <string name="team_dot_identity_nickname_hint">留空显示当前模型名称</string>
+    <string name="team_dot_identity_avatar_label">头像标记</string>
+    <string name="team_dot_identity_avatar_hint">留空显示模型品牌头像</string>
+    <string name="team_dot_quick_switch_model">切换模型</string>
+    <string name="team_dot_quick_switch_room">切换房间 / 群聊</string>
     <string name="team_dot_profile_filter_all">全部记录 (%1$d)</string>
     <string name="team_dot_profile_filter_running">进行中 (%1$d)</string>
     <string name="team_dot_profile_filter_done">已完成 (%1$d)</string>

@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 internal fun DotPersonaPage(
     state: TeamDotUiState,
     onBack: () -> Unit,
+    onUpdateDotProfile: (String, String) -> Unit = { _, _ -> },
     onSelectChatStyle: (DotChatStyle) -> Unit,
     onOpenDotMemory: () -> Unit,
     onSetBuiltInEnabled: (Boolean) -> Unit,
@@ -121,6 +122,47 @@ internal fun DotPersonaPage(
         ),
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
     ) {
+        var nicknameDraft by remember(state.dotNickname) { mutableStateOf(state.dotNickname) }
+        var avatarDraft by remember(state.dotAvatarEmoji) { mutableStateOf(state.dotAvatarEmoji) }
+        DsSectionHeader(title = stringResource(R.string.team_dot_identity_section))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+        ) {
+            TeamDotAvatarBadge(
+                avatarText = avatarDraft,
+                agentKind = state.coordinatorAgent,
+                size = 52.dp,
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+            ) {
+                DsTextField(
+                    value = nicknameDraft,
+                    onValueChange = { next ->
+                        nicknameDraft = next.take(TeamDotPreferences.MAX_GROUP_NAME_CHARS)
+                        onUpdateDotProfile(nicknameDraft, avatarDraft)
+                    },
+                    placeholder = stringResource(R.string.team_dot_identity_nickname_hint),
+                    label = stringResource(R.string.team_dot_identity_nickname_label),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                DsTextField(
+                    value = avatarDraft,
+                    onValueChange = { next ->
+                        avatarDraft = next.take(TeamDotPreferences.MAX_AVATAR_EMOJI_CHARS)
+                        onUpdateDotProfile(nicknameDraft, avatarDraft)
+                    },
+                    placeholder = stringResource(R.string.team_dot_identity_avatar_hint),
+                    label = stringResource(R.string.team_dot_identity_avatar_label),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
         DsSectionHeader(title = stringResource(R.string.team_dot_style_section))
         Column(modifier = Modifier.fillMaxWidth()) {
             styleOptions.forEachIndexed { index, (style, title, subtitle) ->

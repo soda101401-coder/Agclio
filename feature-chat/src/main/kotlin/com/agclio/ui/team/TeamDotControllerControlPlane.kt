@@ -391,6 +391,8 @@ private fun TeamDotController.projectUiState(
         coordinatorAgent = activeCoord,
         coordinatorModelId = activeModelOption?.modelId.orEmpty(),
         coordinatorDisplayName = coordDisplay,
+        dotNickname = extras.config.dotNickname,
+        dotAvatarEmoji = extras.config.dotAvatarEmoji,
         modelOptions = modelOptions,
         reasoningOption = extras.reasoningOption?.projectDotSelection(
             TeamDotModelRouter.reasoningOwner(appContext, viewModel, activeCoord, selectedModelId),

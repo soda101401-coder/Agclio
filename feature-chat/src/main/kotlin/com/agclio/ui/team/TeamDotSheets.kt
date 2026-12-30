@@ -113,6 +113,7 @@ internal fun TeamDotHubSheet(
     onSelectChatStyle: (DotChatStyle) -> Unit,
     onSelectBubbleStyle: (DotBubbleStyle) -> Unit,
     onUpdateCustomInstructions: (String) -> Unit,
+    onUpdateDotProfile: (String, String) -> Unit = { _, _ -> },
     onOpenDotMemory: () -> Unit = {},
     onStartNewTopic: () -> Unit,
     onCancelNode: (TeamControlNode) -> Unit,
@@ -135,9 +136,12 @@ internal fun TeamDotHubSheet(
     val navigateBack: () -> Unit = {
         when (route.page) {
             DotHubPage.PROFILE -> onDismiss()
-            DotHubPage.PERSONA, DotHubPage.SETTINGS -> route = DotHubRoute(DotHubPage.PROFILE)
-            DotHubPage.MEMORY -> route = DotHubRoute(DotHubPage.PERSONA)
-            DotHubPage.MODEL_PROVIDERS -> route = DotHubRoute(DotHubPage.SETTINGS)
+            DotHubPage.PERSONA, DotHubPage.SETTINGS ->
+                if (initialPage == route.page) onDismiss() else route = DotHubRoute(DotHubPage.PROFILE)
+            DotHubPage.MEMORY ->
+                if (initialPage == DotHubPage.MEMORY) onDismiss() else route = DotHubRoute(DotHubPage.PERSONA)
+            DotHubPage.MODEL_PROVIDERS ->
+                if (initialPage == DotHubPage.MODEL_PROVIDERS) onDismiss() else route = DotHubRoute(DotHubPage.SETTINGS)
             DotHubPage.PROVIDER_MODELS -> route = DotHubRoute(DotHubPage.MODEL_PROVIDERS)
         }
     }
@@ -163,6 +167,10 @@ internal fun TeamDotHubSheet(
                             state = state,
                             onClose = onDismiss,
                             onOpenPersona = { route = DotHubRoute(DotHubPage.PERSONA) },
+                            onOpenModels = {
+                                modelQuery = ""
+                                route = DotHubRoute(DotHubPage.MODEL_PROVIDERS)
+                            },
                             onOpenSettings = { route = DotHubRoute(DotHubPage.SETTINGS) },
                             onCancelNode = onCancelNode,
                             onDismissNode = onDismissNode,
@@ -175,6 +183,7 @@ internal fun TeamDotHubSheet(
                         DotHubPage.PERSONA -> DotPersonaPage(
                             state = state,
                             onBack = navigateBack,
+                            onUpdateDotProfile = onUpdateDotProfile,
                             onSelectChatStyle = onSelectChatStyle,
                             onOpenDotMemory = { route = DotHubRoute(DotHubPage.MEMORY) },
                             onSetBuiltInEnabled = onSetBuiltInEnabled,
@@ -260,6 +269,7 @@ private fun ColumnScope.DotProfileFeedPage(
     state: TeamDotUiState,
     onClose: () -> Unit,
     onOpenPersona: () -> Unit,
+    onOpenModels: () -> Unit,
     onOpenSettings: () -> Unit,
     onCancelNode: (TeamControlNode) -> Unit,
     onDismissNode: (TeamControlNode) -> Unit,
@@ -309,19 +319,12 @@ private fun ColumnScope.DotProfileFeedPage(
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Box(
-                    modifier = Modifier
-                        .size(64.dp)
-                        .clip(RoundedCornerShape(AgclioDesign.radii.xl))
-                        .background(dsGroupedCardColor())
-                        .clickable(onClick = onOpenPersona),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    AgentBrandLogo(
-                        agent = state.coordinatorAgent,
-                        size = 34.dp,
-                    )
-                }
+                TeamDotAvatarBadge(
+                    avatarText = state.dotAvatarEmoji,
+                    agentKind = state.coordinatorAgent,
+                    size = 68.dp,
+                    modifier = Modifier.clickable(onClick = onOpenPersona),
+                )
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
@@ -341,7 +344,7 @@ private fun ColumnScope.DotProfileFeedPage(
                 text = if (state.mode == TeamDotMode.GROUP_CHAT) {
                     stringResource(R.string.team_dot_group_title_count, state.groupMembers.size)
                 } else {
-                    "Dot"
+                    state.dotNickname.trim().ifBlank { state.coordinatorDisplayName.ifBlank { "Dot" } }
                 },
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -356,6 +359,7 @@ private fun ColumnScope.DotProfileFeedPage(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clickable(onClick = onOpenModels),
             )
         }
 

@@ -120,11 +120,39 @@ internal fun resolveDotBubblePalette(style: DotBubbleStyle, isDark: Boolean): Do
     )
 }
 
+private fun clusteredBubbleShape(
+    baseRadiusDp: Int,
+    isUser: Boolean,
+    isFirstInCluster: Boolean,
+    isLastInCluster: Boolean,
+): RoundedCornerShape {
+    val full = baseRadiusDp.dp
+    val tight = (baseRadiusDp.coerceAtMost(18) / 3).coerceAtLeast(4).dp
+    val tail = (baseRadiusDp.coerceAtMost(18) / 4).coerceAtLeast(4).dp
+    return if (isUser) {
+        RoundedCornerShape(
+            topStart = full,
+            bottomStart = full,
+            topEnd = if (isFirstInCluster) full else tight,
+            bottomEnd = if (isLastInCluster) tail else tight,
+        )
+    } else {
+        RoundedCornerShape(
+            topStart = if (isFirstInCluster) full else tight,
+            bottomStart = if (isLastInCluster) tail else tight,
+            topEnd = full,
+            bottomEnd = full,
+        )
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun TeamDotUserBubble(
     item: TeamDotThreadItem.UserBubble,
     bubbleStyle: DotBubbleStyle = DotBubbleStyle.APPLE_BLUE,
+    isFirstInCluster: Boolean = true,
+    isLastInCluster: Boolean = true,
     animateEnter: Boolean,
     onEnterFinished: () -> Unit,
     onLongPress: (String) -> Unit,
@@ -134,7 +162,7 @@ internal fun TeamDotUserBubble(
     val isDark = isAppInDarkTheme()
     val haptic = LocalHapticFeedback.current
     val palette = resolveDotBubblePalette(bubbleStyle, isDark)
-    val shape = RoundedCornerShape(palette.cornerRadiusDp.dp)
+    val shape = clusteredBubbleShape(palette.cornerRadiusDp, isUser = true, isFirstInCluster, isLastInCluster)
     val borderMod = palette.userBorder?.let { borderColor ->
         Modifier.border(0.5.dp, borderColor, shape)
     } ?: Modifier
@@ -214,6 +242,8 @@ internal fun TeamDotLeftBubble(
     bubbleStyle: DotBubbleStyle = DotBubbleStyle.APPLE_BLUE,
     memberConfig: GroupMemberConfig?,
     showSenderHeader: Boolean,
+    isFirstInCluster: Boolean = true,
+    isLastInCluster: Boolean = true,
     animateEnter: Boolean,
     onEnterFinished: () -> Unit,
     onNudgeMember: ((String) -> Unit)?,
@@ -229,7 +259,7 @@ internal fun TeamDotLeftBubble(
     val isDark = isAppInDarkTheme()
     val haptic = LocalHapticFeedback.current
     val palette = resolveDotBubblePalette(bubbleStyle, isDark)
-    val shape = RoundedCornerShape(palette.cornerRadiusDp.dp)
+    val shape = clusteredBubbleShape(palette.cornerRadiusDp, isUser = false, isFirstInCluster, isLastInCluster)
     val isLiveStreaming = item.groupStatus == GroupBubbleStatus.STREAMING || item.groupStatus == GroupBubbleStatus.QUEUED
     val isTypingOnly = isLiveStreaming && item.text.isBlank()
     val isFailed = item.failed || item.groupStatus == GroupBubbleStatus.FAILED
