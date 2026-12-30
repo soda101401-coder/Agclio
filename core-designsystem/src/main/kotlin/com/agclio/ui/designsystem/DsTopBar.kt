@@ -76,7 +76,7 @@ fun DsTopBarCapsuleSurface(
         modifier = modifier.then(chromeMod),
         shape = CircleShape,
         color = if (glass) Color.Transparent else color,
-        border = border,
+        border = if (hasFloatingSurface) null else border,
         shadowElevation = AgclioDesign.elevation.flat,
         content = content,
     )

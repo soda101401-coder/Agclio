@@ -19,7 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,6 +40,7 @@ import com.agclio.core.video.StickerCatalogEntry
 import com.agclio.core.video.StickerCategory
 import com.agclio.core.video.VideoStickerLibrary
 import com.agclio.theme.AgclioDesign
+import com.agclio.ui.designsystem.DsActivityIndicator
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsButtonSize
@@ -215,8 +215,8 @@ private fun StickerGridCell(
                     )
                 }
                 else -> {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
+                    DsActivityIndicator(
+                        diameter = 18.dp,
                         strokeWidth = 2.dp,
                     )
                 }

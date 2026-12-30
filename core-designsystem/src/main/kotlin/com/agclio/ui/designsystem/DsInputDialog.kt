@@ -122,6 +122,8 @@ fun DsInputDialog(
                 modifier = Modifier.fillMaxWidth(),
                 isError = errorText != null,
                 supportingText = errorText ?: supportingText,
+                showLabel = showFieldLabel,
+                placeholder = placeholder,
                 keyboardOptions = resolvedKeyboardOptions,
                 keyboardActions = KeyboardActions(onDone = { submit() }),
             )

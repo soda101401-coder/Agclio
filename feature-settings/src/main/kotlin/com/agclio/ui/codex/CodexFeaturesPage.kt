@@ -277,6 +277,7 @@ internal fun CodexFeaturesPage(backend: CodexSessionFacade, settingsTarget: Stri
             confirmLabel = res.getString(android.R.string.ok),
             dismissLabel = res.getString(android.R.string.cancel),
             label = fieldLabel,
+            showFieldLabel = false,
             placeholder = exampleText,
             supportingText = exampleText,
             unit = "tokens",

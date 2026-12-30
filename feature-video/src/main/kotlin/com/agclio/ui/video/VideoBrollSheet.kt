@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,6 +47,7 @@ import com.agclio.core.video.VideoBrollLibrary
 import com.agclio.theme.AgclioDesign
 import com.agclio.theme.AppColors
 import com.agclio.ui.designsystem.DsActionSearchField
+import com.agclio.ui.designsystem.DsActivityIndicator
 import com.agclio.ui.designsystem.DsAdaptiveSlidingSelector
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
@@ -370,8 +370,8 @@ private fun BrollGridCard(
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
+                DsActivityIndicator(
+                    diameter = 18.dp,
                     strokeWidth = 2.dp,
                 )
             }

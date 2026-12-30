@@ -295,6 +295,8 @@ fun DsPasswordField(
     enabled: Boolean = true,
     isError: Boolean = false,
     supportingText: String? = null,
+    showLabel: Boolean = true,
+    placeholder: String? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     imeAction: ImeAction = ImeAction.Done
@@ -308,6 +310,8 @@ fun DsPasswordField(
         onValueChange = onValueChange,
         modifier = modifier,
         label = label,
+        showLabel = showLabel,
+        placeholder = placeholder,
         enabled = enabled,
         isError = isError,
         supportingText = supportingText,

@@ -389,6 +389,9 @@ internal fun SettingsSheet(
     subtitle: String? = null,
     leading: (@Composable () -> Unit)? = null,
     headerActions: (@Composable RowScope.() -> Unit)? = null,
+    onConfirm: (() -> Unit)? = null,
+    confirmEnabled: Boolean = true,
+    confirmContentDescription: String? = null,
     scrollContent: Boolean = true,
     footer: (@Composable () -> Unit)? = null,
     dismissible: Boolean = true,
@@ -401,6 +404,9 @@ internal fun SettingsSheet(
         subtitle = subtitle,
         leading = leading,
         headerActions = headerActions,
+        onConfirm = onConfirm,
+        confirmEnabled = confirmEnabled,
+        confirmContentDescription = confirmContentDescription,
     ) {
         Column(
             modifier = Modifier

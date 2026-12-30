@@ -214,6 +214,7 @@ fun WorkspaceFolderBrowserDialog(
         systemBarSurfaceColor = MaterialTheme.colorScheme.background
     ) {
         DsPageFrame(
+            overlayHeader = true,
             containerColor = MaterialTheme.colorScheme.background,
             header = {
                 DsTopBar(

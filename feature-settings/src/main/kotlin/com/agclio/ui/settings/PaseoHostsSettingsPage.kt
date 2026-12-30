@@ -37,6 +37,7 @@ import com.agclio.data.session.PaseoSecurityMode
 import com.agclio.theme.AgclioDesign
 import com.agclio.theme.AppColors
 import com.agclio.ui.designsystem.DsBlockScanIndicator
+import com.agclio.ui.designsystem.DsBottomSheet
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsConfirmDialog
@@ -221,29 +222,43 @@ private fun PaseoAddHostSheet(
     var submitting by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    DsSnapBottomSheet(
+    val submitHost: () -> Unit = {
+        val trimmed = input.trim()
+        if (trimmed.isNotEmpty() && !submitting) {
+            submitting = true
+            errorMessage = null
+            scope.launch {
+                client.pairHost(
+                    input = trimmed,
+                    label = label.trim().takeIf { it.isNotEmpty() },
+                    password = password.takeIf { it.isNotEmpty() },
+                    connect = true,
+                ).onSuccess { paired ->
+                    submitting = false
+                    onPaired(paired)
+                }.onFailure { err ->
+                    submitting = false
+                    errorMessage = err.message?.takeIf { it.isNotBlank() } ?: err.javaClass.simpleName
+                }
+            }
+        }
+    }
+
+    DsBottomSheet(
         onDismiss = { if (!submitting) onDismiss() },
         dismissible = !submitting,
-        heightPolicy = DsSheetHeightPolicy.CONTENT_FIT,
-    ) { dismissSheet ->
+        title = stringResource(R.string.paseo_hosts_add_title),
+        subtitle = stringResource(R.string.paseo_hosts_add_subtitle),
+        onConfirm = submitHost,
+        confirmEnabled = input.isNotBlank() && !submitting,
+        confirmContentDescription = stringResource(R.string.paseo_hosts_action_connect_save),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = SettingsDesign.PageGutter, vertical = AgclioDesign.spacing.md),
+                .padding(horizontal = SettingsDesign.PageGutter, vertical = AgclioDesign.spacing.sm),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = stringResource(R.string.paseo_hosts_add_title),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = stringResource(R.string.paseo_hosts_add_subtitle),
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
 
             DsGroupedCard {
                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -313,44 +328,6 @@ private fun PaseoAddHostSheet(
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-            ) {
-                DsButton(
-                    text = stringResource(R.string.accounts_ui_cancel),
-                    onClick = { dismissSheet() },
-                    kind = DsButtonKind.SECONDARY,
-                    enabled = !submitting,
-                    modifier = Modifier.weight(1f),
-                )
-                DsButton(
-                    text = stringResource(R.string.paseo_hosts_action_connect_save),
-                    onClick = {
-                        val trimmed = input.trim()
-                        if (trimmed.isEmpty()) return@DsButton
-                        submitting = true
-                        errorMessage = null
-                        scope.launch {
-                            client.pairHost(
-                                input = trimmed,
-                                label = label.trim().takeIf { it.isNotEmpty() },
-                                password = password.takeIf { it.isNotEmpty() },
-                                connect = true,
-                            ).onSuccess { paired ->
-                                submitting = false
-                                onPaired(paired)
-                            }.onFailure { err ->
-                                submitting = false
-                                errorMessage = err.message?.takeIf { it.isNotBlank() } ?: err.javaClass.simpleName
-                            }
-                        }
-                    },
-                    enabled = input.isNotBlank() && !submitting,
-                    loading = submitting,
-                    modifier = Modifier.weight(1.4f),
-                )
-            }
 
             Spacer(Modifier.height(AgclioDesign.spacing.xs))
         }

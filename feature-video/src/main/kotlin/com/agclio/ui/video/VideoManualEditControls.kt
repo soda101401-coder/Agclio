@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,6 +39,7 @@ import com.agclio.ui.designsystem.DsButtonSize
 import com.agclio.ui.designsystem.DsCard
 import com.agclio.ui.designsystem.DsInputDialog
 import com.agclio.ui.designsystem.DsSectionHeader
+import com.agclio.ui.designsystem.DsSlider
 import com.agclio.ui.designsystem.dsGroupedCardColor
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -858,7 +858,7 @@ internal fun LabeledSliderRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Slider(
+        DsSlider(
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),
             onValueChange = onValueChange,
             onValueChangeFinished = onValueChangeFinished,

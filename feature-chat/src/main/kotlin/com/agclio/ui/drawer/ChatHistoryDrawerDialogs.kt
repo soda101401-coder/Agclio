@@ -81,9 +81,10 @@ internal fun ChatHistoryDrawerDialogs(
                     exit(context)
                 } catch (e: Exception) {
                     Log.e("ChatHistoryDrawer", "Error requesting application exit", e)
-                    android.widget.Toast.makeText(context,
+                    com.agclio.ui.components.AppToastHelper.showToast(
                         context.getString(R.string.notification_terminal_exit_unconfirmed),
-                        android.widget.Toast.LENGTH_LONG).show()
+                        com.agclio.ui.components.ChatToastType.ERROR,
+                    )
                 }
             },
             onDismiss = { onDismissExit() },

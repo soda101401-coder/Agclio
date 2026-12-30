@@ -121,7 +121,7 @@ fun DsCircleIconButton(
                 shape = CircleShape,
                 color = surfaceColor,
                 shadowElevation = 0.dp,
-                border = border,
+                border = null,
                 modifier = Modifier
                     .matchParentSize()
                     .dsTactileShell(tactileState, CircleShape, enabled = true)
@@ -150,7 +150,7 @@ fun DsCircleIconButton(
         shape = CircleShape,
         color = surfaceColor,
         shadowElevation = 0.dp,
-        border = border,
+        border = if (useLiquidCapsulePress) null else border,
         modifier = modifier.size(size).then(opacityPressMod).then(chromeMod)
     ) {
         Box(

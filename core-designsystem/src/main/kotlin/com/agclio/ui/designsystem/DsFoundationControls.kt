@@ -147,28 +147,28 @@ fun DsModalDialog(
         }
         val isDark = isAppInDarkTheme()
         val sheetShape = DsSquircleShape(AgclioDesign.radii.sheet)
-        val surfaceColor = dsGroupedCardColor()
-        Surface(
-            modifier = resolvedModifier
-                .dsSoftPopoverShadow(
-                    elevation = if (isDark) 14.dp else 16.dp,
-                    cornerRadius = AgclioDesign.radii.sheet,
-                    isDark = isDark,
-                    alphaScale = surfaceColor.alpha.coerceIn(0f, 1f),
-                )
-                .dsSurfaceInnerRim(
-                    shape = sheetShape,
-                    tier = DsSurfaceRimTier.TACTILE,
-                    enabled = border == null && surfaceColor.alpha > 0.01f,
-                ),
-            shape = sheetShape,
-            color = surfaceColor,
-            contentColor = androidx.compose.material3.contentColorFor(surfaceColor),
-            tonalElevation = AgclioDesign.elevation.flat,
-            shadowElevation = AgclioDesign.elevation.flat,
-            border = border,
-        ) {
-            DsElevatedSurfaceTheme {
+        DsElevatedSurfaceTheme {
+            val surfaceColor = dsGroupedCardColor()
+            Surface(
+                modifier = resolvedModifier
+                    .dsSoftPopoverShadow(
+                        elevation = if (isDark) 14.dp else 16.dp,
+                        cornerRadius = AgclioDesign.radii.sheet,
+                        isDark = isDark,
+                        alphaScale = surfaceColor.alpha.coerceIn(0f, 1f),
+                    )
+                    .dsSurfaceInnerRim(
+                        shape = sheetShape,
+                        tier = DsSurfaceRimTier.TACTILE,
+                        enabled = border == null && surfaceColor.alpha > 0.01f,
+                    ),
+                shape = sheetShape,
+                color = surfaceColor,
+                contentColor = androidx.compose.material3.contentColorFor(surfaceColor),
+                tonalElevation = AgclioDesign.elevation.flat,
+                shadowElevation = AgclioDesign.elevation.flat,
+                border = border,
+            ) {
                 CompositionLocalProvider(LocalSurfaceLevel provides DsSurfaceLevel.Card) {
                     content()
                 }

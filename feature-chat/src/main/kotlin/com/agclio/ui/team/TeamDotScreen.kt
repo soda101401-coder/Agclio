@@ -30,6 +30,7 @@ import kotlinx.coroutines.withContext
 import com.agclio.ui.components.copyPlainTextToClipboard
 import android.os.Build
 import com.agclio.ui.designsystem.DsPageFrame
+import com.agclio.ui.designsystem.dsMaterialHasBackdrop
 import com.agclio.ui.designsystem.LocalPageFooterHeight
 import com.agclio.ui.designsystem.LocalPageHeaderHeight
 import androidx.compose.foundation.layout.Box
@@ -311,7 +312,7 @@ internal fun TeamDotConversation(
         }
     }
 
-    val blurModifier = if (contextTarget != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    val blurModifier = if (contextTarget != null && !reducedMotion && dsMaterialHasBackdrop() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         Modifier.blur(12.dp)
     } else {
         Modifier

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,6 +27,10 @@ import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsButtonSize
 import com.agclio.ui.designsystem.DsConfirmDialog
+import com.agclio.ui.designsystem.DsHairlineDivider
+import com.agclio.ui.designsystem.DsModalDialog
+import com.agclio.ui.designsystem.DsSheetActionRow
+import com.agclio.ui.designsystem.DsSheetCardGroup
 import com.agclio.ui.designsystem.DsIconButton
 import com.agclio.ui.designsystem.DsInputDialog
 import com.agclio.ui.designsystem.DsRoundedIcons
@@ -174,44 +177,54 @@ internal fun VideoDraftsSheet(
     }
 
     uploadingTarget?.let { target ->
-        DsBottomSheet(
-            onDismiss = { uploadingTarget = null },
-            title = "同步草稿到云端",
-            subtitle = target.displayTitle,
+        DsModalDialog(
+            onDismissRequest = { uploadingTarget = null },
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(AgclioDesign.spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
             ) {
+                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)) {
+                    Text(
+                        text = "同步草稿到云端",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = target.displayTitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Text(
                     text = "轻工程包仅含时间线、字幕、配音、拼图与配置；完整包连同原视频打包。两种均先以你的口令加密，换机时输入相同口令恢复。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                DsButton(
-                    text = "上传轻工程包（推荐）",
-                    onClick = {
-                        pendingEncryptedUpload = target to false
-                        uploadingTarget = null
-                    },
-                    kind = DsButtonKind.PRIMARY,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                DsButton(
-                    text = "上传完整包（含原视频）",
-                    onClick = {
-                        pendingEncryptedUpload = target to true
-                        uploadingTarget = null
-                    },
-                    kind = DsButtonKind.SECONDARY,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                DsButton(
-                    text = "取消",
-                    onClick = { uploadingTarget = null },
-                    kind = DsButtonKind.TEXT,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                DsSheetCardGroup {
+                    DsSheetActionRow(
+                        title = "上传轻工程包（推荐）",
+                        subtitle = "仅同步时间线、字幕、配音与配置",
+                        icon = DsRoundedIcons.Cloud,
+                        onClick = {
+                            pendingEncryptedUpload = target to false
+                            uploadingTarget = null
+                        },
+                    )
+                    DsHairlineDivider()
+                    DsSheetActionRow(
+                        title = "上传完整包（含原视频）",
+                        subtitle = "连同原始视频素材一并加密备份",
+                        icon = DsRoundedIcons.Upload,
+                        onClick = {
+                            pendingEncryptedUpload = target to true
+                            uploadingTarget = null
+                        },
+                    )
+                }
             }
         }
     }
@@ -359,10 +372,7 @@ private fun LocalDraftsList(
             )
 
             if (index < sessions.lastIndex) {
-                HorizontalDivider(
-                    thickness = AgclioDesign.borders.hairline,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                )
+                DsHairlineDivider()
             }
         }
     }
@@ -475,10 +485,7 @@ private fun CloudDraftsList(
             )
 
             if (index < remoteDrafts.lastIndex) {
-                HorizontalDivider(
-                    thickness = AgclioDesign.borders.hairline,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                )
+                DsHairlineDivider()
             }
         }
     }

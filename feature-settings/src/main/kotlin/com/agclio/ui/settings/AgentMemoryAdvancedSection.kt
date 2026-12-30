@@ -263,6 +263,7 @@ internal fun AgentMemoryAdvancedSection(
                                 confirmLabel = stringResource(android.R.string.ok),
                                 dismissLabel = stringResource(android.R.string.cancel),
                                 label = stringResource(R.string.memory_manage_api_key),
+                                showFieldLabel = false,
                                 supportingText = stringResource(R.string.memory_manage_api_key_optional),
                                 secret = true,
                                 showPasswordDescription = stringResource(R.string.memory_manage_api_key_show),

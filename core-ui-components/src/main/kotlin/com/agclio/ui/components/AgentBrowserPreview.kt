@@ -492,12 +492,12 @@ private fun AgentBrowserTakeoverSheet(
                     ) {
                         Box(
                             modifier = Modifier
-                                .clip(CircleShape)
                                 .dsFloatingSurfaceChrome(
                                     shape = CircleShape,
                                     isDark = isDark,
                                     backdropBase = scheme.surfaceContainerHigh.copy(alpha = 0.88f),
                                 )
+                                .clip(CircleShape)
                                 .clickable(role = Role.Button) {
                                     session.completeHandoff(resume = false, expectedId = handoff.id, expectedHost = host)
                                 }
@@ -543,12 +543,12 @@ private fun AgentBrowserTakeoverSheet(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 14.dp)
-                            .clip(CircleShape)
                             .dsFloatingSurfaceChrome(
                                 shape = CircleShape,
                                 isDark = isDark,
                                 backdropBase = scheme.surfaceContainerHigh.copy(alpha = 0.88f),
                             )
+                            .clip(CircleShape)
                             .padding(horizontal = 8.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp),

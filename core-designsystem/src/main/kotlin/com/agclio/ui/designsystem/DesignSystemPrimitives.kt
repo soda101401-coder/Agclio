@@ -535,14 +535,14 @@ fun DsInsetDivider(
     HorizontalDivider(
         modifier = modifier.padding(start = startIndent, end = endIndent),
         thickness = AgclioDesign.borders.hairline,
-        color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.16f else 0.135f)
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.09f)
     )
 }
 
 @Composable
 fun DsHairlineDivider(
     modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isAppInDarkTheme()) 0.16f else 0.135f)
+    color: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isAppInDarkTheme()) 0.12f else 0.09f)
 ) {
     HorizontalDivider(
         modifier = modifier,

@@ -20,7 +20,10 @@ import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsButtonSize
 import com.agclio.ui.designsystem.DsCheckbox
 import com.agclio.ui.designsystem.DsChoiceRow
+import com.agclio.ui.designsystem.DsCard
 import com.agclio.ui.designsystem.DsGroupedCard
+import com.agclio.ui.designsystem.DsProgress
+import com.agclio.ui.designsystem.DsStatusTone
 import com.agclio.ui.designsystem.DsInsetDivider
 import com.agclio.ui.designsystem.DsSectionHeader
 import com.agclio.ui.designsystem.DsSegmentOption
@@ -45,9 +48,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -73,40 +74,35 @@ internal fun OnboardingBootstrapPill(state: OnboardingBootstrapState, modifier: 
         OnboardingBootstrapStage.BASE_TOOLS -> state.message.ifBlank { stringResource(R.string.onboarding_progress_tools) }
         else -> state.message.ifBlank { stringResource(R.string.onboarding_progress_linux) }
     }
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = dsGroupedCardColor(),
+    DsCard(
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (isFailed) AppColors.danger else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = if (isReady) stringResource(R.string.onboarding_progress_done) else "${state.percent}%",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (isReady) AppColors.success else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.height(AgclioDesign.spacing.sm))
-            LinearProgressIndicator(
-                progress = { (if (isReady) 100 else state.percent).coerceIn(0, 100) / 100f },
-                modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
-                color = if (isReady) AppColors.success else MaterialTheme.colorScheme.onSurface,
-                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (isFailed) AppColors.danger else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = if (isReady) stringResource(R.string.onboarding_progress_done) else "${state.percent}%",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (isReady) AppColors.success else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        DsProgress(
+            progress = (if (isReady) 100 else state.percent).coerceIn(0, 100) / 100f,
+            tone = if (isReady) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL,
+            trackHeight = 3.dp,
+        )
     }
 }
 

@@ -106,6 +106,7 @@ fun GitHubScreen(
     }
 
     val scrollState = rememberScrollState()
+    val scrolled by remember(scrollState) { derivedStateOf { scrollState.value > 0 } }
     DsPageFrame(
         overlayHeader = true,
         containerColor = dsGroupedCanvasColor(),
@@ -114,7 +115,7 @@ fun GitHubScreen(
             SettingsTopBar(
                 "GitHub",
                 onBack,
-                scrolled = scrollState.value > 0,
+                scrolled = scrolled,
                 titleLeading = { com.agclio.ui.components.ProviderBrandLogo("github", size = 24.dp) }
             )
         }

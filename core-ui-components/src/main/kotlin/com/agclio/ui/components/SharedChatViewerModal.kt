@@ -107,7 +107,7 @@ fun SharedChatLoadingDialog(
         modifier = Modifier.fillMaxWidth(),
         properties = DialogProperties(
             dismissOnBackPress = true,
-            dismissOnClickOutside = false
+            dismissOnClickOutside = true
         ),
         border = BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
     ) {

@@ -301,6 +301,7 @@ internal fun ChatHistoryItemRow(
             DsInputDialog(
                 title = stringResource(R.string.chat_history_drawer_rename_chat),
                 initialValue = initialTitle,
+                showFieldLabel = false,
                 confirmLabel = stringResource(R.string.claude_providers_page_save),
                 dismissLabel = stringResource(R.string.accounts_ui_cancel),
                 validator = { value -> titleRequired.takeIf { value.isBlank() } },

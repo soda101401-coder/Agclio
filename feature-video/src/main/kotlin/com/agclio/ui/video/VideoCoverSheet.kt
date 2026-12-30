@@ -24,7 +24,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,6 +52,7 @@ import com.agclio.core.video.EditPlan
 import com.agclio.core.video.TokenKind
 import com.agclio.core.video.VideoCoverRenderer
 import com.agclio.theme.AgclioDesign
+import com.agclio.ui.designsystem.DsActivityIndicator
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsButtonSize
@@ -247,8 +247,8 @@ internal fun VideoCoverSheet(
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(28.dp),
+                        DsActivityIndicator(
+                            diameter = 28.dp,
                             strokeWidth = 2.5.dp,
                         )
                     }

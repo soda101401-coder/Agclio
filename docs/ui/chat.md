@@ -11,7 +11,7 @@
 - 顶栏默认放历史导航、中央 Agent 胶囊（`ChatTopBarGestureSwipeCapsule`）和新建会话；切至「右上工作区 + 悬浮状态卡」布局时右上角替换为 `ChatTopBarWorkspaceButton`（含本地运行态角标及 `Projects / Git / Runtime` 弹窗），新建对话仍可从历史抽屉或上拉手势进入。
 - 顶栏中央胶囊支持左右横滑切换 Agent 与下拉展开 `TopBarMorphingContextHudOverlay`（上下文进度、一键压缩、会话用量、当前工作区/Git 状态、可折叠会话级 MCP 状态 `HudMcpSection`、活跃后台任务、本轮耗时及 Diff/终端/服务日志入口，展开时左右圆钮淡出让位）；服务日志入口仅在调试版本或当前错误/中断时显示；会话遥测详情共用 `ChatTelemetryContent`，切换会话时关闭。
 - 聊天正文内所有可点击行内引用（本地文件/目录、Git Commit、会话链接 `conversation://`、网页链接 `https://`）统一通过 `MarkdownReferencePills.kt` 渲染为「语义彩色图标 + `hairline` 描边 + 圆角胶囊」，与不可点击的普通无边框浅灰底行内代码明确区分；裸网页 URL 自动缩为域名标签，点击打开原地址。
-- 聊天内嵌的状态与结果汇总卡片（`TurnFileDiffSummaryBar`、`ActiveContextSummaryCard`、`LiveSummarizingCard`、`ContextSummaryCheckpointBanner`）统一共用 `ChatInlineStatusCard`（`16.dp` 左右外边距、`14.dp` 圆角、`38.dp` 最小行高、`16.dp` 前置图标、`onSurface` 轻透叠底 + `hairline` 描边，运行态配 Shimmer 扫光）；思考与工具执行过程（`TurnExecutionSummaryCard`）保持透明行 + 展开左侧竖轨。
+- 聊天内嵌的状态与结果汇总卡片（`TurnFileDiffSummaryBar`、`ActiveContextSummaryCard`、`LiveSummarizingCard`、`ContextSummaryCheckpointBanner`）统一共用 `ChatInlineStatusCard`（`16.dp` 左右外边距、`AgclioDesign.radii.md` 圆角、`38.dp` 最小行高、`16.dp` 前置图标、`onSurface` 轻透叠底 + `hairline` 描边，运行态配 Shimmer 扫光）；思考与工具执行过程（`TurnExecutionSummaryCard`）保持透明行 + 展开左侧竖轨。
 - Codex 同一轮过程说明与分段输出保留原顺序，执行中不显示回复底栏；整轮结束后只在最终回复显示一次操作与整轮耗时，自动网页预览沿用菜单操作并在下方显示可用耗时。
 - 单条回复底栏（`AssistantMessageFooter`）为单行紧凑布局，使用 `onSurface` 与 `DsRoundedIcons.messageSize`（`20.dp`）公共图标（复制、朗读、二次确认重新生成），右下角通过 `ReplyFooterDurationLink`（波形图标 + 实际耗时 + 箭头；无耗时回退波形图标）打开 `ReplyActionsAndDetailsSheet`（全文选择、产物、原始载荷及单轮 Token/耗时明细）。
 - Dot 用户气泡用 `primaryContainer` / `onPrimaryContainer`，模型气泡用中性表面；群聊连续发言仅首条上方显示头像和身份；引用用公共 Reply 图标与单行摘要放对应气泡下方；聊天信息依次展示成员、共享内容、发言规则与管理操作。Dot 单聊与群聊在原生回合完成后显示正文并沿用输入中动效，页面内主要文字及行高增大约 4%（消息行高 `24sp`，设置行最小高 `+2dp`）。
@@ -47,7 +47,7 @@
 - **轮次顶部锚定与扁平执行记录**：标准与简洁模式下，同一助手轮次的执行步骤由 `TurnExecutionSummaryCard` 扁平聚合并**锚定在轮次顶部**（紧随非补充用户消息边界），正文、审批、提问、媒体与错误保持原序紧随其后。`TurnExecutionSummaryCard` 使用无边框低对比度全宽嵌入条，点击原位展开记录列表，再点单项查看输入、输出或文件变更；历史摘要保留调用次数、分类与未通过数，不加玻璃高光；补充指令不另起一轮，单项失败不等于整轮失败。
 - **单一运行状态与最近调用**：同轮执行摘要承载当前阶段、重试倒计时与 S01 扫光；已有实时摘要、流式思考行或正在输出的正文时不重复显示尾部运行行，缺失时由 `AgentWorkingSpinner` 兜底。标准模式默认显示最近 3 条工具或子智能体记录（进行中动作、思考与通知不计入调用次数），相邻图标用细线连接，满 3 条顶部渐隐并按稳定标识上移（M16）+ 滚动变化文字（M04）；最终正文开始输出或回合结束后收起预览。简洁模式仅留摘要，详细模式不聚合。
 - **纯思考过程与动作语义图标**：标准模式下纯思考沿用同一个原位折叠胶囊 `AgentThinkingDisclosure`（实色、细描边、标准圆角、无玻璃高光，实时入场仅播一次，默认收起）。`AgentThinkingDisclosure` 固定用 `16.dp` `DsRoundedIcons.Reasoning`（流式态取 `chatContentColors().activity`，完成后回落 `onSurfaceVariant`，不得回退为 `Terminal`）；`AgentToolCallCard` 16dp 动作语义图标映射见 [图标规范](icons.md#语义与特殊几何)，运行中取行为语义色、成功转 `success` 语义色，仅失败/终止/取消/等待切状态图标。
-- **上下文压缩与文件改动 Diff**：上下文压缩默认显示简短结果与前后 Token，原生摘要点开查看（保留 DSH 推荐操作）。非详细模式下同轮 `FileDiff` 合并为轮次底部默认收起的 `TurnFileDiffSummaryBar`（`14.dp` 圆角、`0.5.dp` 描边，展示文件数及 `+added / -removed`，缺失时从 `diffPreview` 兜底解析），展开为扁平列表 `CompactFileDiffList`（默认前 6 项），点击进 `FileDiffPreviewSheet`；详细模式与独立块用 `FileDiffCard`。
+- **上下文压缩与文件改动 Diff**：上下文压缩默认显示简短结果与前后 Token，原生摘要点开查看（保留 DSH 推荐操作）。非详细模式下同轮 `FileDiff` 合并为轮次底部默认收起的 `TurnFileDiffSummaryBar`（复用 `ChatInlineStatusCard` `AgclioDesign.radii.md` 圆角与 `hairline` 描边，展示文件数及 `+added / -removed`，缺失时从 `diffPreview` 兜底解析），展开为扁平列表 `CompactFileDiffList`（默认前 6 项），点击进 `FileDiffPreviewSheet`；详细模式与独立块用 `FileDiffCard`。
 - **首发交接与无骨架规则**：首发需创建原生会话时，Codex、DSH 按确认新会话 ID 与客户端消息 ID 交接气泡，保留消息键、滚动状态与入场动效。Codex 聊天不展示会话骨架，同会话刷新保留已展示记录直至新快照成功，仅新空草稿显示欢迎页；Codex 子 Agent 按已确认原生子会话计数。连接状态复用 `DsConnectionNotice`。
 
 ### 正式聊天接入与可选编辑器
@@ -64,7 +64,7 @@
 #### 附件、媒体与产物交付
 
 - **HTML 预览**：内嵌与全屏共用同一原生网页画布与圆角裁切，切全屏保留文档与交互状态；渲染进程退出重建一次，仍失败经顶栏重载；全屏菜单「截图加入对话」截取当前视口进入草稿。
-- **交付块路由与归属**：`StructuredBlock.ArtifactDelivery` 中图片/视频/音频路由至 `MarkdownImageView` / `MarkdownVideoView` / `MarkdownAudioView`；普通交付文件用 `ArtifactDeliveryCard`（内容卡圆角、`0.5.dp` 描边、扩展名着色徽章），相邻多文件合入 `ArtifactDeliveryGroupFrame`，配三态 `MediaDownloadCircleButton` 及顶部「全部下载 / 已全部保存」。正文路径、代码、命令、普通链接和工作区改动不等于交付：仅助手原生文件资源回执才投影为独立文件卡；本机 DSH 仅接收原生 `deliverables/presented` 并按项目映射确认，不搜同名项、不读远端同路径本地副本；AGY 远端文件无已验证字节读取能力时标为暂无法读取，不回退本机同名文件、原 URI 或通用 Hub ReadFile。
+- **交付块路由与归属**：`StructuredBlock.ArtifactDelivery` 中图片/视频/音频路由至 `MarkdownImageView` / `MarkdownVideoView` / `MarkdownAudioView`；普通交付文件用 `ArtifactDeliveryCard`（内容卡圆角、`dsSurfaceInnerRim` 触感内边、扩展名着色徽章），相邻多文件合入 `ArtifactDeliveryGroupFrame`，配三态 `MediaDownloadCircleButton` 及顶部「全部下载 / 已全部保存」。正文路径、代码、命令、普通链接和工作区改动不等于交付：仅助手原生文件资源回执才投影为独立文件卡；本机 DSH 仅接收原生 `deliverables/presented` 并按项目映射确认，不搜同名项、不读远端同路径本地副本；AGY 远端文件无已验证字节读取能力时标为暂无法读取，不回退本机同名文件、原 URI 或通用 Hub ReadFile。
 - **上传附件**：用公共文件条目与上传进度，保留文件名、类型、大小、缩略图与取消/重试；PDF 与单 APK 走原生预览，安装由用户经系统完成。
 
 #### 文本链接与搜索高亮

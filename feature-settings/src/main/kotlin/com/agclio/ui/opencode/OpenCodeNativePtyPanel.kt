@@ -190,6 +190,7 @@ internal fun OpenCodeNativePtyPanel(client: OpenCodeBridgeClient) {
             confirmLabel = stringResource(R.string.open_code_pty_rename),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             label = stringResource(R.string.open_code_pty_rename),
+            showFieldLabel = false,
             placeholder = stringResource(R.string.open_code_pty_name_hint),
             singleLine = true,
             validator = { nextTitle ->

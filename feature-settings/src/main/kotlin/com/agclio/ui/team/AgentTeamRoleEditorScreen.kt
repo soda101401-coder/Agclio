@@ -53,6 +53,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -192,7 +193,7 @@ internal fun AgentTeamRoleEditorScreen(
                         navigationIcon = DsRoundedIcons.Back,
                         navigationDescription = stringResource(R.string.agent_approval_panel_back),
                         onNavigateBack = requestDismiss,
-                        scrolled = scrollState.value > 0,
+                        scrolled = remember(scrollState) { derivedStateOf { scrollState.value > 0 } }.value,
                     ) {
                         DsButton(
                             text = stringResource(R.string.agent_team_editor_save),
