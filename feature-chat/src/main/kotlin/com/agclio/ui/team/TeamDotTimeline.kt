@@ -317,7 +317,7 @@ internal fun TeamDotTimelineHost(
                                     isLastInCluster = !sameSenderAsNext,
                                     animateEnter = shouldAnimate,
                                     onEnterFinished = { animatedIds.add(stableKey) },
-                                    onLongPress = { onOpenContext(target(it)) },
+                                    onLongPress = { text, anchor -> onOpenContext(target(text).copy(anchor = anchor)) },
                                     onOpenAttachment = onOpenAttachment,
                                 )
                                 if (inGroup) {
@@ -360,7 +360,7 @@ internal fun TeamDotTimelineHost(
                                     animateEnter = shouldAnimate,
                                     onEnterFinished = { animatedIds.add(stableKey) },
                                     onNudgeMember = if (inGroup) controller::nudgeGroupMember else null,
-                                    onLongPress = { onOpenContext(target(it)) },
+                                    onLongPress = { text, anchor -> onOpenContext(target(text).copy(anchor = anchor)) },
                                     runtimeHomePath = runtimeHomePath,
                                     onOpenOutputFile = onOpenOutputFile,
                                     onSaveOutputFile = onSaveOutputFile,

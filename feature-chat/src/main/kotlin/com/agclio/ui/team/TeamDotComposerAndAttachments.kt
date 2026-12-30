@@ -155,6 +155,7 @@ internal fun TeamDotComposerFooter(
     onRemovePendingAttachment: (String) -> Unit,
     onSend: () -> Unit,
     onStartVoiceCall: (() -> Unit)?,
+    roomSwitcherPopup: @Composable () -> Unit = {},
 ) {
     val replyFocusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -237,28 +238,31 @@ internal fun TeamDotComposerFooter(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
         ) {
-            DsCircleIconButton(
-                icon = DsRoundedIcons.Add,
-                contentDescription = stringResource(R.string.team_dot_attach_cd),
-                onClick = onPickAttachment,
-                onLongClick = {
-                    if (!isAttachmentMenuOpen) {
-                        attachCarry.openedFromLongPress()
-                        onPickAttachment()
-                    }
-                },
-                longClickLabel = stringResource(R.string.team_dot_attach_cd),
-                modifier = Modifier
-                    .dsPopupAnchorCarry(attachCarry)
-                    .dsReportButtonAnchor(onAttachmentAnchorChanged)
-                    .dsJellyPopupRebound(expanded = isAttachmentMenuOpen, trigger = attachmentMenuTrigger)
-                    .graphicsLayer { rotationZ = plusRotation },
-                size = 42.dp,
-                iconSize = 20.dp,
-                containerColor = controlBg,
-                separatedSurface = true,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-            )
+            Box {
+                DsCircleIconButton(
+                    icon = DsRoundedIcons.Add,
+                    contentDescription = stringResource(R.string.team_dot_attach_cd),
+                    onClick = onPickAttachment,
+                    onLongClick = {
+                        if (!isAttachmentMenuOpen) {
+                            attachCarry.openedFromLongPress()
+                            onPickAttachment()
+                        }
+                    },
+                    longClickLabel = stringResource(R.string.team_dot_attach_cd),
+                    modifier = Modifier
+                        .dsPopupAnchorCarry(attachCarry)
+                        .dsReportButtonAnchor(onAttachmentAnchorChanged)
+                        .dsJellyPopupRebound(expanded = isAttachmentMenuOpen, trigger = attachmentMenuTrigger)
+                        .graphicsLayer { rotationZ = plusRotation },
+                    size = 42.dp,
+                    iconSize = 20.dp,
+                    containerColor = controlBg,
+                    separatedSurface = true,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                )
+                roomSwitcherPopup()
+            }
             DsSolidFloatingSurface(
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(AgclioDesign.radii.composer),

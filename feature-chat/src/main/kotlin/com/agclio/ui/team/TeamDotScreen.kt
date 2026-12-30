@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,6 +71,8 @@ internal fun isMentionedInDraft(draft: String, handle: String): Boolean {
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 private enum class TeamDotScreenPage { CHAT, GROUP_INFO, HUB }
+
+private enum class TeamDotRoomSwitcherSource { HEADER, COMPOSER, SHEET }
 
 @Composable
 internal fun TeamDotConversation(
@@ -121,6 +124,22 @@ internal fun TeamDotConversation(
     var hubInitialPage by remember { mutableStateOf(DotHubPage.PROFILE) }
     var showDotBuiltInPromptSheet by rememberSaveable { mutableStateOf(false) }
     var showRoomSwitcher by remember { mutableStateOf(false) }
+    var roomSwitcherSource by remember { mutableStateOf<TeamDotRoomSwitcherSource?>(null) }
+    val roomHeaderTrigger = rememberDsPopupTriggerState()
+    fun openRoomSwitcher(source: TeamDotRoomSwitcherSource) {
+        if (roomSwitcherSource != null) return
+        roomSwitcherSource = if (state.rooms.size >= DOT_ROOM_SHEET_UPGRADE_THRESHOLD) {
+            TeamDotRoomSwitcherSource.SHEET
+        } else source
+        showRoomSwitcher = true
+    }
+    fun roomSwitcherClosed() {
+        showRoomSwitcher = false
+        roomSwitcherSource = null
+    }
+    LaunchedEffect(activePage, isBrowserSurfaceVisible) {
+        if (activePage != TeamDotScreenPage.CHAT || !isBrowserSurfaceVisible) roomSwitcherClosed()
+    }
     var showAttachPicker by remember { mutableStateOf(false) }
     var attachmentAnchor by remember { mutableStateOf<IntRect?>(null) }
     val attachmentMenuTrigger = rememberDsPopupTriggerState()
@@ -354,19 +373,21 @@ internal fun TeamDotConversation(
                         activePage = TeamDotScreenPage.HUB
                     },
                     onSwitchMode = controller::setMode,
-                    onLongPressCapsule = {
-                        showRoomSwitcher = true
-                    },
+                    onLongPressCapsule = { openRoomSwitcher(TeamDotRoomSwitcherSource.HEADER) },
                     isScrolled = isHeaderScrolled,
                     badgeCount = backBadgeCount,
                     hudPull = dotHudPull,
+                    roomSwitcherTrigger = roomHeaderTrigger,
+                    roomSwitcherExpanded = showRoomSwitcher && roomSwitcherSource == TeamDotRoomSwitcherSource.HEADER,
                     roomSwitcherPopup = {
-                        if (state.rooms.size < DOT_ROOM_SHEET_UPGRADE_THRESHOLD) {
+                        if (roomSwitcherSource == TeamDotRoomSwitcherSource.HEADER) {
                             TeamDotRoomSwitcherPopup(
                                 expanded = showRoomSwitcher,
+                                trigger = roomHeaderTrigger,
                                 rooms = state.rooms,
                                 activeRoomId = state.activeThreadId,
                                 onDismiss = { showRoomSwitcher = false },
+                                onClosed = ::roomSwitcherClosed,
                                 onSelectRoom = controller::switchToRoom,
                                 onCreateRoom = { preset, mode ->
                                     controller.createAndEnterRoom(preset, mode)
@@ -470,10 +491,17 @@ internal fun TeamDotConversation(
                         activePage = TeamDotScreenPage.HUB
                     }
                 },
-                isAttachmentMenuOpen = showAttachPicker,
+                isAttachmentMenuOpen = showAttachPicker ||
+                    (showRoomSwitcher && roomSwitcherSource == TeamDotRoomSwitcherSource.COMPOSER),
                 attachmentMenuTrigger = attachmentMenuTrigger,
                 onAttachmentAnchorChanged = { attachmentAnchor = it },
-                onPickAttachment = { showAttachPicker = !showAttachPicker },
+                onPickAttachment = {
+                    if (roomSwitcherSource == TeamDotRoomSwitcherSource.COMPOSER) {
+                        showRoomSwitcher = false
+                    } else if (roomSwitcherSource == null) {
+                        showAttachPicker = !showAttachPicker
+                    }
+                },
                 onRemovePendingAttachment = controller::removePendingAttachment,
                 onSend = {
                     val toSend = draft.trim()
@@ -488,6 +516,23 @@ internal fun TeamDotConversation(
                     }
                 },
                 onStartVoiceCall = startVoiceCall,
+                roomSwitcherPopup = {
+                    if (roomSwitcherSource == TeamDotRoomSwitcherSource.COMPOSER) {
+                        TeamDotRoomSwitcherPopup(
+                            expanded = showRoomSwitcher,
+                            trigger = attachmentMenuTrigger,
+                            preferAbove = true,
+                            rooms = state.rooms,
+                            activeRoomId = state.activeThreadId,
+                            onDismiss = { showRoomSwitcher = false },
+                            onClosed = ::roomSwitcherClosed,
+                            onSelectRoom = controller::switchToRoom,
+                            onCreateRoom = { preset, mode ->
+                                controller.createAndEnterRoom(preset, mode)
+                            },
+                        )
+                    }
+                },
             )
             }
         },
@@ -697,7 +742,7 @@ internal fun TeamDotConversation(
                 Triple(
                     stringResource(R.string.team_dot_quick_switch_room),
                     com.agclio.ui.designsystem.DsRoundedIcons.Hub,
-                    { showRoomSwitcher = true },
+                    { openRoomSwitcher(TeamDotRoomSwitcherSource.COMPOSER) },
                 ),
             ),
             onDismiss = { showAttachPicker = false },
@@ -725,11 +770,11 @@ internal fun TeamDotConversation(
         )
     }
 
-    if (showRoomSwitcher && state.rooms.size >= DOT_ROOM_SHEET_UPGRADE_THRESHOLD) {
+    if (showRoomSwitcher && roomSwitcherSource == TeamDotRoomSwitcherSource.SHEET) {
         TeamDotRoomSwitcherSheet(
             rooms = state.rooms,
             activeRoomId = state.activeThreadId,
-            onDismiss = { showRoomSwitcher = false },
+            onDismiss = ::roomSwitcherClosed,
             onSelectRoom = controller::switchToRoom,
             onCreateRoom = { preset, mode ->
                 controller.createAndEnterRoom(preset, mode)

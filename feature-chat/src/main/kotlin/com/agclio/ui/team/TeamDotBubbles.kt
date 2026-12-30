@@ -5,6 +5,7 @@ import com.agclio.theme.AgclioDesign
 import com.agclio.theme.AppMotion
 import com.agclio.theme.isAppInDarkTheme
 import com.agclio.ui.components.MarkdownContent
+import com.agclio.ui.chat.gestureScreenBounds
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsButtonSize
@@ -53,7 +54,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -155,12 +159,13 @@ internal fun TeamDotUserBubble(
     isLastInCluster: Boolean = true,
     animateEnter: Boolean,
     onEnterFinished: () -> Unit,
-    onLongPress: (String) -> Unit,
+    onLongPress: (String, Offset) -> Unit,
     onOpenAttachment: (TeamDotAttachment) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val isDark = isAppInDarkTheme()
     val haptic = LocalHapticFeedback.current
+    var bubbleCoordinates by remember(item.id) { mutableStateOf<LayoutCoordinates?>(null) }
     val palette = resolveDotBubblePalette(bubbleStyle, isDark)
     val shape = clusteredBubbleShape(palette.cornerRadiusDp, isUser = true, isFirstInCluster, isLastInCluster)
     val borderMod = palette.userBorder?.let { borderColor ->
@@ -186,6 +191,7 @@ internal fun TeamDotUserBubble(
             Box(
                 modifier = Modifier
                     .widthIn(max = 296.dp)
+                    .onGloballyPositioned { bubbleCoordinates = it }
                     .clip(shape)
                     .background(palette.userBackground)
                     .then(borderMod)
@@ -196,7 +202,9 @@ internal fun TeamDotUserBubble(
                         onLongClick = {
                             if (item.text.isNotBlank()) {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onLongPress(item.text)
+                                bubbleCoordinates?.gestureScreenBounds()?.center?.let { anchor ->
+                                    onLongPress(item.text, anchor)
+                                }
                             }
                         },
                     )
@@ -247,7 +255,7 @@ internal fun TeamDotLeftBubble(
     animateEnter: Boolean,
     onEnterFinished: () -> Unit,
     onNudgeMember: ((String) -> Unit)?,
-    onLongPress: (String) -> Unit,
+    onLongPress: (String, Offset) -> Unit,
     runtimeHomePath: String?,
     onOpenOutputFile: (TeamDotOutputFile) -> Unit,
     onSaveOutputFile: (TeamDotOutputFile) -> Unit,
@@ -258,6 +266,7 @@ internal fun TeamDotLeftBubble(
     val context = LocalContext.current
     val isDark = isAppInDarkTheme()
     val haptic = LocalHapticFeedback.current
+    var bubbleCoordinates by remember(item.id) { mutableStateOf<LayoutCoordinates?>(null) }
     val palette = resolveDotBubblePalette(bubbleStyle, isDark)
     val shape = clusteredBubbleShape(palette.cornerRadiusDp, isUser = false, isFirstInCluster, isLastInCluster)
     val isLiveStreaming = item.groupStatus == GroupBubbleStatus.STREAMING || item.groupStatus == GroupBubbleStatus.QUEUED
@@ -304,6 +313,7 @@ internal fun TeamDotLeftBubble(
             modifier = Modifier
                 .defaultMinSize(minWidth = 72.dp, minHeight = 41.dp)
                 .widthIn(max = 296.dp)
+                .onGloballyPositioned { bubbleCoordinates = it }
                 .clip(shape)
                 .background(palette.leftBackgroundOverride ?: dsGroupedCardColor())
                 .combinedClickable(
@@ -313,7 +323,9 @@ internal fun TeamDotLeftBubble(
                     onLongClick = {
                         if (!isTypingOnly && displayText.isNotBlank()) {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onLongPress(displayText)
+                            bubbleCoordinates?.gestureScreenBounds()?.center?.let { anchor ->
+                                onLongPress(displayText, anchor)
+                            }
                         }
                     },
                 )

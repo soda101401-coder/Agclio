@@ -136,6 +136,12 @@ data class DsFloatingAction(
     val onClick: () -> Unit
 )
 
+/** Reserve room for a real separated source without moving the final menu body. */
+internal fun floatingActionPopupFluidSpace(reserve: Int, gap: Int, sourceHeight: Int): PopupFluidSpace {
+    val headroom = reserve + if (sourceHeight > 0) sourceHeight + gap.coerceAtLeast(0) else 0
+    return PopupFluidSpace(headroom, headroom)
+}
+
 /**
  * Pure-solid floating action popup anchored below (or above when near the bottom safe area) its host Box.
  * Renders a compact horizontal CircleShape capsule for 1..[maxPillActions] actions, and automatically
@@ -148,21 +154,35 @@ fun DsFloatingActionPopup(
     onDismissRequest: () -> Unit,
     alignment: Alignment.Horizontal = Alignment.End,
     verticalGap: Dp = 6.dp,
-    maxPillActions: Int = 3
+    maxPillActions: Int = 3,
+    fluidTrigger: DsFluidPopupTrigger? = null,
+    onClosed: (() -> Unit)? = null,
 ) {
     if (actions.isEmpty()) return
     val enableFluid = usesJellyPopupMotion(ThemeManager.popupMotionStyle, AgclioDesign.reducedMotion)
     val sameWindowHost = LocalFluidPopupOverlayHost.current?.ownerRootView === LocalView.current.rootView
-    val useDetached = enableFluid && sameWindowHost
+    // A measured layout anchor is not necessarily a visual control. A caller
+    // supplying a real trigger must never fall back to a center droplet.
+    val useDetached = enableFluid && sameWindowHost && fluidTrigger == null
     val layoutAnchor = if (useDetached) rememberDetachedPopupLayoutBounds() else null
     val detached = if (useDetached) rememberDsFluidPopupTrigger(DsPopupSourceKind.DETACHED) else null
-    val fluid = detached?.takeIf { layoutAnchor != null }
-    val motionState = rememberDsPopupMotionState(expanded = expanded && fluid == null && !useDetached)
+    val fluid = fluidTrigger?.takeIf { enableFluid && sameWindowHost && it.recorded && it.bounds != null }
+        ?: detached?.takeIf { layoutAnchor != null }
+    val motionState = rememberDsPopupMotionState(
+        expanded = expanded && fluid == null && !useDetached,
+        onClosed = if (fluid == null) onClosed else null,
+    )
 
     val density = LocalDensity.current
     val fluidPlacement = remember { mutableStateOf<PopupFluidPlacement?>(null) }
     val reserve = with(density) { 23.dp.roundToPx() }
-    val space = if (fluid != null) PopupFluidSpace(reserve, reserve) else PopupFluidSpace.None
+    // The card sits a gap outside its file/photo, unlike overlapping anchor
+    // menus. Include that complete visual source in the motion drawing bounds.
+    val space = if (fluid != null) floatingActionPopupFluidSpace(
+        reserve = reserve,
+        gap = with(density) { verticalGap.roundToPx() },
+        sourceHeight = fluid.takeIf { it.kind.hasVisualSource }?.bounds?.height ?: 0,
+    ) else PopupFluidSpace.None
     val currentSpace by rememberUpdatedState(space)
     val currentFluid by rememberUpdatedState(fluid)
     val capsuleHeight by rememberUpdatedState(with(density) { AgclioDesign.sizes.primaryPillHeight.toPx() })
@@ -175,6 +195,7 @@ fun DsFloatingActionPopup(
     val currentEdge by rememberUpdatedState(edge)
     val currentGap by rememberUpdatedState(gapPx)
     val currentAlignment by rememberUpdatedState(alignment)
+    val currentVisualAnchor by rememberUpdatedState(fluidTrigger?.bounds)
     val currentStatusBars by rememberUpdatedState(statusBarsInsets)
     val currentBottomSafe by rememberUpdatedState(bottomSafeInsets)
 
@@ -217,7 +238,8 @@ fun DsFloatingActionPopup(
                     popupContainerBounds(anchorBounds, offset, bodySize, activeEdge)
                 } else null
                 motionState.reportPosition(
-                    pivot = TransformOrigin(pivotX, pivotY),
+                    pivot = currentVisualAnchor?.let { popupAnchorOrigin(it, offset, bodySize) }
+                        ?: TransformOrigin(pivotX, pivotY),
                     bounds = bounds,
                 )
                 val result = localSpace.windowOffset(offset)
@@ -332,6 +354,9 @@ fun DsFloatingActionPopup(
             DsFluidPopupHost(
                 positionProvider = provider,
                 anchorBounds = fluid.bounds ?: layoutAnchor ?: IntRect.Zero,
+                // The added source drawing band must not shrink the menu's
+                // normal measured body on a short screen or under the IME.
+                verticalMeasureHeadroom = (space.vertical - reserve * 2).coerceAtLeast(0),
                 focusable = true,
                 onDismissRequest = { if (expanded) onDismissRequest() },
             ) { sameWindow ->
@@ -342,6 +367,7 @@ fun DsFloatingActionPopup(
                     space = space,
                     radius = openRadius,
                     onDismissRequest = { if (expanded) onDismissRequest() },
+                    onClosed = onClosed,
                     sameWindow = sameWindow,
                 ) { Box(Modifier.padding(shadowInset)) { popupContent() } }
             }

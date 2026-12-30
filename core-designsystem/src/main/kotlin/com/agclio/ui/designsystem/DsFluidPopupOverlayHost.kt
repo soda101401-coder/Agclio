@@ -24,6 +24,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -40,6 +41,7 @@ import kotlin.math.roundToInt
 internal class DsFluidPopupOverlayEntry(val id: Any) {
     var positionProvider by mutableStateOf<PopupPositionProvider>(DefaultOverlayPositionProvider)
     var anchorBounds by mutableStateOf(IntRect.Zero)
+    var verticalMeasureHeadroom by mutableStateOf(0)
     var focusable by mutableStateOf(true)
     var dismissOnOutsideTap by mutableStateOf(true)
     var onDismissRequest by mutableStateOf<() -> Unit>({})
@@ -78,6 +80,16 @@ class DsFluidPopupOverlayController internal constructor(internal val ownerRootV
 
 internal val LocalFluidPopupOverlayHost = compositionLocalOf<DsFluidPopupOverlayController?> { null }
 internal val LocalFluidOverlayBackdrop = compositionLocalOf<Backdrop?> { null }
+
+/** Extra drawing-only source bands may exceed the window, but must never shrink the menu body. */
+internal fun popupOverlayMeasureConstraints(constraints: Constraints, verticalMeasureHeadroom: Int): Constraints =
+    constraints.copy(
+        minWidth = 0,
+        minHeight = 0,
+        maxHeight = if (constraints.hasBoundedHeight)
+            constraints.maxHeight + verticalMeasureHeadroom.coerceAtLeast(0)
+        else constraints.maxHeight,
+    )
 
 /**
  * Activity-root same-window overlay host for fluid popups.
@@ -133,7 +145,7 @@ fun DsFluidPopupOverlayHost(
                             LocalDarkWorkspaceUi provides entry.darkWorkspaceUi,
                         ) {
                             Layout(content = entry.content) { measurables, constraints ->
-                                val loose = constraints.copy(minWidth = 0, minHeight = 0)
+                                val loose = popupOverlayMeasureConstraints(constraints, entry.verticalMeasureHeadroom)
                                 val placeables = measurables.map { it.measure(loose) }
                                 val width = placeables.maxOfOrNull { it.width } ?: 0
                                 val height = placeables.maxOfOrNull { it.height } ?: 0
@@ -170,6 +182,7 @@ internal fun DsFluidPopupHost(
     onDismissRequest: () -> Unit,
     onOutsideTap: ((IntOffset) -> Boolean)? = null,
     dismissOnOutsideTap: Boolean = focusable,
+    verticalMeasureHeadroom: Int = 0,
     content: @Composable (sameWindow: Boolean) -> Unit,
 ) {
     val currentRootView = LocalView.current.rootView
@@ -181,6 +194,7 @@ internal fun DsFluidPopupHost(
         SideEffect {
             entry.positionProvider = positionProvider
             entry.anchorBounds = anchorBounds
+            entry.verticalMeasureHeadroom = verticalMeasureHeadroom
             entry.focusable = focusable
             entry.dismissOnOutsideTap = dismissOnOutsideTap
             entry.onDismissRequest = onDismissRequest

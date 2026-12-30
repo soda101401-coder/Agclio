@@ -4,6 +4,8 @@ import com.agclio.core.resources.R
 import com.agclio.domain.model.AgentKind
 import com.agclio.theme.AgclioDesign
 import com.agclio.theme.AppMotion
+import com.agclio.theme.DsPopupTriggerState
+import com.agclio.theme.dsCollapseRebound
 import com.agclio.ui.chat.HudPull
 import com.agclio.ui.chat.topBarPullDownHud
 import com.agclio.ui.components.shortModelName
@@ -77,6 +79,8 @@ internal fun TeamDotTopHeader(
     isScrolled: Boolean = false,
     badgeCount: Int = 0,
     hudPull: HudPull? = null,
+    roomSwitcherTrigger: DsPopupTriggerState,
+    roomSwitcherExpanded: Boolean,
     roomSwitcherPopup: (@Composable () -> Unit)? = null,
 ) {
     val reducedMotion = AgclioDesign.reducedMotion
@@ -139,6 +143,7 @@ internal fun TeamDotTopHeader(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .dsReportButtonAnchor { bounds -> hudPull?.anchor = bounds }
+                            .dsCollapseRebound(expanded = roomSwitcherExpanded, trigger = roomSwitcherTrigger)
                             .graphicsLayer {
                                 translationX = displayOffsetPx * 0.42f
                                 scaleX = dragScale

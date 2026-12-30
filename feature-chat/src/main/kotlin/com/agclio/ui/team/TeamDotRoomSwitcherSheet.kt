@@ -2,6 +2,7 @@ package com.agclio.ui.team
 
 import com.agclio.core.resources.R
 import com.agclio.theme.AgclioDesign
+import com.agclio.theme.DsPopupTriggerState
 import com.agclio.ui.designsystem.DsActionItem
 import com.agclio.ui.designsystem.DsAnchoredPopup
 import com.agclio.ui.designsystem.DsButton
@@ -38,7 +39,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -95,23 +95,40 @@ internal fun roomDisplayIcon(room: TeamDotRoomSummary): ImageVector = when {
 @Composable
 internal fun TeamDotRoomSwitcherPopup(
     expanded: Boolean,
+    trigger: DsPopupTriggerState,
+    preferAbove: Boolean = false,
     rooms: List<TeamDotRoomSummary>,
     activeRoomId: String,
     onDismiss: () -> Unit,
+    onClosed: () -> Unit,
     onSelectRoom: (String) -> Unit,
     onCreateRoom: (preset: TeamDotGroupPreset?, mode: TeamDotMode) -> Unit,
 ) {
     var showingCreateMenu by remember { mutableStateOf(false) }
-    LaunchedEffect(expanded) {
-        if (!expanded) showingCreateMenu = false
+    var afterClose by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun close(action: () -> Unit = {}) {
+        if (!expanded || afterClose != null) return
+        afterClose = action
+        onDismiss()
     }
 
     DsAnchoredPopup(
         expanded = expanded,
-        onDismissRequest = onDismiss,
+        onDismissRequest = { close() },
+        onClosed = {
+            // Keep the selected source and create submenu intact throughout exit.
+            val action = afterClose
+            afterClose = null
+            showingCreateMenu = false
+            onClosed()
+            action?.invoke()
+        },
+        trigger = trigger,
+        detachedMotion = false,
         maxMenuWidth = 304.dp,
         fitContent = true,
-        belowAnchor = true,
+        belowAnchor = !preferAbove,
+        preferAbove = preferAbove,
     ) {
         DsNestedPopupContent(
             targetState = showingCreateMenu,
@@ -149,10 +166,7 @@ internal fun TeamDotRoomSwitcherPopup(
                             )
                         },
                         selected = selected,
-                        onClick = {
-                            onDismiss()
-                            onSelectRoom(room.id)
-                        },
+                        onClick = { close { onSelectRoom(room.id) } },
                     )
                     if (index < rooms.lastIndex) {
                         DsInsetDivider(startIndent = 54.dp)
@@ -226,10 +240,7 @@ internal fun TeamDotRoomSwitcherPopup(
                             modifier = Modifier.size(18.dp),
                         )
                     },
-                    onClick = {
-                        onDismiss()
-                        onCreateRoom(TeamDotGroupPreset.VIDEO_TEAM, TeamDotMode.GROUP_CHAT)
-                    },
+                    onClick = { close { onCreateRoom(TeamDotGroupPreset.VIDEO_TEAM, TeamDotMode.GROUP_CHAT) } },
                 )
                 DsInsetDivider(startIndent = 54.dp)
                 DsActionItem(
@@ -258,10 +269,7 @@ internal fun TeamDotRoomSwitcherPopup(
                             modifier = Modifier.size(18.dp),
                         )
                     },
-                    onClick = {
-                        onDismiss()
-                        onCreateRoom(TeamDotGroupPreset.NOVEL_TEAM, TeamDotMode.GROUP_CHAT)
-                    },
+                    onClick = { close { onCreateRoom(TeamDotGroupPreset.NOVEL_TEAM, TeamDotMode.GROUP_CHAT) } },
                 )
                 DsInsetDivider(startIndent = 54.dp)
                 DsActionItem(
@@ -290,10 +298,7 @@ internal fun TeamDotRoomSwitcherPopup(
                             modifier = Modifier.size(18.dp),
                         )
                     },
-                    onClick = {
-                        onDismiss()
-                        onCreateRoom(TeamDotGroupPreset.GENERAL, TeamDotMode.GROUP_CHAT)
-                    },
+                    onClick = { close { onCreateRoom(TeamDotGroupPreset.GENERAL, TeamDotMode.GROUP_CHAT) } },
                 )
             }
         }

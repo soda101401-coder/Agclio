@@ -2,6 +2,7 @@ package com.agclio.ui.designsystem
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -301,6 +302,40 @@ class PopupFluidMotionTest {
         assertEquals(placement.control, placement.sourceBounds)
         assertEquals(placement.control, popupFluidSourceGlyphBounds(
             placement.control, placement.control, placement.sourceBounds))
+    }
+
+    @Test fun extraFileAnchorBandsDoNotSpendSmallWindowMenuHeight() {
+        val smallWindow = Constraints(maxWidth = 640, maxHeight = 320)
+        val normalSpace = floatingActionPopupFluidSpace(23, 6, 0)
+        val fileSpace = floatingActionPopupFluidSpace(23, 6, 124)
+        val extra = fileSpace.vertical - normalSpace.vertical
+        val loose = popupOverlayMeasureConstraints(smallWindow, extra)
+        assertEquals(smallWindow.maxHeight - normalSpace.vertical, loose.maxHeight - fileSpace.vertical)
+        assertEquals(smallWindow.maxWidth, loose.maxWidth)
+        assertEquals(320, popupOverlayMeasureConstraints(smallWindow, 0).maxHeight)
+        assertEquals(Constraints.Infinity, popupOverlayMeasureConstraints(Constraints(), extra).maxHeight)
+    }
+
+    @Test fun separatedFileActionMenuKeepsWholeSourceInMotionSpaceAndReturnsThere() {
+        val file = IntRect(55, 400, 235, 524)
+        val bodySize = IntSize(210, 152)
+        val shadow = 4
+        val gap = 6
+        val space = floatingActionPopupFluidSpace(23, gap, file.height)
+        for (offset in listOf(
+            IntOffset(file.left - shadow, file.bottom + gap - shadow),
+            IntOffset(file.left - shadow, file.top - gap - bodySize.height + shadow),
+        )) {
+            val physical = space.windowOffset(offset)
+            val placement = popupFluidPlacement(file, physical, bodySize, space, shadow)!!
+            assertTrue(placement.control.top >= 0f)
+            assertTrue(placement.control.bottom <= bodySize.height + space.vertical)
+            val open = popupFluidOpen(placement.control, placement.body, 24f, 1f, .45f)
+            val close = popupFluidReturn(placement.control, open, 1f, .5f)
+            assertEquals(file.center.x.toFloat(), close.drop.center.x + physical.x, 0f)
+            assertEquals(file.center.y.toFloat(), close.drop.center.y + physical.y, 0f)
+        }
+        assertEquals(PopupFluidSpace(23, 23), floatingActionPopupFluidSpace(23, gap, 0))
     }
 
     @Test fun detachedShortMenuContractsIntoOwnCapsuleWithoutInventedSource() {

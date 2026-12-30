@@ -11,10 +11,13 @@ import com.agclio.theme.Ios27Motion
 import com.agclio.theme.isAppInDarkTheme
 import com.agclio.theme.rememberPopupMotionStyle
 import com.agclio.ui.components.AgentBrandLogo
+import com.agclio.ui.chat.gestureScreenBounds
 import com.agclio.ui.designsystem.DsActionItem
 import com.agclio.ui.designsystem.DsFloatingAction
 import com.agclio.ui.designsystem.DsFloatingActionPopup
 import com.agclio.ui.designsystem.DsFloatingPopover
+import com.agclio.ui.designsystem.dsFluidPopupTrigger
+import com.agclio.ui.designsystem.rememberDsFluidPopupTrigger
 import com.agclio.ui.designsystem.DsHairlineDivider
 import com.agclio.ui.designsystem.DsMaterialPreset
 import com.agclio.ui.designsystem.DsModalDialog
@@ -58,7 +61,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -83,6 +89,7 @@ internal data class TeamDotMessageMenuTarget(
     val isUser: Boolean,
     val groupMemberId: String? = null,
     val senderAgent: AgentKind? = null,
+    val anchor: Offset? = null,
 )
 
 private val ACTIVE_MENTION_TAIL_REGEX = Regex("""(?:^|\s)@([^\s@]*)$""")
@@ -353,6 +360,13 @@ internal fun TeamDotMessageContextOverlay(
     var activeTarget by remember { mutableStateOf<TeamDotMessageMenuTarget?>(null) }
     var activeIsPinned by remember { mutableStateOf(isPinned) }
     var mounted by remember { mutableStateOf(false) }
+    var afterClose by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun close(action: () -> Unit) {
+        if (expanded && afterClose == null) {
+            afterClose = action
+            onDismiss()
+        }
+    }
     val reduced = AgclioDesign.reducedMotion
     val motionStyle = rememberPopupMotionStyle()
     val progressX = remember { Animatable(0f) }
@@ -400,10 +414,14 @@ internal fun TeamDotMessageContextOverlay(
             }
             mounted = false
             activeTarget = null
+            val action = afterClose
+            afterClose = null
+            action?.invoke()
         }
     }
 
     val shown = activeTarget ?: return
+    val anchor = shown.anchor ?: return
     if (!mounted) return
 
     val dark = isAppInDarkTheme()
@@ -412,6 +430,8 @@ internal fun TeamDotMessageContextOverlay(
     val cardColor = dsElevatedFloatingSurfaceColor()
     val bubbleAlign = if (shown.isUser) Alignment.End else Alignment.Start
     val pivotX = if (shown.isUser) 0.85f else 0.15f
+    val px = progressX.value.coerceAtLeast(0f)
+    val py = progressY.value.coerceAtLeast(0f)
     val popoverElevation = DsMaterialPreset.popoverShadowElevation.resolve(dark)
     val shadowScale = minOf(progressX.value, progressY.value).coerceIn(0f, 1f)
     val cardAlpha = (maxOf(progressX.value, progressY.value) * 1.4f).coerceIn(0f, 1f)
@@ -445,113 +465,135 @@ internal fun TeamDotMessageContextOverlay(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (!shown.isUser && shown.groupMemberId != null && shown.senderName.isNotBlank()) {
-                    Row(
-                        modifier = Modifier.graphicsLayer { alpha = cardAlpha },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        shown.senderAgent?.let { agent ->
-                            AgentBrandLogo(agent = agent, size = 14.dp)
+                    TeamDotAnchoredContextPart(anchor, px, py, cardAlpha, reduced, TransformOrigin(pivotX, 0.5f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            shown.senderAgent?.let { agent ->
+                                AgentBrandLogo(agent = agent, size = 14.dp)
+                            }
+                            Text(
+                                text = shown.senderName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
-                        Text(
-                            text = shown.senderName,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                 }
                 // Lifted crisp message preview bubble (shared elevation + continuous spring scale)
                 val previewShape = RoundedCornerShape(22.dp)
-                Surface(
-                    modifier = Modifier
-                        .widthIn(min = 120.dp, max = 316.dp)
-                        .graphicsLayer {
-                            val px = progressX.value.coerceAtLeast(0f)
-                            val py = progressY.value.coerceAtLeast(0f)
-                            transformOrigin = TransformOrigin(pivotX, 0.5f)
-                            scaleX = 0.94f + 0.06f * px
-                            scaleY = 0.94f + 0.06f * py
-                            translationY = ((1f - py.coerceAtMost(1f)) * -6.dp.toPx())
-                            alpha = cardAlpha
-                        }
-                        .dsSoftPopoverShadow(
-                            elevation = popoverElevation,
-                            cornerRadius = 22.dp,
-                            isDark = dark,
-                            alphaScale = shadowScale,
-                        )
-                        .dsSurfaceInnerRim(shape = previewShape, tier = DsSurfaceRimTier.FLOATING)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {},
-                        ),
-                    shape = previewShape,
-                    color = cardColor,
-                    border = null,
-                    shadowElevation = 0.dp,
-                ) {
-                    Column(
+                TeamDotAnchoredContextPart(anchor, px, py, cardAlpha, reduced,
+                    TransformOrigin(pivotX, 0.5f), closedScaleX = 0.94f, closedScaleY = 0.94f) {
+                    Surface(
                         modifier = Modifier
-                            .heightIn(max = 260.dp)
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 13.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                            .widthIn(min = 120.dp, max = 316.dp)
+                            .dsSoftPopoverShadow(
+                                elevation = popoverElevation,
+                                cornerRadius = 22.dp,
+                                isDark = dark,
+                                alphaScale = shadowScale,
+                            )
+                            .dsSurfaceInnerRim(shape = previewShape, tier = DsSurfaceRimTier.FLOATING)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {},
+                            ),
+                        shape = previewShape,
+                        color = cardColor,
+                        border = null,
+                        shadowElevation = 0.dp,
                     ) {
-                        Text(
-                            text = shown.text,
-                            style = teamDotMessageTextStyle(),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
+                        Column(
+                            modifier = Modifier
+                                .heightIn(max = 260.dp)
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp, vertical = 13.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Text(
+                                text = shown.text,
+                                style = teamDotMessageTextStyle(),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                     }
                 }
 
                 // Floating rounded action menu card (shared DsFloatingPopover + dual-axis droplet spring)
-                DsFloatingPopover(
-                    modifier = Modifier
-                        .width(216.dp)
-                        .graphicsLayer {
-                            val px = progressX.value.coerceAtLeast(0f)
-                            val py = progressY.value.coerceAtLeast(0f)
-                            transformOrigin = TransformOrigin(pivotX, 0f)
-                            scaleX = 0.86f + 0.14f * px
-                            scaleY = 0.84f + 0.16f * py
-                            translationY = ((1f - py.coerceAtMost(1f)) * -10.dp.toPx()) + ((py - 1f).coerceAtLeast(0f) * 8.dp.toPx())
-                            alpha = cardAlpha
-                        },
-                    contentPadding = PaddingValues(vertical = 6.dp),
-                    cornerRadius = 22.dp,
-                    shadowElevation = popoverElevation * shadowScale,
-                    opaque = true,
-                    elasticPress = expanded,
-                ) {
-                    TeamDotContextMenuRow(
-                        icon = DsRoundedIcons.Reply,
-                        label = stringResource(R.string.team_dot_action_reply),
-                        onClick = { if (expanded) onReply(shown) },
-                    )
-                    TeamDotContextMenuRow(
-                        icon = DsRoundedIcons.Copy,
-                        label = stringResource(R.string.team_dot_action_copy),
-                        onClick = { if (expanded) onCopy(shown) },
-                    )
-                    TeamDotContextMenuRow(
-                        icon = DsRoundedIcons.SelectAll,
-                        label = stringResource(R.string.team_dot_action_select_text),
-                        onClick = { if (expanded) onSelectText(shown) },
-                    )
-                    if (onTogglePin != null) {
+                TeamDotAnchoredContextPart(anchor, px, py, cardAlpha, reduced,
+                    TransformOrigin(pivotX, 0f), closedScaleX = 0.86f, closedScaleY = 0.84f) {
+                    DsFloatingPopover(
+                        modifier = Modifier.width(216.dp),
+                        contentPadding = PaddingValues(vertical = 6.dp),
+                        cornerRadius = 22.dp,
+                        shadowElevation = popoverElevation * shadowScale,
+                        opaque = true,
+                        elasticPress = expanded,
+                    ) {
                         TeamDotContextMenuRow(
-                            icon = DsRoundedIcons.Pin,
-                            label = stringResource(
-                                if (activeIsPinned) R.string.team_dot_action_unpin else R.string.team_dot_action_pin,
-                            ),
-                            onClick = { if (expanded) onTogglePin(shown) },
+                            icon = DsRoundedIcons.Reply,
+                            label = stringResource(R.string.team_dot_action_reply),
+                            onClick = { close { onReply(shown) } },
                         )
+                        TeamDotContextMenuRow(
+                            icon = DsRoundedIcons.Copy,
+                            label = stringResource(R.string.team_dot_action_copy),
+                            onClick = { close { onCopy(shown) } },
+                        )
+                        TeamDotContextMenuRow(
+                            icon = DsRoundedIcons.SelectAll,
+                            label = stringResource(R.string.team_dot_action_select_text),
+                            onClick = { close { onSelectText(shown) } },
+                        )
+                        if (onTogglePin != null) {
+                            TeamDotContextMenuRow(
+                                icon = DsRoundedIcons.Pin,
+                                label = stringResource(
+                                    if (activeIsPinned) R.string.team_dot_action_unpin else R.string.team_dot_action_pin,
+                                ),
+                                onClick = { close { onTogglePin(shown) } },
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/** Travel in screen space so the Activity's bubble and the modal Dialog agree
+ * even with different insets, IME or windows. The measured wrapper is not
+ * transformed, so the draw-layer motion cannot feed back into its own anchor. */
+@Composable
+private fun TeamDotAnchoredContextPart(
+    anchor: Offset,
+    progressX: Float,
+    progressY: Float,
+    opacity: Float,
+    reduced: Boolean,
+    pivot: TransformOrigin,
+    closedScaleX: Float = 1f,
+    closedScaleY: Float = 1f,
+    content: @Composable () -> Unit,
+) {
+    var bounds by remember { mutableStateOf<Rect?>(null) }
+    Box(Modifier.onGloballyPositioned { bounds = it.gestureScreenBounds() }) {
+        Box(Modifier.graphicsLayer {
+            transformOrigin = pivot
+            val rect = bounds
+            val sx = closedScaleX + (1f - closedScaleX) * progressX
+            val sy = closedScaleY + (1f - closedScaleY) * progressY
+            if (!reduced && rect != null) {
+                scaleX = sx
+                scaleY = sy
+                val translation = teamDotContextAnchorTranslation(anchor, rect, pivot, progressX, progressY, sx, sy)
+                translationX = translation.x
+                translationY = translation.y
+            }
+            alpha = if (reduced || rect != null) opacity else 0f
+        }) { content() }
     }
 }
 
@@ -578,12 +620,16 @@ internal fun TeamDotOutputFileMenu(
     content: @Composable (onLongPress: () -> Unit) -> Unit,
 ) {
     var expanded by remember(file) { mutableStateOf(false) }
+    var afterClose by remember(file) { mutableStateOf<(() -> Unit)?>(null) }
     val haptic = LocalHapticFeedback.current
+    val trigger = rememberDsFluidPopupTrigger()
 
-    Box {
+    Box(Modifier.dsFluidPopupTrigger(trigger)) {
         content {
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            expanded = true
+            if (!expanded && !trigger.retainsPopup) {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                expanded = true
+            }
         }
         DsFloatingActionPopup(
             expanded = expanded,
@@ -591,22 +637,28 @@ internal fun TeamDotOutputFileMenu(
                 DsFloatingAction(
                     label = stringResource(R.string.team_dot_file_open_label),
                     icon = DsRoundedIcons.File,
-                    onClick = { onOpen(file) },
+                    onClick = { afterClose = { onOpen(file) } },
                 ),
                 DsFloatingAction(
                     label = stringResource(R.string.team_dot_file_save_cd),
                     icon = DsRoundedIcons.Download,
-                    onClick = { onSave(file) },
+                    onClick = { afterClose = { onSave(file) } },
                 ),
                 DsFloatingAction(
                     label = stringResource(R.string.team_dot_file_share_cd),
                     icon = DsRoundedIcons.Share,
-                    onClick = { onShare(file) },
+                    onClick = { afterClose = { onShare(file) } },
                 ),
             ),
             onDismissRequest = { expanded = false },
             alignment = Alignment.Start,
             maxPillActions = 0,
+            fluidTrigger = trigger,
+            onClosed = {
+                val action = afterClose
+                afterClose = null
+                action?.invoke()
+            },
         )
     }
 }
