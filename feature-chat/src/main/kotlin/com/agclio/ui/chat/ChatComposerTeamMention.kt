@@ -40,6 +40,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.agclio.core.resources.R
 import com.agclio.data.agent.team.TeamMemberProfile
+import com.agclio.domain.model.ChatMessage
+import com.agclio.domain.model.MessageRole
 import com.agclio.theme.AgclioDesign
 import com.agclio.theme.isAppInDarkTheme
 import com.agclio.theme.isJellyPopupMotionEnabled
@@ -61,6 +63,45 @@ internal fun TeamMemberProfile.isManagedRole(): Boolean =
 
 internal fun TeamMemberProfile.engineModelBadge(): String =
     listOf(agentKind.name, modelId.trim()).filter { it.isNotBlank() }.joinToString(" · ")
+
+internal fun buildMentionTaskTitle(prompt: String): String {
+    val firstLine = prompt.lineSequence()
+        .map { it.trim() }
+        .firstOrNull { it.isNotBlank() }
+        .orEmpty()
+    return if (firstLine.length <= 72) firstLine else firstLine.take(71).trimEnd() + "…"
+}
+
+internal fun buildMentionHandoffContext(messages: List<ChatMessage>): String? {
+    val recent = messages
+        .filter { (it.role == MessageRole.USER || it.role == MessageRole.ASSISTANT) && it.content.isNotBlank() }
+        .takeLast(4)
+    if (recent.isEmpty()) return null
+    val builder = StringBuilder("Recent conversation context:\n")
+    for (msg in recent) {
+        val speaker = if (msg.role == MessageRole.USER) "User" else "Assistant"
+        val cleaned = msg.content.trim().replace(Regex("\\s+"), " ")
+        val snippet = if (cleaned.length <= 360) cleaned else cleaned.take(359).trimEnd() + "…"
+        val line = "- $speaker: $snippet\n"
+        if (builder.length + line.length > 1600) break
+        builder.append(line)
+    }
+    return builder.toString().trim().takeIf { it.contains("\n- ") }
+}
+
+internal fun buildMentionDelegationMessage(
+    targets: List<TeamMemberProfile>,
+    prompt: String,
+): String {
+    val cleanPrompt = prompt.trim()
+    val tags = targets.joinToString(" ") { "@${it.displayName.ifBlank { it.id }}" }
+    val profileList = targets.joinToString(", ") { target ->
+        val label = target.displayName.ifBlank { target.id }
+        "`${target.id}` ($label)"
+    }
+    val userVisible = listOf(tags, cleanPrompt).filter { it.isNotBlank() }.joinToString(" ")
+    return "$userVisible\n\n[Cross-Model Dispatch: delegate this request via create_child_agent to $profileList with concise handoff_context from this chat, then summarize their results.]"
+}
 
 @Composable
 internal fun ChatComposerMentionChipsRow(

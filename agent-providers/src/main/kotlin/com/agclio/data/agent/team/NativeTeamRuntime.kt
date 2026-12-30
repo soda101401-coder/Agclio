@@ -22,9 +22,6 @@ import com.agclio.data.local.localTeamHosts
 import com.agclio.data.preferences.AuthPreferences
 import com.agclio.data.files.AttachedFiles
 import com.agclio.domain.model.AgentKind
-import com.agclio.data.session.AgclioSessionClient
-import com.agclio.data.session.ProviderId
-import com.agclio.data.session.SessionKey
 import com.agclio.data.session.toProviderId
 import com.agclio.domain.model.ChatAttachment
 import com.agclio.domain.model.Conversation
@@ -55,8 +52,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import org.json.JSONObject
 import java.security.SecureRandom
 import java.util.UUID
@@ -163,7 +158,7 @@ internal interface NativeTeamProvider {
 }
 
 /** One App-owned dispatcher and orchestration registry, regardless of native protocol. */
-class NativeTeamRuntime private constructor(private val app: Application) : TeamProfileDirectory, TeamSessionDriver {
+class NativeTeamRuntime private constructor(internal val app: Application) : TeamProfileDirectory, TeamSessionDriver {
     private val jobScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val ready = MutableStateFlow<RustLocalBridge.Session?>(null)
 
@@ -171,6 +166,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     private val roots = ConcurrentHashMap<String, Root>()
     private val rootLifecycleMutex = Mutex()
     private val children = ConcurrentHashMap<String, Child>()
+    internal val childRetrySpecs = ConcurrentHashMap<String, ChildRetrySpec>()
     private val inFlightRequests = ConcurrentHashMap.newKeySet<String>()
     private val providers = listOf<NativeTeamProvider>(
         RustAcpTeamProvider(app) { ready.value },
@@ -220,7 +216,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         return ok
     }
 
-    private val orchestrator = TeamOrchestrator(
+    internal val orchestrator = TeamOrchestrator(
         directory = this,
         driver = this,
         controlPlane = controlBridge,
@@ -599,6 +595,7 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
                 // This is only in-memory retirement; it must complete even if the host event collector is replaced.
                 withContext(NonCancellable) {
                     children.entries.removeIf { it.value.rootId == id }
+                    childRetrySpecs.entries.removeIf { it.value.rootId == id }
                     _unconfirmedWakeRoots.update { it - id }
                     orchestrator.closeRoot(id, includeChildren = hostExited)
                     // A graceful Android unbind also ends this Team graph's authority. Rust
@@ -618,106 +615,31 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
             root.bindingEpoch).ok
     }
 
-    suspend fun retryChild(rootId: String, child: TeamControlNode): Boolean = withContext(Dispatchers.IO) {
-        val root = roots[rootId]?.takeIf { it.binding.live() } ?: return@withContext false
-        val args = JSONObject().apply {
-            put("profile_id", child.profileId)
-            put("prompt", child.title.ifBlank { child.profileId })
-            if (child.title.isNotBlank()) put("title", child.title)
-            put("read_only", child.readOnly)
-            child.worktreePath?.takeIf { it.isNotBlank() }?.let { put("worktree_path", it) }
-        }
-        orchestrator.handleMcpToolCall(
-            rootId,
-            TeamOrchestrator.TOOL_CREATE_CHILD_AGENT,
-            Json.parseToJsonElement(args.toString()) as JsonObject,
-            root.bindingEpoch,
-        ).ok
-    }
+    suspend fun retryChild(rootId: String, child: TeamControlNode): Boolean =
+        retryChildImpl(this, rootId, child)
 
     suspend fun dispatchDirectMention(
         callerSessionId: String,
         profileId: String,
         prompt: String,
         worktreePath: String? = null,
-    ): TeamToolResult = withContext(Dispatchers.IO) {
-        val root = rootFor(callerSessionId)?.takeIf { it.binding.live() }
-            ?: return@withContext TeamToolResult(false, "Team runtime unavailable")
-        val args = JSONObject().apply {
-            put("profile_id", profileId)
-            put("prompt", prompt)
-            worktreePath?.takeIf { it.isNotBlank() }?.let { put("worktree_path", it) }
-        }
-        orchestrator.handleMcpToolCall(
-            callerSessionId,
-            TeamOrchestrator.TOOL_CREATE_CHILD_AGENT,
-            Json.parseToJsonElement(args.toString()) as JsonObject,
-            root.bindingEpoch,
-        )
-    }
+        handoffContext: String? = null,
+        title: String? = null,
+    ): TeamToolResult = dispatchDirectMentionImpl(
+        this, callerSessionId, profileId, prompt, worktreePath, handoffContext, title,
+    )
 
-    suspend fun respondChildApproval(child: TeamControlNode, allow: Boolean): Boolean = withContext(Dispatchers.IO) {
-        val ownerWire = child.nativeOwner ?: return@withContext false
-        val host = RustPublicServices.localTeamHosts.value?.takeIf { it.isAlive } ?: return@withContext false
-        val provider = ProviderId.entries.firstOrNull { it.wire == ownerWire.provider } ?: return@withContext false
-        val owner = TeamNativeOwner(
-            ownerWire.profile,
-            ownerWire.provider,
-            ownerWire.conversationId,
-            ownerWire.runtimeId,
-            ownerWire.generation,
-            ownerWire.executionId,
-        )
-        val key = SessionKey(owner.profile, provider, owner.conversationId)
-        val headers = owner.dotHeaders()
-        val client = AgclioSessionClient({ host.baseUrl }, { mapOf(host.authHeaderName to "1") })
-        val snapshot = client.snapshot(key, headers).getOrNull() ?: return@withContext false
-        val pending = snapshot.pendingApprovals.firstOrNull { item ->
-            !item.kind.contains("question", ignoreCase = true) &&
-                !item.kind.contains("elicitation", ignoreCase = true)
-        } ?: return@withContext false
-        val resultPayload = if (allow) {
-            val choiceId = pending.options.firstOrNull { opt ->
-                opt.kind?.startsWith("allow", ignoreCase = true) == true ||
-                    opt.id.equals("accept", ignoreCase = true) ||
-                    opt.id.equals("allow", ignoreCase = true) ||
-                    opt.id.equals("approve", ignoreCase = true) ||
-                    opt.id.equals("once", ignoreCase = true)
-            }?.id ?: pending.options.firstOrNull { opt ->
-                opt.kind?.startsWith("reject", ignoreCase = true) != true &&
-                    !opt.id.contains("reject", ignoreCase = true) &&
-                    !opt.id.contains("deny", ignoreCase = true) &&
-                    !opt.id.contains("decline", ignoreCase = true) &&
-                    !opt.id.contains("cancel", ignoreCase = true)
-            }?.id ?: "accept"
-            buildJsonObject {
-                put("choiceId", choiceId)
-                put("decision", choiceId)
-            }
-        } else {
-            pending.options.firstOrNull { opt ->
-                opt.kind?.startsWith("reject", ignoreCase = true) == true ||
-                    opt.id.contains("reject", ignoreCase = true) ||
-                    opt.id.contains("deny", ignoreCase = true) ||
-                    opt.id.contains("decline", ignoreCase = true)
-            }?.id?.let { denyId ->
-                buildJsonObject {
-                    put("choiceId", denyId)
-                    put("decision", denyId)
-                }
-            }
-        }
-        val errorPayload = if (!allow && resultPayload == null) {
-            buildJsonObject { put("cancelled", true) }
-        } else null
-        client.respondApproval(
-            key = key,
-            requestId = pending.requestId,
-            result = resultPayload,
-            error = errorPayload,
-            extraHeaders = headers,
-        ).isSuccess
-    }
+    suspend fun previewLocalProfiles(conversation: Conversation): List<TeamMemberProfile> =
+        previewLocalProfilesImpl(this, conversation)
+
+    suspend fun respondChildApproval(child: TeamControlNode, allow: Boolean): Boolean =
+        respondChildApprovalImpl(child, allow)
+
+    internal fun liveBindingEpochForRoot(rootId: String): String? =
+        roots[rootId]?.takeIf { it.binding.live() }?.bindingEpoch
+
+    internal fun liveBindingEpochForCaller(callerSessionId: String): String? =
+        rootFor(callerSessionId)?.takeIf { it.binding.live() }?.bindingEpoch
 
     private fun rootIdFor(sessionId: String): String? =
         if (roots.containsKey(sessionId)) sessionId else children[sessionId]?.rootId
@@ -743,6 +665,15 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
     override suspend fun forSession(sessionId: String, provider: AgentKind?): List<TeamMemberProfile> {
         val root = rootFor(sessionId)?.takeIf { it.binding.live() } ?: return emptyList()
         val binding = root.binding
+        val result = enumerateProfiles(binding, root.enrollment.host, provider)
+        return if (rootFor(sessionId)?.binding === binding && binding.live()) result else emptyList()
+    }
+
+    internal suspend fun enumerateProfiles(
+        binding: TeamRuntimeBinding,
+        host: RustLocalBridge.Session?,
+        provider: AgentKind?,
+    ): List<TeamMemberProfile> {
         val live = providers
             .filter { provider == null || provider in it.kinds }
             .flatMap { nativeProvider ->
@@ -755,13 +686,13 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
             }
         if (live.isEmpty() || !binding.live()) return emptyList()
         val managed = try {
-            AgentTeamRepository.forProfile(binding.profile, app).nativeProfiles(provider, root.enrollment.host)
+            AgentTeamRepository.forProfile(binding.profile, app).nativeProfiles(provider, host)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             emptyList()
         }
-        if (rootFor(sessionId)?.binding !== binding || !binding.live()) return emptyList()
+        if (!binding.live()) return emptyList()
         // Only offer roles backed by the same verified session adapter. Never shadow a native profile.
         return live + managed.mapNotNull { role ->
             if (live.any { it.id == role.id }) return@mapNotNull null
@@ -839,6 +770,14 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
             throw TeamDispatchRefused("Native provider did not publish a Team owner")
         }
         val scopedId=teamNodeId(owner,root.bindingEpoch)
+        childRetrySpecs[scopedId] = ChildRetrySpec(
+            rootId = request.rootSessionId,
+            prompt = request.prompt,
+            roleInstructions = request.profile.roleInstructions,
+            title = request.title,
+            readOnly = request.readOnly,
+            worktreePath = placement.path,
+        )
         val child = Child(request.rootSessionId, native, childEnrollment, phoneWork = !request.readOnly && !request.dotImMode, workspaceBinding = binding)
         return TeamSpawnedSession(scopedId, worktreePath = placement.path, nativeOwner=owner, initialStatus = TeamSessionStatus.PENDING, capabilities = native.nativeCapabilities, abandon = {
             try { native.close() } finally { childEnrollment?.let { revoke(it) } }

@@ -14,7 +14,9 @@ pub(super) const DRAFT: &str = r#"# {title}
 - Stay strictly within the delegated task scope and avoid unrelated refactors.
 - Never fabricate tool output, test results, or file paths.
 "#;
-pub(super) const PRESETS: [(&str, &str, &str, &str); 6] = [
+/// Historical built-in presets retired from default seeding; retained only to prune
+/// untouched disabled entries from older profile registries without losing custom edits.
+pub(super) const RETIRED_PRESETS: [(&str, &str, &str, &str); 6] = [
     (
         "architect",
         "System Architect",

@@ -396,7 +396,7 @@ internal fun ChatComposerArea(
         !availability.isOnline ||
         !availability.isAuth
     var mentionExpanded by remember(state.activeConversationKey) { mutableStateOf(false) }
-    var mentionProfiles by remember(teamParentNode?.sessionId) {
+    var mentionProfiles by remember(state.activeConversationKey, teamParentNode?.sessionId) {
         mutableStateOf<List<com.agclio.data.agent.team.TeamMemberProfile>>(emptyList())
     }
     var selectedMentionTargets by remember(state.activeConversationKey) {
@@ -449,11 +449,17 @@ internal fun ChatComposerArea(
     val collapsedStatusMeta = collapsedMetaParts.take(2).joinToString(" · ").ifBlank { null }
 
     val isInputBlank by remember(inputState) { derivedStateOf { inputState.text.isBlank() } }
-    LaunchedEffect(mentionExpanded, teamParentNode?.sessionId) {
+    val canUseLocalTeamMention = !isReadOnlyChat && currentConv != null && !currentConv.isCloud &&
+        !com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint()
+    LaunchedEffect(mentionExpanded, teamParentNode?.sessionId, currentConv?.id, currentConv?.workingDirectory, currentConv?.workspaceUri, canUseLocalTeamMention) {
+        if (!mentionExpanded || !canUseLocalTeamMention) return@LaunchedEffect
         val parentId = teamParentNode?.sessionId
-        if (mentionExpanded && parentId != null) {
-            mentionProfiles = runCatching { viewModel.teamRuntime.forSession(parentId, null) }.getOrDefault(emptyList())
-        }
+        val conv = currentConv
+        mentionProfiles = runCatching {
+            if (parentId != null) viewModel.teamRuntime.forSession(parentId, null)
+            else if (conv != null) viewModel.teamRuntime.previewLocalProfiles(conv)
+            else emptyList()
+        }.getOrDefault(emptyList())
     }
     val trailingAtTrigger by remember(inputState) {
         derivedStateOf {
@@ -461,8 +467,8 @@ internal fun ChatComposerArea(
             t.endsWith("@") && (t.length == 1 || t[t.length - 2].isWhitespace())
         }
     }
-    LaunchedEffect(trailingAtTrigger, teamParentNode?.sessionId, isReadOnlyChat) {
-        if (trailingAtTrigger && teamParentNode != null && !isReadOnlyChat) {
+    LaunchedEffect(trailingAtTrigger, canUseLocalTeamMention) {
+        if (trailingAtTrigger && canUseLocalTeamMention) {
             mentionExpanded = true
         }
     }
@@ -690,7 +696,7 @@ internal fun ChatComposerArea(
             }
         } else null,
         allowQueueWhileStreaming = canSendWhileRunning,
-        composerActions = if (!isReadOnlyChat && teamParentNode != null) {
+        composerActions = if (canUseLocalTeamMention) {
             {
                 ChatComposerMentionTrigger(
                     expanded = mentionExpanded,
@@ -760,12 +766,15 @@ internal fun ChatComposerArea(
                 )
                 return@ChatInputBar
             }
-            if (selectedMentionTargets.isNotEmpty() && teamParentNode != null) {
+            var outgoingText = text
+            if (selectedMentionTargets.isNotEmpty()) {
                 val targets = selectedMentionTargets
                 val prompt = text.trim()
-                if (prompt.isNotBlank()) {
+                if (teamParentNode != null && attachments.isEmpty() && prompt.isNotBlank()) {
                     val callerSessionId = teamParentNode.sessionId
                     val worktree = teamParentNode.worktreePath
+                    val handoff = buildMentionHandoffContext(viewModel.messages.value)
+                    val taskTitle = buildMentionTaskTitle(prompt)
                     selectedMentionTargets = emptyList()
                     mentionExpanded = false
                     inputState.clearText()
@@ -778,6 +787,8 @@ internal fun ChatComposerArea(
                                     profileId = target.id,
                                     prompt = prompt,
                                     worktreePath = worktree,
+                                    handoffContext = handoff,
+                                    title = taskTitle,
                                 )
                             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                 throw cancelled
@@ -795,9 +806,21 @@ internal fun ChatComposerArea(
                                 context.getString(R.string.chat_local_team_mention_dispatched, dispatched),
                                 ChatToastType.INFO,
                             )
+                        } else {
+                            if (inputState.text.isBlank()) {
+                                inputState.edit { replace(0, length, prompt) }
+                            }
+                            if (selectedMentionTargets.isEmpty()) {
+                                selectedMentionTargets = targets
+                            }
                         }
                     }
                     return@ChatInputBar
+                }
+                if (prompt.isNotBlank() || attachments.isNotEmpty()) {
+                    outgoingText = buildMentionDelegationMessage(targets, prompt)
+                    selectedMentionTargets = emptyList()
+                    mentionExpanded = false
                 }
             }
             val originKey = activeConversationKey
@@ -832,7 +855,7 @@ internal fun ChatComposerArea(
 
             if (queueLocal) offlineSubmissionInFlight = true
             viewModel.sendMessage(
-                content = text,
+                content = outgoingText,
                 originalEditorText = submittedDraft,
                 requestOfflineQueue = queueLocal,
                 onSubmissionStored = {

@@ -127,13 +127,14 @@ fn edit_toggle_and_delete_are_bound_to_the_viewed_markdown() {
 }
 
 #[test]
-fn seeds_original_presets_discovers_external_disabled_and_preserves_settings() {
+fn starts_empty_discovers_external_disabled_and_preserves_settings() {
     let d = tempfile::tempdir().unwrap();
     let home = d.path();
     let rows = run(home, "work", Action::List, 1).unwrap();
-    assert_eq!(rows["roles"].as_array().unwrap().len(), PRESETS.len());
+    assert_eq!(rows["roles"].as_array().unwrap().len(), 0);
+    assert_eq!(rows["settings"]["maxDepth"], 3);
     assert!(
-        rows["roles"][0]["markdown"]
+        rows["draftTemplate"]
             .as_str()
             .unwrap()
             .contains("Core Responsibilities")
@@ -176,27 +177,44 @@ fn refuses_symlink_role_files_without_touching_the_target() {
     assert_eq!(fs::read_to_string(outside).unwrap(), "private");
 }
 
-
 #[test]
-fn novel_team_lead_presets_are_seeded_in_registry() {
+fn prunes_untouched_retired_presets_and_keeps_user_modified_roles() {
     let d = tempfile::tempdir().unwrap();
     let home = d.path();
-    let listed = run(home, "work", Action::List, 1).unwrap();
+    let dir = home.join("agclio_team/work/roles");
+    fs::create_dir_all(&dir).unwrap();
+    let mut legacy_roles = Vec::new();
+    for (id, name, summary, body) in RETIRED_PRESETS {
+        let mut role = preset(id, name, summary, 1);
+        if id == "reviewer" {
+            let custom_body = "# Code Reviewer\n\nCustom user checklist.";
+            fs::write(dir.join(format!("{id}.md")), custom_body).unwrap();
+            role.enabled = true;
+            role.approved_content = Some(digest(custom_body));
+        } else {
+            fs::write(dir.join(format!("{id}.md")), body).unwrap();
+        }
+        legacy_roles.push(role);
+    }
+    fs::write(
+        dir.parent().unwrap().join("roles.json"),
+        serde_json::to_vec(&Registry {
+            version: 1,
+            roles: legacy_roles,
+            settings: Settings::default(),
+        })
+        .unwrap(),
+    )
+    .unwrap();
+
+    let listed = run(home, "work", Action::List, 2).unwrap();
     let roles = listed["roles"].as_array().expect("roles array");
-    let ids: Vec<&str> = roles
-        .iter()
-        .filter_map(|row| row["config"]["id"].as_str())
-        .collect();
-    assert!(ids.contains(&"novel-upstream-lead"), "missing novel-upstream-lead in {ids:?}");
-    assert!(ids.contains(&"novel-downstream-lead"), "missing novel-downstream-lead in {ids:?}");
-    let up = roles
-        .iter()
-        .find(|row| row["config"]["id"] == "novel-upstream-lead")
-        .unwrap();
-    assert!(up["markdown"].as_str().unwrap_or("").contains("novel-memory-v1"));
-    let down = roles
-        .iter()
-        .find(|row| row["config"]["id"] == "novel-downstream-lead")
-        .unwrap();
-    assert!(down["markdown"].as_str().unwrap_or("").contains("Dual-Exit Gate"));
+    assert_eq!(roles.len(), 1);
+    assert_eq!(roles[0]["config"]["id"], "reviewer");
+    assert_eq!(roles[0]["config"]["enabled"], true);
+    assert_eq!(roles[0]["config"]["builtIn"], false);
+    assert!(!dir.join("architect.md").exists());
+    assert!(!dir.join("novel-upstream-lead.md").exists());
+    assert!(!dir.join("novel-downstream-lead.md").exists());
+    assert!(dir.join("reviewer.md").exists());
 }

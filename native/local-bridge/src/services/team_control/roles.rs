@@ -2,7 +2,7 @@
 use super::store::ControlStore;
 use super::{
     TeamControlPlane, err_json, now_ms, ok_json,
-    role_templates::{DRAFT, PRESETS},
+    role_templates::{DRAFT, RETIRED_PRESETS},
 };
 use crate::services::storage::shared_profile;
 use axum::{Json, extract::State, http::StatusCode, response::Response};
@@ -312,19 +312,36 @@ fn preset(id: &str, name: &str, summary: &str, ts: u64) -> Role {
     }
 }
 
+fn is_untouched_retired_preset(role: &Role, roles_dir: &Path) -> bool {
+    if !role.built_in
+        || role.enabled
+        || role.approved_content.is_some()
+        || role.agent_kind != default_agent()
+        || !role.model_id.is_empty()
+        || role.acp_provider_id.is_some()
+    {
+        return false;
+    }
+    let Some((_, name, summary, body)) = RETIRED_PRESETS.iter().find(|(id, _, _, _)| *id == role.id)
+    else {
+        return false;
+    };
+    if role.display_name != *name || role.summary != *summary {
+        return false;
+    }
+    let md = roles_dir.join(format!("{}.md", role.id));
+    match read(&md, MARKDOWN_LIMIT) {
+        Ok(None) => true,
+        Ok(Some(existing)) => existing == *body,
+        Err(_) => false,
+    }
+}
+
 fn load(path: &Path, roles_dir: &Path, ts: u64) -> io::Result<Registry> {
     let Some(content) = read(path, REGISTRY_LIMIT)? else {
-        let mut roles = Vec::new();
-        for (id, name, summary, body) in PRESETS {
-            let md = roles_dir.join(format!("{id}.md"));
-            if metadata(&md)?.is_none() {
-                write_md(&md, body)?;
-            }
-            roles.push(preset(id, name, summary, ts));
-        }
         let state = Registry {
             version: 1,
-            roles,
+            roles: Vec::new(),
             settings: Settings::default(),
         };
         save(path, &state)?;
@@ -335,10 +352,39 @@ fn load(path: &Path, roles_dir: &Path, ts: u64) -> io::Result<Registry> {
         return Err(invalid("Unsupported Team role registry version"));
     }
     let mut seen = HashSet::new();
-    state
-        .roles
-        .retain(|r| !r.id.is_empty() && slug(&r.id) == r.id && seen.insert(r.id.clone()));
-    state.settings.max_depth = state.settings.max_depth.clamp(1, 5);
+    let mut dirty = false;
+    let mut retained = Vec::with_capacity(state.roles.len());
+    for mut role in state.roles {
+        if role.id.is_empty() || slug(&role.id) != role.id || !seen.insert(role.id.clone()) {
+            dirty = true;
+            continue;
+        }
+        if is_untouched_retired_preset(&role, roles_dir) {
+            let md = roles_dir.join(format!("{}.md", role.id));
+            if let Ok(Some(meta)) = metadata(&md)
+                && meta.is_file()
+            {
+                let _ = fs::remove_file(&md);
+            }
+            dirty = true;
+            continue;
+        }
+        if role.built_in {
+            role.built_in = false;
+            dirty = true;
+        }
+        retained.push(role);
+    }
+    state.roles = retained;
+    let clamped = state.settings.max_depth.clamp(1, 5);
+    if clamped != state.settings.max_depth {
+        state.settings.max_depth = clamped;
+        dirty = true;
+    }
+    if dirty {
+        let _ = ts;
+        save(path, &state)?;
+    }
     Ok(state)
 }
 
@@ -393,11 +439,7 @@ fn sync(state: &mut Registry, dir: &Path, ts: u64) -> io::Result<(Vec<String>, b
                     role.approved_content = None;
                     dirty = true;
                 }
-                let body = PRESETS
-                    .iter()
-                    .find(|(id, _, _, _)| *id == role.id)
-                    .map(|(_, _, _, body)| (*body).to_owned())
-                    .unwrap_or_else(|| render_draft(&role.display_name, &role.summary));
+                let body = render_draft(&role.display_name, &role.summary);
                 write_md(&path, &body)?;
                 body
             }
@@ -563,14 +605,7 @@ fn run(home: &Path, profile: &str, action: Action, ts: u64) -> io::Result<Value>
             if bodies[i] != expected_markdown {
                 return Err(conflict());
             }
-            let (_, name, summary, body) = PRESETS
-                .iter()
-                .find(|(pid, _, _, _)| *pid == id && state.roles[i].built_in)
-                .ok_or_else(|| invalid("Role is not built in"))?;
-            write_md(&roles_dir.join(format!("{id}.md")), body)?;
-            state.roles[i] = preset(&id, name, summary, ts);
-            bodies[i] = (*body).into();
-            changed_id = Some(id);
+            return Err(invalid("Role is not built in"));
         }
         Action::Delete {
             id,

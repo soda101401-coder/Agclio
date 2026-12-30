@@ -5,7 +5,10 @@ pub(super) fn mcp_team_instructions(allow_spawn: bool) -> &'static str {
     if allow_spawn {
         concat!(
             "agclio-team: coordinate specialist agents with list_profiles, create_child_agent, ",
-            "send_to_agent, get_agent_status, and cancel_agent. Check profile capabilities in list_profiles ",
+            "send_to_agent, get_agent_status, and cancel_agent. Prefer ad-hoc cross-model workers by ",
+            "picking any live engine/model from list_profiles and passing a focused name plus ",
+            "role_instructions to create_child_agent; also use any user-configured persistent roles ",
+            "when listed. Check profile capabilities in list_profiles ",
             "before setting read_only or choosing steer/interrupt delivery. Pass handoff_context for structured ",
             "cross-model handoffs, set a unique idempotency_key for each new child (reuse it after an uncertain ",
             "response to recover the original receipt without starting another child), and wait for automatic ",

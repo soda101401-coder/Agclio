@@ -1,8 +1,12 @@
 package com.agclio.ui.chat
 
 import com.agclio.core.resources.R
+import com.agclio.data.agent.team.TeamMemberProfile
 import com.agclio.data.local.*
+import com.agclio.domain.model.AgentKind
+import com.agclio.domain.model.ChatMessage
 import com.agclio.domain.model.ExecutionState
+import com.agclio.domain.model.MessageRole
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -79,5 +83,25 @@ class TeamExecutionProjectionTest {
         assertEquals("gpt-5.4", row.modelId)
         assertTrue(row.canRetry)
         assertFalse(row.canCancel)
+    }
+
+    @Test fun buildsMentionTaskTitleHandoffContextAndDelegationPrompt() {
+        assertEquals("Inspect race condition", buildMentionTaskTitle("\n  Inspect race condition  \nsecond line"))
+        val messages = listOf(
+            ChatMessage(conversationId = "c1", role = MessageRole.SYSTEM, content = "ignored"),
+            ChatMessage(conversationId = "c1", role = MessageRole.USER, content = "We saw a deadlock in NativeTeamRuntime."),
+            ChatMessage(conversationId = "c1", role = MessageRole.ASSISTANT, content = "Let us check the mutex order."),
+        )
+        val handoff = buildMentionHandoffContext(messages)
+        assertNotNull(handoff)
+        assertTrue(handoff!!.contains("User: We saw a deadlock in NativeTeamRuntime."))
+        assertTrue(handoff.contains("Assistant: Let us check the mutex order."))
+        assertFalse(handoff.contains("ignored"))
+
+        val codex = TeamMemberProfile(id = "codex", displayName = "Codex", agentKind = AgentKind.CODEX, modelId = "gpt-5.4")
+        val delegated = buildMentionDelegationMessage(listOf(codex), "Review the lock order")
+        assertTrue(delegated.startsWith("@Codex Review the lock order"))
+        assertTrue(delegated.contains("`codex` (Codex)"))
+        assertTrue(delegated.contains("create_child_agent"))
     }
 }
