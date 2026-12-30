@@ -398,6 +398,54 @@ pub(super) fn acp_route(v:&Value)->io::Result<Value>{let libc=v["libc"].as_str()
      assert!(row["version"].is_null());
  }
  #[test]
+ fn publishing_shared_release_keeps_each_guest_selection_and_pinned_path() {
+     let tmp = tempfile::tempdir().unwrap();
+     let store_root = tmp.path().join("components");
+     fs::create_dir(&store_root).unwrap();
+     let store_root = store_root.canonicalize().unwrap();
+     let repo = store::Store::new(store_root.clone());
+     let a = tmp.path().join("ubuntu");
+     let b = tmp.path().join("debian");
+     fs::create_dir(&a).unwrap();
+     fs::create_dir(&b).unwrap();
+     let a = a.canonicalize().unwrap();
+     let b = b.canonicalize().unwrap();
+     let publish = |version: &str| {
+         let stage = store_root.join(format!(".stage-{version}"));
+         executable_fixture(&stage.join("bin/node"));
+         fs::write(stage.join(".agclio-source-sha256"), "a".repeat(64)).unwrap();
+         repo.publish(&store::Key { name: "node".into(), target: store::TOOL_TARGET.into(), version: version.into() }, &stage).unwrap();
+     };
+     let import = |root: &Path, id: &str, version: &str| {
+         let directory = root.join("opt/agclio/kernel-tools/node");
+         fs::create_dir_all(&directory).unwrap();
+         std::os::unix::fs::symlink(format!("/opt/agclio/components/node/linux-arm64/{version}"), directory.join(version)).unwrap();
+         let mut request = req(root, id);
+         request.components_root = Some(store_root.clone());
+         request.activation = Some(Activation { tool: "node".into(), version: version.into() });
+         inspect(request).unwrap()
+     };
+     publish("v1");
+     let first = import(&a, "ubuntu", "v1");
+     let v1 = first["portablePaths"]["node"].as_str().unwrap().to_owned();
+     publish("v2");
+     let second = import(&b, "debian", "v2");
+     assert_eq!(second["portablePaths"]["node"], "/opt/agclio/kernel-tools/node/v2");
+     assert_eq!(repo.active("node", store::TOOL_TARGET).unwrap(), store_root.join("node/linux-arm64/v2/bin/node"));
+     let mut revisit = req(&a, "ubuntu");
+     revisit.components_root = Some(store_root.clone());
+     revisit.commands = vec!["node".into()];
+     let view = inspect(revisit).unwrap();
+     assert_eq!(view["portablePaths"]["node"], v1);
+     assert_eq!(view["executables"]["node"], format!("{v1}/bin/node"));
+     // Both the old launch path and B's new path resolve to distinct retained
+     // store files. Updating A's selection must not invalidate its old path.
+     import(&a, "ubuntu", "v2");
+     let old = resolve_bound(&a, &format!("{v1}/bin/node"), false, None, Some(&store_root)).unwrap();
+     assert_eq!(old, store_root.join("node/linux-arm64/v1/bin/node"));
+     assert!(executable(&old));
+ }
+ #[test]
  fn zero_copy_store_symlinks_resolve_portable_tools_and_sdk() {
      let root_dir = tempfile::tempdir().unwrap();
      let store_dir = tempfile::tempdir().unwrap();

@@ -73,6 +73,7 @@ object ExperimentalPhoneSession {
     private val publication = Any()
     private val releaseFence = Mutex()
     @Volatile private var unconfirmedDisplay: Display? = null
+    internal val hasUnconfirmedDisplay: Boolean get() = unconfirmedDisplay?.isValid == true
     @Volatile private var active: Run? = null
 
     private class Run(
@@ -375,16 +376,20 @@ object ExperimentalPhoneSession {
 
     private suspend fun exit() = withContext(Dispatchers.Main.immediate) {
         val next = epoch.incrementAndGet()
-        detach(State.Idle)?.let { release(it) }
+        val old = detach(State.Idle)
+        // User selection and system release are separate. Revoke the old scope
+        // and return to main-screen mode even if Android cannot confirm cleanup.
+        // A subsequent start still waits for release and refuses a duplicate display.
+        old?.display?.takeIf { it.isValid }?.let { unconfirmedDisplay = it }
+        mutableEnabled.value = false
+        old?.let { release(it) }
         releaseFence.withLock { }
-        // Main-screen mode resumes only after the actual display lease was released.
         if (modeGeneration == next) {
-            if (unconfirmedDisplay?.isValid == true) {
+            if (hasUnconfirmedDisplay) {
                 mutableState.value = State.Failed("Android has not confirmed release of the previous display.")
             } else {
                 unconfirmedDisplay = null
                 mutableState.value = State.Idle
-                mutableEnabled.value = false
             }
         }
     }
@@ -506,6 +511,10 @@ object ExperimentalPhoneSession {
             return@withContext
         }
         try {
+            // Detached displays can remain alive while native cleanup is pending.
+            // Record this before suspending even when lock/loss, not the toggle,
+            // triggered the release.
+            run.display?.takeIf { it.isValid }?.let { unconfirmedDisplay = it }
             releaseFence.withLock {
                 run.frames.close()
                 run.previewJob?.cancel()

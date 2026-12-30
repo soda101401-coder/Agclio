@@ -29,6 +29,38 @@ class AndroidPhoneHostDispatchTest {
         assertEquals("ApplicationSharedMemory not initialized", message(reply))
     }
 
+    @Test fun failedSecondaryDoesNotBindTurnAndExplicitOffUsesMainEvenBeforeCleanup() = runBlocking {
+        val turns = com.agclio.data.automation.background.PhoneDisplayTurnBinding()
+        val owner = com.agclio.data.automation.background.ExperimentalPhoneOwner(
+            "p", "codex", "thread", "runtime", "native", "turn",
+        )
+        var generation = 1L
+        var selectedSecondary = true
+        var foregroundCalls = 0
+        suspend fun call() = executePhoneTool(
+            requestMatches = { true }, tool = "android_get_status", experimental = selectedSecondary,
+            ownerAdmitted = { true }, admitted = { true },
+            currentDisplay = { if (selectedSecondary) null else error("main selection must ignore secondary cleanup") },
+            unavailable = { result("native display failed", true) },
+            readEpoch = { error("status has no read epoch") },
+            bindDisplay = { turns.bind(owner, generation) },
+            secondary = { error("failed display must never dispatch") },
+            foreground = { foregroundCalls++; result("main") },
+        )
+        assertTrue(call().getBoolean("isError"))
+        assertEquals(0, foregroundCalls)
+        // Explicit mode switch, not a fallback or a retry of a dispatched action.
+        selectedSecondary = false
+        generation++
+        assertEquals("main", message(call()))
+        assertEquals(1, foregroundCalls)
+        // A turn that actually dispatched on main is bound; a subsequent mode
+        // change cannot redirect an old action to another display.
+        generation++
+        assertTrue(call().getBoolean("isError"))
+        assertEquals(1, foregroundCalls)
+    }
+
     @Test fun secondaryUsesItsOwnDisplayNotForegroundEpoch() = runBlocking {
         var bound = false
         val reply = executePhoneTool(

@@ -1,14 +1,14 @@
 <resources>
     <string name="phone_experiment_title">Background phone control</string>
-    <string name="phone_experiment_disabled">Off · normal phone control</string>
+    <string name="phone_experiment_disabled">Off · main-screen control</string>
     <string name="phone_experiment_idle_enabled">Secondary display stopped · turn off and on to restart</string>
     <string name="phone_experiment_starting">Creating the secondary display…</string>
-    <string name="phone_experiment_failed">Could not start the secondary display</string>
+    <string name="phone_experiment_failed">Secondary display unavailable · turn off to use main screen</string>
     <string name="phone_experiment_ready">Display %1$d · %2$d × %3$d</string>
     <string name="phone_experiment_limited">Limited · display %1$d · %2$d × %3$d</string>
     <string name="phone_experiment_waiting_target">Waiting for Agent to launch an app</string>
     <string name="phone_experiment_target">%1$s · %2$s</string>
-    <string name="phone_experiment_note">Enabling this switches phone operations to an independent secondary display under existing Android permissions. Turn it off to release the display and return to main-screen control. It never falls back to the main screen automatically.</string>
+    <string name="phone_experiment_note">Enabling this switches phone operations to an independent secondary display under existing Android permissions. Turn it off to return to main-screen control and release the display. It never falls back to the main screen automatically.</string>
     <string name="phone_experiment_preview">Live secondary-display preview</string>
     <string name="phone_experiment_mute_title">Mute secondary-display apps</string>
     <string name="phone_experiment_mute_on">On · mutes apps asynchronously and restores audio on close</string>

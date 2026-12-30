@@ -41,7 +41,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,15 +81,6 @@ internal fun TeamDotConversation(
     isBrowserSurfaceVisible: Boolean = true,
 ) {
     val state by controller.chromeStateFlow.collectAsStateWithLifecycle()
-    DisposableEffect(controller) {
-        val hooks = com.agclio.data.local.RuntimeBridgeHooks
-        val focus: (com.agclio.data.local.RuntimeBridgeHooks.PhoneFocusScope) -> Boolean = { owner ->
-            controller.prefs.config.value.dotWorkProfile == DotWorkProfile.WORK &&
-                controller.viewModel.teamRuntime.dotGroup.ownsPhoneSession(controller.convStore.activeThreadId.value, owner)
-        }
-        hooks.phoneTeamFocus = focus
-        onDispose { if (hooks.phoneTeamFocus === focus) hooks.phoneTeamFocus = null }
-    }
     TeamDotScheduleConfirmation(controller, state.activeThreadId)
     var draft by rememberSaveable(state.activeThreadId) { mutableStateOf("") }
     var replyTarget by remember(state.activeThreadId) { mutableStateOf<TeamDotReplyRef?>(null) }

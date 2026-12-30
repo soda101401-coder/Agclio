@@ -4,7 +4,7 @@
 use super::{
     store::{ReplayResult, SessionStore},
     types::{
-        now_ms, ProviderId, SessionEventEnvelope, SessionKey, WsClientFrame,
+        now_ms, ProviderId, SessionEventEnvelope, SessionKey, SessionSyncReceipt, WsClientFrame,
         WsServerFrame,
     },
 };
@@ -121,6 +121,8 @@ async fn deliver_initial(
     socket: &mut WebSocket,
     initial: ReplayResult,
     last_sent_revision: &mut u64,
+    key: &SessionKey,
+    bridge_epoch: u64,
 ) -> bool {
     match initial {
         ReplayResult::FullSnapshot(snapshot) => {
@@ -128,7 +130,18 @@ async fn deliver_initial(
             send_frame(socket, &WsServerFrame::Snapshot { snapshot }).await
         }
         ReplayResult::Events(events) => {
-            for ev in replay_events_after(events, *last_sent_revision) {
+            let replay = replay_events_after(events, *last_sent_revision);
+            if replay.is_empty() {
+                // Older clients already accept pong. Add an exact cursor
+                // receipt only when no snapshot/delta would otherwise be sent.
+                return send_frame(socket, &WsServerFrame::Pong {
+                    ts_ms: now_ms(),
+                    synchronized: Some(SessionSyncReceipt {
+                        key: key.clone(), bridge_epoch, revision: *last_sent_revision,
+                    }),
+                }).await;
+            }
+            for ev in replay {
                 *last_sent_revision = ev.revision;
                 if !send_frame(socket, &WsServerFrame::Delta { event: (*ev).clone() }).await {
                     return false;
@@ -167,7 +180,7 @@ async fn handle_socket(
 ) {
     let (mut rx, initial) = store.subscribe_with_epoch(&active_key, since_revision, since_epoch);
     let mut last_sent_revision = since_revision.unwrap_or(0);
-    if !deliver_initial(&mut socket, initial, &mut last_sent_revision).await {
+    if !deliver_initial(&mut socket, initial, &mut last_sent_revision, &active_key, store.bridge_epoch()).await {
         return;
     }
 
@@ -204,7 +217,7 @@ async fn handle_socket(
                     };
                     match ctrl {
                         WsClientFrame::Ping => {
-                            if !send_frame(&mut socket, &WsServerFrame::Pong { ts_ms: now_ms() }).await {
+                            if !send_frame(&mut socket, &WsServerFrame::Pong { ts_ms: now_ms(), synchronized: None }).await {
                                 return;
                             }
                         }
@@ -223,7 +236,7 @@ async fn handle_socket(
                             let (next_rx, next_initial) = store.subscribe_with_epoch(&active_key, since_revision, since_epoch);
                             rx = next_rx;
                             last_sent_revision = since_revision.unwrap_or(0);
-                            if !deliver_initial(&mut socket, next_initial, &mut last_sent_revision).await {
+                            if !deliver_initial(&mut socket, next_initial, &mut last_sent_revision, &active_key, store.bridge_epoch()).await {
                                 return;
                             }
                         }
@@ -308,6 +321,36 @@ mod tests {
             delta,
             canonical_meta: None,
         })
+    }
+
+    #[tokio::test]
+    async fn empty_replay_confirms_exact_session_cursor_without_full_snapshot() {
+        use futures_util::StreamExt;
+        use tokio_tungstenite::{client_async,tungstenite::client::IntoClientRequest};
+        let builder=crate::session_runtime::SessionRuntime::builder();
+        let store=builder.store();
+        let key=SessionKey::validated("work",ProviderId::Codex,"same").unwrap();
+        let event=store.apply_delta(&key,SessionDelta::NativeExtPatched{patch:json!({"title":"fixture"})});
+        let runtime=builder.build();
+        let token_file=tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(token_file.path(),"123456789abc").unwrap();
+        let auth=crate::auth::Auth::from_file(token_file.path()).unwrap();
+        let app:axum::Router=runtime.routes();
+        let app=app.layer(axum::middleware::from_fn_with_state(auth,crate::auth::require_auth));
+        let listener=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr=listener.local_addr().unwrap();
+        let server=tokio::spawn(async move{axum::serve(listener,app).await.unwrap()});
+        let url=format!("ws://{addr}/api/v2/sessions/ws?profile=work&provider=codex&conversationId=same&sinceRevision={}&sinceEpoch={}",
+            event.revision,event.bridge_epoch);
+        let mut request=url.into_client_request().unwrap();
+        request.headers_mut().insert("x-ag123456789abc_9qx","1".parse().unwrap());
+        let (mut ws,_)=client_async(request,tokio::net::TcpStream::connect(addr).await.unwrap()).await.unwrap();
+        let first=timeout(Duration::from_secs(3),ws.next()).await.unwrap().unwrap().unwrap();
+        let frame:serde_json::Value=serde_json::from_str(first.to_text().unwrap()).unwrap();
+        assert_eq!(frame["type"],"pong");
+        assert_eq!(frame["synchronized"],json!({"key":key,"bridgeEpoch":event.bridge_epoch,"revision":event.revision}));
+        let _=ws.close(None).await;
+        server.abort();
     }
 
     #[test]

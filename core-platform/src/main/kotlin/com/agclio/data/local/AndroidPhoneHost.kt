@@ -133,16 +133,16 @@ private suspend fun executePhone(
     val provider = request.getString("provider")
     val turn = intent.getString("turnId")
     val tool = intent.getString("tool")
-    val owner = RuntimeBridgeHooks.PhoneFocusScope(profile, provider, thread,
-        request.getString("runtimeId"), intent.optString("generation"))
-    val focus = RuntimeBridgeHooks.selectedPhoneFocus()
     val mode = ExperimentalPhoneSession.modeGeneration
     val experimental = ExperimentalPhoneSession.enabled
-    val displayOwner = ExperimentalPhoneOwner(profile, provider, thread, owner.runtime, owner.generation, turn)
+    val displayOwner = ExperimentalPhoneOwner(profile, provider, thread,
+        request.getString("runtimeId"), intent.optString("generation"), turn)
     // The authenticated Rust socket already owns this precise runtime, generation and
-    // active turn. Disconnect revokes in-flight work; do not wait for a UI snapshot.
-    fun ownerAdmitted() = live() && RuntimeBridgeHooks.selectedPhoneFocus() === focus && focus?.invoke(owner) == true
-    fun admitted() = ownerAdmitted() && ExperimentalPhoneSession.modeGeneration == mode
+    // active turn. A conversation need not remain selected in the Android UI;
+    // the same authenticated socket serves both main-screen and background work.
+    fun ownerAdmitted() = live()
+    fun admitted() = ownerAdmitted() && ExperimentalPhoneSession.modeGeneration == mode &&
+        ExperimentalPhoneSession.enabled == experimental
     var jpeg: ByteArray? = null
     val result = executePhoneTool(
         requestMatches = { request.getString("profile") == profile &&
@@ -203,7 +203,7 @@ internal suspend fun executePhoneTool(
             checkRead
         } else null
         if (!admitted()) return failed("Phone scope changed before dispatch. No action was dispatched.")
-        if (!bindDisplay()) return failed("Display mode changed for this turn. No action was dispatched.")
+        if (!bindDisplay()) return failed("Display mode changed for this turn. No action was dispatched. Start a new turn before operating the selected display.")
         dispatched = true
         val result = if (display != null) secondary(display) else foreground(readScope)
         // Native launch failure can revoke its display generation. Preserve that real

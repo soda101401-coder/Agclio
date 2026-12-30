@@ -717,7 +717,18 @@ pub enum WsServerFrame {
     },
     Pong {
         ts_ms: i64,
+        /// An initial replay (including an empty replay) has been delivered.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        synchronized: Option<SessionSyncReceipt>,
     },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionSyncReceipt {
+    pub key: SessionKey,
+    pub bridge_epoch: u64,
+    pub revision: u64,
 }
 
 /// Client-to-server WebSocket control frames for GET /api/v2/sessions/ws.

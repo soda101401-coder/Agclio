@@ -14,6 +14,20 @@ internal object RuntimeProjectPaths {
         return if (path == ownerRoot || path.startsWith("$ownerRoot/")) "/root" + path.removePrefix(ownerRoot) else null
     }
 
+    /** Android shell opens the physical shared directory, not its Linux mount alias. */
+    fun hostTerminalDirectory(requested: String?, fallback: File, projectPath: (String) -> String,
+        primaryStorage: () -> PrimaryStorageMapping?): File {
+        val path = requested?.removePrefix("file://") ?: return fallback
+        val target = if (RuntimePrimaryStorage.isGuestPath(path)) {
+            primaryStorage()?.hostPath(path)
+                ?: error("Android shared storage directory is unavailable: $path")
+        } else File(projectPath(path))
+        if (target.isAbsolute && target.isDirectory && target.canExecute()) return target
+        if (RuntimePrimaryStorage.isGuestPath(path) || target.path != File(path).path)
+            error("Android working directory is unavailable: $path")
+        return fallback
+    }
+
     fun translate(path: String, hostRoot: String, toGuest: Boolean, canonicalHostRoot: String = hostRoot): String {
         if (path.isBlank() || path.split('/').any { it == ".." }) return path
         val candidate = File(path).toPath().normalize()

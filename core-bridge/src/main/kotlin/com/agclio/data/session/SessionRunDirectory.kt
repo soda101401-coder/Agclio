@@ -16,7 +16,7 @@ import kotlinx.serialization.json.*
 data class SessionRunHost(val scope: String, val generation: String?)
 data class SessionRunOwner(val key: SessionKey, val host: SessionRunHost)
 data class ScopedSessionRun(val owner: SessionRunOwner, val snapshot: AgentRunSnapshot, val revision: Long = 0L, val bridgeEpoch: Long = 0L,
-    val linkedOperation: LinkedVoiceOperation? = null) {
+    val linkedOperation: LinkedVoiceOperation? = null, val liveTransport: Boolean = true) {
     /** Loss of observation cannot attest live work or complete a turn. Keep
      * the last real terminal receipt, and make previously active rows honest. */
     fun withoutLiveTransport(): ScopedSessionRun {
@@ -36,7 +36,7 @@ data class ScopedSessionRun(val owner: SessionRunOwner, val snapshot: AgentRunSn
         ) else observed.copy(foregroundActive = null, allTasksIdle = null,
             backgroundTaskCount = null, backgroundTaskSummary = null,
             pendingApprovalCount = null, pendingInputCount = null)
-        return copy(snapshot = stale, linkedOperation = retainedOperation)
+        return copy(snapshot = stale, linkedOperation = retainedOperation, liveTransport = false)
     }
 }
 
@@ -79,9 +79,12 @@ data class SessionRunDirectory(
     val runs: Map<SessionRunOwner, AgentRunSnapshot> = observations.asSequence()
         .filter { (owner, snapshot) -> isCurrent(owner) && owner.key.conversationId == snapshot.conversationId }
         .groupBy { it.owner }.mapValues { (_, rows) ->
-            // Directory observations precede optional focused rows. Never compare
-            // revision counters from two different bridge epochs.
-            rows.filter { it.bridgeEpoch == rows.first().bridgeEpoch }.maxBy { it.revision }.snapshot
+            // Prefer an observed live epoch over a disconnected cache. Within
+            // that epoch only a newer native revision wins; on an exact tie
+            // a still-live focus is stronger evidence than a stale directory.
+            val epoch = (rows.firstOrNull { it.liveTransport } ?: rows.first()).bridgeEpoch
+            rows.filter { it.bridgeEpoch == epoch }
+                .maxWith(compareBy<ScopedSessionRun> { it.revision }.thenBy { it.liveTransport }).snapshot
         }
     /** The directory is the only collapsed-card authority. No focused chat messages are inserted. */
     fun linkedOperation(source: SessionSnapshot?): LinkedVoiceOperation? {

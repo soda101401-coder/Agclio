@@ -110,6 +110,7 @@ class RustAgentChatBackend(
     override val isRefreshingModels: StateFlow<Boolean> = _isRefreshingModels.asStateFlow()
 
     private val _runState = MutableStateFlow(AgentRunSnapshot.IDLE)
+    private val focusedRunLive = MutableStateFlow(false)
     override val runState: StateFlow<AgentRunSnapshot> = _runState.asStateFlow()
 
     private val _contextState = MutableStateFlow(ContextWindowState.EMPTY)
@@ -697,16 +698,21 @@ class RustAgentChatBackend(
     // Route-bound observations are invalidated on detach, profile/host switches, and restart.
     fun currentScopedRun(): ScopedSessionRun? {
         val owner = focus?.takeIf(::isCurrentFocus) ?: return null
-        val snapshot = lastSnapshot.value?.takeIf { it.key == owner.key } ?: return null
         val host = SessionRunHost(owner.route.scope, owner.route.generation)
         if (host != currentRunHost()) return null
-        return ScopedSessionRun(SessionRunOwner(owner.key, host), snapshot.toAgentRunSnapshot(), snapshot.revision, snapshot.bridgeEpoch)
+        val live = stream?.takeIf { streamAttempt?.owner === owner && streamRoute == owner.route && it.observationLive.value }
+            ?.snapshot?.value?.takeIf { it.key == owner.key }
+        val snapshot = live ?: lastSnapshot.value?.takeIf { it.key == owner.key } ?: return null
+        val run = ScopedSessionRun(SessionRunOwner(owner.key, host), snapshot.toAgentRunSnapshot(),
+            snapshot.revision, snapshot.bridgeEpoch)
+        return if (live != null) run else run.withoutLiveTransport()
     }
 
     fun observeScopedRunChanges(): Flow<Unit> = combine(
         runState, lastSnapshot.map { it?.key }.distinctUntilChanged(),
         conversations.map { rows -> rows.map { it.id } }.distinctUntilChanged(),
-    ) { _, _, _ -> Unit }
+        focusedRunLive,
+    ) { _, _, _, _ -> Unit }
 
     internal fun upsertCatalogConversation(conversation: Conversation, route: Route = currentRoute(), runtimeId: String? = null) {
         if (!isCurrentRoute(route) || conversation.id.isBlank() || isDraft(conversation.id)) return
@@ -2107,6 +2113,7 @@ class RustAgentChatBackend(
         collectorJob = null
         stream?.close()
         stream = null
+        focusedRunLive.value = false
         refreshAcpControls()
     }
 
@@ -2182,6 +2189,13 @@ class RustAgentChatBackend(
                                 if (count > 0L) reconnectAttempt = 0
                             }
                         }
+                        val runTransportJob = launch {
+                            next.observationLive.collect { live ->
+                                if (isCurrentFocus(owner) && streamAttempt === attempt && stream === next) {
+                                    focusedRunLive.value = live
+                                }
+                            }
+                        }
                         val controlJob = launch {
                             next.connected.collect { connected ->
                                 if(isCurrentFocus(owner)&&streamAttempt===attempt&&stream===next){
@@ -2204,6 +2218,7 @@ class RustAgentChatBackend(
                         resyncJob.cancel()
                         healthyJob.cancel()
                         controlJob.cancel()
+                        runTransportJob.cancel()
                         terminal
                     }
                 } finally {
@@ -2211,6 +2226,7 @@ class RustAgentChatBackend(
                     if (stream === next) {
                         stream = null
                         streamRoute = null
+                        focusedRunLive.value = false
                     }
                 }
 

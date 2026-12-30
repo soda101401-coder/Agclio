@@ -68,7 +68,7 @@ object AutomationEditor {
 
         // Keyboard-only editor: retain a real scoped InputConnection, never shell text.
         if (explicitNode == null && target?.inputBinding != null) {
-            if (requireSelection) return false
+            if (requireSelection || !AndroidAutomation.mainGlobalActionTargetKnown(svc)) return false
             val binding = target.inputBinding
             val ime = svc.inputMethod ?: return false
             val info = ime.currentInputEditorInfo ?: return false
@@ -114,6 +114,7 @@ object AutomationEditor {
         val nodeSupportsText = node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }
 
         fun currentConnection(): Pair<android.accessibilityservice.InputMethod.AccessibilityInputConnection, EditorInfo>? {
+            if (!AndroidAutomation.mainGlobalActionTargetKnown(svc)) return null
             // A connection belongs to the real current editor, never merely a
             // package shared with the node. Check it only for this fallback.
             if (!node.refresh() || !node.isFocused || !node.isEnabled || !node.isEditable ||
@@ -193,7 +194,7 @@ object AutomationEditor {
 
         // 1. Keyboard-only editor (root == null)
         if (target?.inputBinding != null) {
-            if (requireSelection) return false
+            if (requireSelection || !AndroidAutomation.mainGlobalActionTargetKnown(svc)) return false
             val ime = svc.inputMethod ?: return false
             val info = ime.currentInputEditorInfo ?: return false
             if (isSensitiveInputType(info.inputType)) return false
@@ -204,20 +205,20 @@ object AutomationEditor {
         }
 
         // 2. Focused AccessibilityNodeInfo editor
-        val node = svc.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-            ?: svc.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        val node = target?.focusedEditor
+            ?: AndroidUiTreeRead.root(svc)?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
             ?: return false
         if (!node.refresh() || !node.isEnabled || !node.isFocused ||
             !node.isEditable || node.isPassword || isSensitiveInputType(node.inputType)
         ) return false
         if (target != null && node.windowId != target.windowId) return false
 
-        val ime = svc.inputMethod
+        val ime = svc.inputMethod.takeIf { AndroidAutomation.mainGlobalActionTargetKnown(svc) }
         val info = ime?.currentInputEditorInfo
         if (info != null && (info.packageName != node.packageName?.toString() || isSensitiveInputType(info.inputType))) {
             return false
         }
-        val connection = if (info != null && ime.currentInputStarted) ime.currentInputConnection else null
+        val connection = ime?.takeIf { info != null && it.currentInputStarted }?.currentInputConnection
 
         val existing = if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
         val selStart = minOf(node.textSelectionStart, node.textSelectionEnd)

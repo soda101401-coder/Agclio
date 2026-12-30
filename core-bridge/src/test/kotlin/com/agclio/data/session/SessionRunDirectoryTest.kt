@@ -47,7 +47,9 @@ class SessionRunDirectoryTest {
         assertTrue(terminal.snapshot.terminalConfirmed)
         assertEquals(receipt, terminal.snapshot.nativeTerminalReceipt)
         val same = SessionRunDirectory("work", hosts, listOf(running)).withLiveObservations(listOf(stale))
-        assertEquals(AgentRunPhase.RECONNECTING, same[native]?.phase)
+        // Exact same revision from a synchronized focused socket is live
+        // even if the independent directory socket has disconnected.
+        assertEquals(AgentRunPhase.WAITING_APPROVAL, same[native]?.phase)
         val newer = SessionRunDirectory("work", hosts, listOf(running.copy(revision = 5)))
             .withLiveObservations(listOf(stale))
         assertEquals(AgentRunPhase.WAITING_APPROVAL, newer[native]?.phase)
@@ -57,6 +59,23 @@ class SessionRunDirectoryTest {
         assertNull(other[native])
         val newHost = SessionRunDirectory("work", hosts + (ProviderId.AGY to SessionRunHost("A", "epoch2")), listOf(stale))
         assertNull(newHost[native])
+    }
+
+    @Test fun newerDisconnectedFocusNeverInventsLiveWork() {
+        val focused = run("work", ProviderId.AGY, AgentRunPhase.WAITING_APPROVAL)
+            .copy(revision = 8, bridgeEpoch = 1).withoutLiveTransport()
+        val directory = run("work", ProviderId.AGY, AgentRunPhase.GENERATING)
+            .copy(revision = 7, bridgeEpoch = 1).withoutLiveTransport()
+        val merged = SessionRunDirectory("work", hosts, listOf(focused))
+            .withLiveObservations(listOf(directory))
+        assertEquals(AgentRunPhase.RECONNECTING, merged[native]?.phase)
+        // A synchronized new bridge epoch must not be hidden by a stale
+        // directory's larger old revision (epochs are not ordered counters).
+        val newEpoch = run("work", ProviderId.AGY, AgentRunPhase.IDLE)
+            .copy(revision = 1, bridgeEpoch = 2)
+        val recovered = SessionRunDirectory("work", hosts, listOf(newEpoch))
+            .withLiveObservations(listOf(directory))
+        assertEquals(AgentRunPhase.IDLE, recovered[native]?.phase)
     }
 
     @Test fun disconnectAndRecoveryRetainOnlyThisCollectionLastDirectory() = runTest {

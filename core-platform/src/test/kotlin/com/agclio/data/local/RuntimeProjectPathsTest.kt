@@ -33,4 +33,22 @@ class RuntimeProjectPathsTest {
         assertEquals(null, RuntimeProjectPaths.guestPrivateCwd("$owner/../other", owner))
     }
 
+    @Test fun androidTerminalOpensSamePhysicalProjectAndStorageAsGuest() {
+        val temporary = java.nio.file.Files.createTempDirectory("terminal-project").toFile().canonicalFile
+        try {
+            val projects = temporary.resolve("projects").apply { mkdirs() }
+            val repo = projects.resolve("repo A").apply { mkdir() }
+            val storage = temporary.resolve("storage").apply { mkdirs() }
+            val media = storage.resolve("DCIM").apply { mkdir() }
+            fun terminal(path: String?, grant: Boolean = true) = RuntimeProjectPaths.hostTerminalDirectory(
+                path, temporary, { RuntimeProjectPaths.translate(it, projects.path, false) },
+                { if (grant) PrimaryStorageMapping(storage) else null })
+            assertEquals(repo, terminal("file:///opt/agclio/projects/repo A"))
+            assertEquals(repo, terminal(repo.path))
+            assertEquals(media, terminal("/mnt/android/sdcard/DCIM"))
+            assertEquals(temporary, terminal(null))
+            org.junit.Assert.assertThrows(IllegalStateException::class.java) { terminal("/opt/agclio/projects/gone") }
+            org.junit.Assert.assertThrows(IllegalStateException::class.java) { terminal("/mnt/android/sdcard/DCIM", false) }
+        } finally { temporary.deleteRecursively() }
+    }
 }

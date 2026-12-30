@@ -299,11 +299,8 @@ where
         {
             log(&format!("Reusing {name} {}", key.version));
             store.activate(&key).map_err(|e| e.to_string())?;
-            if let Ok(removed) = store.prune_other_versions(&key) {
-                if removed > 0 {
-                    log(&format!("Cleaned {removed} older {name} release(s)"));
-                }
-            }
+            // Every guest selects its own version. The repository's active
+            // marker is not proof that older shared payloads are unreferenced.
             if let Err(e) = work.clear_archives() {
                 log(&format!("Cache cleanup: {e}"));
             }
@@ -397,11 +394,8 @@ where
     }
 
     log(&format!("Installed {name} {}", key.version));
-    if let Ok(removed) = store.prune_other_versions(&key) {
-        if removed > 0 {
-            log(&format!("Cleaned {removed} older {name} release(s)"));
-        }
-    }
+    // Keep immutable releases: other guests and running processes can still
+    // hold exact paths into the shared store after this activation.
     if let Err(e) = work.clear_archives() {
         log(&format!("Cache cleanup: {e}"));
     }

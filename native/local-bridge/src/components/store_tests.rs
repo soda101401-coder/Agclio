@@ -45,7 +45,7 @@ fn inventory_and_resolution_agree_on_legacy_and_incomplete_codex() {
 }
 
 #[test]
-fn prune_other_versions_keeps_only_active_release() {
+fn activating_new_release_preserves_other_immutable_payloads() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::new(temp.path().canonicalize().unwrap());
     let target = store.root.join("opencode").join(TOOL_TARGET);
@@ -64,11 +64,9 @@ fn prune_other_versions_keeps_only_active_release() {
     }
     let latest = Key { name: "opencode".into(), target: TOOL_TARGET.into(), version: "1.2.0".into() };
     store.activate(&latest).unwrap();
-    let removed = store.prune_other_versions(&latest).unwrap();
-    assert_eq!(removed, 2);
     assert!(target.join("1.2.0").is_dir());
-    assert!(!target.join("1.0.0").exists());
-    assert!(!target.join("1.1.0").exists());
+    assert!(target.join("1.0.0/opencode").is_file());
+    assert!(target.join("1.1.0/opencode").is_file());
     assert_eq!(store.active("opencode", TOOL_TARGET).unwrap(), target.join("1.2.0/opencode"));
 }
 

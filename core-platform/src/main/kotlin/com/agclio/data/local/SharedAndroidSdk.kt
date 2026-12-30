@@ -60,7 +60,7 @@ object SharedAndroidSdk {
         SdkStatus(assembled = root?.let { localLayout(it, store) } != null, missing = snapshot.missing)
     }
 
-    /** Zero-copy import: link SDK view directly to the shared read-only component store and remove legacy copies. */
+    /** Zero-copy import: link SDK view directly to the shared read-only component store. */
     internal fun installFromStore(store: File, guestRoot: File): Layout {
         val storeCanon = store.canonicalFile
         val snapshot = selection(storeCanon)
@@ -77,19 +77,10 @@ object SharedAndroidSdk {
             Files.move(stage, File(parent, "selected").toPath(), StandardCopyOption.ATOMIC_MOVE,
                 StandardCopyOption.REPLACE_EXISTING)
         } finally { Files.deleteIfExists(stage) }
-        // Reclaim legacy physical SDK copies and stale view directories in the guest rootfs.
-        local.listFiles().orEmpty().forEach { entry ->
-            if (entry.name != ".sdk-views" && !Files.isSymbolicLink(entry.toPath()) && entry.isDirectory) {
-                entry.deleteRecursively()
-            }
-        }
-        parent.listFiles().orEmpty().forEach { entry ->
-            if (entry.name != "selected" && entry.name != view.hostRoot.name &&
-                !entry.name.startsWith(".") && !Files.isSymbolicLink(entry.toPath()) && entry.isDirectory
-            ) {
-                entry.deleteRecursively()
-            }
-        }
+        // Old views and legacy components may be the exact ANDROID_HOME/NDK
+        // already inherited by a running shell or build. Publishing this
+        // selection must not invalidate those paths. Explicit component
+        // removal remains the existing cleanup owner.
         return view
     }
 

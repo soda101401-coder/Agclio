@@ -14,17 +14,10 @@ object RuntimeBridgeHooks {
     @Volatile var nativeMemoryChanges: kotlinx.coroutines.flow.Flow<Unit> = kotlinx.coroutines.flow.emptyFlow()
     fun confirmedDetachedMemoryPolicy(): NativeMemoryPolicy? = RuntimeSharedBridgeScope.selected.value?.memoryPolicy
 
-    /** Host focus only. Native runtime and turn authority belong to the authenticated Rust socket. */
+    /** Native worker identity retained for voice lifecycle/receipt matching, not UI admission. */
     data class PhoneFocusScope(
         val profile: String, val provider: String, val thread: String, val runtime: String, val generation: String,
     )
-    @Volatile var phoneFocus: ((PhoneFocusScope) -> Boolean)? = null
-    /** A visible Dot room supersedes ordinary chat focus. */
-    @Volatile var phoneTeamFocus: ((PhoneFocusScope) -> Boolean)? = null
-    /** Explicit operation mode owns the phone only through its confirmed worker receipt. */
-    @Volatile var phoneWorkerFocus: ((PhoneFocusScope) -> Boolean)? = null
-    fun selectedPhoneFocus() = phoneWorkerFocus ?: phoneTeamFocus ?: phoneFocus
-
     /** Exact native browser owner from the authenticated Rust browser socket.
      * The App registry chooses a renderer using only this owner; no phone focus. */
     data class BrowserSessionOwner(

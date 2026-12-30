@@ -56,7 +56,6 @@ internal class ChatVoiceWorker(private val context: Context, private val scope: 
     @Volatile private var nativeTalk: Prepared? = null
     private var activeTurn: Turn? = null
     private var dispatch: Job? = null
-    private var focus: ((RuntimeBridgeHooks.PhoneFocusScope) -> Boolean)? = null
     @Volatile private var dispatchIdentity: Any? = null
 
     fun prewarm(request: Request, purpose: LocalVoiceWorkerHost.Purpose) {
@@ -111,7 +110,7 @@ internal class ChatVoiceWorker(private val context: Context, private val scope: 
         dispatchIdentity = identity
         dispatch = scope.launch {
             try {
-                val result = send(ready, purpose, request, input, identity, current, onText, onTier, directive, onActiveTool)
+                val result = send(ready, request, input, identity, current, onText, onTier, directive, onActiveTool)
                 if (dispatchIdentity === identity && current() && result.isBlank()) onFailed(null)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -138,7 +137,7 @@ internal class ChatVoiceWorker(private val context: Context, private val scope: 
         val ready = prepare(request, LocalVoiceWorkerHost.Purpose.OPERATION)
         dispatchIdentity = identity
         return try {
-            val text = send(ready, LocalVoiceWorkerHost.Purpose.OPERATION, request, input, identity, current, { _, _ -> }, {}, null, onActiveTool)
+            val text = send(ready, request, input, identity, current, { _, _ -> }, {}, null, onActiveTool)
             text.ifBlank { "No confirmed operation result." }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -149,7 +148,7 @@ internal class ChatVoiceWorker(private val context: Context, private val scope: 
         }
     }
 
-    private suspend fun send(ready: Deferred<Result<Prepared>>, purpose: LocalVoiceWorkerHost.Purpose,
+    private suspend fun send(ready: Deferred<Result<Prepared>>,
         request: Request, input: String, identity: Any, current: () -> Boolean,
         onText: (String, Boolean) -> Unit, onTier: (VoiceCallThinkingTier?) -> Unit, directive: String? = null,
         onActiveTool: (String?) -> Unit = {}): String {
@@ -164,13 +163,6 @@ internal class ChatVoiceWorker(private val context: Context, private val scope: 
         val id = UUID.randomUUID().toString()
         val turn = Turn(id, prepared, kotlinx.coroutines.currentCoroutineContext()[Job])
         activeTurn = turn
-        if (purpose == LocalVoiceWorkerHost.Purpose.OPERATION && prepared.worker.phone) {
-            // The device still enforces real system permission and its pause/stop state.
-            val owner = prepared.worker.focus
-            val binding: (RuntimeBridgeHooks.PhoneFocusScope) -> Boolean = { it == owner && dispatchIdentity === identity && current() && prepared.host.isCurrent() }
-            focus = binding
-            RuntimeBridgeHooks.phoneWorkerFocus = binding
-        }
         onTier(if (!prepared.worker.effortConfirmed) null else when (prepared.worker.effort.lowercase()) {
             "none", "off" -> VoiceCallThinkingTier.OFF
             "minimal", "low" -> VoiceCallThinkingTier.LOW
@@ -212,24 +204,16 @@ internal class ChatVoiceWorker(private val context: Context, private val scope: 
             if (activeTool != null) onActiveTool(null)
             if (activeTurn === turn) {
                 activeTurn = null
-                revokeFocus()
                 if (completed) cleanupScope.launch { runCatching { prepared.host.finish(id, cancel = false) } }
                 else cancel(turn)
             }
         }
     }
 
-    private fun revokeFocus() {
-        val owner = focus
-        focus = null
-        if (owner != null && RuntimeBridgeHooks.phoneWorkerFocus === owner) RuntimeBridgeHooks.phoneWorkerFocus = null
-    }
-
     fun revokeAdmission() { dispatchIdentity = null }
 
     fun stopTurn() {
         revokeAdmission()
-        revokeFocus()
         val turn = activeTurn
         activeTurn = null
         dispatch?.cancel()

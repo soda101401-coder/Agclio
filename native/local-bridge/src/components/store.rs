@@ -598,33 +598,6 @@ impl Store {
         self.activate(key)
     }
 
-    /// Remove older release directories for the same `(name, target)` after activating `key`,
-    /// keeping only the active version so updates do not accumulate stale releases on disk.
-    pub fn prune_other_versions(&self, key: &Key) -> io::Result<usize> {
-        let keep = self.release_dir(key)?;
-        let parent = keep
-            .parent()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid store path"))?;
-        checked_dir(&self.root)?;
-        checked_dir(&self.root.join(&key.name))?;
-        checked_dir(parent)?;
-        let mut removed = 0usize;
-        for entry in fs::read_dir(parent)? {
-            let Ok(entry) = entry else { continue; };
-            let name = entry.file_name();
-            let Some(name_str) = name.to_str() else { continue; };
-            if name_str == key.version || name_str == "active" || !is_valid_segment(name_str) {
-                continue;
-            }
-            let path = entry.path();
-            let Ok(meta) = fs::symlink_metadata(&path) else { continue; };
-            if meta.file_type().is_dir() && fs::remove_dir_all(&path).is_ok() {
-                removed += 1;
-            }
-        }
-        Ok(removed)
-    }
-
     pub fn inventory_target(&self, tool: &str, target: &str) -> ComponentTargetInventory {
         let target_dir = self.root.join(tool).join(target);
         if !is_valid_segment(target)

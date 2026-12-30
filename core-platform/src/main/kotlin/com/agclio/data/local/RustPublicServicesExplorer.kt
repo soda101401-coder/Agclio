@@ -93,6 +93,8 @@ internal fun RustPublicServices.chatFilePathImpl(context: Context, path: String,
             throw IOException("请切换到会话所属环境后打开私有文件。")
         return termuxHomePath(context, cleanInput)
     }
+    if (RuntimePrimaryStorage.isGuestPath(cleanInput))
+        return chatPrimaryStorageFile(cleanInput, RuntimePrimaryStorage.authorized(context))
     if (cleanInput.startsWith("/@agclio-guest/")) {
         val owner = guestPathPrefix(linux, persistenceHomeIdentity(context, linux)) + "/"
         if (!cleanInput.startsWith(owner)) throw IOException("文件不属于当前会话，请切回原会话后打开。")

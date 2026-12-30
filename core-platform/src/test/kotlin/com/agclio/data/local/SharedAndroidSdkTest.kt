@@ -25,7 +25,7 @@ class SharedAndroidSdkTest {
         return root.canonicalFile
     }
 
-    @Test fun sdkImportUsesZeroCopyReadOnlyStoreLinksAndPrunesLegacyCopies() {
+    @Test fun sdkImportUsesZeroCopyReadOnlyStoreLinksAndPreservesPinnedViews() {
         val store = File(temp.root, "components")
         val ubuntu = temp.newFolder("ubuntu")
         val debian = temp.newFolder("debian")
@@ -37,7 +37,7 @@ class SharedAndroidSdkTest {
             "build-tools/36.0.0/source.properties"))
         val platform = release(store, SharedTool.ANDROID_PLATFORM_36, "r1", emptyList())
         File(platform, SharedTool.ANDROID_PLATFORM_36.entryPath).setExecutable(false)
-        // Seed a legacy physical duplicate inside guest rootfs to verify automatic reclamation.
+        // A legacy component may still be referenced by an active build.
         val legacyCopy = File(ubuntu, "opt/agclio/sdk-components/android-platform-36/linux-arm64/r1/dummy").apply {
             parentFile!!.mkdirs()
             writeText("legacy-copy")
@@ -46,7 +46,7 @@ class SharedAndroidSdkTest {
         val view = SharedAndroidSdk.installFromStore(store, ubuntu)
         assertEquals(view, SharedAndroidSdk.localLayout(ubuntu, store))
         assertEquals(listOf(SharedTools.Mount(store.canonicalFile.absolutePath, SharedTools.STORE_GUEST_ROOT, pathEntry = "")), view.mounts)
-        assertFalse(legacyCopy.exists())
+        assertTrue(legacyCopy.exists())
         val aapt = File(view.hostRoot, "build-tools/36.0.0/aapt2")
         assertTrue(Files.isSymbolicLink(aapt.toPath()))
         assertEquals(
@@ -70,8 +70,9 @@ class SharedAndroidSdkTest {
             updated.cmakeToolchainArgument())
         assertEquals(updated, SharedAndroidSdk.localLayout(ubuntu, store))
         assertNotEquals(view.hostRoot, updated.hostRoot)
-        // Old view directory is pruned so stale SDK views do not accumulate.
-        assertFalse(view.hostRoot.exists())
+        // A running process retains its earlier ANDROID_HOME and NDK paths.
+        assertTrue(view.hostRoot.isDirectory)
+        assertTrue(Files.isSymbolicLink(File(view.hostRoot, "build-tools/36.0.0/aapt2").toPath()))
         assertEquals(updated, SharedAndroidSdk.localLayout(ubuntu, store))
         // Removing store invalidates zero-copy layout resolution.
         assertTrue(store.deleteRecursively())

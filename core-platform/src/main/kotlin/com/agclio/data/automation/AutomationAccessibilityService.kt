@@ -217,7 +217,7 @@ class AutomationAccessibilityService : AccessibilityService() {
     suspend fun gesture(path: Path, durationMs: Long): Boolean = suspendCancellableCoroutine { cont ->
         val stroke = GestureDescription.StrokeDescription(path, 0, durationMs.coerceIn(1, 60_000))
         val dispatched = dispatchGesture(
-            GestureDescription.Builder().addStroke(stroke).build(),
+            GestureDescription.Builder().setDisplayId(Display.DEFAULT_DISPLAY).addStroke(stroke).build(),
             object : GestureResultCallback() {
                 override fun onCompleted(gestureDescription: GestureDescription?) {
                     if (cont.isActive) cont.resume(true)

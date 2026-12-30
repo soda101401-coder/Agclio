@@ -483,8 +483,11 @@ sealed class WsServerFrame {
 
     @Serializable
     @SerialName("pong")
-    data class Pong(@SerialName("ts_ms") val tsMs: Long) : WsServerFrame()
+    data class Pong(@SerialName("ts_ms") val tsMs: Long, val synchronized: SessionSyncReceipt? = null) : WsServerFrame()
 }
+
+@Serializable
+data class SessionSyncReceipt(val key: SessionKey, val bridgeEpoch: Long, val revision: Long)
 
 /**
  * Pure reducer that applies a single versioned [SessionEventEnvelope] onto [this] snapshot.

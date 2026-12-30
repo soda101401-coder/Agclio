@@ -233,7 +233,7 @@
     }
 
     #[test]
-    fn zero_copy_guest_cli_import_links_store_and_prunes_legacy_copy() -> io::Result<()> {
+    fn zero_copy_guest_cli_import_preserves_pinned_generation() -> io::Result<()> {
         let temp = tempfile::tempdir()?;
         let store = Store::new(temp.path().join("components"));
         let home = temp.path().join("home");
@@ -258,7 +258,8 @@
         assert!(!legacy.reused);
         assert!(home.join(CLI_HOME).join("agy/1.6.4/01234567-1234-1234-1234-012345678900/package").is_dir());
 
-        // Import 1.6.5 in zero-copy mode: links directly to /opt/agclio/components and prunes 1.6.4 copy.
+        // Import 1.6.5 in zero-copy mode. The old generation remains usable
+        // until Android's verified, idle retirement removes it.
         let linked = import_cli(&store, "agy", ImportRequest {
             home: home.clone(),
             target: "linux-arm64".into(),
@@ -272,7 +273,7 @@
         let pkg = home.join(CLI_HOME).join("agy/1.6.5/01234567-1234-1234-1234-012345678901/package");
         assert!(fs::symlink_metadata(&pkg)?.file_type().is_symlink());
         assert_eq!(fs::read_link(&pkg)?, Path::new("/opt/agclio/components/agy/linux-arm64/1.6.5"));
-        assert!(!home.join(CLI_HOME).join("agy/1.6.4").exists());
+        assert_eq!(fs::read(home.join(&legacy.payload))?, b"old-agy");
 
         // Repeat import reuses the existing zero-copy symlink generation.
         let reused = import_cli(&store, "agy", ImportRequest {
@@ -286,5 +287,6 @@
         })?;
         assert!(reused.reused && !reused.activated);
         assert!(!home.join(CLI_HOME).join("agy/1.6.5/01234567-1234-1234-1234-012345678902").exists());
+        assert_eq!(fs::read(home.join(&legacy.payload))?, b"old-agy");
         Ok(())
     }

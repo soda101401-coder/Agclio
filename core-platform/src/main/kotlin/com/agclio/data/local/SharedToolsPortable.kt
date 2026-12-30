@@ -117,10 +117,8 @@ private suspend fun SharedTools.importPortableReleaseIntoGuest(
             verifyPortableNodeRuntime(app, runtime, guestReleaseDir, tool)
         }
         activateEnvironmentTool(app,distro,tool,importedVersion)
-        LinuxPreparationGate.withLock(app, distro) {
-            val guestRoot = LinuxEnvironmentManager.rootfs(app, distro).canonicalFile
-            ManagedCliProjection.pruneOtherReleases(File(guestRoot, "opt/agclio/kernel-tools/${tool.id}"), importedVersion)
-        }
+        // Activation changes only subsequent launch plans; existing processes
+        // keep the immutable versioned PATH they already received.
         importedVersion
     }
 }

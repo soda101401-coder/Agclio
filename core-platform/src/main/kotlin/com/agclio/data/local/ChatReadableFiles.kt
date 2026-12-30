@@ -35,3 +35,11 @@ internal fun chatPhoneFile(file: File, storage: File = File("/storage"), sdcard:
         throw ChatDocumentRequired(file.name, expected.path)
     return expected.path
 }
+
+/** Resolve the same authorized primary-storage mount used by the local Linux CLI. */
+internal fun chatPrimaryStorageFile(path: String, mapping: PrimaryStorageMapping?): String {
+    val file = mapping?.hostPath(path) ?: throw ChatDocumentRequired(File(path).name)
+    if (!file.canRead() || (!file.isFile && !file.isDirectory))
+        throw ChatDocumentRequired(file.name, file.path)
+    return file.path
+}

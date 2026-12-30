@@ -405,7 +405,6 @@ fn capture_dsh(store: &Store, request: CaptureRequest) -> io::Result<String> {
             if same {
                 if request.activate {
                     store.activate(&key)?;
-                    let _ = store.prune_other_versions(&key);
                 }
                 return Ok(key.version);
             }
@@ -418,7 +417,6 @@ fn capture_dsh(store: &Store, request: CaptureRequest) -> io::Result<String> {
                 }
                 if request.activate {
                     store.activate(&key)?;
-                    let _ = store.prune_other_versions(&key);
                 }
                 return Ok(key.version);
             }
@@ -434,7 +432,6 @@ fn capture_dsh(store: &Store, request: CaptureRequest) -> io::Result<String> {
         fs::rename(&package, &dest)?;
         if request.activate {
             store.activate(&key)?;
-            let _ = store.prune_other_versions(&key);
         }
         Ok(key.version)
     })();
@@ -537,46 +534,6 @@ fn alias_generation_dir(home: &Path, tool: &str, link: &Path) -> Option<PathBuf>
     Some(home.join(CLI_HOME).join(tool).join(ver).join(gen_id))
 }
 
-fn prune_inactive_generations(home: &Path, tool: &str, keep_generation: &Path) {
-    let tool_dir = home.join(CLI_HOME).join(tool);
-    if canonical_directory(&tool_dir).is_err() {
-        return;
-    }
-    let mut protected = std::collections::HashSet::new();
-    protected.insert(keep_generation.to_path_buf());
-    if let Ok(entries) = fs::read_dir(home.join(".local/bin")) {
-        for entry in entries.flatten() {
-            let Ok(link) = fs::read_link(entry.path()) else { continue };
-            if let Some(gen_dir) = alias_generation_dir(home, tool, &link) {
-                protected.insert(gen_dir);
-            }
-        }
-    }
-    let Ok(versions) = fs::read_dir(&tool_dir) else { return };
-    for ver_entry in versions.flatten() {
-        let ver_path = ver_entry.path();
-        if !ver_entry.file_type().is_ok_and(|k| k.is_dir())
-            || !ver_entry.file_name().to_str().is_some_and(is_valid_segment)
-        {
-            continue;
-        }
-        if let Ok(gens) = fs::read_dir(&ver_path) {
-            for gen_entry in gens.flatten() {
-                let gen_path = gen_entry.path();
-                if !gen_entry.file_type().is_ok_and(|k| k.is_dir())
-                    || !gen_entry.file_name().to_str().is_some_and(is_valid_segment)
-                {
-                    continue;
-                }
-                if !protected.contains(&gen_path) {
-                    let _ = fs::remove_dir_all(&gen_path);
-                }
-            }
-        }
-        let _ = fs::remove_dir(&ver_path);
-    }
-}
-
 fn activate_generation(home: &Path, tool: &str, executable: &Path) -> io::Result<()> {
     let bin = home.join(".local/bin");
     prepare_directory(&bin)?;
@@ -627,8 +584,9 @@ pub(super) fn import_cli(store: &Store, tool: &str, request: ImportRequest) -> i
 
     let versions = request.home.join(CLI_HOME).join(tool).join(version);
     let entry = Path::new(&request.entry);
-    // Zero-copy guest link: point the generation package directly at the shared read-only store mount
-    // and reclaim stale legacy copies instead of duplicating 100+ MB binaries per container.
+    // Zero-copy guest link: point the generation package directly at the shared read-only store mount.
+    // Do not retire pinned generations here; Android's ManagedCliStorage does
+    // that after verified activation under the exclusive environment lease.
     if request.termux.is_none() {
         if let Some(guest_store) = request.store_guest_root.as_deref() {
             if !guest_store.starts_with('/') || guest_store.contains('\0')
@@ -645,7 +603,6 @@ pub(super) fn import_cli(store: &Store, tool: &str, request: ImportRequest) -> i
                         && fs::symlink_metadata(&pkg).is_ok_and(|m| m.file_type().is_symlink())
                         && fs::read_link(&pkg).ok().as_ref() == Some(&expected_link)
                     {
-                        prune_inactive_generations(&request.home, tool, &gen_dir);
                         return Ok(ImportedCli {
                             version: version.to_owned(),
                             reused: true,
@@ -668,7 +625,6 @@ pub(super) fn import_cli(store: &Store, tool: &str, request: ImportRequest) -> i
                 let _ = fs::remove_dir_all(&generation);
                 return Err(error);
             }
-            prune_inactive_generations(&request.home, tool, &generation);
             return Ok(ImportedCli {
                 version: version.to_owned(),
                 reused: false,

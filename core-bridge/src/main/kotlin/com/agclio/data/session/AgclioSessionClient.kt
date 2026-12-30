@@ -857,6 +857,8 @@ class SessionStream internal constructor(initialKey: SessionKey, base: SessionSn
     private var terminated = false
     private val _snapshot = MutableStateFlow<SessionSnapshot?>(base?.takeIf { it.key == initialKey })
     private val _connected = MutableStateFlow(false)
+    private val _observationLive = MutableStateFlow(false)
+    private var resyncPending = false
     private val _lastError = MutableStateFlow<String?>(null)
     private val _disconnect = MutableStateFlow<StreamDisconnect?>(null)
     private val _healthyFrames = MutableStateFlow(0L)
@@ -868,6 +870,7 @@ class SessionStream internal constructor(initialKey: SessionKey, base: SessionSn
 
     val snapshot: StateFlow<SessionSnapshot?> = _snapshot.asStateFlow()
     val connected: StateFlow<Boolean> = _connected.asStateFlow()
+    internal val observationLive: StateFlow<Boolean> = _observationLive.asStateFlow()
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
     val disconnect: StateFlow<StreamDisconnect?> = _disconnect.asStateFlow()
     val healthyFrames: StateFlow<Long> = _healthyFrames.asStateFlow()
@@ -934,6 +937,8 @@ class SessionStream internal constructor(initialKey: SessionKey, base: SessionSn
             if (selectedKey != nextKey) {
                 selectedKey = nextKey
                 _snapshot.value = null
+                _observationLive.value = false
+                resyncPending = false
             }
             socket?.send(text) == true
         }
@@ -955,8 +960,15 @@ class SessionStream internal constructor(initialKey: SessionKey, base: SessionSn
         closed = true
         socket = null
         _connected.value = false
+        _observationLive.value = false
         if (message != null) _lastError.value = message
         _disconnect.value = StreamDisconnect(code = code, message = message, retryable = retryable, requiresFullSnapshot = requiresFullSnapshot)
+    }
+
+    private fun requireResyncLocked() {
+        resyncPending = true
+        _observationLive.value = false
+        _resyncRequests.tryEmit(selectedKey)
     }
 
     internal val listener = object : WebSocketListener() {
@@ -977,7 +989,7 @@ class SessionStream internal constructor(initialKey: SessionKey, base: SessionSn
                     if (!isCurrentSocketLocked(webSocket)) return
                     android.util.Log.w("AgclioSessionClient", "Malformed WS frame (${err.javaClass.simpleName}): ${err.message}")
                     _lastError.value = "Session stream decode error"
-                    _resyncRequests.tryEmit(selectedKey)
+                    requireResyncLocked()
                 }
                 return
             }
@@ -994,6 +1006,8 @@ class SessionStream internal constructor(initialKey: SessionKey, base: SessionSn
                             frame.snapshot.bridgeEpoch != cur.bridgeEpoch
                         if (cur != null && cur.key == expectedKey && !epochChanged && frame.snapshot.revision < cur.revision) return
                         _snapshot.value = frame.snapshot
+                        resyncPending = false
+                        _observationLive.value = true
                         _healthyFrames.value = _healthyFrames.value + 1L
                     }
                     is WsServerFrame.Resync -> {
@@ -1008,6 +1022,8 @@ class SessionStream internal constructor(initialKey: SessionKey, base: SessionSn
                             frame.snapshot.bridgeEpoch != cur.bridgeEpoch
                         if (cur != null && cur.key == expectedKey && !epochChanged && frame.snapshot.revision < cur.revision) return
                         _snapshot.value = frame.snapshot
+                        resyncPending = false
+                        _observationLive.value = true
                         _healthyFrames.value = _healthyFrames.value + 1L
                     }
                     is WsServerFrame.Delta -> {
@@ -1015,7 +1031,7 @@ class SessionStream internal constructor(initialKey: SessionKey, base: SessionSn
                         val base = _snapshot.value?.takeIf { it.key == expectedKey }
                         if (base == null) {
                             // Never fabricate an empty base for an incremental delta; request full snapshot resync.
-                            _resyncRequests.tryEmit(expectedKey)
+                            requireResyncLocked()
                             return
                         }
                         val epochChanged = frame.event.bridgeEpoch != 0L &&
@@ -1023,7 +1039,7 @@ class SessionStream internal constructor(initialKey: SessionKey, base: SessionSn
                             frame.event.bridgeEpoch != base.bridgeEpoch
                         if (epochChanged) {
                             _snapshot.value = null
-                            _resyncRequests.tryEmit(expectedKey)
+                            requireResyncLocked()
                             return
                         }
                         if (frame.event.revision <= base.revision) {
@@ -1032,14 +1048,24 @@ class SessionStream internal constructor(initialKey: SessionKey, base: SessionSn
                         }
                         if (base.revision > 0L && frame.event.revision > base.revision + 1L) {
                             // Revision gap detected; refetch authoritative snapshot before applying further deltas.
-                            _resyncRequests.tryEmit(expectedKey)
+                            requireResyncLocked()
                             return
                         }
                         _snapshot.value = base.applyEnvelope(frame.event)
+                        if (!resyncPending) _observationLive.value = true
                         _healthyFrames.value = _healthyFrames.value + 1L
                     }
                     is WsServerFrame.Error -> _lastError.value = frame.message
-                    is WsServerFrame.Pong -> _healthyFrames.value = _healthyFrames.value + 1L
+                    is WsServerFrame.Pong -> {
+                        _healthyFrames.value = _healthyFrames.value + 1L
+                        frame.synchronized?.takeIf { it.key == expectedKey }?.let { receipt ->
+                            val base = _snapshot.value
+                            if (!resyncPending && base?.key == receipt.key &&
+                                base.bridgeEpoch == receipt.bridgeEpoch && base.revision == receipt.revision) {
+                                _observationLive.value = true
+                            } else requireResyncLocked()
+                        }
+                    }
                 }
             }
         }
@@ -1087,6 +1113,7 @@ class SessionStream internal constructor(initialKey: SessionKey, base: SessionSn
             closed = true
             terminated = true
             _connected.value = false
+            _observationLive.value = false
             socket.also { socket = null }
         }
         detached?.close(1000, "closed")

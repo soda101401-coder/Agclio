@@ -40,7 +40,7 @@ internal fun ExperimentalPhoneSettings() {
     val muteAudio by session.muteAudioState.collectAsStateWithLifecycle()
     val state by session.state.collectAsStateWithLifecycle()
     val ready = state as? State.Ready
-    val status = when (val actual = state) {
+    val status = if (!enabled) stringResource(R.string.phone_experiment_disabled) else when (val actual = state) {
         State.Idle -> stringResource(
             if (enabled) R.string.phone_experiment_idle_enabled else R.string.phone_experiment_disabled,
         )

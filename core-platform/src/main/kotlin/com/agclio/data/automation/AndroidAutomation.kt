@@ -3,6 +3,7 @@
 package com.agclio.data.automation
 
 import android.accessibilityservice.AccessibilityService
+import android.app.ActivityOptions
 import android.app.KeyguardManager
 import android.content.ComponentName
 import android.content.Context
@@ -16,6 +17,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.WindowManager
+import android.view.Display
 import android.view.accessibility.AccessibilityNodeInfo
 import com.agclio.data.adb.AdbConnectManager
 import kotlinx.coroutines.Dispatchers
@@ -150,7 +152,7 @@ object AndroidAutomation {
         notReadyMessage(context)?.let { return error(it) }
         val svc = AutomationAccessibilityService.instance ?: return error(notReadyMessage(context) ?: "Accessibility service not running")
         if (currentAutomaticRead != null && name != "android_get_ui_tree") return error("Read capability only.")
-        val foregroundAdmitted = com.agclio.data.automation.background.ExperimentalPhoneAutomation.foregroundScope(admitted) ?: return error("Independent display selected; this connection cannot operate it. Use its scoped phone connection if supported; otherwise stop and report the limitation. Do not substitute shell, ADB, Shizuku input or main-screen actions.")
+        val foregroundAdmitted = com.agclio.data.automation.background.ExperimentalPhoneAutomation.foregroundScope(admitted) ?: return error("Independent display selected; this connection cannot operate it. Use its scoped phone connection if supported; otherwise ask the user to turn off Background phone control to use the main screen. Do not substitute shell, ADB, Shizuku input or main-screen actions.")
         return try {
             AutomationControl.execute(svc, name, foregroundAdmitted) { checkActive, generation ->
                 if (name == "android_batch") return@execute prepareBatch(svc, args, generation, foregroundAdmitted).execute()
@@ -665,6 +667,26 @@ object AndroidAutomation {
         return text("Scrolled $direction.")
     }
 
+    private fun mainDisplayLaunchOptions(): Bundle = ActivityOptions.makeBasic()
+        .setLaunchDisplayId(Display.DEFAULT_DISPLAY).toBundle()
+
+    // performGlobalAction has no display argument. While the old secondary
+    // display is still being released, do not claim a screen-specific global
+    // action succeeded when Android reports another focused display.
+    internal fun mainGlobalActionTargetKnown(svc: AutomationAccessibilityService): Boolean {
+        if (!com.agclio.data.automation.background.ExperimentalPhoneSession.hasUnconfirmedDisplay) return true
+        val displays = svc.windowsOnAllDisplays
+        val focused = mutableSetOf<Int>()
+        for (i in 0 until displays.size()) {
+            for (window in displays.valueAt(i)) {
+                if (window.isFocused) focused.add(window.displayId)
+                @Suppress("DEPRECATION")
+                window.recycle()
+            }
+        }
+        return focused == setOf(Display.DEFAULT_DISPLAY)
+    }
+
     private suspend fun globalAction(svc: AutomationAccessibilityService, action: String): JSONObject {
         val code = when (action) {
             "back" -> AccessibilityService.GLOBAL_ACTION_BACK
@@ -678,6 +700,7 @@ object AndroidAutomation {
                 else return error("lock_screen needs Android 9+")
             else -> return error("Unknown action $action")
         }
+        if (!mainGlobalActionTargetKnown(svc)) return error("Android has not confirmed the main-screen focus. Tap the main screen and try again.")
         if (!svc.performGlobalAction(code)) return error("Android refused $action.")
         svc.awaitIdle()
         return text("Done: $action. ${foreground(svc)}")
@@ -709,7 +732,7 @@ object AndroidAutomation {
         val intent = context.packageManager.getLaunchIntentForPackage(pkg)
             ?: return error("$pkg isn't installed or can't be opened.")
         // Started from the accessibility service, which Android lets open activities from the background
-        svc.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        svc.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), mainDisplayLaunchOptions())
         svc.awaitIdle(500, 4_000)
         return text(PhoneAppMemory.withNotes(context, pkg, "main:$pkg", "Opened $pkg. ${foreground(svc)}", force = true))
     }
@@ -719,7 +742,7 @@ object AndroidAutomation {
             return error(e.message.orEmpty())
         }
         return try {
-            svc.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            svc.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), mainDisplayLaunchOptions())
             svc.awaitIdle(500, 4_000)
             text("Started. ${foreground(svc)}")
         } catch (e: android.content.ActivityNotFoundException) {
@@ -761,14 +784,14 @@ object AndroidAutomation {
             else -> null
         }
         val handled = when {
-            global != null && svc.performGlobalAction(global) -> true
+            global != null && mainGlobalActionTargetKnown(svc) && svc.performGlobalAction(global) -> true
             AutomationEditor.sendKeyChord(svc, raw, svc.resolveSafeTarget(allowSelfPackage = true)) -> true
             else -> false
         }
         if (!handled) {
             if (!Regex("^[A-Z0-9_]+$").matches(name)) return error("Key chord \"$key\" requires a focused editor.")
             val code = if (name.all(Char::isDigit)) name else "KEYCODE_$name"
-            val result = AutomationShell.run(svc, "input keyevent $code", 15) ?: return error(ADB_NEEDED)
+            val result = AutomationShell.run(svc, "input -d ${Display.DEFAULT_DISPLAY} keyevent $code", 15) ?: return error(ADB_NEEDED)
             if (result.code != 0) return error(result.output.ifBlank { "input keyevent failed" })
         }
         svc.awaitIdle()
@@ -785,7 +808,7 @@ object AndroidAutomation {
                 else error(out.ifBlank { "pm uninstall failed" })
         }
         @Suppress("DEPRECATION")
-        svc.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        svc.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), mainDisplayLaunchOptions())
         svc.awaitIdle(500, 3_000)
         return text("ADB isn't connected, so Android's uninstall dialog is open for $pkg. Read the UI tree and tap OK/Uninstall to confirm.")
     }

@@ -1,14 +1,14 @@
 <resources>
     <string name="phone_experiment_title">后台手机操控</string>
-    <string name="phone_experiment_disabled">未开启 · 正常手机操控</string>
+    <string name="phone_experiment_disabled">已关闭 · 使用主屏操控</string>
     <string name="phone_experiment_idle_enabled">副屏已停止 · 关闭后可重新开启</string>
     <string name="phone_experiment_starting">正在创建副屏…</string>
-    <string name="phone_experiment_failed">无法启动副屏</string>
+    <string name="phone_experiment_failed">副屏不可用 · 关闭开关即可使用主屏</string>
     <string name="phone_experiment_ready">副屏 %1$d · %2$d × %3$d</string>
     <string name="phone_experiment_limited">受限 · 副屏 %1$d · %2$d × %3$d</string>
     <string name="phone_experiment_waiting_target">等待 Agent 启动应用</string>
     <string name="phone_experiment_target">%1$s · %2$s</string>
-    <string name="phone_experiment_note">开启后，手机操控将使用独立副屏，遵循现有 Android 系统权限。关闭开关即释放副屏并恢复主屏操控。副屏不可用时不会自动回退至主屏。</string>
+    <string name="phone_experiment_note">开启后，手机操控将使用独立副屏，遵循现有 Android 系统权限。关闭开关即切回主屏操控，并释放副屏。副屏不可用时不会自动回退至主屏。</string>
     <string name="phone_experiment_preview">实时副屏预览</string>
     <string name="phone_experiment_mute_title">副屏应用静音</string>
     <string name="phone_experiment_mute_on">已开启 · 副屏应用异步静音，关闭或切回主屏自动恢复</string>

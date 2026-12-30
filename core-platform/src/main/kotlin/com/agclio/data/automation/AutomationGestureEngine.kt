@@ -195,7 +195,7 @@ class AutomationGestureEngine(
     }
 
     private fun dispatchStroke(stroke: StrokeDescription, done: (Boolean) -> Unit) {
-        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        val gesture = GestureDescription.Builder().setDisplayId(android.view.Display.DEFAULT_DISPLAY).addStroke(stroke).build()
         val callback = object : AccessibilityService.GestureResultCallback() {
             override fun onCompleted(description: GestureDescription?) = done(true)
             override fun onCancelled(description: GestureDescription?) = done(false)

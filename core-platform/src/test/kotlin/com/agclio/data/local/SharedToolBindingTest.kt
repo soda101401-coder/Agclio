@@ -159,7 +159,7 @@ class SharedToolBindingTest {
         assertEquals("2.3.0", version(alias.toFile()))
     }
 
-    @Test fun zeroCopyLinkReplacesLegacyCopyAndPrunesOldVersions() {
+    @Test fun zeroCopyLinkReplacesSelectedCopyAndKeepsOlderPath() {
         val store = File(temp.root, "components")
         val ubuntu = temp.newFolder("ubuntu-zero")
         val v1 = release(store, "v1.0.0")
@@ -173,11 +173,10 @@ class SharedToolBindingTest {
 
         ManagedCliProjection.linkRelease(ubuntu.canonicalFile, store, v2, legacyV2, SharedTool.NODE.entryPath)
         File(toolDir, "selected").writeText("v2.0.0")
-        ManagedCliProjection.pruneOtherReleases(toolDir, "v2.0.0")
 
         assertTrue(Files.isSymbolicLink(legacyV2.toPath()))
         assertEquals("${SharedTools.STORE_GUEST_ROOT}/node/linux-arm64/v2.0.0", Files.readSymbolicLink(legacyV2.toPath()).toString())
-        assertFalse(legacyV1.exists())
+        assertTrue(File(legacyV1, SharedTool.NODE.entryPath).canExecute())
         assertEquals(v2.canonicalFile, SharedTools.localPortableRelease(ubuntu, SharedTool.NODE, store))
         val bound = SharedTools.binding(store, LinuxTerminalRuntime.UBUNTU, LinuxExecPolicy.DEFAULT, guestRoot = ubuntu)
         assertEquals("/opt/agclio/kernel-tools/node/v2.0.0/bin:/usr/bin", bound.path("/usr/bin"))

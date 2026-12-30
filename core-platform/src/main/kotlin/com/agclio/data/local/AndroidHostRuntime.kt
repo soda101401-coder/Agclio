@@ -45,8 +45,9 @@ object AndroidHostRuntime {
 
     internal fun terminalLaunch(context: Context, requestedDirectory: String?): LocalPtyLaunch {
         check(available()) { "Android system shell unavailable" }
-        val cwd = requestedDirectory?.let(::File)?.takeIf { it.isAbsolute && it.isDirectory && it.canExecute() }
-            ?: context.filesDir
+        val cwd = RuntimeProjectPaths.hostTerminalDirectory(requestedDirectory, context.filesDir,
+            projectPath = { RuntimeEnvironments.hostProjectPath(context, it) },
+            primaryStorage = { RuntimePrimaryStorage.authorized(context) })
         return LocalPtyLaunch(SHELL, cwd.absolutePath, arrayOf("sh", "-i"),
             environment(context).map { "${it.key}=${it.value}" }.toTypedArray())
     }

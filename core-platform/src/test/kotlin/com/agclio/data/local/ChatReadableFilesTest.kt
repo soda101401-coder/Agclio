@@ -45,4 +45,25 @@ class ChatReadableFilesTest {
             assertNull(redirected.phonePath)
         } finally { temp.deleteRecursively() }
     }
+    @Test fun agentPrimaryStorageLinksOpenActualPhoneFileOrExistingPicker() {
+        val temp = Files.createTempDirectory("chat-primary").toFile().canonicalFile
+        try {
+            val public = temp.resolve("storage").apply { mkdir() }
+            val output = public.resolve("Download/final clip.mp4").apply { parentFile.mkdirs(); writeText("sample") }
+            val guest = "/mnt/android/sdcard/Download/final clip.mp4"
+            val mapping = PrimaryStorageMapping(public)
+            assertEquals(output.path, chatPrimaryStorageFile(guest, mapping))
+            assertEquals(output.parentFile.path, chatPrimaryStorageFile("/mnt/android/sdcard/Download", mapping))
+            assertNull(assertThrows(ChatDocumentRequired::class.java) { chatPrimaryStorageFile(guest, null) }.phonePath)
+            Files.createSymbolicLink(public.resolve("escape").toPath(), temp.toPath())
+            assertNull(assertThrows(ChatDocumentRequired::class.java) {
+                chatPrimaryStorageFile("/mnt/android/sdcard/escape", mapping)
+            }.phonePath)
+            Files.delete(public.resolve("escape").toPath())
+            output.delete()
+            assertEquals(output.path, assertThrows(ChatDocumentRequired::class.java) {
+                chatPrimaryStorageFile(guest, mapping)
+            }.phonePath)
+        } finally { temp.deleteRecursively() }
+    }
 }

@@ -5,6 +5,9 @@ import okhttp3.WebSocket
 import okio.ByteString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
+import okhttp3.Protocol
+import okhttp3.Response
 import org.junit.Test
 
 class SessionStreamIntegrityTest {
@@ -45,6 +48,41 @@ class SessionStreamIntegrityTest {
         assertTrue(stream.disconnect.value?.retryable == true)
         assertTrue(stream.disconnect.value?.requiresFullSnapshot == true)
         assertEquals("known", stream.snapshot.value?.messages?.first()?.text)
+    }
+
+    @Test
+    fun emptyReplayRequiresExactSynchronizationReceiptNotSocketOpenOrBarePong() {
+        val base = snapshot(rev = 3, text = "known")
+        val stream = SessionStream(key, base)
+        val ws = FakeWebSocket()
+        stream.attach(ws)
+        stream.listener.onOpen(ws, Response.Builder().request(ws.request()).protocol(Protocol.HTTP_1_1)
+            .code(101).message("Switching Protocols").build())
+        fun frame(value: WsServerFrame) = stream.listener.onMessage(ws,
+            SessionRuntimeJson.encodeToString(WsServerFrame.serializer(), value))
+        assertTrue(stream.connected.value)
+        assertFalse(stream.observationLive.value)
+        frame(WsServerFrame.Pong(1))
+        assertFalse(stream.observationLive.value)
+        frame(WsServerFrame.Pong(2, SessionSyncReceipt(key.copy(conversationId = "other"), 1, 3)))
+        assertFalse(stream.observationLive.value)
+        frame(WsServerFrame.Pong(3, SessionSyncReceipt(key, 1, 3)))
+        assertTrue(stream.observationLive.value)
+        stream.listener.onClosed(ws, 1001, "closed")
+        assertFalse(stream.observationLive.value)
+        assertEquals(base, stream.snapshot.value)
+    }
+
+    @Test
+    fun staleReplayReceiptCannotMakePreviousRevisionLive() {
+        val stream = SessionStream(key, snapshot(rev = 3, text = "known"))
+        val ws = FakeWebSocket()
+        stream.attach(ws)
+        stream.listener.onMessage(ws, SessionRuntimeJson.encodeToString(WsServerFrame.serializer(),
+            WsServerFrame.Pong(1, SessionSyncReceipt(key, 2, 3))))
+        assertFalse(stream.observationLive.value)
+        assertEquals(listOf(key), stream.resyncRequests.replayCache)
+        stream.close()
     }
 
     private class FakeWebSocket : WebSocket {

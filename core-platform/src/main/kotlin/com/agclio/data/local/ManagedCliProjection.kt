@@ -19,8 +19,8 @@ import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 internal object ManagedCliProjection {
     private val segment = Regex("[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}")
 
-    /** Multi-file release: stage a guest-owned copy without following links or
-     * exposing writable mounts of the shared component store. */
+    /** Multi-file release: publish a versioned link to the shared read-only
+     * store; a guest's selected version is independent of repository active. */
     fun prepareRelease(context: Context, distro: LinuxTerminalRuntime, mount: SharedTools.Mount,
                        id: String, entry: String): String = LinuxPreparationGate.withLock(context, distro) {
         val release = File(mount.source)
@@ -88,23 +88,6 @@ internal object ManagedCliProjection {
             Files.deleteIfExists(stage)
             if (retired != null && Files.notExists(targetPath, NOFOLLOW_LINKS)) {
                 runCatching { Files.move(retired, targetPath, ATOMIC_MOVE) }
-            }
-        }
-    }
-
-    /** Remove stale older versions (symlinks or legacy physical copies) in a guest tool directory. */
-    internal fun pruneOtherReleases(toolDir: File, keepVersion: String) {
-        if (!toolDir.isDirectory || Files.isSymbolicLink(toolDir.toPath())) return
-        val dirCanon = toolDir.canonicalFile
-        if (dirCanon != toolDir.absoluteFile) return
-        dirCanon.listFiles().orEmpty().forEach { entry ->
-            val name = entry.name
-            if (name == keepVersion || name == "selected" || name.startsWith(".")) return@forEach
-            val path = entry.toPath()
-            if (Files.isSymbolicLink(path)) {
-                Files.deleteIfExists(path)
-            } else if (Files.isDirectory(path, NOFOLLOW_LINKS)) {
-                entry.deleteRecursively()
             }
         }
     }
