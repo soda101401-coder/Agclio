@@ -1037,6 +1037,7 @@ class RustAgentChatBackend(
         onQueued: (String) -> Boolean = { false },
         queueDisplayText:String = "",
         globalContext: JsonObject? = null,
+        expectedTurnId: String? = null,
     ): Boolean {
         val text = if (nativeSlashName == null) content.trim() else content
         if (text.isEmpty() && attachments.isEmpty()) return false
@@ -1394,6 +1395,8 @@ class RustAgentChatBackend(
                         else turnConfigParams(turnModel))
                         .withDraftNativeControls(controlsToSend).withNativeDeliveryId(provider, echoId)
                         .withHostResources().withComposer(sendingFirstTurn)
+                        .let { params -> if (expectedTurnId == null || provider != ProviderId.CODEX || deliveryMode != "steer") params
+                            else JsonObject(params + ("expectedTurnId" to JsonPrimitive(expectedTurnId))) }
                         .let { params -> if (voiceTxnId == null) params else JsonObject(params + ("agclioVoiceTxn" to JsonPrimitive(voiceTxnId))) },
                     clientTxnId = clientTxnId,
                     deliveryMode = deliveryMode,

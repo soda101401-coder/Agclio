@@ -36,7 +36,8 @@ internal fun ConfigOption.nativeComposerChoiceValue(choiceId:String):JsonElement
 internal fun SessionSnapshot.canSteerNow(
     capabilities: ProviderCapabilities? = null,
 ): Boolean {
-    if (runState.phase != RunPhase.RUNNING) return false
+    if (runState.phase != RunPhase.RUNNING ||
+        (key.provider == ProviderId.CODEX && runState.activeTurnId.isNullOrBlank())) return false
     val current = capabilities?.takeIf { it.provider == key.provider }
     if (key.provider == ProviderId.ACP) {
         val ext = nativeExt as? JsonObject
@@ -54,7 +55,9 @@ internal fun SessionSnapshot.canSteerNow(
 internal fun SessionSnapshot.canQueueNow(
     capabilities: ProviderCapabilities? = null,
 ): Boolean {
-    if (runState.phase != RunPhase.RUNNING) return false
+    val waitingCodex = key.provider == ProviderId.CODEX && runState.phase == RunPhase.WAITING_APPROVAL &&
+        !runState.activeTurnId.isNullOrBlank()
+    if (runState.phase != RunPhase.RUNNING && !waitingCodex) return false
     val current = capabilities?.takeIf { it.provider == key.provider }
     return current?.supportsQueue ?: when (key.provider) {
         ProviderId.CODEX, ProviderId.CLAUDE,
@@ -185,7 +188,8 @@ internal fun SessionSnapshot.projectChatControls(
         commands = commands,
         approval = if (provider == ProviderId.ACP) pendingApprovals.firstNotNullOfOrNull { it.toAcpPermission() }
             else pendingApprovals.firstOrNull()?.toAgentApproval(),
-        canSteer = (runState.phase == RunPhase.RUNNING && canonicalMeta.canSteer) || canSteerNow(capabilities),
+        canSteer = (runState.phase == RunPhase.RUNNING && canonicalMeta.canSteer &&
+            (provider != ProviderId.CODEX || !runState.activeTurnId.isNullOrBlank())) || canSteerNow(capabilities),
         canQueue = canQueueNow(capabilities),
         queuedCount = canonicalMeta.queuedCount.coerceAtLeast(0),
         canSend = runState.phase != RunPhase.CANCELLING,

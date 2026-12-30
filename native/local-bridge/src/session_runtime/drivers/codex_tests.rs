@@ -799,3 +799,6 @@ async fn generic_revert_calls_only_the_native_boundary_method() {
     assert_eq!(rows[1].0, "thread/turns/list");
     assert_eq!(rows[2], ("thread/revert".to_owned(),json!({"threadId":"thread","beforeTurnId":"earlier"})));
 }
+
+#[path = "codex_supplement_tests.rs"]
+mod supplement;

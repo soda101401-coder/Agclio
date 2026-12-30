@@ -87,6 +87,8 @@ internal fun ChatViewModel.currentSendOrigin(conv: Conversation? = store.current
         draftSessionId = conv?.takeIf { it.id.isBlank() }?.sessionId,
         pendingIsDraft = conv == null || conv.id.isBlank() || backendRegistry.rustBackendFor(conv)?.isDraft(conv.id) == true || isAcpDraftId(conv.id),
         // Keep the persisted draft digest layout stable for supported providers.
+        nativeTurnId = focusedRustSnapshots.replayCache.lastOrNull()
+            ?.takeIf { it.key == chatSessionKeyFor(conv) }?.runState?.activeTurnId,
         pendingDraftWorkspace = pendingScopeDigest(listOf(conv?.workspaceUri.orEmpty(), "", "", conv?.cloudProjectId.orEmpty())),
         pendingAuthFence = when {
             AuthPreferences.isRemoteEndpoint() -> pendingScopeDigest(listOf(AuthPreferences.currentSecurityToken, AuthPreferences.edgeHeader()?.first.orEmpty(), AuthPreferences.edgeHeader()?.second.orEmpty()))
@@ -412,6 +414,8 @@ internal fun ChatViewModel.sendNow(
         content = prompt,
         attachments = batchAttachments,
         deliveryMode = deliveryMode.takeUnless { origin.acpProvider != null },
+        expectedTurnId = if (origin.agent == AgentKind.CODEX && origin.acpProvider == null && deliveryMode == "steer")
+            origin.nativeTurnId.orEmpty() else null,
         nativeSlashName = nativeName,
         voiceTxnId = voiceTurn?.transactionId,
         onVoiceBound = voiceTurn?.onBound ?: {},

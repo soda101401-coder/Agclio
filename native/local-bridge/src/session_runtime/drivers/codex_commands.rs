@@ -592,36 +592,55 @@ impl ProviderDriver for CodexDriver {
                 return Ok(json!({"accepted":true,"wakeConfirmed":wake,"receiptId":receipt}));
             }
             let running_turn = self.store.inspect_snapshot(key, |s| {
-                (s.run_state.phase == RunPhase::Running, s.run_state.active_turn_id.clone())
+                (s.run_state.phase, s.run_state.active_turn_id.clone())
             });
-            let is_running = running_turn.as_ref().is_some_and(|(running, _)| *running);
+            let active = running_turn.as_ref().is_some_and(|(phase, _)| {
+                matches!(phase, RunPhase::Starting | RunPhase::Running | RunPhase::WaitingApproval | RunPhase::Cancelling)
+            });
             let delivery_mode = params["deliveryMode"].as_str();
             let wants_steer = delivery_mode == Some("steer") || params["steer"].as_bool().unwrap_or(false);
-            let wants_queue = delivery_mode == Some("followUp") || (is_running && !wants_steer);
-            if is_running && wants_steer {
-                if let Some(expected_turn_id) = running_turn.and_then(|(_, tid)| tid).filter(|s| !s.is_empty()) {
-                    let limit = Duration::from_millis(timeout_ms.unwrap_or(120_000).clamp(1, 600_000));
-                    let reply = self.rpc(ctx, "turn/steer", json!({
-                        "threadId": key.conversation_id,
-                        "expectedTurnId": expected_turn_id,
-                        "input": inputs,
-                    }), limit).await?;
-                    extract_rpc_result(&reply)?;
-                    return Ok(reply);
+            let wants_queue = delivery_mode == Some("followUp") || (active && !wants_steer);
+            let client_id = params["clientUserMessageId"].as_str()
+                .filter(|id| !id.is_empty()).or_else(|| params["clientTxnId"].as_str().filter(|id| !id.is_empty()));
+            if wants_steer {
+                // An explicit same-turn input must never become a fresh turn on a race.
+                let expected_turn_id = running_turn.as_ref()
+                    .filter(|(phase, _)| matches!(phase, RunPhase::Running | RunPhase::WaitingApproval))
+                    .and_then(|(_, id)| id.as_deref()).filter(|id| !id.is_empty())
+                    .ok_or_else(|| DriverError::conflict("Codex active turn changed; send a new message or queue a follow-up"))?;
+                if params.get("expectedTurnId").is_some_and(|id| id.as_str() != Some(expected_turn_id)) {
+                    return Err(DriverError::conflict("Codex steering target turn changed before dispatch"));
                 }
+                let limit = Duration::from_millis(timeout_ms.unwrap_or(120_000).clamp(1, 600_000));
+                let mut steer = json!({
+                    "threadId": key.conversation_id,
+                    "expectedTurnId": expected_turn_id,
+                    "input": inputs,
+                });
+                if let Some(id) = client_id { steer["clientUserMessageId"] = json!(id); }
+                let reply = self.rpc(ctx, "turn/steer", steer, limit).await?;
+                let result = extract_rpc_result(&reply)?;
+                if result["turnId"].as_str() != Some(expected_turn_id) {
+                    return Err(DriverError::internal("Codex native steering delivery is unconfirmed"));
+                }
+                return Ok(reply);
             }
-            if is_running && wants_queue {
+            if wants_queue {
+                // Native queue remains queue even if the previous turn ended.
                 let limit = Duration::from_millis(timeout_ms.unwrap_or(30_000).clamp(1, 600_000));
                 let mut q_params = json!({
                     "threadId": key.conversation_id,
                     "input": inputs,
                 });
-                if let Some(cid) = params["clientUserMessageId"].as_str().filter(|s| !s.is_empty()) {
-                    q_params["clientUserMessageId"] = json!(cid);
-                }
+                if let Some(id) = client_id { q_params["clientUserMessageId"] = json!(id); }
                 let queued = self.rpc(ctx, "thread/queue/add", q_params, limit).await?;
-                extract_rpc_result(&queued)?;
-                return Ok(json!({ "accepted": true, "queued": true }));
+                let result = extract_rpc_result(&queued)?;
+                let submission = &result["queuedSubmission"];
+                if !submission["id"].as_str().is_some_and(|id| !id.is_empty()) ||
+                    client_id.is_some_and(|id| submission["clientUserMessageId"].as_str() != Some(id)) {
+                    return Err(DriverError::internal("Codex native follow-up queue delivery is unconfirmed"));
+                }
+                return Ok(json!({ "accepted": true, "queued": true, "queuedSubmissionId": submission["id"] }));
             }
             // Flush any settings changed while Codex was sleeping before starting the turn.
             let pending_before = self

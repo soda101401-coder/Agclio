@@ -722,6 +722,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
         val pendingDraftWorkspace: String = "",
         val pendingAuthFence: String = "",
         val workingDirectory: String? = null,
+        val nativeTurnId: String? = null,
     ) {
         fun snapshot() = SendOriginSnapshot(conversationId, agent?.name, hostKey,
             workspaceUri, acpProvider, cloud, terminalBoundary, attachmentIds, cloudProjectId, draftSessionId)

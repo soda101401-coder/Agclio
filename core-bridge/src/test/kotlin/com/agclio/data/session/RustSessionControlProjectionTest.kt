@@ -17,7 +17,8 @@ class RustSessionControlProjectionTest {
         slashCommands: List<SlashCommand> = emptyList(),
     ) = SessionSnapshot(
         key = SessionKey(profile = "default", provider = provider, conversationId = "conv-1"),
-        runState = RunState(phase = phase),
+        runState = RunState(phase = phase, activeTurnId = if (provider == ProviderId.CODEX &&
+            (phase == RunPhase.RUNNING || phase == RunPhase.WAITING_APPROVAL)) "native-turn" else null),
         slashCommands = slashCommands,
         nativeExt = nativeExt,
     )
@@ -50,6 +51,20 @@ class RustSessionControlProjectionTest {
             .projectChatControls(AgentConnection.READY, emptyList(), "", openCodeCaps)
         assertFalse(openCodeRunning.canSteer)
         assertTrue(openCodeRunning.canSend)
+    }
+
+    @Test
+    fun codexWaitingForNativeInputCanQueueButCannotSteer() {
+        val waiting = runningSnapshot(ProviderId.CODEX, phase = RunPhase.WAITING_APPROVAL)
+        val controls = waiting.projectChatControls(AgentConnection.READY, emptyList(), "")
+        assertTrue(controls.canSend)
+        assertTrue(controls.canQueue)
+        assertFalse(controls.canSteer)
+        val missing = runningSnapshot(ProviderId.CODEX).copy(runState = RunState(phase = RunPhase.RUNNING))
+        assertFalse(missing.canSteerNow())
+        assertTrue(missing.canQueueNow())
+        assertFalse(waiting.copy(runState = RunState(phase = RunPhase.WAITING_APPROVAL)).canQueueNow())
+        assertFalse(runningSnapshot(ProviderId.CLAUDE, phase = RunPhase.WAITING_APPROVAL).canQueueNow())
     }
 
     @Test
