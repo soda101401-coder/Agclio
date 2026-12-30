@@ -22,7 +22,7 @@
 | 任务 | 规范 |
 | --- | --- |
 | 系统架构、模块、运行环境、Agent / CLI、数据 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) |
-| UI、公共组件、交互、动效、文案 | [UI Design System V1](docs/ui-design-system-v1.md) |
+| UI、公共组件、交互、动效、文案 | [UI Design System V1](docs/ui-design-system-v1.md)（先读一屏选型总表与全局红线，仅按需展开 `docs/ui/*` 子文档；改完运行 `scripts/check_ui_design_system.py`） |
 | 开发与提交 | [CONTRIBUTING.md](docs/CONTRIBUTING.md) |
 | 编译、构建与发布（专责人员） | [build-zh-cn.md](docs/build-zh-cn.md) |
 | 应用签名 | [SIGNING.md](docs/SIGNING.md) |

@@ -976,6 +976,116 @@ def self_test() -> None:
     print("UI check self-tests passed")
 
 
+
+
+DOC_SYMBOL_PATTERN = re.compile(
+    r"\b(?:Modifier\.)?((?:Ds|ds|Settings|AppMotion|AppColors|Local|AgclioDesign|Chat|TopBar)[A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)\b"
+)
+DOC_BACKTICK_PATTERN = re.compile(r"`([^`\n]+)`")
+DOC_LINK_PATTERN = re.compile(r"\[[^\]]+\]\(([^)\s]+)\)")
+DOC_HEADING_PATTERN = re.compile(r"^#{1,6}\s+(.+?)\s*$")
+DOC_BANNED_ALLOWLIST = {
+    "DsContentDialog",
+    "TopAppBar",
+    "CenterAlignedTopAppBar",
+    "SmallTopAppBar",
+    "MediumTopAppBar",
+    "LargeTopAppBar",
+    "AlertDialog",
+    "ModalBottomSheet",
+    "Dialog",
+    "Popup",
+    "Surface",
+}
+
+
+def _github_heading_slug(heading: str) -> str:
+    # GitHub-compatible slug for ASCII + CJK headings
+    cleaned = re.sub(r"`", "", heading).strip().lower()
+    cleaned = re.sub(r"[^\w\s\-\u4e00-\u9fff]", "", cleaned)
+    cleaned = re.sub(r"\s+", "-", cleaned)
+    return cleaned
+
+
+def _collect_doc_headings(md_path: Path) -> set[str]:
+    slugs: set[str] = set()
+    counts: Counter = Counter()
+    for line in md_path.read_text(encoding="utf-8").splitlines():
+        m = DOC_HEADING_PATTERN.match(line)
+        if not m:
+            continue
+        base = _github_heading_slug(m.group(1))
+        if not base:
+            continue
+        idx = counts[base]
+        counts[base] += 1
+        slugs.add(base if idx == 0 else f"{base}-{idx}")
+    return slugs
+
+
+def _collect_kotlin_identifiers() -> tuple[set[str], set[str]]:
+    file_stems: set[str] = set()
+    code_tokens: set[str] = set()
+    token_re = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\b")
+    for kt in ROOT.rglob("*.kt"):
+        if "/build/" in kt.as_posix():
+            continue
+        file_stems.add(kt.stem)
+        cleaned = kotlin_code(kt.read_text(encoding="utf-8", errors="ignore"))
+        code_tokens.update(token_re.findall(cleaned))
+    return file_stems, code_tokens
+
+
+def check_docs() -> int:
+    doc_files = [ROOT / "docs/ui-design-system-v1.md"] + sorted((ROOT / "docs/ui").glob("*.md"))
+    link_files = [ROOT / "AGENTS.md"] + doc_files
+    file_stems, code_tokens = _collect_kotlin_identifiers()
+
+    symbol_errors: list[str] = []
+    for md in doc_files:
+        rel = md.relative_to(ROOT).as_posix()
+        for lineno, line in enumerate(md.read_text(encoding="utf-8").splitlines(), 1):
+            for span in DOC_BACKTICK_PATTERN.findall(line):
+                for raw in DOC_SYMBOL_PATTERN.findall(span):
+                    if raw.endswith("_"):
+                        continue
+                    parts = raw.split(".")
+                    root_sym = parts[0]
+                    leaf_sym = parts[-1]
+                    if root_sym in DOC_BANNED_ALLOWLIST or leaf_sym in DOC_BANNED_ALLOWLIST:
+                        continue
+                    root_ok = root_sym in code_tokens or root_sym in file_stems
+                    leaf_ok = leaf_sym in code_tokens or leaf_sym in file_stems
+                    if not (root_ok and leaf_ok):
+                        symbol_errors.append(f"{rel}:{lineno}: unresolved UI doc symbol `{raw}`")
+
+    heading_cache: dict[Path, set[str]] = {}
+    link_errors: list[str] = []
+    for md in link_files:
+        rel = md.relative_to(ROOT).as_posix()
+        for lineno, line in enumerate(md.read_text(encoding="utf-8").splitlines(), 1):
+            for target in DOC_LINK_PATTERN.findall(line):
+                if target.startswith(("http://", "https://", "mailto:")):
+                    continue
+                path_part, _, anchor = target.partition("#")
+                resolved = (md.parent / path_part).resolve() if path_part else md.resolve()
+                if not resolved.exists():
+                    link_errors.append(f"{rel}:{lineno}: broken link target `{target}`")
+                    continue
+                if anchor and resolved.suffix == ".md":
+                    slugs = heading_cache.setdefault(resolved, _collect_doc_headings(resolved))
+                    if anchor not in slugs:
+                        link_errors.append(f"{rel}:{lineno}: broken anchor `#{anchor}` in `{target}`")
+
+    if symbol_errors or link_errors:
+        for err in symbol_errors + link_errors:
+            print(f"FAIL {err}")
+        print(f"UI doc check failed: {len(symbol_errors)} symbol error(s), {len(link_errors)} link error(s)")
+        return 1
+    print(f"UI doc check passed: {len(doc_files)} UI docs verified (0 dead symbols, 0 broken links)")
+    return 0
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", help="Fail on newly introduced UI violations relative to this Git commit")
@@ -984,11 +1094,14 @@ if __name__ == "__main__":
     parser.add_argument("--review", action="store_true", help="Report existing composite and semantic review candidates without failing")
     parser.add_argument("--catalog", action="store_true", help="Print public component definitions, reference candidates and preview locations")
     parser.add_argument("--motion", action="store_true", help="Print per-module motion candidates and direct reference counts")
+    parser.add_argument("--check-docs", action="store_true", help="Verify UI doc symbols against Kotlin sources and validate Markdown links/anchors")
     args = parser.parse_args()
     if args.self_test:
         self_test()
     if args.host_only:
         sys.exit(check_host_boundary())
+    if args.check_docs:
+        sys.exit(check_docs())
     if args.base:
         sys.exit(check_regressions(args.base))
     if args.catalog:
@@ -997,7 +1110,7 @@ if __name__ == "__main__":
         scan_motion_review()
     if args.review:
         scan_extended()
-    elif not args.self_test and not args.catalog and not args.motion:
+    elif not args.self_test and not args.catalog and not args.motion and not args.check_docs:
         scan()
         scan_extended()
 
