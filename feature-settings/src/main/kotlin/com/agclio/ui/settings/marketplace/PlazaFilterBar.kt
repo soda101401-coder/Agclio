@@ -354,7 +354,7 @@ internal fun SkillsDiscoveryFilterAnchor(
 private fun PlazaPopupSectionLabel(text: String) {
     Text(
         text = text,
-        style = AgclioDesign.typography.badge,
+        style = AgclioDesign.typography.sectionTitle,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(
             start = AgclioDesign.spacing.lg,
