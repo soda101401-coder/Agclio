@@ -104,6 +104,7 @@ impl DshDriver {
         let streams = Arc::new(Mutex::new(HashMap::new()));
         let native_watchers=Arc::new(Mutex::new(HashMap::<String,mpsc::Sender<crate::protocols::dsh::DshMuxFrame>>::new()));
         let handle = Arc::new(MuxHandle {
+            video: tokio::sync::OnceCell::new(),
             tx,
             client_id: client_id_rx,
             stop,

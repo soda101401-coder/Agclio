@@ -488,7 +488,7 @@ impl Instance {
         })();
         let mut instance=Self::spawn(core, plan.cwd, frame, Some(id.to_owned()), history,overlay,record.as_deref(),meter).await.map_err(|e|(e,false))?;
         instance.runtime_id = runtime_id;
-        instance.phone.set_launch_mcp(plan.mcp_config.as_ref());
+        instance.phone.set_launch_mcp(plan.mcp_config.as_ref(), &plan.disallowed_tools);
         if let Some(config)=official_config {
             if let Err(error)=native_storage::set_session_model(&config,id,"") {
                 let cleanup_uncertain = instance.stop().await.is_err();

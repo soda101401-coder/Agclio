@@ -25,6 +25,20 @@ pub(crate) struct NativeMcpIntent {
     pub host_metadata: Value,
 }
 
+// ACP has a separate array-based wire format negotiated at initialize.
+pub(crate) fn http_server(
+    provider: ProviderId, url: &str, headers: &serde_json::Map<String, Value>,
+) -> Option<Value> {
+    Some(match provider {
+        ProviderId::Codex => json!({"url":url,"http_headers":headers}),
+        ProviderId::Dsh => json!({"transport":"streamable-http","enabled":true,"url":url,"headers":headers}),
+        ProviderId::Opencode => json!({"type":"remote","url":url,"headers":headers}),
+        ProviderId::Claude => json!({"type":"http","url":url,"headers":headers}),
+        ProviderId::Agy => json!({"serverUrl":url,"headers":headers}),
+        ProviderId::Acp => return None,
+    })
+}
+
 impl NativeMcpIntent {
     pub fn names(&self)->Result<(String,String),DriverError>{
         let name=self.definition["name"].as_str().ok_or_else(||DriverError::bad_request("Invalid shared MCP name"))?;
@@ -40,12 +54,8 @@ impl NativeMcpIntent {
         let headers=def["headers"].as_object().cloned().unwrap_or_default();
         let env=def["env"].as_object().cloned().unwrap_or_default();
         let config=if let Some(url)=def["url"].as_str().filter(|url|!url.is_empty()){
-            match provider{
-                ProviderId::Codex=>json!({"url":url,"http_headers":headers}),
-                ProviderId::Dsh=>json!({"transport":"streamable-http","enabled":true,"url":url,"headers":headers}),
-                ProviderId::Opencode=>json!({"type":"remote","url":url,"headers":headers}),
-                _=>return Err(DriverError::not_implemented("Native MCP adapter unavailable")),
-            }
+            http_server(provider, url, &headers)
+                .ok_or_else(|| DriverError::not_implemented("Native MCP adapter unavailable"))?
         } else {
             let command=def["command"].as_array().filter(|v|!v.is_empty()).ok_or_else(||DriverError::bad_request("Missing MCP command"))?;
             if provider==ProviderId::Opencode{return Ok(json!({"type":"local","command":command,"environment":env}))}

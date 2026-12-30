@@ -40,6 +40,7 @@ pub(crate) mod mcp_oauth;
 pub(crate) mod skills_catalog;
 pub mod projects;
 pub(crate) mod video_studio;
+pub(crate) mod video_transport;
 pub(crate) mod ws_hub;
 
 use axum::{

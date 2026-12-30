@@ -61,6 +61,14 @@ impl DshDriver {
     pub(super) async fn prepare_phone(&self, ep: &DshEndpoint, key: &SessionKey, mux: &Arc<MuxHandle>) {
         let (Some(broker), EndpointOwner::Hosted { runtime_id, generation }) =
             (&self.phone_host, &ep.owner) else { return; };
+        // The native worker owns this settings namespace. Mount video before
+        // the first prompt even when neither phone nor browser is connected.
+        if let Some(video) = broker.video() {
+            let registration = mux.video.get_or_try_init(|| self.prepare_video_mcp(ep, video));
+            if !matches!(tokio::time::timeout(Duration::from_secs(3), registration).await, Ok(Ok(_))) {
+                eprintln!("[dsh] Video MCP registration not confirmed");
+            }
+        }
         if broker.phone_catalog_now(&key.profile).is_none()
             && broker.device_catalog_now(DeviceCapability::Browser, &key.profile).is_none() { return; }
         let store = self.store.clone();

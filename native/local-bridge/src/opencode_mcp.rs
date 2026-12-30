@@ -20,6 +20,10 @@ struct NativeInventory {
 }
 
 impl OpenCodeProxy {
+    pub(crate) fn local_video(&self) -> Option<&crate::services::video_transport::VideoMcp> {
+        self.host_requests.get()?.video()
+    }
+
     pub(crate) async fn mcp_status(
         &self, headers: &HeaderMap, remote: bool, profile: Option<&str>, target: &Value,
     ) -> Result<Vec<Value>, StatusCode> {

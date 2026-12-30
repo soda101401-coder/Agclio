@@ -173,6 +173,11 @@ impl Host {
             &id[12..16], &id[16..20], &id[20..]);
         let (reservation, port, password) = plan.prepare_endpoint()?;
         self.config.prepare(plan.config_directory.clone())?;
+        if let Some(video) = self.proxy.local_video() {
+            if self.config.prepare_video(&plan.config_directory, video).is_err() {
+                eprintln!("[opencode] Video MCP configuration not confirmed");
+            }
+        }
         let wants_team=plan.env.get("AGCLIO_OC_TEAM_STDIN").is_some_and(|v|v=="1")||plan.argv.iter().any(|v|v=="AGCLIO_OC_TEAM_STDIN=1");
         let team=self.team.lock().unwrap().clone();
         let bound_profile=crate::opencode_config::profile_for_config_directory(&plan.config_directory);

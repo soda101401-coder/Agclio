@@ -365,6 +365,20 @@ internal object RustAgyHubRuntime {
         val ticket = checkNotNull(plan.ticket) { "Hub bind requires a supervised ticket" }
         var requested = false
         try {
+            // Both a cold start and recovery must see the current listener
+            // before the Hub reads the MCP file for this launch profile.
+            if ("video-studio-v1" in session.capabilities) {
+                try {
+                    session.call("/api/mcp/config", JSONObject().put("prepareVideo", true), 3, mapOf(
+                        "x-agclio-agy-mcp-runtime" to plan.environment.id,
+                        "x-agclio-persistence-environment" to plan.profile,
+                    ))
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    android.util.Log.w("AgyHub", "Video MCP configuration not confirmed before launch")
+                }
+            }
             ticket.arm()
             beforeRequest()
             requested = true

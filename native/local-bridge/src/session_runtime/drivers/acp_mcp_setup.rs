@@ -50,17 +50,30 @@ impl AcpDriver {
         let (Some(runtime), Some(_)) = (runtime, provider) else {
             return append_scoped_team(existing, params);
         };
-        let defs = crate::services::shared_mcp::assigned_acp(&ctx.profile, runtime)
-            .map_err(|_| DriverError::unavailable("Shared MCP catalog unavailable"))?;
+        let local = ctx.host_requests.as_ref().and_then(|host| host.video());
+        let assigned = || {
+            let mut defs = crate::services::shared_mcp::assigned_acp(&ctx.profile, runtime)
+                .map_err(|_| DriverError::unavailable("Shared MCP catalog unavailable"))?;
+            // The live owner supplies the current transport even before the
+            // background catalog transaction or after a listener rotation.
+            if local.is_some() {
+                defs.retain(|d| d["id"] != crate::session_runtime::shared_mcp_native::VIDEO_BUILTIN_ID);
+            }
+            Ok::<_, DriverError>(defs)
+        };
+        let defs = assigned()?;
+        let negotiated = self.host.as_ref()
+            .and_then(|host| host.channel_mcp_transports(&ctx.profile, session, execution));
+        let existing = match local {
+            Some(video) => video.merge_acp(existing, negotiated.unwrap_or_default()),
+            None => existing,
+        };
         if defs.is_empty() {
             return append_scoped_team(existing, params);
         }
-        let caps = self
-            .require_host()?
-            .channel_mcp_transports(&ctx.profile, session, execution)
-            .ok_or_else(|| {
-                DriverError::unavailable("ACP native MCP capabilities not negotiated")
-            })?;
+        let caps = negotiated.ok_or_else(|| {
+            DriverError::unavailable("ACP native MCP capabilities not negotiated")
+        })?;
         let revealed = if defs.iter().any(|d| d.get("credential_v1").is_some()) {
             let receipt = ctx
                 .request_host(crate::session_runtime::host_requests::HostRequest {
@@ -80,10 +93,7 @@ impl AcpDriver {
         };
         crate::services::shared_mcp::validate_revealed_acp(&defs, &revealed)
             .map_err(|_| DriverError::conflict("Shared MCP credential receipt changed"))?;
-        if crate::services::shared_mcp::assigned_acp(&ctx.profile, runtime)
-            .map_err(|_| DriverError::unavailable("Shared MCP catalog unavailable"))?
-            != defs
-        {
+        if assigned()? != defs {
             return Err(DriverError::conflict(
                 "Shared MCP assignment changed; retry before opening session",
             ));

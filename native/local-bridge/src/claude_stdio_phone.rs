@@ -1,5 +1,5 @@
 //! Claude Agent SDK in-process MCP over the existing native stream-json control channel.
-//! No HTTP hop, credential, global MCP configuration or additional subprocess.
+//! Session-scoped Video Studio shares the native server set with SDK device tools.
 use super::{control, Host, Instance, Stream, MAX_PENDING, Value, json, watch, Duration};
 use crate::session_runtime::{
     host_requests::{DeviceCapability, HostRequests, PHONE_MCP_INSTRUCTIONS, phone_mcp_result},
@@ -123,6 +123,7 @@ pub(super) struct State {
     launch_servers: OnceLock<Option<serde_json::Map<String, Value>>>,
     registration: tokio::sync::Mutex<()>,
     attempted: AtomicBool,
+    video: OnceLock<Option<Value>>,
     registered: AtomicBool,
     name: OnceLock<String>,
     owner: Mutex<Option<Owner>>,
@@ -130,7 +131,8 @@ pub(super) struct State {
 }
 
 impl State {
-    pub(super) fn set_launch_mcp(&self, config: Option<&Value>) {
+    pub(super) fn set_launch_mcp(&self, config: Option<&Value>, disallowed: &[String]) {
+        if disallowed.iter().any(|tool| tool == "*") { return; }
         let base = match config {
             None => Some(serde_json::Map::new()),
             Some(v) if v.is_null() => Some(serde_json::Map::new()),
@@ -154,21 +156,49 @@ impl Host {
         let Some(runtime) = instance.runtime_id.clone() else { return; };
         let owner = Owner { broker: broker.clone(), store: store.clone(), key: key.clone(), runtime, generation };
         if key.provider != ProviderId::Claude || !owner.is_current() || *instance.stop.borrow() { return; }
-        if owner.device_tools().is_empty() { return; }
+        let device = !owner.device_tools().is_empty();
+        if !device && (broker.video().is_none() || instance.phone.video.get().is_some()) { return; }
         let Some(mut servers) = instance.phone.launch_servers.get().and_then(|v| v.clone()) else { return; };
         if instance.phone.attempted.load(Ordering::Acquire) { return; }
         let _registration = instance.phone.registration.lock().await;
         if instance.phone.attempted.load(Ordering::Acquire) || !owner.is_current() || *instance.stop.borrow() ||
             instance.stream.lock().await.pending_turns() != 0 { return; }
+        let video_name = crate::services::video_transport::NAME;
+        let mut adding_video = false;
+        if instance.phone.video.get().is_none() {
+            let video = match broker.video() {
+                Some(endpoint) if !servers.iter().any(|(key, row)|
+                    key.eq_ignore_ascii_case(video_name) || row["url"] == endpoint.url
+                ) => session_video(&instance, endpoint).await,
+                _ => None,
+            };
+            if !owner.is_current() || *instance.stop.borrow() || instance.stream.lock().await.pending_turns() != 0 {
+                return;
+            }
+            adding_video = video.is_some();
+            let _ = instance.phone.video.set(video);
+        }
+        if let Some(Some(config)) = instance.phone.video.get() {
+            servers.insert(video_name.into(), config.clone());
+        }
+        if !device && !adding_video { return; }
         let mut name = "agclio-phone-native".to_owned();
         while servers.contains_key(&name) { name.push_str("-local"); }
         // Claude SDK native MCP server. When the CLI sends mcp_message we
         // answer the JSON-RPC request on its own stream-json control pipe.
-        servers.insert(name.clone(),json!({"type":"sdk","name":name}));
-        let _ = instance.phone.name.set(name.clone());
-        *instance.phone.owner.lock().unwrap_or_else(|e|e.into_inner()) = Some(owner);
-        instance.phone.attempted.store(true, Ordering::Release);
+        if device {
+            servers.insert(name.clone(),json!({"type":"sdk","name":name}));
+            let _ = instance.phone.name.set(name.clone());
+            *instance.phone.owner.lock().unwrap_or_else(|e|e.into_inner()) = Some(owner);
+            instance.phone.attempted.store(true, Ordering::Release);
+        }
         let result = control::session_request(&instance,json!({"subtype":"mcp_set_servers","servers":servers}),Duration::from_secs(3)).await;
+        if adding_video && !result.as_ref().is_ok_and(|r| r["subtype"] == "success"
+            && r["response"]["added"].as_array().is_some_and(|rows|rows.iter().any(|v|v == video_name))
+            && r["response"]["errors"].get(video_name).is_none()) {
+            eprintln!("[claude] Video MCP registration not confirmed");
+        }
+        if !device { return; }
         let acknowledged = result.as_ref().is_ok_and(|r| r["subtype"]=="success" &&
             r["response"]["added"].as_array().is_some_and(|items|items.iter().any(|v|v.as_str()==Some(name.as_str()))) &&
             r["response"]["errors"].get(name.as_str()).is_none());
@@ -180,6 +210,15 @@ impl Host {
             instance.phone.owner.lock().unwrap_or_else(|e|e.into_inner()).take();
         }
     }
+}
+
+// Respect native/project-owned MCP definitions, including disabled rows.
+async fn session_video(instance: &Instance, endpoint: &crate::services::video_transport::VideoMcp) -> Option<Value> {
+    let status = control::session_request(instance, json!({"subtype":"mcp_status"}), Duration::from_secs(3)).await.ok()?;
+    let rows = status["response"]["mcpServers"].as_array()?;
+    if rows.iter().any(|row| row["name"] == crate::services::video_transport::NAME
+        || row["config"]["url"] == endpoint.url) { return None; }
+    endpoint.transport(&Value::Null, ProviderId::Claude)
 }
 
 fn rpc_response(id: &Value, result: Value) -> Value { json!({"jsonrpc":"2.0","id":id,"result":result}) }

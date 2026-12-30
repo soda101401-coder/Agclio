@@ -4,6 +4,28 @@ use crate::session_runtime::shared_mcp_native::{NativeMcpIntent, NativeMcpRows, 
 use std::future::Future;
 const NAMESPACE: &str = "mcp-manager";
 
+impl DshDriver {
+    pub(in crate::session_runtime::drivers::dsh) async fn prepare_video_mcp(
+        &self, ep: &DshEndpoint, video: &crate::services::video_transport::VideoMcp,
+    ) -> Result<(), DriverError> {
+        let name = crate::services::video_transport::NAME;
+        let catalog = self.call_rpc(ep, "settings/describe", json!({})).await?;
+        let before = dsh_namespace(&catalog, NAMESPACE)
+            .ok_or_else(|| DriverError::unavailable("DSH MCP settings unavailable"))?;
+        let servers = &before["value"]["servers"];
+        if before["base"]["servers"].get(name).is_some() { return Ok(()); }
+        let Some(next) = video.transport(servers, ProviderId::Dsh) else { return Ok(()) };
+        let params = json!({"name":name, "config":next, "replaceExisting":servers.get(name).is_some(),
+            "expectedRevision":before["revision"]});
+        self.check_endpoint_live(ep).await?;
+        let result = edit(&catalog, "mcp_upsert", &params, |method, body| self.call_rpc(ep, method, body)).await?;
+        if !confirmed_dsh_mcp_edit(&result.after, "mcp_upsert", &params) {
+            return Err(DriverError::internal("DSH video MCP readback unconfirmed"));
+        }
+        Ok(())
+    }
+}
+
 struct EditReceipt {
     after: Value,
     written: bool,

@@ -168,6 +168,32 @@ async fn mcp_config(
     if method != Method::GET && method != Method::POST {
         return StatusCode::METHOD_NOT_ALLOWED.into_response();
     }
+    // Cold Hub launch reads its MCP file before the first readiness event.
+    // Resolve and lock the same real volume as the native configuration editor.
+    if method == Method::POST && body.as_ref().is_some_and(|v| v.0 == json!({"prepareVideo":true})) {
+        let Some(video) = state.host.as_ref().and_then(|host| host.video()).cloned() else {
+            return mcp_error(StatusCode::SERVICE_UNAVAILABLE, "Local Video Studio unavailable");
+        };
+        let access = match ConfigAccess::resolve(state, headers).await {
+            Ok(access) => access,
+            Err(response) => return response,
+        };
+        return match access.run(move |home| {
+            let (path, mut config) = read_mcp_config(home)?;
+            let name = crate::services::video_transport::NAME;
+            if let Some(next) = video.transport(&config["mcpServers"], crate::session_runtime::types::ProviderId::Agy) {
+                config["mcpServers"][name] = next.clone();
+                write_mcp_config(&path, &config)?;
+                if read_mcp_config(home)?.1["mcpServers"][name] != next {
+                    return Err(io::Error::other("AGY video MCP write unconfirmed"));
+                }
+            }
+            Ok(())
+        }).await {
+            Ok(()) => Json(json!({"success":true})).into_response(),
+            Err(response) => response,
+        };
+    }
     let (decoded, expected) = if method == Method::POST {
         let Some(Json(body)) = body else {
             return mcp_error(StatusCode::BAD_REQUEST, "Missing JSON body");

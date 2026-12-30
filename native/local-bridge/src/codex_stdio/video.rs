@@ -1,27 +1,12 @@
 //! Video Studio is a native thread override. Keep the current host credential
 //! out of the user's config, launch arguments and persisted session requests.
 use super::{Codex, Duration, Instant, Value, json};
-use crate::{auth::Auth, permissions::codex::restricts_device_tools};
-use std::net::SocketAddr;
+use crate::permissions::codex::restricts_device_tools;
+use crate::services::video_transport::{VideoMcp, NAME};
 
-const NAME: &str = "agclio-video";
 const KEY: &str = "mcp_servers.agclio-video";
-const PATH: &str = "/api/mcp/video";
-
-#[derive(Clone)]
-pub(crate) struct VideoMcp {
-    url: String,
-    header: String,
-}
 
 impl VideoMcp {
-    pub(crate) fn local(listener: SocketAddr, auth: &Auth) -> Option<Self> {
-        (listener.ip().is_loopback() && listener.port() != 0).then(|| Self {
-            url: format!("http://{listener}{PATH}"),
-            header: auth.header_name().as_str().to_owned(),
-        })
-    }
-
     fn requested(method: &str, params: &Value) -> bool {
         if !matches!(method, "thread/start" | "thread/resume" | "thread/fork")
             || !params.is_object() || restricts_device_tools(params)
@@ -52,42 +37,18 @@ impl VideoMcp {
         if !servers.is_null() && !servers.is_object() {
             return;
         }
-        let mut transport = json!({});
-        if let Some(existing) = servers.get(NAME) {
-            // Older releases wrote a loopback transport into the user layer.
-            // Only rotate that exact transport, keeping all native tool filters.
-            if existing["enabled"] == false || !legacy_transport(existing) {
-                return;
-            }
-            if existing["url"] == self.url && existing["http_headers"][self.header.as_str()] == "1" {
-                return;
-            }
-            transport = existing.clone();
-        }
+        let Some(transport) = self.transport(servers, crate::session_runtime::types::ProviderId::Codex) else {
+            return;
+        };
         if params["config"].is_null() {
             params["config"] = json!({});
         }
-        transport["url"] = json!(self.url);
-        transport["http_headers"] = json!({ (self.header.as_str()): "1" });
         if params["config"]["mcp_servers"].is_object() {
             params["config"]["mcp_servers"][NAME] = transport;
         } else {
             params["config"][KEY] = transport;
         }
     }
-}
-
-fn legacy_transport(server: &Value) -> bool {
-    let Some(raw) = server["url"].as_str() else { return false };
-    let Ok(url) = url::Url::parse(raw) else { return false };
-    let Some(headers) = server["http_headers"].as_object() else { return false };
-    url.scheme() == "http" && url.host_str() == Some("127.0.0.1")
-        && url.path() == PATH && url.query().is_none() && url.fragment().is_none()
-        && url.username().is_empty() && url.password().is_none()
-        && headers.len() == 1 && headers.iter().any(|(name, value)| {
-            let name = name.to_ascii_lowercase();
-            name.starts_with("x-ag") && name.ends_with("_9qx") && name.len() == 20 && value == "1"
-        })
 }
 
 impl Codex {

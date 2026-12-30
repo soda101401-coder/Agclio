@@ -767,7 +767,7 @@ pub(crate) use self::http::{codex_status, protocol_routes};
 mod phone;
 mod subscription;
 mod video;
-pub(crate) use video::VideoMcp;
+pub(crate) use crate::services::video_transport::VideoMcp;
 mod extension;
 
 #[cfg(test)]

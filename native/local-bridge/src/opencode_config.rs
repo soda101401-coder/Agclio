@@ -23,6 +23,31 @@ impl ConfigState {
         Self { lock: Arc::new(Mutex::new(())), remote: None }
     }
 
+    // Same configuration owner and lock as native MCP edits. Only project
+    // credentials into the verified Android profile's private config directory.
+    pub(crate) fn prepare_video(&self, directory: &Path,
+        video: &crate::services::video_transport::VideoMcp) -> io::Result<()> {
+        let Some(android) = crate::bootstrap::android() else { return Ok(()) };
+        let Some(profile) = profile_for_config_directory(directory) else { return Ok(()) };
+        let expected = android.files_dir.join("agent-data/profiles").join(profile)
+            .join("xdg/config/opencode-agclio");
+        let _guard = self.lock.lock().map_err(|_| err("OpenCode config lock unavailable"))?;
+        if self.remote.is_some() || directory != expected || directory.canonicalize()? != expected {
+            return Err(err("OpenCode configuration owner changed"));
+        }
+        let mut config = load(directory)?;
+        let mcp = object_field(&mut config, "mcp")?;
+        let Some(next) = video.transport(mcp.get("servers").unwrap_or(&Value::Null),
+            crate::session_runtime::types::ProviderId::Opencode) else { return Ok(()) };
+        let name = crate::services::video_transport::NAME;
+        object_field(mcp, "servers")?.insert(name.into(), next.clone());
+        write_json(&directory.join(CONFIG), &config)?;
+        if load(directory)?.get("mcp").and_then(|v| v["servers"].get(name)) != Some(&next) {
+            return Err(err("OpenCode video MCP write unconfirmed"));
+        }
+        Ok(())
+    }
+
     pub(crate) fn prepare(&self, directory: PathBuf) -> io::Result<()> {
         run(self, Command { directory: Some(directory), action: "prepare".into(),
             id: String::new(), value: Value::Null, extra: Map::new() }).map(|_| ())

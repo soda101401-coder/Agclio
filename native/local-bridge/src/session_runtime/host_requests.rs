@@ -28,6 +28,7 @@ pub struct HostRequests {inner:Arc<Inner>}
 impl fmt::Debug for HostRequests {fn fmt(&self,f:&mut fmt::Formatter<'_>)->fmt::Result {f.write_str("HostRequests(private)")}}
 struct Inner {
     work: super::work_admission::NativeWorkAdmission,
+    video: std::sync::OnceLock<crate::services::video_transport::VideoMcp>,
     phone: phone_socket::DeviceSocket,
     browser: phone_socket::DeviceSocket,
     dev_preview: std::sync::OnceLock<crate::services::extensions_gateway::DevPreviewResolver>,
@@ -65,6 +66,7 @@ impl HostRequests {
     }
     Ok(Self { inner: Arc::new(Inner {
         work: Default::default(),
+        video: Default::default(),
         phone: Default::default(),
         browser: Default::default(),
         dev_preview: Default::default(),
@@ -77,6 +79,13 @@ impl HostRequests {
         binding: owner.map(|owner| Mutex::new(BindingLease::new(owner))),
         binding_updated: Notify::new(),
     }) })
+ }
+
+ pub(crate) fn attach_video(&self, video: crate::services::video_transport::VideoMcp) {
+    let _ = self.inner.video.set(video);
+ }
+ pub(crate) fn video(&self) -> Option<&crate::services::video_transport::VideoMcp> {
+    self.inner.video.get()
  }
 
  pub(crate) fn attach_dev_preview(&self, resolver: crate::services::extensions_gateway::DevPreviewResolver) {

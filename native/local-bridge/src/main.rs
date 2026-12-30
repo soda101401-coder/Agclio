@@ -542,6 +542,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             .route("/api/server/info", any(server_info::info))
             .route("/api/status", any(status))
             .merge(auth_callback::routes());
+        let video = services::video_transport::VideoMcp::local(address, &auth);
         let mut services = services::PublicServices::new(home_dir.clone(), workspace_dir, projects_dir.clone());
         let mut native_mcp_work=None;
         let native_team = if host_core.is_some() && address.ip().is_loopback() && !server_managed {
@@ -584,6 +585,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                 oc_proxy.attach_host_requests(broker.clone());
             }
             if broker.has_android_binding() {
+                if let Some(video) = video.clone() { broker.attach_video(video); }
                 capabilities.push("android-browser-tools-v1");
             }
             services.host_requests = Some(broker.clone());
@@ -691,7 +693,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             acp_cleanup = Some(acp.clone());
             let (codex_routes, codex_host) = codex_host::routes(
                 core.clone(), shutdown_requested.subscribe(),
-                codex_stdio::VideoMcp::local(address, &auth),
+                video,
             )?;
             if let Some(ref broker) = host_requests_for_providers {
                 codex_host.attach_host_requests(broker.clone(), session_builder.store());

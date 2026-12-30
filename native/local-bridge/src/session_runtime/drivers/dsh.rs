@@ -66,6 +66,7 @@ struct FollowStream {
 }
 
 struct MuxHandle {
+    video: tokio::sync::OnceCell<()>,
     tx: mpsc::UnboundedSender<String>,
     client_id: watch::Receiver<Option<String>>,
     stop: watch::Sender<bool>,
