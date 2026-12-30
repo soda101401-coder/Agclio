@@ -28,7 +28,7 @@ fn locks_burrow_revision_and_manifest_archive() {
     assert_eq!(lock.burrow.binary_name, "libburrow.so");
 
     let manifest = ExecutorsManifest {
-        schema: 3,
+        schema: 4,
         abi: lock.abi.clone(),
         ndk: lock.ndk.clone(),
         inputs_fingerprint: "f".repeat(64),
@@ -36,6 +36,7 @@ fn locks_burrow_revision_and_manifest_archive() {
         crest_tar_sha256: "c".repeat(64),
         termux_jni_tar_sha256: "t".repeat(64),
         burrow_tar_sha256: "b".repeat(64),
+        host_git_tar_sha256: "g".repeat(64),
     };
     assert_eq!(manifest.burrow_tar_sha256, "b".repeat(64));
 }
@@ -232,4 +233,18 @@ fn fingerprint_hashes_crest_and_burrow_patches_deterministically() {
     assert_eq!(fp_recipe, compute_inputs_fingerprint(&fake_root, &lock).unwrap());
 
     let _ = fs::remove_dir_all(&fake_root);
+}
+
+#[test]
+fn locks_android_checkpoint_git_source_and_patch() {
+    let root = repo_root().unwrap();
+    let lock = read_lock(&root).unwrap();
+    let git = &lock.host_git;
+    assert_eq!(git.repository, "https://github.com/git/git.git");
+    assert_eq!(git.revision, "03b41523c576f26ad34085378717a0c1b287470f");
+    assert_eq!(git.binary_name, "libagclio_git.so");
+    assert!(git.patches.len() == 1);
+    let patch = &git.patches[0];
+    let dir = root.join(git.patches_dir.as_ref().unwrap());
+    assert_eq!(sha256_file(&dir.join(&patch.file)).unwrap(), patch.sha256);
 }

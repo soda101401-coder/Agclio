@@ -257,6 +257,14 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      - name: Upload corresponding source of packaged Git
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-git-corresponding-source
+          path: output/host-git-source.tar.gz
+          retention-days: 7
+          if-no-files-found: error
+
       - name: Upload encrypted private APK
         if: ${{ inputs.build_type == 'private-dev' }}
         uses: actions/upload-artifact@v4
@@ -308,6 +316,6 @@ jobs:
             exit 1
           fi
           apk="output/Agclio-v$APK_VERSION-zh-CN-arm64.apk"
-          gh release create "$RELEASE_TAG" "$apk" "output/Agclio-$RELEASE_TAG-mapping.zip" \
+          gh release create "$RELEASE_TAG" "$apk" "output/Agclio-$RELEASE_TAG-mapping.zip" "output/host-git-source.tar.gz" \
             --target "$GITHUB_SHA" --draft --title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/apk-release-notes.md"
           gh release edit "$RELEASE_TAG" --draft=false --latest

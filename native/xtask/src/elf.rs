@@ -33,6 +33,7 @@ struct ElfInfo {
     kind: u16,
     entry: u64,
     executable_entry: bool,
+    writable_executable: bool,
     interpreter: Option<Vec<u8>>,
     needed: Vec<String>,
     soname: Vec<String>,
@@ -220,6 +221,7 @@ fn inspect_elf(elf: &[u8]) -> Result<ElfInfo> {
         kind,
         entry,
         executable_entry,
+        writable_executable: loads.iter().any(|load| load.0 & 3 == 3),
         interpreter,
         needed: strings.remove(&1).unwrap_or_default(),
         soname: strings.remove(&14).unwrap_or_default(),
@@ -356,6 +358,19 @@ pub(crate) fn verify_stripped_copy(original: &[u8], stripped: &[u8]) -> Result<(
         if !same {
             return Err("Strip changed ELF loadable payload".to_string());
         }
+    }
+    Ok(())
+}
+
+/// Verify the APK-owned checkpoint-only Bionic Git build. This is build-time
+/// artifact integrity, not a runtime allowlist for user-supplied executables.
+pub fn verify_host_git_elf(binary: &Path) -> Result<()> {
+    let data = fs::read(binary).map_err(|e| format!("Read local Git ELF: {e}"))?;
+    verify_elf_bytes(&data, ElfRole::Pie, None)?;
+    let info = inspect_elf(&data)?;
+    if info.writable_executable || info.runtime_paths || !info.needed.iter().any(|v| v == "libc.so")
+        || info.needed.iter().any(|v| v != "libz.so" && !SYSTEM_LIBS.contains(&v.as_str())) {
+        return Err("Host Git must be an Android Bionic PIE using only its NDK system libraries and non-W+X segments".into());
     }
     Ok(())
 }

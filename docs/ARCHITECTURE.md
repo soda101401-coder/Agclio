@@ -22,6 +22,8 @@
 
 Rust CLI 核心不扩展为 Android 系统服务；APP 控制系统进程与设备能力。现有 Rust 文件、Git、组件分发等下层公共服务保留各自既有边界，不作为扩大 CLI 核心职责的理由。其他平台可重用 Rust 契约，替换对应平台宿主及界面。
 
+- APP 自有 Git 检查点的私有 shadow 仓库使用实际随 APK 分发的 Android 原生 Git（如存在），复用 Runtime Core 的进程监督及原有检查点租约、环境 HOME 和项目存储身份，不迁移记录或改变项目本身。真实项目发现、HEAD 与嵌套仓库枚举仍由原工作树的运行环境处理，保留已有 guest 绝对 gitfile；需要 Git 子程序的 gc 仍由完整 Git 发行版执行。普通 Git 工作台、远端认证和项目命令继续交给原工作树所在环境，直到原生工具具备等价的 hooks、过滤器、签名、SSH/HTTPS 和工作树路径语义；没有原生工具时沿用现有执行入口，不冒充原生可用。
+
 模块与构建清单以 [Gradle settings](../settings.gradle.kts) 和 [Cargo Workspace](../native/Cargo.toml) 为准，不在本文件另维护数量。
 
 ## 3. 本机启动与生命周期

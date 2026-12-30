@@ -18,9 +18,10 @@ use crate::util::{
 pub struct ExecutorsLock {
     pub abi: String,
     pub ndk: String,
-    pub crest: CrestLock,
+    pub crest: SourceBinaryLock,
     pub termux_jni: TermuxJniLock,
-    pub burrow: BurrowLock,
+    pub burrow: SourceBinaryLock,
+    pub host_git: SourceBinaryLock,
     pub release_tag_prefix: String,
 }
 
@@ -31,7 +32,7 @@ pub struct PatchEntry {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-pub struct CrestLock {
+pub struct SourceBinaryLock {
     pub repository: String,
     pub revision: String,
     pub binary_name: String,
@@ -49,17 +50,6 @@ pub struct TermuxJniLock {
     pub soname: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-pub struct BurrowLock {
-    pub repository: String,
-    pub revision: String,
-    pub binary_name: String,
-    #[serde(default)]
-    pub patches_dir: Option<String>,
-    #[serde(default)]
-    pub patches: Vec<PatchEntry>,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExecutorsManifest {
     pub schema: u32,
@@ -70,6 +60,7 @@ pub struct ExecutorsManifest {
     pub crest_tar_sha256: String,
     pub termux_jni_tar_sha256: String,
     pub burrow_tar_sha256: String,
+    pub host_git_tar_sha256: String,
 }
 
 pub fn read_lock(root: &Path) -> Result<ExecutorsLock> {
@@ -87,10 +78,12 @@ pub fn compute_inputs_fingerprint(root: &Path, lock: &ExecutorsLock) -> Result<S
         root.join("native/runtime-core/verify_elf.py"),
         root.join("native/xtask/src/executors.rs"),
         root.join("native/xtask/src/executors_build.rs"),
+        root.join("native/xtask/src/executors_host_git.rs"),
+        root.join("native/host-git/build.sh"),
         root.join("native/xtask/src/elf.rs"),
     ];
 
-    for extra_rel in ["native/crest/patches", "native/burrow/patches"] {
+    for extra_rel in ["native/crest/patches", "native/burrow/patches", "native/host-git/patches"] {
         let extra_dir = root.join(extra_rel);
         if extra_dir.is_dir() {
             let mut extra_patches: Vec<PathBuf> = fs::read_dir(&extra_dir)
@@ -334,6 +327,10 @@ pub fn verify_burrow_dir(lock: &ExecutorsLock, burrow_dir: &Path) -> Result<()> 
 #[path = "executors_build.rs"]
 mod build;
 use build::{build_burrow, build_crest, build_termux_jni};
+#[path = "executors_host_git.rs"]
+mod host_git;
+use host_git::build_host_git;
+pub use host_git::verify_host_git_dir;
 
 pub fn run_native_executors_cmd(root: &Path, args: &[String]) -> Result<()> {
     let sub = args.first().map(String::as_str).unwrap_or("");
@@ -388,6 +385,7 @@ fn cmd_build(root: &Path, args: &[String]) -> Result<()> {
     let mut crest_dir = root.join("app/build/crest");
     let mut termux_dir = root.join("app/build/termux-jni");
     let mut burrow_dir = root.join("app/build/burrow");
+    let mut host_git_dir = root.join("app/build/host-git");
     let mut ndk_dir: Option<PathBuf> = env::var("ANDROID_NDK_HOME")
         .ok()
         .filter(|s| !s.trim().is_empty())
@@ -412,6 +410,10 @@ fn cmd_build(root: &Path, args: &[String]) -> Result<()> {
                 i += 1;
                 burrow_dir = PathBuf::from(args.get(i).ok_or("--burrow-dir requires a path")?);
             }
+            "--host-git-dir" => {
+                i += 1;
+                host_git_dir = PathBuf::from(args.get(i).ok_or("--host-git-dir requires a path")?);
+            }
             "--ndk" => {
                 i += 1;
                 ndk_dir = Some(PathBuf::from(args.get(i).ok_or("--ndk requires a path")?));
@@ -432,13 +434,18 @@ fn cmd_build(root: &Path, args: &[String]) -> Result<()> {
             let ndk = ndk_dir.ok_or("Set ANDROID_NDK_HOME or pass --ndk")?;
             build_burrow(root, &lock, &ndk, &burrow_dir)?;
         }
+        "host-git" => {
+            let ndk = ndk_dir.ok_or("Set ANDROID_NDK_HOME or pass --ndk")?;
+            build_host_git(root, &lock, &ndk, &host_git_dir)?;
+        }
         "all" => {
             let ndk = ndk_dir.ok_or("Set ANDROID_NDK_HOME or pass --ndk")?;
             build_crest(root, &lock, &crest_dir)?;
             build_termux_jni(root, &lock, &ndk, &termux_dir)?;
             build_burrow(root, &lock, &ndk, &burrow_dir)?;
+            build_host_git(root, &lock, &ndk, &host_git_dir)?;
         }
-        other => return Err(format!("Unknown component: {other} (expected all|crest|termux-jni|burrow)")),
+        other => return Err(format!("Unknown component: {other} (expected all|crest|termux-jni|burrow|host-git)")),
     }
     Ok(())
 }
@@ -447,6 +454,7 @@ fn cmd_verify(root: &Path, args: &[String]) -> Result<()> {
     let mut crest_dir = root.join("app/build/crest");
     let mut termux_dir = root.join("app/build/termux-jni");
     let mut burrow_dir = root.join("app/build/burrow");
+    let mut host_git_dir = root.join("app/build/host-git");
 
     let mut i = 0;
     while i < args.len() {
@@ -463,6 +471,10 @@ fn cmd_verify(root: &Path, args: &[String]) -> Result<()> {
                 i += 1;
                 burrow_dir = PathBuf::from(args.get(i).ok_or("--burrow-dir requires a path")?);
             }
+            "--host-git-dir" => {
+                i += 1;
+                host_git_dir = PathBuf::from(args.get(i).ok_or("--host-git-dir requires a path")?);
+            }
             other => return Err(format!("Unknown verify option: {other}")),
         }
         i += 1;
@@ -472,6 +484,7 @@ fn cmd_verify(root: &Path, args: &[String]) -> Result<()> {
     verify_crest_dir(&lock, &crest_dir)?;
     verify_termux_jni_dir(&lock, &termux_dir)?;
     verify_burrow_dir(&lock, &burrow_dir)?;
+    verify_host_git_dir(&lock, &host_git_dir)?;
     println!("[xtask] native-executors verified successfully");
     Ok(())
 }
@@ -480,6 +493,7 @@ fn cmd_package(root: &Path, args: &[String]) -> Result<()> {
     let mut crest_dir = root.join("app/build/crest");
     let mut termux_dir = root.join("app/build/termux-jni");
     let mut burrow_dir = root.join("app/build/burrow");
+    let mut host_git_dir = root.join("app/build/host-git");
     let mut out_dir: Option<PathBuf> = None;
 
     let mut i = 0;
@@ -496,6 +510,10 @@ fn cmd_package(root: &Path, args: &[String]) -> Result<()> {
             "--burrow-dir" => {
                 i += 1;
                 burrow_dir = PathBuf::from(args.get(i).ok_or("--burrow-dir requires a path")?);
+            }
+            "--host-git-dir" => {
+                i += 1;
+                host_git_dir = PathBuf::from(args.get(i).ok_or("--host-git-dir requires a path")?);
             }
             "--out-dir" => {
                 i += 1;
@@ -514,6 +532,7 @@ fn cmd_package(root: &Path, args: &[String]) -> Result<()> {
     verify_crest_dir(&lock, &crest_dir)?;
     verify_termux_jni_dir(&lock, &termux_dir)?;
     verify_burrow_dir(&lock, &burrow_dir)?;
+    verify_host_git_dir(&lock, &host_git_dir)?;
 
     fs::create_dir_all(&out_dir)
         .map_err(|e| format!("Failed to create {}: {e}", out_dir.display()))?;
@@ -542,8 +561,13 @@ fn cmd_package(root: &Path, args: &[String]) -> Result<()> {
     let burrow_tar = out_dir.join("burrow.tar.gz");
     tar_gz_dirs(&burrow_tar, burrow_parent, &[burrow_name])?;
 
+    let host_git_parent = host_git_dir.parent().ok_or("Invalid host Git dir")?;
+    let host_git_name = host_git_dir.file_name().and_then(|s| s.to_str()).ok_or("Invalid host Git dir name")?;
+    let host_git_tar = out_dir.join("host-git.tar.gz");
+    tar_gz_dirs(&host_git_tar, host_git_parent, &[host_git_name])?;
+
     let manifest = ExecutorsManifest {
-        schema: 3,
+        schema: 4,
         abi: lock.abi.clone(),
         ndk: lock.ndk.clone(),
         inputs_fingerprint: fp,
@@ -551,6 +575,7 @@ fn cmd_package(root: &Path, args: &[String]) -> Result<()> {
         crest_tar_sha256: sha256_file(&crest_tar)?,
         termux_jni_tar_sha256: sha256_file(&termux_tar)?,
         burrow_tar_sha256: sha256_file(&burrow_tar)?,
+        host_git_tar_sha256: sha256_file(&host_git_tar)?,
     };
 
     let manifest_path = out_dir.join("native-executors-manifest.json");
@@ -566,6 +591,7 @@ fn cmd_package(root: &Path, args: &[String]) -> Result<()> {
             "crest.tar.gz",
             "termux-jni.tar.gz",
             "burrow.tar.gz",
+            "host-git.tar.gz",
             "native-executors-manifest.json",
         ],
     )?;
@@ -608,7 +634,8 @@ fn cmd_prepare(root: &Path, args: &[String]) -> Result<()> {
     let crest_tar = bundle_dir.join("crest.tar.gz");
     let termux_tar = bundle_dir.join("termux-jni.tar.gz");
     let burrow_tar = bundle_dir.join("burrow.tar.gz");
-    if (!manifest_path.is_file() || !crest_tar.is_file() || !termux_tar.is_file() || !burrow_tar.is_file())
+    let host_git_tar = bundle_dir.join("host-git.tar.gz");
+    if (!manifest_path.is_file() || !crest_tar.is_file() || !termux_tar.is_file() || !burrow_tar.is_file() || !host_git_tar.is_file())
         && unified_tar.is_file()
     {
         untar_gz(&unified_tar, &bundle_dir)?;
@@ -625,7 +652,7 @@ fn cmd_prepare(root: &Path, args: &[String]) -> Result<()> {
             manifest.inputs_fingerprint, expected_fp
         ));
     }
-    if manifest.schema != 3 {
+    if manifest.schema != 4 {
         return Err(format!("Unsupported native executors manifest schema: {}", manifest.schema));
     }
     if manifest.abi != lock.abi || manifest.ndk != lock.ndk {
@@ -642,14 +669,20 @@ fn cmd_prepare(root: &Path, args: &[String]) -> Result<()> {
         return Err("burrow.tar.gz SHA-256 mismatch".to_string());
     }
 
+    if sha256_file(&host_git_tar)? != manifest.host_git_tar_sha256 {
+        return Err("host-git.tar.gz SHA-256 mismatch".to_string());
+    }
+
     let app_build = root.join("app/build");
     untar_gz(&crest_tar, &app_build)?;
     untar_gz(&termux_tar, &app_build)?;
     untar_gz(&burrow_tar, &app_build)?;
+    untar_gz(&host_git_tar, &app_build)?;
 
     verify_crest_dir(&lock, &app_build.join("crest"))?;
     verify_termux_jni_dir(&lock, &app_build.join("termux-jni"))?;
     verify_burrow_dir(&lock, &app_build.join("burrow"))?;
+    verify_host_git_dir(&lock, &app_build.join("host-git"))?;
 
     println!(
         "[xtask] Prepared locked native executors (tag={})",

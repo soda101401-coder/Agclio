@@ -494,9 +494,16 @@ internal fun RustPublicServices.memoryRoute(
                         }
                         else -> throw IOException("不支持此检查点运行环境。")
                     }
+                    val persistence = JSONObject().put("environment", environment)
+                        .put("home_identity", homeIdentity).put("git", git)
+                    AndroidHostRuntime.nativeGitExecutable(context)?.let { hostGit ->
+                        val plan = AndroidHostRuntime.plan(context,
+                            RuntimeLaunchRequest(listOf(hostGit), context.filesDir.absolutePath, overrides))
+                        persistence.put("native", JSONObject().put("git", plan.executable)
+                            .put("cwd", plan.cwd).put("env", JSONObject(plan.envMap)))
+                    }
                     session.call("/api/local/checkpoint/git/bind", payload
-                        .put("persistence", JSONObject().put("environment", environment)
-                            .put("home_identity", homeIdentity).put("git", git))).getString("generation")
+                        .put("persistence", persistence)).getString("generation")
                 }
             } catch (e: CancellationException) { throw e }
               catch (e: Exception) { throw IOException("检查点 Git 环境不可用", e) }

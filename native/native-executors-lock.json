@@ -112,5 +112,17 @@
       }
     ]
   },
-  "release_tag_prefix": "native-executors-arm64-"
+  "release_tag_prefix": "native-executors-arm64-",
+  "host_git": {
+    "repository": "https://github.com/git/git.git",
+    "revision": "03b41523c576f26ad34085378717a0c1b287470f",
+    "binary_name": "libagclio_git.so",
+    "patches_dir": "native/host-git/patches",
+    "patches": [
+      {
+        "file": "0001-android-native-self-exec.patch",
+        "sha256": "9e761842b5fdda3a478fee171c672a415ea299994114ce5c71fcf2821c13b4e1"
+      }
+    ]
+  }
 }

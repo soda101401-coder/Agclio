@@ -1,0 +1,42 @@
+diff --git a/exec-cmd.c b/exec-cmd.c
+index 507e67d..2d4d88a 100644
+--- a/exec-cmd.c
++++ b/exec-cmd.c
+@@ -351,7 +351,13 @@ void setup_path(void)
+
+ const char **prepare_git_cmd(struct strvec *out, const char **argv)
+ {
++	#ifdef AGCLIO_ANDROID_NATIVE_GIT
++	/* Built-ins such as gc start another Git process. Resolve the running
++	 * packaged executable via the kernel, never a writable PATH alias. */
++	strvec_push(out, "/proc/self/exe");
++#else
+ 	strvec_push(out, "git");
++#endif
+ 	strvec_pushv(out, argv);
+ 	return out->v;
+ }
+@@ -364,7 +370,7 @@ int execv_git_cmd(const char **argv)
+ 	trace_argv_printf(nargv.v, "trace: exec:");
+
+ 	/* execvp() can only ever return if it fails */
+-	sane_execvp("git", (char **)nargv.v);
++	sane_execvp(nargv.v[0], (char **)nargv.v);
+
+ 	trace_printf("trace: exec failed: %s\n", strerror(errno));
+
+diff --git a/git-compat-util.h b/git-compat-util.h
+index e2d7a2d..5dff46e 100644
+--- a/git-compat-util.h
++++ b/git-compat-util.h
+@@ -1050,6 +1050,10 @@ void bug_fl(const char *file, int line, const char *fmt, ...);
+ #endif
+ #endif
+
++#ifdef AGCLIO_ANDROID_NATIVE_GIT
++# undef SHELL_PATH
++# define SHELL_PATH "/system/bin/sh"
++#endif
+ #ifndef SHELL_PATH
+ # define SHELL_PATH "/bin/sh"
+ #endif

@@ -98,25 +98,42 @@ pub(super) fn host_is_git(project:&Path)->Result<bool>{
 fn host_git(g:&Git<'_>,args:&[&str],stdin:&[u8])->Result<Vec<u8>>{
     HOST.with(|slot|{
         let h=slot.borrow();let h=h.as_ref().ok_or_else(||input("checkpoint Git binding required"))?;
+        // Enumeration deliberately stays on the original runtime: Git's
+        // nested-repository detection resolves .git files whose absolute
+        // paths can name the guest mount. Repository HEAD and discovery must
+        // use that same owner. Keep gc with the full guest Git distribution
+        // until the native package supplies Git's child-program invocation.
+        // Other private shadow writes/queries use direct host paths.
+        let native=h.binding.has_native_checkpoint() &&
+            (g.shadow.is_some() && args.first()!=Some(&"ls-files") && !args.contains(&"gc") ||
+                args.first()==Some(&"init"));
+        let path=|p:&Path| -> Result<String> {
+            // Reuse validation even when no translation is needed.
+            let translated=guest_path(h,p)?;
+            if native {p.to_str().map(str::to_owned).ok_or_else(||input("invalid native Git path"))}
+            else {Ok(translated)}
+        };
         let mut env=git_env();
         let mut flags=git_flags();
-        if let Some(p)=&g.shadow{env.insert("GIT_DIR".into(),guest_path(h,p)?);}
+        if let Some(p)=&g.shadow{env.insert("GIT_DIR".into(),path(p)?);}
         if let Some(p)=&g.work{
-            env.insert("GIT_WORK_TREE".into(),guest_path(h,p)?);
+            env.insert("GIT_WORK_TREE".into(),path(p)?);
             flags.extend(["-c","core.bare=false"]);
         }
-        if let Some(p)=&g.index{env.insert("GIT_INDEX_FILE".into(),guest_path(h,p)?);}
+        if let Some(p)=&g.index{env.insert("GIT_INDEX_FILE".into(),path(p)?);}
         let mut mapped=Vec::new();
         // Only this internal absolute argument needs translation. All file
         // pathspecs and tree/ref names are intentionally literal.
         for (i,arg) in args.iter().enumerate(){
-            if i>0&&args[i-1]=="--exclude-from"{mapped.push(guest_path(h,Path::new(arg))?);}
+            if i>0&&args[i-1]=="--exclude-from"{mapped.push(path(Path::new(arg))?);}
             else{mapped.push((*arg).to_owned());}
         }
         let mut argv:Vec<&str>=flags;
         argv.extend(mapped.iter().map(String::as_str));
-        let dir=guest_path(h,&g.dir)?;
-        h.handle.block_on(h.binding.checkpoint_raw(&dir,&argv,stdin,&env))
+        if native && args.first()==Some(&"init"){argv.push("--template=");}
+        let dir=path(&g.dir)?;
+        if native {h.handle.block_on(h.binding.checkpoint_native_raw(&dir,&argv,stdin,&env))}
+        else {h.handle.block_on(h.binding.checkpoint_raw(&dir,&argv,stdin,&env))}
     })
 }
 

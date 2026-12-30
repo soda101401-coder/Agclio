@@ -55,6 +55,14 @@ struct PersistencePlan {
     environment: String,
     home_identity: String,
     git: String,
+    #[serde(default)]
+    native: Option<NativeCheckpointPlan>,
+}
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+struct NativeCheckpointPlan {
+    git: String,
+    cwd: String,
+    env: BTreeMap<String, String>,
 }
 
 pub(super) struct Binding {
@@ -148,8 +156,8 @@ impl GitRuntime {
         let Some(core) = state.core.as_ref() else {
             return failure(StatusCode::NOT_IMPLEMENTED, "Git runtime binding is unavailable");
         };
-        // Termux sees the same host project tree. Checkpoint bindings retain
-        // the existing Guest-only storage contract.
+        // Termux sees the same host project tree. Checkpoint storage identity
+        // remains scoped to its original runtime regardless of Git executable.
         let native_root = plan.persistence.as_ref().is_none_or(|p|p.environment=="termux") &&
             state.root.canonicalize().map(|root| root == Path::new(&plan.guest_root)).unwrap_or(false);
         if !core.is_absolute() || !Path::new(&plan.cwd).is_absolute() ||
@@ -161,7 +169,10 @@ impl GitRuntime {
                 (p.environment=="termux" && !native_root) || (p.environment!="termux" && plan.guest_root!="/opt/agclio/projects") ||
                 p.environment.len()>80 || !p.environment.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'-') ||
                 p.home_identity.split_once(':').is_none_or(|(d,i)| d.parse::<u64>().is_err()||i.parse::<u64>().is_err()) ||
-                !Path::new(&p.git).is_absolute() || p.git.contains('\0')) {
+                !Path::new(&p.git).is_absolute() || p.git.contains('\0') ||
+                p.native.as_ref().is_some_and(|n| !Path::new(&n.git).is_absolute() || !Path::new(&n.cwd).is_absolute() ||
+                    n.git.contains('\0') || n.cwd.contains('\0') ||
+                    n.env.iter().any(|(k,v)| k.is_empty() || k.contains('=') || k.contains('\0') || v.contains('\0')))) {
             return failure(StatusCode::BAD_REQUEST, "Invalid Git runtime plan");
         }
         let lease_paths = match (state.lease_root.as_ref(), plan.persistence.as_ref()) {
@@ -285,6 +296,27 @@ impl Binding{
         self.plan.persistence.as_ref().is_some_and(|p|p.environment==environment&&p.home_identity==home_identity)
     }
     pub(super) fn shared_root(&self)->&Path{&self.root}
+    pub(super) fn has_native_checkpoint(&self)->bool {
+        self.plan.persistence.as_ref().is_some_and(|p|p.native.is_some())
+    }
+
+    // Private shadow repositories have no user hooks, filters, remotes or
+    // guest-specific gitfiles. Execute their plumbing directly on the APP
+    // filesystem while retaining the scoped HOME transaction and work lease.
+    pub(super) async fn checkpoint_native_raw(&self, dir:&str,args:&[&str],stdin:&[u8],env:&BTreeMap<String,String>)->io::Result<Vec<u8>> {
+        let native=self.plan.persistence.as_ref().and_then(|p|p.native.as_ref())
+            .ok_or_else(||io::Error::other("native checkpoint Git unavailable"))?;
+        let mut launch_env=native.env.clone();
+        launch_env.retain(|key,_|!key.starts_with("GIT_"));
+        launch_env.extend(env.clone());
+        let mut argv=vec![native.git.clone(),"-C".to_owned(),dir.to_owned()];
+        argv.extend(args.iter().map(|s|(*s).to_owned()));
+        let work=self.reserve_work()?;
+        let (ok,out,err)=run_raw_owned(self,argv,stdin,120,32*1024*1024,None,work,&native.cwd,&launch_env).await?;
+        if !ok{return Err(io::Error::other(format!("checkpoint Git failed: {}",String::from_utf8_lossy(&err[..err.len().min(600)]))));}
+        Ok(out)
+    }
+
     pub(super) async fn checkpoint_raw(&self,dir:&str,args:&[&str],stdin:&[u8],env:&BTreeMap<String,String>)->io::Result<Vec<u8>>{
         let p=self.plan.persistence.as_ref().ok_or_else(||io::Error::other("missing checkpoint Git binding"))?;
         // For persistence the immutable argv prefix ends in the guest env
@@ -477,7 +509,7 @@ pub(super) async fn run_owned_live(binding: Arc<Binding>, dir: &str, args: &[&st
     let sender=sender.cloned();
     let work=binding.reserve_work()?;
     tokio::spawn(async move {
-        let (ok,stdout,stderr)=run_raw_owned(&binding,argv,b"",deadline,16*1024*1024,sender.as_ref(),work).await?;
+        let (ok,stdout,stderr)=run_raw_owned(&binding,argv,b"",deadline,16*1024*1024,sender.as_ref(),work,&binding.plan.cwd,&binding.plan.env).await?;
         Ok((ok,String::from_utf8_lossy(&stdout).into_owned(),String::from_utf8_lossy(&stderr).into_owned()))
     }).await.map_err(|e|io::Error::other(format!("Git runtime owner stopped: {e}")))?
 }
@@ -488,22 +520,23 @@ async fn run_raw(binding: &Binding, argv: Vec<String>, stdin: &[u8], deadline:u6
     sender: Option<&ProgressSender>)
     -> io::Result<(bool,Vec<u8>,Vec<u8>)> {
     let work=binding.reserve_work()?;
-    run_raw_owned(binding,argv,stdin,deadline,limit,sender,work).await
+    run_raw_owned(binding,argv,stdin,deadline,limit,sender,work,&binding.plan.cwd,&binding.plan.env).await
 }
 
 async fn run_raw_owned(binding:&Binding,argv:Vec<String>,stdin:&[u8],deadline:u64,limit:u64,
-    sender:Option<&ProgressSender>,_work:crate::session_runtime::work_admission::WorkLease)
+    sender:Option<&ProgressSender>,_work:crate::session_runtime::work_admission::WorkLease,
+    cwd:&str, launch_env:&BTreeMap<String,String>)
     -> io::Result<(bool,Vec<u8>,Vec<u8>)> {
     let _lease=binding.lock_environment()?;
     let launch = serde_json::to_vec(&json!({
-        "argv": argv, "env": binding.plan.env, "owned_tree": true,
+        "argv": argv, "env": launch_env, "owned_tree": true,
     }))?;
     if launch.len() > 256 * 1024 { return Err(io::Error::other("Git runtime plan is too large")); }
     let parent = std::process::id();
     let nonce = format!("{parent:032x}");
     let mut command = Command::new(&binding.core);
     command.args(["stdio-v1", &nonce, &parent.to_string()])
-        .current_dir(&binding.plan.cwd).env_clear();
+        .current_dir(cwd).env_clear();
     if let Some((global,env))=&binding.lease_paths {
         command.env("AGCLIO_SHARED_ADMISSION_LOCK",global)
             .env("AGCLIO_ENVIRONMENT_USE_LOCK",env);
@@ -737,3 +770,7 @@ elif operation == "fail.git":
         server.abort();
     }
 }
+
+#[cfg(test)]
+#[path = "git_native_checkpoint_tests.rs"]
+mod git_native_checkpoint_tests;

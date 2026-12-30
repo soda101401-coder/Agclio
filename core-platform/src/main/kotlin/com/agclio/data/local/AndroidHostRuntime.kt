@@ -20,6 +20,14 @@ object AndroidHostRuntime {
 
     fun rustAvailable(context: Context): Boolean = RustProcessRuntime.packaged(context)
 
+    /** APK-owned Bionic executable for local Git checkpoints; not a guest Git/gh replacement. */
+    fun nativeGitExecutable(context: Context): String? {
+        val git = File(context.applicationInfo.nativeLibraryDir, "libagclio_git.so")
+        if (!git.isFile || !git.canExecute()) return null
+        val elf = runCatching { RuntimeElf.read(git) }.getOrNull() ?: return null
+        return git.absolutePath.takeIf { elf.abi in Build.SUPPORTED_ABIS && elf.libc == RuntimeLibc.BIONIC }
+    }
+
     internal fun environment(context: Context): Map<String, String> = buildMap {
         // Only platform paths, never provider tokens or Termux LD_PRELOAD/PREFIX.
         for (key in listOf("ANDROID_ROOT", "ANDROID_DATA", "ANDROID_RUNTIME_ROOT",

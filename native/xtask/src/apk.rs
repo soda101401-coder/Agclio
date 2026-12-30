@@ -9,7 +9,7 @@ use base64::Engine as _;
 use zip::ZipArchive;
 
 use crate::elf::{ElfRole, verify_elf_file, verify_stripped_copy};
-use crate::executors::{read_lock, verify_burrow_dir, verify_crest_dir, verify_termux_jni_dir};
+use crate::executors::{read_lock, verify_burrow_dir, verify_crest_dir, verify_host_git_dir, verify_termux_jni_dir};
 use crate::util::{
     Result, StageTimer, android_sdk_dir, capture_cmd, is_f2fs, run_cmd, set_unix_mode,
     sha256_bytes, sha256_file, find_ndk_llvm_bin, install_if_changed, read_pinned_ndk_version,
@@ -336,7 +336,9 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
     let burrow_dir = root.join("app/build/burrow");
     let burrow_so = burrow_dir.join("jniLibs/arm64-v8a/libburrow.so");
 
-    for lib in [&runtime_core, &local_bridge, &crest_so, &termux_so, &burrow_so] {
+    let host_git_dir = root.join("app/build/host-git");
+    let host_git_so = host_git_dir.join("jniLibs/arm64-v8a/libagclio_git.so");
+    for lib in [&runtime_core, &local_bridge, &crest_so, &termux_so, &burrow_so, &host_git_so] {
         if !lib.is_file() {
             return Err(format!("Missing ARM64 runtime input: {}", lib.display()));
         }
@@ -348,6 +350,7 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
     verify_crest_dir(&lock, &crest_dir)?;
     verify_termux_jni_dir(&lock, &termux_dir)?;
     verify_burrow_dir(&lock, &burrow_dir)?;
+    verify_host_git_dir(&lock, &host_git_dir)?;
     native_timer.finish();
 
     // 3. Version metadata & Gradle build
@@ -476,6 +479,15 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
         }
     }
 
+    if read_zip_entry(&built_apk, "lib/arm64-v8a/libagclio_git.so")? != fs::read(&host_git_so).map_err(|e| e.to_string())? {
+        return Err("APK local Android Git differs from verified input".into());
+    }
+    for name in ["COPYING", "source.txt"] {
+        let actual = read_zip_entry(&built_apk, &format!("assets/host-git/{name}"))?;
+        let expected = fs::read(host_git_dir.join("assets/host-git").join(name)).map_err(|e| e.to_string())?;
+        if actual != expected { return Err(format!("APK Host Git notice mismatch: {name}")); }
+    }
+
     let badging = capture_cmd(
         Command::new(&aapt2).args(["dump", "badging"]).arg(&built_apk),
         "aapt2 dump badging",
@@ -551,6 +563,8 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
     fs::copy(&built_apk, &final_apk)
         .map_err(|e| format!("Failed to copy built APK to {}: {e}", final_apk.display()))?;
 
+    fs::copy(host_git_dir.join("host-git-source.tar.gz"), output_dir.join("host-git-source.tar.gz"))
+        .map_err(|e| format!("Copy GPLv2 corresponding Git source: {e}"))?;
     let apk_sha = sha256_file(&final_apk)?;
     if let Some(digest) = original_symbol_sha {
         let symbols = output_dir.join("rust-symbols");
