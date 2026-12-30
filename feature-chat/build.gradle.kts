@@ -42,4 +42,5 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
 
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 }

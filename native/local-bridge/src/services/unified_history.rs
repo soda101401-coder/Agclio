@@ -33,7 +33,7 @@ use std::{
 
 #[cfg(test)]
 const ENV_HEADER: &str = "x-agclio-persistence-environment";
-const MAX_STORED_MESSAGES: usize = 400;
+pub(crate) const MAX_STORED_MESSAGES: usize = 400;
 const MAX_MESSAGE_CHARS: usize = 24_000;
 const DEFAULT_HANDOFF_MESSAGES: usize = 12;
 const DEFAULT_HANDOFF_CHARS: usize = 12_000;

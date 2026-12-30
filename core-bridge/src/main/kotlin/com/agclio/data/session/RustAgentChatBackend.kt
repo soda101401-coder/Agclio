@@ -302,7 +302,8 @@ class RustAgentChatBackend(
 
     internal var focus: Focus? = null
     private var streamRoute: Route? = null
-    private var streamAttempt: Any? = null
+    private class StreamAttempt(val owner: Focus)
+    private var streamAttempt: StreamAttempt? = null
     private var catalogRoute: Route? = null
     private var confirmedCatalogRoute: Route? = null
     private var catalogReadRoute: Route? = null
@@ -372,7 +373,15 @@ class RustAgentChatBackend(
     }
 
     internal fun selectFocus(key: SessionKey, route: Route): Focus {
-        if (focus?.key != key || focus?.route?.let(::isCurrentRoute) != true) clearProjection()
+        val previous = focus
+        if (previous?.key == key && isCurrentRoute(previous.route) && isCurrentRoute(route) &&
+            previous.route.profile == route.profile && previous.route.scope == route.scope &&
+            previous.route.generation == route.generation) {
+            // A repeated selection of the same native owner can reuse its
+            // live subscription; A -> B -> A and a new host epoch still get a new owner.
+            return previous
+        }
+        if (previous == null || previous.key != key || !isCurrentRoute(previous.route)) clearProjection()
         return Focus(key, route).also { focus = it }
     }
     internal var draftId: String? = null
@@ -2064,11 +2073,11 @@ class RustAgentChatBackend(
         val existing = stream
         // A → B → A must not reuse a subscription that can still deliver the
         // first A's late frames. Reuse only while the selected key is unchanged.
-        if (existing != null && streamRoute?.let(::isCurrentRoute) == true &&
+        if (existing != null && streamAttempt?.owner === owner && streamRoute?.let(::isCurrentRoute) == true &&
             existing.activeKey == owner.key && existing.connected.value) return
 
         closeStream()
-        val attempt = Any().also { streamAttempt = it }
+        val attempt = StreamAttempt(owner).also { streamAttempt = it }
         collectorJob = scope.launch {
             var reconnectAttempt = 0
             var forceFullSnapshot = false
@@ -2117,18 +2126,6 @@ class RustAgentChatBackend(
 
                 val disconnect = try {
                     coroutineScope {
-                        val snapJob = launch {
-                            next.snapshot
-                                .filterNotNull()
-                                .coalesceSessionSnapshots()
-                                .collect { snap ->
-                                    val current = focus
-                                    if (current != null && snap.key == current.key && isCurrentRoute(owner.route) &&
-                                        isCurrentFocus(current) && streamAttempt === attempt && stream === next) {
-                                        applySnapshot(snap)
-                                    }
-                                }
-                        }
                         val resyncJob = launch {
                             next.resyncRequests.conflate().collect { resyncKey ->
                                 if (!isCurrentFocus(owner) || streamAttempt !== attempt || stream !== next || resyncKey != owner.key) {
@@ -2157,8 +2154,12 @@ class RustAgentChatBackend(
                             }
                         }
 
-                        val terminal = next.disconnect.filterNotNull().first()
-                        snapJob.cancel()
+                        val terminal = next.collectUntilDisconnect { snap ->
+                            if (snap.key == owner.key && isCurrentFocus(owner) &&
+                                streamAttempt === attempt && stream === next) {
+                                applySnapshot(snap)
+                            }
+                        }
                         resyncJob.cancel()
                         healthyJob.cancel()
                         controlJob.cancel()
@@ -2201,6 +2202,8 @@ class RustAgentChatBackend(
         }
     }
 
+    private val transcriptProjection = SessionTranscriptProjection()
+
     internal fun applySnapshot(incoming: SessionSnapshot) {
         val previous = lastSnapshot.value
         val sameSessionEpoch = previous?.key == incoming.key && previous.bridgeEpoch == incoming.bridgeEpoch
@@ -2226,9 +2229,14 @@ class RustAgentChatBackend(
         val compactingChanged = isFreshScope || previous.isCompacting() != snap.isCompacting()
         // AGY's inline tool status uses the authoritative pending-approval overlay.
         // This only reprojects the transcript on a real message/approval change.
-        if (isFreshScope || previous.messages !== snap.messages ||
+        val transcriptContextChanged = previous != null && (
+            provider == ProviderId.CODEX && previous.runState.activeTurnId != snap.runState.activeTurnId ||
+                previous.hasAgyCloudPresentation() != snap.hasAgyCloudPresentation()
+        )
+        if (isFreshScope || previous.messages !== snap.messages || transcriptContextChanged ||
             (policy.reprojectTranscriptOnApprovalChange && approvalsChanged)) {
-            store.messages.value = snap.projectChatMessages()
+            if (isFreshScope) transcriptProjection.clear()
+            store.messages.value = transcriptProjection.project(snap)
         }
         if (isFreshScope || previous.runState !== snap.runState ||
             approvalsChanged || compactingChanged || previous.nativeTerminalReceipt() != snap.nativeTerminalReceipt() ||
@@ -2312,6 +2320,7 @@ class RustAgentChatBackend(
         catalogRefreshSignature = null
         controlCatalogObservation = null
         lastSnapshot.value = null
+        transcriptProjection.clear()
         store.messages.value = emptyList()
         _isStreaming.value = false
         _runState.value = AgentRunSnapshot.IDLE

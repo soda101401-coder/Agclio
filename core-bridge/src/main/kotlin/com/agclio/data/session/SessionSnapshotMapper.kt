@@ -764,6 +764,10 @@ internal fun SessionSnapshot.projectChatMessages(): List<ChatMessage> {
     val agyApprovals = if (key.provider == ProviderId.AGY) pendingApprovals.associateBy(ApprovalItem::requestId) else null
     val agyCloudPresentation = key.provider == ProviderId.AGY && nativeExt.agyCloudProjectId() != null
     val projected = messages.map { it.toChatMessage(key.conversationId, agyApprovals, key.provider, agyCloudPresentation) }
-    if (key.provider == ProviderId.CODEX) return codexReplyFooters(projected)
-    return foldClaudeSubagentMessages(messages, projected, key.provider)
+    return finalizeChatMessageRows(projected)
 }
+
+/** Keep provider-specific whole-transcript semantics identical for full and incremental projection. */
+internal fun SessionSnapshot.finalizeChatMessageRows(projected: List<ChatMessage>): List<ChatMessage> =
+    if (key.provider == ProviderId.CODEX) codexReplyFooters(projected)
+    else foldClaudeSubagentMessages(messages, projected, key.provider)

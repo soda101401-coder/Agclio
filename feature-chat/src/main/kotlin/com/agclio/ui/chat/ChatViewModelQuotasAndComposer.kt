@@ -45,10 +45,13 @@ internal fun ChatViewModel.buildActiveRunStatesFlow(): StateFlow<SessionRunDirec
     val background = routes.flatMapLatest { (route, _) ->
         val (profile, host, available) = route
         if (!available) flowOf(emptyList<com.agclio.data.session.ScopedSessionRun>())
-        else rustSessionHub.client.observeRunDirectory(profile).map { rows ->
-            rows.map { row -> com.agclio.data.session.ScopedSessionRun(
-                com.agclio.data.session.SessionRunOwner(row.key, host),
-                row.toAgentRunSnapshot(), row.revision, row.bridgeEpoch, row.toLinkedVoiceOperation()) }
+        else rustSessionHub.client.observeRunDirectory(profile).map { observation ->
+            observation.rows.map { row ->
+                val scoped = com.agclio.data.session.ScopedSessionRun(
+                    com.agclio.data.session.SessionRunOwner(row.key, host),
+                    row.toAgentRunSnapshot(), row.revision, row.bridgeEpoch, row.toLinkedVoiceOperation())
+                if (observation.liveTransport) scoped else scoped.withoutLiveTransport()
+            }
         }.onStart { emit(emptyList()) }
     }
     val focused = combine(

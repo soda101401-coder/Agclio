@@ -478,9 +478,11 @@ class RuntimeHostService : Service() {
                             while (owner.isAlive) {
                                 delay(5_000)
                                 val before = RuntimeSharedBridgeScope.selected.value ?: continue
-                                val idle = try { owner.call("/api/v2/runtime/lifecycle").optJSONObject("hostIdle") }
+                                val idle = readBackgroundIdleReceipt(before.foreground) {
+                                    try { owner.call("/api/v2/runtime/lifecycle").optJSONObject("hostIdle") }
                                     catch (cancelled: CancellationException) { throw cancelled }
                                     catch (_: Exception) { null }
+                                }
                                 val idleConfirmed = !before.foreground && !platformHostHasActiveWork() &&
                                     idle?.optBoolean("freshHostObservation") == true &&
                                     idle.optString("profile") == before.profile && idle.optBoolean("canRelease")

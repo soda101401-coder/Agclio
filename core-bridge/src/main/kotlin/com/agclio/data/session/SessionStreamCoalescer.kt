@@ -1,10 +1,15 @@
 package com.agclio.data.session
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.produce
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
@@ -26,7 +31,9 @@ internal fun isUrgentSessionSnapshotTransition(
 ): Boolean {
     if (previous == null) return true
     if (previous.key != next.key || previous.bridgeEpoch != next.bridgeEpoch) return true
-    if (previous.runState.phase != next.runState.phase) return true
+    if (previous.runState.phase != next.runState.phase ||
+        previous.runState.activeTurnId != next.runState.activeTurnId) return true
+    if (previous.nativeExt !== next.nativeExt && previous.nativeTerminalReceipt() != next.nativeTerminalReceipt()) return true
     if (previous.runState.error != next.runState.error) return true
     if (previous.pendingApprovals != next.pendingApprovals) return true
     if (previous.plans != next.plans) return true
@@ -55,7 +62,10 @@ internal fun <T> Flow<T>.coalesceByWindow(
 ): Flow<T> = channelFlow {
     require(windowMs > 0L) { "windowMs must be positive" }
 
-    val upstream = produce(capacity = Channel.UNLIMITED) {
+    // Session snapshots include the cumulative transcript. Keep at most one
+    // handoff while the UI consumer is busy; the original StateFlow already
+    // owns the latest cumulative snapshot (native deltas are not discarded).
+    val upstream = produce(capacity = Channel.RENDEZVOUS) {
         this@coalesceByWindow.collect { send(it) }
     }
     val windowTicks = Channel<Unit>(capacity = Channel.CONFLATED)
@@ -96,6 +106,16 @@ internal fun <T> Flow<T>.coalesceByWindow(
                 var finished = false
                 var upstreamError: Throwable? = null
                 select<Unit> {
+                    // select is biased toward its first ready clause. A
+                    // continuous producer must not starve the fixed window.
+                    windowTicks.onReceive {
+                        windowJob = null
+                        if (hasPending) {
+                            @Suppress("UNCHECKED_CAST")
+                            emitNow(pending as T)
+                            startWindow()
+                        }
+                    }
                     upstream.onReceiveCatching { result ->
                         if (result.isClosed) {
                             upstreamError = result.exceptionOrNull()
@@ -109,14 +129,6 @@ internal fun <T> Flow<T>.coalesceByWindow(
                         } else {
                             pending = next
                             hasPending = true
-                        }
-                    }
-                    windowTicks.onReceive {
-                        windowJob = null
-                        if (hasPending) {
-                            @Suppress("UNCHECKED_CAST")
-                            emitNow(pending as T)
-                            startWindow()
                         }
                     }
                 }
@@ -134,6 +146,31 @@ internal fun <T> Flow<T>.coalesceByWindow(
         windowJob?.cancel()
         windowTicks.close()
     }
+}.buffer(Channel.RENDEZVOUS)
+
+/** Disconnection is a transport fact, not a native completion. The socket
+ * rejects all later frames before publishing disconnect; drain its latest
+ * accepted full snapshot before the supervised collector is abandoned. */
+internal suspend fun SessionStream.collectUntilDisconnect(
+    publish: (SessionSnapshot) -> Unit,
+): StreamDisconnect = coroutineScope {
+    var delivered: SessionSnapshot? = null
+    fun publishLatest(value: SessionSnapshot) {
+        val previous = delivered
+        if (previous?.key == value.key && previous.bridgeEpoch == value.bridgeEpoch &&
+            previous.revision >= value.revision) return
+        publish(value)
+        delivered = value
+    }
+    val job = launch {
+        snapshot.filterNotNull().coalesceSessionSnapshots().collect(::publishLatest)
+    }
+    val terminal = disconnect.filterNotNull().first()
+    job.cancelAndJoin()
+    // A gap invalidates an incremental base, so a null snapshot must stay null.
+    // No fabricated completion or cross-owner state is emitted.
+    snapshot.value?.let(::publishLatest)
+    terminal
 }
 
 internal fun Flow<SessionSnapshot>.coalesceSessionSnapshots(

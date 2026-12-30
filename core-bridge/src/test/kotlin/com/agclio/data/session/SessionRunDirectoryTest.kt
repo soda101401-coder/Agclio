@@ -2,6 +2,11 @@ package com.agclio.data.session
 import com.agclio.domain.model.*
 import org.junit.Assert.*
 import org.junit.Test
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.runTest
+import java.io.IOException
 class SessionRunDirectoryTest {
     private val host=SessionRunHost("A", "epoch1")
     private val hosts=ProviderId.entries.associateWith { host }
@@ -24,6 +29,71 @@ class SessionRunDirectoryTest {
         val replaced=SessionRunDirectory("work",hosts+(ProviderId.AGY to nextHost),listOf(old,run("work",ProviderId.AGY,AgentRunPhase.IDLE,nextHost)))
         assertNull(replaced[old.owner]);assertEquals(AgentRunPhase.IDLE,replaced[native]?.phase)
     }
+    @Test fun disconnectedObservationIsNotLiveAndPreservesRealTerminalReceipt() {
+        val running = run("work", ProviderId.AGY, AgentRunPhase.WAITING_APPROVAL).copy(
+            revision = 4, bridgeEpoch = 1, snapshot = AgentRunSnapshot(
+                conversationId = "same", agent = AgentKind.AGY, phase = AgentRunPhase.WAITING_APPROVAL,
+                foregroundActive = true, pendingApprovalCount = 2, allTasksIdle = false, turnId = "turn",
+            ))
+        val stale = running.withoutLiveTransport()
+        assertEquals(AgentRunPhase.RECONNECTING, stale.snapshot.phase)
+        assertNull(stale.snapshot.foregroundActive)
+        assertNull(stale.snapshot.pendingApprovalCount)
+        assertFalse(stale.snapshot.terminalConfirmed)
+        val receipt = AgentNativeTerminalReceipt("owner", "turn", AgentRunPhase.COMPLETED)
+        val terminal = running.copy(snapshot = running.snapshot.copy(phase = AgentRunPhase.COMPLETED,
+            terminalConfirmed = true, nativeTerminalReceipt = receipt)).withoutLiveTransport()
+        assertEquals(AgentRunPhase.COMPLETED, terminal.snapshot.phase)
+        assertTrue(terminal.snapshot.terminalConfirmed)
+        assertEquals(receipt, terminal.snapshot.nativeTerminalReceipt)
+        val same = SessionRunDirectory("work", hosts, listOf(running)).withLiveObservations(listOf(stale))
+        assertEquals(AgentRunPhase.RECONNECTING, same[native]?.phase)
+        val newer = SessionRunDirectory("work", hosts, listOf(running.copy(revision = 5)))
+            .withLiveObservations(listOf(stale))
+        assertEquals(AgentRunPhase.WAITING_APPROVAL, newer[native]?.phase)
+        val recovered = same.copy().withLiveObservations(listOf(running.copy(revision = 5)))
+        assertEquals(AgentRunPhase.WAITING_APPROVAL, recovered[native]?.phase)
+        val other = SessionRunDirectory("personal", hosts, listOf(stale))
+        assertNull(other[native])
+        val newHost = SessionRunDirectory("work", hosts + (ProviderId.AGY to SessionRunHost("A", "epoch2")), listOf(stale))
+        assertNull(newHost[native])
+    }
+
+    @Test fun disconnectAndRecoveryRetainOnlyThisCollectionLastDirectory() = runTest {
+        val first = SessionSnapshot(key = SessionKey("work", ProviderId.AGY, "same"), revision = 1)
+        val next = first.copy(revision = 2)
+        var subscription = 0
+        val upstream = flow {
+            if (subscription++ == 0) {
+                emit(listOf(first))
+                throw IOException("temporary close")
+            }
+            emit(listOf(next))
+        }
+        val observations = upstream.recoverRunDirectory { true }.take(3).toList()
+        assertEquals(listOf(true, false, true), observations.map { it.liveTransport })
+        assertEquals(listOf(1L, 1L, 2L), observations.map { it.rows.single().revision })
+        // A new route collection cannot inherit the previous profile/host cache.
+        val newRoute = flow<List<SessionSnapshot>> { throw IOException("unauthorized") }
+            .recoverRunDirectory { false }.toList()
+        assertEquals(listOf(RunDirectoryObservation(emptyList(), false)), newRoute)
+    }
+
+    @Test fun healthyDirectoryResetsTheExistingBackoffRatherThanCountingLifetimeDisconnects() = runTest {
+        val row = SessionSnapshot(key = SessionKey("work", ProviderId.CODEX, "same"))
+        var subscription = 0
+        val attempts = mutableListOf<Int>()
+        val upstream = flow {
+            when (subscription++) {
+                0 -> throw IOException("unavailable")
+                1, 2 -> { emit(listOf(row)); throw IOException("temporary close") }
+                else -> emit(listOf(row))
+            }
+        }
+        upstream.recoverRunDirectory(backoffMs = { attempts += it; 1L }) { true }.toList()
+        assertEquals(listOf(0, 0, 0), attempts)
+    }
+
     @Test fun backgroundObservationWinsOverOlderFocusedReceipt() {
         val focused = run("work", ProviderId.AGY, AgentRunPhase.GENERATING).copy(revision=2)
         val terminal = run("work", ProviderId.AGY, AgentRunPhase.IDLE).copy(revision=3)

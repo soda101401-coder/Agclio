@@ -229,6 +229,35 @@ class SessionStreamDataFlowTest {
     }
 
     @Test
+    fun sameKeyReselectionKeepsOnlyTheSameNativeFocusIdentity() {
+        var generation = "epoch-1"
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val backend = RustAgentChatBackend(
+            provider = ProviderId.CODEX,
+            client = AgclioSessionClient(baseUrlProvider = { "http://127.0.0.1:1" }),
+            profileProvider = { key.profile },
+            parentScope = scope,
+            connectionIdentity = { "host" to generation },
+        )
+        try {
+            val first = backend.selectFocus(key, backend.currentRoute())
+            org.junit.Assert.assertSame(first, backend.selectFocus(key, backend.currentRoute()))
+            val other = backend.selectFocus(key.copy(conversationId = "other"), backend.currentRoute())
+            assertFalse(backend.isCurrentFocus(first))
+            val back = backend.selectFocus(key, backend.currentRoute())
+            org.junit.Assert.assertNotSame(first, back)
+            assertFalse(backend.isCurrentFocus(other))
+            generation = "epoch-2"
+            val restarted = backend.selectFocus(key, backend.currentRoute())
+            org.junit.Assert.assertNotSame(back, restarted)
+            assertFalse(backend.isCurrentFocus(back))
+            assertTrue(backend.isCurrentFocus(restarted))
+        } finally {
+            scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        }
+    }
+
+    @Test
     fun computeFullJitterBackoffMs_boundsAndNoOverflow() {
         assertEquals(100L, computeFullJitterBackoffMs(attempt = 0, randomDouble = { 0.0 }))
         assertEquals(1_000L, computeFullJitterBackoffMs(attempt = 0, randomDouble = { 1.0 }))

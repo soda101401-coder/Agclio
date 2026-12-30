@@ -18,6 +18,53 @@ use crate::services::{
 use regex::Regex;
 use std::{path::PathBuf, sync::OnceLock};
 
+/// The durable snapshot remains authoritative on every durable event. These
+/// flags only describe which independent secondary projections need updating.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ProjectionDirty {
+    pub(super) history: bool,
+    pub(super) usage: bool,
+    pub(super) replace_empty: bool,
+}
+impl ProjectionDirty {
+    pub(super) const ALL: Self = Self { history: true, usage: true, replace_empty: false };
+    pub(super) fn merge(&mut self, other: Self) {
+        self.history |= other.history;
+        self.usage |= other.usage;
+        self.replace_empty |= other.replace_empty;
+    }
+
+    pub(super) fn for_delta(snapshot: &SessionSnapshot, delta: &SessionDelta) -> Self {
+        let prior_visible = |id: &str| snapshot.messages.iter().find(|m| m.id == id)
+            .is_some_and(|m| !m.streaming && (m.role.eq_ignore_ascii_case("user") || m.role.eq_ignore_ascii_case("assistant")) && !m.text.trim().is_empty());
+        let history = match delta {
+            SessionDelta::MessageUpsert { message } => prior_visible(&message.id)
+                || (!message.streaming && (message.role.eq_ignore_ascii_case("user")
+                    || message.role.eq_ignore_ascii_case("assistant")) && !message.text.trim().is_empty()),
+            SessionDelta::MessageFinish { .. } | SessionDelta::SnapshotReplaced { .. } => true,
+            SessionDelta::MessageAppend { message_id, .. } | SessionDelta::ThoughtAppend { message_id, .. }
+            | SessionDelta::ToolOutputAppend { message_id, .. }
+            | SessionDelta::ToolRecordUpsert { message_id, .. } => prior_visible(message_id),
+            // Native terminal state can seal streaming text even without a separate finish.
+            SessionDelta::RunStateChanged { run_state } =>
+                matches!(run_state.phase, RunPhase::Idle | RunPhase::Error) && run_state.active_turn_id.is_none(),
+            SessionDelta::ConfigUpdated { config_options } =>
+                history_model(&snapshot.config_options) != history_model(config_options),
+            SessionDelta::NativeExtPatched { patch } =>
+                // Only fields actually used by the durable history projection.
+                !patch.is_object() || ["title", "cwd", "workspaceUri", "cloud", "cloudProjectId",
+                    "acpProvider", "createdAtMs", "updatedAtMs"].iter().any(|key| patch.get(key).is_some()),
+            _ => false,
+        };
+        let usage = match delta {
+            SessionDelta::UsageUpdated { usage } => *usage != snapshot.usage,
+            SessionDelta::SnapshotReplaced { .. } => true,
+            _ => false,
+        };
+        Self { history, usage, replace_empty: false }
+    }
+}
+
 #[derive(Clone)]
 pub struct SessionSync {
     home_dir: PathBuf,
@@ -81,18 +128,19 @@ impl SessionSync {
         }
     }
 
-    pub fn sync_snapshot(&self, snapshot: &SessionSnapshot, replace_empty_messages: bool) {
+    pub(crate) fn sync_snapshot(&self, snapshot: &SessionSnapshot, replace_empty_messages: bool) -> ProjectionDirty {
         let project_refs = project_receipts::organization_refs(&self.home_dir, snapshot, None);
-        self.sync_snapshot_with_refs(snapshot, replace_empty_messages, project_refs);
+        self.sync_snapshot_with_refs(snapshot, replace_empty_messages, project_refs, ProjectionDirty::ALL)
     }
 
-    pub(super) fn sync_delta(&self, snapshot: &SessionSnapshot, delta: &SessionDelta) {
+    pub(super) fn sync_delta(&self, snapshot: &SessionSnapshot, delta: &SessionDelta, dirty: ProjectionDirty) -> ProjectionDirty {
         let project_refs = project_receipts::organization_refs(&self.home_dir, snapshot, Some(delta));
-        self.sync_snapshot_with_refs(snapshot, false, project_refs);
+        self.sync_snapshot_with_refs(snapshot, dirty.replace_empty, project_refs, dirty)
     }
 
     fn sync_snapshot_with_refs(&self, snapshot: &SessionSnapshot, replace_empty_messages: bool,
-        organization_project_refs: Vec<String>) {
+        organization_project_refs: Vec<String>, dirty: ProjectionDirty) -> ProjectionDirty {
+        let mut failed = ProjectionDirty::default();
         let profile = snapshot.key.profile.as_str();
         let id = snapshot.key.conversation_id.clone();
         let primary_agent = snapshot.key.provider.as_str().to_owned();
@@ -126,9 +174,7 @@ impl SessionSync {
             .unwrap_or(false);
         let history_agent = acp_provider.as_ref().map(|id| format!("acp:{id}"))
             .unwrap_or_else(|| primary_agent.clone());
-        let messages = history_messages(snapshot, usize::MAX);
-        let preview = messages.last().map(|m| m.content.chars().take(160).collect::<String>())
-            .unwrap_or_default();
+        let preview = history_preview(snapshot);
 
         let (created_at_ms, updated_at_ms) = super::native_history::snapshot_times(snapshot);
         let row = ConversationCatalogRow {
@@ -165,33 +211,39 @@ impl SessionSync {
                 .unwrap_or(false),
         };
         match conversation_catalog::sync_session_row(&self.home_dir, profile, row) {
-            Ok(catalog) if catalog.is_deleted(snapshot.key.provider,&id)=>return,
+            Ok(catalog) if catalog.is_deleted(snapshot.key.provider,&id)=>return failed,
             Ok(_)=>{},
             Err(err)=>eprintln!("agclio: catalog session projection failed: {:?}",err.kind()),
         }
 
-        if replace_empty_messages || !messages.is_empty() {
-            if let Err(err) = unified_history::sync_thread_snapshot(
-                &self.home_dir,
-                profile,
-                snapshot.key.provider,
-                id.clone(),
-                title,
-                history_agent,
-                workspace_uri,
-                updated_at_ms,
-                messages,
-                replace_empty_messages,
-            ) {
-                eprintln!("agclio: unified history projection failed: {:?}",err.kind());
+        if dirty.history {
+            // The persisted mirror already caps the number of complete messages.
+            let messages = history_messages(snapshot, unified_history::MAX_STORED_MESSAGES);
+            if replace_empty_messages || !messages.is_empty() {
+                if let Err(err) = unified_history::sync_thread_snapshot(
+                    &self.home_dir,
+                    profile,
+                    snapshot.key.provider,
+                    id.clone(),
+                    title,
+                    history_agent,
+                    workspace_uri,
+                    updated_at_ms,
+                    messages,
+                    replace_empty_messages,
+                ) {
+                    eprintln!("agclio: unified history projection failed: {:?}",err.kind());
+                    failed.history = true;
+                    failed.replace_empty = replace_empty_messages;
+                }
             }
         }
 
-        if snapshot.usage.total_tokens > 0
+        if dirty.usage && (snapshot.usage.total_tokens > 0
             || snapshot.usage.input_tokens > 0
-            || snapshot.usage.output_tokens > 0
+            || snapshot.usage.output_tokens > 0)
         {
-            let _ = usage_ledger::sync_session_usage(
+            if let Err(err) = usage_ledger::sync_session_usage(
                 &self.home_dir,
                 profile,
                 snapshot.key.provider,
@@ -200,8 +252,12 @@ impl SessionSync {
                 snapshot.usage.output_tokens,
                 snapshot.usage.cached_input_tokens,
                 snapshot.updated_at_ms,
-            );
+            ) {
+                eprintln!("agclio: usage projection failed: {:?}",err.kind());
+                failed.usage = true;
+            }
         }
+        failed
     }
 
     pub fn sync_rename(&self, key: &SessionKey, title: &str) {
@@ -273,16 +329,30 @@ fn collapse_prompt_expansion(text: &str) -> String {
         .replace("&amp;", "&")).into_owned()
 }
 
+fn history_model(options: &[super::types::ConfigOption]) -> &str {
+    options.iter().find(|option| option.id == "model" || option.category == "model")
+        .and_then(|option| option.value.as_str()).unwrap_or("")
+}
+
+fn history_preview(snapshot: &SessionSnapshot) -> String {
+    snapshot.messages.iter().rev().find_map(|message| {
+        if message.streaming { return None; }
+        if message.role.eq_ignore_ascii_case("assistant") {
+            let text = message.text.trim();
+            return (!text.is_empty()).then(|| text.chars().take(160).collect());
+        }
+        history_display_text(&message.role, &message.text, false)
+            .map(|text| text.chars().take(160).collect())
+    }).unwrap_or_default()
+}
+
 pub(crate) fn history_messages(snapshot: &SessionSnapshot, limit: usize) -> Vec<UnifiedMessage> {
     let agent = if snapshot.key.provider == ProviderId::Acp {
         snapshot.native_ext["acpProvider"].as_str().unwrap_or("acp")
     } else {
         snapshot.key.provider.as_str()
     };
-    let model = snapshot.config_options.iter()
-        .find(|option| option.id == "model" || option.category == "model")
-        .and_then(|option| option.value.as_str())
-        .unwrap_or("");
+    let model = history_model(&snapshot.config_options);
     let mut messages: Vec<_> = snapshot.messages.iter().rev().filter_map(|message| {
         history_display_text(&message.role, &message.text, message.streaming).map(|content| UnifiedMessage {
             id: message.id.clone(),

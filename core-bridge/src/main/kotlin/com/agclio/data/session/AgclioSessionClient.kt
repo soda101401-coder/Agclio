@@ -15,10 +15,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.flow.retryWhen
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.delay
 import kotlinx.serialization.Serializable
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
@@ -645,7 +642,7 @@ class AgclioSessionClient(
 
     /** A single lightweight profile directory subscription; never launches a native CLI. */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    fun observeRunDirectory(profile: String): Flow<List<SessionSnapshot>> = callbackFlow<List<SessionSnapshot>> {
+    fun observeRunDirectory(profile: String): Flow<RunDirectoryObservation> = callbackFlow<List<SessionSnapshot>> {
         val url = (baseUrl() + "/api/v2/sessions/ws").toHttpUrl().newBuilder()
             .addQueryParameter("profile", profile).addQueryParameter("runDirectory", "true")
             .build().toString().replaceFirst("http", "ws")
@@ -665,14 +662,9 @@ class AgclioSessionClient(
             }
         })
         awaitClose { socket.cancel() }
-    }.conflate().retryWhen { error, attempt ->
-        if (error is CancellationException || (error is RunDirectoryDisconnected && !error.retryable)) false
-        else {
-            emit(emptyList()) // The old directory cannot attest a still-running operation after disconnect.
-            delay(computeFullJitterBackoffMs(attempt.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()))
-            true
-        }
-    }.catch { if (it is CancellationException) throw it else emit(emptyList()) }
+    }.conflate().recoverRunDirectory { error ->
+        error !is RunDirectoryDisconnected || error.retryable
+    }
 
     @Serializable
     private data class RunDirectoryFrame(val profile: String, val runs: List<SessionSnapshot>)

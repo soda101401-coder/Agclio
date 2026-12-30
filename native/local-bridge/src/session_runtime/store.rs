@@ -5,7 +5,7 @@ mod reference_history;
 mod connection_challenge;
 
 use super::{
-    sync::SessionSync,
+    sync::{ProjectionDirty, SessionSync},
     types::{
         now_ms, MessageBlock, ProviderId, RunPhase, RunState, SessionCanonicalMeta, SessionDelta,
         SessionEventEnvelope, SessionKey, SessionMessage, SessionSnapshot,
@@ -50,6 +50,7 @@ struct SessionSlot {
     durable_revision: u64,
     unpersisted_stream_bytes: usize,
     last_persist_ms: i64,
+    projection_dirty: ProjectionDirty,
 }
 
 impl SessionSlot {
@@ -66,6 +67,7 @@ impl SessionSlot {
             durable_revision: 0,
             unpersisted_stream_bytes: 0,
             last_persist_ms: now,
+            projection_dirty: ProjectionDirty::ALL,
         }
     }
 
@@ -83,6 +85,7 @@ impl SessionSlot {
             durable_revision,
             unpersisted_stream_bytes: 0,
             last_persist_ms: last_touch_ms,
+            projection_dirty: ProjectionDirty::ALL,
         }
     }
 
@@ -374,6 +377,7 @@ impl SessionStore {
             normalize_snapshot_messages(&mut snapshot);
             let before = (self.run_changes.receiver_count()>0).then(|| super::run_directory::observation(&slot.snapshot));
             slot.snapshot = snapshot.clone();
+            slot.projection_dirty = ProjectionDirty::default();
             if before.as_ref().is_some_and(|old| !super::run_directory::same_observation(old, &super::run_directory::observation(&slot.snapshot))) {
                 self.signal_run_change();
             }
@@ -393,7 +397,8 @@ impl SessionStore {
         };
         self.persist_snapshot(&stored);
         if let Some(sync) = &self.sync {
-            sync.sync_snapshot(&stored, expected.is_some());
+            let failed = sync.sync_snapshot(&stored, expected.is_some());
+            self.retry_projection(&stored.key, failed);
         }
         drop(persistence);
         Some(stored)
@@ -464,7 +469,7 @@ impl SessionStore {
         let stream_bytes = stream_delta_bytes(&delta);
         let mut persistence = if delta_is_durable { self.lock_persistence(key) } else { None };
         let epoch = self.bridge_epoch;
-        let (event, persisted_snap, checkpoint_needed) = {
+        let (event, persisted_snap, checkpoint_needed, dirty) = {
             let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
             // A missing RAM slot is not proof that no durable owner exists.
             let recovered = if guard.contains_key(key) { None } else { self.restore_snapshot(key) };
@@ -487,6 +492,8 @@ impl SessionStore {
                 SessionDelta::NativeExtPatched { .. } | SessionDelta::ConfigUpdated { .. } |
                 SessionDelta::RunStateChanged { .. })
                 .then(|| slot.snapshot.canonical_meta.clone());
+            let changed = ProjectionDirty::for_delta(&slot.snapshot, &delta);
+            slot.projection_dirty.merge(changed);
             apply_delta_to_snapshot(&mut slot.snapshot, &delta, next_rev, ts);
             if old_run.as_ref().is_some_and(|old| !super::run_directory::same_observation(old, &super::run_directory::observation(&slot.snapshot))) {
                 self.signal_run_change();
@@ -516,24 +523,44 @@ impl SessionStore {
                 canonical_meta,
             });
             slot.push_event(event.clone());
-            let snap = (delta_is_durable || checkpoint_needed).then(|| slot.snapshot.clone());
-            (event, snap, checkpoint_needed)
+            let snap = delta_is_durable.then(|| slot.snapshot.clone());
+            let dirty = if delta_is_durable { std::mem::take(&mut slot.projection_dirty) }
+                else { ProjectionDirty::default() };
+            (event, snap, checkpoint_needed, dirty)
         };
         if let Some(snap) = persisted_snap {
-            // Acquire the persistence lock outside `self.inner` if this was a throttled
-            // mid-stream checkpoint, preserving lock order (persistence -> inner).
-            if checkpoint_needed && persistence.is_none() {
-                persistence = self.lock_persistence(key);
-            }
             self.persist_snapshot(&snap);
-            if delta_is_durable {
-                if let Some(sync) = &self.sync {
-                    sync.sync_delta(&snap, &event.delta);
-                }
+            if let Some(sync) = &self.sync {
+                let failed = sync.sync_delta(&snap, &event.delta, dirty);
+                self.retry_projection(key, failed);
             }
-            drop(persistence);
+        } else if checkpoint_needed {
+            // Capture the checkpoint only after acquiring the same shard used by
+            // delete/replace. A queued stream write must not recreate a removed session.
+            persistence = self.lock_persistence(key);
+            self.persist_current_checkpoint(key);
         }
+        drop(persistence);
         Some(event)
+    }
+
+    fn retry_projection(&self, key: &SessionKey, failed: ProjectionDirty) {
+        if failed.history || failed.usage {
+            if let Some(slot) = self.inner.write().unwrap_or_else(|e| e.into_inner()).get_mut(key) {
+                slot.projection_dirty.merge(failed);
+            }
+        }
+    }
+
+    // The caller holds the persistence shard. Never write a captured snapshot
+    // of a removed slot or a revision from before that lock was acquired.
+    fn persist_current_checkpoint(&self, key: &SessionKey) {
+        let latest = {
+            let guard = self.inner.read().unwrap_or_else(|e| e.into_inner());
+            guard.get(key).filter(|slot| slot.snapshot.revision > slot.durable_revision)
+                .map(|slot| slot.snapshot.clone())
+        };
+        if let Some(snapshot) = latest { self.persist_snapshot(&snapshot); }
     }
 
     pub fn remove_session(&self, key: &SessionKey) -> std::io::Result<()> {
@@ -667,10 +694,9 @@ impl SessionStore {
         // let a delayed throttled checkpoint overwrite a newer durable revision.
         {
             let guard = self.inner.read().unwrap_or_else(|e| e.into_inner());
-            if let Some(slot) = guard.get(&snapshot.key) {
-                if snapshot.revision <= slot.durable_revision {
-                    return;
-                }
+            let Some(slot) = guard.get(&snapshot.key) else { return; };
+            if snapshot.revision <= slot.durable_revision || snapshot.revision > slot.snapshot.revision {
+                return;
             }
         }
         let path = snapshot_file_path(dir, &snapshot.key);
@@ -891,7 +917,7 @@ fn evict_if_needed(map: &mut HashMap<SessionKey, SessionSlot>, incoming: &Sessio
                 *key != incoming
                     && slot.tx.receiver_count() == 0
                     && matches!(slot.snapshot.run_state.phase, RunPhase::Idle | RunPhase::Error)
-                    && (!durable || slot.snapshot.revision == slot.durable_revision)
+                    && (!durable || (slot.snapshot.revision == slot.durable_revision && !slot.projection_dirty.replace_empty))
             })
             .min_by_key(|(_, slot)| slot.last_touch_ms)
             .map(|(k, _)| k.clone());
@@ -1371,3 +1397,7 @@ fn merge_json(target: &mut Value, patch: &Value) {
         (target, patch) => *target = patch.clone(),
     }
 }
+
+#[cfg(test)]
+#[path = "store/checkpoint_tests.rs"]
+mod checkpoint_tests;

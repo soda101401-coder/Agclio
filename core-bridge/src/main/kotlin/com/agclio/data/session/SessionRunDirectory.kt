@@ -1,6 +1,14 @@
 package com.agclio.data.session
 
 import com.agclio.domain.model.AgentRunSnapshot
+import com.agclio.domain.model.AgentRunPhase
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.flow.catch
 import com.agclio.domain.model.Conversation
 import kotlinx.serialization.json.*
 
@@ -8,7 +16,58 @@ import kotlinx.serialization.json.*
 data class SessionRunHost(val scope: String, val generation: String?)
 data class SessionRunOwner(val key: SessionKey, val host: SessionRunHost)
 data class ScopedSessionRun(val owner: SessionRunOwner, val snapshot: AgentRunSnapshot, val revision: Long = 0L, val bridgeEpoch: Long = 0L,
-    val linkedOperation: LinkedVoiceOperation? = null)
+    val linkedOperation: LinkedVoiceOperation? = null) {
+    /** Loss of observation cannot attest live work or complete a turn. Keep
+     * the last real terminal receipt, and make previously active rows honest. */
+    fun withoutLiveTransport(): ScopedSessionRun {
+        val observed = snapshot
+        val retainedOperation = linkedOperation?.takeUnless { it.active }
+        val stale = if (observed.phase.isActive) AgentRunSnapshot(
+            conversationId = observed.conversationId,
+            agent = observed.agent,
+            displayName = observed.displayName,
+            phase = AgentRunPhase.RECONNECTING,
+            label = AgentRunPhase.RECONNECTING.defaultLabel(),
+            startedAtMs = observed.startedAtMs,
+            updatedAtMs = observed.updatedAtMs,
+            nativeFeedbackAtMs = observed.nativeFeedbackAtMs,
+            turnId = observed.turnId,
+            nativeTerminalReceipt = observed.nativeTerminalReceipt,
+        ) else observed.copy(foregroundActive = null, allTasksIdle = null,
+            backgroundTaskCount = null, backgroundTaskSummary = null,
+            pendingApprovalCount = null, pendingInputCount = null)
+        return copy(snapshot = stale, linkedOperation = retainedOperation)
+    }
+}
+
+data class RunDirectoryObservation(val rows: List<SessionSnapshot>, val liveTransport: Boolean)
+
+/** The last accepted directory belongs to this exact flow collection. A
+ * reconnecting transport preserves observations, not live claims. A changed
+ * profile/host/auth route cancels the collection and starts with no rows. */
+internal fun Flow<List<SessionSnapshot>>.recoverRunDirectory(
+    backoffMs: (Int) -> Long = { computeFullJitterBackoffMs(it) },
+    retryable: (Throwable) -> Boolean,
+): Flow<RunDirectoryObservation> = flow {
+    var last = emptyList<SessionSnapshot>()
+    var consecutiveFailures = 0
+    this@recoverRunDirectory.map { rows ->
+        last = rows
+        consecutiveFailures = 0
+        RunDirectoryObservation(rows, liveTransport = true)
+    }.retryWhen { error, _ ->
+        if (error is CancellationException || !retryable(error)) false
+        else {
+            emit(RunDirectoryObservation(last, liveTransport = false))
+            delay(backoffMs(consecutiveFailures))
+            consecutiveFailures = (consecutiveFailures + 1).coerceAtMost(10)
+            true
+        }
+    }.catch { error ->
+        if (error is CancellationException) throw error
+        emit(RunDirectoryObservation(last, liveTransport = false))
+    }.collect { emit(it) }
+}
 
 /** One current-profile directory; native IDs are not globally unique. */
 data class SessionRunDirectory(

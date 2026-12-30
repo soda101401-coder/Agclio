@@ -500,40 +500,27 @@ internal fun LocalServerManager.onAppForegroundedImpl(context: Context) {
         if (rustHostPaused) return@launch
         if (!RuntimeEnvironments.current(app).isInstalled || !rustHostAvailable(app)) return@launch
         if (activeJob?.isActive == true) return@launch
-        val host = activeRustHost()
-        if (host == null) {
-            startServerImpl(app, automaticStart = true)
-            return@launch
-        }
-        if (!host.isAlive || host.processExited) {
-            if (rustHost === host && !rustHostPaused && !rustHostRestarting && !appExitInProgress && activeJob?.isActive != true) {
-                Log.w(TAG, "[ServerManager] Local Rust host exited while backgrounded; auto-rebuilding on foreground return")
-                startServerImpl(app, automaticStart = true)
-            }
-            return@launch
-        }
-        var probeOk = withContext(Dispatchers.IO) {
-            runCatching { host.healthyVersion() != null }.getOrDefault(false)
-        }
-        if (!probeOk && isCurrentRustHost(host)) {
-            delay(600L)
-            probeOk = withContext(Dispatchers.IO) {
-                runCatching { host.healthyVersion() != null }.getOrDefault(false)
-            }
-        }
-        if (!probeOk) {
-            Log.w(TAG, "[ServerManager] Rust host foreground health probe failed twice; tearing down and rebuilding host")
-            if (isCurrentRustHost(host) && !rustHostPaused && !rustHostRestarting && !appExitInProgress && activeJob?.isActive != true) {
-                scheduleLocalOperation(automaticStart = true) {
-                    if (isCurrentRustHost(host)) {
-                        shutdownSharedHost(captureRecoveryTargets = true, forRestart = true)
-                        startLocalServices(app, forceRestart = false)
-                    }
+        reconcileForegroundOwner(
+            owner = activeRustHost(),
+            processExited = { it.processExited },
+            onMissingOrExited = { host ->
+                if (host == null) {
+                    // Reattachment resolves the actual Android service owner.
+                    startServerImpl(app, automaticStart = true)
+                } else if (rustHost === host && !rustHostPaused && !rustHostRestarting &&
+                    !appExitInProgress && activeJob?.isActive != true) {
+                    Log.w(TAG, "[ServerManager] Local Rust host exited while backgrounded; auto-rebuilding on foreground return")
+                    startServerImpl(app, automaticStart = true)
                 }
-            }
-            return@launch
-        }
-        if (!isCurrentRustHost(host)) return@launch
+                return@launch
+            },
+            onOwned = { host ->
+                if (!isCurrentRustHost(host)) return@launch
+            },
+        )
+        // A registered, living owner is not a failed startup just because an
+        // HTTP status call is slow. Normal native requests/WS reattach and
+        // monitorRustHostExit already own recovery; explicit restart is unchanged.
         val currentNet = LocalNetworkSignature.capture(app)
         val netChanged = synchronized(networkObserverLock) {
             val prev = lastNetworkSignature
