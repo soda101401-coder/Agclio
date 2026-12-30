@@ -517,7 +517,7 @@ private fun CompactSubagentStatusList(
                         contentColor = scheme.primary,
                     )
                 }
-                if (childId != null && onStopChild != null && block.canCancel) {
+                if (childId != null && onStopChild != null && block.canCancel && block.status != ExecutionState.WAITING_APPROVAL) {
                     DsCircleIconButton(
                         icon = DsRoundedIcons.Stop,
                         contentDescription = stringResource(R.string.agent_tool_call_card_stop_command),

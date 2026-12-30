@@ -137,6 +137,7 @@ fun ChatInputBar(
     onOpenContextDetails: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     onComposerWidthChanged: ((Int) -> Unit)? = null,
+    composerHeader: (@Composable () -> Unit)? = null,
     composerActions: (@Composable () -> Unit)? = null,
     contextAtTop: Boolean = false,
     workspaceAction: (@Composable () -> Unit)? = null,
@@ -381,6 +382,8 @@ fun ChatInputBar(
                                 bottom = 8.dp
                             )
                     ) {
+                        composerHeader?.invoke()
+
                         // 1. Text Field Area on Top (Foundation BasicTextField avoids M3's forced 56dp minHeight
                         //    while preserving TextFieldState, IME composition, cursor & natural multi-line growth)
                         val placeholderText = stringResource(
@@ -671,7 +674,10 @@ fun ChatInputBar(
                             onClick = onAttachClick,
                         )
 
-                        composerActions?.invoke()
+                        if (composerActions != null) {
+                            if (showAttachmentButton) Spacer(Modifier.width(6.dp))
+                            composerActions()
+                        }
                         if (showModelSelector) {
                             Box(
                                 modifier = Modifier.weight(1f).padding(horizontal = 6.dp),

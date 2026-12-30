@@ -395,9 +395,24 @@ internal fun ChatComposerArea(
         allQueuedMessages.isNotEmpty() || offlineRows.isNotEmpty() || offlineError!=null ||
         !availability.isOnline ||
         !availability.isAuth
+    var mentionExpanded by remember(state.activeConversationKey) { mutableStateOf(false) }
+    var mentionProfiles by remember(teamParentNode?.sessionId) {
+        mutableStateOf<List<com.agclio.data.agent.team.TeamMemberProfile>>(emptyList())
+    }
+    var selectedMentionTargets by remember(state.activeConversationKey) {
+        mutableStateOf<List<com.agclio.data.agent.team.TeamMemberProfile>>(emptyList())
+    }
+    BackHandler(enabled = mentionExpanded) { mentionExpanded = false }
+    LaunchedEffect(state.activeConversationKey, state.isModelPopoverOpen, state.isAttachmentMenuOpen, state.isReadOnlyChat, state.isActivelyRunning, workspaceExpanded) {
+        if (state.isModelPopoverOpen || state.isAttachmentMenuOpen || state.isReadOnlyChat || state.isActivelyRunning || workspaceExpanded) {
+            mentionExpanded = false
+        }
+    }
     val scrollCollapseAllowed = !hasBlockingComposerOverlay &&
         !workspaceCapsuleVisible &&
         !workspaceExpanded &&
+        !mentionExpanded &&
+        selectedMentionTargets.isEmpty() &&
         !WindowInsets.isImeVisible &&
         !state.isModelPopoverOpen &&
         !state.isAttachmentMenuOpen &&
@@ -434,13 +449,6 @@ internal fun ChatComposerArea(
     val collapsedStatusMeta = collapsedMetaParts.take(2).joinToString(" · ").ifBlank { null }
 
     val isInputBlank by remember(inputState) { derivedStateOf { inputState.text.isBlank() } }
-    var mentionExpanded by remember(state.activeConversationKey) { mutableStateOf(false) }
-    var mentionProfiles by remember(teamParentNode?.sessionId) {
-        mutableStateOf<List<com.agclio.data.agent.team.TeamMemberProfile>>(emptyList())
-    }
-    var selectedMentionTargets by remember(state.activeConversationKey) {
-        mutableStateOf<List<com.agclio.data.agent.team.TeamMemberProfile>>(emptyList())
-    }
     LaunchedEffect(mentionExpanded, teamParentNode?.sessionId) {
         val parentId = teamParentNode?.sessionId
         if (mentionExpanded && parentId != null) {
@@ -558,14 +566,16 @@ internal fun ChatComposerArea(
             )
         }
     } else null
-    if (!isReadOnlyChat && selectedMentionTargets.isNotEmpty()) {
-        ChatComposerMentionChipsRow(
-            selectedTargets = selectedMentionTargets,
-            onRemoveTarget = { id -> selectedMentionTargets = selectedMentionTargets.filterNot { it.id == id } },
-        )
-    }
     // Chat Input Bar with Bottom Model & Thinking Selector Pills (Claude Android Style)
     if (!isReadOnlyChat) ChatInputBar(
+        composerHeader = if (selectedMentionTargets.isNotEmpty()) {
+            {
+                ChatComposerMentionChipsRow(
+                    selectedTargets = selectedMentionTargets,
+                    onRemoveTarget = { id -> selectedMentionTargets = selectedMentionTargets.filterNot { it.id == id } },
+                )
+            }
+        } else null,
         swipeQuote = state.swipeQuote,
         onUpdateSwipeQuote = callbacks.onUpdateSwipeQuote,
         onComposerWidthChanged = onComposerWidthChanged,
@@ -697,7 +707,6 @@ internal fun ChatComposerArea(
                         if (raw.endsWith("@")) {
                             inputState.edit { replace(length - 1, length, "") }
                         }
-                        mentionExpanded = false
                     },
                 )
             }
