@@ -94,6 +94,9 @@ fun DsBottomSheet(
     subtitle: String? = null,
     leading: (@Composable () -> Unit)? = null,
     headerActions: (@Composable RowScope.() -> Unit)? = null,
+    onConfirm: (() -> Unit)? = null,
+    confirmEnabled: Boolean = true,
+    confirmContentDescription: String? = null,
     footer: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -119,6 +122,9 @@ fun DsBottomSheet(
                 leading = leading,
                 actions = headerActions,
                 showDefaultClose = dismissible,
+                onConfirm = onConfirm,
+                confirmEnabled = confirmEnabled,
+                confirmContentDescription = confirmContentDescription,
             )
         }
         if (footer == null) {
@@ -203,7 +209,11 @@ internal fun DsSheetDragHandle(color: Color) {
     }
 }
 
-/** Unified header for [DsBottomSheet]: leading close/back button, centered title, optional short subtitle, and trailing actions. */
+/**
+ * Unified header for [DsBottomSheet]: leading close/back button, centered title, optional short
+ * subtitle, and trailing actions (either custom [actions]—e.g. a grouped [DsTopBarCapsuleSurface]—
+ * or a symmetric circular confirm `✓` button when [onConfirm] is provided).
+ */
 @Composable
 fun DsSheetHeader(
     title: String,
@@ -211,6 +221,9 @@ fun DsSheetHeader(
     subtitle: String? = null,
     leading: (@Composable () -> Unit)? = null,
     showDefaultClose: Boolean = true,
+    onConfirm: (() -> Unit)? = null,
+    confirmEnabled: Boolean = true,
+    confirmContentDescription: String? = null,
     actions: (@Composable RowScope.() -> Unit)? = null
 ) {
     val sheetDismiss = LocalDsSheetDismiss.current
@@ -219,6 +232,7 @@ fun DsSheetHeader(
     } else {
         null
     }
+    val resolvedConfirmLabel = confirmContentDescription ?: stringResource(R.string.agclio_native_chat_confirm)
     DsCenteredBarLayout(
         modifier = modifier.fillMaxWidth(),
         minRowHeight = AgclioDesign.sizes.sheetHeaderMinHeight,
@@ -252,6 +266,16 @@ fun DsSheetHeader(
             modifier = Modifier.layoutId("actions"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-        ) { actions?.invoke(this) }
+        ) {
+            when {
+                actions != null -> actions()
+                onConfirm != null -> DsTopBarIconButton(
+                    icon = DsRoundedIcons.Check,
+                    contentDescription = resolvedConfirmLabel,
+                    onClick = onConfirm,
+                    enabled = confirmEnabled,
+                )
+            }
+        }
     }
 }

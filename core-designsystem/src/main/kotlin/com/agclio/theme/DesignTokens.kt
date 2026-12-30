@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -31,6 +32,36 @@ data class AppSpacing(
     val cardPadding: Dp = 16.dp,
     val listItemGap: Dp = 10.dp
 )
+
+/**
+ * Width-aware page margin & row inset ruler aligned with FlClash `prism_ui` `ListInsets` (iOS 27):
+ * keeps top bar buttons, section headers, and grouped cards aligned to one horizontal grid across
+ * compact (<400dp), regular (400..402dp), and wide (>402dp) phone viewports.
+ */
+@Immutable
+data class DsListInsets(
+    val margin: Dp,
+    val leading: Dp,
+) {
+    val trailing: Dp get() = margin
+
+    companion object {
+        val Compact = DsListInsets(margin = 16.dp, leading = 16.dp)
+        val Regular = DsListInsets(margin = 20.dp, leading = 16.dp)
+        val Wide = DsListInsets(margin = 20.dp, leading = 20.dp)
+
+        fun forWidth(widthDp: Int): DsListInsets = when {
+            widthDp > 402 -> Wide
+            widthDp >= 400 -> Regular
+            else -> Compact
+        }
+    }
+}
+
+/** Resolves the current viewport's [DsListInsets] from [LocalConfiguration.screenWidthDp]. */
+@Composable
+@ReadOnlyComposable
+fun dsListInsets(): DsListInsets = DsListInsets.forWidth(LocalConfiguration.current.screenWidthDp)
 
 @Immutable
 data class AppRadii(

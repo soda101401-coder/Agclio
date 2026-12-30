@@ -153,18 +153,13 @@ fun DsSheetDivider(
 
 /**
  * Canonical single-layer grouped card fill inside a canvas-toned [DsBottomSheet] /
- * [DsSnapBottomSheet] (FlClash / iOS grouped-sheet hierarchy: pure-white card on light
- * grouped canvas, elevated card on dark charcoal sheet canvas).
+ * [DsSnapBottomSheet]. Because [DsSnapBottomSheet] runs inside an idempotent
+ * [com.agclio.theme.DsElevatedSurfaceTheme] with [com.agclio.theme.LocalSurfaceLevel] reset to
+ * [com.agclio.theme.DsSurfaceLevel.Page], delegating to [dsGroupedCardColor] automatically yields
+ * crisp white in light mode and elevated card tone in dark mode without double-lifting.
  */
 @Composable
-fun dsSheetCardColor(): Color {
-    val colors = MaterialTheme.colorScheme
-    return if (com.agclio.theme.isAppInDarkTheme()) {
-        colors.surfaceContainerHigh
-    } else {
-        colors.surfaceContainerLowest
-    }
-}
+fun dsSheetCardColor(): Color = dsGroupedCardColor()
 
 /**
  * Single-layer grouped card for [DsBottomSheet] / [DsSnapBottomSheet] canvas hosts.

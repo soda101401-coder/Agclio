@@ -1,6 +1,7 @@
 package com.agclio.ui.designsystem
 
 import com.agclio.theme.AgclioDesign
+import com.agclio.theme.LocalSurfaceLevel
 import com.agclio.theme.isAppInDarkTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -120,7 +122,9 @@ fun DsStatusHeroCard(
                 }
             }
             if (content != null) {
-                content()
+                CompositionLocalProvider(LocalSurfaceLevel provides LocalSurfaceLevel.current.next()) {
+                    content()
+                }
             }
         }
     }
@@ -136,14 +140,16 @@ data class DsMetricTileData(
 
 /**
  * Clean 2-column KPI tile grid for 2-4 real runtime metrics.
- * Defaults to [dsGroupedCanvasColor] so tiles sit crisply inside [DsStatusHeroCard];
- * pass [dsGroupedCardColor] when placed directly on the page canvas.
+ * Defaults to [dsGroupedCardColor], so placing it on a page/sheet renders at Card level while
+ * nesting it inside [DsStatusHeroCard] automatically steps to Block level via [LocalSurfaceLevel].
+ * Set [valueFirst] = true for FlClash-style number-first 2×2 KPI grids (large numeral over label).
  */
 @Composable
 fun DsMetricTileRow(
     items: List<DsMetricTileData>,
     modifier: Modifier = Modifier,
-    containerColor: Color = dsGroupedCanvasColor()
+    containerColor: Color = dsGroupedCardColor(),
+    valueFirst: Boolean = false,
 ) {
     if (items.isEmpty()) return
     Column(
@@ -164,7 +170,8 @@ fun DsMetricTileRow(
                         detail = item.caption,
                         containerColor = containerColor,
                         tone = item.tone,
-                        valueStyle = MaterialTheme.typography.titleMedium,
+                        valueStyle = if (valueFirst) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                        valueFirst = valueFirst,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()

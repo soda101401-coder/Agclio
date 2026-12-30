@@ -38,15 +38,19 @@ val LocalIsDarkTheme = compositionLocalOf { false }
 /** Fixed dark workspace chrome, without changing global theme state or system bars. */
 val LocalDarkWorkspaceUi = compositionLocalOf { false }
 
+/** Tracks whether the current composition is already inside an elevated dark modal surface. */
+internal val LocalIsElevatedSurface = compositionLocalOf { false }
+
 /**
  * Dark-only elevated surface scope (aligned with prism_ui ElevatedSurfaceTheme).
  * Lifts surface tokens up one rung in dark/OLED themes so modal sheets, dialogs, and overlays
- * retain clear container hierarchy against #000000 canvases; no-op in light mode.
+ * retain clear container hierarchy against #000000 canvases; no-op in light mode or when already
+ * inside an elevated sheet/dialog (prevents dark double-elevation on nested modals).
  */
 @Composable
 fun DsElevatedSurfaceTheme(content: @Composable () -> Unit) {
     val isDark = LocalIsDarkTheme.current
-    if (!isDark) {
+    if (!isDark || LocalIsElevatedSurface.current) {
         content()
         return
     }
@@ -63,7 +67,10 @@ fun DsElevatedSurfaceTheme(content: @Composable () -> Unit) {
             }
         )
     }
-    CompositionLocalProvider(LocalThemeColors provides elevatedThemeColors) {
+    CompositionLocalProvider(
+        LocalIsElevatedSurface provides true,
+        LocalThemeColors provides elevatedThemeColors,
+    ) {
         MaterialTheme(colorScheme = elevatedScheme, content = content)
     }
 }

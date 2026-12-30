@@ -9,7 +9,7 @@
 - **核心圆角**：以代码 `AgclioDesign.radii` 为唯一值源。普通阶梯为 `xs/sm/md/lg/xl/xxl`；分组卡 `cardGroup`、浮层菜单 `popover`、底部面板 `sheet`、居中确认 `alert`、聊天输入栏 `composer` 使用各自令牌，不互借半径。常态浮层、分组外缘和独立输入凹槽走 `DsSquircleShape` 公共连续轮廓；圆按钮、胶囊保留真正的圆形或胶囊。
 - **核心尺寸**：触控区下限 `touchTarget = 48dp`，行高按下表区分场景，顶栏圆钮 `topBarCircleButton = 44dp`，主胶囊按钮 `primaryPillHeight = 40dp`。
 - **硬件窗口圆角**：全屏预测返回等页面级裁切通过 `ProvideDevicePageShape` / `rememberDevicePageShape`（`DevicePageShape.kt`）读取设备物理圆角（RTL 安全的 `AbsoluteRoundedCornerShape`），无硬件圆角时回退至 `AgclioDesign.radii.sheet`。
-- **排版与 Insets**：窄屏和大字体按实测宽度换行或改排，不缩字；Insets 由容器统一处理，终端与编辑器保留专用排版。
+- **排版与 Insets**：窄屏和大字体按实测宽度换行或改排，不缩字；Insets 由容器统一处理，终端与编辑器保留专用排版。新增或重构列表/卡片页优先通过 `dsListInsets()`（`DsListInsets.forWidth`：`<400dp` 16/16、`400..402dp` 20/16、`>402dp` 20/20）统一顶栏按钮、页面标题与分组卡片的水平对齐基准线。
 
 ## 行高与内容对齐
 
@@ -29,13 +29,13 @@
 - `SettingsRowGroup`、`AgentSettingAction` 和 `DsPreviewChoiceGroup` 复用 `DsSettingsRow`。预览选择的副标题限 1 行。设置行与枚举行的前导槽最小宽 24dp，槽后留 14dp，普通文字起线为 16 + 24 + 14 = 54dp。30dp 色块图标对应 60dp 起线。无前导图标时文字从 16dp 起排。
 - `DsSettingsRow` 与 `DsChoiceRow` 使用 `rowTitle`（15.5sp / 行高 21sp）、`rowSubtitle`（13sp / 行高 18sp）。`DsOptionRow` 使用主题的 `bodyLarge`、`bodySmall` 和 `bodyMedium`。不要为追求等高把多行文字裁到单行高度。
 - 操作前的 `DsInlineHint` 按文字自然增高。无障碍授权组使用左右各 16dp、上下各 12dp，20dp 状态图标与正文间隔 8dp。说明没有独立点击区，分割线从组内 16dp 起。一般补充说明放在组外 `DsSectionFooter`。
-- 多列卡片逐行等高。参考 `DsMetricTileRow`，外层行用 `height(IntrinsicSize.Min)`，同排卡片用 `weight(1f).fillMaxHeight()`，跟随本排最高内容。两列间距和排间距均为 8dp，末排单项保留另一列空位。
+- 多列卡片逐行等高。参考 `DsMetricTileRow` / `DsMetricTile`（连续超椭圆圆角 `AgclioDesign.radii.lg`，默认跟随 `LocalSurfaceLevel` 自动分层：放在页面/半屏取 Card 色，嵌在 `DsStatusHeroCard` 内自动进 Block 色），外层行用 `height(IntrinsicSize.Min)`，同排卡片用 `weight(1f).fillMaxHeight()`，跟随本排最高内容。两列间距和排间距均为 8dp，末排单项保留另一列空位；2×2 KPI 概览网格开启 `valueFirst = true`（大号粗体数字在上、弱化标签在下、左对齐）。
 
 ## 半屏卡片头部（已确认）
 
 - `DsSnapBottomSheet` / `DsBottomSheet` 统一使用 `DsSheetDragHandle`：公共尺寸令牌规定横杠 28×4dp，卡片顶边留 6dp，向下到头部内容留 2dp，仅占 12dp 流式布局高度。横杆水平居中。
 - 横杆保留主题混色。以 44% 不透明度的 `onSurfaceVariant` 为底，向 `primary` 混合，深色比例 42%，浅色 30%。更换强调色时同步变化。
-- `DsSheetHeader` 最小高 44dp，与二级页共用标题居中算法。先测左右控件，标题以整卡中心为基准，空间不足时在两侧控件之间避让。无操作的单行标题中心距卡顶 34dp，带 48dp 关闭触控区时为 36dp，长标题和副标题按内容增高。模型服务商与数量作为列表分组信息。
+- `DsSheetHeader` 最小高 44dp，与二级页共用标题居中算法。先测左右控件，标题以整卡中心为基准，空间不足时在两侧控件之间避让。无操作的单行标题中心距卡顶 34dp，带 48dp 关闭触控区时为 36dp，长标题和副标题按内容增高。顶栏动作遵循三种标准语法：① 纯浏览型（左 `×` + 居中标题）；② 编辑/排序确认型（传 `onConfirm` 自动渲染右侧对称圆形 `✓`，把确认收进顶栏省掉底部通栏按钮）；③ 多操作型（右侧将 2 个高频图标收进连体 `DsTopBarCapsuleSurface`）。单字段输入用 `DsInputDialog`，≥2 个字段统一走 `DsBottomSheet` + `DsFormGroup`。模型服务商与数量作为列表分组信息。
 - 横杠只负责视觉和无障碍描述，真实拖拽及关闭语义仍由整张半屏卡共同承载，不压缩至横杠命中域；标题/关闭/操作按钮触控尺寸、内容滚动区、键盘/导航栏避让及半屏停驻规则不变。
 
 ## 圆角令牌与轮廓

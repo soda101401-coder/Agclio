@@ -17,7 +17,7 @@
 
 ## 表面角色与色度
 
-全局采用 **4 级表面色阶递进**（`DsSurfaceLevel`：`Page` 画布 → `Card` 实色卡片 → `Block` 嵌套块 → `Inset` 内嵌槽），容器组件（`DsSurface`、`DsGroupedCard`、`DsInsetBlock`、`DsBottomSheet`、`DsModalDialog`、`DsFluidPopupWindow`）通过 `LocalSurfaceLevel` 自动向下透传下一阶（`LocalSurfaceLevel.current.next()`），确保卡片、输入凹槽与色调控件在浅色与深色下自然分层。只有 `Floating` 悬浮层与边缘渐变消费磨砂或液态玻璃；静态卡片、选中块、正文、终端和编辑器不直接加模糊。
+全局采用 **4 级表面色阶递进**（`DsSurfaceLevel`：`Page` 画布 → `Card` 实色卡片 → `Block` 嵌套块 → `Inset` 内嵌槽，第 4 级封顶——若需要第 5 级必须削减嵌套容器），容器组件（`DsSurface`、`DsGroupedCard`、`DsStatusHeroCard`、`DsInsetBlock`、`DsModalDialog`、`DsFluidPopupWindow`）通过 `LocalSurfaceLevel` 自动向下透传下一阶（`LocalSurfaceLevel.current.next()`），确保卡片、指标块、输入凹槽与色调控件在浅色与深色下自然分层，禁止在业务调用点手写 `if (inSheet)` 分支选底色。`DsSnapBottomSheet` 在 `DsElevatedSurfaceTheme` 内将 `LocalSurfaceLevel` 重置为 `DsSurfaceLevel.Page`，使半屏与普通页共用完全一致的卡片递进规则；`DsElevatedSurfaceTheme` 通过 `LocalIsElevatedSurface` 保证幂等，半屏内再弹二级半屏或对话框不会在深色模式下二次抬亮。只有 `Floating` 悬浮层与边缘渐变消费磨砂或液态玻璃；静态卡片、选中块、正文、终端和编辑器不直接加模糊。
 
 - **内置中性色板（`AppTheme.kt` / `ThemeColorStyle.kt`）**：
   - **浅色**：画布 `#FCFCFC`（`surface_container_lowest = #FFFFFF`）→ 低容器 `#F5F6F8` → 卡片 `#FFFFFF` / 内嵌块 `#F0F1F4` → 选中槽 `#E9EAEE` → 最高槽 `#E0E1E3`，描边与分割线 `#E6E7EA`，主文字 `#111112`。
@@ -52,7 +52,8 @@
 
 - **三档严格分流，禁止混用配方**：公共悬浮菜单、操作卡、对话框和半屏卡按当前材质档位各自走对应光学管线——`SOLID` 走实底色 + `DsElevatedSurfaceTheme`、`FROSTED` 走 `dsDrawFrostedBackdrop` + `dsFrostedOpticalRim`、`LIQUID_GLASS` 走 `dsDrawLiquidCardBackdrop` + `dsLiquidOpticalRim`。展开类浮窗、扩展卡片与 HUD 的可读性底线由 `DsMaterialPreset.expandedFloor`（深 `0.92f` / 浅 `0.96f`）统一兜底，前景文字与图标独立绘制。
 - **面板圆角**：按[公共圆角令牌与轮廓](geometry.md#圆角令牌与轮廓)选用 `AgclioDesign.radii` 和公共轮廓，材质档位不另设半径或改变半屏贴边规则。
-- **单层卡片原则（严禁卡内套卡）**：半屏 Sheet（`DsBottomSheet` / `DsSnapBottomSheet` / `SettingsSheet`）采用 FlClash / iOS「画布底 Sheet + 单层内容卡」层级——Sheet 自身以 `dsSheetContainerColor()` 作为画布托底，内部允许放置**单层** `DsSettingsGroup`、`DsFormGroup` 或独立对象卡（或纯轻量动作半屏直接平铺 `DsSheetActionRow` + `DsSheetDivider`）；**严禁在 `DsSettingsGroup` / `DsGroupedCard` 或任何内容卡内部再嵌套第二层带圆角与底色的卡片**，避免双层圆角套娃与多余留白。
+- **单层卡片原则（严禁卡内套卡）**：半屏 Sheet（`DsBottomSheet` / `DsSnapBottomSheet` / `SettingsSheet`）采用 FlClash / iOS「画布底 Sheet + 单层内容卡」层级——Sheet 自身以 `dsSheetContainerColor()` 作为画布托底，并在幂等 `DsElevatedSurfaceTheme` 内重置 `LocalSurfaceLevel = Page`，内部允许放置**单层** `DsSheetCardGroup` / `DsSettingsGroup`、`DsFormGroup` 或独立对象卡（或纯轻量动作半屏直接平铺 `DsSheetActionRow` + `DsSheetDivider`）；**严禁在 `DsSettingsGroup` / `DsGroupedCard` 或任何内容卡内部再嵌套第二层带圆角与底色的卡片**，避免双层圆角套娃与多余留白。
+- **结构靠填充，颜色只给状态**：常规分组行与独立对象卡的选中态优先保持原表面底色，用主色勾选或圆勾标示（避免用大面积 `primaryContainer` 冲淡结构或割裂分组）；只有分段控制器与单选胶囊等紧凑切换组使用实心 `primary` 填充唯一选中项。
 - **同窗捕获与柔边阴影**：锚点流体弹窗统一挂入 Activity 根部同窗覆盖层（`DsFluidPopupOverlayHost`），与触发器共享同一 Android Window、Choreographer VSync 与 `LayerBackdrop`；独立 Dialog 仍通过屏幕坐标读取已有捕获层且须位于 `dsMaterialSource` 子树之外，无可用背景源时退回原容器实色底。常规弹层沿用 `DS_POPOVER_SHADOW_INSET` 和双层全向 `dsSoftPopoverShadow`；流体弹层用原有动画轮廓裁切背板，与光学边缘和外阴影使用同一帧的几何和透明度。
 
 - **移除重复材质层**：已由公共浮面绘制光学边缘的普通顶栏按钮与胶囊，不再叠业务描边。可关闭的文件夹／运行标签保留中性选中填充与独立关闭动作，不靠另画一圈表示选中。代码、媒体与图表保留内容绘制；真实状态边圈和滚动线索不当作普通材质移除，也不另建背板捕获源。

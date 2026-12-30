@@ -733,6 +733,7 @@ fun DsSnapBottomSheet(
                         ) {
                             com.agclio.theme.DsElevatedSurfaceTheme {
                                 CompositionLocalProvider(
+                                    com.agclio.theme.LocalSurfaceLevel provides com.agclio.theme.DsSurfaceLevel.Page,
                                     LocalOverscrollFactory provides null,
                                     LocalDsSheetContainerColor provides containerColor,
                                     LocalDsSheetDismiss provides if (dismissible) ({ requestAnimatedDismiss() }) else null,

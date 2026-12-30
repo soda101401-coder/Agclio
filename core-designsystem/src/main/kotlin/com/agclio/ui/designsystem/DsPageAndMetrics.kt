@@ -5,7 +5,6 @@ import com.agclio.theme.ThemeManager
 import com.agclio.theme.isAppInDarkTheme
 import com.agclio.ui.components.bouncyVerticalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -158,17 +157,23 @@ fun DsPageFrame(
     }
 }
 
-/** One data tile; caller supplies formatted, localized value and provenance. */
+/**
+ * One data tile; caller supplies formatted, localized value and provenance.
+ * Uses [dsGroupedCardColor] by default so tiles step automatically via [com.agclio.theme.LocalSurfaceLevel],
+ * and [DsSquircleShape] (`radii.lg`) for continuous mid-card corners. Set [valueFirst] = true for
+ * FlClash-style number-first KPI grids (large bold numeral over muted label).
+ */
 @Composable
 fun DsMetricTile(
     label: String,
     value: String,
     modifier: Modifier = Modifier,
     detail: String? = null,
-    containerColor: Color = dsGroupedCanvasColor(),
+    containerColor: Color = dsGroupedCardColor(),
     tone: DsStatusTone = DsStatusTone.NEUTRAL,
     valueStyle: TextStyle = MaterialTheme.typography.titleLarge,
     rollingValue: Boolean = false,
+    valueFirst: Boolean = false,
 ) {
     val readableOnSurface = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface)
     val readableMuted = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurfaceVariant)
@@ -177,45 +182,59 @@ fun DsMetricTile(
     } else {
         dsReadableForeground(containerColor, dsStatusContentColor(tone), 3f)
     }
-    val resolvedValueStyle = valueStyle.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.SemiBold)
+    val resolvedValueStyle = valueStyle.copy(
+        fontFeatureSettings = "tnum",
+        fontWeight = if (valueFirst) FontWeight.Bold else FontWeight.SemiBold,
+    )
     Surface(
         modifier = modifier,
         color = containerColor,
         contentColor = readableOnSurface,
-        shape = RoundedCornerShape(AgclioDesign.radii.md),
+        shape = DsSquircleShape(AgclioDesign.radii.lg),
         border = null,
         tonalElevation = AgclioDesign.elevation.flat,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(AgclioDesign.spacing.md),
+                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = readableMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (rollingValue) {
-                DsRollingText(
-                    text = value,
-                    style = resolvedValueStyle,
-                    color = valueColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            } else {
+            val renderLabel: @Composable () -> Unit = {
                 Text(
-                    text = value,
-                    style = resolvedValueStyle,
-                    color = valueColor,
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = readableMuted,
                     maxLines = 1,
-                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+            val renderValue: @Composable () -> Unit = {
+                if (rollingValue) {
+                    DsRollingText(
+                        text = value,
+                        style = resolvedValueStyle,
+                        color = valueColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    Text(
+                        text = value,
+                        style = resolvedValueStyle,
+                        color = valueColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (valueFirst) {
+                renderValue()
+                renderLabel()
+            } else {
+                renderLabel()
+                renderValue()
             }
             if (!detail.isNullOrBlank()) {
                 Text(
