@@ -31,6 +31,7 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Calendar
 
 val LocalIsDarkTheme = compositionLocalOf { false }
@@ -92,13 +93,14 @@ fun DarkWorkspaceTheme(content: @Composable () -> Unit) {
         deriveSettingsGlyphPalette(scheme, isDark = true, style = ThemeManager.colorStyle)
     }
     val pressIndication = remember { DsPressIndication(neutralPressFill(dark = true)) }
+    val appTypography by NotoEmojiFontManager.typography.collectAsStateWithLifecycle()
     CompositionLocalProvider(
         LocalIsDarkTheme provides true,
         LocalDarkWorkspaceUi provides true,
         LocalThemeColors provides darkColors,
         LocalSettingsGlyphPalette provides glyphPalette
     ) {
-        MaterialTheme(colorScheme = scheme) {
+        MaterialTheme(colorScheme = scheme, typography = appTypography) {
             CompositionLocalProvider(LocalIndication provides pressIndication, content = content)
         }
     }
@@ -241,9 +243,10 @@ fun GeminiTheme(
         LocalAppComponentSizes provides AppComponentSizes()
     ) {
         val pressIndication = remember(darkTheme) { DsPressIndication(neutralPressFill(darkTheme)) }
+        val appTypography by NotoEmojiFontManager.typography.collectAsStateWithLifecycle()
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = Typography,
+            typography = appTypography,
             shapes = radii.materialShapes,
             content = {
                 CompositionLocalProvider(LocalIndication provides pressIndication) {

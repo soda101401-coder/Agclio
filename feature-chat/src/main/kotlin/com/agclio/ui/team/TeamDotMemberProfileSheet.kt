@@ -58,6 +58,7 @@ internal fun TeamDotMemberProfileSheet(
     var displayName by remember(member.memberId) { mutableStateOf(member.displayName) }
     var roleTitle by remember(member.memberId) { mutableStateOf(member.roleTitle) }
     var avatarEmoji by remember(member.memberId) { mutableStateOf(member.avatarEmoji) }
+    var showAvatarPicker by remember { mutableStateOf(false) }
     var persona by remember(member.memberId) { mutableStateOf(member.persona) }
     var activityLevel by remember(member.memberId) {
         mutableStateOf(if (member.isLurker) MemberActivityLevel.LURKER else member.activityLevel)
@@ -98,10 +99,10 @@ internal fun TeamDotMemberProfileSheet(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
-                TeamDotAvatarBadge(
-                    avatarText = avatarEmoji,
+                TeamDotAvatarTrigger(
+                    avatarValue = avatarEmoji,
                     agentKind = member.agentKind,
-                    size = 48.dp,
+                    onClick = { showAvatarPicker = true },
                 )
             }
             DsFormGroup {
@@ -116,12 +117,6 @@ internal fun TeamDotMemberProfileSheet(
                     value = roleTitle,
                     onValueChange = { roleTitle = it.take(TeamDotPreferences.MAX_MEMBER_ROLE_TITLE_CHARS) },
                     placeholder = stringResource(R.string.team_dot_member_role_placeholder),
-                )
-                DsFormFieldRow(
-                    label = stringResource(R.string.team_dot_avatar_symbol_label),
-                    value = avatarEmoji,
-                    onValueChange = { avatarEmoji = it.take(TeamDotPreferences.MAX_AVATAR_EMOJI_CHARS) },
-                    placeholder = stringResource(R.string.team_dot_avatar_symbol_placeholder),
                     showDivider = false,
                 )
             }
@@ -160,6 +155,15 @@ internal fun TeamDotMemberProfileSheet(
                 )
             }
         }
+    }
+
+    if (showAvatarPicker) {
+        TeamDotAvatarPickerSheet(
+            currentAvatar = avatarEmoji,
+            agentKind = member.agentKind,
+            onDismiss = { showAvatarPicker = false },
+            onSelectAvatar = { avatarEmoji = it.take(TeamDotPreferences.MAX_AVATAR_EMOJI_CHARS) },
+        )
     }
 }
 

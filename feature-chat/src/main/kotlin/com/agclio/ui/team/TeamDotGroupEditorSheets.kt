@@ -24,6 +24,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 @Composable
@@ -39,6 +40,8 @@ internal fun TeamDotGroupProfileEditorSheet(
     var groupAvatar by remember(groupAvatarEmoji) { mutableStateOf(groupAvatarEmoji) }
     var ownerName by remember(ownerNickname) { mutableStateOf(ownerNickname) }
     var ownerAvatar by remember(ownerAvatarEmoji) { mutableStateOf(ownerAvatarEmoji) }
+    var editingGroupAvatar by remember { mutableStateOf(false) }
+    var editingOwnerAvatar by remember { mutableStateOf(false) }
 
     DsBottomSheet(
         onDismiss = onDismiss,
@@ -63,6 +66,37 @@ internal fun TeamDotGroupProfileEditorSheet(
             ),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
         ) {
+            DsSheetCardGroup(count = 2) { index ->
+                if (index == 0) {
+                    DsSettingsRow(
+                        title = stringResource(R.string.team_dot_group_avatar_label),
+                        subtitle = teamDotAvatarSummary(groupAvatar),
+                        leading = {
+                            TeamDotAvatarBadge(
+                                avatarText = groupAvatar,
+                                agentKind = null,
+                                size = 36.dp,
+                            )
+                        },
+                        showChevron = true,
+                        onClick = { editingGroupAvatar = true },
+                    )
+                } else {
+                    DsSettingsRow(
+                        title = stringResource(R.string.team_dot_owner_avatar_label),
+                        subtitle = teamDotAvatarSummary(ownerAvatar),
+                        leading = {
+                            TeamDotAvatarBadge(
+                                avatarText = ownerAvatar,
+                                agentKind = null,
+                                size = 36.dp,
+                            )
+                        },
+                        showChevron = true,
+                        onClick = { editingOwnerAvatar = true },
+                    )
+                }
+            }
             DsFormGroup {
                 DsFormFieldRow(
                     label = stringResource(R.string.team_dot_group_name_label),
@@ -71,27 +105,32 @@ internal fun TeamDotGroupProfileEditorSheet(
                     placeholder = stringResource(R.string.team_dot_group_default_name),
                 )
                 DsFormFieldRow(
-                    label = stringResource(R.string.team_dot_group_avatar_label),
-                    value = groupAvatar,
-                    onValueChange = { groupAvatar = it.take(TeamDotPreferences.MAX_AVATAR_EMOJI_CHARS) },
-                    placeholder = stringResource(R.string.team_dot_avatar_symbol_placeholder),
-                )
-                DsFormFieldRow(
                     label = stringResource(R.string.team_dot_owner_nickname_label),
                     value = ownerName,
                     onValueChange = { ownerName = it.take(TeamDotPreferences.MAX_OWNER_NICKNAME_CHARS) },
                     placeholder = stringResource(R.string.team_dot_you),
-                )
-                DsFormFieldRow(
-                    label = stringResource(R.string.team_dot_owner_avatar_label),
-                    value = ownerAvatar,
-                    onValueChange = { ownerAvatar = it.take(TeamDotPreferences.MAX_AVATAR_EMOJI_CHARS) },
-                    placeholder = stringResource(R.string.team_dot_avatar_symbol_placeholder),
                     showDivider = false,
                 )
             }
             DsSectionFooter(text = stringResource(R.string.team_dot_group_profile_editor_subtitle))
         }
+    }
+
+    if (editingGroupAvatar) {
+        TeamDotAvatarPickerSheet(
+            currentAvatar = groupAvatar,
+            agentKind = null,
+            onDismiss = { editingGroupAvatar = false },
+            onSelectAvatar = { groupAvatar = it.take(TeamDotPreferences.MAX_AVATAR_EMOJI_CHARS) },
+        )
+    }
+    if (editingOwnerAvatar) {
+        TeamDotAvatarPickerSheet(
+            currentAvatar = ownerAvatar,
+            agentKind = null,
+            onDismiss = { editingOwnerAvatar = false },
+            onSelectAvatar = { ownerAvatar = it.take(TeamDotPreferences.MAX_AVATAR_EMOJI_CHARS) },
+        )
     }
 }
 

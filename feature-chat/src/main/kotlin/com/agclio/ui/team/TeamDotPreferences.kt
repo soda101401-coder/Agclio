@@ -619,7 +619,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
         const val MAX_GROUP_NAME_CHARS = 48
         const val MAX_OWNER_NICKNAME_CHARS = 32
         const val MAX_MEMBER_NAME_CHARS = 32
-        const val MAX_AVATAR_EMOJI_CHARS = 16
+        const val MAX_AVATAR_EMOJI_CHARS = 64
         const val MAX_MEMBER_ROLE_TITLE_CHARS = 24
         const val MAX_MEMBER_PERSONA_CHARS = 600
         const val MAX_GROUP_ANNOUNCEMENT_CHARS = 2_000

@@ -124,16 +124,17 @@ internal fun DotPersonaPage(
     ) {
         var nicknameDraft by remember(state.dotNickname) { mutableStateOf(state.dotNickname) }
         var avatarDraft by remember(state.dotAvatarEmoji) { mutableStateOf(state.dotAvatarEmoji) }
+        var showAvatarPicker by remember { mutableStateOf(false) }
         DsSectionHeader(title = stringResource(R.string.team_dot_identity_section))
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
-            TeamDotAvatarBadge(
-                avatarText = avatarDraft,
+            TeamDotAvatarTrigger(
+                avatarValue = avatarDraft,
                 agentKind = state.coordinatorAgent,
-                size = 52.dp,
+                onClick = { showAvatarPicker = true },
             )
             Column(
                 modifier = Modifier.weight(1f),
@@ -150,18 +151,18 @@ internal fun DotPersonaPage(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                DsTextField(
-                    value = avatarDraft,
-                    onValueChange = { next ->
-                        avatarDraft = next.take(TeamDotPreferences.MAX_AVATAR_EMOJI_CHARS)
-                        onUpdateDotProfile(nicknameDraft, avatarDraft)
-                    },
-                    placeholder = stringResource(R.string.team_dot_identity_avatar_hint),
-                    label = stringResource(R.string.team_dot_identity_avatar_label),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
+        }
+        if (showAvatarPicker) {
+            TeamDotAvatarPickerSheet(
+                currentAvatar = avatarDraft,
+                agentKind = state.coordinatorAgent,
+                onDismiss = { showAvatarPicker = false },
+                onSelectAvatar = { selected ->
+                    avatarDraft = selected.take(TeamDotPreferences.MAX_AVATAR_EMOJI_CHARS)
+                    onUpdateDotProfile(nicknameDraft, avatarDraft)
+                },
+            )
         }
         DsSectionHeader(title = stringResource(R.string.team_dot_style_section))
         Column(modifier = Modifier.fillMaxWidth()) {
