@@ -43,7 +43,6 @@ fun CustomSlashCommandsScreen() {
     val coroutineScope = rememberCoroutineScope()
     val failureMessage = stringResource(R.string.custom_slash_commands_screen_sync_failed)
     var loading by remember { mutableStateOf(true) }
-    var restoreBusy by remember { mutableStateOf(false) }
     var catalogueError by remember { mutableStateOf<String?>(null) }
     suspend fun refresh() {
         loading = true
@@ -61,7 +60,6 @@ fun CustomSlashCommandsScreen() {
     }
     var editing by remember { mutableStateOf<Pair<CustomSlashCommands.Catalog, CustomSlashCommand>?>(null) }
     var createOwner by remember { mutableStateOf<CustomSlashCommands.Catalog?>(null) }
-    var confirmRestore by remember { mutableStateOf<CustomSlashCommands.Catalog?>(null) }
 
     SettingsTopBarActions {
         DsTopBarIconButton(
@@ -121,14 +119,6 @@ fun CustomSlashCommandsScreen() {
                 }
             }
         }
-        DsSettingsGroup(1) {
-            DsSettingsRow(
-                title = stringResource(R.string.custom_slash_commands_screen_restore_defaults),
-                icon = DsRoundedIcons.Refresh,
-                showChevron = true,
-                onClick = { if (catalogue != null && !restoreBusy) confirmRestore = catalogue }
-            )
-        }
     }
 
     val createTarget = createOwner
@@ -145,29 +135,6 @@ fun CustomSlashCommandsScreen() {
                 onDismiss = { editing = null }
             )
         }
-    }
-    val restoreTarget = confirmRestore
-    if (catalogue != null && restoreTarget != null && restoreTarget.scope == catalogue.scope && restoreTarget.profile == catalogue.profile) {
-        DsConfirmDialog(
-            title = stringResource(R.string.custom_slash_commands_screen_restore_defaults),
-            message = stringResource(R.string.agclio_chat_restore_commands_scope),
-            confirmLabel = stringResource(R.string.custom_slash_commands_screen_restore_defaults),
-            dismissLabel = stringResource(R.string.accounts_ui_cancel),
-            onConfirm = {
-                confirmRestore = null
-                restoreBusy = true
-                coroutineScope.launch {
-                    try {
-                        CustomSlashCommands.restoreDefaults(restoreTarget)
-                            .onSuccess { catalogueError = null }
-                            .onFailure { catalogueError = it.message ?: failureMessage }
-                    } finally {
-                        restoreBusy = false
-                    }
-                }
-            },
-            onDismiss = { confirmRestore = null }
-        )
     }
 }
 

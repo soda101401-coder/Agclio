@@ -39,38 +39,51 @@ async fn composer_native_command_owns_exact_text_before_shortcuts_and_context() 
     svc.mutate_context("default", ContextMutationRequest::Direct(ctx(
         "global", "", "do not prefix a native command", true, ContextFrequency::EveryTurn,
     ))).await.unwrap();
-    let raw = "  /automation  line one\nline two  ";
+    svc.mutate_slash("default", SlashMutationRequest::Direct(SlashCommandEntry {
+        name: "review".to_owned(), description: "Review patch".to_owned(),
+        template: "Inspect carefully: $ARGUMENTS".to_owned(), builtin: false, provider_scope: None,
+        plugin_id: String::new(), skill: String::new(),
+    })).await.unwrap();
+    let raw = "  /review  line one\nline two  ";
     let prepare = |text, name| prepare_composer_text(Some(dir.path()), "default", "acp", text, true, name, &[]);
-    assert_eq!(prepare(raw, Some("automation")).await.unwrap().text, raw);
+    assert_eq!(prepare(raw, Some("review")).await.unwrap().text, raw);
     let ordinary = prepare(raw, None).await.unwrap().text;
     assert!(ordinary.contains("do not prefix a native command"));
+    assert!(ordinary.contains("Inspect carefully: line one\nline two"));
     assert_ne!(ordinary, raw);
     assert!(prepare(raw, Some("different")).await.is_err());
     assert!(prepare("/home/work file", Some("home")).await.is_err());
 }
 
 #[test]
-fn upgrade_only_stock_automation_template() {
-    let mut stock = builtin_slash_commands().remove(0);
-    stock.template = LEGACY_AUTOMATION.to_owned();
-    let mut custom = stock.clone();
+fn prune_only_stock_retired_automation_command() {
+    let stock = |template: &str| SlashCommandEntry {
+        name: "automation".to_owned(),
+        description: "old builtin".to_owned(),
+        template: template.to_owned(),
+        builtin: true,
+        provider_scope: None,
+        plugin_id: String::new(),
+        skill: String::new(),
+    };
+    let mut custom = stock(AUTOMATION);
     custom.template.push_str(" Custom instructions.");
-    let mut scoped = stock.clone();
+    let mut scoped = stock(LEGACY_AUTOMATION);
     scoped.provider_scope = Some("codex".to_owned());
-    let mut previous = stock.clone();
-    previous.template = PREVIOUS_AUTOMATION.to_owned();
-    upgrade_automation(&mut previous);
-    assert_eq!(previous.template, AUTOMATION);
-    let mut previous_v2 = stock.clone();
-    previous_v2.template = PREVIOUS_AUTOMATION_V2.to_owned();
-    upgrade_automation(&mut previous_v2);
-    assert_eq!(previous_v2.template, AUTOMATION);
-    upgrade_automation(&mut stock);
-    upgrade_automation(&mut custom);
-    upgrade_automation(&mut scoped);
-    assert_eq!(stock.template, AUTOMATION);
-    assert!(custom.template.ends_with(" Custom instructions."));
-    assert_eq!(scoped.template, LEGACY_AUTOMATION);
+    let mut with_skill = stock(AUTOMATION);
+    with_skill.skill = "/skills/phone/SKILL.md".to_owned();
+    let mut commands = vec![
+        stock(LEGACY_AUTOMATION),
+        stock(PREVIOUS_AUTOMATION),
+        stock(PREVIOUS_AUTOMATION_V2),
+        stock(PREVIOUS_AUTOMATION_V3),
+        stock(AUTOMATION),
+        custom.clone(),
+        scoped.clone(),
+        with_skill.clone(),
+    ];
+    prune_retired_builtin_automation(&mut commands);
+    assert_eq!(commands, vec![custom, scoped, with_skill]);
 }
 
 #[tokio::test]
@@ -78,12 +91,20 @@ async fn slash_expansion_replaces_arguments_and_respects_provider_scope() {
     let dir = tempfile::tempdir().unwrap();
     let svc = PromptPipelineService::new(dir.path().to_path_buf());
 
-    let builtin = svc.expand("default", &expand_req("/automation open wifi settings", Some("codex"), false, &[])).await.unwrap();
-    assert_eq!(builtin.matched_slash.as_deref(), Some("automation"));
-    assert!(builtin.expanded_text.contains("open wifi settings"));
-    assert!(builtin.expanded_text.contains("compact=true"));
-    assert!(builtin.expanded_text.contains("android_batch"));
-    assert!(!builtin.expanded_text.contains("$ARGUMENTS"));
+    assert!(builtin_slash_commands().is_empty());
+    let not_builtin = svc.expand("default", &expand_req("/automation open wifi settings", Some("codex"), false, &[])).await.unwrap();
+    assert_eq!(not_builtin.matched_slash, None);
+    assert_eq!(not_builtin.expanded_text, "/automation open wifi settings");
+
+    svc.mutate_slash("default", SlashMutationRequest::Direct(SlashCommandEntry {
+        name: "fix".to_owned(), description: "Fix issue".to_owned(),
+        template: "Fix cleanly: $ARGUMENTS".to_owned(), builtin: false, provider_scope: None,
+        plugin_id: String::new(), skill: String::new(),
+    })).await.unwrap();
+    let global = svc.expand("default", &expand_req("/fix crash on startup", Some("codex"), false, &[])).await.unwrap();
+    assert_eq!(global.matched_slash.as_deref(), Some("fix"));
+    assert!(global.expanded_text.contains("Fix cleanly: crash on startup"));
+    assert!(!global.expanded_text.contains("$ARGUMENTS"));
 
     svc.mutate_slash("default", SlashMutationRequest::Direct(SlashCommandEntry {
         name: "review".to_owned(), description: "Review patch".to_owned(),
@@ -190,7 +211,10 @@ async fn slash_legacy_import_preserves_intentional_deletions_and_native_records(
     let dir = tempfile::tempdir().unwrap();
     let svc = PromptPipelineService::new(dir.path().to_path_buf());
     let mutation = |payload| serde_json::from_value::<SlashMutationRequest>(payload).unwrap();
-    let backup = json!([{"name":"retained","template":"legacy"}]);
+    let backup = json!([
+        {"name":"automation","template":AUTOMATION,"builtin":true},
+        {"name":"retained","template":"legacy"}
+    ]);
     svc.mutate_slash("work", mutation(json!({"import_legacy":backup}))).await.unwrap();
     assert_eq!(svc.list_slash("work").await.unwrap().iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
         vec!["retained"]);
@@ -207,7 +231,7 @@ async fn slash_legacy_import_preserves_intentional_deletions_and_native_records(
         {"name":"removed","template":"stale"}
     ]}))).await.unwrap();
     let commands = svc.mutate_slash("main", mutation(json!({"restore_defaults":true}))).await.unwrap();
-    assert!(commands.iter().any(|entry| entry.name == "automation"));
+    assert!(commands.iter().all(|entry| entry.name != "automation"));
     assert!(commands.iter().any(|entry| entry.name == "scoped"));
     assert!(commands.iter().all(|entry| entry.name != "removed"));
     let entry = commands.iter().find(|entry| entry.name == "existing").unwrap();

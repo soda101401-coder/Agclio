@@ -1412,20 +1412,29 @@ async fn native_message_preview_serves_only_the_exact_authenticated_scope() {
 #[tokio::test]
 async fn composer_http_dispatch_keeps_session_owned_slash_and_expands_on_other_profile() {
     let dir=tempfile::tempdir().unwrap();
+    let prompts=crate::services::prompt_pipeline::PromptPipelineService::new(dir.path().to_owned());
+    for profile in ["work","other"] {
+        prompts.mutate_slash(profile,crate::services::prompt_pipeline::SlashMutationRequest::Direct(
+            crate::services::prompt_pipeline::SlashCommandEntry{
+                name:"review".into(),description:"Custom".into(),template:"Review: $ARGUMENTS".into(),
+                builtin:false,provider_scope:None,plugin_id:String::new(),skill:String::new(),
+            },
+        )).await.unwrap();
+    }
     let builder=SessionRuntime::builder_with_home(dir.path().to_owned());
     let store=builder.store();
     let runtime=builder.register_driver(Arc::new(MockDriver{provider:ProviderId::Acp,store:store.clone()})).build();
     let work=SessionKey::validated("work",ProviderId::Acp,"same").unwrap();
     let other=SessionKey::validated("other",ProviderId::Acp,"same").unwrap();
     store.apply_delta(&work,SessionDelta::SlashCommandsUpdated{slash_commands:vec![super::types::SlashCommand{
-        name:"automation".into(),description:"Owned".into(),argument_hint:None,source:None,
+        name:"review".into(),description:"Owned".into(),argument_hint:None,source:None,
     }]});
     let app:axum::Router=runtime.routes();
     let listener=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base=format!("http://{}",listener.local_addr().unwrap());
     let server=tokio::spawn(async move{axum::serve(listener,app).await.unwrap()});
     let http=reqwest::Client::builder().no_proxy().build().unwrap();
-    let raw="  /automation  keep exact args  ";
+    let raw="  /review  keep exact args  ";
     for profile in ["work","other"] {
         http.post(format!("{base}/api/v2/sessions/command?profile={profile}")).json(&json!({
             "command":"send","provider":"acp","conversationId":"same","input":raw,

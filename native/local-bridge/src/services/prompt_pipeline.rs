@@ -221,26 +221,24 @@ const AUTOMATION: &str = concat!(
     "- Finish: pass expected_text with include_final_snapshot=false for a final text check, then report the verified result. On pause, stop, refusal or timeout, report progress to the user."
 );
 
-fn upgrade_automation(entry: &mut SlashCommandEntry) {
-    // A user-edited command can still carry the builtin flag.
-    if entry.builtin && entry.name == "automation" && entry.provider_scope.is_none()
-        && entry.plugin_id.is_empty() && entry.skill.is_empty()
-        && matches!(entry.template.as_str(), LEGACY_AUTOMATION | PREVIOUS_AUTOMATION | PREVIOUS_AUTOMATION_V2 | PREVIOUS_AUTOMATION_V3)
-    {
-        entry.template = AUTOMATION.to_owned();
-    }
+fn is_retired_builtin_automation(entry: &SlashCommandEntry) -> bool {
+    entry.builtin
+        && entry.name.eq_ignore_ascii_case("automation")
+        && entry.provider_scope.is_none()
+        && entry.plugin_id.is_empty()
+        && entry.skill.is_empty()
+        && matches!(
+            entry.template.as_str(),
+            LEGACY_AUTOMATION | PREVIOUS_AUTOMATION | PREVIOUS_AUTOMATION_V2 | PREVIOUS_AUTOMATION_V3 | AUTOMATION
+        )
+}
+
+fn prune_retired_builtin_automation(commands: &mut Vec<SlashCommandEntry>) {
+    commands.retain(|entry| !is_retired_builtin_automation(entry));
 }
 
 pub fn builtin_slash_commands() -> Vec<SlashCommandEntry> {
-    vec![SlashCommandEntry {
-        name: "automation".to_owned(),
-        description: "使用安卓自动化工具控制此手机（读取屏幕、点击、输入、打开应用）".to_owned(),
-        template: AUTOMATION.to_owned(),
-        builtin: true,
-        provider_scope: None,
-        plugin_id: String::new(),
-        skill: String::new(),
-    }]
+    Vec::new()
 }
 
 fn validate_profile(raw: &str) -> io::Result<String> {
@@ -695,7 +693,7 @@ impl PromptPipelineService {
             Ok(bytes) => {
                 let mut store: ProfilePromptStore = serde_json::from_slice(&bytes)
                     .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-                store.slash_commands.iter_mut().for_each(upgrade_automation);
+                prune_retired_builtin_automation(&mut store.slash_commands);
                 Ok(store)
             }
             Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(ProfilePromptStore::default()),
@@ -779,10 +777,10 @@ impl PromptPipelineService {
                 }
                 SlashMutationRequest::ImportLegacy { mut import_legacy } => {
                     if !store.slash_legacy_imported {
+                        prune_retired_builtin_automation(&mut import_legacy);
                         for entry in &mut import_legacy {
                             entry.name = entry.name.trim().to_owned();
                             validate_slash_entry(entry)?;
-                            upgrade_automation(entry);
                         }
                         if store.slash_commands == builtin_slash_commands() {
                             store.slash_commands = import_legacy;

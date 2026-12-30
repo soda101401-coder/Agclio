@@ -126,9 +126,6 @@ object CustomSlashCommands {
             })
         })
 
-    suspend fun restoreDefaults(owner: Catalog) =
-        mutate(owner, buildJsonObject { put("restore_defaults", true) })
-
     private suspend fun mutate(owner: Catalog, request: JsonObject): Result<Catalog> = runCatalogue {
         val target = target(owner.profile)
         check(target.scope == owner.scope && target.profile == owner.profile) { "Slash catalog connection changed" }
