@@ -10,6 +10,19 @@ import com.agclio.data.preferences.AuthPreferences
 import com.agclio.domain.model.AgentKind
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.flow.catch
+import com.agclio.data.local.AgentPersistentStorage
+import com.agclio.data.local.LocalAgentLifecycleSignal
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -24,35 +37,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.util.EnumMap
-
-/** One Rust auth-catalog observation, retained with its transport authority. */
-data class ScopedRustAuthCatalog internal constructor(
-    internal val sharedScope: String? = null,
-    internal val connectionKey: String? = null,
-    internal val rows: Map<ProviderId, ProviderAuthStatus> = emptyMap(),
-    internal val runtimeRows: Map<Triple<String, ProviderId, String>, ProviderAuthStatus> = emptyMap(),
-) {
-    internal fun rowsFor(scope: String, connection: String): Map<ProviderId, ProviderAuthStatus> =
-        rows.takeIf { sharedScope == scope && connectionKey == connection }.orEmpty()
-
-    internal fun runtimeRowsFor(scope: String, connection: String) =
-        runtimeRows.takeIf { sharedScope == scope && connectionKey == connection }.orEmpty()
-
-    internal fun controlRow(scope: String, connection: String, profile: String, provider: ProviderId, runtime: String?) =
-        if (runtime == null) rowsFor(scope, connection)[provider]?.takeIf { it.profile == profile && it.runtimeId == null }
-        else runtimeRowsFor(scope, connection)[Triple(profile, provider, runtime)]
-
-    internal fun visibleRow(scope: String, connection: String, provider: ProviderId, profile: String?, runtimeId: String?): ProviderAuthStatus? {
-        val normalizedProfile = profile?.removePrefix("shared:")
-        if (runtimeId != null) {
-            return normalizedProfile?.let { controlRow(scope, connection, it, provider, runtimeId) }
-        }
-        return rowsFor(scope, connection)[provider]?.takeIf {
-            it.runtimeId == null && (normalizedProfile == null || it.profile == normalizedProfile)
-        }
-    }
-
-}
 
 /**
  * Single Rust-backed control-plane state store shared across Settings and Chat.
@@ -103,8 +87,106 @@ object RustBridgeControlStore {
     private val authRefreshMutex = Mutex()
     @Volatile private var lastRefreshScope: String = ""
 
+    private val authObserverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile private var authObservationStarted = false
     private val _scopedAuthCatalog = MutableStateFlow(ScopedRustAuthCatalog())
     val scopedAuthCatalog: StateFlow<ScopedRustAuthCatalog> = _scopedAuthCatalog.asStateFlow()
+
+    /** One application-owned observation, shared by all settings/chat surfaces.
+     * It runs only while the existing host is available and the app is visible.
+     * Neither joining nor reconnecting requests native auth or starts a CLI. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Synchronized
+    fun initializeAuthObservation(context: Context) {
+        if (authObservationStarted) return
+        authObservationStarted = true
+        val app = context.applicationContext
+        val prefs = AuthPreferences.getInstance(app)
+        authObserverScope.launch {
+            val routeSignals = combine(
+                AgentPersistentStorage.observeActiveProfile(app),
+                prefs.observeBridgeEndpoints(),
+                prefs.observeRemoteRequestHeaders(),
+                prefs.observeRemoteMode(),
+                LocalServerManager.rustHostStatus,
+            ) { localProfile, _, _, _, _ ->
+                val profile = if (AuthPreferences.isRemoteEndpoint()) "default" else localProfile
+                AuthCatalogOwner(captureScope(), profile)
+            }
+            combine(routeSignals, LocalAgentLifecycleSignal.window) { owner, window ->
+                owner to (window.foreground && canQueryBridgeNow())
+            }.distinctUntilChanged().collectLatest { (owner, available) ->
+                prepareAuthObservation(owner)
+                val profile = owner.profile ?: return@collectLatest
+                if (!available) return@collectLatest
+                var retries = 0
+                val base = AuthPreferences.currentBridgeHttpUrl
+                val observer = AgclioSessionClient(baseUrlProvider = { base }, requestAuthorizer = { raw ->
+                    check(isCurrentAuthOwner(owner)) { "Auth scope changed" }
+                    RustPublicServices.routeSharedBridge(raw, owner.scope.first, AgclioSessionClient.CAPABILITY).also {
+                        check(isCurrentAuthOwner(owner)) { "Auth scope changed" }
+                    }
+                })
+                try {
+                    observer.observeAuthCatalog(profile).retryWhen { failure, _ ->
+                        if (failure is CancellationException) throw failure
+                        markAuthObservationDisconnected(owner)
+                        if (!isCurrentAuthOwner(owner) || failure is AuthCatalogDisconnected && !failure.retryable) false
+                        else { delay(computeFullJitterBackoffMs(retries++)); true }
+                    }.catch { failure ->
+                        if (failure is CancellationException) throw failure
+                        markAuthObservationDisconnected(owner)
+                    }.collect { frame ->
+                        if (isCurrentAuthOwner(owner)) {
+                            retries = 0
+                            publishAuthFrame(owner, frame)
+                        }
+                    }
+                } finally {
+                    markAuthObservationDisconnected(owner)
+                }
+            }
+        }
+    }
+
+    private fun isCurrentAuthOwner(owner: AuthCatalogOwner): Boolean =
+        owner.scope == captureScope() && owner.profile != null
+
+    @Synchronized
+    private fun prepareAuthObservation(owner: AuthCatalogOwner) {
+        val previous = _scopedAuthCatalog.value
+        if (previous.sharedScope != owner.scope.first || previous.connectionKey != owner.scope.second ||
+            previous.observedProfile != null && previous.observedProfile != owner.profile) {
+            publishAuthCatalog(ScopedRustAuthCatalog(owner.scope.first, owner.scope.second, observedProfile = owner.profile))
+        } else if (previous.liveTransport || previous.observedProfile != owner.profile) {
+            publishAuthCatalog(previous.copy(liveTransport = false, observedProfile = owner.profile))
+        }
+    }
+
+    @Synchronized
+    private fun publishAuthFrame(owner: AuthCatalogOwner, frame: AuthCatalogFrame) {
+        if (!isCurrentAuthOwner(owner)) return
+        val previous = _scopedAuthCatalog.value
+        reduceAuthCatalogFrame(previous, owner, frame)?.let(::publishAuthCatalog)
+    }
+
+    @Synchronized
+    private fun markAuthObservationDisconnected(owner: AuthCatalogOwner) {
+        if (!isCurrentAuthOwner(owner)) return
+        val previous = _scopedAuthCatalog.value
+        if (previous.sharedScope == owner.scope.first && previous.connectionKey == owner.scope.second &&
+            previous.observedProfile == owner.profile && previous.liveTransport) {
+            publishAuthCatalog(previous.copy(liveTransport = false))
+        }
+    }
+
+    private fun ownsAuthProjection(scope: String, connection: String): Boolean =
+        _scopedAuthCatalog.value.let { it.sharedScope == scope && it.connectionKey == connection && it.catalogEpoch != null }
+
+    @Synchronized
+    private fun clearAuthProjectionIfUnowned() {
+        if (!ownsAuthProjection(RustPublicServices.sharedBridgeScope(), currentScopeKey())) publishAuthCatalog(ScopedRustAuthCatalog())
+    }
 
     fun currentAuthRows(snapshot: ScopedRustAuthCatalog): Map<ProviderId, ProviderAuthStatus> =
         snapshot.rowsFor(RustPublicServices.sharedBridgeScope(), currentScopeKey())
@@ -207,7 +289,7 @@ object RustBridgeControlStore {
 
     fun clear() {
         lastRefreshScope = ""
-        publishAuthCatalog(ScopedRustAuthCatalog())
+        clearAuthProjectionIfUnowned()
         _preflight.value = null
         _runtimeSlots.value = emptyMap()
         _dshPricing.value = null
@@ -238,7 +320,7 @@ object RustBridgeControlStore {
             if (scopeChanged) {
                 _preflight.value = null
                 _runtimeSlots.value = emptyMap()
-                publishAuthCatalog(ScopedRustAuthCatalog())
+                clearAuthProjectionIfUnowned()
                 _dshPricing.value = null
                 _agyConfig.value = null
                 clearAgyCloudState()
@@ -610,12 +692,15 @@ object RustBridgeControlStore {
 
     @Synchronized
     private fun applyAuthList(resp: AuthStatusListResponse, scope: String, connection: String) {
-        val previous = _scopedAuthCatalog.value.rowsFor(scope, connection)
+        if (!isSameScope(scope to connection) || ownsAuthProjection(scope, connection)) return
+        val projection = _scopedAuthCatalog.value
+        if (projection.observedProfile != null && projection.observedProfile != resp.profile) return
+        val previous = projection.rowsFor(scope, connection)
         val map = EnumMap<ProviderId, ProviderAuthStatus>(ProviderId::class.java)
         resp.statuses.forEach { map[it.provider] = selectNewerAuthStatus(previous[it.provider], it) }
         resp.status?.let { map[it.provider] = selectNewerAuthStatus(previous[it.provider], it) }
         publishAuthCatalog(ScopedRustAuthCatalog(scope, connection, map,
-            _scopedAuthCatalog.value.runtimeRowsFor(scope, connection)))
+            projection.runtimeRowsFor(scope, connection), observedProfile = projection.observedProfile))
     }
 
     @Synchronized
@@ -624,26 +709,29 @@ object RustBridgeControlStore {
         val previous = _scopedAuthCatalog.value
         val rows = previous.runtimeRowsFor(scope.first, scope.second)
         val key = Triple(profile, provider, runtime)
-        if (key in rows) publishAuthCatalog(ScopedRustAuthCatalog(scope.first, scope.second,
-            previous.rowsFor(scope.first, scope.second), rows - key))
+        val old = rows[key] ?: return
+        publishAuthCatalog(previous.copy(runtimeRows = rows - key,
+            failedNativeRows = if (previous.catalogEpoch != null) previous.failedNativeRows + (key to old) else emptyMap()))
     }
 
     @Synchronized
     private fun updateSingleAuth(status: ProviderAuthStatus, scope: String, connection: String) {
-        if (!isSameScope(scope to connection)) return
-        val previous = _scopedAuthCatalog.value.rowsFor(scope, connection)
-        val scopedRows = _scopedAuthCatalog.value.runtimeRowsFor(scope, connection)
+        if (!isSameScope(scope to connection) || ownsAuthProjection(scope, connection)) return
+        val projection = _scopedAuthCatalog.value
+        if (projection.observedProfile != null && projection.observedProfile != status.profile) return
+        val previous = projection.rowsFor(scope, connection)
+        val scopedRows = projection.runtimeRowsFor(scope, connection)
         val runtime = status.runtimeId
         if (runtime != null) {
             val key = Triple(status.profile, status.provider, runtime)
             publishAuthCatalog(ScopedRustAuthCatalog(scope, connection, previous,
-                scopedRows + (key to selectNewerAuthStatus(scopedRows[key], status))))
+                scopedRows + (key to selectNewerAuthStatus(scopedRows[key], status)), observedProfile = projection.observedProfile))
             return
         }
         val next = EnumMap<ProviderId, ProviderAuthStatus>(ProviderId::class.java)
         next.putAll(previous)
         next[status.provider] = selectNewerAuthStatus(previous[status.provider], status)
-        publishAuthCatalog(ScopedRustAuthCatalog(scope, connection, next, scopedRows))
+        publishAuthCatalog(ScopedRustAuthCatalog(scope, connection, next, scopedRows, observedProfile = projection.observedProfile))
     }
 }
 

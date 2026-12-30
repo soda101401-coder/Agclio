@@ -1,10 +1,22 @@
 //! Apply native quota data only to the exact authenticated account observation.
 use super::*;
 
+fn codex_order(status: &ProviderAuthStatus) -> Option<(u64,u64,u64)> {
+    let ext=&status.native_ext;
+    Some((ext["codexQuotaGeneration"].as_u64()?,ext["codexQuotaEpoch"].as_u64()?,ext["codexQuotaReadBoundary"].as_u64()?))
+}
+
+pub(super) fn codex_observation_older(previous: &ProviderAuthStatus, next: &ProviderAuthStatus) -> bool {
+    next.provider == ProviderId::Codex && previous.inventory_revision == next.inventory_revision &&
+        codex_order(previous).zip(codex_order(next)).is_some_and(|(old,next)| next < old)
+}
+
 pub(super) fn codex_owner_changed(previous: &ProviderAuthStatus, next: &ProviderAuthStatus) -> bool {
-    next.provider == ProviderId::Codex
-        && previous.native_ext["codexQuotaOwner"].as_str().zip(next.native_ext["codexQuotaOwner"].as_str())
+    next.provider == ProviderId::Codex && (
+        codex_order(previous).zip(codex_order(next)).is_some_and(|(old,next)| (old.0,old.1)!=(next.0,next.1))
+        || previous.native_ext["codexQuotaOwner"].as_str().zip(next.native_ext["codexQuotaOwner"].as_str())
             .is_some_and(|(old, next)| old != next)
+    )
 }
 
 impl AuthCatalog {
@@ -31,6 +43,8 @@ impl AuthCatalog {
         current.updated_at_ms=now_ms();
         let saved=current.clone();
         self.persist_status(&saved);
+        drop(guard);
+        self.signal_change();
         Some(saved)
     }
 }

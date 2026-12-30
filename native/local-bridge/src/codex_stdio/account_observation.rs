@@ -8,7 +8,8 @@ impl Session {
             (method == "account/login/start" && value["result"]["type"] == "apiKey") {
             self.account_epoch = self.account_epoch.saturating_add(1);
         }
-        if matches!(method, "account/read" | "account/rateLimits/read" | "thread/start" | "thread/read" | "thread/resume" | "thread/turns/list") {
+        if matches!(method, "account/read" | "account/rateLimits/read" | "account/logout" | "thread/start" | "thread/read" | "thread/resume" | "thread/turns/list")
+            || method == "account/login/start" && value["result"]["type"] == "apiKey" {
             value["_agclio_account_epoch"] = json!(self.account_epoch);
         }
     }
@@ -18,7 +19,7 @@ impl Session {
             || (method == "account/login/completed" && params["success"] == true) {
             self.account_epoch = self.account_epoch.saturating_add(1);
         }
-        if method == "account/rateLimits/updated" {
+        if matches!(method, "account/rateLimits/updated" | "account/updated" | "account/login/completed") {
             frame["accountEpoch"] = json!(self.account_epoch);
         }
     }

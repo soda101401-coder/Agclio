@@ -755,10 +755,9 @@ impl ProviderDriver for CodexDriver {
                 return Ok(json!({ "accepted": true, "queued": true, "queuedSubmissionId": submission["id"] }));
             }
             // Flush any settings changed while Codex was sleeping before starting the turn.
-            let pending_before = self
-                .store
-                .snapshot(key)
-                .and_then(|s| s.native_ext.get("pendingConfig").cloned())
+            let pending_before = self.store
+                .inspect_snapshot(key, |s| s.native_ext.get("pendingConfig").cloned())
+                .flatten()
                 .filter(|v| v.as_object().is_some_and(|m| !m.is_empty()));
             if let Some(ref pending) = pending_before {
                 self.flush_pending_config(ctx, key, Some(pending.clone())).await;
@@ -775,7 +774,7 @@ impl ProviderDriver for CodexDriver {
             params["threadId"] = json!(key.conversation_id);
             params["input"] = Value::Array(inputs);
             if params.get("planMode").is_some() {
-                if let Some(snapshot) = self.store.snapshot(key) {
+                self.store.inspect_snapshot(key, |snapshot| {
                     for field in ["model", "effort"] {
                         if params.get(field).is_none() {
                             if let Some(option) = snapshot.config_options.iter().find(|o| o.id == field && o.value.as_str().is_some_and(|v| !v.is_empty())) {
@@ -783,7 +782,7 @@ impl ProviderDriver for CodexDriver {
                             }
                         }
                     }
-                }
+                });
             }
             apply_permission_overrides(&mut params, true)?;
             self.note_team_turn_policy(ctx, key, &params);

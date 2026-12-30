@@ -5,6 +5,7 @@
 //! returning raw credentials.
 
 mod observed_quota;
+pub(super) mod stream;
 
 use super::inventory_receipt::{self, Revision};
 use super::{
@@ -158,16 +159,53 @@ type AuthKey = (String, ProviderId, Option<String>);
 /// Hydrates durable snapshots from `<home>/agent-data/profiles/<profile>/at_rest_auth/*.json`
 /// on startup (zero CLI processes) and atomically persists non-transient updates without ever
 /// storing raw credentials.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct AuthCatalog {
     entries: Arc<RwLock<HashMap<AuthKey, ProviderAuthStatus>>>,
     signing_in_started: Arc<RwLock<HashMap<AuthKey, Instant>>>,
     home_dir: Option<PathBuf>,
+    changes: tokio::sync::watch::Sender<u64>,
+}
+
+impl Default for AuthCatalog {
+    fn default() -> Self {
+        Self {
+            entries: Default::default(),
+            signing_in_started: Default::default(),
+            home_dir: None,
+            changes: tokio::sync::watch::channel(0).0,
+        }
+    }
 }
 
 impl AuthCatalog {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub(super) fn signal_change(&self) {
+        self.changes.send_modify(|revision| *revision = revision.saturating_add(1));
+    }
+
+    fn subscribe_changes(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.changes.subscribe()
+    }
+
+    // Unlike the legacy HTTP list (one runtime or profile-wide rows), a
+    // profile observation owns the complete scoped catalog, not a second cache.
+    fn stream_rows(&self, profile: &str, runtime: Option<&str>) -> Vec<ProviderAuthStatus> {
+        let timers = self.signing_in_started.read().unwrap_or_else(|e| e.into_inner());
+        let entries = self.entries.read().unwrap_or_else(|e| e.into_inner());
+        let mut rows: Vec<_> = entries.iter().filter(|((p, _, scope), status)|
+            p == profile && runtime.is_none_or(|wanted| scope.as_deref() == Some(wanted)) && self.current_status(status))
+            .map(|(key, status)| {
+                let mut row = normalize_signing_in_timeout(status.clone(), timers.get(key).copied());
+                row.login_url = None; // login transactions use the native auth stream.
+                row.native_ext = scrub_native_ext(row.native_ext);
+                row
+            }).collect();
+        rows.sort_by(|left,right| (left.provider.as_str(), &left.runtime_id).cmp(&(right.provider.as_str(), &right.runtime_id)));
+        rows
     }
 
     pub fn with_home_dir(home_dir: PathBuf) -> Self {
@@ -210,6 +248,7 @@ impl AuthCatalog {
             entries: Arc::new(RwLock::new(loaded)),
             signing_in_started: Arc::new(RwLock::new(HashMap::new())),
             home_dir: Some(home_dir),
+            changes: tokio::sync::watch::channel(0).0,
         }
     }
 
@@ -218,7 +257,7 @@ impl AuthCatalog {
             return;
         };
         if !valid_profile(&status.profile)
-            || status.phase == AuthPhase::Unknown
+            || (status.phase == AuthPhase::Unknown && status.native_ext["codexAccountInvalidated"] != true)
             || status.phase == AuthPhase::SigningIn
         {
             return;
@@ -321,7 +360,11 @@ impl AuthCatalog {
         self.upsert_observed(status, observed).unwrap()
     }
 
-    pub(crate) fn upsert_observed(&self, mut status: ProviderAuthStatus, observed: Revision) -> Option<ProviderAuthStatus> {
+    pub(crate) fn upsert_observed(&self, status: ProviderAuthStatus, observed: Revision) -> Option<ProviderAuthStatus> {
+        self.upsert_observed_if(status, observed, None)
+    }
+
+    pub(crate) fn upsert_observed_if(&self, mut status: ProviderAuthStatus, observed: Revision, expected: Option<&ProviderAuthStatus>) -> Option<ProviderAuthStatus> {
         let revision = observed.ok()?;
         if self.inventory_revision(&status.profile, status.provider, status.runtime_id.as_deref()) != Ok(revision.clone()) { return None; }
         status.inventory_revision = revision;
@@ -339,7 +382,9 @@ impl AuthCatalog {
             let mut timers = self.signing_in_started.write().unwrap_or_else(|e| e.into_inner());
             let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
             if !self.current_status(&status) { return None; }
+            if expected.is_some_and(|expected| guard.get(&key) != Some(expected)) { return None; }
             if let Some(previous) = guard.get(&key) {
+                if observed_quota::codex_observation_older(previous, &status) { return None; }
                 let inventory_same = previous.inventory_revision == status.inventory_revision;
                 if !inventory_same {
                     timers.remove(&key);
@@ -373,6 +418,15 @@ impl AuthCatalog {
                         {
                             status.balance = previous.balance.clone();
                         }
+                        if status.provider == ProviderId::Codex && status.native_ext.is_object()
+                            && status.native_ext["codexQuotaGeneration"].as_u64().zip(previous.native_ext["codexQuotaGeneration"].as_u64()).is_some_and(|(a,b)|a==b)
+                            && status.native_ext["codexQuotaEpoch"].as_u64().zip(previous.native_ext["codexQuotaEpoch"].as_u64()).is_some_and(|(a,b)|a==b) {
+                            for field in ["codexQuotaDefaultLimitId","codexQuotaOwner"] {
+                                if status.native_ext[field].is_null() {
+                                    if let Some(value)=previous.native_ext[field].as_str() {status.native_ext[field]=json!(value);}
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -382,8 +436,9 @@ impl AuthCatalog {
                 timers.remove(&key);
             }
             guard.insert(key, status.clone());
+            self.persist_status(&status);
         }
-        self.persist_status(&status);
+        self.signal_change();
         self.current_status(&status).then_some(status)
     }
 
@@ -399,6 +454,9 @@ impl AuthCatalog {
             Ok(revision) => revision,
             Err(()) => { let mut unknown = ProviderAuthStatus::unknown(profile,update.provider); unknown.runtime_id=runtime_id.map(str::to_owned); return unknown; }
         };
+        // Keep the catalog's existing timer→entry lock order so persistence
+        // and the native evidence revision cannot be overtaken by another update.
+        let mut timers = self.signing_in_started.write().unwrap_or_else(|e| e.into_inner());
         let mut guard = self.entries.write().unwrap_or_else(|e| e.into_inner());
         let entry = guard.entry((profile.to_owned(), update.provider, runtime_id.map(str::to_owned)))
             .or_insert_with(|| {
@@ -500,20 +558,17 @@ impl AuthCatalog {
         }
         entry.updated_at_ms = now_ms();
         let result = entry.clone();
-        drop(guard);
         let key = (profile.to_owned(), update.provider, runtime_id.map(str::to_owned));
-        let mut timers = self
-            .signing_in_started
-            .write()
-            .unwrap_or_else(|e| e.into_inner());
         if inventory_changed { timers.remove(&key); }
         if result.phase == AuthPhase::SigningIn {
             timers.entry(key).or_insert_with(Instant::now);
         } else {
             timers.remove(&key);
         }
-        drop(timers);
         self.persist_status(&result);
+        drop(guard);
+        drop(timers);
+        self.signal_change();
         result
     }
 
@@ -738,6 +793,7 @@ async fn get_auth_status(
     };
     if query.runtime_id.as_deref().is_some_and(|id| id.trim().is_empty() || id.trim()!=id || id.chars().any(char::is_control)) { return bad_request("Invalid runtimeId"); }
     let statuses = catalog.list_for_runtime(&profile, provider, query.runtime_id.as_deref());
+    catalog.signal_change();
     let body = if provider.is_some() {
         json!({ "success": true, "profile": profile, "status": statuses.first(), "statuses": statuses })
     } else {

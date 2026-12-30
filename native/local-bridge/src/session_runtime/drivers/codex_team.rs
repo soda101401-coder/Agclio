@@ -72,13 +72,18 @@ impl CodexDriver {
     }
 
     pub(super) fn note_team_turn_policy(&self, ctx: &DriverContext, key: &SessionKey, params: &Value) {
-        if ctx.codex_generation.is_some_and(|g| self.store.inspect_snapshot(key, |snapshot|
-            snapshot.native_ext["codexTeamRoot"]["generation"].as_u64() == Some(g)).unwrap_or(false))
-        {
-            self.store.apply_delta(key, SessionDelta::NativeExtPatched {
-                patch: json!({ "codexTeamTurnDenied": turn_denies_team(params) }),
-            });
-        }
+        let Some(generation)=ctx.codex_generation else{return};
+        let denied=turn_denies_team(params);
+        let changed=|snapshot:&SessionSnapshot|
+            snapshot.native_ext["codexTeamRoot"]["generation"].as_u64()==Some(generation)
+                && snapshot.native_ext["codexTeamTurnDenied"].as_bool()!=Some(denied);
+        // Equal native policy is not another event. Keep the cheap read for
+        // non-Team/unchanged sessions, and recheck under the mutation lock in
+        // case the native owner or policy changed before publication.
+        if !self.store.inspect_snapshot(key, |snapshot| changed(snapshot)).unwrap_or(false) {return;}
+        self.store.apply_delta_if(key, SessionDelta::NativeExtPatched {
+            patch: json!({ "codexTeamTurnDenied": denied }),
+        }, |snapshot| snapshot.is_some_and(changed));
     }
 
     pub(super) fn prepare_team_root(&self, codex: &Codex, ctx: &DriverContext, mut params: Value) -> TeamLaunch {
@@ -170,4 +175,56 @@ impl CodexDriver {
         // Acceptance and wake are distinct. Never send again via another API.
         Ok(json!({ "accepted": true, "wakeConfirmed": wake }))
     }
+}
+
+#[cfg(test)]
+#[test]
+fn repeated_team_policy_is_not_a_new_persisted_session_revision() {
+    use std::os::unix::fs::MetadataExt;
+    let home=tempfile::tempdir().unwrap();
+    let store=SessionStore::with_home_dir(home.path().to_owned());
+    let key=SessionKey::validated("default",ProviderId::Codex,"team-policy").unwrap();
+    let mut snapshot=SessionSnapshot::empty(key.clone());
+    snapshot.native_ext=json!({"codexTeamRoot":{"generation":42,"actor":"real"}});
+    snapshot.messages=serde_json::from_value(json!([{
+        "id":"m","role":"user","text":"long thread ".repeat(64*1024),"updatedAtMs":1
+    }])).unwrap();
+    let initial=store.replace_snapshot(snapshot);
+    let path=std::fs::read_dir(home.path().join(".agclio/session_runtime")).unwrap()
+        .filter_map(Result::ok).map(|entry|entry.path()).find(|path|path.extension().is_some_and(|ext|ext=="json")).unwrap();
+    let inode=||std::fs::metadata(&path).unwrap().ino();
+    let driver=CodexDriver::new(CodexSource::Mock(Arc::new(|_,_|json!({})),None),store.clone());
+    let owner=DriverContext{profile:"default".into(),codex_generation:Some(42),..Default::default()};
+    let old_owner=DriverContext{codex_generation:Some(41),..owner.clone()};
+    let before=inode();
+    driver.note_team_turn_policy(&old_owner,&key,&json!({}));
+    assert_eq!(inode(),before);
+    assert_eq!(store.snapshot(&key).unwrap().revision,initial.revision);
+
+    // Null is not 'false': first confirmed policy must publish.
+    driver.note_team_turn_policy(&owner,&key,&json!({}));
+    let first=store.snapshot(&key).unwrap();
+    let first_inode=inode();
+    assert_ne!(first_inode,before);
+    assert_eq!(first.revision,initial.revision+1);
+    assert_eq!(first.native_ext["codexTeamTurnDenied"],false);
+    for _ in 0..8 {driver.note_team_turn_policy(&owner,&key,&json!({}));}
+    assert_eq!(inode(),first_inode,"unchanged policy should not replace the actual durable file");
+    assert_eq!(store.snapshot(&key).unwrap().revision,first.revision);
+
+    driver.note_team_turn_policy(&owner,&key,&json!({"collaborationMode":{"mode":"plan"}}));
+    let denied=store.snapshot(&key).unwrap();
+    let denied_inode=inode();
+    assert_ne!(denied_inode,first_inode);
+    assert_eq!(denied.revision,first.revision+1);
+    assert_eq!(denied.native_ext["codexTeamTurnDenied"],true);
+    assert_eq!(denied.messages,first.messages);
+    // A stale owner cannot silently turn a restricted tool back on.
+    driver.note_team_turn_policy(&old_owner,&key,&json!({}));
+    driver.note_team_turn_policy(&owner,&key,&json!({"collaborationMode":{"mode":"plan"}}));
+    assert_eq!(inode(),denied_inode);
+    assert_eq!(store.snapshot(&key).unwrap().revision,denied.revision);
+    let restored=SessionStore::with_home_dir(home.path().to_owned()).snapshot(&key).unwrap();
+    assert_eq!(restored.native_ext["codexTeamTurnDenied"],true);
+    println!("13 policy attempts: 2 genuine durable updates; equal/stale policy publishes none");
 }

@@ -221,6 +221,14 @@ impl CodexDriver {
                                 if let Some(capture) = metered_usage.as_mut() { capture.invalidate(); }
                                 if let Some(runtime)=runtime.as_deref(){store.invalidate_voice_worker_account(&profile,runtime);}
                             }
+                            if matches!(data["method"].as_str(),Some("account/updated"|"account/login/completed")) {
+                                let owned = !hosted || native_host.as_ref().and_then(|host| host.runtime_for_generation(key)).as_deref() == runtime.as_deref() && runtime.is_some();
+                                if owned {
+                                    if let Some(catalog) = auth_catalog.as_ref() {
+                                        commands::quota::project_account_change(catalog,&native,runtime.as_deref(),&frame).await;
+                                    }
+                                }
+                            }
                             if data["method"] == "account/rateLimits/updated" {
                                 let owned = !hosted || native_host.as_ref().and_then(|host| host.runtime_for_generation(key)).as_deref() == runtime.as_deref() && runtime.is_some();
                                 if owned {

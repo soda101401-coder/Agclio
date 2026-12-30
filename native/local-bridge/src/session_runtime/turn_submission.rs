@@ -176,6 +176,18 @@ pub(super) async fn create(
     }
 }
 
+// Attachment ownership/staging is the only reason to retain a full resource
+// snapshot. Plain-text sends still use the same admission/receipt path and
+// validate malformed resource keys through stage_native_input.
+fn has_resource_input(attachments: &[SessionAttachment], params: &Value) -> bool {
+    !attachments.is_empty() || params.get("hostResourceKeys")
+        .is_some_and(|keys| !keys.as_array().is_some_and(|items| items.is_empty()))
+}
+
+fn snapshot_when<T>(needed: bool, read: impl FnOnce() -> Option<T>) -> Option<T> {
+    if needed { read() } else { None }
+}
+
 pub(super) async fn submit(
     runtime: &SessionRuntime, headers: &HeaderMap, ctx: DriverContext, intent: SendIntent,
 ) -> Result<SubmittedTurn, DriverError> {
@@ -304,11 +316,14 @@ pub(super) async fn submit_linked(
     }
     let ctx=if voice_txn.is_some(){match driver.pin_voice_owner(&ctx,&key,&params).await{Ok(v)=>v,Err(e)=>return Err(e)}}else{ctx};
     let home=runtime.store.sync().map(|s|s.home_dir());
-    let resource_snapshot=runtime.store.snapshot(&key);
+    let resource_snapshot=snapshot_when(has_resource_input(&attachments,&params), || runtime.store.snapshot(&key));
     let workspace=runtime.host_requests.as_ref().filter(|h|h.has_android_binding()).and(runtime.workspace_root.as_deref());
     let (media_input,resource)=match resources::stage_native_input(home,workspace,&key,resource_snapshot.as_ref(),&attachments,&mut params,&input).await{
         Ok(staged)=>staged,Err(e)=>return Err(DriverError::bad_request(e.to_string())),
     };
+    // If staging found no resource, neither admission nor success needs to
+    // retain the original transcript across the native call.
+    let resource_snapshot=if resource.is_some(){resource_snapshot}else{None};
     if let Err(e)=runtime.voice.turns.admit_send(&runtime.store,&key,voice_txn.as_deref(),&ctx){resources::abort_native(home,resource,true).await;return Err(e);}
     if !runtime.voice.turns.allow_dispatch(&ctx.profile,voice_txn.as_deref()){resources::abort_native(home,resource,true).await;return Err(DriverError::conflict("Voice transaction ended before send"));}
     // The durable admission must precede the first possible native write.
@@ -345,7 +360,7 @@ pub(super) async fn submit_linked(
                     super::title_generation::after_accepted(runtime,&ctx,&key,driver.clone(),description);
                 }
             } else { runtime.memory_jobs.rejected(memory_job,false); }
-            let after=runtime.store.snapshot(&key);
+            let after=snapshot_when(resource.is_some(), || runtime.store.snapshot(&key));
             let committed=resources::finish_native(home,resource,&key,after.as_ref().or(resource_snapshot.as_ref())).await;
             if runtime.voice.turns.accept(&runtime.store,voice_txn.as_deref(),&key,&result){if let Some(id)=voice_txn.as_deref(){runtime.voice.turns.cancel_exact(runtime,&key,id).await;}}
             Ok(SubmittedTurn::Fresh { ack: result, resources_pending: !committed, receipt_durable: durable })
@@ -421,16 +436,17 @@ impl SessionRuntime {
     pub(crate) async fn stage_team_attachment_input(&self,key:&SessionKey,input:&Value,attachments:&[SessionAttachment],params:&mut Value)
         ->Result<(Option<Value>,Option<resources::NativeTxn>,Option<SessionSnapshot>),DriverError>{
         let home=self.store.sync().map(|s|s.home_dir());
-        let snapshot=self.store.snapshot(key);
+        let snapshot=snapshot_when(has_resource_input(attachments,params), || self.store.snapshot(key));
         let workspace=self.host_requests.as_ref().filter(|h|h.has_android_binding()).and(self.workspace_root.as_deref());
         let (native_input,txn)=resources::stage_native_input(home,workspace,key,snapshot.as_ref(),attachments,params,input).await
             .map_err(|err|DriverError::bad_request(err.to_string()))?;
+        let snapshot=if txn.is_some(){snapshot}else{None};
         Ok((native_input,txn,snapshot))
     }
     pub(crate) async fn settle_team_attachment_input(&self,key:&SessionKey,txn:Option<resources::NativeTxn>,snapshot:Option<SessionSnapshot>,result:&Result<Value,DriverError>){
         let home=self.store.sync().map(|s|s.home_dir());
         match result{
-            Ok(_)=>{let after=self.store.snapshot(key);let _=resources::finish_native(home,txn,key,after.as_ref().or(snapshot.as_ref())).await;}
+            Ok(_)=>{let after=snapshot_when(txn.is_some(), || self.store.snapshot(key));let _=resources::finish_native(home,txn,key,after.as_ref().or(snapshot.as_ref())).await;}
             Err(e)=>resources::abort_native(home,txn,matches!(e.outcome,Some("notDispatched"|"notSupported"))).await,
         }
     }
@@ -452,4 +468,78 @@ fn native_admission_is_independent_of_receipt_storage() {
         json!({"accepted":true,"queued":true}), json!({"success":false,"result":{"turnId":"wrong"}})] {
         assert!(!has_native_admission_receipt(&ack));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn attachment_snapshot_capture_runs_only_for_actual_resource_admission() {
+    use super::store::SessionStore;
+    use std::cell::Cell;
+    let store=SessionStore::new();
+    let key=SessionKey::validated("default",ProviderId::Codex,"large-thread").unwrap();
+    let mut snapshot=SessionSnapshot::empty(key.clone());
+    snapshot.messages=serde_json::from_value(json!([
+        {"id":"m","role":"user","text":"large ".repeat(180_000),"updatedAtMs":1}
+    ])).unwrap();
+    store.replace_snapshot(snapshot);
+    let captures=Cell::new(0);
+    let read=||{captures.set(captures.get()+1);store.snapshot(&key)};
+
+    // Real full snapshot getter isn't even invoked by a plain text send.
+    for params in [json!({}),json!({"hostResourceKeys":[]})] {
+        assert!(snapshot_when(has_resource_input(&[],&params),||read()).is_none());
+        assert!(snapshot_when(false,||read()).is_none()); // no staged native transaction
+    }
+    assert_eq!(captures.get(),0);
+
+    // Input that may need true attachment ownership stays byte-for-byte intact.
+    let attachment=SessionAttachment {path:"/real/path".into(),..Default::default()};
+    let before=snapshot_when(has_resource_input(&[attachment],&json!({})),||read()).unwrap();
+    let after=snapshot_when(true,||read()).unwrap();
+    assert_eq!(before.messages,after.messages);
+    assert_eq!(captures.get(),2);
+    // Malformed present keys still flow through the real validator, not a silent
+    // bypass via the empty-resource optimization.
+    assert!(has_resource_input(&[],&json!({"hostResourceKeys":"invalid"})));
+    assert!(has_resource_input(&[],&json!({"hostResourceKeys":["app-blob:real"]})));
+    println!("plain text: 0 full attachment snapshots; actual resource: {} exact snapshots",captures.get());
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn team_resource_admission_keeps_exact_direct_owner_and_rollback() {
+    let home=tempfile::tempdir().unwrap();
+    let runtime=SessionRuntime::builder_with_home(home.path().to_owned()).build();
+    let key=SessionKey::validated("default",ProviderId::Dsh,"direct-resource").unwrap();
+    let mut snapshot=SessionSnapshot::empty(key.clone());
+    snapshot.native_ext=json!({"dshOwner":{"kind":"direct","baseUrl":"http://127.0.0.1:45678",
+        "authority":"127.0.0.1:45678","generation":"fixture"}});
+    let snapshot=runtime.store.replace_snapshot(snapshot);
+    let home_dir=home.path().to_owned();
+    let input=json!("synthetic message");
+    let ind=home.path().join("chat_resource_index/index-v1.json");
+    let mut params=json!({"hostResourceKeys":[]});
+    let (native_input,txn,before)=runtime.stage_team_attachment_input(&key,&input,&[],&mut params).await.unwrap();
+    assert!(native_input.is_none()&&txn.is_none()&&before.is_none());
+    assert!(params.get("hostResourceKeys").is_none());
+    runtime.settle_team_attachment_input(&key,txn,before,&Ok(json!({"accepted":true}))).await;
+    assert!(!ind.exists(),"plain sends must not create attachment transaction storage");
+
+    let path=home.path().join("fixture.txt");
+    std::fs::write(&path,b"synthetic attachment").unwrap();
+    let attachment=SessionAttachment{id:"fixture-asset".into(),path:path.to_string_lossy().into_owned(),..Default::default()};
+    let (native_input,txn,before)=runtime.stage_team_attachment_input(&key,&input,&[attachment],&mut json!({})).await.unwrap();
+    assert!(native_input.is_none()&&txn.is_some());
+    assert_eq!(before.as_ref().unwrap().native_ext["dshOwner"],snapshot.native_ext["dshOwner"]);
+    runtime.settle_team_attachment_input(&key,txn,before,&Ok(json!({"accepted":true}))).await;
+    let receipt=resources::list_native(Some(&home_dir),&key,Some(&snapshot)).await.unwrap();
+    assert!(receipt["references"].as_array().unwrap().contains(&json!("native-id:fixture-asset")));
+
+    let attachment=SessionAttachment{id:"fixture-rejected".into(),..Default::default()};
+    let (_,txn,before)=runtime.stage_team_attachment_input(&key,&input,&[attachment],&mut json!({})).await.unwrap();
+    let mut rejected=DriverError::bad_request("fixture");
+    rejected.outcome=Some("notDispatched");
+    runtime.settle_team_attachment_input(&key,txn,before,&Err(rejected)).await;
+    assert_eq!(resources::list_native(Some(&home_dir),&key,Some(&snapshot)).await.unwrap(),receipt);
+    assert!(runtime.stage_team_attachment_input(&key,&input,&[],&mut json!({"hostResourceKeys":"invalid"})).await.is_err());
 }

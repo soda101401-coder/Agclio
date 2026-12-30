@@ -35,6 +35,7 @@ const WS_MAX_MESSAGE: usize = 16 * 1024 * 1024;
 #[derive(Clone)]
 pub(super) struct StreamState {
     pub(super) store: SessionStore,
+    pub(super) auth: super::auth_catalog::AuthCatalog,
     pub(super) shutdown: Option<watch::Receiver<bool>>,
 }
 
@@ -46,6 +47,9 @@ pub(super) struct WsQuery {
     pub conversation_id: Option<String>,
     #[serde(default)]
     pub run_directory: bool,
+    #[serde(default)]
+    pub auth_catalog: bool,
+    pub runtime_id: Option<String>,
     pub since_revision: Option<u64>,
     pub since_epoch: Option<u64>,
 }
@@ -56,11 +60,17 @@ pub(super) async fn serve_ws(
     Query(query): Query<WsQuery>,
     ws: WebSocketUpgrade,
 ) -> Response {
-    let ctx = match super::transport_context(&headers, query.profile, None) {
+    let runtime = if query.auth_catalog { query.runtime_id } else { None };
+    let ctx = match super::transport_context(&headers, query.profile, runtime) {
         Ok(ctx) => ctx,
         Err(err) => return super::err_response(err),
     };
     let profile = ctx.profile;
+    if query.auth_catalog {
+        let epoch = state.store.bridge_epoch();
+        return ws.max_message_size(WS_MAX_MESSAGE).max_frame_size(WS_MAX_MESSAGE)
+            .on_upgrade(move |socket| super::auth_catalog::stream::serve(state.auth,state.shutdown,socket,profile,ctx.runtime_id,epoch));
+    }
     if query.run_directory {
         return ws.max_message_size(WS_MAX_MESSAGE).max_frame_size(WS_MAX_MESSAGE)
             .on_upgrade(move |socket| super::run_directory::serve(state.store,state.shutdown,socket,profile,ctx.runtime_id));

@@ -39,9 +39,15 @@ pub(super) async fn dispatch(
     if ctx.codex_generation.is_some_and(|g| live.as_ref().is_some_and(|native| native.generation() != g)) {
         return Err(DriverError::conflict("Codex auth generation changed"));
     }
+    let inventory = driver.auth_catalog.as_ref().map(|catalog|catalog.inventory_revision(&scope.profile,ProviderId::Codex,scope.runtime_id.as_deref()));
     let (method, wire, timeout) = auth_request(native, params)?;
     let receipt = driver.rpc(&scope, method, wire, timeout).await?;
     let result = extract_rpc_result(&receipt)?.clone();
+    if let (Some(catalog),Some(live),Some(inventory))=(driver.auth_catalog.as_ref(),live.as_ref(),inventory) {
+        if driver.resolve_codex(&scope).ok().is_some_and(|owner|owner.generation()==live.generation()) {
+            super::quota::project_auth_receipt(catalog,live,scope.runtime_id.as_deref(),method,&receipt,inventory).await;
+        }
+    }
     let transaction = if let Some(native) = live { native.login_transaction().await } else { Value::Null };
     Ok(json!({"success":true,"runtimeId":scope.runtime_id,"result":result,"transaction":transaction}))
 }

@@ -670,6 +670,30 @@ class AgclioSessionClient(
     private data class RunDirectoryFrame(val profile: String, val runs: List<SessionSnapshot>)
     private class RunDirectoryDisconnected(val retryable: Boolean) : IOException()
 
+    /** Passive Rust auth catalog on the existing authenticated session socket. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    internal fun observeAuthCatalog(profile: String): Flow<AuthCatalogFrame> = callbackFlow {
+        val url = (baseUrl() + "/api/v2/sessions/ws").toHttpUrl().newBuilder()
+            .addQueryParameter("profile", profile).addQueryParameter("authCatalog", "true")
+            .build().toString().replaceFirst("http", "ws")
+        val raw = Request.Builder().url(url).applyHeaders(profile, emptyMap()).build()
+        val request = withContext(Dispatchers.IO) { requestAuthorizer?.invoke(raw) ?: raw }
+        val socket = wsHttp.newWebSocket(request, object : WebSocketListener() {
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                val frame = runCatching { SessionRuntimeJson.decodeFromString(AuthCatalogFrame.serializer(), text) }.getOrNull() ?: return
+                if (frame.profile == profile && frame.statuses.all { it.profile == profile }) trySend(frame)
+            }
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                close(AuthCatalogDisconnected(code !in setOf(1008, 4401, 4403)))
+            }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                close(AuthCatalogDisconnected(response?.code !in setOf(400, 401, 403, 404, 422)))
+            }
+        })
+        awaitClose { socket.cancel() }
+    }.conflate()
+
     private suspend fun postCommand(
         profile: String,
         body: JsonObject,

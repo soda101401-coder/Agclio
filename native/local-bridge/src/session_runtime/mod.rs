@@ -320,6 +320,7 @@ impl SessionRuntime {
                     .route("/api/v2/sessions/ws", get(stream::serve_ws))
                     .with_state(stream::StreamState {
                         store,
+                        auth: auth.clone(),
                         shutdown: self.shutdown.clone(),
                     }),
             )
