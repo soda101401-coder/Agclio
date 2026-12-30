@@ -500,12 +500,12 @@ async fn list_sessions_cleans_expansion_tags_from_preview() {
                             {
                                 "id": "thr-clean-1",
                                 "preview": "<antigem-expansion command=\"\">hidden context</antigem-expansion>\n\nFix session loss bug",
-                                "updatedAt": 1700000000000i64
+                                "updatedAt": 1700000000i64
                             },
                             {
                                 "id": "thr-clean-2",
                                 "preview": "<antigem-expansion command=\"\">only hidden context",
-                                "updatedAt": 1700000000001i64
+                                "updatedAt": 1700000001i64
                             }
                         ]
                     }
@@ -523,6 +523,45 @@ async fn list_sessions_cleans_expansion_tags_from_preview() {
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].title, "Fix session loss bug");
     assert_eq!(rows[1].title, "Codex");
+    assert_eq!(rows[0].updated_at_ms, 1700000000000);
+    assert_eq!(rows[1].updated_at_ms, 1700000001000);
+}
+
+#[tokio::test]
+async fn list_sessions_follows_all_pages_and_deduplicates_native_ids() {
+    let calls = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let trace = calls.clone();
+    let driver = CodexDriver::new(CodexSource::Mock(Arc::new(move |method, params| {
+        assert_eq!(method, "thread/list");
+        trace.lock().unwrap().push(params.clone());
+        match params["cursor"].as_str() {
+            None => json!({"success":true,"result":{"data":[{"id":"a","createdAt":1700000000,"updatedAt":1700000001}],"nextCursor":"next"}}),
+            Some("next") => json!({"success":true,"result":{"data":[{"id":"a","updatedAt":1700000001},{"id":"b","createdAt":1600000000}],"nextCursor":"last"}}),
+            Some("last") => json!({"success":true,"result":{"data":[{"id":"c","updatedAt":1500000000}],"nextCursor":null}}),
+            _ => panic!("unexpected native cursor"),
+        }
+    }), None), SessionStore::new());
+    let ctx = DriverContext {profile:"default".into(), ..Default::default()};
+    let rows = driver.list_sessions(&ctx).await.unwrap();
+    assert_eq!(rows.iter().map(|row| row.key.conversation_id.as_str()).collect::<Vec<_>>(), vec!["a","b","c"]);
+    assert_eq!(rows[0].native_ext["createdAtMs"], 1700000000000i64);
+    assert_eq!(rows[1].updated_at_ms, 1600000000000);
+    assert_eq!(*calls.lock().unwrap(), vec![json!({}),json!({"cursor":"next"}),json!({"cursor":"last"})]);
+}
+
+#[tokio::test]
+async fn list_sessions_late_failure_or_cycle_is_not_partial_success() {
+    let ctx = DriverContext {profile:"default".into(), ..Default::default()};
+    for repeated in [false,true] {
+        let driver = CodexDriver::new(CodexSource::Mock(Arc::new(move |_, params| {
+            if params["cursor"].is_null() || repeated {
+                json!({"success":true,"result":{"data":[{"id":"a","updatedAt":1700000000}],"nextCursor":"next"}})
+            } else {
+                json!({"success":false,"error":"native page unavailable"})
+            }
+        }), None),SessionStore::new());
+        assert!(driver.list_sessions(&ctx).await.is_err());
+    }
 }
 
 #[tokio::test]
@@ -595,7 +634,7 @@ async fn list_sessions_merges_active_store_snapshot_missing_from_thread_list() {
                             {
                                 "id": "thr-indexed",
                                 "preview": "Already indexed thread",
-                                "updatedAt": 1700000005000i64
+                                "updatedAt": 1700000005i64
                             }
                         ]
                     }
@@ -802,3 +841,22 @@ async fn generic_revert_calls_only_the_native_boundary_method() {
 
 #[path = "codex_supplement_tests.rs"]
 mod supplement;
+
+#[tokio::test]
+async fn codex_resume_cannot_erase_cached_transcript_or_overwrite_a_new_native_delta() {
+    let ctx=DriverContext{profile:"default".into(),..Default::default()};
+    let key=SessionKey::validated("default",ProviderId::Codex,"history").unwrap();
+    let store=SessionStore::new();
+    let cached=build_codex_snapshot_with_store(None,&key,&json!({"thread":{"turns":[{"id":"t","status":"completed","items":[{"type":"userMessage","id":"cached","content":[{"type":"text","text":"keep"}]}]}]}}));
+    store.replace_snapshot(cached);
+    let invalid=CodexDriver::new(CodexSource::Mock(Arc::new(|_,_|json!({"success":true,"result":{"thread":{"id":"history"}}})),None),store.clone());
+    assert!(invalid.resume_session(&ctx,&key,json!({})).await.is_err());
+    assert_eq!(store.snapshot(&key).unwrap().messages[0].text,"keep");
+    let concurrent=store.clone();let target=key.clone();
+    let driver=CodexDriver::new(CodexSource::Mock(Arc::new(move |_,_|{
+        concurrent.apply_delta(&target,SessionDelta::MessageAppend{message_id:"live".into(),role:"assistant".into(),turn_id:Some("new".into()),delta:"fresh".into()});
+        json!({"success":true,"result":{"thread":{"id":"history","turns":[]}}})
+    }),None),store.clone());
+    let read=driver.resume_session(&ctx,&key,json!({})).await.unwrap();
+    assert!(read.messages.iter().any(|m|m.id=="live"&&m.text=="fresh"));
+}

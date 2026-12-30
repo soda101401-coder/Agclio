@@ -266,6 +266,51 @@ fn read_index_file(root: &Path) -> io::Result<ThreadIndex> {
     }
 }
 
+/// Read the existing profile's compact mirror as sidebar metadata when the
+/// catalog projection has not yet been materialized. Product IDs are not native
+/// session IDs; ambiguous legacy multi-engine threads cannot claim a CLI owner.
+pub(crate) fn cold_catalog_rows(root: &Path, profile: &str)
+    -> io::Result<Vec<super::conversation_catalog::ConversationCatalogRow>>
+{
+    use super::conversation_catalog::ConversationCatalogRow;
+    let _guard = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let index = read_index_file(root)?;
+    let mut rows = Vec::new();
+    for summary in &index.threads {
+        let key = if let Some(key) = &summary.native_key {
+            if key.profile != profile || native_product_id(key) != summary.id
+                || SessionKey::validated(profile, key.provider, &key.conversation_id).ok().as_ref() != Some(key) { continue; }
+            key.clone()
+        } else {
+            let Some(provider) = agent_provider(&summary.primary_agent) else { continue; };
+            let Ok(key) = SessionKey::validated(profile, provider, &summary.id) else { continue; };
+            if legacy_owned_thread(root, &index, &key)?.is_none() { continue; }
+            key
+        };
+        rows.push(ConversationCatalogRow {
+            id: key.conversation_id,
+            provider: Some(key.provider),
+            title: summary.title.clone(),
+            primary_agent: key.provider.as_str().to_owned(),
+            acp_provider: summary.primary_agent.strip_prefix("acp:").map(str::to_owned),
+            workspace_uri: crate::services::projects::canonical_workspace_uri(&summary.workspace_uri),
+            created_at_ms: summary.created_at,
+            updated_at_ms: summary.updated_at,
+            is_running: false,
+            archived: false,
+            pinned: false,
+            preview: summary.preview.clone(),
+            engines: summary.engines.clone(),
+            local_optimistic: false,
+            revision: 0,
+            parent_conversation_id: None,
+            subagent_role: None,
+            hide_from_conversation_list: false,
+        });
+    }
+    Ok(rows)
+}
+
 fn read_thread_file(root: &Path, id: &str) -> io::Result<Option<UnifiedThread>> {
     let path = root.join("threads").join(thread_file_key(id)?);
     match fs::read(&path) {

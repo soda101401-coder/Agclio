@@ -114,3 +114,30 @@
         let expected=serde_json::to_string(&cfg).unwrap();
         assert!(args.windows(2).any(|v|v[0]=="--mcp-config"&&v[1]==expected));
     }
+
+    #[tokio::test]
+    async fn claude_projector_keeps_initial_and_live_events_in_order_under_pressure() {
+        use crate::session_runtime::native_projection::NativeProjectionEvent;
+        let (_stop, shutdown)=watch::channel(false);
+        let host=Host::new_for_test(shutdown);
+        let (_written, inject)=host.insert_test_session("queue-fixture").await.unwrap();
+        inject.send(json!({"type":"system","subtype":"fixture","i":0})).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while host.snapshot_events("queue-fixture").await.unwrap().is_empty() {tokio::task::yield_now().await;}
+        }).await.unwrap();
+        let (_,_,initial,gap,mut events)=host.watch_events("queue-fixture").await.unwrap();
+        assert!(!gap);
+        assert_eq!(initial.len(),1);
+        assert_eq!(initial[0]["i"],0);
+        assert!(host.watch_events("queue-fixture").await.is_err());
+        let sender=tokio::spawn(async move {
+            for i in 1..=512 {inject.send(json!({"type":"system","subtype":"fixture","i":i})).await.unwrap();}
+        });
+        tokio::time::timeout(Duration::from_secs(5),async {
+            for i in 1..=512 {
+                let NativeProjectionEvent::Frame(frame)=events.recv().await.unwrap() else {panic!("unexpected native terminal");};
+                assert_eq!(frame["i"],i);
+            }
+        }).await.unwrap();
+        sender.await.unwrap();
+    }

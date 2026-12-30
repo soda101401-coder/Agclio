@@ -1,5 +1,6 @@
 //! Standalone Codex transport. The runtime core owns the CLI process tree.
-use crate::{codex_turn_meta::RolloutPaths, runtime_stdio::{launch_runtime, reset_protocol_read_buffer, terminate}};
+use crate::{codex_turn_meta::RolloutPaths, runtime_stdio::{launch_runtime, reset_protocol_read_buffer, terminate},
+    session_runtime::native_projection::{NativeProjectionEvent,NativeProjectionQueue}};
 use axum::{
     body::Bytes,
     extract::{
@@ -21,7 +22,7 @@ use std::{
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt},
     process::ChildStdin,
-    sync::{broadcast, oneshot, watch, Mutex},
+    sync::{broadcast, mpsc, oneshot, watch, Mutex},
     time::{timeout, timeout_at, Instant},
 };
 
@@ -52,6 +53,9 @@ pub(crate) struct Codex {
     running: Arc<AtomicBool>,
     writer: Arc<Mutex<Option<ChildStdin>>>,
     events: broadcast::Sender<Utf8Bytes>,
+    // The authoritative in-process projection has one lossless, bounded
+    // consumer. Socket/inspection subscribers retain the existing replay ring.
+    projector: NativeProjectionQueue<Utf8Bytes>,
     binding: Arc<Binding>,
     model_instructions_gate: Arc<Mutex<()>>,
     generation: u64,
@@ -92,6 +96,10 @@ impl Session {
     }
 
 
+}
+
+pub(crate) fn terminal_turn_status(status: &str) -> bool {
+    matches!(status, "completed" | "failed" | "interrupted" | "cancelled")
 }
 
 fn thread_id(value: &Value) -> Option<&str> {
@@ -362,6 +370,7 @@ impl Codex {
             running: Arc::new(AtomicBool::new(true)),
             writer: Arc::new(Mutex::new(Some(writer))),
             events,
+            projector: NativeProjectionQueue::default(),
             binding: Arc::new(Binding {
                 profile, shared_server_url: plan.shared_server_url(), label: plan.label,
                 component_version: plan.component_version, rollout: plan.rollout, execution_id: plan.execution_id,
@@ -416,8 +425,11 @@ impl Codex {
                 session.team_roots.clear();
                 session.login_start = None;
                 let frame = receiver.state_frame(&session, "exited", reason);
-                let _ = receiver.events.send(frame);
-            }
+                let _ = receiver.events.send(frame.clone());
+            };
+            // Take the single sender, then finish it after all previously
+            // admitted frames, without making OS process reaping wait on UI/storage.
+            receiver.finish_projector(reason.unwrap_or("Codex app-server stopped before a native terminal receipt").to_owned());
             drop((reader, line));
             // The Android owner can now detect that this sidecar generation is gone.
             shutdown.send_replace(true);
@@ -766,8 +778,11 @@ impl Codex {
                 session.event_bytes -= old.len();
             }
         }
-        let _ = self.events.send(frame);
+        let _ = self.events.send(frame.clone());
         drop(session);
+        // Do not hold the native session mutex across bounded backpressure:
+        // the projector may need to inspect its pending requests and account.
+        self.publish_to_projector(frame).await;
         if recycle_after_relogin {
             let codex = self.clone();
             tokio::spawn(async move {
@@ -786,6 +801,20 @@ impl Codex {
                 }
             });
         }
+    }
+
+    /// Exactly one authoritative projector per native generation; observers
+    /// must keep using the broadcast/replay contract.
+    pub(crate) fn subscribe_projector(&self) -> Option<mpsc::Receiver<NativeProjectionEvent<Utf8Bytes>>> {
+        self.projector.subscribe(EVENT_BROADCAST_CAPACITY,||self.is_running_fast())
+    }
+
+    async fn publish_to_projector(&self, frame: Utf8Bytes) {
+        NativeProjectionQueue::send(self.projector.sender(),frame).await;
+    }
+
+    fn finish_projector(&self, reason: String) {
+        self.projector.finish(reason);
     }
 
     fn state_frame(&self, state: &Session, event: &str, error: Option<&str>) -> Utf8Bytes {

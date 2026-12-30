@@ -37,6 +37,11 @@ pub(crate) fn build_codex_snapshot_with_store(
     result: &Value,
 ) -> SessionSnapshot {
     let mut snapshot = SessionSnapshot::empty(key.clone());
+    let previous = store.and_then(|store| store.snapshot(key));
+    let existing_times: std::collections::HashMap<_,_> = previous.as_ref().into_iter()
+        .flat_map(|s|s.messages.iter()).map(|m|(m.id.as_str(),m.updated_at_ms)).collect();
+    let thread_created = crate::session_runtime::native_history::seconds(&result["thread"]["createdAt"]);
+    let thread_updated = crate::session_runtime::native_history::seconds(&result["thread"]["updatedAt"]);
     let turns = result["thread"]["turns"]
         .as_array()
         .or_else(|| result["turns"].as_array());
@@ -84,6 +89,17 @@ pub(crate) fn build_codex_snapshot_with_store(
                 if let Some(prev) = turn_msg.take() {
                     snapshot.messages.push(prev);
                 }
+                let started=crate::session_runtime::native_history::seconds(&turn["startedAt"]);
+                let completed=crate::session_runtime::native_history::seconds(&turn["completedAt"]);
+                for message in &mut snapshot.messages[first..] {
+                    let known=existing_times.get(message.id.as_str()).copied().filter(|ms| *ms>0 &&
+                        started.is_none_or(|start|*ms>=start) && completed.is_none_or(|end|*ms<=end));
+                    // Native per-item timestamps are not in app-server v2. Use
+                    // real turn boundaries, with a previously observed in-turn
+                    // receipt where available, not the history read clock.
+                    message.updated_at_ms=known.or_else(||if message.role=="user"{started.or(completed)}else{completed.or(started)})
+                        .or(thread_created).or(thread_updated).unwrap_or(0);
+                }
                 reply::settle_history(&mut snapshot.messages[first..], turn);
             }
         }
@@ -99,7 +115,7 @@ pub(crate) fn build_codex_snapshot_with_store(
     }
     snapshot.config_options = cfg;
     let mut thread=result["thread"].as_object().cloned().unwrap_or_default();thread.remove("turns");
-    snapshot.native_ext=json!({"thread":thread,"cwd":result["thread"]["cwd"],"nativeStartSettings":super::codex::native_start_settings(result)});
+    snapshot.native_ext=json!({"thread":thread,"cwd":result["thread"]["cwd"],"nativeStartSettings":super::codex::native_start_settings(result),"createdAtMs":thread_created,"updatedAtMs":thread_updated});
     async_questions::restore(store, &mut snapshot, turns.and_then(|turns| turns.last()));
     snapshot
 }
@@ -754,7 +770,7 @@ fn codex_approval(request_id: &str, method: &str, params: &Value) -> ApprovalIte
 
 #[path = "codex_live_events.rs"]
 mod live;
-pub(crate) use live::{project_codex_bridge_frame, project_owned_codex_frame};
+pub(crate) use live::{project_codex_bridge_frame, project_codex_owner_exit, project_owned_codex_frame};
 
 #[cfg(test)]
 #[path = "codex_projection_tests.rs"]

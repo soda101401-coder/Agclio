@@ -113,7 +113,7 @@ internal fun promoteSessionDraft(
         sessionId = created.key.conversationId,
         agent = kind,
         workspaceUri = if (cloudProject != null) "" else focused?.workspaceUri?.takeIf(String::isNotBlank).orEmpty(),
-        workingDirectory = if (cloudProject != null) null else focused?.workingDirectory,
+        workingDirectory = if (cloudProject != null) null else created.canonicalMeta.cwd?.takeIf(String::isNotBlank) ?: focused?.workingDirectory,
         cloudProjectId = cloudProject,
         acpProvider = if (provider == ProviderId.ACP) focused?.acpProvider ?: "acp" else null,
     )
@@ -138,7 +138,7 @@ internal fun newSessionDraft(
         modelId = modelId,
         sessionId = id,
         agent = kind,
-        workspaceUri = cleanWorkspace,
+        workspaceUri = com.agclio.data.local.RustPublicServices.workspaceIdentityUri(cleanWorkspace),
         workingDirectory = cleanWorkspace.removePrefix("file://").takeIf { it.isNotBlank() },
         acpProvider = if (provider == ProviderId.ACP) acpProvider ?: "acp" else null,
     )
@@ -156,7 +156,7 @@ internal fun unresolvedSessionConversation(id: String, provider: ProviderId, kin
 internal fun Conversation.withDraftWorkspace(workspace: String): Conversation {
     val cwd = workspace.removePrefix("file://")
     return copy(
-        workspaceUri = workspace,
+        workspaceUri = com.agclio.data.local.RustPublicServices.workspaceIdentityUri(workspace),
         workingDirectory = cwd,
     )
 }

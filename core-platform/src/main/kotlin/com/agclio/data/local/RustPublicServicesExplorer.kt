@@ -500,6 +500,13 @@ internal fun RustPublicServices.workspaceEditorRoute(
                     throw IOException("无效项目名称。")
                 val targetDir = if (File(mapped).name == name && mapped != root) File(mapped) else File(mapped, name)
                 projectPath(context, targetDir.absolutePath, false)
+            } else if (path == "/api/projects/add" || path == "/api/projects/remove") {
+                // Registration only names a workspace. It never authorizes a file
+                // read/write; those routes continue to validate the actual owner.
+                val raw = payload.optString("path").removePrefix("file://")
+                if (!raw.startsWith('/') || raw.split('/').contains("..") || '\u0000' in raw)
+                    throw IOException("无效项目路径。")
+                payload.put("path", RuntimeEnvironments.workspaceIdentityPath(context, raw))
             } else {
                 val keys = when (path) {
                     "/api/file/rename" -> listOf("path", "newPath")

@@ -7,7 +7,7 @@ mod connection_challenge;
 use super::{
     sync::SessionSync,
     types::{
-        now_ms, MessageBlock, ProviderId, RunPhase, SessionCanonicalMeta, SessionDelta,
+        now_ms, MessageBlock, ProviderId, RunPhase, RunState, SessionCanonicalMeta, SessionDelta,
         SessionEventEnvelope, SessionKey, SessionMessage, SessionSnapshot,
     },
 };
@@ -403,6 +403,37 @@ impl SessionStore {
     /// and fans out the versioned envelope to active subscribers.
     pub fn apply_delta(&self, key: &SessionKey, delta: SessionDelta) -> Arc<SessionEventEnvelope> {
         self.apply_delta_if(key, delta, |_| true).expect("unconditional delta")
+    }
+
+    /// A provider with native turn IDs may finish the matching turn, not a newer
+    /// turn on the same conversation. The owner fence stays at the adapter boundary.
+    pub(crate) fn settle_native_turn(
+        &self, key: &SessionKey, turn: &str, run_state: RunState,
+        owns: impl Fn(Option<&SessionSnapshot>) -> bool,
+    ) -> bool {
+        self.apply_delta_if(key, SessionDelta::RunStateChanged { run_state }, |current| {
+            owns(current) && current.is_none_or(|s|
+                s.run_state.active_turn_id.as_deref().is_none_or(|active| active == turn))
+        }).is_some()
+    }
+
+    /// A genuinely retired provider execution is not an ordinary UI socket EOF.
+    /// Preserve the partial transcript and record unconfirmed outcome, not completion.
+    pub(crate) fn native_owner_disconnected(
+        &self, key: &SessionKey, reason: &str,
+        owns: impl Fn(&SessionSnapshot) -> bool,
+    ) -> bool {
+        let previous = self.inspect_snapshot(key, |s| {
+            (owns(s) && matches!(s.run_state.phase, RunPhase::Starting | RunPhase::Running |
+                RunPhase::WaitingApproval | RunPhase::Cancelling)).then(|| s.run_state.clone())
+        }).flatten();
+        let Some(previous) = previous else { return false; };
+        self.apply_delta_if(key, SessionDelta::RunStateChanged { run_state: RunState {
+            phase: RunPhase::Error,
+            active_turn_id: None,
+            status_text: None,
+            error: Some(format!("{reason}. Native turn outcome is unconfirmed; check the conversation before retrying.")),
+        }}, |current| current.is_some_and(|s| owns(s) && s.run_state == previous)).is_some()
     }
 
     pub(crate) fn mark_turn_cancelling(&self, key: &SessionKey, previous: Option<(u64, Option<String>)>) {

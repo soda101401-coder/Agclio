@@ -219,14 +219,14 @@ internal fun IdeScreenDialogs(
             onConfirmFolder = { folder ->
                 onDismissFileManager()
                 val proj = ProjectItem(java.io.File(folder).name.ifBlank { folder }, folder)
-                IdeDaemonManager.setActiveProject(proj)
+                IdeDaemonManager.setActiveProject(proj, register = true)
                 onProjectChanged(proj.path)
                 onRefreshProjects()
             },
             onOpenFolderInIde = { folder ->
                 onDismissFileManager()
                 val proj = ProjectItem(java.io.File(folder).name.ifBlank { folder }, folder)
-                IdeDaemonManager.setActiveProject(proj)
+                IdeDaemonManager.setActiveProject(proj, register = true)
                 onProjectChanged(proj.path)
                 onRefreshProjects()
             },

@@ -98,6 +98,7 @@ pub(super) fn test_codex() -> Codex {
         running: Arc::new(AtomicBool::new(true)),
         writer: Arc::new(Mutex::new(None)),
         events,
+        projector: NativeProjectionQueue::default(),
         binding: Arc::new(Binding {
             profile: "default".into(),
             label: "test-codex".into(), rollout: None, execution_id: None,
@@ -290,11 +291,11 @@ async fn idle_retirement_preserves_turn_after_rpc_acknowledgement() {
     server.inner.lock().await.turns.admit(17, &json!({"threadId": "history"}));
     server.receive(json!({"id": 17, "result": {"turn": {"id": "current"}}})).await;
     server.receive(json!({"method": "turn/completed",
-        "params": {"threadId": "history", "turn": {"id": "previous"}}})).await;
+        "params": {"threadId": "history", "turn": {"id": "previous","status":"completed"}}})).await;
     assert!(!server.stop_if_idle().await.unwrap());
     assert!(!*server.stop_requested.borrow());
     server.receive(json!({"method": "turn/completed",
-        "params": {"threadId": "history", "turn": {"id": "current"}}})).await;
+        "params": {"threadId": "history", "turn": {"id": "current","status":"completed"}}})).await;
     assert!(server.stop_if_idle().await.unwrap());
 }
 
@@ -339,4 +340,34 @@ async fn pending_restore_and_lagged_events_share_one_native_order() {
     let new_end = parse(events.recv().await.unwrap());
     project_owned_codex_frame(&store, "default", &requests, &new_end, None).await;
     assert!(store.snapshot(&key).unwrap().pending_approvals.is_empty());
+}
+
+#[tokio::test]
+async fn authoritative_projection_backpressures_without_holding_native_mutex_or_losing_frames() {
+    let codex = test_codex();
+    let mut receiver = codex.subscribe_projector().unwrap();
+    assert!(codex.subscribe_projector().is_none());
+    for index in 0..EVENT_BROADCAST_CAPACITY {
+        codex.receive(json!({"method":"item/agentMessage/delta","params":{"threadId":"thread","delta":index.to_string()}})).await;
+    }
+    let other = codex.clone();
+    let writer = tokio::spawn(async move {
+        other.receive(json!({"method":"turn/completed","params":{"threadId":"thread","turn":{"id":"turn","status":"completed"}}})).await;
+    });
+    tokio::task::yield_now().await;
+    assert!(!writer.is_finished(), "bounded authoritative queue must backpressure instead of dropping");
+    // Projector's native pending-approval/account access must never wait behind a full queue's sender.
+    assert!(tokio::time::timeout(Duration::from_secs(1), codex.inner.lock()).await.is_ok());
+    for expected in 0..EVENT_BROADCAST_CAPACITY {
+        let NativeProjectionEvent::Frame(raw) = receiver.recv().await.unwrap() else {panic!("unexpected EOF")};
+        let frame:Value=serde_json::from_str(raw.as_str()).unwrap();
+        assert_eq!(frame["seq"], expected as u64);
+    }
+    writer.await.unwrap();
+    let NativeProjectionEvent::Frame(raw)=receiver.recv().await.unwrap() else {panic!("unexpected EOF")};
+    assert_eq!(serde_json::from_str::<Value>(raw.as_str()).unwrap()["data"]["method"],"turn/completed");
+    codex.finish_projector("native exit".into());
+    let NativeProjectionEvent::Exited(reason)=receiver.recv().await.unwrap() else {panic!("missing EOF")};
+    assert_eq!(reason,"native exit");
+    assert!(receiver.recv().await.is_none());
 }

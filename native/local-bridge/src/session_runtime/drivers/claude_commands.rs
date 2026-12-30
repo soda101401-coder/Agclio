@@ -361,10 +361,9 @@ impl ProviderDriver for ClaudeDriver {
                             .as_str()
                             .filter(|s| !s.is_empty())
                             .map(str::to_owned);
-                        let updated_at_ms = row["updated_at"]
-                            .as_i64()
-                            .or_else(|| row["updated_at"].as_u64().map(|v| v as i64))
-                            .unwrap_or_else(now_ms);
+                        let created_at_ms=crate::session_runtime::native_history::millis(&row["created_at"]);
+                        let updated_at_ms=crate::session_runtime::native_history::millis(&row["updated_at"])
+                            .or(created_at_ms).unwrap_or(0);
                         out.push(SessionSummary {
                             key,
                             title,
@@ -381,6 +380,7 @@ impl ProviderDriver for ClaudeDriver {
                                 "rootSessionId": row["root_session_id"],
                                 "agentType": row["agent_type"],
                                 "createdAt": row["created_at"],
+                                "createdAtMs":created_at_ms,"updatedAtMs":updated_at_ms,
                                 "sizeBytes": row["size_bytes"],
                                 "lastPrompt": row["last_prompt"],
                             }),

@@ -307,22 +307,37 @@ impl ProviderDriver for CodexDriver {
         ctx: &'a DriverContext,
     ) -> BoxFuture<'a, Result<Vec<SessionSummary>, DriverError>> {
         Box::pin(async move {
-            let reply = self
-                .rpc(ctx, "thread/list", json!({}), Duration::from_secs(30))
-                .await?;
-            let result = extract_rpc_result(&reply)?;
-            let rows = result["data"]
-                .as_array()
-                .or_else(|| result["threads"].as_array())
-                .cloned()
-                .unwrap_or_default();
+            // One explicit refresh must collect the whole native catalog on the
+            // same app-server generation. A failed later page is not an empty
+            // or partially successful directory.
+            let mut scoped = ctx.clone();
+            if let CodexSource::Hosted(host) = &self.source {
+                let native = self.resolve_codex(ctx)?;
+                scoped.codex_generation = Some(native.generation());
+                scoped.runtime_id = host.runtime_for_generation(native.generation());
+            }
+            let ctx = &scoped;
+            let mut rows = Vec::new();
+            let mut cursor: Option<String> = None;
+            let mut pages = NativeCursor::default();
+            loop {
+                let mut params = json!({});
+                if let Some(cursor) = cursor.as_deref() { params["cursor"] = json!(cursor); }
+                let reply = self.rpc(ctx, "thread/list", params, Duration::from_secs(30)).await?;
+                let result = extract_rpc_result(&reply)?;
+                let page = result["data"].as_array().or_else(|| result["threads"].as_array())
+                    .ok_or_else(|| DriverError::internal("Codex returned an invalid thread list page"))?;
+                rows.extend(page.iter().cloned());
+                cursor = pages.next(&result["nextCursor"])?;
+                if cursor.is_none() { break; }
+            }
             let mut summaries = Vec::with_capacity(rows.len());
             let mut seen_ids = std::collections::HashSet::with_capacity(rows.len());
             for row in rows {
                 let Some(id) = row["id"].as_str().filter(|s| !s.is_empty()) else {
                     continue;
                 };
-                seen_ids.insert(id.to_owned());
+                if !seen_ids.insert(id.to_owned()) { continue; }
                 let Ok(key) = SessionKey::validated(&ctx.profile, ProviderId::Codex, id) else {
                     continue;
                 };
@@ -339,14 +354,13 @@ impl ProviderDriver for CodexDriver {
                     cleaned_title
                 };
                 let cwd = row["cwd"].as_str().map(str::to_owned);
-                let updated_at_ms = row["updatedAt"]
-                    .as_i64()
-                    .or_else(|| row["createdAt"].as_i64())
-                    .unwrap_or_else(now_ms);
-                let phase = self
-                    .store
-                    .snapshot(&key)
-                    .map_or(RunPhase::Idle, |s| s.run_state.phase);
+                let created_at_ms = codex_timestamp_ms(&row["createdAt"]);
+                let cached = self.store.snapshot(&key);
+                let updated_at_ms = codex_timestamp_ms(&row["updatedAt"])
+                    .or(created_at_ms)
+                    .or_else(|| cached.as_ref().map(|s| s.updated_at_ms))
+                    .unwrap_or(0);
+                let phase = cached.map_or(RunPhase::Idle, |s| s.run_state.phase);
                 summaries.push(SessionSummary {
                     key,
                     title,
@@ -356,6 +370,9 @@ impl ProviderDriver for CodexDriver {
                     native_ext: json!({
                         "model": row["model"],
                         "archived": row["archived"].as_bool().unwrap_or(false),
+                        "createdAtMs": created_at_ms,
+                        "updatedAtMs": updated_at_ms,
+                        "codexOwner": ctx.runtime_selection().zip(ctx.codex_generation).map(|(runtime,generation)|json!({"runtimeId":runtime,"generation":generation})),
                     }),
                     pending_approval_count: 0,
                     canonical_meta: Default::default(),
@@ -454,7 +471,8 @@ impl ProviderDriver for CodexDriver {
                 .map_err(DriverError::internal)?;
             let mut snapshot = SessionSnapshot::empty(key);
             snapshot.config_options = extract_config_options(result);
-            snapshot.native_ext = json!({ "thread": result["thread"], "cwd": result["thread"]["cwd"], "nativeStartSettings":native_start_settings(result) });
+            snapshot.native_ext = json!({ "thread": result["thread"], "cwd": result["thread"]["cwd"], "nativeStartSettings":native_start_settings(result),
+                "createdAtMs":codex_timestamp_ms(&result["thread"]["createdAt"]), "updatedAtMs":codex_timestamp_ms(&result["thread"]["updatedAt"]) });
             if let Some((codex, launch)) = team {
                 let expected = self.stamp_owner(&codex, &mut snapshot).map_err(|error| DriverError { outcome: None, ..error })?;
                 if snapshot.native_ext["codexOwner"].is_object() {
@@ -496,16 +514,28 @@ impl ProviderDriver for CodexDriver {
                 params = json!({});
             }
             params["threadId"] = json!(key.conversation_id);
+            // Fence the history refresh BEFORE sending native resume. A
+            // notification projected while that request is in flight wins.
+            let expected_revision = self.store.snapshot_or_empty(key).revision;
             #[cfg(test)]
             if let CodexSource::Mock(handler, _) = &self.source {
                 let reply = handler("thread/resume", params);
-                return Ok(self.store.replace_snapshot(build_codex_snapshot_with_store(Some(&self.store), key, extract_rpc_result(&reply)?)));
+                let result = extract_rpc_result(&reply)?;
+                if result["thread"]["turns"].as_array().is_none() && result["turns"].as_array().is_none() {
+                    return Err(DriverError::internal("Codex native history was not returned"));
+                }
+                return Ok(self.store.replace_snapshot_at_revision(
+                    build_codex_snapshot_with_store(Some(&self.store), key, result),Some(expected_revision))
+                    .unwrap_or_else(|| self.store.snapshot_or_empty(key)));
             }
             let (reply, team) = self.team_launch_rpc(ctx, "thread/resume", params).await?;
             let (codex, launch) = team.ok_or_else(|| DriverError::internal("Missing Codex runtime"))?;
             let result = extract_rpc_result(&reply)?;
             if result["thread"]["id"].as_str() != Some(key.conversation_id.as_str()) {
                 return Err(DriverError::internal("Codex resumed an unexpected thread"));
+            }
+            if result["thread"]["turns"].as_array().is_none() && result["turns"].as_array().is_none() {
+                return Err(DriverError::internal("Codex native history was not returned"));
             }
             let prior_pending = self
                 .store
@@ -515,7 +545,8 @@ impl ProviderDriver for CodexDriver {
             let mut snapshot = build_codex_snapshot_with_store(Some(&self.store), key, result);
             // Preserve the exact queued intent if native resume succeeded but its settings write fails.
             if let Some(pending)=prior_pending.as_ref(){snapshot.native_ext["pendingConfig"]=pending.clone();}
-            let expected = self.stamp_owner(&codex, &mut snapshot).map_err(|error| DriverError { outcome: None, ..error })?;
+            self.stamp_owner(&codex, &mut snapshot).map_err(|error| DriverError { outcome: None, ..error })?;
+            let expected=Some(expected_revision);
             let newly_admitted = self.attach_team_projection(&codex, &mut snapshot, result, launch).await;
             let Some(published) = publish_codex_resume(&self.store, &codex.native_requests(), snapshot, expected).await else {
                 self.release_unpublished_team_root(&codex, key, newly_admitted).await;

@@ -31,22 +31,32 @@ impl SessionSync {
     }
 
     pub(crate) fn begin_catalog_list(&self, profile: &str) -> Option<u64> {
-        conversation_catalog::begin_session_list(&self.home_dir, profile).ok()
+        match conversation_catalog::begin_session_list(&self.home_dir, profile) {
+            Ok(epoch) => Some(epoch),
+            Err(err) => { eprintln!("agclio: catalog list fence failed: {:?}",err.kind()); None }
+        }
     }
 
     pub(crate) fn seed_catalog_summaries(&self, profile: &str, summaries: &[SessionSummary], epoch: u64) {
+        let mut native_times = std::collections::HashMap::new();
         let rows = summaries.iter().filter(|s| s.key.profile == profile).map(|s| {
             let provider = s.key.provider;
             let native_str = |name: &str| s.native_ext.get(name).and_then(|v| v.as_str()).map(str::to_owned);
+            let (created_at_ms, updated_at_ms) = super::native_history::summary_times(s);
+            let created=super::native_history::millis(&s.native_ext["createdAtMs"]);
+            let updated=super::native_history::millis(&s.native_ext["updatedAtMs"]);
+            if created.is_some() || updated.is_some() {
+                native_times.insert((provider,s.key.conversation_id.clone()),(created,updated));
+            }
             ConversationCatalogRow {
                 id: s.key.conversation_id.clone(),
                 provider: Some(provider),
                 title: clean_history_title(&s.title),
                 primary_agent: provider.as_str().to_owned(),
                 acp_provider: native_str("acpProvider"),
-                workspace_uri: s.cwd.clone().or_else(|| native_str("cwd")).unwrap_or_default(),
-                created_at_ms: s.updated_at_ms,
-                updated_at_ms: s.updated_at_ms,
+                workspace_uri: workspace_identity(&s.cwd.clone().or_else(|| native_str("cwd")).unwrap_or_default(), &s.native_ext),
+                created_at_ms,
+                updated_at_ms,
                 is_running: false, // durable metadata never proves a live process
                 archived: s.canonical_meta.archived || s.native_ext.get("archived").and_then(|v| v.as_bool()).unwrap_or(false),
                 pinned: s.native_ext.get("pinned").and_then(|v| v.as_bool()).unwrap_or(false),
@@ -59,7 +69,9 @@ impl SessionSync {
                 hide_from_conversation_list: s.native_ext.get("hideFromConversationList").and_then(|v| v.as_bool()).unwrap_or(false),
             }
         }).collect();
-        let _ = conversation_catalog::seed_session_rows(&self.home_dir, profile, rows, epoch);
+        if let Err(err) = conversation_catalog::seed_session_rows(&self.home_dir, profile, rows, epoch, &native_times) {
+            eprintln!("agclio: catalog list projection failed: {:?}",err.kind());
+        }
     }
 
     pub fn sync_snapshot(&self, snapshot: &SessionSnapshot, replace_empty_messages: bool) {
@@ -74,6 +86,7 @@ impl SessionSync {
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_owned();
+        let workspace_uri = workspace_identity(&workspace_uri, &snapshot.native_ext);
         let acp_provider = if snapshot.key.provider == ProviderId::Acp {
             snapshot
                 .native_ext
@@ -99,6 +112,7 @@ impl SessionSync {
         let preview = messages.last().map(|m| m.content.chars().take(160).collect::<String>())
             .unwrap_or_default();
 
+        let (created_at_ms, updated_at_ms) = super::native_history::snapshot_times(snapshot);
         let row = ConversationCatalogRow {
             id: id.clone(),
             provider:Some(snapshot.key.provider),
@@ -106,8 +120,8 @@ impl SessionSync {
             primary_agent: primary_agent.clone(),
             acp_provider,
             workspace_uri: workspace_uri.clone(),
-            created_at_ms: snapshot.updated_at_ms,
-            updated_at_ms: snapshot.updated_at_ms,
+            created_at_ms,
+            updated_at_ms,
             is_running,
             archived,
             pinned: snapshot.native_ext.get("pinned").and_then(|v| v.as_bool()).unwrap_or(false),
@@ -131,10 +145,12 @@ impl SessionSync {
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
         };
-        let _ = conversation_catalog::sync_session_row(&self.home_dir, profile, row);
+        if let Err(err) = conversation_catalog::sync_session_row(&self.home_dir, profile, row) {
+            eprintln!("agclio: catalog session projection failed: {:?}",err.kind());
+        }
 
         if replace_empty_messages || !messages.is_empty() {
-            let _ = unified_history::sync_thread_snapshot(
+            if let Err(err) = unified_history::sync_thread_snapshot(
                 &self.home_dir,
                 profile,
                 snapshot.key.provider,
@@ -142,10 +158,12 @@ impl SessionSync {
                 title,
                 history_agent,
                 workspace_uri,
-                snapshot.updated_at_ms,
+                updated_at_ms,
                 messages,
                 replace_empty_messages,
-            );
+            ) {
+                eprintln!("agclio: unified history projection failed: {:?}",err.kind());
+            }
         }
 
         if snapshot.usage.total_tokens > 0
@@ -166,7 +184,7 @@ impl SessionSync {
     }
 
     pub fn sync_rename(&self, key: &SessionKey, title: &str) {
-        let _ = conversation_catalog::sync_mutate_row(
+        if let Err(err) = conversation_catalog::sync_mutate_row(
             &self.home_dir,
             &key.profile,
             key.provider,
@@ -174,33 +192,33 @@ impl SessionSync {
             ConversationMutation::Rename {
                 title: title.to_owned(),
             },
-        );
+        ) { eprintln!("agclio: catalog rename projection failed: {:?}",err.kind()); }
     }
 
     pub fn sync_archive(&self, key: &SessionKey, archived: bool) {
-        let _ = conversation_catalog::sync_mutate_row(
+        if let Err(err) = conversation_catalog::sync_mutate_row(
             &self.home_dir,
             &key.profile,
             key.provider,
             key.conversation_id.clone(),
             ConversationMutation::Archive { archived },
-        );
+        ) { eprintln!("agclio: catalog archive projection failed: {:?}",err.kind()); }
     }
 
     pub fn sync_delete(&self, key: &SessionKey) {
-        let _ = conversation_catalog::sync_mutate_row(
+        if let Err(err) = conversation_catalog::sync_mutate_row(
             &self.home_dir,
             &key.profile,
             key.provider,
             key.conversation_id.clone(),
             ConversationMutation::Delete,
-        );
-        let _ = unified_history::delete_thread_by_id(
+        ) { eprintln!("agclio: catalog delete projection failed: {:?}",err.kind()); }
+        if let Err(err) = unified_history::delete_thread_by_id(
             &self.home_dir,
             &key.profile,
             key.provider,
             &key.conversation_id,
-        );
+        ) { eprintln!("agclio: unified history delete failed: {:?}",err.kind()); }
     }
 
     pub fn recall_memory(&self, project: Option<&str>, message: &str) -> Option<String> {
@@ -209,6 +227,11 @@ impl SessionSync {
         }
         mcp_memory::recall_memory_text(&self.home_dir, project, message)
     }
+}
+
+fn workspace_identity(raw:&str, native_ext:&serde_json::Value)->String {
+    if native_ext["cloud"] == true || native_ext["cloudProjectId"].as_str().is_some() { return raw.to_owned(); }
+    crate::services::projects::canonical_workspace_uri(raw)
 }
 
 // Display-only normalization. The SessionSnapshot and native prompts remain untouched.

@@ -2,7 +2,7 @@
 
 use super::codex_projection::{
     build_codex_snapshot_with_store, extract_config_options, merge_config_options, parse_codex_text_item_with_store, project_owned_codex_frame,
-    publish_codex_resume,
+    publish_codex_resume, project_codex_owner_exit,
 };
 use crate::{
     codex_attachment, codex_host,
@@ -29,6 +29,9 @@ use tokio::time::Instant;
 
 const INLINE_IMAGE_BUDGET_BYTES: usize = 4 * 1024 * 1024;
 const MAX_INLINE_TEXT_BYTES: usize = 512 * 1024;
+
+// Native app-server v2 Thread and Turn timestamps are Unix seconds, never ms.
+use crate::session_runtime::native_history::{seconds as codex_timestamp_ms, NativeCursor};
 
 #[cfg(test)]
 type MockRpcFn = Arc<dyn Fn(&str, Value) -> Value + Send + Sync>;
@@ -180,7 +183,10 @@ impl CodexDriver {
                 return;
             }
         }
-        let mut rx = codex.subscribe_events();
+        let Some(mut rx) = codex.subscribe_projector() else {
+            self.attached_generations.lock().unwrap().remove(&key);
+            return;
+        };
         let requests = codex.native_requests();
         let store = self.store.clone();
         let profile = codex.profile().to_owned();
@@ -199,11 +205,17 @@ impl CodexDriver {
         let auth_catalog = self.auth_catalog.clone();
         let queue_refreshing=self.queue_refreshing.clone();let native=codex.clone();
         tokio::spawn(async move {
-            let (mut last_lag_warn, mut suppressed_lag_frames) = (None::<std::time::Instant>, 0u64);
-            loop {
-                match rx.recv().await {
-                    Ok(raw) => {
-                        if let Ok(frame) = serde_json::from_str::<Value>(raw.as_str()) {
+            while let Some(event) = rx.recv().await {
+                let raw=match event {
+                    crate::session_runtime::native_projection::NativeProjectionEvent::Frame(raw)=>raw,
+                    crate::session_runtime::native_projection::NativeProjectionEvent::Exited(reason)=>{
+                        if !hosted || runtime.is_some() {
+                            project_codex_owner_exit(&store,&profile,runtime.as_deref().map(|id|(id,key)),&reason);
+                        }
+                        break;
+                    }
+                };
+                if let Ok(frame) = serde_json::from_str::<Value>(raw.as_str()) {
                             let data = frame.get("data").unwrap_or(&frame["payload"]);
                             if data["method"] == "account/updated" {
                                 if let Some(capture) = metered_usage.as_mut() { capture.invalidate(); }
@@ -245,17 +257,13 @@ impl CodexDriver {
                                     queue::schedule(native.clone(),store.clone(),session,runtime.clone(),queue_refreshing.clone());
                                 }}
                             }
-                        }
-                    }
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
-                        if let Some(capture) = metered_usage.as_mut() { capture.invalidate(); }
-                        if let Some(runtime)=runtime.as_deref(){store.invalidate_voice_worker_account(&profile,runtime);}
-                        suppressed_lag_frames = suppressed_lag_frames.saturating_add(skipped);
-                        if last_lag_warn.is_none_or(|t| t.elapsed() >= Duration::from_secs(30)) { eprintln!("[agclio:codex] event bridge lagged by {suppressed_lag_frames} frames (gen={key})"); suppressed_lag_frames = 0; last_lag_warn = Some(std::time::Instant::now()); }
-                        continue;
-                    }
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 }
+            }
+            // A process may retire between resolving its generation and
+            // registering the projector. This is not a normal socket disconnect.
+            if !native.is_running_fast() && (!hosted || runtime.is_some()) {
+                project_codex_owner_exit(&store, &profile, runtime.as_deref().map(|id|(id,key)),
+                    "Codex app-server disconnected");
             }
             attached.lock().unwrap().remove(&key);
         });

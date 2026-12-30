@@ -29,22 +29,22 @@ fn native_list_seeds_metadata_without_pruning_other_rows_or_resurrecting_deleted
     let tmp = tempfile::tempdir().unwrap();
     let path = resolve_catalog_path(tmp.path(), "default").unwrap();
     let start = begin_session_list(tmp.path(), "default").unwrap();
-    seed_session_rows(tmp.path(), "default", vec![row("a", "codex", 100), row("b", "claude", 200)], start).unwrap();
+    seed_session_rows(tmp.path(), "default", vec![row("a", "codex", 100), row("b", "claude", 200)], start, &Default::default()).unwrap();
     assert_eq!(read_snapshot(&path, "default").unwrap().rows.len(), 2);
     let start = begin_session_list(tmp.path(), "default").unwrap();
     let mut renamed = row("a", "codex", 300);
     renamed.title = "Native rename".into();
-    seed_session_rows(tmp.path(), "default", vec![renamed], start).unwrap();
+    seed_session_rows(tmp.path(), "default", vec![renamed], start, &Default::default()).unwrap();
     let snapshot = read_snapshot(&path, "default").unwrap();
     assert_eq!(snapshot.rows.len(), 2);
     assert_eq!(snapshot.rows[0].title, "Native rename");
     sync_mutate_row(tmp.path(), "default", ProviderId::Codex, "a".into(), ConversationMutation::Delete).unwrap();
-    seed_session_rows(tmp.path(), "default", vec![row("a", "codex", 400)], start).unwrap();
+    seed_session_rows(tmp.path(), "default", vec![row("a", "codex", 400)], start, &Default::default()).unwrap();
     let snapshot = read_snapshot(&path, "default").unwrap();
     assert_eq!(snapshot.rows.len(), 1);
     assert_eq!(snapshot.rows[0].id, "b");
     let separate = begin_session_list(tmp.path(), "other").unwrap();
-    seed_session_rows(tmp.path(), "other", vec![row("a", "codex", 400)], separate).unwrap();
+    seed_session_rows(tmp.path(), "other", vec![row("a", "codex", 400)], separate, &Default::default()).unwrap();
     let other = resolve_catalog_path(tmp.path(), "other").unwrap();
     assert_eq!(read_snapshot(&other, "other").unwrap().rows[0].id, "a");
 }
@@ -347,4 +347,57 @@ fn pin_mutation_persists_and_isolates_by_provider_and_profile() {
     .unwrap();
     let snap_a3 = read_snapshot(&path_a, "profile_a").unwrap();
     assert!(!snap_a3.rows.iter().find(|r| r.provider == Some(ProviderId::Codex)).unwrap().pinned);
+}
+
+#[test]
+fn native_catalog_time_repairs_legacy_receipt_clock_but_not_newer_publication() {
+    let tmp=tempfile::tempdir().unwrap();
+    let path=resolve_catalog_path(tmp.path(),"default").unwrap();
+    let mut old=row("session","codex",99999);
+    old.created_at_ms=99998;
+    sync_session_row(tmp.path(),"default",old).unwrap();
+    let mut times=std::collections::HashMap::new();
+    times.insert((ProviderId::Codex,"session".to_owned()),(Some(100),Some(200)));
+    let start=begin_session_list(tmp.path(),"default").unwrap();
+    seed_session_rows(tmp.path(),"default",vec![row("session","codex",200)],start,&times).unwrap();
+    let fixed=read_snapshot(&path,"default").unwrap();
+    assert_eq!(fixed.rows[0].created_at_ms,100);
+    assert_eq!(fixed.rows[0].updated_at_ms,200);
+    let old_start=begin_session_list(tmp.path(),"default").unwrap();
+    let mut running=row("session","codex",300);
+    running.is_running=true;
+    sync_session_row(tmp.path(),"default",running).unwrap();
+    seed_session_rows(tmp.path(),"default",vec![row("session","codex",200)],old_start,&times).unwrap();
+    assert_eq!(read_snapshot(&path,"default").unwrap().rows[0].updated_at_ms,300);
+    let mut terminal=row("session","codex",200);
+    terminal.is_running=false;
+    sync_session_row(tmp.path(),"default",terminal).unwrap();
+    assert!(!read_snapshot(&path,"default").unwrap().rows[0].is_running);
+}
+
+#[test]
+fn absent_catalog_reads_existing_native_mirror_without_waking_or_resurrecting() {
+    let tmp = tempfile::tempdir().unwrap();
+    for (profile, provider, title) in [
+        ("default",ProviderId::Codex,"codex history"),
+        ("default",ProviderId::Claude,"claude history"),
+        ("other",ProviderId::Codex,"other account"),
+    ] {
+        crate::services::unified_history::sync_thread_snapshot(
+            tmp.path(),profile,provider,"same".into(),title.into(),provider.as_str().into(),
+            "/workspace".into(),1700000000000,vec![],false).unwrap();
+    }
+    let path=resolve_catalog_path(tmp.path(),"default").unwrap();
+    assert!(!path.exists());
+    let cold=read_snapshot(&path,"default").unwrap();
+    assert_eq!(cold.rows.len(),2);
+    assert_eq!(cold.rows.iter().map(|r|r.id.as_str()).collect::<Vec<_>>(),vec!["same","same"]);
+    assert!(cold.rows.iter().all(|r|!r.is_running && r.updated_at_ms==1700000000000 && r.title!="other account"));
+    assert!(!path.exists()); // fallback is read-only
+    let epoch=begin_session_list(tmp.path(),"default").unwrap();
+    seed_session_rows(tmp.path(),"default",vec![row("new","codex",1700000001000)],epoch,&Default::default()).unwrap();
+    assert_eq!(read_snapshot(&path,"default").unwrap().rows.len(),3);
+    sync_mutate_row(tmp.path(),"default",ProviderId::Codex,"same".into(),ConversationMutation::Delete).unwrap();
+    assert_eq!(read_snapshot(&path,"default").unwrap().rows.len(),2);
+    assert!(!read_snapshot(&path,"default").unwrap().rows.iter().any(|r|r.id=="same" && r.provider==Some(ProviderId::Codex)));
 }

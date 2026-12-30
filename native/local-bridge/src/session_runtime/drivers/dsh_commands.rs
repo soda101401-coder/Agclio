@@ -242,7 +242,8 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                     key,
                     title,
                     cwd: item["cwd"].as_str().map(str::to_owned),
-                    updated_at_ms: item["updatedAt"].as_i64().or_else(|| item["lastActivityAt"].as_i64()).unwrap_or_else(now_ms),
+                    updated_at_ms: crate::session_runtime::native_history::millis(&item["updatedAt"])
+                        .or_else(||crate::session_runtime::native_history::millis(&item["lastActivityAt"])).unwrap_or(0),
                     phase,
                     native_ext: item,
                     pending_approval_count: 0,

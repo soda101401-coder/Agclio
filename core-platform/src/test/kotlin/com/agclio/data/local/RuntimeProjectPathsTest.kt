@@ -20,4 +20,17 @@ class RuntimeProjectPathsTest {
         assertEquals("$host/repo", RuntimeProjectPaths.translate("$alias/repo", host, false, alias))
         assertEquals("$host/repo", RuntimeProjectPaths.translate("$guest/repo", host, false, alias))
     }
+    @org.junit.Test fun identityDoesNotConflateSharedMountWithPrivateGuest() {
+        val host = "/data/user/0/ai.antigcn/files/home/projects"
+        val alias = "/data/data/ai.antigcn/files/home/projects"
+        assertEquals("/opt/agclio/projects/repo", RuntimeProjectPaths.identity("$host/repo", host, alias))
+        assertEquals("/opt/agclio/projects/repo", RuntimeProjectPaths.identity("$alias/repo", host, alias))
+        assertEquals("/root/repo", RuntimeProjectPaths.identity("/root/repo", host, alias))
+        assertEquals("/data/user/0/other/files/home/projects/repo", RuntimeProjectPaths.identity("/data/user/0/other/files/home/projects/repo", host, alias))
+        val owner = "/@agclio-guest/agclio-debian/1:2/root"
+        assertEquals("/root/repo", RuntimeProjectPaths.guestPrivateCwd("$owner/repo", owner))
+        assertEquals(null, RuntimeProjectPaths.guestPrivateCwd("/@agclio-guest/agclio-ubuntu/1:2/root/repo", owner))
+        assertEquals(null, RuntimeProjectPaths.guestPrivateCwd("$owner/../other", owner))
+    }
+
 }

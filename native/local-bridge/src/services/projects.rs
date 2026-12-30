@@ -2,7 +2,12 @@ use axum::{extract::State, http::StatusCode, response::IntoResponse, Json};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use super::{fs_actions::{open_directory, rename_entry, Stage}, fs_stream::{c_name, open_at, parent_and_name}, storage::write_json_atomic};
-use std::{ffi::OsStr, io::{self, Write}};
+use std::{ffi::OsStr, io::{self, Write}, path::Component};
+
+#[path = "workspace_identity.rs"]
+mod identity;
+pub(crate) use identity::canonical_workspace_uri;
+use identity::SharedWorkspace;
 
 static PROJECT_WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
 use std::{
@@ -35,24 +40,58 @@ pub struct ProjectSummary {
 
 impl ProjectsState {
     fn custom_projects_file(&self) -> PathBuf {
-        self.home_dir.join(".antigem").join("custom_projects.json")
+        self.home_dir.join(".agclio").join("custom_projects.json")
     }
 
-    fn load_custom(&self) -> std::io::Result<Vec<ProjectSummary>> {
-        let path = self.custom_projects_file();
-        match fs::read_to_string(&path) {
+    fn shared_workspace(&self) -> Option<&'static SharedWorkspace> {
+        let android = crate::bootstrap::android()?;
+        if self.projects_dir != android.projects_dir() { return None; }
+        identity::android_shared_workspace()
+    }
+
+    fn project_identity(&self, raw: &str) -> String {
+        self.shared_workspace().and_then(|map| map.identity(raw))
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_else(|| raw.strip_prefix("file://").unwrap_or(raw).to_owned())
+    }
+
+    fn host_path(&self, raw: &str) -> PathBuf {
+        self.shared_workspace().and_then(|map| map.host_path(raw))
+            .unwrap_or_else(|| PathBuf::from(raw.strip_prefix("file://").unwrap_or(raw)))
+    }
+
+    fn normalize_rows(&self, entries: Vec<ProjectSummary>) -> Vec<ProjectSummary> {
+        let mut seen = HashSet::new();
+        entries.into_iter().filter_map(|mut entry| {
+            entry.path = self.project_identity(&entry.path);
+            if entry.name.trim().is_empty() {
+                entry.name = Path::new(&entry.path).file_name().unwrap_or_default().to_string_lossy().into_owned();
+            }
+            entry.is_custom = true;
+            seen.insert(entry.path.clone()).then_some(entry)
+        }).collect()
+    }
+
+    fn load_custom(&self) -> io::Result<Vec<ProjectSummary>> {
+        // A successful explicit write makes this file authoritative. Old files
+        // remain untouched and cannot resurrect a removed registration.
+        match fs::read_to_string(self.custom_projects_file()) {
+            Ok(body) => return Ok(self.normalize_rows(serde_json::from_str(&body).map_err(io::Error::other)?)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {},
+            Err(e) => return Err(e),
+        }
+        let legacy_custom = self.home_dir.join(".antigem/custom_projects.json");
+        match fs::read_to_string(&legacy_custom) {
             Ok(body) => {
                 if let Ok(entries) = serde_json::from_str::<Vec<ProjectSummary>>(&body) {
-                    return Ok(entries);
+                    return Ok(self.normalize_rows(entries));
                 }
-                let paths: Vec<String> = serde_json::from_str(&body).map_err(std::io::Error::other)?;
-                let mut entries = Vec::new();
-                for path in paths {
-                    let name = Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.clone());
-                    entries.push(ProjectSummary { name, path, is_custom: true });
-                }
-                // The former Rust array lost custom names; recover them from
-                // legacy registrations if those files still exist.
+                let paths: Vec<String> = serde_json::from_str(&body).map_err(io::Error::other)?;
+                let mut entries = self.normalize_rows(paths.into_iter().map(|path| ProjectSummary {
+                    name: String::new(), path, is_custom: true,
+                }).collect());
+                // The former string array discarded names; the previous
+                // compatibility reader already recovered these from legacy rows.
                 for old in self.legacy_projects()? {
                     if let Some(existing) = entries.iter_mut().find(|p| p.path == old.path) {
                         existing.name = old.name;
@@ -60,72 +99,59 @@ impl ProjectsState {
                 }
                 Ok(entries)
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => self.legacy_projects(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => self.legacy_projects(),
             Err(e) => Err(e),
         }
     }
 
-    fn legacy_projects(&self) -> std::io::Result<Vec<ProjectSummary>> {
-        let mut out = Vec::<ProjectSummary>::new();
-        let root = self.projects_dir.canonicalize()?;
+    fn legacy_projects(&self) -> io::Result<Vec<ProjectSummary>> {
+        let mut out = Vec::new();
         let legacy_home = self.home_dir.join("home");
         for home in [&self.home_dir, &legacy_home] {
-            let file = home.join(".antigem/projects.json");
-            let body = match fs::read_to_string(&file) {
-                Ok(body) => body,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            match fs::read_to_string(home.join(".antigem/projects.json")) {
+                Ok(body) => out.extend(serde_json::from_str::<Vec<ProjectSummary>>(&body).map_err(io::Error::other)?),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {},
                 Err(e) => return Err(e),
-            };
-            let entries: Vec<ProjectSummary> = serde_json::from_str(&body).map_err(std::io::Error::other)?;
-            for mut entry in entries {
-                let input = PathBuf::from(&entry.path);
-                let relative = input.strip_prefix(&self.projects_dir).or_else(|_| input.strip_prefix(&root))
-                    .or_else(|_| input.strip_prefix("/opt/agclio/projects"));
-                let Ok(relative) = relative else { continue };
-                let candidate = root.join(relative);
-                let Ok(path) = shared_project_directory(&root, &candidate) else { continue };
-                if !path.is_dir() || path == root { continue }
-                entry.path = path.to_string_lossy().into_owned();
-                if entry.name.trim().is_empty() { entry.name = path.file_name().unwrap_or_default().to_string_lossy().into_owned(); }
-                entry.is_custom = true;
-                if !out.iter().any(|p| p.path == entry.path) { out.push(entry); }
             }
         }
-        Ok(out)
+        Ok(self.normalize_rows(out))
     }
 
-    fn save_custom(&self, projects: &[ProjectSummary]) -> std::io::Result<()> {
-        write_json_atomic(&self.custom_projects_file(), projects)
+    fn save_custom(&self, projects: &[ProjectSummary]) -> io::Result<()> {
+        write_json_atomic(&self.custom_projects_file(), &self.normalize_rows(projects.to_vec()))
     }
 
     pub fn list(&self) -> std::io::Result<Vec<ProjectSummary>> {
         let root = match self.projects_dir.canonicalize() {
-            Ok(path) => path,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Ok(path) => Some(path),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
             Err(error) => return Err(error),
         };
         let mut dirs = Vec::new();
-        for entry in fs::read_dir(&root)? {
-            let entry = entry?;
-            if entry.file_type()?.is_dir() && !entry.file_name().to_string_lossy().starts_with('.') {
-                dirs.push(entry.path());
+        if let Some(ref root) = root {
+            for entry in fs::read_dir(root)? {
+                let entry = entry?;
+                if entry.file_type()?.is_dir() && !entry.file_name().to_string_lossy().starts_with('.') {
+                    dirs.push(entry.path());
+                }
             }
         }
         dirs.sort();
-
         let mut out = Vec::new();
         let mut seen = HashSet::new();
         for mut item in self.load_custom()? {
-            if let Ok(path) = shared_project_directory(&self.projects_dir, Path::new(&item.path)) {
-                if path == root { continue; }
-                item.path = path.to_string_lossy().into_owned();
-                item.is_custom = true;
-                if seen.insert(item.path.clone()) { out.push(item); }
-            }
+            let identity = item.path.clone();
+            let host = self.host_path(&identity);
+            // Registration is metadata, not filesystem authorization. Preserve
+            // external/temporarily unavailable references; actual filesystem
+            // routes still independently verify their real owner and permissions.
+            if root.as_ref().is_some_and(|r| host == *r) { continue; }
+            item.path = host.to_string_lossy().into_owned();
+            if seen.insert(identity) { out.push(item); }
         }
         for dir in dirs {
             let path = dir.to_string_lossy().into_owned();
-            if seen.insert(path.clone()) {
+            if seen.insert(self.project_identity(&path)) {
                 let name = dir.file_name().unwrap_or_default().to_string_lossy().into_owned();
                 out.push(ProjectSummary { name, path, is_custom: false });
             }
@@ -170,21 +196,30 @@ pub async fn add_project(
 fn add_project_sync(state: ProjectsState, req: ProjectPathReq) -> (StatusCode, Json<serde_json::Value>) {
     let trimmed = req.path.trim();
     let _guard = PROJECT_WRITES.lock().unwrap_or_else(|e| e.into_inner());
-    let canonical = match shared_project_directory(&state.projects_dir, Path::new(trimmed)) {
-        Ok(path) if path != state.projects_dir.canonicalize().unwrap_or_default() => path,
-        _ => return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({"success": false, "error": "directory does not exist"})),
-        ),
+    let input = state.host_path(trimmed);
+    if !input.is_absolute() || input.components().any(|c| c == Component::ParentDir) || trimmed.contains('\0') {
+        return (StatusCode::BAD_REQUEST, Json(json!({"success":false,"error":"invalid project path"})));
+    }
+    let root = state.projects_dir.canonicalize().unwrap_or_else(|_| state.projects_dir.clone());
+    let resolved = if input.starts_with(&root) || input.starts_with(&state.projects_dir) {
+        match shared_project_directory(&state.projects_dir, &input) {
+            Ok(path) if path != root => path,
+            _ => return (StatusCode::BAD_REQUEST, Json(json!({"success":false,"error":"shared directory does not exist"}))),
+        }
+    } else {
+        // The caller can name a project outside the shared mount (including
+        // host-scoped guest explorer paths). This is a metadata reference only;
+        // no file is opened and no permission is granted by registration.
+        input
     };
-    let path = canonical.to_string_lossy().into_owned();
-    let name = if req.name.trim().is_empty() { canonical.file_name().unwrap_or_default().to_string_lossy().into_owned() }
+    let path = state.project_identity(&resolved.to_string_lossy());
+    let name = if req.name.trim().is_empty() { resolved.file_name().unwrap_or_default().to_string_lossy().into_owned() }
         else { req.name.trim().to_owned() };
     let mut custom = match state.load_custom() { Ok(v) => v, Err(e) => return registry_error(e) };
-    custom.retain(|p| p.path != path && p.path != trimmed);
+    custom.retain(|p| p.path != path);
     custom.insert(0, ProjectSummary { name: name.clone(), path: path.clone(), is_custom: true });
     if let Err(e) = state.save_custom(&custom) { return registry_error(e); }
-    (StatusCode::OK, Json(json!({"success":true,"name":name,"path":path})))
+    (StatusCode::OK, Json(json!({"success":true,"name":name,"path":resolved.to_string_lossy()})))
 }
 
 pub async fn remove_project(
@@ -201,7 +236,8 @@ fn remove_project_sync(state: ProjectsState, req: ProjectPathReq) -> (StatusCode
     let trimmed = req.path.trim();
     let _guard = PROJECT_WRITES.lock().unwrap_or_else(|e| e.into_inner());
     let mut custom = match state.load_custom() { Ok(v) => v, Err(e) => return registry_error(e) };
-    custom.retain(|p| p.path != trimmed);
+    let identity = state.project_identity(trimmed);
+    custom.retain(|p| p.path != identity);
     if let Err(e) = state.save_custom(&custom) {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -256,7 +292,7 @@ fn create_project_sync(state: ProjectsState, req: CreateProjectReq) -> (StatusCo
         "kotlin" => vec![("Main.kt", "fun main() {\n    println(\"Hello from Kotlin IDE!\")\n}\n".into())],
         _ => return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "unsupported project template"}))),
     };
-    let requested = req.path.as_deref().filter(|s| !s.trim().is_empty()).map(PathBuf::from).unwrap_or_else(|| state.projects_dir.clone());
+    let requested = req.path.as_deref().filter(|s| !s.trim().is_empty()).map(|p| state.host_path(p)).unwrap_or_else(|| state.projects_dir.clone());
     let target = if requested != state.projects_dir && requested.file_name().and_then(|n| n.to_str()) == Some(name) { requested } else { requested.join(name) };
     let parent = match target.parent().and_then(|p| shared_project_directory(&state.projects_dir, p).ok()) {
         Some(p) if p.is_dir() => p,
@@ -288,8 +324,9 @@ fn create_project_sync(state: ProjectsState, req: CreateProjectReq) -> (StatusCo
         return (status, Json(json!({"success":false,"error":e.to_string()})));
     }
     let path = dir.to_string_lossy().into_owned();
-    if !custom.iter().any(|p| p.path == path) {
-        custom.push(ProjectSummary { name: name.to_owned(), path: path.clone(), is_custom: true });
+    let identity = state.project_identity(&path);
+    if !custom.iter().any(|p| p.path == identity) {
+        custom.push(ProjectSummary { name: name.to_owned(), path: identity, is_custom: true });
         if let Err(error) = state.save_custom(&custom) {
             // Publication already succeeded. Do not delete a live project
             // that an Agent could have opened while registry persistence failed.
@@ -383,4 +420,32 @@ mod tests {
         })).await.into_response();
         assert_eq!(link_response.status(), StatusCode::BAD_REQUEST);
     }
+    #[test]
+    fn registered_external_project_survives_shared_directory_projection() {
+        let home = tempfile::tempdir().unwrap();
+        let projects = home.path().join("projects");
+        fs::create_dir(&projects).unwrap();
+        let external = home.path().join("external-repository");
+        fs::create_dir(&external).unwrap();
+        fs::create_dir(home.path().join(".antigem")).unwrap();
+        fs::write(home.path().join(".antigem/custom_projects.json"),
+            json!([{"name":"External", "path":external, "isCustom":true}]).to_string()).unwrap();
+        let state = ProjectsState { home_dir: home.path().to_owned(), projects_dir: projects };
+        let rows = state.list().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].path, external.to_string_lossy());
+        assert!(rows[0].is_custom);
+        let legacy = home.path().join(".antigem/custom_projects.json");
+        let original = fs::read(&legacy).unwrap();
+        assert!(!state.custom_projects_file().exists(), "reading must not migrate user data");
+        let path = external.to_string_lossy().into_owned();
+        assert_eq!(add_project_sync(state.clone(), ProjectPathReq { path: path.clone(), name: "Renamed".into() }).0, StatusCode::OK);
+        assert_eq!(state.list().unwrap()[0].name, "Renamed");
+        assert!(state.custom_projects_file().is_file());
+        assert_eq!(remove_project_sync(state.clone(), ProjectPathReq { path, name: String::new() }).0, StatusCode::OK);
+        assert!(state.list().unwrap().is_empty(), "legacy cannot resurrect an explicitly removed row");
+        assert_eq!(fs::read(&legacy).unwrap(), original);
+        assert!(external.is_dir(), "registration changes never delete project files");
+    }
+
 }

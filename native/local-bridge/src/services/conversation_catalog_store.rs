@@ -18,6 +18,12 @@ static CATALOG_WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 static CATALOG_MUTATION_EPOCHS: std::sync::LazyLock<std::sync::Mutex<HashMap<PathBuf, u64>>> =
     std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
 
+fn advance_epoch(path: &Path) {
+    let mut epochs=CATALOG_MUTATION_EPOCHS.lock().unwrap_or_else(|e|e.into_inner());
+    let epoch=epochs.entry(path.to_path_buf()).or_default();
+    *epoch=epoch.saturating_add(1);
+}
+
 fn mutation_epoch(path: &Path) -> u64 {
     *CATALOG_MUTATION_EPOCHS.lock().unwrap_or_else(|e| e.into_inner())
         .get(path).unwrap_or(&0)
@@ -29,6 +35,7 @@ pub(crate) fn begin_session_list(home: &Path, profile: &str) -> io::Result<u64> 
 
 pub(crate) fn seed_session_rows(
     home: &Path, profile: &str, rows: Vec<ConversationCatalogRow>, expected_epoch: u64,
+    native_times: &HashMap<(ProviderId,String),(Option<i64>,Option<i64>)>,
 ) -> io::Result<()> {
     if rows.is_empty() { return Ok(()); }
     let path = resolve_catalog_path(home, profile)?;
@@ -41,6 +48,7 @@ pub(crate) fn seed_session_rows(
         // One malformed provider row cannot lose valid summaries from another.
         let Ok(mut row) = normalize_row(raw, false, true) else { continue; };
         let key = catalog_key(&row);
+        let time_evidence=inferred_provider(&row).and_then(|p|native_times.get(&(p,row.id.clone())));
         if let Some(existing) = by_id.get_mut(&key) {
             // A list supplies metadata only. Keep richer snapshot fields and do not
             // infer deletion from an absent entry (native pagination may be partial).
@@ -56,6 +64,15 @@ pub(crate) fn seed_session_rows(
                 existing.parent_conversation_id = row.parent_conversation_id.or(existing.parent_conversation_id.take());
                 existing.subagent_role = row.subagent_role.or(existing.subagent_role.take());
                 existing.hide_from_conversation_list |= row.hide_from_conversation_list;
+            }
+            // A fenced native directory can repair legacy receipt-clock or
+            // seconds-as-ms metadata. Never replace live activity with stale
+            // inventory or touch explicit mutation metadata.
+            if !existing.is_running && !existing.local_optimistic {
+                if let Some((created,updated))=time_evidence {
+                    if let Some(created)=created { existing.created_at_ms=*created; }
+                    if let Some(updated)=updated { existing.updated_at_ms=*updated; }
+                }
             }
             if *existing != before {
                 existing.revision = existing.revision.saturating_add(1);
@@ -74,6 +91,7 @@ pub(crate) fn seed_session_rows(
         snapshot.updated_at_ms = Utc::now().timestamp_millis();
         snapshot.revision = snapshot.revision.saturating_add(1);
         write_json_atomic(&path, &snapshot)?;
+        advance_epoch(&path);
     }
     Ok(())
 }
@@ -89,7 +107,7 @@ pub(crate) fn sync_session_row(
     row: ConversationCatalogRow,
 ) -> io::Result<ConversationCatalogSnapshot> {
     let path = resolve_catalog_path(home_dir, profile)?;
-    upsert_in_path(
+    upsert_in_path_with_receipt(
         &path,
         profile,
         UpsertCatalogRowsRequest {
@@ -98,6 +116,7 @@ pub(crate) fn sync_session_row(
             acknowledge_ids: Vec::new(),
             updated_at_ms: None,
         },
+        true,
     )
 }
 
@@ -225,7 +244,7 @@ fn is_default_title(title: &str) -> bool {
     t.is_empty() || t.eq_ignore_ascii_case(DEFAULT_TITLE)
 }
 
-fn merge_row(existing: ConversationCatalogRow, incoming: ConversationCatalogRow) -> ConversationCatalogRow {
+fn merge_row(existing: ConversationCatalogRow, incoming: ConversationCatalogRow, session_receipt: bool) -> ConversationCatalogRow {
     let mut engines = existing.engines.clone();
     engines.extend(incoming.engines.clone());
     let primary_agent = if !incoming.primary_agent.is_empty() {
@@ -269,7 +288,7 @@ fn merge_row(existing: ConversationCatalogRow, incoming: ConversationCatalogRow)
     } else {
         existing.preview
     };
-    let is_running = if incoming_newer_or_equal || promoted_to_native {
+    let is_running = if session_receipt || incoming_newer_or_equal || promoted_to_native {
         incoming.is_running
     } else {
         existing.is_running
@@ -337,16 +356,31 @@ pub(super) fn read_snapshot(path: &Path, profile: &str) -> io::Result<Conversati
             Ok(snap)
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            Ok(ConversationCatalogSnapshot::empty(profile.to_owned()))
+            // The mirror index is the existing offline history source; bootstrap
+            // the catalog projection only if it is absent. An existing empty
+            // catalog is deliberate (e.g. deletion), not permission to resurrect
+            // stale mirror rows. All normal catalog writers use this same read.
+            let mut snapshot = ConversationCatalogSnapshot::empty(profile.to_owned());
+            let root = path.parent().ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,"missing profile path"))?.join("conversations");
+            snapshot.rows = crate::services::unified_history::cold_catalog_rows(&root, profile)?;
+            sort_and_cap_rows(&mut snapshot.rows);
+            Ok(snapshot)
         }
         Err(e) => Err(e),
     }
 }
 
 pub(super) fn upsert_in_path(
+    path: &Path, profile: &str, req: UpsertCatalogRowsRequest,
+) -> io::Result<ConversationCatalogSnapshot> {
+    upsert_in_path_with_receipt(path,profile,req,false)
+}
+
+fn upsert_in_path_with_receipt(
     path: &Path,
     profile: &str,
     req: UpsertCatalogRowsRequest,
+    session_receipt: bool,
 ) -> io::Result<ConversationCatalogSnapshot> {
     let _disk_guard=CATALOG_WRITE_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     let mut snapshot = read_snapshot(path, profile)?;
@@ -373,7 +407,7 @@ pub(super) fn upsert_in_path(
         let acked=ack_set.contains(&id)&&ack_is_unique(&id,&by_id);
         let mut normalized=normalize_row(raw,source_is_local,acked)?;
         let key=catalog_key(&normalized);
-        if let Some(existing)=by_id.remove(&key){by_id.insert(key,merge_row(existing,normalized));}
+        if let Some(existing)=by_id.remove(&key){by_id.insert(key,merge_row(existing,normalized,session_receipt));}
         else{if normalized.title.is_empty(){normalized.title=DEFAULT_TITLE.to_owned();}normalized.revision=normalized.revision.max(1);by_id.insert(key,normalized);}
     }
 
@@ -387,6 +421,9 @@ pub(super) fn upsert_in_path(
     snapshot.revision = snapshot.revision.saturating_add(1);
 
     write_json_atomic(path, &snapshot)?;
+    // Re-use the existing native-list fence. A list started before a newer
+    // actual session publication must not replace established business time.
+    if session_receipt { advance_epoch(path); }
     Ok(snapshot)
 }
 
@@ -397,11 +434,7 @@ pub(super) fn mutate_in_path(
 ) -> io::Result<(ConversationCatalogSnapshot, bool, bool)> {
     let id = sanitize_id(&req.id)?;
     let _disk_guard=CATALOG_WRITE_LOCK.lock().unwrap_or_else(|e|e.into_inner());
-    {
-        let mut epochs = CATALOG_MUTATION_EPOCHS.lock().unwrap_or_else(|e| e.into_inner());
-        let epoch = epochs.entry(path.to_path_buf()).or_default();
-        *epoch = epoch.saturating_add(1);
-    }
+    advance_epoch(path);
     let mut snapshot = read_snapshot(path, profile)?;
     let now = req
         .updated_at_ms

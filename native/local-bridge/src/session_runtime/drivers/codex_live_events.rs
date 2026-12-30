@@ -38,13 +38,24 @@ pub(crate) async fn project_owned_codex_frame(
     project_codex_bridge_frame_fenced(store, profile, frame, owner);
 }
 
+fn owns_frame(current: Option<&SessionSnapshot>, owner: Option<(&str, u64)>) -> bool {
+    owner.is_none_or(|(runtime, generation)| current.is_some_and(|snapshot| {
+        let stored = &snapshot.native_ext["codexOwner"];
+        stored["runtimeId"].as_str() == Some(runtime) && stored["generation"].as_u64() == Some(generation)
+    }))
+}
+
 fn apply_frame_delta(store: &SessionStore, key: &SessionKey, delta: SessionDelta, owner: Option<(&str, u64)>) {
-    let _ = store.apply_delta_if(key, delta, |current| owner.is_none_or(|(runtime, generation)| {
-        current.is_some_and(|snapshot| {
-            let stored = &snapshot.native_ext["codexOwner"];
-            stored["runtimeId"].as_str() == Some(runtime) && stored["generation"].as_u64() == Some(generation)
-        })
-    }));
+    let _ = store.apply_delta_if(key, delta, |current| owns_frame(current, owner));
+}
+
+pub(crate) fn project_codex_owner_exit(
+    store: &SessionStore, profile: &str, owner: Option<(&str, u64)>, reason: &str,
+) {
+    for key in store.list_keys_for(profile, Some(ProviderId::Codex)) {
+        if super::super::codex_cloud::is_cloud_session(store, &key, &Value::Null) { continue; }
+        store.native_owner_disconnected(&key, reason, |s| owns_frame(Some(s), owner));
+    }
 }
 
 /// Projects a raw `bridge_line` frame from `codex_stdio` directly into `SessionStore`.
@@ -152,10 +163,12 @@ fn project_codex_bridge_frame_fenced(store: &SessionStore, profile: &str, frame:
         }
 
         "turn/completed" => {
-            let status = params["turn"]["status"]
-                .as_str()
-                .or_else(|| params["status"].as_str())
-                .unwrap_or("completed");
+            // v2 requires a native turn identity and a real terminal status.
+            // Unknown/missing/inProgress is not completion.
+            let Some(status) = params["turn"]["status"].as_str().or_else(|| params["status"].as_str())
+                .filter(|status| crate::codex_stdio::terminal_turn_status(status)) else { return; };
+            let Some(native_turn) = params["turn"]["id"].as_str()
+                .or_else(|| params["turnId"].as_str()).filter(|id| !id.is_empty()) else { return; };
             let run_state = if status == "failed" {
                 RunState {
                     phase: RunPhase::Error,
@@ -169,23 +182,21 @@ fn project_codex_bridge_frame_fenced(store: &SessionStore, profile: &str, frame:
             } else {
                 RunState::default()
             };
-            let native_turn = params["turn"]["id"].as_str()
-                .or_else(|| params["turnId"].as_str())
-                .filter(|id| !id.is_empty());
-            if let Some(id) = native_turn {
-                let turn = &params["turn"];
-                if let Some(message) = store.inspect_snapshot(&key, |snapshot| {
-                    reply::completed_reply(snapshot, id, turn)
-                }).flatten() {
-                    apply(&key, SessionDelta::MessageUpsert { message });
-                }
+            let turn = &params["turn"];
+            if let Some(message) = store.inspect_snapshot(&key, |snapshot| {
+                reply::completed_reply(snapshot, native_turn, turn)
+            }).flatten() {
+                apply(&key, SessionDelta::MessageUpsert { message });
             }
-            apply(&key, SessionDelta::RunStateChanged { run_state });
-            if let Some(id) = native_turn {
-                async_questions::refresh(store, &key, owner, async_questions::Change::Terminal(id, status));
+            // Late completion can finish its own reply text. It cannot clear a
+            // different active turn, its approvals, or its current tool flags.
+            if !store.settle_native_turn(&key, native_turn, run_state, |current| owns_frame(current, owner)) {
+                return;
             }
+            async_questions::refresh(store, &key, owner, async_questions::Change::Terminal(native_turn, status));
             let terminal=params["turn"]["status"].as_str().or_else(||params["status"].as_str()).and_then(|status|match status{"completed"=>Some("COMPLETED"),"failed"=>Some("FAILED"),"interrupted"|"cancelled"=>Some("CANCELLED"),_=>None});
-            if let (Some(turn),Some(status),Some((runtime,generation)))=(native_turn,terminal,owner){
+            if let (Some(status),Some((runtime,generation)))=(terminal,owner){
+                let turn = native_turn;
                 let owns=|s:&SessionSnapshot|s.native_ext["codexOwner"]["runtimeId"].as_str()==Some(runtime)&&s.native_ext["codexOwner"]["generation"].as_u64()==Some(generation);
                 let summary=store.inspect_snapshot(&key,|s|if owns(s){s.messages.iter().rev().find(|m|m.role=="assistant"&&!m.streaming&&m.turn_id.as_deref()==Some(turn)).map(|m|m.text.chars().take(4000).collect::<String>())}else{None}).flatten();
                 let generation_text=generation.to_string();let receipt=json!({"turnId":turn,"status":status,"summary":summary,"runtimeId":runtime,"generation":generation_text});
@@ -199,30 +210,19 @@ fn project_codex_bridge_frame_fenced(store: &SessionStore, profile: &str, frame:
             }
         }
         "error" => {
-            if params["willRetry"].as_bool() == Some(true)
-                || params["willRetry"].as_str() == Some("true")
-            {
-                return;
-            }
-            if let Some(id) = params["turnId"].as_str().map(str::to_owned).or_else(||
-                store.inspect_snapshot(&key, |s| s.run_state.active_turn_id.clone()).flatten()) {
-                async_questions::refresh(store, &key, owner, async_questions::Change::Terminal(&id, "failed"));
-            }
+            // ErrorNotification carries both turnId and willRetry. A retry or
+            // an unidentified transport warning is not a terminal turn receipt.
+            if params["willRetry"].as_bool() != Some(false) && params["willRetry"].as_str() != Some("false") { return; }
+            let Some(id) = params["turnId"].as_str().filter(|id| !id.is_empty()) else { return; };
             let msg = params["error"]["message"]
                 .as_str()
                 .or_else(|| params["message"].as_str())
                 .map(str::to_owned);
-            apply(
-                &key,
-                SessionDelta::RunStateChanged {
-                    run_state: RunState {
-                        phase: RunPhase::Error,
-                        active_turn_id: None,
-                        status_text: None,
-                        error: msg,
-                    },
-                },
-            );
+            if store.settle_native_turn(&key, id, RunState {
+                phase: RunPhase::Error, active_turn_id: None, status_text: None, error: msg,
+            }, |current| owns_frame(current, owner)) {
+                async_questions::refresh(store, &key, owner, async_questions::Change::Terminal(id, "failed"));
+            }
         }
         "item/agentMessage/delta" | "item/plan/delta" => {
             let Some(delta) = params["delta"].as_str() else {

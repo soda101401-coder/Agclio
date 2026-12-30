@@ -4,6 +4,16 @@ import java.io.File
 
 /** Map only the explicitly shared project tree, not arbitrary guest or host paths. */
 internal object RuntimeProjectPaths {
+    /** Shared identity is independent of the native executor's physical cwd. */
+    fun identity(path: String, hostRoot: String, canonicalHostRoot: String = hostRoot): String =
+        translate(path, hostRoot, toGuest = true, canonicalHostRoot = canonicalHostRoot)
+
+    /** Translate a private explorer reference only for its exact environment/HOME owner. */
+    fun guestPrivateCwd(path: String, ownerRoot: String): String? {
+        if (path.split('/').contains("..") || '\u0000' in path) return null
+        return if (path == ownerRoot || path.startsWith("$ownerRoot/")) "/root" + path.removePrefix(ownerRoot) else null
+    }
+
     fun translate(path: String, hostRoot: String, toGuest: Boolean, canonicalHostRoot: String = hostRoot): String {
         if (path.isBlank() || path.split('/').any { it == ".." }) return path
         val candidate = File(path).toPath().normalize()

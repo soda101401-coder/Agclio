@@ -55,7 +55,7 @@ internal fun ChatViewModel.changeWorkingDirectoryImpl(conversationId: String, pa
                     val root = com.agclio.data.local.LocalEnvironmentManager.getProjectsDir(app)
                     val project = if (host.startsWith(root.absolutePath + "/"))
                         com.agclio.data.daemon.ProjectItem(java.io.File(path).name, path) else null
-                    com.agclio.data.daemon.IdeDaemonManager.setActiveProject(project)
+                    com.agclio.data.daemon.IdeDaemonManager.setActiveProject(project, register = project != null)
                 }
             }
         else unavailable
@@ -75,10 +75,12 @@ internal fun ChatViewModel.applyChatWorkspace(projectPath: String, onError: (Str
     if (rust.isDraft(chat.id)) return rust.selectDraftWorkspace(chat.id, projectPath)
     if (chat.isCloud) return false
 
-    val desired = projectPath.removePrefix("file://").trimEnd('/')
+    val app = getApplication<Application>()
+    fun identity(path: String?) = RuntimeEnvironments.workspaceIdentityPath(app, path)
+    val desired = identity(projectPath)
     val checkDirectory = rust.provider == ProviderId.OPENCODE || rust.provider == ProviderId.CODEX
-    val cwd = chat.workingDirectory?.removePrefix("file://")?.trimEnd('/')
-    val unchanged = chat.workspaceUri.removePrefix("file://").trimEnd('/') == desired &&
+    val cwd = chat.workingDirectory?.let(::identity)
+    val unchanged = identity(chat.workspaceUri) == desired &&
         (!checkDirectory || cwd == null || cwd == desired)
     if (!unchanged && rust.provider == ProviderId.CODEX && codexBackend.canChangeWorkingDirectory()) {
         onError("已有消息的 Codex 会话无法更改工作目录。")
@@ -118,11 +120,11 @@ internal fun ChatViewModel.selectVerifiedWorktree(project:com.agclio.data.daemon
     val previous=store.currentConversation.value
     val rust=previous?.let(backendRegistry::rustBackendFor)
     if(previous?.readOnly==true)return false
-    if(previous!=null&&rust!=null&&!rust.isDraft(previous.id)&&previous.workspaceUri.removePrefix("file://").trimEnd('/')!=project.path.trimEnd('/')){
+    if(previous!=null&&rust!=null&&!rust.isDraft(previous.id)&&RuntimeEnvironments.workspaceIdentityPath(app, previous.workspaceUri)!=RuntimeEnvironments.workspaceIdentityPath(app, project.path)){
         saveCurrentAttachments();clearPendingThreadContexts();restoreAttachmentsFor(null)
         backendRegistry.detachAllExceptProvider(rust.provider)
         rust.startNewDraft(workspace=project.path,acpProvider=previous.acpProvider,modelId=previous.modelId)
-        com.agclio.data.daemon.IdeDaemonManager.setActiveProject(project)
+        com.agclio.data.daemon.IdeDaemonManager.setActiveProject(project, register = true)
         return true
     }
     return selectChatWorkspace(project)

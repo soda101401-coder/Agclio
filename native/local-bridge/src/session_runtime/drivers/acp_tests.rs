@@ -1125,3 +1125,24 @@ async fn modern_acp_options_preview_does_not_create_native_session() {
     assert_eq!(created.unwrap().key.conversation_id,"created-session");
     assert!(stdin.try_recv().is_err()); // native accepted at setup, no extra set_config_option
 }
+
+#[tokio::test]
+async fn acp_native_directory_uses_same_cursor_and_iso_time_boundary() {
+    let (_tx, rx)=watch::channel(false);
+    let host=acp_host::Host::new(PathBuf::from("runtime-core"),rx);
+    let mut wire=host.attach_test_channel("owner","work",None);
+    let driver=AcpDriver::with_host(host.clone(),SessionStore::new());
+    let ctx=DriverContext{profile:"work".into(),instance_id:Some("owner".into()),..Default::default()};
+    let (result,())=tokio::join!(driver.list_sessions(&ctx),async{
+        for (cursor,id,next) in [(Value::Null,"a",json!("next")),(json!("next"),"b",Value::Null)]{
+            let request:Value=serde_json::from_str(&wire.recv().await.unwrap()).unwrap();
+            assert_eq!(request["method"],"session/list");
+            assert_eq!(request["params"]["cursor"],cursor);
+            assert!(host.inject_stdout_for_test("owner","work",&json!({"jsonrpc":"2.0","id":request["id"],
+                "result":{"sessions":[{"sessionId":id,"cwd":"/repo","updatedAt":"2023-11-14T22:13:20Z"}],"nextCursor":next}}).to_string()));
+        }
+    });
+    let rows=result.unwrap();
+    assert_eq!(rows.len(),2);
+    assert!(rows.iter().all(|row|row.updated_at_ms==1700000000000));
+}

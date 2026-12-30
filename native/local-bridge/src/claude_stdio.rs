@@ -392,6 +392,7 @@ struct Instance {
     generation: u64,
     runtime_id: Option<String>,
     stream: Arc<Mutex<Stream>>,
+    projector: crate::session_runtime::native_projection::NativeProjectionQueue<Arc<Value>>,
     writer: Arc<Mutex<Option<ChildStdin>>>,
     stop: watch::Sender<bool>,
     reaped: watch::Receiver<bool>,
@@ -520,6 +521,7 @@ impl Instance {
         let generation=generation();
         stream.usage=usage_owner::Meter::new(usage,generation);
         let instance = Self { generation, stream:Arc::new(Mutex::new(stream)),
+            projector:Default::default(),
             writer:Arc::new(Mutex::new(Some(input))), stop, reaped, changed, history, runtime_id:None, phone: Arc::new(phone::State::default()) };
         let owner = instance.clone();
         tokio::spawn(async move {
@@ -540,12 +542,21 @@ impl Instance {
                         match serde_json::from_slice::<Value>(&line) {
                             Ok(v) if v.is_object() => {
                                 if owner.intercept_phone_control(&v).await { continue; }
-                                let received = { owner.stream.lock().await.receive(v,n) };
+                                let (received, sender, frame) = {
+                                    let mut stream=owner.stream.lock().await;
+                                    let result=stream.receive(v,n);
+                                    let sender=owner.projector.sender();
+                                    let frame=result.as_ref().ok().and_then(|_|stream.replay.back()).map(|(_,_,v)|v.clone());
+                                    (result,sender,frame)
+                                };
                                 let usage = match received {
                                     Ok(usage)=>usage,
                                     Err(_)=>break "invalid_control_or_session",
                                 };
                                 owner.notify();
+                                if let Some(frame)=frame {
+                                    crate::session_runtime::native_projection::NativeProjectionQueue::send(sender,frame).await;
+                                }
                                 if let Some(usage)=usage{
                                     // Reap/rebind cannot complete ahead of this original
                                     // generation's accepted native terminal receipt.
@@ -572,6 +583,7 @@ impl Instance {
                 s.reason = Some(reason);
             }
             owner.notify();
+            owner.projector.finish(format!("Claude native protocol ended ({reason})"));
             owner.stop.send_replace(true);
             drop((reader, line));
             let result = terminate(&mut child).await;
@@ -823,6 +835,7 @@ impl Host {
             generation: generation(),
             runtime_id: None,
             stream: Arc::new(Mutex::new(stream)),
+            projector:Default::default(),
             writer: Arc::new(Mutex::new(Some(stdin))),
             stop,
             reaped,
@@ -848,8 +861,16 @@ impl Host {
         tokio::spawn(async move {
             while let Some(ev) = inject_rx.recv().await {
                 let len = ev.to_string().len();
-                let _ = owner.stream.lock().await.receive(ev, len);
+                let (sender,frame)={
+                    let mut stream=owner.stream.lock().await;
+                    let result=stream.receive(ev,len);
+                    let frame=result.ok().and_then(|_|stream.replay.back()).map(|(_,_,value)|value.clone());
+                    (owner.projector.sender(),frame)
+                };
                 owner.notify();
+                if let Some(frame)=frame {
+                    crate::session_runtime::native_projection::NativeProjectionQueue::send(sender,frame).await;
+                }
             }
         });
         self.sessions.lock().await.insert(id.to_owned(), instance);
@@ -965,46 +986,23 @@ impl Host {
     pub(crate) async fn watch_events(
         &self,
         id: &str,
-    ) -> io::Result<(u64, Option<String>, tokio::sync::mpsc::Receiver<Value>)> {
-        let instance = self
-            .sessions
-            .lock()
-            .await
-            .get(id)
-            .cloned()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Claude session is not active"))?;
-        let generation = instance.generation;
-        let runtime_id = instance.runtime_id.clone();
-        let (tx, rx) = tokio::sync::mpsc::channel(256);
-        tokio::spawn(async move {
-            let mut cursor = 0u64;
-            let mut changed = instance.changed.subscribe();
-            loop {
-                let (batch, live) = {
-                    let stream = instance.stream.lock().await;
-                    let batch: Vec<(u64, Value)> = stream
-                        .replay
-                        .iter()
-                        .filter(|(seq, _, _)| *seq >= cursor)
-                        .map(|(seq, _, v)| (*seq, (**v).clone()))
-                        .collect();
-                    (batch, stream.live)
-                };
-                for (seq, ev) in batch {
-                    cursor = seq.saturating_add(1);
-                    if tx.send(ev).await.is_err() {
-                        return;
-                    }
-                }
-                if !live {
-                    break;
-                }
-                if changed.changed().await.is_err() {
-                    break;
-                }
-            }
-        });
-        Ok((generation, runtime_id, rx))
+    ) -> io::Result<(u64, Option<String>, Vec<Arc<Value>>, bool,
+        tokio::sync::mpsc::Receiver<crate::session_runtime::native_projection::NativeProjectionEvent<Arc<Value>>>)> {
+        let instance=self.sessions.lock().await.get(id).cloned()
+            .ok_or_else(||io::Error::new(io::ErrorKind::NotFound,"Claude session is not active"))?;
+        let (initial,gap,receiver,exit)={
+            let stream=instance.stream.lock().await;
+            // Register and capture the initial retained frames atomically.
+            // The reader captures the same queue sender under this lock.
+            let receiver=instance.projector.subscribe(256,||true)
+                .ok_or_else(||io::Error::new(io::ErrorKind::AlreadyExists,"Claude projector already attached"))?;
+            let initial=stream.replay.iter().map(|(_,_,value)|value.clone()).collect();
+            let gap=stream.first()>0;
+            let exit=(!stream.live).then(||format!("Claude native protocol ended ({})",stream.reason.unwrap_or("unknown")));
+            (initial,gap,receiver,exit)
+        };
+        if let Some(exit)=exit {instance.projector.finish(exit);}
+        Ok((instance.generation,instance.runtime_id.clone(),initial,gap,receiver))
     }
 
     pub(crate) fn active_count(&self) -> usize {

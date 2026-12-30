@@ -106,11 +106,12 @@ object IdeApiClient {
 
     private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
-    suspend fun getProjects(scope: String): List<ProjectItem>? = withContext(Dispatchers.IO) {
+    suspend fun getProjects(scope: String, owner: String = RustPublicServices.projectRegistryOwner()): List<ProjectItem>? = withContext(Dispatchers.IO) {
         try {
             val request = Request.Builder()
                 .url("$baseUrl/api/projects")
                 .tag(RustPublicServices.EditorRequest::class.java, RustPublicServices.EditorRequest(scope))
+                .tag(RustPublicServices.ProjectRegistryRequest::class.java, RustPublicServices.ProjectRegistryRequest(owner))
                 .get()
                 .build()
             client.newCall(request).execute().use { response ->
@@ -134,14 +135,17 @@ object IdeApiClient {
         }
     }
 
-    suspend fun addSavedProject(path: String, name: String = ""): Boolean = withContext(Dispatchers.IO) {
+    suspend fun addSavedProject(path: String, name: String = "", scope: String = RustPublicServices.editorConnectionScope(), owner: String = RustPublicServices.projectRegistryOwner()): Boolean = withContext(Dispatchers.IO) {
         try {
             val payload = JSONObject().apply {
                 put("path", path)
                 put("name", name)
             }.toString()
+            if (scope != RustPublicServices.editorConnectionScope() || owner != RustPublicServices.projectRegistryOwner()) return@withContext false
             val request = Request.Builder()
                 .url("$baseUrl/api/projects/add")
+                .tag(RustPublicServices.EditorRequest::class.java, RustPublicServices.EditorRequest(scope))
+                .tag(RustPublicServices.ProjectRegistryRequest::class.java, RustPublicServices.ProjectRegistryRequest(owner))
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
             client.newCall(request).execute().use { it.isSuccessful }

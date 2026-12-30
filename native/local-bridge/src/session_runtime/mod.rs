@@ -23,6 +23,8 @@ pub mod stream;
 mod run_directory;
 pub mod subagent_types;
 pub mod sync;
+pub(crate) mod native_history;
+pub(crate) mod native_projection;
 pub mod types;
 pub(crate) mod voice_turns;
 mod scheduled_turn;

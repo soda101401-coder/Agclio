@@ -1,7 +1,9 @@
 package com.agclio.ui.chat
 
 import com.agclio.data.local.LocalHistoryCatalogOwner
+import com.agclio.data.local.currentLocalHistoryCatalogOwner
 import com.agclio.data.local.readLocalHistoryCatalog
+import com.agclio.data.remote.ConversationCatalogBridgeClient
 import com.agclio.data.remote.ConversationCatalogRowDto
 import com.agclio.data.remote.ConversationCatalogSnapshotDto
 import com.agclio.data.session.HistoryCatalogSlice
@@ -19,15 +21,28 @@ import kotlinx.serialization.decodeFromString
 internal data class ColdHistorySnapshot(val owner: LocalHistoryCatalogOwner, val rows: List<Conversation>)
 
 internal suspend fun loadColdHistory(context: Context, owner: LocalHistoryCatalogOwner): ColdHistorySnapshot? {
-    val raw = readLocalHistoryCatalog(context, owner) ?: return null
-    return withContext(Dispatchers.Default) { decodeColdHistory(owner, raw) }
+    val raw = readLocalHistoryCatalog(context, owner)
+    val cached = raw?.let { withContext(Dispatchers.Default) { decodeColdHistory(owner, it) } }
+    if (cached != null) return cached
+    // The already-running Rust host can bootstrap the same projection from its
+    // existing offline index. No Kotlin history parser and no CLI warmup.
+    val scope = ConversationCatalogBridgeClient.localStorageScope() ?: return null
+    if (withContext(Dispatchers.IO) { currentLocalHistoryCatalogOwner(context) } != owner) return null
+    val snapshot = ConversationCatalogBridgeClient.readCold(scope).getOrNull() ?: return null
+    if (withContext(Dispatchers.IO) { currentLocalHistoryCatalogOwner(context) } != owner) return null
+    return snapshot.asColdHistory(owner)
 }
 
 internal fun decodeColdHistory(owner: LocalHistoryCatalogOwner, raw: String): ColdHistorySnapshot? {
     val snapshot = runCatching { SessionRuntimeJson.decodeFromString<ConversationCatalogSnapshotDto>(raw) }
-        .getOrNull()?.takeIf { it.profile == owner.profile } ?: return null
-    return ColdHistorySnapshot(owner, snapshot.rows.mapNotNull(ConversationCatalogRowDto::asColdHistoryRow))
+        .getOrNull() ?: return null
+    return snapshot.asColdHistory(owner)
 }
+
+private fun ConversationCatalogSnapshotDto.asColdHistory(owner: LocalHistoryCatalogOwner): ColdHistorySnapshot? =
+    takeIf { it.profile == owner.profile }?.let {
+        ColdHistorySnapshot(owner, rows.mapNotNull(ConversationCatalogRowDto::asColdHistoryRow))
+    }
 
 private fun ConversationCatalogRowDto.asColdHistoryRow(): Conversation? {
     if (id.isBlank() || localOptimistic) return null
@@ -78,5 +93,5 @@ internal fun mergeColdHistory(
                 addAll(durable[slice.provider].orEmpty().filterNot { it.id in liveIds })
             }
         }
-    }.sortedByDescending { it.updatedAt }.distinctBy { it.id }
+    }.sortedByDescending { it.updatedAt }.distinctBy { it.toProviderId() to it.id }
 }

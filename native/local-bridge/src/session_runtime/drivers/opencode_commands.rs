@@ -179,10 +179,9 @@ let mut opts=vec![option("model","model","Model",json!(selected),choices),option
                     .as_str()
                     .or_else(|| row["directory"].as_str())
                     .map(str::to_owned);
-                let updated_at_ms = row["time"]["updated"]
-                    .as_i64()
-                    .or_else(|| row["time"]["created"].as_i64())
-                    .unwrap_or_else(now_ms);
+                let created_at_ms=crate::session_runtime::native_history::millis(&row["time"]["created"]);
+                let updated_at_ms=crate::session_runtime::native_history::millis(&row["time"]["updated"])
+                    .or(created_at_ms).unwrap_or(0);
                 let phase = self
                     .store
                     .snapshot(&key)
@@ -194,6 +193,7 @@ let mut opts=vec![option("model","model","Model",json!(selected),choices),option
                     updated_at_ms,
                     phase,
                     native_ext: json!({
+                        "createdAtMs": created_at_ms, "updatedAtMs": updated_at_ms,
                         "archived": row["time"]["archived"].is_number() || row["archived"].as_bool() == Some(true),
                         "parentID": row["parentID"],
                         "agent": row["agent"],

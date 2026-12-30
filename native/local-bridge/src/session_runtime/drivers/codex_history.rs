@@ -20,12 +20,7 @@ impl CodexDriver {
         if let Some(cursor) = cursor { params["cursor"] = json!(cursor); }
         let mut page = self.rpc(ctx, "thread/turns/list", params, Duration::from_secs(30)).await?;
         extract_rpc_result(&page)?;
-        let next = match &page["result"]["nextCursor"] {
-            Value::Null => None,
-            Value::String(value) if value.is_empty() || value == "null" => None,
-            Value::String(value) => Some(value.clone()),
-            _ => return Err(DriverError::internal("Codex returned an invalid history cursor")),
-        };
+        let next = crate::session_runtime::native_history::decode_cursor(&page["result"]["nextCursor"])?;
         match page["result"]["data"].take() {
             Value::Array(rows) if rows.len() <= limit && rows.iter().all(Value::is_object) => Ok((rows, next)),
             _ => Err(DriverError::internal("Codex returned an invalid history page")),
@@ -78,14 +73,11 @@ impl CodexDriver {
         };
         let mut turns = Vec::new();
         let mut cursor = None;
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = NativeCursor::default();
         for _ in 0..pages {
             let (rows, next) = self.native_history_page(&ctx, &target, page_size, cursor.as_deref()).await?;
             turns.extend(rows);
-            if let Some(next) = next.as_ref() {
-                if !seen.insert(next.clone()) { return Err(DriverError::internal("Repeated Codex history cursor")); }
-            }
-            cursor = next;
+            cursor = seen.next(&json!(next))?;
             if cursor.is_none() { break; }
         }
         let latest = turns.first().map(|turn| json!({"status":turn["status"]})).unwrap_or(Value::Null);

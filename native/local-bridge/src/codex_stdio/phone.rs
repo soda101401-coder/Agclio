@@ -579,7 +579,7 @@ mod tests {
         // A new native turn may use a new connection; the old turn cannot replay.
         {
             let mut session = codex.inner.lock().await;
-            session.turns.event("turn/completed", &json!({"threadId":"chat","turn":{"id":"live"}}));
+            session.turns.event("turn/completed", &json!({"threadId":"chat","turn":{"id":"live","status":"completed"}}));
             session.turns.event("turn/started", &json!({"threadId":"chat","turn":{"id":"next"}}));
         }
         assert!(codex.run_phone_call(&params).await.is_none());

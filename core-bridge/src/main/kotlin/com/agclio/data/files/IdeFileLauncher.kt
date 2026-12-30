@@ -64,6 +64,6 @@ object IdeFileLauncher {
 
     fun openFolderAsProject(path: String) {
         val name = path.trimEnd('/').substringAfterLast('/').ifBlank { path }
-        IdeDaemonManager.setActiveProject(ProjectItem(name = name, path = path))
+        IdeDaemonManager.setActiveProject(ProjectItem(name = name, path = path), register = true)
     }
 }

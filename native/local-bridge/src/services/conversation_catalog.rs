@@ -39,7 +39,7 @@ pub(crate) use snapshot_store::{
 };
 use snapshot_store::{mutate_in_path, read_snapshot, resolve_catalog_path, upsert_in_path};
 
-const MAX_QUERY_LIMIT: usize = 500;
+const MAX_QUERY_LIMIT: usize = 2_000;
 const DEFAULT_QUERY_LIMIT: usize = 200;
 const MAX_BODY_BYTES: usize = 8 * 1024 * 1024;
 

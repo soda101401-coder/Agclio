@@ -182,6 +182,22 @@ class SessionSnapshotMapperTest {
     }
 
     @Test
+    fun nativeSummaryDoesNotMakeHistoricalConversationNewOnRead() {
+        val old = SessionSummary(
+            key = SessionKey("default", ProviderId.CODEX, "old"),
+            title = "Historical",
+            cwd = "/root/private",
+            updatedAtMs = 1700000000200L,
+            nativeExt = buildJsonObject { put("createdAtMs", JsonPrimitive(1700000000000L)) },
+        )
+        val mapped = old.toConversation()
+        assertEquals(1700000000000L, mapped.createdAt)
+        assertEquals(1700000000200L, mapped.updatedAt)
+        assertEquals("/root/private", mapped.workingDirectory)
+        assertEquals(old.updatedAtMs, old.copy(nativeExt = kotlinx.serialization.json.JsonNull).toConversation().createdAt)
+    }
+
+    @Test
     fun mapsWaitingApprovalPhaseAndPendingApprovalCountOnSessionSummary() {
         val waitingWithCount = SessionSummary(
             key = SessionKey("work", ProviderId.CODEX, "codex-wait"),

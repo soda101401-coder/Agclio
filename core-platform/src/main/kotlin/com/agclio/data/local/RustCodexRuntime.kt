@@ -122,9 +122,9 @@ object RustCodexRuntime {
             return guestPath
         }
         val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
-        val hostSelection = path.canonicalFile
+        val hostSelection = java.io.File(guestPath).canonicalFile
         val host = if (hostSelection.toPath().startsWith(root.toPath())) hostSelection
-            else java.io.File(root, requested.removePrefix("/")).canonicalFile
+            else java.io.File(root, guestPath.removePrefix("/")).canonicalFile
         require(host.toPath().startsWith(root.toPath()) && host.isDirectory && host.canExecute()) {
             "Directory is not visible inside the selected Codex Linux environment: $requested"
         }

@@ -114,16 +114,18 @@ object IdeDaemonManager {
     suspend fun loadProjects(conversations: List<Conversation> = emptyList()): List<ProjectItem> = withContext(Dispatchers.IO) {
         val read = projectRead.incrementAndGet()
         val connection = RustPublicServices.editorConnectionScope()
-        val registry = IdeApiClient.getProjects(connection)
+        val owner = RustPublicServices.projectRegistryOwner()
+        val registry = IdeApiClient.getProjects(connection, owner)
         currentCoroutineContext().ensureActive()
-        val current = RustPublicServices.editorConnectionScope()
-        if (read != projectRead.get() || connection != current) {
+        val current = RustPublicServices.projectRegistryOwner()
+        if (read != projectRead.get() || owner != current) {
             return@withContext _projects.value.takeIf { projectListScope == current }.orEmpty()
         }
-        if (registry == null && projectListScope == connection) return@withContext _projects.value
+        if (registry == null && projectListScope == owner) return@withContext _projects.value
 
         val context = appContext
-        val runtime = context?.takeUnless { AuthPreferences.currentRemoteMode }?.let(RuntimeEnvironments::current)
+        if (context != null) restoreSelection(context, owner)
+        val runtime = context?.takeUnless { AuthPreferences.isRemoteEndpoint() }?.let(RuntimeEnvironments::current)
         val active = _activeProject.value
         val merged = if (context == null || runtime == null) {
             mergeProjects(conversations, registry.orEmpty())
@@ -136,20 +138,20 @@ object IdeDaemonManager {
                     if (!appPath.startsWith("/")) return@runCatching ""
                     val direct = java.io.File(appPath)
                     if (direct.isDirectory && direct.canExecute()) return@runCatching appPath
-                    val guest = RuntimeEnvironments.projectPathForRuntime(context, runtime, appPath)
-                    val dir = RuntimeEnvironments.guestHostFile(context, runtime, guest)
-                    if (dir != null && dir.isDirectory && dir.canExecute()) appPath else ""
+                    // A bare guest /root path from history has no runtime/HOME
+                    // owner here. Never relabel it as this selected runtime's path.
+                    ""
                 }.getOrDefault("")
             }
         }
         currentCoroutineContext().ensureActive()
-        val settled = RustPublicServices.editorConnectionScope()
-        if (read != projectRead.get() || connection != settled) {
+        val settled = RustPublicServices.projectRegistryOwner()
+        if (read != projectRead.get() || owner != settled) {
             return@withContext _projects.value.takeIf { projectListScope == settled }.orEmpty()
         }
         _projects.value = merged
         if (registry != null) {
-            projectListScope = connection
+            projectListScope = owner
             // A conversation HOME is not a default Git repository.
             if (active == null) {
                 val prefix = if (context != null && runtime != null) {
@@ -159,7 +161,7 @@ object IdeDaemonManager {
                 _activeProject.compareAndSet(null, merged.firstOrNull { it.path.startsWith(prefix) })
             } else if (context != null && runtime != null) {
                 val selected = RuntimeEnvironments.appWorkspacePath(context, active.path)
-                _activeProject.compareAndSet(active, merged.firstOrNull { it.path == selected })
+                merged.firstOrNull { it.path == selected }?.let { _activeProject.compareAndSet(active, it) }
             }
         } else {
             projectListScope = null
@@ -175,6 +177,21 @@ object IdeDaemonManager {
 
     private var prefs: android.content.SharedPreferences? = null
     @Volatile private var appContext: Context? = null
+    @Volatile private var selectionScope: String? = null
+
+    // The registry owns registrations. The APP preference is a UI selection only,
+    // and a remote endpoint must not overwrite the local selected project.
+    private fun selectionKey(name: String, scope: String): String =
+        if (scope.startsWith("remote:")) "${name}_${com.agclio.domain.util.sha256Hex(scope)}" else name
+
+    @Synchronized private fun restoreSelection(app: Context, scope: String) {
+        if (scope != RustPublicServices.projectRegistryOwner() || selectionScope == scope) return
+        selectionScope = scope
+        val name = prefs?.getString(selectionKey("active_proj_name", scope), null)
+        val path = prefs?.getString(selectionKey("active_proj_path", scope), null)
+        _activeProject.value = if (!name.isNullOrBlank() && !path.isNullOrBlank())
+            ProjectItem(name, RuntimeEnvironments.appWorkspacePath(app, path)) else null
+    }
 
     @Synchronized
     fun init(context: Context) {
@@ -182,24 +199,22 @@ object IdeDaemonManager {
         val app = context.applicationContext
         appContext = app
         prefs = app.getSharedPreferences("termux_ide_prefs", Context.MODE_PRIVATE)
-        val savedName = prefs?.getString("active_proj_name", null)
-        val savedPath = prefs?.getString("active_proj_path", null)
-        if (!savedName.isNullOrBlank() && !savedPath.isNullOrBlank()) {
-            _activeProject.value = ProjectItem(savedName,
-                com.agclio.data.local.RuntimeEnvironments.appWorkspacePath(app, savedPath))
-        }
+        restoreSelection(app, RustPublicServices.projectRegistryOwner())
     }
 
     /** One lifecycle-bound reader of the actual project connection owner.
-     * Remote Hub auth/model changes on the same Bridge do not reload projects.
+     * Remote credentials can name another project directory on the same Bridge;
+     * ordinary account/model UI changes do not trigger a reload.
      */
     suspend fun refreshProjectsOnConnectionChanges(context: Context, conversations: () -> List<Conversation>) {
         val app = context.applicationContext
         withContext(Dispatchers.IO) { init(app) }
         val auth = AuthPreferences.getInstance(app)
-        combine(auth.observeRemoteMode(), auth.observeBridgeEndpoints()) { _, _ ->
-            RustPublicServices.editorConnectionScope()
-        }.distinctUntilChanged().collectLatest { scope ->
+        combine(auth.observeRemoteMode(), auth.observeBridgeEndpoints(), auth.observeRemoteRequestHeaders()) { _, _, _ ->
+            RustPublicServices.projectRegistryOwner()
+        }.distinctUntilChanged().collectLatest { owner ->
+            val scope = RustPublicServices.editorConnectionScope()
+            restoreSelection(app, owner)
             val readiness: Flow<Any?> = if (scope.startsWith("remote:")) {
                 AgyBridgeService.instance.systemConnectionState.map { state ->
                     (state as? SystemConnectionState.Connected)?.bridgeUrl?.trimEnd('/')
@@ -209,17 +224,23 @@ object IdeDaemonManager {
                 LocalServerManager.rustHostStatus.map { it as? LocalServerStatus.Running }
             }
             readiness.reloadWorkspaceOnConnection {
-                if (scope == RustPublicServices.editorConnectionScope()) loadProjects(conversations())
+                if (owner == RustPublicServices.projectRegistryOwner()) loadProjects(conversations())
             }
         }
     }
 
     /** Only an explicit local choice can seed a new chat. The IDE may preview the
      * first discovered project before the user has chosen one. */
-    fun selectedLocalProjectPath(): String? {
-        if (AuthPreferences.currentRemoteMode) return null
+    fun selectedLocalProjectPath(runtimeId: String? = null): String? {
+        if (AuthPreferences.isRemoteEndpoint()) return null
         val context = appContext ?: return null
         val saved = prefs?.getString("active_proj_path", null)?.removePrefix("file://") ?: return null
+        if (saved.startsWith("/@agclio-guest/")) {
+            val runtime = if (runtimeId == null) RuntimeEnvironments.current(context)
+                else RuntimeEnvironments.byId(context, runtimeId) ?: return null
+            val cwd = RuntimeEnvironments.projectPathForRuntime(context, runtime, saved)
+            return saved.takeIf { cwd != saved && RuntimeEnvironments.isGuestDirectoryAccessible(context, runtime, cwd) }
+        }
         val host = java.io.File(RuntimeEnvironments.hostProjectPath(context, saved))
         val root = com.agclio.data.local.LocalEnvironmentManager.getProjectsDir(context)
         return runCatching {
@@ -232,25 +253,30 @@ object IdeDaemonManager {
         }.getOrNull()
     }
 
-    fun setActiveProject(project: ProjectItem?) {
+    fun setActiveProject(project: ProjectItem?, register: Boolean = false) {
+        val connection = RustPublicServices.editorConnectionScope()
+        val owner = RustPublicServices.projectRegistryOwner()
+        val context = appContext
+        if (context != null) restoreSelection(context, owner)
         val normalized = project?.let { item ->
-            val path = appContext?.let { RuntimeEnvironments.appWorkspacePath(it, item.path) } ?: item.path
+            val path = context?.let { RuntimeEnvironments.appWorkspacePath(it, item.path) } ?: item.path
             item.copy(path = path)
         }
         _activeProject.value = normalized
+        val nameKey = selectionKey("active_proj_name", owner)
+        val pathKey = selectionKey("active_proj_path", owner)
         if (normalized != null) {
-            prefs?.edit()
-                ?.putString("active_proj_name", normalized.name)
-                ?.putString("active_proj_path", normalized.path)
-                ?.apply()
-            scope.launch {
-                IdeApiClient.addSavedProject(normalized.path, normalized.name)
+            val identity = context?.let { RuntimeEnvironments.workspaceIdentityPath(it, normalized.path) } ?: normalized.path
+            prefs?.edit()?.putString(nameKey, normalized.name)?.putString(pathKey, identity)?.apply()
+            if (register) scope.launch {
+                val saved = IdeApiClient.addSavedProject(identity, normalized.name, connection, owner)
+                if (saved && owner == RustPublicServices.projectRegistryOwner()) {
+                    val row = normalized.copy(isCustom = true)
+                    _projects.update { rows -> listOf(row) + rows.filterNot { it.path == row.path } }
+                }
             }
         } else {
-            prefs?.edit()
-                ?.remove("active_proj_name")
-                ?.remove("active_proj_path")
-                ?.apply()
+            prefs?.edit()?.remove(nameKey)?.remove(pathKey)?.apply()
         }
     }
 

@@ -136,7 +136,7 @@ impl Host {
                 owns_turn,
             );
         }
-        store.apply_delta_if(key, SessionDelta::RunStateChanged { run_state }, owns_turn);
+        store.settle_native_turn(key,turn_id,run_state,owns_turn);
     }
 
     pub(super) fn project_approval_request(

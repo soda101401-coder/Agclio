@@ -598,3 +598,71 @@ fn resumed_codex_projects_explicit_nonblocking_requests_without_waiting_phase() 
     assert_eq!(s.run_state.phase,RunPhase::WaitingApproval);
     assert_eq!(s.pending_approvals.len(),2);
 }
+
+#[test]
+fn stale_or_nonterminal_codex_receipts_do_not_end_new_turn() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Codex, "race").unwrap();
+    let notify = |method:&str, mut params: Value| {
+        params["threadId"] = json!("race");
+        project_codex_bridge_frame(&store,"default",&json!({"type":"bridge_line","data":{"method":method,"params":params}}));
+    };
+    notify("turn/started",json!({"turn":{"id":"old"}}));
+    notify("turn/started",json!({"turn":{"id":"new"}}));
+    for (method,params) in [
+        ("turn/completed",json!({"turn":{"id":"old","status":"completed"}})),
+        ("turn/completed",json!({"turn":{"id":"new","status":"inProgress"}})),
+        ("turn/completed",json!({"turn":{"id":"new"}})),
+        ("error",json!({"turnId":"old","willRetry":false,"error":{"message":"old error"}})),
+        ("error",json!({"turnId":"new","willRetry":true,"error":{"message":"retry"}})),
+        ("error",json!({"turnId":"new","error":{"message":"unidentified" }})),
+    ] {
+        notify(method,params);
+        let run=store.snapshot(&key).unwrap().run_state;
+        assert_eq!(run.phase,RunPhase::Running);
+        assert_eq!(run.active_turn_id.as_deref(),Some("new"));
+    }
+    notify("turn/completed",json!({"turn":{"id":"new","status":"completed"}}));
+    assert_eq!(store.snapshot(&key).unwrap().run_state.phase,RunPhase::Idle);
+}
+
+#[test]
+fn codex_actual_owner_exit_marks_only_lost_active_turn_as_unconfirmed() {
+    let store=SessionStore::new();
+    for (profile,id,runtime,generation,cloud) in [
+        ("default","actual","r",1,false),("default","replacement","r",2,false),
+        ("default","other-runtime","other",1,false),("other","actual","r",1,false),
+        ("default","codex-cloud-x","r",1,true),
+    ] {
+        let key=SessionKey::validated(profile,ProviderId::Codex,id).unwrap();
+        let mut snap=SessionSnapshot::empty(key);
+        snap.native_ext=json!({"codexOwner":{"runtimeId":runtime,"generation":generation},"cloud":cloud});
+        snap.run_state=RunState{phase:RunPhase::Running,active_turn_id:Some("turn".into()),status_text:None,error:None};
+        store.replace_snapshot(snap);
+    }
+    project_codex_owner_exit(&store,"default",Some(("r",1)),"Codex protocol EOF");
+    let snapshot=|profile,id|store.snapshot(&SessionKey::validated(profile,ProviderId::Codex,id).unwrap()).unwrap();
+    let lost=snapshot("default","actual");
+    assert_eq!(lost.run_state.phase,RunPhase::Error);
+    assert!(lost.run_state.error.unwrap().contains("outcome is unconfirmed"));
+    assert!(lost.native_ext.get("teamTurnReceipt").is_none());
+    for (profile,id) in [("default","replacement"),("default","other-runtime"),("other","actual"),("default","codex-cloud-x")] {
+        assert_eq!(snapshot(profile,id).run_state.phase,RunPhase::Running);
+    }
+}
+
+#[test]
+fn native_codex_history_reopen_uses_turn_time_not_read_time() {
+    let key=SessionKey::validated("default",ProviderId::Codex,"historic").unwrap();
+    let result=json!({"thread":{"createdAt":1600000000,"updatedAt":1600000002,"turns":[
+        {"id":"t","status":"completed","startedAt":1600000000,"completedAt":1600000002,"items":[
+            {"type":"userMessage","id":"user","content":[{"type":"text","text":"old prompt"}]},
+            {"type":"agentMessage","id":"assistant","text":"old answer","phase":"final_answer"}
+        ]}
+    ]}});
+    let snap=build_codex_snapshot(&key,&result);
+    assert_eq!(snap.messages[0].updated_at_ms,1600000000000);
+    assert_eq!(snap.messages[1].updated_at_ms,1600000002000);
+    assert_eq!(snap.native_ext["createdAtMs"],1600000000000i64);
+    assert_eq!(snap.native_ext["updatedAtMs"],1600000002000i64);
+}

@@ -13,6 +13,7 @@ import com.agclio.data.agent.AgentControl
 import com.agclio.data.agent.AgentMessageDeliveryBackend
 import com.agclio.data.agent.ChatSessionStore
 import com.agclio.data.agent.updateFocusedConversation
+import com.agclio.data.local.RuntimeEnvironments
 import com.agclio.data.preferences.AuthPreferences
 import com.agclio.domain.model.AgentKind
 import com.agclio.domain.model.AgentRunSnapshot
@@ -1272,7 +1273,7 @@ class RustAgentChatBackend(
             }
             if (existing != null && focus?.key == existing) reconnectFocus()?.let(::attachStream)
             val key = existing ?: run {
-                val resolvedCwd = draftCwd(focused)
+                val requestedCwd = draftCwd(focused)
                 val providerId = focused?.acpProvider?.takeIf(String::isNotBlank)
                 if (creationRuntime != (draftAgyCloudOwner(focused)?.runtimeId ?: selectedRuntimeIntent()) ||
                     cloudOwner != draftAgyCloudOwner(focused) || !isCurrentRoute(route) || !sameFocus()) {
@@ -1281,6 +1282,21 @@ class RustAgentChatBackend(
                 }
                 if (firstTurnSelection != null && !firstTurnSelection.owner.matchesFirstSend(draftControlOwner(focused?.id))) {
                     reportNotSent("The account or execution environment changed. Review the selected chat controls.")
+                    return@launch
+                }
+                // Explorer guest-private identities embed the original distro/HOME.
+                // Only the already-bound native creation runtime can resolve them.
+                val resolvedCwd = if (!AuthPreferences.isRemoteEndpoint() &&
+                    requestedCwd?.startsWith("/@agclio-guest/") == true && creationRuntime != null) {
+                    attachmentContext?.let { app -> withContext(Dispatchers.IO) {
+                        RuntimeEnvironments.byId(app, creationRuntime)?.let { runtime ->
+                            RuntimeEnvironments.projectPathForRuntime(app, runtime, requestedCwd)
+                        } ?: requestedCwd
+                    } } ?: requestedCwd
+                } else requestedCwd
+                if (creationRuntime != (draftAgyCloudOwner(focused)?.runtimeId ?: selectedRuntimeIntent()) ||
+                    cloudOwner != draftAgyCloudOwner(focused) || !isCurrentRoute(route) || !sameFocus()) {
+                    reportNotSent("The active execution environment changed")
                     return@launch
                 }
                 val draftParams = draftCreateParams(provider, firstTurnModel,

@@ -59,7 +59,7 @@ fn settle(message: &mut SessionMessage, turn: &Value) {
 }
 
 pub(super) fn settle_history(messages: &mut [SessionMessage], turn: &Value) {
-    if turn["status"] == "inProgress" {
+    if !turn["status"].as_str().is_some_and(crate::codex_stdio::terminal_turn_status) {
         return;
     }
     if let Some(i) = reply_index(messages, turn["id"].as_str()) {

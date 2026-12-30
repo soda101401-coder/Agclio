@@ -145,8 +145,9 @@ impl AcpDriver {
                         tool_calls: Vec::new(),
                         turn_id: None,
                         streaming: false,
+                        updated_at_ms: crate::session_runtime::native_history::millis(&record["updatedAtMs"])
+                            .or_else(||crate::session_runtime::native_history::iso8601(&record["timestamp"])).unwrap_or(0),
                         meta: record,
-                        updated_at_ms: now_ms(),
                         blocks: Vec::new(),
                         content_rev: 0,
                     },
@@ -571,26 +572,38 @@ impl ProviderDriver for AcpDriver {
         Box::pin(async move {
             let mut by_id: BTreeMap<String, SessionSummary> = BTreeMap::new();
             if let Some(host) = self.host.as_ref().filter(|h| h.has_live_channel(&ctx.profile)) {
-                if let Ok((_, res)) = host
+                if let Ok((execution, mut res)) = host
                     .rpc_request(&ctx.profile, None, ctx.instance_id.as_deref(), "session/list", json!({}), DEFAULT_RPC_TIMEOUT)
                     .await
                 {
-                    if let Some(rows) = res["sessions"].as_array() {
+                    let mut pages=crate::session_runtime::native_history::NativeCursor::default();
+                    loop {
+                        let rows=res["sessions"].as_array().ok_or_else(||DriverError::internal("ACP returned an invalid session list page"))?;
                         for row in rows {
                             let Some(sid) = row["sessionId"].as_str().filter(|s| !s.is_empty()) else { continue };
                             let Ok(key) = SessionKey::validated(&ctx.profile, ProviderId::Acp, sid) else { continue };
                             let phase = self.store.snapshot(&key).map_or(RunPhase::Idle, |s| s.run_state.phase);
+                            let updated=crate::session_runtime::native_history::iso8601(&row["updatedAt"])
+                                .or_else(||crate::session_runtime::native_history::millis(&row["updatedAt"]));
+                            let mut native_ext=row.clone();
+                            native_ext["updatedAtMs"]=json!(updated);
                             by_id.insert(sid.to_owned(), SessionSummary {
                                 title: row["title"].as_str().filter(|s| !s.is_empty()).unwrap_or(sid).to_owned(),
                                 key,
                                 cwd: row["cwd"].as_str().map(str::to_owned),
-                                updated_at_ms: row["updatedAt"].as_i64().unwrap_or_else(now_ms),
+                                // ACP v1 uses ISO 8601; keep the existing numeric-ms extension compatible.
+                                updated_at_ms: updated.unwrap_or(0),
                                 phase,
-                                native_ext: row.clone(),
+                                native_ext,
                                 pending_approval_count: 0,
                                 canonical_meta: Default::default(),
                             });
                         }
+                        let Some(cursor)=pages.next(&res["nextCursor"])? else {break};
+                        let (actual,next)=host.rpc_request(&ctx.profile,None,Some(&execution),"session/list",json!({"cursor":cursor}),DEFAULT_RPC_TIMEOUT)
+                            .await.map_err(Self::map_io_err)?;
+                        if actual!=execution {return Err(DriverError::conflict("ACP session list owner changed"));}
+                        res=next;
                     }
                 }
             }

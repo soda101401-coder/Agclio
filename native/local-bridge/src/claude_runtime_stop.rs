@@ -63,6 +63,7 @@ pub(super) fn test_instance(
             generation,
             runtime_id: runtime_id.map(str::to_owned),
             stream: Arc::new(Mutex::new(Stream::new())),
+            projector: Default::default(),
             writer: Arc::new(Mutex::new(None)),
             stop,
             reaped,

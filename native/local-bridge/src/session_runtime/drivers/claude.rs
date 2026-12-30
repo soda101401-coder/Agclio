@@ -266,7 +266,7 @@ impl ClaudeDriver {
         if self.assert_managed_live_owner(&key.profile, &key.conversation_id).await.is_err() {
             return;
         }
-        let Ok((generation, runtime_id, mut rx)) = self.host().watch_events(&key.conversation_id).await else {
+        let Ok((generation, runtime_id, initial, gap, mut rx)) = self.host().watch_events(&key.conversation_id).await else {
             return;
         };
         let guard_key = (generation, key.clone());
@@ -285,13 +285,34 @@ impl ClaudeDriver {
                 let _ = host.session_control_at(&id,Some(generation),json!({"subtype":"get_settings"}),Duration::from_secs(15)).await;
             });
         }
+        // Only initial attachment can have an expired retained cursor; after
+        // registration the authoritative queue is lossless. Re-use the exact
+        // captured replay boundary and existing full native-history hydration.
+        if gap {
+            self.hydrate_from_history_and_live_events(key,None,true,
+                Some(initial.iter().map(|frame|(**frame).clone()).collect()),true).await;
+        }
         let store = self.store.clone();
         let attached = self.attached.clone();
         let session_key = key.clone();
         tokio::spawn(async move {
-            while let Some(ev) = rx.recv().await {
-                super::claude_projection::project_claude_stream_event_owned(&store, &session_key, &ev,
-                    runtime_id.as_deref().map(|runtime| (runtime, generation)));
+            let owner=runtime_id.as_deref().map(|runtime|(runtime,generation));
+            if !gap {
+                for ev in initial {
+                    super::claude_projection::project_claude_stream_event_owned(&store,&session_key,&ev,owner);
+                }
+            }
+            while let Some(event) = rx.recv().await {
+                match event {
+                    crate::session_runtime::native_projection::NativeProjectionEvent::Frame(ev)=>
+                        super::claude_projection::project_claude_stream_event_owned(&store,&session_key,&ev,owner),
+                    crate::session_runtime::native_projection::NativeProjectionEvent::Exited(reason)=>{
+                        store.native_owner_disconnected(&session_key,&reason,|s|owner.is_none_or(|(runtime,generation)|
+                            s.native_ext["claudeOwner"]["runtimeId"].as_str()==Some(runtime) &&
+                            s.native_ext["claudeOwner"]["generation"].as_u64()==Some(generation)));
+                        break;
+                    }
+                }
             }
             attached.lock().unwrap().remove(&guard_key);
         });
@@ -303,6 +324,13 @@ impl ClaudeDriver {
         params: Option<&Value>,
         full: bool,
     ) -> SessionSnapshot {
+        self.hydrate_from_history_and_live_events(key,params,full,None,false).await
+    }
+
+    async fn hydrate_from_history_and_live_events(
+        &self,key:&SessionKey,params:Option<&Value>,full:bool,
+        captured:Option<Vec<Value>>,require_history:bool,
+    )->SessionSnapshot{
         let revision = self.store.snapshot_or_empty(key).revision;
         let mut history_entries = Vec::new();
         let mut model_ref = String::new();
@@ -322,11 +350,18 @@ impl ClaudeDriver {
                 model_ref = mref;
             }
         }
-        let live_events = self
-            .host()
-            .snapshot_events(&key.conversation_id)
-            .await
-            .unwrap_or_default();
+        if require_history && history_entries.is_empty() {
+            // A suffix cannot prove the older transcript. Keep the current
+            // projection and explicitly flag the incomplete history for reopen.
+            self.store.apply_delta_if(key,SessionDelta::NativeExtPatched{
+                patch:json!({"historyProjectionUnconfirmed":true})
+            },|current|current.is_some_and(|s|s.revision==revision));
+            return self.store.snapshot_or_empty(key);
+        }
+        let live_events = match captured {
+            Some(events)=>events,
+            None=>self.host().snapshot_events(&key.conversation_id).await.unwrap_or_default(),
+        };
 
         if history_entries.is_empty() && live_events.is_empty() {
             return self.store.snapshot_or_empty(key);

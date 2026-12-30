@@ -13,26 +13,7 @@ use crate::session_runtime::{
 use serde_json::{Value, json};
 
 /// Parses a proto3 `google.protobuf.Timestamp` (either RFC 3339 string or `{seconds, nanos}`).
-pub(crate) fn parse_timestamp_ms(val: &Value) -> Option<i64> {
-    if let Some(s) = val.as_str().map(str::trim).filter(|s| !s.is_empty()) {
-        if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(s) {
-            return Some(dt.timestamp_millis());
-        }
-    }
-    let obj = val.as_object()?;
-    let secs = obj.get("seconds").and_then(|v| {
-        v.as_i64()
-            .or_else(|| v.as_str().and_then(|s| s.parse::<i64>().ok()))
-    })?;
-    let nanos = obj
-        .get("nanos")
-        .and_then(|v| {
-            v.as_i64()
-                .or_else(|| v.as_str().and_then(|s| s.parse::<i64>().ok()))
-        })
-        .unwrap_or(0);
-    Some(secs.saturating_mul(1000).saturating_add(nanos / 1_000_000))
-}
+pub(crate) use crate::session_runtime::native_history::protobuf as parse_timestamp_ms;
 
 fn cascade_status_name(value: &Value) -> Option<&str> {
     match value.as_u64().or_else(|| value.as_str()?.parse::<u64>().ok()) {
@@ -162,6 +143,8 @@ fn apply_step_to_snapshot(
 ) {
     let step_type = step["type"].as_str().unwrap_or("");
     let step_status = super::tool_projection::map_step_status(&step["status"]);
+    let step_time=parse_timestamp_ms(&step["metadata"]["completedAt"])
+        .or_else(||parse_timestamp_ms(&step["metadata"]["createdAt"])).unwrap_or(0);
 
     if step_type == "CORTEX_STEP_TYPE_USER_INPUT" || step.get("userInput").is_some() {
         let user_input = &step["userInput"];
@@ -186,7 +169,7 @@ fn apply_step_to_snapshot(
             turn_id: Some(format!("turn:{step_idx}")),
             streaming: false,
             meta,
-            updated_at_ms: now_ms(),
+            updated_at_ms: step_time,
             blocks: Vec::new(),
             content_rev: 0,
         });
@@ -228,7 +211,7 @@ fn apply_step_to_snapshot(
                     msg.thought.get_or_insert_with(String::new).push_str(&th);
                 }
                 msg.streaming = streaming;
-                msg.updated_at_ms = now_ms();
+                msg.updated_at_ms = msg.updated_at_ms.max(step_time);
                 return;
             }
         }
@@ -241,7 +224,7 @@ fn apply_step_to_snapshot(
             turn_id: Some(format!("step:{step_idx}")),
             streaming,
             meta: json!({ "stepIndex": step_idx }),
-            updated_at_ms: now_ms(),
+            updated_at_ms: step_time,
             blocks: Vec::new(),
             content_rev: 0,
         });
@@ -250,7 +233,8 @@ fn apply_step_to_snapshot(
     }
 
     if step_type == "CORTEX_STEP_TYPE_NOTIFY_USER" || step.get("notifyUser").is_some() {
-        if let Some(message) = super::deliverables::notification_message(step_idx, step) {
+        if let Some(mut message) = super::deliverables::notification_message(step_idx, step) {
+            message.updated_at_ms=step_time;
             snapshot.messages.push(message);
             *active_assistant_idx = Some(snapshot.messages.len() - 1);
         }
@@ -281,7 +265,7 @@ fn apply_step_to_snapshot(
                     turn_id: Some(format!("step:{step_idx}")),
                     streaming: false,
                     meta: json!({ "stepIndex": step_idx }),
-                    updated_at_ms: now_ms(),
+                    updated_at_ms: step_time,
                     blocks: Vec::new(),
                     content_rev: 0,
                 });

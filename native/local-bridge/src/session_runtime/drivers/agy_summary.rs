@@ -57,9 +57,9 @@ pub(super) fn project_summaries_backend(profile: &str, response: &Value, cloud_b
             })
             .filter(|s| !s.is_empty())
             .map(|u| u.strip_prefix("file://").unwrap_or(u).to_owned())).flatten();
-        let updated_at_ms = parse_timestamp_ms(&summary_obj["lastModifiedTime"])
-            .or_else(|| parse_timestamp_ms(&summary_obj["createdTime"]))
-            .unwrap_or_else(now_ms);
+        let created_at_ms=parse_timestamp_ms(&summary_obj["createdTime"]);
+        let updated_at_ms=parse_timestamp_ms(&summary_obj["lastModifiedTime"])
+            .or(created_at_ms).unwrap_or(0);
         let waiting_steps = summary_obj["waitingSteps"]
             .as_array()
             .map(|a| a.len())
@@ -67,6 +67,7 @@ pub(super) fn project_summaries_backend(profile: &str, response: &Value, cloud_b
         let phase = parse_run_phase(summary_obj["status"].as_str(), waiting_steps > 0);
         let status_code = match phase { RunPhase::Running => "AGY_STATUS_RUNNING", RunPhase::WaitingApproval => "AGY_STATUS_WAITING_APPROVAL", RunPhase::Cancelling => "AGY_STATUS_CANCELING", _ => "AGY_STATUS_IDLE" };
         let native_ext = json!({
+            "createdAtMs":created_at_ms,"updatedAtMs":updated_at_ms,
             "stepCount": step_count, "trajectoryId": summary_obj["trajectoryId"], "runStatus": summary_obj["status"],
             "statusCode": status_code, "titleSource": if ann_title.is_some() {"annotation"} else if raw_summary.is_some() {"summary"} else {"placeholder"}, "titleKey": (ann_title.is_none() && raw_summary.is_none()).then_some("session.default_title"),
             "archived": annotations["archived"].as_bool().unwrap_or(false),

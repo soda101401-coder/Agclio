@@ -374,6 +374,12 @@ object RuntimeEnvironments {
     /** Resolve relative to an explicit local consumer, not a mutable global selection. */
     fun projectPathForRuntime(context: Context, runtime: RuntimeEnvironment, path: String): String {
         val type = runtime.identity.type
+        if (path.startsWith("/@agclio-guest/")) {
+            if (runtime !is RuntimeEnvironment.IndependentLinux) return path
+            val owner = runCatching { RustPublicServices.persistenceHomeIdentity(context, runtime) }.getOrNull() ?: return path
+            val prefix = "/@agclio-guest/${runtime.distro.container}/$owner/root"
+            return RuntimeProjectPaths.guestPrivateCwd(path, prefix) ?: path
+        }
         if (type != RuntimeEnvironmentType.INDEPENDENT_LINUX && type != RuntimeEnvironmentType.TERMUX) return path
 
         val root = LocalEnvironmentManager.getProjectsDir(context).absolutePath
@@ -383,6 +389,23 @@ object RuntimeEnvironments {
         val canonical = runCatching { File(context.filesDir.canonicalFile, "home/projects").absolutePath }
             .getOrDefault(root)
         return RuntimeProjectPaths.translate(path, root, toGuest = true, canonicalHostRoot = canonical)
+    }
+
+    /** Stable logical shared workspace identity, never a host file-service path. */
+    fun workspaceIdentityPath(context: Context, raw: String?): String {
+        val clean = raw?.removePrefix("file://")?.trim()?.let { if (it == "/") it else it.trimEnd('/') }.orEmpty()
+        if (clean.isBlank() || AuthPreferences.isRemoteEndpoint()) return clean
+        val root = LocalEnvironmentManager.getProjectsDir(context).absolutePath
+        val canonical = File(context.filesDir.canonicalFile, "home/projects").absolutePath
+        return RuntimeProjectPaths.identity(clean, root, canonical)
+    }
+
+    /** Only the actual local shared mount is canonicalized; foreign/private URI semantics stay intact. */
+    fun workspaceIdentityUri(context: Context, raw: String): String {
+        val identity = workspaceIdentityPath(context, raw)
+        val guest = LinuxEnvironmentManager.GUEST_PROJECTS
+        return if (!AuthPreferences.isRemoteEndpoint() && (identity == guest || identity.startsWith("$guest/")) &&
+            !identity.split('/').contains("..")) "file://$identity" else raw
     }
 
     /** Maps a shared-project path (guest or host) to the app-owned host `files/home/projects` path. */
@@ -399,7 +422,7 @@ object RuntimeEnvironments {
      * back to the app-owned host path (`files/home/projects/...`).
      */
     fun appWorkspacePath(context: Context, raw: String?): String {
-        val clean = raw?.removePrefix("file://")?.trim()?.trimEnd('/').orEmpty()
+        val clean = raw?.removePrefix("file://")?.trim()?.let { if (it == "/") it else it.trimEnd('/') }.orEmpty()
         if (clean.isBlank()) return ""
         if (AuthPreferences.currentRemoteMode) return clean
         return hostProjectPath(context, clean)

@@ -1,5 +1,6 @@
 package com.agclio.data.session
 
+import com.agclio.data.local.RustPublicServices
 import com.agclio.data.json.bool
 import com.agclio.data.json.int
 import com.agclio.data.json.long
@@ -383,7 +384,10 @@ fun SessionSummary.toConversation(): Conversation {
         title = title.ifBlank { key.provider.wire },
         sessionId = key.conversationId,
         workingDirectory = if (cloudProject != null) null else cwd,
+        workspaceUri = if (cloudProject != null || ext?.bool("cloud") == true) "" else
+            RustPublicServices.workspaceIdentityUri(cwd.orEmpty()),
         cloudProjectId = cloudProject,
+        createdAt = ext?.long("createdAtMs")?.takeIf { it > 0L } ?: updatedAtMs,
         updatedAt = updatedAtMs,
         isRunning = runPhase.isActive,
         notFullyIdle = isAgy && ext?.bool("notFullyIdle") == true,

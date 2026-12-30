@@ -30,6 +30,7 @@ import java.io.IOException
 object RustPublicServices {
     object IdeRequest
     data class EditorRequest(val scope: String)
+    data class ProjectRegistryRequest(val owner: String)
     /** A passive session read may reuse this owner, never start its replacement. */
     data class ExistingSessionHost(val generation: String)
     object GitRequest
@@ -95,6 +96,9 @@ object RustPublicServices {
                 is RuntimeEnvironment.Termux -> target.isInstalled && RustProcessRuntime.packaged(context)
                 else -> false
             }
+
+    /** Shared workspace identity for draft/catalog metadata; native cwd is deliberately separate. */
+    fun workspaceIdentityUri(raw: String): String = app?.let { RuntimeEnvironments.workspaceIdentityUri(it, raw) } ?: raw
 
     fun active(): Boolean = app?.let { managesLocal(it) } == true
 
@@ -342,6 +346,13 @@ object RustPublicServices {
         return (if (AuthPreferences.isRemoteEndpoint()) "remote:" else "local:") + endpoint
     }
 
+    /** Local shared projects cross runtimes; remote registrations belong to their actual connection and credentials. */
+    fun projectRegistryOwner(): String {
+        val connection = editorConnectionScope()
+        return if (!AuthPreferences.isRemoteEndpoint()) connection else "$connection\n" +
+            sha256Hex(AuthPreferences.currentFramedHeader + "\n" + AuthPreferences.edgeHeader().toString())
+    }
+
     /** Cache namespace only; do not probe or start an execution environment to render media. */
     fun mediaCacheScope(): String {
         val connection = editorConnectionScope()
@@ -366,6 +377,9 @@ object RustPublicServices {
     /** Returns null only when the route is not owned by this service. */
     fun route(request: Request): Request? {
         validateEditorConnection(request)
+        request.tag(ProjectRegistryRequest::class.java)?.let {
+            if (it.owner != projectRegistryOwner()) throw IOException("项目所属连接已切换，请重试。")
+        }
         request.tag(LocalLspHost.Connection::class.java)?.let { return it.route(request) }
         validateGitConnection(request)
         val ide = request.tag(IdeRequest::class.java) != null

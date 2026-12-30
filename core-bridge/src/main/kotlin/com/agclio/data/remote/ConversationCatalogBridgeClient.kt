@@ -94,6 +94,24 @@ object ConversationCatalogBridgeClient {
 
     fun localStorageScope(): String? = RustPublicServices.localSharedBridgeScope("conversation-catalog-v1")
 
+    /** Read the Rust-owned projection without starting a CLI or host. */
+    suspend fun readCold(scope: String): Result<ConversationCatalogSnapshotDto> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("${SharedBridgeJsonClient.baseUrl()}/api/catalog/conversations?includeArchived=true&limit=2000")
+                .tag(
+                    RustPublicServices.ConversationCatalogRequest::class.java,
+                    RustPublicServices.ConversationCatalogRequest(scope, false),
+                )
+                .get()
+                .build()
+            SharedBridgeJsonClient.executeJson(req, scope, "conversation-catalog-v1") { obj ->
+                val el = obj["snapshot"] ?: error("Missing conversation catalog snapshot")
+                SharedBridgeJsonClient.json.decodeFromJsonElement<ConversationCatalogSnapshotDto>(el)
+            }
+        }.onFailure { if (it is CancellationException) throw it }
+    }
+
     suspend fun upsert(
         rows: List<ConversationCatalogRowDto>,
         source: String = "native",

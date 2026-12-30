@@ -1,4 +1,4 @@
-use super::{io, watch, BTreeMap, BTreeSet, Codex, Value};
+use super::{io, terminal_turn_status, watch, BTreeMap, BTreeSet, Codex, Value};
 
 /// Per-process admission state. A call timing out cannot prove the turn was not submitted.
 #[derive(Default)]
@@ -210,6 +210,12 @@ impl TurnGate {
         if !matches!(method, "turn/started" | "turn/completed") {
             return;
         }
+        if method == "turn/completed" && !params["turn"]["status"].as_str()
+            .or_else(||params["status"].as_str()).is_some_and(terminal_turn_status) {
+            // A malformed or nonterminal native notification cannot free an
+            // active process for idle retirement.
+            return;
+        }
         let Some((thread, turn)) = identifier(&params["threadId"]).zip(identifier(&params["turn"]["id"])) else {
             self.uncertain = true;
             return;
@@ -321,7 +327,7 @@ mod tests {
         assert!(first.has_changed().is_err());
         assert!(other.has_changed().is_ok());
         assert!(gate.phone_lease("a","first").is_none());
-        gate.event("turn/completed", &json!({"threadId":"a","turn":{"id":"first"}}));
+        gate.event("turn/completed", &json!({"threadId":"a","turn":{"id":"first","status":"completed"}}));
         gate.event("turn/started", &json!({"threadId":"a","turn":{"id":"next"}}));
         let next = gate.phone_lease("a","next").unwrap();
         assert!(gate.phone_lease("a","first").is_none());
@@ -361,7 +367,7 @@ mod tests {
             assert_eq!(gate.owns_phone_turn("a", "t"), allowed);
             assert!(!gate.owns_phone_turn("b", "t"));
             assert!(!gate.owns_phone_turn("a", "old"));
-            gate.event("turn/completed", &json!({"threadId":"a","turn":{"id":"t"}}));
+            gate.event("turn/completed", &json!({"threadId":"a","turn":{"id":"t","status":"completed"}}));
             assert!(!gate.owns_phone_turn("a", "t"));
         }
     }
@@ -372,9 +378,9 @@ mod tests {
         gate.admit(4, &json!({"threadId":"a"}));
         assert!(gate.is_busy());
         gate.reply(4, &json!({"result":{"turn":{"id":"1"}}}));
-        gate.event("turn/completed", &json!({"threadId":"b","turn":{"id":"1"}}));
+        gate.event("turn/completed", &json!({"threadId":"b","turn":{"id":"1","status":"completed"}}));
         assert!(gate.is_busy());
-        gate.event("turn/completed", &json!({"threadId":"a","turn":{"id":"1"}}));
+        gate.event("turn/completed", &json!({"threadId":"a","turn":{"id":"1","status":"completed"}}));
         assert!(!gate.is_busy());
     }
 
@@ -382,7 +388,7 @@ mod tests {
     fn completion_before_reply_does_not_revive_the_turn() {
         let mut gate = TurnGate::default();
         gate.admit(4, &json!({"threadId":"a"}));
-        let params = json!({"threadId":"a","turn":{"id":"1"}});
+        let params = json!({"threadId":"a","turn":{"id":"1","status":"completed"}});
         gate.event("turn/started", &params);
         gate.event("turn/completed", &params);
         assert!(gate.is_busy());
@@ -411,7 +417,7 @@ mod tests {
         assert!(gate.is_busy());
         gate.reply(4, &json!({"result":{"goal":{"threadId":"a","status":"active"}}}));
         assert!(gate.is_busy());
-        gate.event("turn/completed", &json!({"threadId":"a","turn":{"id":"1"}}));
+        gate.event("turn/completed", &json!({"threadId":"a","turn":{"id":"1","status":"completed"}}));
         assert!(gate.is_busy());
         gate.admit_goal(5, "thread/goal/clear", &params);
         gate.reply(5, &json!({"result":{"cleared":false}}));

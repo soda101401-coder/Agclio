@@ -391,7 +391,10 @@ internal fun BoxScope.ChatUtilityDialogsHost(
             initialSide = initialWorkspaceSide,
             onConfirmFolder = { folder ->
                 val selectedProj = ProjectItem(File(folder).name.ifBlank { folder }, folder)
-                if (viewModel.selectChatWorkspace(selectedProj)) onDismissWorkspaceFolderBrowser()
+                if (viewModel.selectChatWorkspace(selectedProj)) {
+                    com.agclio.data.daemon.IdeDaemonManager.setActiveProject(selectedProj, register = true)
+                    onDismissWorkspaceFolderBrowser()
+                }
             },
             onOpenedInIde = {
                 onDismissWorkspaceFolderBrowser()

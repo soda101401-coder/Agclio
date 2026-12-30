@@ -48,4 +48,12 @@ class ColdHistoryProjectionTest {
         assertFalse(rows.single().isRunning)
         assertNull(decodeColdHistory(owner.copy(profile="other"),raw))
     }
+    @Test fun nativeIdsAreScopedByProvider() {
+        val overlap = ColdHistorySnapshot(owner, listOf(conv("same",AgentKind.CODEX),conv("same",AgentKind.AGY)))
+        val rows = mergeColdHistory(owner,overlap,listOf(
+            HistoryCatalogSlice(ProviderId.CODEX,emptyList(),false,true),
+            HistoryCatalogSlice(ProviderId.AGY,emptyList(),false,true)))
+        assertEquals(setOf(AgentKind.CODEX,AgentKind.AGY),rows.map{it.agent}.toSet())
+        assertEquals(2,rows.size)
+    }
 }
