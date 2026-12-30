@@ -551,6 +551,7 @@ fn project_follow_frame(store: &SessionStore, key: &SessionKey, frame: &Value,ow
                                 used_tokens: used_t,
                                 max_tokens: max_t,
                                 percent: Some((used_t as f32 / max_t as f32) * 100.0),
+                                ..Default::default()
                             },
                         });
                     }

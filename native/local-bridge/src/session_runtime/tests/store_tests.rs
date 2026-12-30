@@ -585,7 +585,7 @@ fn independent_projection_lanes_keep_transcript_and_usage_without_rewrites() {
     snapshot.messages = (0..100).map(|i| serde_json::from_value(json!({
         "id": format!("m-{i}"), "role":"user", "text":"abc ".repeat(1024), "updatedAtMs":i+1
     })).unwrap()).collect();
-    snapshot.usage = UsageSummary { input_tokens: 30, output_tokens: 12, cached_input_tokens: 5, total_tokens: 42 };
+    snapshot.usage = UsageSummary { input_tokens: 30, output_tokens: 12, cached_input_tokens: 5, total_tokens: 42, ..UsageSummary::default() };
     store.replace_snapshot(snapshot);
     let root = home.path().join("agent-data/profiles/default");
     let thread = std::fs::read_dir(root.join("conversations/threads")).unwrap().next().unwrap().unwrap().path();
@@ -604,7 +604,7 @@ fn independent_projection_lanes_keep_transcript_and_usage_without_rewrites() {
         assert_eq!((inode(&thread), inode(&index), inode(&usage)), initial, "unrelated metadata must not rewrite the transcript or usage");
     }
     println!("unchanged secondary payload bytes per durable context event: {}", thread_bytes+index_bytes+usage_bytes);
-    store.apply_delta(&key, SessionDelta::UsageUpdated { usage: UsageSummary { input_tokens: 40, output_tokens: 15, cached_input_tokens: 5, total_tokens: 55 } });
+    store.apply_delta(&key, SessionDelta::UsageUpdated { usage: UsageSummary { input_tokens: 40, output_tokens: 15, cached_input_tokens: 5, total_tokens: 55, ..UsageSummary::default() } });
     assert_eq!((inode(&thread), inode(&index)), (initial.0, initial.1));
     assert_ne!(inode(&usage), initial.2);
     let usage_inode = inode(&usage);

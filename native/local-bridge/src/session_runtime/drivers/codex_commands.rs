@@ -620,6 +620,18 @@ impl ProviderDriver for CodexDriver {
                 .and_then(|s| s.native_ext.get("pendingConfig").cloned())
                 .filter(|v| v.as_object().is_some_and(|m| !m.is_empty()));
             let mut snapshot = build_codex_snapshot_with_store(Some(&self.store), key, result);
+            if let (Some(paths), Some(rollout_path)) = (
+                self.rollout_paths(ctx),
+                result["thread"]["path"].as_str().filter(|p| !p.is_empty()).map(std::path::PathBuf::from),
+            ) {
+                if let Ok(Ok(rollout)) = tokio::task::spawn_blocking(move || paths.read(&rollout_path)).await {
+                    crate::session_runtime::drivers::codex_projection::hydrate_rollout_telemetry(
+                        &mut snapshot,
+                        &rollout,
+                        self.store.pricing_service(),
+                    );
+                }
+            }
             // Preserve the exact queued intent if native resume succeeded but its settings write fails.
             if let Some(pending)=prior_pending.as_ref(){snapshot.native_ext["pendingConfig"]=pending.clone();}
             self.stamp_owner(&codex, &mut snapshot).map_err(|error| DriverError { outcome: None, ..error })?;

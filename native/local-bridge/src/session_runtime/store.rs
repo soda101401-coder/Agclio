@@ -150,6 +150,9 @@ pub struct SessionStore {
     sync: Option<SessionSync>,
     run_changes: watch::Sender<u64>,
     pub(super) voice_worker_accounts: super::voice_worker::AccountEpoch,
+    pricing: Option<crate::services::pricing_catalog::PricingService>,
+    auth_catalog: Option<super::auth_catalog::AuthCatalog>,
+    quota_tracker: Arc<super::turn_telemetry::TurnQuotaTracker>,
 }
 
 impl Default for SessionStore {
@@ -169,7 +172,31 @@ impl SessionStore {
             sync: None,
             run_changes: watch::channel(0).0,
             voice_worker_accounts: Default::default(),
+            pricing: None,
+            auth_catalog: None,
+            quota_tracker: Arc::new(super::turn_telemetry::TurnQuotaTracker::default()),
         }
+    }
+
+    pub(crate) fn with_telemetry_services(
+        mut self,
+        pricing: Option<crate::services::pricing_catalog::PricingService>,
+        auth_catalog: Option<super::auth_catalog::AuthCatalog>,
+    ) -> Self {
+        self.pricing = pricing;
+        self.auth_catalog = auth_catalog.clone();
+        if let Some(auth) = auth_catalog {
+            let store = self.clone();
+            let tracker = self.quota_tracker.clone();
+            auth.on_quota_update(Arc::new(move |status| {
+                tracker.on_auth_status_updated(&store, status);
+            }));
+        }
+        self
+    }
+
+    pub(crate) fn pricing_service(&self) -> Option<&crate::services::pricing_catalog::PricingService> {
+        self.pricing.as_ref()
     }
 
     pub fn with_home_dir(home_dir: PathBuf) -> Self {
@@ -209,6 +236,9 @@ impl SessionStore {
             sync: Some(SessionSync::new(home_dir)),
             run_changes: watch::channel(0).0,
             voice_worker_accounts: Default::default(),
+            pricing: None,
+            auth_catalog: None,
+            quota_tracker: Arc::new(super::turn_telemetry::TurnQuotaTracker::default()),
         }
     }
 
@@ -415,6 +445,12 @@ impl SessionStore {
             snapshot.updated_at_ms = ts;
             sync_canonical_meta(&mut snapshot);
             normalize_snapshot_messages(&mut snapshot);
+            let mut ctx_enriched = snapshot.context_state.clone();
+            super::turn_telemetry::enrich_context_state(&mut ctx_enriched, &snapshot, self.pricing.as_ref());
+            snapshot.context_state = ctx_enriched;
+            let mut usage_enriched = snapshot.usage.clone();
+            super::turn_telemetry::enrich_usage_summary(&mut usage_enriched, &snapshot, self.pricing.as_ref());
+            snapshot.usage = usage_enriched;
             let before = (self.run_changes.receiver_count()>0).then(|| super::run_directory::observation(&slot.snapshot));
             slot.snapshot = snapshot.clone();
             slot.projection_dirty = ProjectionDirty::default();
@@ -509,7 +545,7 @@ impl SessionStore {
         let stream_bytes = stream_delta_bytes(&delta);
         let mut persistence = if delta_is_durable { self.lock_persistence(key) } else { None };
         let epoch = self.bridge_epoch;
-        let (event, persisted_snap, checkpoint_needed, dirty) = {
+        let (event, persisted_snap, checkpoint_needed, dirty, quota_hook, context_refresh) = {
             let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
             // A missing RAM slot is not proof that no durable owner exists.
             let recovered = if guard.loaded.contains_key(key) { None } else { self.restore_snapshot(key) };
@@ -523,7 +559,26 @@ impl SessionStore {
             if previous_cold.as_ref().is_some_and(|row| !super::run_directory::same_observation(row, &super::run_directory::observation(&slot.snapshot))) {
                 self.signal_run_change();
             }
-            let delta = prepare_wire_delta(&slot.snapshot, delta);
+            let prev_phase = slot.snapshot.run_state.phase;
+            let prev_turn_id = slot.snapshot.run_state.active_turn_id.clone();
+            let mut delta = prepare_wire_delta(&slot.snapshot, delta);
+            match &mut delta {
+                SessionDelta::ContextUpdated { context_state } => {
+                    super::turn_telemetry::enrich_context_state(context_state, &slot.snapshot, self.pricing.as_ref());
+                }
+                SessionDelta::UsageUpdated { usage } => {
+                    super::turn_telemetry::enrich_usage_summary(usage, &slot.snapshot, self.pricing.as_ref());
+                }
+                SessionDelta::SnapshotReplaced { snapshot } => {
+                    let mut ctx = snapshot.context_state.clone();
+                    super::turn_telemetry::enrich_context_state(&mut ctx, snapshot, self.pricing.as_ref());
+                    snapshot.context_state = ctx;
+                    let mut u = snapshot.usage.clone();
+                    super::turn_telemetry::enrich_usage_summary(&mut u, snapshot, self.pricing.as_ref());
+                    snapshot.usage = u;
+                }
+                _ => {}
+            }
             let track_run = self.run_changes.receiver_count()>0 && (matches!(&delta, SessionDelta::RunStateChanged { .. } | SessionDelta::ApprovalAdded { .. } |
                 SessionDelta::ApprovalResolved { .. } | SessionDelta::CanonicalMetaUpdated { .. } |
                 SessionDelta::ConfigUpdated { .. } | SessionDelta::NativeExtPatched { .. } | SessionDelta::SnapshotReplaced { .. })
@@ -539,6 +594,29 @@ impl SessionStore {
             let changed = ProjectionDirty::for_delta(&slot.snapshot, &delta);
             slot.projection_dirty.merge(changed);
             apply_delta_to_snapshot(&mut slot.snapshot, &delta, next_rev, ts);
+            let context_refresh = if matches!(&delta, SessionDelta::ConfigUpdated { .. }) {
+                let mut next_ctx = slot.snapshot.context_state.clone();
+                super::turn_telemetry::enrich_context_state(&mut next_ctx, &slot.snapshot, self.pricing.as_ref());
+                (next_ctx != slot.snapshot.context_state).then_some(next_ctx)
+            } else {
+                None
+            };
+            let quota_hook = if matches!(&delta, SessionDelta::RunStateChanged { .. }) {
+                let next_phase = slot.snapshot.run_state.phase;
+                let next_turn_id = slot.snapshot.run_state.active_turn_id.clone();
+                let runtime_id = slot.snapshot.canonical_meta.runtime_id.clone();
+                let was_active = matches!(prev_phase, RunPhase::Starting | RunPhase::Running | RunPhase::WaitingApproval | RunPhase::Cancelling);
+                let is_active = matches!(next_phase, RunPhase::Starting | RunPhase::Running | RunPhase::WaitingApproval | RunPhase::Cancelling);
+                if (!was_active && is_active) || (is_active && next_turn_id.is_some() && next_turn_id != prev_turn_id) {
+                    Some((true, next_turn_id, runtime_id))
+                } else if was_active && !is_active {
+                    Some((false, prev_turn_id, runtime_id))
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
             if old_run.as_ref().is_some_and(|old| !super::run_directory::same_observation(old, &super::run_directory::observation(&slot.snapshot))) {
                 self.signal_run_change();
             }
@@ -570,7 +648,7 @@ impl SessionStore {
             let snap = delta_is_durable.then(|| slot.snapshot.clone());
             let dirty = if delta_is_durable { std::mem::take(&mut slot.projection_dirty) }
                 else { ProjectionDirty::default() };
-            (event, snap, checkpoint_needed, dirty)
+            (event, snap, checkpoint_needed, dirty, quota_hook, context_refresh)
         };
         if let Some(snap) = persisted_snap {
             self.persist_snapshot(&snap);
@@ -585,6 +663,16 @@ impl SessionStore {
             self.persist_current_checkpoint(key);
         }
         drop(persistence);
+        if let Some(next_ctx) = context_refresh {
+            let _ = self.apply_delta(key, SessionDelta::ContextUpdated { context_state: next_ctx });
+        }
+        if let (Some((started, turn_id, runtime_id)), Some(auth)) = (quota_hook, self.auth_catalog.as_ref()) {
+            if started {
+                self.quota_tracker.on_turn_started(key, turn_id, runtime_id, auth);
+            } else {
+                self.quota_tracker.on_turn_settled(self, key, runtime_id, auth);
+            }
+        }
         Some(event)
     }
 

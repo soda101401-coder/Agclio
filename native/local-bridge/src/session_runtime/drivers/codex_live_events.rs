@@ -123,6 +123,7 @@ fn project_codex_bridge_frame_fenced(store: &SessionStore, profile: &str, frame:
                 .map(str::to_owned);
             if let Some(id) = turn_id.as_deref() {
                 async_questions::refresh(store, &key, owner, async_questions::Change::Started(id));
+                reply::project_turn_baseline(store, &key, id, &apply);
             }
             apply(
                 &key,
@@ -184,7 +185,7 @@ fn project_codex_bridge_frame_fenced(store: &SessionStore, profile: &str, frame:
             };
             let turn = &params["turn"];
             if let Some(message) = store.inspect_snapshot(&key, |snapshot| {
-                reply::completed_reply(snapshot, native_turn, turn)
+                reply::completed_reply(snapshot, native_turn, turn, store.pricing_service())
             }).flatten() {
                 apply(&key, SessionDelta::MessageUpsert { message });
             }
@@ -727,46 +728,7 @@ fn project_codex_bridge_frame_fenced(store: &SessionStore, profile: &str, frame:
             );
         }
         "thread/tokenUsage/updated" => {
-            let info = &params["tokenUsage"];
-            let input_tokens = info["last"]["inputTokens"]
-                .as_u64()
-                .or_else(|| info["total"]["inputTokens"].as_u64())
-                .unwrap_or(0);
-            let output_tokens = info["last"]["outputTokens"]
-                .as_u64()
-                .or_else(|| info["total"]["outputTokens"].as_u64())
-                .unwrap_or(0);
-            let cached_input_tokens = info["last"]["cachedInputTokens"]
-                .as_u64()
-                .or_else(|| info["total"]["cachedInputTokens"].as_u64())
-                .unwrap_or(0);
-            let total_tokens = info["total"]["totalTokens"]
-                .as_u64()
-                .unwrap_or(input_tokens + output_tokens);
-            apply(
-                &key,
-                SessionDelta::UsageUpdated {
-                    usage: UsageSummary {
-                        input_tokens,
-                        output_tokens,
-                        cached_input_tokens,
-                        total_tokens,
-                    },
-                },
-            );
-            if let Some(max_tokens) = info["modelContextWindow"].as_u64().filter(|&v| v > 0) {
-                let used = info["last"]["totalTokens"].as_u64().unwrap_or(total_tokens);
-                apply(
-                    &key,
-                    SessionDelta::ContextUpdated {
-                        context_state: ContextWindowState {
-                            used_tokens: used,
-                            max_tokens,
-                            percent: Some(((used as f64 / max_tokens as f64) * 100.0) as f32),
-                        },
-                    },
-                );
-            }
+            reply::project_token_usage_updated(store, &key, params, &apply);
         }
         _ => {}
     }

@@ -48,7 +48,7 @@ internal fun replyConsumptionLabel(usage: TokenUsage?): String? =
 
 private fun replyCostLabel(usage: TokenUsage?): String? {
     val cost = usage?.costUsd?.takeIf { it.isFinite() && it >= 0.0 } ?: return null
-    val prefix = if (usage.costDetail.isNullOrBlank()) "" else "≈"
+    val prefix = if (usage.isEstimated || !usage.costDetail.isNullOrBlank()) "≈" else ""
     return prefix + formatTelemetryCost(cost, usage.costCurrency)
 }
 
@@ -109,9 +109,12 @@ internal fun CleanStatRow(
 @Composable
 private fun ReplyConsumptionRows(usage: TokenUsage?) {
     if (usage == null) return
-    replyConsumptionLabel(usage)?.let { value ->
-        val label = if (replyCostLabel(usage) != null) R.string.reply_usage_cost else R.string.reply_usage_quota_consumption
-        CleanStatRow(stringResource(label), value)
+    replyCostLabel(usage)?.let { costValue ->
+        val label = if (usage.isEstimated) R.string.reply_usage_api_equiv_cost else R.string.reply_usage_cost
+        CleanStatRow(stringResource(label), costValue)
+    }
+    usage.quotaDeltaLabel?.takeIf(String::isNotBlank)?.let { quotaDelta ->
+        CleanStatRow(stringResource(R.string.reply_usage_quota_consumption), quotaDelta)
     }
     usage.costDetail?.takeIf(String::isNotBlank)?.let { detail ->
         CleanStatRow(stringResource(R.string.reply_usage_balance_change), detail)

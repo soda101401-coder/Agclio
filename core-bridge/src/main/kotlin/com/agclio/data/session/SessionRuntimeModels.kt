@@ -115,6 +115,8 @@ data class ContextWindowState(
     val usedTokens: Long = 0L,
     val maxTokens: Long = 0L,
     val percent: Float? = null,
+    val modelId: String? = null,
+    val maxTokensEstimated: Boolean = false,
 )
 
 @Serializable
@@ -123,6 +125,14 @@ data class UsageSummary(
     val outputTokens: Long = 0L,
     val cachedInputTokens: Long = 0L,
     val totalTokens: Long = 0L,
+    val cacheWriteInputTokens: Long = 0L,
+    val reasoningTokens: Long = 0L,
+    val totalDurationMs: Long = 0L,
+    val totalRequests: Int = 0,
+    val costUsd: Double? = null,
+    val costCurrency: String? = null,
+    val costEstimated: Boolean = false,
+    val quotaDeltaLabel: String? = null,
 )
 
 @Serializable

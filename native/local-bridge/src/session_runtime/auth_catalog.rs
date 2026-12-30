@@ -165,6 +165,7 @@ pub struct AuthCatalog {
     signing_in_started: Arc<RwLock<HashMap<AuthKey, Instant>>>,
     home_dir: Option<PathBuf>,
     changes: tokio::sync::watch::Sender<u64>,
+    quota_listeners: Arc<RwLock<Vec<Arc<dyn Fn(&ProviderAuthStatus) + Send + Sync>>>>,
 }
 
 impl Default for AuthCatalog {
@@ -174,6 +175,7 @@ impl Default for AuthCatalog {
             signing_in_started: Default::default(),
             home_dir: None,
             changes: tokio::sync::watch::channel(0).0,
+            quota_listeners: Default::default(),
         }
     }
 }
@@ -181,6 +183,27 @@ impl Default for AuthCatalog {
 impl AuthCatalog {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub(crate) fn on_quota_update(&self, listener: Arc<dyn Fn(&ProviderAuthStatus) + Send + Sync>) {
+        self.quota_listeners
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(listener);
+    }
+
+    fn notify_quota_listeners(&self, status: &ProviderAuthStatus) {
+        if status.quotas.is_empty() {
+            return;
+        }
+        let listeners = self
+            .quota_listeners
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        for listener in listeners {
+            listener(status);
+        }
     }
 
     pub(super) fn signal_change(&self) {
@@ -249,6 +272,7 @@ impl AuthCatalog {
             signing_in_started: Arc::new(RwLock::new(HashMap::new())),
             home_dir: Some(home_dir),
             changes: tokio::sync::watch::channel(0).0,
+            quota_listeners: Default::default(),
         }
     }
 
@@ -439,7 +463,11 @@ impl AuthCatalog {
             self.persist_status(&status);
         }
         self.signal_change();
-        self.current_status(&status).then_some(status)
+        let valid = self.current_status(&status);
+        if valid {
+            self.notify_quota_listeners(&status);
+        }
+        valid.then_some(status)
     }
 
     pub fn apply_update(&self, profile: &str, update: AuthStatusUpdate) -> ProviderAuthStatus {
@@ -569,6 +597,7 @@ impl AuthCatalog {
         drop(guard);
         drop(timers);
         self.signal_change();
+        self.notify_quota_listeners(&result);
         result
     }
 

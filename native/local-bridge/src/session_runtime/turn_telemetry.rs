@@ -1,0 +1,459 @@
+//! Unified per-turn telemetry, equivalent API pricing, observed quota-delta attribution,
+//! and single-model context-window enrichment for Rust SessionRuntime.
+
+#[path = "turn_quota_delta.rs"]
+mod quota_delta;
+pub(crate) use quota_delta::TurnQuotaTracker;
+
+use crate::{
+    services::pricing_catalog::PricingService,
+    session_runtime::types::{ContextWindowState, ProviderId, SessionSnapshot, UsageSummary},
+};
+use serde_json::{json, Map, Value};
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct TurnUsageInput {
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub reasoning_tokens: u64,
+    pub cached_tokens: u64,
+    pub cache_creation_tokens: u64,
+    pub total_tokens: u64,
+    pub model: Option<String>,
+    pub duration_ms: Option<u64>,
+    pub request_count: u32,
+    pub native_cost_usd: Option<f64>,
+    pub cost_currency: Option<String>,
+    pub cost_detail: Option<String>,
+    pub quota_delta_label: Option<String>,
+    pub updated_at_ms: i64,
+}
+
+impl TurnUsageInput {
+    pub(crate) fn has_tokens(&self) -> bool {
+        self.input_tokens > 0
+            || self.output_tokens > 0
+            || self.reasoning_tokens > 0
+            || self.cached_tokens > 0
+            || self.cache_creation_tokens > 0
+            || self.total_tokens > 0
+    }
+}
+
+/// Builds a standardized `meta["turnUsage"]` JSON object, automatically computing
+/// equivalent API USD cost (and optional CNY summary) via `PricingService` when
+/// no provider-native monetary cost is reported.
+pub(crate) fn build_turn_usage_json(
+    pricing: Option<&PricingService>,
+    provider: ProviderId,
+    input: &TurnUsageInput,
+) -> Value {
+    let model = input
+        .model
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let total_tokens = if input.total_tokens > 0 {
+        input.total_tokens
+    } else {
+        input
+            .input_tokens
+            .saturating_add(input.output_tokens)
+            .saturating_add(input.reasoning_tokens)
+            .saturating_add(input.cached_tokens)
+            .saturating_add(input.cache_creation_tokens)
+    };
+    let mut cost_usd = input
+        .native_cost_usd
+        .filter(|v| v.is_finite() && *v >= 0.0);
+    let mut cost_currency = input
+        .cost_currency
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let mut cost_estimated = false;
+    let mut cost_detail = input
+        .cost_detail
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+
+    if cost_usd.is_none() && input.has_tokens() {
+        if let Some(svc) = pricing {
+            if let Some(est) = svc.estimate_cost_usd(
+                provider.as_str(),
+                model,
+                input.input_tokens,
+                input.output_tokens,
+                input.reasoning_tokens,
+                input.cached_tokens,
+                input.cache_creation_tokens,
+            ) {
+                cost_usd = Some(est);
+                cost_currency = Some("USD".to_owned());
+                cost_estimated = true;
+                if cost_detail.is_none() {
+                    cost_detail = Some(match svc.usd_to_cny() {
+                        Some(fx) => format!("≈¥{:.4}", est * fx),
+                        None => "API".to_owned(),
+                    });
+                }
+            }
+        }
+    }
+
+    let total_output_for_tps = input.output_tokens.saturating_add(input.reasoning_tokens);
+    let tokens_per_second = input
+        .duration_ms
+        .filter(|&ms| ms >= 200 && total_output_for_tps > 0)
+        .map(|ms| (total_output_for_tps as f64) / (ms as f64 / 1000.0))
+        .filter(|v| v.is_finite() && *v > 0.0);
+
+    let mut obj = Map::new();
+    obj.insert("inputTokens".to_owned(), json!(input.input_tokens));
+    obj.insert("outputTokens".to_owned(), json!(input.output_tokens));
+    if input.reasoning_tokens > 0 {
+        obj.insert("reasoningTokens".to_owned(), json!(input.reasoning_tokens));
+    }
+    if input.cached_tokens > 0 {
+        obj.insert("cachedTokens".to_owned(), json!(input.cached_tokens));
+    }
+    if input.cache_creation_tokens > 0 {
+        obj.insert(
+            "cacheCreationTokens".to_owned(),
+            json!(input.cache_creation_tokens),
+        );
+    }
+    obj.insert("totalTokens".to_owned(), json!(total_tokens));
+    if let Some(m) = model {
+        obj.insert("model".to_owned(), json!(m));
+    }
+    if let Some(ms) = input.duration_ms.filter(|&v| v > 0) {
+        obj.insert("durationMs".to_owned(), json!(ms));
+    }
+    if let Some(tps) = tokens_per_second {
+        obj.insert("tokensPerSecond".to_owned(), json!((tps * 10.0).round() / 10.0));
+    }
+    if input.request_count > 0 {
+        obj.insert("requestCount".to_owned(), json!(input.request_count));
+    }
+    if let Some(cost) = cost_usd {
+        obj.insert("costUsd".to_owned(), json!(cost));
+    }
+    if let Some(cur) = cost_currency {
+        obj.insert("costCurrency".to_owned(), json!(cur));
+    }
+    if cost_estimated {
+        obj.insert("costEstimated".to_owned(), json!(true));
+    }
+    if let Some(detail) = cost_detail {
+        obj.insert("costDetail".to_owned(), json!(detail));
+    }
+    if let Some(quota) = input
+        .quota_delta_label
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        obj.insert("quotaDeltaLabel".to_owned(), json!(quota));
+    }
+    if input.updated_at_ms > 0 {
+        obj.insert("updatedAtMs".to_owned(), json!(input.updated_at_ms));
+    }
+    Value::Object(obj)
+}
+
+/// Merges a freshly built `turnUsage` object into `message.meta`, preserving existing
+/// non-null `quotaDeltaLabel` or `durationMs` when the new payload omits them.
+pub(crate) fn merge_turn_usage_into_meta(meta: &mut Value, mut turn_usage: Value) {
+    if !meta.is_object() {
+        *meta = json!({});
+    }
+    if let (Some(existing), Some(next)) = (
+        meta.get("turnUsage").and_then(Value::as_object),
+        turn_usage.as_object_mut(),
+    ) {
+        if !next.contains_key("quotaDeltaLabel") {
+            if let Some(q) = existing
+                .get("quotaDeltaLabel")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+            {
+                next.insert("quotaDeltaLabel".to_owned(), json!(q));
+            }
+        }
+        if !next.contains_key("durationMs") {
+            if let Some(ms) = existing.get("durationMs").and_then(Value::as_u64).filter(|&v| v > 0) {
+                next.insert("durationMs".to_owned(), json!(ms));
+            }
+        }
+    }
+    meta["turnUsage"] = turn_usage;
+}
+
+pub(crate) fn active_model_from_snapshot(snapshot: &SessionSnapshot) -> Option<String> {
+    if let Some(opt) = snapshot.config_options.iter().find(|opt| {
+        opt.id.eq_ignore_ascii_case("model") || opt.category.eq_ignore_ascii_case("model")
+    }) {
+        if let Some(id) = opt
+            .value
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return Some(id.to_owned());
+        }
+    }
+    for field in ["modelId", "model"] {
+        if let Some(id) = snapshot.native_ext[field]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return Some(id.to_owned());
+        }
+    }
+    if let Some(id) = snapshot
+        .context_state
+        .model_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return Some(id.to_owned());
+    }
+    snapshot
+        .messages
+        .iter()
+        .rev()
+        .find_map(|m| {
+            m.meta["turnUsage"]["model"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        })
+}
+
+fn choice_context_window(choice: &Value) -> Option<u64> {
+    let candidates = [
+        choice.get("contextWindow"),
+        choice.get("maxContextTokens"),
+        choice.get("context_window"),
+        choice.get("limit").and_then(|l| l.get("context")),
+        choice.get("native").and_then(|n| n.get("contextWindow")),
+        choice.get("native").and_then(|n| n.get("maxContextTokens")),
+        choice.get("native").and_then(|n| n.get("context_window")),
+        choice
+            .get("native")
+            .and_then(|n| n.get("limit"))
+            .and_then(|l| l.get("context")),
+        choice
+            .get("native")
+            .and_then(|n| n.get("modelContextWindow")),
+    ];
+    candidates
+        .into_iter()
+        .flatten()
+        .find_map(|v| v.as_u64().filter(|&n| n > 0))
+}
+
+fn model_context_window_from_config(snapshot: &SessionSnapshot, model_id: &str) -> Option<u64> {
+    let target = model_id.trim();
+    if target.is_empty() {
+        return None;
+    }
+    let opt = snapshot.config_options.iter().find(|opt| {
+        opt.id.eq_ignore_ascii_case("model") || opt.category.eq_ignore_ascii_case("model")
+    })?;
+    for choice in &opt.choices {
+        let id = choice
+            .get("id")
+            .and_then(Value::as_str)
+            .or_else(|| choice.get("slug").and_then(Value::as_str))
+            .or_else(|| choice.get("model").and_then(Value::as_str))
+            .unwrap_or("");
+        if id.eq_ignore_ascii_case(target) {
+            if let Some(window) = choice_context_window(choice) {
+                return Some(window);
+            }
+        }
+    }
+    None
+}
+
+/// Ensures `context.model_id`, `context.max_tokens`, `context.max_tokens_estimated`,
+/// and `context.percent` reflect the active model's true context capacity.
+pub(crate) fn enrich_context_state(
+    context: &mut ContextWindowState,
+    snapshot: &SessionSnapshot,
+    pricing: Option<&PricingService>,
+) {
+    let active_model = active_model_from_snapshot(snapshot);
+    let model_changed = match (
+        context.model_id.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+        active_model.as_deref(),
+    ) {
+        (Some(prev), Some(next)) => !prev.eq_ignore_ascii_case(next),
+        _ => false,
+    };
+
+    if context.model_id.as_deref().is_none_or(|s| s.trim().is_empty()) || model_changed {
+        if let Some(ref m) = active_model {
+            context.model_id = Some(m.clone());
+        }
+    }
+
+    let needs_resolution = context.max_tokens == 0 || (model_changed && context.max_tokens_estimated);
+    if needs_resolution {
+        if let Some(model) = context.model_id.as_deref() {
+            if let Some(from_config) = model_context_window_from_config(snapshot, model) {
+                context.max_tokens = from_config;
+                context.max_tokens_estimated = false;
+            } else if let Some(from_pricing) =
+                pricing.and_then(|svc| svc.resolve_context_window(model, Some(snapshot.key.provider.as_str())))
+            {
+                context.max_tokens = from_pricing;
+                context.max_tokens_estimated = true;
+            }
+        }
+    }
+
+    if context.max_tokens > 0 && context.used_tokens > 0 {
+        let pct = ((context.used_tokens as f64 / context.max_tokens as f64) * 100.0).clamp(0.0, 100.0) as f32;
+        context.percent = Some(pct);
+    } else if context.max_tokens == 0 && context.used_tokens == 0 {
+        // Keep provider-reported percent if any; otherwise leave None.
+    }
+}
+
+/// Fills missing cumulative cost / duration / requests on `UsageSummary` from per-turn
+/// `meta["turnUsage"]` entries or `PricingService` equivalent API rates.
+pub(crate) fn enrich_usage_summary(
+    usage: &mut UsageSummary,
+    snapshot: &SessionSnapshot,
+    pricing: Option<&PricingService>,
+) {
+    let mut sum_duration_ms: u64 = 0;
+    let mut sum_requests: u32 = 0;
+    let mut sum_cost_usd: f64 = 0.0;
+    let mut any_cost = false;
+    let mut any_estimated_cost = false;
+    let mut currency: Option<String> = None;
+
+    for msg in &snapshot.messages {
+        if msg.role != "assistant" {
+            continue;
+        }
+        let tu = &msg.meta["turnUsage"];
+        if let Some(ms) = tu["durationMs"]
+            .as_u64()
+            .or_else(|| msg.meta["responseDurationMs"].as_u64())
+        {
+            sum_duration_ms = sum_duration_ms.saturating_add(ms);
+        }
+        if tu.is_object() {
+            sum_requests = sum_requests.saturating_add(tu["requestCount"].as_u64().unwrap_or(1) as u32);
+            if let Some(c) = tu["costUsd"].as_f64().filter(|v| v.is_finite() && *v >= 0.0) {
+                sum_cost_usd += c;
+                any_cost = true;
+                if tu["costEstimated"].as_bool().unwrap_or(false) {
+                    any_estimated_cost = true;
+                }
+                if currency.is_none() {
+                    currency = tu["costCurrency"].as_str().map(str::to_owned);
+                }
+            }
+        }
+    }
+
+    if usage.total_duration_ms == 0 && sum_duration_ms > 0 {
+        usage.total_duration_ms = sum_duration_ms;
+    }
+    if usage.total_requests == 0 && sum_requests > 0 {
+        usage.total_requests = sum_requests;
+    }
+    if usage.cost_usd.is_none() {
+        if any_cost && sum_cost_usd > 0.0 {
+            usage.cost_usd = Some(sum_cost_usd);
+            usage.cost_currency = currency.or_else(|| Some("USD".to_owned()));
+            usage.cost_estimated = any_estimated_cost;
+        } else if usage.total_tokens > 0 || usage.input_tokens > 0 || usage.output_tokens > 0 {
+            if let Some(svc) = pricing {
+                let model = active_model_from_snapshot(snapshot);
+                if let Some(est) = svc.estimate_cost_usd(
+                    snapshot.key.provider.as_str(),
+                    model.as_deref(),
+                    usage.input_tokens,
+                    usage.output_tokens,
+                    usage.reasoning_tokens,
+                    usage.cached_input_tokens,
+                    usage.cache_write_input_tokens,
+                ) {
+                    usage.cost_usd = Some(est);
+                    usage.cost_currency = Some("USD".to_owned());
+                    usage.cost_estimated = true;
+                }
+            }
+        }
+    }
+    if usage.quota_delta_label.is_none() {
+        if let Some(prev) = snapshot
+            .usage
+            .quota_delta_label
+            .as_deref()
+            .filter(|s| !s.is_empty())
+        {
+            usage.quota_delta_label = Some(prev.to_owned());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::pricing_catalog::parse_models_dev_json;
+    use crate::session_runtime::types::{ConfigOption, SessionKey};
+
+    #[test]
+    fn enriches_context_window_from_config_and_pricing_catalog() {
+        let models_json = r#"{
+            "openai": {
+                "models": {
+                    "gpt-5.4": {
+                        "cost": { "input": 2.5, "output": 15.0, "cache_read": 0.25 },
+                        "limit": { "context": 272000 }
+                    }
+                }
+            }
+        }"#;
+        let snap_pricing = parse_models_dev_json(models_json, 100);
+        assert_eq!(snap_pricing.resolve_context_window("gpt-5.4", Some("codex")), Some(272000));
+
+        let key = SessionKey::validated("default", ProviderId::Codex, "t1").unwrap();
+        let mut session = SessionSnapshot::empty(key);
+        session.config_options.push(ConfigOption {
+            id: "model".to_owned(),
+            category: "model".to_owned(),
+            label: "Model".to_owned(),
+            description: None,
+            control_type: None,
+            value: json!("gpt-5.4"),
+            choices: vec![json!({"id": "gpt-5.4", "native": {"contextWindow": 400000}})],
+        });
+        let mut ctx = ContextWindowState {
+            used_tokens: 40_000,
+            max_tokens: 0,
+            percent: None,
+            model_id: None,
+            max_tokens_estimated: false,
+        };
+        enrich_context_state(&mut ctx, &session, None);
+        assert_eq!(ctx.model_id.as_deref(), Some("gpt-5.4"));
+        assert_eq!(ctx.max_tokens, 400_000);
+        assert!(!ctx.max_tokens_estimated);
+        assert!((ctx.percent.unwrap() - 10.0).abs() < 0.1);
+    }
+}

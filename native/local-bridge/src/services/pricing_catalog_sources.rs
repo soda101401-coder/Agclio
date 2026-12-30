@@ -43,7 +43,12 @@ pub fn parse_models_dev_json(raw_json: &str, updated_at_ms: i64) -> ModelPricing
             let Some(cost_obj) = model_elem.get("cost").and_then(Value::as_object) else {
                 continue;
             };
-            let Some(rates) = extract_models_dev_rates(cost_obj) else {
+            let context_window = model_elem
+                .get("limit")
+                .and_then(|l| l.get("context"))
+                .and_then(Value::as_u64)
+                .filter(|&v| v > 0);
+            let Some(rates) = extract_models_dev_rates(cost_obj, context_window) else {
                 continue;
             };
             let (_, body_from_key) = split_provider_prefix(raw_model_key);
@@ -204,7 +209,10 @@ pub fn parse_open_er_api_usd_to_cny(raw_json: &str) -> Option<(f64, String)> {
     Some((cny, date))
 }
 
-fn extract_models_dev_rates(cost_obj: &serde_json::Map<String, Value>) -> Option<ModelTokenRates> {
+fn extract_models_dev_rates(
+    cost_obj: &serde_json::Map<String, Value>,
+    context_window: Option<u64>,
+) -> Option<ModelTokenRates> {
     let input = opt_non_negative_f64(cost_obj, "input");
     let output = opt_non_negative_f64(cost_obj, "output");
     if input.is_none() && output.is_none() {
@@ -221,6 +229,7 @@ fn extract_models_dev_rates(cost_obj: &serde_json::Map<String, Value>) -> Option
         cache_read_per_million: opt_non_negative_f64(cost_obj, "cache_read"),
         cache_write_per_million: opt_non_negative_f64(cost_obj, "cache_write"),
         reasoning_per_million: opt_non_negative_f64(cost_obj, "reasoning"),
+        context_window,
     })
 }
 
@@ -235,6 +244,16 @@ fn extract_litellm_rates(entry_obj: &serde_json::Map<String, Value>) -> Option<M
     if safe_in <= 0.0 && safe_out <= 0.0 {
         return None;
     }
+    let context_window = entry_obj
+        .get("max_input_tokens")
+        .and_then(Value::as_u64)
+        .filter(|&v| v > 0)
+        .or_else(|| {
+            entry_obj
+                .get("max_tokens")
+                .and_then(Value::as_u64)
+                .filter(|&v| v > 0)
+        });
     Some(ModelTokenRates {
         input_per_million: safe_in,
         output_per_million: safe_out,
@@ -244,6 +263,7 @@ fn extract_litellm_rates(entry_obj: &serde_json::Map<String, Value>) -> Option<M
             .map(|v| v * 1_000_000.0),
         reasoning_per_million: opt_non_negative_f64(entry_obj, "output_cost_per_reasoning_token")
             .map(|v| v * 1_000_000.0),
+        context_window,
     })
 }
 

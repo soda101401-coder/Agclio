@@ -57,6 +57,7 @@ pub struct PublicServices {
     pub ws_hub: ws_hub::WsHub,
     pub(crate) host_requests: Option<crate::session_runtime::host_requests::HostRequests>,
     pub(crate) auth_catalog: Option<crate::session_runtime::auth_catalog::AuthCatalog>,
+    pub(crate) pricing_service: Option<pricing_catalog::PricingService>,
     pub(crate) native_work: crate::session_runtime::work_admission::NativeWorkAdmission,
 }
 
@@ -69,6 +70,7 @@ impl PublicServices {
             ws_hub: ws_hub::WsHub::new(),
             host_requests: None,
             auth_catalog: None,
+            pricing_service: None,
             native_work: Default::default(),
         }
     }
@@ -210,7 +212,9 @@ impl PublicServices {
 
         let usage_ledger_router =
             usage_ledger::routes(self.home_dir.clone(), self.ws_hub.clone());
-        let pricing_service = pricing_catalog::PricingService::new(self.home_dir.clone());
+        let pricing_service = self
+            .pricing_service
+            .unwrap_or_else(|| pricing_catalog::PricingService::new(self.home_dir.clone()));
         pricing_service.spawn_background_refresh();
         let device_usage_router = match (managed_profiles, crate::bootstrap::usage_statistics_no_backup(), self.host_requests.clone()) {
             (true, Some(no_backup), Some(host)) if host.has_android_binding() =>

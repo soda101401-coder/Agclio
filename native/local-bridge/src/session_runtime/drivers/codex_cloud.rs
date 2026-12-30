@@ -529,6 +529,7 @@ pub(crate) fn apply_cloud_jsonl_event(
                             output_tokens,
                             cached_input_tokens: cached,
                             total_tokens: input_tokens.saturating_add(output_tokens),
+                            ..UsageSummary::default()
                         },
                     },
                 );

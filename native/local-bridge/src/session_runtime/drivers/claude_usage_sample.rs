@@ -76,6 +76,163 @@ fn native_uuid(id: &str) -> Option<String> {
     .then(|| id.to_ascii_lowercase())
 }
 
+/// Projects Claude Code `result` telemetry into cumulative `UsageSummary`, per-turn
+/// `SessionMessage.meta["turnUsage"]`, and per-model `ContextWindowState` when reported.
+pub(crate) fn project_result_telemetry(
+    snapshot: Option<&crate::session_runtime::types::SessionSnapshot>,
+    ev: &Value,
+    pricing: Option<&crate::services::pricing_catalog::PricingService>,
+) -> (
+    Option<crate::session_runtime::types::UsageSummary>,
+    Option<crate::session_runtime::types::SessionMessage>,
+    Option<crate::session_runtime::types::ContextWindowState>,
+) {
+    use crate::session_runtime::{
+        turn_telemetry::{
+            active_model_from_snapshot, build_turn_usage_json, merge_turn_usage_into_meta,
+            TurnUsageInput,
+        },
+        types::{now_ms, ContextWindowState, ProviderId, UsageSummary},
+    };
+
+    let usage_obj = ev["usage"].as_object();
+    let input = usage_obj
+        .and_then(|u| u.get("input_tokens"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let output = usage_obj
+        .and_then(|u| u.get("output_tokens"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let cached = usage_obj
+        .and_then(|u| u.get("cache_read_input_tokens"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let cache_write = usage_obj
+        .and_then(|u| u.get("cache_creation_input_tokens"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let duration_ms = ev["duration_ms"].as_u64().filter(|&v| v > 0);
+    let num_turns = ev["num_turns"].as_u64().filter(|&v| v > 0).unwrap_or(1) as u32;
+    let total_cost_usd = ev["total_cost_usd"]
+        .as_f64()
+        .filter(|v| v.is_finite() && *v >= 0.0);
+
+    // Extract active model & contextWindow from modelUsage if present.
+    let mut model_from_usage: Option<String> = None;
+    let mut context_window: Option<u64> = None;
+    if let Some(mu) = ev["modelUsage"].as_object() {
+        for (model_id, entry) in mu {
+            if model_from_usage.is_none() && !model_id.trim().is_empty() {
+                model_from_usage = Some(model_id.clone());
+            }
+            if let Some(cw) = entry["contextWindow"].as_u64().filter(|&v| v > 0) {
+                context_window = Some(context_window.map_or(cw, |cur| cur.max(cw)));
+            }
+        }
+    }
+    let model = snapshot
+        .and_then(active_model_from_snapshot)
+        .or(model_from_usage);
+
+    let turn_total = input
+        .saturating_add(output)
+        .saturating_add(cached)
+        .saturating_add(cache_write);
+    let has_tokens = turn_total > 0;
+
+    let next_usage = if has_tokens || total_cost_usd.is_some() {
+        let prev = snapshot.map(|s| &s.usage);
+        let prev_in = prev.map_or(0, |u| u.input_tokens);
+        let prev_out = prev.map_or(0, |u| u.output_tokens);
+        let prev_cached = prev.map_or(0, |u| u.cached_input_tokens);
+        let prev_cw = prev.map_or(0, |u| u.cache_write_input_tokens);
+        let prev_dur = prev.map_or(0, |u| u.total_duration_ms);
+        let prev_req = prev.map_or(0, |u| u.total_requests);
+        let cum_in = prev_in.saturating_add(input);
+        let cum_out = prev_out.saturating_add(output);
+        let cum_cached = prev_cached.saturating_add(cached);
+        let cum_cw = prev_cw.saturating_add(cache_write);
+        let cum_total = cum_in
+            .saturating_add(cum_out)
+            .saturating_add(cum_cached)
+            .saturating_add(cum_cw);
+        Some(UsageSummary {
+            input_tokens: cum_in,
+            output_tokens: cum_out,
+            cached_input_tokens: cum_cached,
+            total_tokens: cum_total,
+            cache_write_input_tokens: cum_cw,
+            reasoning_tokens: prev.map_or(0, |u| u.reasoning_tokens),
+            total_duration_ms: prev_dur.saturating_add(duration_ms.unwrap_or(0)),
+            total_requests: prev_req.saturating_add(num_turns),
+            cost_usd: total_cost_usd.or_else(|| prev.and_then(|u| u.cost_usd)),
+            cost_currency: total_cost_usd
+                .map(|_| "USD".to_owned())
+                .or_else(|| prev.and_then(|u| u.cost_currency.clone())),
+            cost_estimated: total_cost_usd.is_none() && prev.is_some_and(|u| u.cost_estimated),
+            quota_delta_label: prev.and_then(|u| u.quota_delta_label.clone()),
+        })
+    } else {
+        None
+    };
+
+    let updated_msg = if has_tokens || duration_ms.is_some() {
+        snapshot
+            .and_then(|s| s.messages.iter().rev().find(|m| m.role == "assistant").cloned())
+            .map(|mut msg| {
+                // Claude's `total_cost_usd` is cumulative for the stream; compute single-turn
+                // delta against previous session cost when available, else let PricingService estimate.
+                let prev_cost = snapshot.and_then(|s| s.usage.cost_usd);
+                let turn_native_cost = match (total_cost_usd, prev_cost) {
+                    (Some(cur), Some(prev)) if cur >= prev => Some(cur - prev).filter(|&d| d > 0.0),
+                    (Some(cur), None) => Some(cur),
+                    _ => None,
+                };
+                let input_stats = TurnUsageInput {
+                    input_tokens: input,
+                    output_tokens: output,
+                    reasoning_tokens: 0,
+                    cached_tokens: cached,
+                    cache_creation_tokens: cache_write,
+                    total_tokens: turn_total,
+                    model: model.clone(),
+                    duration_ms,
+                    request_count: num_turns,
+                    native_cost_usd: turn_native_cost,
+                    cost_currency: turn_native_cost.map(|_| "USD".to_owned()),
+                    updated_at_ms: now_ms(),
+                    ..TurnUsageInput::default()
+                };
+                let tu = build_turn_usage_json(pricing, ProviderId::Claude, &input_stats);
+                merge_turn_usage_into_meta(&mut msg.meta, tu);
+                if let Some(ms) = duration_ms {
+                    msg.meta["responseDurationMs"] = serde_json::json!(ms);
+                }
+                msg
+            })
+    } else {
+        None
+    };
+
+    let next_ctx = context_window.map(|cw| {
+        let existing = snapshot.map(|s| &s.context_state);
+        let used = existing
+            .map(|c| c.used_tokens)
+            .filter(|&u| u > 0)
+            .unwrap_or_else(|| input.saturating_add(cached).saturating_add(cache_write));
+        ContextWindowState {
+            used_tokens: used,
+            max_tokens: cw,
+            percent: (used > 0).then(|| ((used as f64 / cw as f64) * 100.0).clamp(0.0, 100.0) as f32),
+            model_id: model,
+            max_tokens_estimated: false,
+        }
+    });
+
+    (next_usage, updated_msg, next_ctx)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

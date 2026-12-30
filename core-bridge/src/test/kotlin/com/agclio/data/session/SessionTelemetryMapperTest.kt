@@ -1,0 +1,153 @@
+package com.agclio.data.session
+
+import com.agclio.domain.model.MetricSource
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SessionTelemetryMapperTest {
+
+    @Test
+    fun mapsPerTurnUsageCostAndQuotaDeltaOntoChatMessage() {
+        val message = SessionMessage(
+            id = "m-1",
+            role = "assistant",
+            text = "Completed analysis",
+            turnId = "turn-1",
+            meta = buildJsonObject {
+                put("replyFinal", true)
+                put("responseDurationMs", 12_500L)
+                put("turnUsage", buildJsonObject {
+                    put("inputTokens", 4_200L)
+                    put("outputTokens", 850L)
+                    put("reasoningTokens", 300L)
+                    put("cachedTokens", 12_600L)
+                    put("cacheCreationTokens", 100L)
+                    put("totalTokens", 18_050L)
+                    put("model", "gpt-5.4")
+                    put("durationMs", 12_500L)
+                    put("tokensPerSecond", 92.0)
+                    put("requestCount", 2)
+                    put("costUsd", 0.0425)
+                    put("costCurrency", "USD")
+                    put("costEstimated", true)
+                    put("costDetail", "≈¥0.3060")
+                    put("quotaDeltaLabel", "5h -1.2% · 7d -0.3%")
+                    put("updatedAtMs", 1_700_000_000_000L)
+                })
+            },
+            updatedAtMs = 1_700_000_000_000L,
+        )
+
+        val chat = message.toChatMessage("conv-1", provider = ProviderId.CODEX)
+        val usage = chat.tokenUsage
+        assertNotNull(usage)
+        assertEquals(4_200, usage!!.promptTokens)
+        assertEquals(850, usage.outputTokens)
+        assertEquals(300, usage.reasoningTokens)
+        assertEquals(12_600, usage.cachedTokens)
+        assertEquals(100, usage.cacheCreationTokens)
+        assertEquals("gpt-5.4", usage.model)
+        assertEquals(0.0425, usage.costUsd!!, 1e-6)
+        assertEquals("USD", usage.costCurrency)
+        assertTrue(usage.isEstimated)
+        assertEquals("≈¥0.3060", usage.costDetail)
+        assertEquals("5h -1.2% · 7d -0.3%", usage.quotaDeltaLabel)
+        assertEquals(92.0, usage.tokensPerSecond!!, 1e-6)
+        assertEquals(12_500L, chat.responseDurationMs)
+        assertEquals("gpt-5.4", chat.modelId)
+        assertNotNull(chat.turnUsage)
+        assertEquals("turn-1", chat.turnUsage!!.turnId)
+    }
+
+    @Test
+    fun mapsCumulativeSessionUsageAndPerModelContextWindow() {
+        val snap = SessionSnapshot(
+            key = SessionKey("default", ProviderId.CODEX, "conv-2"),
+            messages = listOf(
+                SessionMessage(
+                    id = "m-1",
+                    role = "assistant",
+                    text = "Reply 1",
+                    turnId = "t-1",
+                    meta = buildJsonObject {
+                        put("turnUsage", buildJsonObject {
+                            put("inputTokens", 1_000L)
+                            put("outputTokens", 400L)
+                            put("reasoningTokens", 100L)
+                            put("cachedTokens", 3_000L)
+                            put("totalTokens", 4_500L)
+                            put("model", "gpt-5.4")
+                            put("durationMs", 5_000L)
+                            put("costUsd", 0.015)
+                            put("costCurrency", "USD")
+                            put("costEstimated", true)
+                            put("quotaDeltaLabel", "5h -0.8%")
+                        })
+                    },
+                    updatedAtMs = 100L,
+                )
+            ),
+            contextState = ContextWindowState(
+                usedTokens = 45_000L,
+                maxTokens = 272_000L,
+                percent = 16.54f,
+                modelId = "gpt-5.4",
+                maxTokensEstimated = true,
+            ),
+            usage = UsageSummary(
+                inputTokens = 1_000L,
+                outputTokens = 400L,
+                cachedInputTokens = 3_000L,
+                totalTokens = 4_500L,
+                reasoningTokens = 100L,
+                totalDurationMs = 5_000L,
+                totalRequests = 1,
+                costUsd = 0.015,
+                costCurrency = "USD",
+                costEstimated = true,
+                quotaDeltaLabel = "5h -0.8%",
+            ),
+            updatedAtMs = 100L,
+        )
+
+        val ctx = snap.toContextWindowState()
+        assertEquals(45_000, ctx.currentTokens.value)
+        assertEquals(272_000, ctx.maxContextTokens.value)
+        assertEquals(MetricSource.ESTIMATED, ctx.maxContextTokens.source)
+        assertEquals("gpt-5.4", ctx.modelId)
+
+        val summary = snap.toSessionUsageSummary()
+        assertEquals(1_000L, summary.totalInputTokens)
+        assertEquals(400L, summary.totalOutputTokens)
+        assertEquals(100L, summary.totalReasoningTokens)
+        assertEquals(3_000L, summary.totalCacheReadTokens)
+        assertEquals(4_500L, summary.totalTokens)
+        assertEquals(5_000L, summary.totalDurationMs)
+        assertEquals(0.015, summary.totalCostUsd!!, 1e-6)
+        assertEquals("5h -0.8%", summary.quotaDeltaLabel)
+        assertEquals(MetricSource.ESTIMATED, summary.source)
+        assertEquals(1, summary.modelRecords.size)
+        assertEquals("gpt-5.4", summary.modelRecords[0].modelId)
+    }
+
+    @Test
+    fun fallsBackToSelectedModelWindowWhenSnapshotHasNoMaxTokensYet() {
+        val snap = SessionSnapshot(
+            key = SessionKey("default", ProviderId.CLAUDE, "conv-3"),
+            contextState = ContextWindowState(usedTokens = 10_000L, maxTokens = 0L),
+            updatedAtMs = 200L,
+        )
+        val ctx = snap.toContextWindowState(fallbackModelId = "claude-opus-4-6", fallbackMaxTokens = 200_000)
+        assertEquals(10_000, ctx.currentTokens.value)
+        assertEquals(200_000, ctx.maxContextTokens.value)
+        assertEquals(MetricSource.ESTIMATED, ctx.maxContextTokens.source)
+        assertEquals("claude-opus-4-6", ctx.modelId)
+        assertEquals(0.05f, ctx.usageFraction!!, 0.001f)
+    }
+}

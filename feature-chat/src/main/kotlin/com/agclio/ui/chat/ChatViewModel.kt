@@ -369,23 +369,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), ChatSessionChrome())
 
 
-    val activeReportedUsage = focusedRustSnapshots.map { snapshot ->
-        snapshot?.usage?.let { usage ->
-            val input = usage.inputTokens.takeIf { it > 0L }
-            val output = usage.outputTokens.takeIf { it > 0L }
-            val cached = usage.cachedInputTokens.takeIf { it > 0L }
-            if (input == null && output == null && cached == null) null
-            else ReportedTokenUsage(input, output, cached)
-        }
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), null)
-
-    val activeContextState = combine(
-        focusedRustSnapshots,
-        store.currentConversation,
-    ) { snapshot, conversation ->
-        snapshot?.takeIf { it.key == chatSessionKeyFor(conversation) }?.toContextWindowState()
-            ?: ContextWindowState.EMPTY
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), ContextWindowState.EMPTY)
+    // Structured SessionUsageSummary is authoritative on Rust SessionRuntime; only fall back
+    // to opaque ReportedTokenUsage if a snapshot has raw counts without a structured summary.
+    val activeReportedUsage: StateFlow<ReportedTokenUsage?> = MutableStateFlow(null)
 
     val activeSessionUsage: StateFlow<SessionUsageSummary> = combine(
         focusedRustSnapshots,
@@ -460,6 +446,27 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
     } },
         acpFallback = false, acpRust = { _, rust -> rust.isRefreshingModels }, started = SharingStarted.WhileSubscribed(5_000))
     val selectedModelId = routed(AgentChatBackend::selectedModelId, acpFallback = "", acpControls = { it.modelId })
+    val activeContextState = combine(
+        focusedRustSnapshots,
+        store.currentConversation,
+        selectedModelId,
+        availableModels,
+    ) { snapshot, conversation, activeModelId, models ->
+        val matched = snapshot?.takeIf { it.key == chatSessionKeyFor(conversation) }
+        val effectiveModel = activeModelId.ifBlank { conversation?.modelId.orEmpty() }
+        val modelWindow = models.firstOrNull {
+            it.id.equals(effectiveModel, ignoreCase = true) ||
+                it.id.substringAfterLast('/').equals(effectiveModel.substringAfterLast('/'), ignoreCase = true)
+        }?.nativeMaxTokens?.takeIf { it > 0 }
+        when {
+            matched != null -> matched.toContextWindowState(effectiveModel, modelWindow)
+            modelWindow != null -> ContextWindowState(
+                maxContextTokens = com.agclio.domain.model.MetricValue.estimated(modelWindow),
+                modelId = effectiveModel.takeIf { it.isNotBlank() },
+            )
+            else -> ContextWindowState.EMPTY
+        }
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), ContextWindowState.EMPTY)
     override val currentModelDisplayName: StateFlow<String> = buildCurrentModelDisplayNameFlow()
     val preferredModelName = agyBackend.preferredModelName
     internal val focusedClaudeAccount = combine(

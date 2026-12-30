@@ -54,6 +54,8 @@ pub struct ModelTokenRates {
     pub cache_write_per_million: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_per_million: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -96,6 +98,16 @@ impl ModelPricingSnapshot {
             }
         }
         self.bare_rates.get(&norm).cloned()
+    }
+
+    pub(crate) fn resolve_context_window(
+        &self,
+        model: &str,
+        provider_hint: Option<&str>,
+    ) -> Option<u64> {
+        self.resolve(model, provider_hint)?
+            .context_window
+            .filter(|&v| v > 0)
     }
 
     /// Computes 5-dimension disjoint equivalent API USD cost; returns `None` if model is unknown.
@@ -189,6 +201,52 @@ impl PricingService {
             .unwrap_or_else(|e| e.into_inner())
             .pricing
             .clone()
+    }
+
+    pub(crate) fn usd_to_cny(&self) -> Option<f64> {
+        self.state
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .fx
+            .usd_to_cny
+            .filter(|v| v.is_finite() && *v > 0.0)
+    }
+
+    pub(crate) fn resolve_context_window(
+        &self,
+        model: &str,
+        provider_hint: Option<&str>,
+    ) -> Option<u64> {
+        self.state
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .pricing
+            .resolve_context_window(model, provider_hint)
+    }
+
+    pub(crate) fn estimate_cost_usd(
+        &self,
+        provider: &str,
+        model: Option<&str>,
+        uncached_input: u64,
+        visible_output: u64,
+        reasoning_output: u64,
+        cache_read_input: u64,
+        cache_write_input: u64,
+    ) -> Option<f64> {
+        self.state
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .pricing
+            .estimate_cost_usd(
+                provider,
+                model,
+                uncached_input,
+                visible_output,
+                reasoning_output,
+                cache_read_input,
+                cache_write_input,
+            )
     }
 
     pub(crate) fn is_stale(&self) -> bool {
@@ -622,6 +680,7 @@ mod tests {
                 cache_read_per_million: None,
                 cache_write_per_million: None,
                 reasoning_per_million: None,
+                context_window: None,
             },
         );
         pricing.updated_at_ms = now;

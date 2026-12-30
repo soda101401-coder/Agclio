@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 
 #[path = "codex_reply.rs"]
 mod reply;
+pub(crate) use reply::hydrate_rollout_telemetry;
 #[path = "codex_image_receipt.rs"]
 mod image_receipt;
 #[path = "codex_reasoning.rs"]

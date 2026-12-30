@@ -597,6 +597,7 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         }
         services.native_work = session_builder.native_work_admission();
         services.auth_catalog = Some(session_builder.auth_catalog());
+        services.pricing_service = session_builder.store().pricing_service().cloned();
         let host_requests_for_providers = services.host_requests.clone();
         if let Some(ref broker) = host_requests_for_providers {
             app = app.merge(broker.phone_model_routes(address));

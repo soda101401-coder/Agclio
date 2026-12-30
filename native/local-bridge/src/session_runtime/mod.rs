@@ -33,6 +33,7 @@ mod voice_worker_source;
 mod voice_worker_link;
 mod turn_receipts;
 mod turn_submission;
+pub(crate) mod turn_telemetry;
 mod title_generation;
 mod memory_jobs;
 mod memory_recall;
@@ -171,10 +172,14 @@ impl SessionRuntime {
     }
 
     pub fn builder_with_home(home_dir: std::path::PathBuf) -> SessionRuntimeBuilder {
+        let auth = auth_catalog::AuthCatalog::with_home_dir(home_dir.clone());
+        let pricing = crate::services::pricing_catalog::PricingService::new(home_dir.clone());
+        let store = SessionStore::with_home_dir(home_dir.clone())
+            .with_telemetry_services(Some(pricing), Some(auth.clone()));
         SessionRuntimeBuilder {
-            store: SessionStore::with_home_dir(home_dir.clone()),
+            store,
             drivers: HashMap::new(),
-            auth: auth_catalog::AuthCatalog::with_home_dir(home_dir.clone()),
+            auth,
             at_rest_controls: at_rest_catalog::AtRestControlCatalog::with_home_dir(home_dir.clone()),
             provider_defaults: provider_defaults::ProviderDefaultsStore::with_home_dir(home_dir.clone()),
             shutdown: None,

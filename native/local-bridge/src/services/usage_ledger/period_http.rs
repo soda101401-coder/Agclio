@@ -378,6 +378,7 @@ mod tests {
                 cache_read_per_million: None,
                 cache_write_per_million: None,
                 reasoning_per_million: None,
+                context_window: None,
             },
         );
         let pricing = ModelPricingSnapshot {

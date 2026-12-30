@@ -71,6 +71,7 @@
     <string name="reply_usage_cache_read">Cache read</string>
     <string name="reply_usage_cache_write">Cache write</string>
     <string name="reply_usage_cost">Cost</string>
+    <string name="reply_usage_api_equiv_cost">Equivalent API cost</string>
     <string name="reply_usage_quota_consumption">Quota consumption</string>
     <string name="reply_usage_balance_change">Pricing basis</string>
     <string name="reply_usage_cache_share">Cache hit rate</string>

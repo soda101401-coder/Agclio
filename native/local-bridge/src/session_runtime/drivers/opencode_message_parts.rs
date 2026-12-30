@@ -268,13 +268,97 @@ pub(super) fn emit_usage_and_context(store: &SessionStore, key: &SessionKey, tok
         .or_else(|| container["window"]["max"].as_u64())
         .unwrap_or(existing_max);
 
-    if let Some((input, output, cached, ctx_used)) = extract_token_tuple(tokens) {
+    if let Some((input, _combined_out, cached, ctx_used)) = extract_token_tuple(tokens) {
+        let visible_out = tokens["output"].as_u64().unwrap_or(0);
+        let reasoning = tokens["reasoning"].as_u64().unwrap_or(0);
+        let cache_write = tokens["cache"]["write"]
+            .as_u64()
+            .or_else(|| tokens["cacheWrite"].as_u64())
+            .unwrap_or(0);
+        let step_cost = container["cost"]
+            .as_f64()
+            .filter(|v| v.is_finite() && *v > 0.0);
+        let model = container["modelID"]
+            .as_str()
+            .or_else(|| container["model"]["id"].as_str())
+            .map(str::to_owned)
+            .or_else(|| existing.as_ref().and_then(crate::session_runtime::turn_telemetry::active_model_from_snapshot));
+        let step_total = input
+            .saturating_add(visible_out)
+            .saturating_add(reasoning)
+            .saturating_add(cached)
+            .saturating_add(cache_write);
+
+        let target_msg_id = container["messageID"]
+            .as_str()
+            .or_else(|| container["assistantMessageID"].as_str())
+            .or_else(|| container["id"].as_str());
+        if let Some(mut msg) = existing.as_ref().and_then(|s| {
+            target_msg_id
+                .and_then(|mid| s.messages.iter().rev().find(|m| m.id == mid).cloned())
+                .or_else(|| s.messages.iter().rev().find(|m| m.role == "assistant").cloned())
+        }) {
+            let prev_tu = &msg.meta["turnUsage"];
+            let turn_in = prev_tu["inputTokens"].as_u64().unwrap_or(0).saturating_add(input);
+            let turn_out = prev_tu["outputTokens"].as_u64().unwrap_or(0).saturating_add(visible_out);
+            let turn_reas = prev_tu["reasoningTokens"].as_u64().unwrap_or(0).saturating_add(reasoning);
+            let turn_cached = prev_tu["cachedTokens"].as_u64().unwrap_or(0).saturating_add(cached);
+            let turn_cw = prev_tu["cacheCreationTokens"].as_u64().unwrap_or(0).saturating_add(cache_write);
+            let turn_req = prev_tu["requestCount"].as_u64().unwrap_or(0).saturating_add(1) as u32;
+            let prev_cost = prev_tu["costUsd"]
+                .as_f64()
+                .filter(|_| prev_tu["costEstimated"].as_bool() != Some(true));
+            let combined_native_cost = match (prev_cost, step_cost) {
+                (Some(a), Some(b)) => Some(a + b),
+                (Some(a), None) => Some(a),
+                (None, Some(b)) => Some(b),
+                (None, None) => None,
+            };
+            let turn_input = crate::session_runtime::turn_telemetry::TurnUsageInput {
+                input_tokens: turn_in,
+                output_tokens: turn_out,
+                reasoning_tokens: turn_reas,
+                cached_tokens: turn_cached,
+                cache_creation_tokens: turn_cw,
+                total_tokens: turn_in
+                    .saturating_add(turn_out)
+                    .saturating_add(turn_reas)
+                    .saturating_add(turn_cached)
+                    .saturating_add(turn_cw),
+                model: model.clone(),
+                request_count: turn_req,
+                native_cost_usd: combined_native_cost,
+                cost_currency: combined_native_cost.map(|_| "USD".to_owned()),
+                updated_at_ms: now_ms(),
+                ..Default::default()
+            };
+            let tu = crate::session_runtime::turn_telemetry::build_turn_usage_json(
+                store.pricing_service(),
+                crate::session_runtime::types::ProviderId::Opencode,
+                &turn_input,
+            );
+            crate::session_runtime::turn_telemetry::merge_turn_usage_into_meta(&mut msg.meta, tu);
+            store.apply_delta(key, SessionDelta::MessageUpsert { message: msg });
+        }
+
         let prev = existing.as_ref().map(|s| &s.usage);
         let input_tokens = prev.map_or(0, |u| u.input_tokens).saturating_add(input);
-        let output_tokens = prev.map_or(0, |u| u.output_tokens).saturating_add(output);
+        let output_tokens = prev.map_or(0, |u| u.output_tokens).saturating_add(visible_out);
+        let reasoning_tokens = prev.map_or(0, |u| u.reasoning_tokens).saturating_add(reasoning);
         let cached_input_tokens = prev
             .map_or(0, |u| u.cached_input_tokens)
             .saturating_add(cached);
+        let cache_write_input_tokens = prev
+            .map_or(0, |u| u.cache_write_input_tokens)
+            .saturating_add(cache_write);
+        let prev_total = prev.map_or(0, |u| u.total_tokens);
+        let total_tokens = prev_total.saturating_add(step_total);
+        let next_cost = match (prev.and_then(|u| u.cost_usd.filter(|_| !u.cost_estimated)), step_cost) {
+            (Some(a), Some(b)) => Some(a + b),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        };
         store.apply_delta(
             key,
             SessionDelta::UsageUpdated {
@@ -282,7 +366,15 @@ pub(super) fn emit_usage_and_context(store: &SessionStore, key: &SessionKey, tok
                     input_tokens,
                     output_tokens,
                     cached_input_tokens,
-                    total_tokens: input_tokens.saturating_add(output_tokens),
+                    total_tokens,
+                    cache_write_input_tokens,
+                    reasoning_tokens,
+                    total_duration_ms: prev.map_or(0, |u| u.total_duration_ms),
+                    total_requests: prev.map_or(0, |u| u.total_requests).saturating_add(1),
+                    cost_usd: next_cost,
+                    cost_currency: next_cost.map(|_| "USD".to_owned()),
+                    cost_estimated: false,
+                    quota_delta_label: prev.and_then(|u| u.quota_delta_label.clone()),
                 },
             },
         );
@@ -295,6 +387,8 @@ pub(super) fn emit_usage_and_context(store: &SessionStore, key: &SessionKey, tok
                         used_tokens: ctx_used,
                         max_tokens,
                         percent,
+                        model_id: model,
+                        max_tokens_estimated: false,
                     },
                 },
             );
@@ -316,6 +410,7 @@ pub(super) fn emit_usage_and_context(store: &SessionStore, key: &SessionKey, tok
                     used_tokens,
                     max_tokens,
                     percent,
+                    ..Default::default()
                 },
             },
         );

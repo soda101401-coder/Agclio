@@ -109,7 +109,35 @@ pub(super) fn project_legacy_event(store: &SessionStore, key: &SessionKey, ev: &
             let input = ev["inputTokens"].as_u64().unwrap_or(0);
             let output = ev["outputTokens"].as_u64().unwrap_or(0);
             let cached = ev["cachedInputTokens"].as_u64().unwrap_or(0);
-            let total = ev["totalTokens"].as_u64().unwrap_or(input + output);
+            let reasoning = ev["reasoningTokens"].as_u64().unwrap_or(0);
+            let total = ev["totalTokens"].as_u64().unwrap_or(input + output + reasoning);
+            if let Some(mut msg) = store
+                .inspect_snapshot(key, |s| s.messages.iter().rev().find(|m| m.role == "assistant").cloned())
+                .flatten()
+            {
+                let turn_in = crate::session_runtime::turn_telemetry::TurnUsageInput {
+                    input_tokens: input,
+                    output_tokens: output,
+                    reasoning_tokens: reasoning,
+                    cached_tokens: cached,
+                    total_tokens: total,
+                    model: ev["model"].as_str().map(str::to_owned).or_else(|| {
+                        store
+                            .inspect_snapshot(key, crate::session_runtime::turn_telemetry::active_model_from_snapshot)
+                            .flatten()
+                    }),
+                    request_count: 1,
+                    updated_at_ms: now_ms(),
+                    ..Default::default()
+                };
+                let tu = crate::session_runtime::turn_telemetry::build_turn_usage_json(
+                    store.pricing_service(),
+                    key.provider,
+                    &turn_in,
+                );
+                crate::session_runtime::turn_telemetry::merge_turn_usage_into_meta(&mut msg.meta, tu);
+                store.apply_delta(key, SessionDelta::MessageUpsert { message: msg });
+            }
             store.apply_delta(
                 key,
                 SessionDelta::UsageUpdated {
@@ -118,6 +146,8 @@ pub(super) fn project_legacy_event(store: &SessionStore, key: &SessionKey, ev: &
                         output_tokens: output,
                         cached_input_tokens: cached,
                         total_tokens: total,
+                        reasoning_tokens: reasoning,
+                        ..UsageSummary::default()
                     },
                 },
             );
@@ -129,6 +159,7 @@ pub(super) fn project_legacy_event(store: &SessionStore, key: &SessionKey, ev: &
                             used_tokens: total,
                             max_tokens,
                             percent: Some(((total as f64 / max_tokens as f64) * 100.0) as f32),
+                            ..Default::default()
                         },
                     },
                 );

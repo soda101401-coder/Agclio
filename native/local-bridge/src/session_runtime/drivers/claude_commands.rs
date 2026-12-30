@@ -1341,6 +1341,7 @@ impl ProviderDriver for ClaudeDriver {
                                     used_tokens: total,
                                     max_tokens: max,
                                     percent: Some(pct),
+                                    ..Default::default()
                                 },
                             },
                         );

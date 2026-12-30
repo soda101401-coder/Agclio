@@ -385,7 +385,14 @@ private fun ContextWindowDetails(contextState: ContextWindowState, numberFormat:
             val unknownLabel = stringResource(R.string.chat_telemetry_unknown)
             val estimatedSuffix = stringResource(R.string.chat_telemetry_estimated_suffix)
             CleanStatRow(stringResource(R.string.chat_telemetry_current_usage), contextState.currentTokens.value?.let { "${numberFormat.format(it)} tokens" } ?: unknownLabel)
-            CleanStatRow(stringResource(R.string.chat_telemetry_model_capacity), contextState.maxContextTokens.value?.takeIf { it > 0 }?.let { "${numberFormat.format(it)} tokens" } ?: unknownLabel)
+            CleanStatRow(
+                stringResource(R.string.chat_telemetry_model_capacity),
+                contextState.maxContextTokens.value?.takeIf { it > 0 }?.let { max ->
+                    val suffix = if (contextState.maxContextTokens.source == MetricSource.ESTIMATED) estimatedSuffix else ""
+                    val modelTag = contextState.modelId?.takeIf { it.isNotBlank() }?.let { "${shortModelName(it)} · " }.orEmpty()
+                    "$modelTag${numberFormat.format(max)} tokens$suffix"
+                } ?: unknownLabel
+            )
             CleanStatRow(
                 stringResource(R.string.chat_telemetry_auto_compaction_threshold),
                 contextState.autoCompactionThresholdTokens.value?.takeIf { it > 0 }?.let { th ->
@@ -489,7 +496,8 @@ private fun SessionCumulativeBody(
                         CleanStatRow(stringResource(R.string.chat_telemetry_total_requests), stringResource(R.string.chat_telemetry_count_times, totalRequests))
                     }
                     totalCostUsd?.takeIf { it > 0.0 }?.let { c ->
-                        CleanStatRow(stringResource(R.string.chat_telemetry_total_cost), formatTelemetryCost(c, totalCostCurrency))
+                        val prefix = if (sessionUsage.source == MetricSource.ESTIMATED) "≈" else ""
+                        CleanStatRow(stringResource(R.string.chat_telemetry_total_cost), prefix + formatTelemetryCost(c, totalCostCurrency))
                     }
                     sessionQuotaDelta?.let { delta ->
                         CleanStatRow(stringResource(R.string.chat_telemetry_total_quota_delta), delta)

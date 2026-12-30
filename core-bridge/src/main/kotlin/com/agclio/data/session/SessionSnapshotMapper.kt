@@ -23,9 +23,6 @@ import com.agclio.domain.model.ContextWindowState
 import com.agclio.domain.model.Conversation
 import com.agclio.domain.model.ExecutionState
 import com.agclio.domain.model.MessageRole
-import com.agclio.domain.model.MetricSource
-import com.agclio.domain.model.MetricValue
-import com.agclio.domain.model.ModelUsageRecord
 import com.agclio.domain.model.SessionUsageSummary
 import com.agclio.domain.model.StructuredBlock
 import com.agclio.domain.model.ToolCall
@@ -231,6 +228,8 @@ fun SessionMessage.toChatMessage(
         }.distinct().singleOrNull()
     } else null
     val displayedAnswer = codexAsyncAnswerDisplay(provider)
+    val mappedTokenUsage = if (mappedRole == MessageRole.ASSISTANT) extractTurnUsage() else null
+    val mappedTurnUsage = extractTurnUsageStats(mappedTokenUsage)
     return ChatMessage(
         id = id,
         conversationId = conversationId,
@@ -241,8 +240,13 @@ fun SessionMessage.toChatMessage(
         structuredBlocks = mappedBlocks,
         isStreaming = streaming,
         isReplyFragment = isReplyFragment,
+        tokenUsage = mappedTokenUsage,
+        turnUsage = mappedTurnUsage,
+        modelId = mappedTokenUsage?.model ?: metaObj?.str("model"),
         responseDurationMs = if (mappedRole == MessageRole.ASSISTANT && !streaming && !isReplyFragment) {
-            metaObj?.long("responseDurationMs")?.takeIf { it > 0L } ?: observedDurationMs
+            metaObj?.long("responseDurationMs")?.takeIf { it > 0L }
+                ?: mappedTokenUsage?.durationMs?.takeIf { it > 0L }
+                ?: observedDurationMs
         } else null,
         createdAt = updatedAtMs,
         voiceLine = metaObj?.str("voiceLine"),
@@ -689,77 +693,13 @@ fun SessionSnapshot.toAgentRunSnapshot(): AgentRunSnapshot {
     )
 }
 
-fun SessionSnapshot.toContextWindowState(): ContextWindowState {
-    val compacting = isCompacting()
-    val reportedPercent = contextState.percent?.takeIf { it.isFinite() && it >= 0f }
-    if (!compacting && contextState.usedTokens <= 0L && contextState.maxTokens <= 0L && reportedPercent == null) {
-        return ContextWindowState.EMPTY
-    }
-    return ContextWindowState(
-        isCompacting = compacting,
-        currentTokens = if (contextState.usedTokens > 0L) {
-            MetricValue.exact(contextState.usedTokens.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(), updatedAtMs)
-        } else {
-            MetricValue.unknown()
-        },
-        maxContextTokens = if (contextState.maxTokens > 0L) {
-            MetricValue.exact(contextState.maxTokens.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(), updatedAtMs)
-        } else {
-            MetricValue.unknown()
-        },
-        updatedAtMs = updatedAtMs,
-        reportedUsagePercent = reportedPercent,
-    )
-}
+fun SessionSnapshot.toContextWindowState(
+    fallbackModelId: String = "",
+    fallbackMaxTokens: Int? = null,
+): ContextWindowState = projectContextWindowState(fallbackModelId, fallbackMaxTokens)
 
-private fun JsonObject.double(key: String): Double? =
-    (this[key] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }
-
-fun SessionSnapshot.toSessionUsageSummary(fallbackModelId: String = ""): SessionUsageSummary {
-    val extObj = nativeExt.objOrNull()
-    val costObj = extObj?.get("cost")?.objOrNull()
-    val costAmount = costObj?.double("amount")?.takeIf { it >= 0.0 }
-    val costCurrency = costObj?.str("currency")
-    if (
-        usage.totalTokens <= 0L &&
-        usage.inputTokens <= 0L &&
-        usage.outputTokens <= 0L &&
-        costAmount == null
-    ) {
-        return SessionUsageSummary.EMPTY
-    }
-    val modelId = configOptions.firstOrNull {
-        it.category.equals("model", ignoreCase = true) || it.id.equals("model", ignoreCase = true)
-    }?.value?.let { (it as? JsonPrimitive)?.contentOrNull }?.takeIf { it.isNotBlank() }
-        ?: extObj?.let { it.str("modelId") ?: it.str("model") }?.takeIf { it.isNotBlank() }
-        ?: fallbackModelId.takeIf { it.isNotBlank() }
-    val requestCount = messages.count { it.role.equals("assistant", ignoreCase = true) }.coerceAtLeast(1)
-    val modelRecords = modelId?.let { mid ->
-        listOf(
-            ModelUsageRecord(
-                modelId = mid,
-                requestCount = requestCount,
-                inputTokens = usage.inputTokens.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
-                outputTokens = usage.outputTokens.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
-                cacheReadTokens = usage.cachedInputTokens.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
-                costUsd = costAmount,
-            )
-        )
-    } ?: emptyList()
-    return SessionUsageSummary(
-        conversationId = key.conversationId,
-        totalInputTokens = usage.inputTokens,
-        totalOutputTokens = usage.outputTokens,
-        totalCacheReadTokens = usage.cachedInputTokens,
-        reportedTotalTokens = usage.totalTokens.takeIf { it > 0L },
-        totalRequests = requestCount,
-        totalCostUsd = costAmount,
-        costCurrency = costCurrency,
-        source = MetricSource.EXACT,
-        modelRecords = modelRecords,
-        updatedAtMs = updatedAtMs,
-    )
-}
+fun SessionSnapshot.toSessionUsageSummary(fallbackModelId: String = ""): SessionUsageSummary =
+    projectSessionUsageSummary(fallbackModelId)
 
 internal fun SessionSnapshot.projectChatMessages(): List<ChatMessage> {
     val agyApprovals = if (key.provider == ProviderId.AGY) pendingApprovals.associateBy(ApprovalItem::requestId) else null

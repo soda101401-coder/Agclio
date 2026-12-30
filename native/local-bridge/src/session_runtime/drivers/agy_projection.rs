@@ -677,6 +677,7 @@ fn project_agent_state_update(
                         used_tokens: used,
                         max_tokens,
                         percent: Some(((used as f64 / max_tokens as f64) * 100.0) as f32),
+                        ..Default::default()
                     },
                 },
             );

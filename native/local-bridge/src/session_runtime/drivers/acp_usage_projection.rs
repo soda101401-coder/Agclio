@@ -30,6 +30,7 @@ pub(super) fn project_usage(store: &SessionStore, key: &SessionKey, update: &Val
                     used_tokens: used,
                     max_tokens: size,
                     percent,
+                    ..Default::default()
                 },
             },
         );
@@ -86,6 +87,48 @@ pub(super) fn project_token_usage(store: &SessionStore, key: &SessionKey, update
     {
         return;
     }
+    let cache_write_input_tokens = usage
+        .get("cachedWriteTokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let reasoning_tokens = usage
+        .get("thoughtTokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let model = update
+        .get("model")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    if let Some(mut msg) = store
+        .inspect_snapshot(key, |s| s.messages.iter().rev().find(|m| m.role == "assistant").cloned())
+        .flatten()
+    {
+        let input = crate::session_runtime::turn_telemetry::TurnUsageInput {
+            input_tokens,
+            output_tokens,
+            reasoning_tokens,
+            cached_tokens: cached_input_tokens,
+            cache_creation_tokens: cache_write_input_tokens,
+            total_tokens,
+            model: model.clone().or_else(|| {
+                store
+                    .inspect_snapshot(key, crate::session_runtime::turn_telemetry::active_model_from_snapshot)
+                    .flatten()
+            }),
+            request_count: 1,
+            updated_at_ms: crate::session_runtime::types::now_ms(),
+            ..Default::default()
+        };
+        let tu = crate::session_runtime::turn_telemetry::build_turn_usage_json(
+            store.pricing_service(),
+            key.provider,
+            &input,
+        );
+        crate::session_runtime::turn_telemetry::merge_turn_usage_into_meta(&mut msg.meta, tu);
+        store.apply_delta(key, SessionDelta::MessageUpsert { message: msg });
+    }
     store.apply_delta(
         key,
         SessionDelta::UsageUpdated {
@@ -94,6 +137,9 @@ pub(super) fn project_token_usage(store: &SessionStore, key: &SessionKey, update
                 output_tokens,
                 cached_input_tokens,
                 total_tokens,
+                cache_write_input_tokens,
+                reasoning_tokens,
+                ..UsageSummary::default()
             },
         },
     );

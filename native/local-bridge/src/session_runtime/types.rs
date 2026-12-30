@@ -180,6 +180,10 @@ pub struct SessionMessage {
     pub updated_at_ms: i64,
 }
 
+fn is_false_bool(v: &bool) -> bool {
+    !*v
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ContextWindowState {
@@ -188,6 +192,12 @@ pub struct ContextWindowState {
     /// Canonical percentage in `0.0..=100.0` across all providers on the shared wire.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub percent: Option<f32>,
+    /// Active model ID associated with this context window capacity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
+    /// True when `max_tokens` was resolved from model catalog/pricing metadata rather than reported natively.
+    #[serde(default, skip_serializing_if = "is_false_bool")]
+    pub max_tokens_estimated: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -197,6 +207,22 @@ pub struct UsageSummary {
     pub output_tokens: u64,
     pub cached_input_tokens: u64,
     pub total_tokens: u64,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub cache_write_input_tokens: u64,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub reasoning_tokens: u64,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub total_duration_ms: u64,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub total_requests: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_usd: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_currency: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false_bool")]
+    pub cost_estimated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_delta_label: Option<String>,
 }
 
 /// First-class typed decision option on an `ApprovalItem`, aligned with

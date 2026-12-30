@@ -59,6 +59,7 @@ pub(crate) fn parse_opencode_messages(key: &SessionKey, items: &[Value]) -> Sess
             output_tokens: total_out,
             cached_input_tokens: total_cached,
             total_tokens: total_in.saturating_add(total_out),
+            ..UsageSummary::default()
         };
     }
     if latest_ctx > 0 {

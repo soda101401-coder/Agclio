@@ -451,6 +451,7 @@ mod tests {
                 cache_read_per_million: Some(0.3),
                 cache_write_per_million: Some(3.75),
                 reasoning_per_million: None,
+                context_window: None,
             },
         );
         let summary =

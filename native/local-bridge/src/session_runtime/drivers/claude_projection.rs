@@ -526,6 +526,7 @@ fn project_control_response(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: 
                     used_tokens: total,
                     max_tokens: max,
                     percent: Some(pct),
+                    ..Default::default()
                 },
             },
         );
@@ -542,27 +543,17 @@ fn project_rate_limit(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: &Value
 
 fn project_result(store: &ClaudeEventStore<'_>, key: &SessionKey, ev: &Value) {
     let is_error = ev["is_error"].as_bool().unwrap_or(false);
-    if let Some(usage) = ev["usage"].as_object() {
-        let input = usage.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
-        let output = usage
-            .get("output_tokens")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
-        let cached = usage
-            .get("cache_read_input_tokens")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
-        store.apply_delta(
-            key,
-            SessionDelta::UsageUpdated {
-                usage: UsageSummary {
-                    input_tokens: input,
-                    output_tokens: output,
-                    cached_input_tokens: cached,
-                    total_tokens: input + output,
-                },
-            },
-        );
+    let snap = store.snapshot(key);
+    let (next_usage, updated_msg, next_ctx) =
+        usage_sample::project_result_telemetry(snap.as_ref(), ev, store.store.pricing_service());
+    if let Some(message) = updated_msg {
+        store.apply_delta(key, SessionDelta::MessageUpsert { message });
+    }
+    if let Some(usage) = next_usage {
+        store.apply_delta(key, SessionDelta::UsageUpdated { usage });
+    }
+    if let Some(context_state) = next_ctx {
+        store.apply_delta(key, SessionDelta::ContextUpdated { context_state });
     }
     let options = build_config_options(store, key, ev);
     if !options.is_empty() {
