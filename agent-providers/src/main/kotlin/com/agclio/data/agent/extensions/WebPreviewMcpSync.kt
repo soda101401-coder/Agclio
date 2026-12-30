@@ -11,8 +11,6 @@ import kotlinx.serialization.json.JsonObject
 
 internal const val WEB_PREVIEW_MCP_NAME = WebPreviewMcp.SERVER_NAME
 
-private const val WEB_PREVIEW_BUILTIN_ID = "f418162530144069bc0b5933a3247ea2"
-
 private const val WEB_PREVIEW_PROJECTION_ID = "00000000000000000000000000000002"
 
 internal data class WebPreviewMcpEndpoint(

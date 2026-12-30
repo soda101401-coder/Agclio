@@ -37,12 +37,27 @@ data class SharedMcpTargetReceipt(val provider:String,val workspace:String?,val 
 data class SharedMcpBatchResult(val results:List<SharedMcpTargetReceipt>)
 data class SharedMcpImportResult(val completed:List<Pair<String,SharedMcpBatchResult>>,val uncertain:String?=null,val notAttempted:List<String> = emptyList(),val conflict:Boolean=false)
 
+internal const val WEB_PREVIEW_BUILTIN_ID = "f418162530144069bc0b5933a3247ea2"
 internal const val VIDEO_BUILTIN_ID = "faa251600787472fa5d342fbbf9c9643"
 internal const val NOVEL_BUILTIN_ID = "00158c259e5743aeb1b6a8dccce0509f"
 internal fun workflowBuiltinName(id:String,name:String):String? = when {
     id == VIDEO_BUILTIN_ID && name == "agclio-video" -> name
     id == NOVEL_BUILTIN_ID && name == "agclio-novel-memory" -> name
     else -> null
+}
+
+/** True for app-managed internal MCP endpoints that are auto-reconciled in the background. */
+fun isAppManagedBuiltinMcp(name: String, url: String = "", id: String = ""): Boolean {
+    if (workflowBuiltinName(id, name) != null) return true
+    if (id == WEB_PREVIEW_BUILTIN_ID && name == WEB_PREVIEW_MCP_NAME) return true
+    val loopback = url.startsWith("http://127.0.0.1:") || url.startsWith("http://localhost:")
+    if (loopback) {
+        if (name == WEB_PREVIEW_MCP_NAME && url.endsWith("/web-preview")) return true
+        if (name == AGCLIO_VIDEO_MCP_NAME && url.endsWith("/api/mcp/video")) return true
+        if (name == AGCLIO_NOVEL_MEMORY_MCP_NAME && url.endsWith("/api/mcp/novel-memory")) return true
+    }
+    return name in setOf(WEB_PREVIEW_MCP_NAME, AGCLIO_VIDEO_MCP_NAME, AGCLIO_NOVEL_MEMORY_MCP_NAME) ||
+        name == "agclio_${WEB_PREVIEW_MCP_NAME.take(12)}_${WEB_PREVIEW_BUILTIN_ID.take(12)}"
 }
 
 @Serializable
@@ -57,6 +72,7 @@ data class SharedMcpDefinition(
     val targetScopes: List<SharedMcpTargetScope> = emptyList()
 ) {
     val remote: Boolean get() = url.isNotBlank()
+    val isAppManagedBuiltin: Boolean get() = isAppManagedBuiltinMcp(name, url, id)
     /** Native MCP name shared by every provider; DSH accepts at most 32 characters. */
     val nativeName: String get() = workflowBuiltinName(id,name) ?: ("agclio_" + name.take(12) + "_" + id.take(12))
     /** Older long native names stay readable so existing native assignments remain attached. */

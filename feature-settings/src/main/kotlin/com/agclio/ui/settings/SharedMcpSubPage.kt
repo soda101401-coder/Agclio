@@ -223,11 +223,6 @@ internal fun SharedMcpContent(
                     val presets = listOf(
                         Triple("terminal", "/terminal", R.string.shared_mcp_terminal),
                         Triple("theme", "/theme", R.string.shared_mcp_theme),
-                        Triple(
-                            com.agclio.data.remote.AndroidLocalBridgeServer.WEB_PREVIEW_MCP_NAME,
-                            com.agclio.data.webpreview.WebPreviewMcp.PATH,
-                            R.string.shared_mcp_web_preview,
-                        ),
                     )
                     presets.forEach { (name, path, label) ->
                         DsActionItem(
@@ -260,7 +255,8 @@ internal fun SharedMcpContent(
         if(text.isNotBlank())DsHintBanner(text, tone=if(receipt.hasUnconfirmedTargets())DsStatusTone.WARNING else DsStatusTone.NEUTRAL)
     }
     val list = snapshot?.definitions.orEmpty().filterNot {
-        AndroidAutomationMcpPreset.isAppPreset(it.url, it.headers) ||
+        it.isAppManagedBuiltin ||
+            AndroidAutomationMcpPreset.isAppPreset(it.url, it.headers) ||
             it.name == AndroidAutomationMcpPreset.SERVER || it.name.equals("android", true)
     }
     if (list.isEmpty() && snapshot != null) {

@@ -124,6 +124,14 @@ internal fun McpSubScreen(
     var selectedServerName by remember { mutableStateOf<String?>(null) }
     var serverToEdit by remember { mutableStateOf<com.agclio.domain.model.McpServerSpec?>(null) }
     var serverToDelete by remember { mutableStateOf<String?>(null) }
+    val visibleServers = remember(mcpServers) {
+        mcpServers.filterNot { server ->
+            com.agclio.data.agent.extensions.isAppManagedBuiltinMcp(
+                server.name,
+                server.spec?.serverUrl.orEmpty(),
+            )
+        }
+    }
 
     // Successful operations are already reflected in server rows and loading state.
     // Do not show a second, floating success card or clear a concurrent error.
@@ -141,7 +149,7 @@ internal fun McpSubScreen(
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
             nativeStateNotice?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp)) }
-            if (!errorMessage.isNullOrBlank() && mcpServers.isNotEmpty()) {
+            if (!errorMessage.isNullOrBlank() && visibleServers.isNotEmpty()) {
                 DsHintBanner(
                     text = errorMessage,
                     icon = DsRoundedIcons.Warning,
@@ -152,14 +160,14 @@ internal fun McpSubScreen(
             }
 
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.settings_dialog_configured_servers, mcpServers.size.toString()),
+                Text(stringResource(R.string.settings_dialog_configured_servers, visibleServers.size.toString()),
                     style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
                 DsIconButton(icon = DsRoundedIcons.Add,
                     label = stringResource(R.string.settings_dialog_add_server),
                     onClick = { serverToEdit = null; showDialog = true })
             }
             // Empty / Error / Loading state
-            if (mcpServers.isEmpty()) {
+            if (visibleServers.isEmpty()) {
                 if (isLoading) {
                     DsGroupedCard(
                         containerColor = cardBg,
@@ -201,8 +209,8 @@ internal fun McpSubScreen(
                 )
                 // Slim server list rows: <= 2 lines (name + 1-line transport/status) + 1 right control (Switch).
                 // Raw command/URL, errors, OAuth panel, tools, and edit/delete actions live in the detail sheet.
-                DsSettingsGroup(mcpServers.size, containerColor = cardBg) { index ->
-                    val server = mcpServers[index]
+                DsSettingsGroup(visibleServers.size, containerColor = cardBg) { index ->
+                    val server = visibleServers[index]
                     val isSse = server.spec?.serverUrl?.isNotBlank() == true
                     val transportLabel = if (isSse) "HTTP" else stringResource(R.string.claude_settings_screen_stdio)
                     val statusLabel = mcpServerStatusLabel(server)
@@ -259,7 +267,6 @@ internal fun McpSubScreen(
                 val presets = listOf(
                     McpPreset(stringResource(R.string.shared_mcp_terminal), DsRoundedIcons.Terminal, QuotaGreen, localSpec("terminal_mcp", "/terminal")),
                     McpPreset(stringResource(R.string.shared_mcp_theme), DsRoundedIcons.Palette, AppColors.accentAlt, localSpec(bridge.THEME_MCP_NAME, "/theme")),
-                    McpPreset(stringResource(R.string.shared_mcp_web_preview), DsRoundedIcons.Globe, AppColors.accentTeal, localSpec(bridge.WEB_PREVIEW_MCP_NAME, "/web-preview")),
                     McpPreset("Stitch", DsRoundedIcons.Palette, AppColors.accentPink,
                         com.agclio.domain.model.McpServerSpec(serverName = "stitch", serverUrl = "https://stitch.googleapis.com/mcp", headers = mapOf("X-Goog-Api-Key" to "")))
                 )
@@ -296,7 +303,7 @@ internal fun McpSubScreen(
         }
     }
 
-    val detailServer = selectedServerName?.let { target -> mcpServers.firstOrNull { it.name == target } }
+    val detailServer = selectedServerName?.let { target -> visibleServers.firstOrNull { it.name == target } }
     if (detailServer != null) {
         McpServerDetailSheet(
             server = detailServer,

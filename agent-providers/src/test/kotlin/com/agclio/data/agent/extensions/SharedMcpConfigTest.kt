@@ -63,4 +63,11 @@ class SharedMcpConfigTest {
         assertTrue(matchesMcpConfig(expected, JsonObject(mapOf("command" to JsonPrimitive("server")))))
         assertFalse(matchesMcpConfig(expected, JsonObject(mapOf("command" to JsonPrimitive("other")))))
     }
+
+    @Test fun appManagedBuiltinMcpsAreIdentifiedForUiFiltering() {
+        assertTrue(SharedMcpDefinition("web_preview_mcp", url = "http://127.0.0.1:8769/web-preview", id = WEB_PREVIEW_BUILTIN_ID).isAppManagedBuiltin)
+        assertTrue(SharedMcpDefinition("agclio-novel-memory", url = "http://127.0.0.1:12121/api/mcp/novel-memory", id = NOVEL_BUILTIN_ID).isAppManagedBuiltin)
+        assertTrue(SharedMcpDefinition("agclio-video", url = "http://127.0.0.1:12121/api/mcp/video", id = VIDEO_BUILTIN_ID).isAppManagedBuiltin)
+        assertFalse(SharedMcpDefinition("github", url = "https://api.githubcopilot.com/mcp/").isAppManagedBuiltin)
+    }
 }
