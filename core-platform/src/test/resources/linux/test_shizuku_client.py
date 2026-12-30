@@ -9,16 +9,52 @@ import unittest
 from pathlib import Path
 
 
+def guest_client(guest_bin, socket_name):
+    source = Path(__file__).resolve().parents[3] / "main/assets/linux/shizuku"
+    script = guest_bin / "shizuku"
+    code = source.read_text().replace("@APP_UID@", str(os.getuid()))
+    # Exercise the actual executable entry point, not Python reading the
+    # source directly (which would silently bypass a broken shebang).
+    (guest_bin / "python3").symlink_to(sys.executable)
+    broken_env = guest_bin / "env"
+    broken_env.write_text(
+        "#!/bin/sh\nprintf \"env: cannot change root directory to 'python3': no such directory\\n\" >&2\nexit 1\n"
+    )
+    broken_env.chmod(0o700)
+    # Model the guest's broken absolute env interpreter if the old shebang
+    # is still present. The fixed production asset is unchanged by this.
+    code = code.replace("#!/usr/bin/env python3\n", f"#!{broken_env} python3\n", 1)
+    script.write_text(code.replace("agclio.shizuku.v1.", socket_name))
+    script.chmod(0o700)
+    env = os.environ.copy()
+    env["PATH"] = str(guest_bin)
+    return env
+
+
+class ShizukuLauncherTest(unittest.TestCase):
+    def test_help_reaches_python_with_broken_guest_env(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env = guest_client(Path(directory), "agclio.mock.launcher.")
+            result = subprocess.run(["shizuku", "--help"], env=env, capture_output=True, timeout=4)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(b"Usage: shizuku PROGRAM", result.stdout)
+        self.assertEqual(result.stderr, b"")
+
+    def test_invalid_args_reaches_python_and_keeps_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env = guest_client(Path(directory), "agclio.mock.launcher.")
+            result = subprocess.run(["shizuku", "-c"], env=env, capture_output=True, timeout=4)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"Expected one shell command after -c", result.stderr)
+
+
 class ShizukuClientTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.script = Path(tmp.name) / "shizuku"
-        source = Path(__file__).resolve().parents[3] / "main/assets/linux/shizuku"
         # Keep the mock separate even when running inside the real Agclio guest.
         name = "agclio.mock." + os.urandom(8).hex() + "."
-        code = source.read_text().replace("@APP_UID@", str(os.getuid()))
-        self.script.write_text(code.replace("agclio.shizuku.v1.", name))
+        self.env = guest_client(Path(tmp.name), name)
         self.socket = socket.socket(socket.AF_UNIX)
         self.addCleanup(self.socket.close)
         self.socket.settimeout(4)
@@ -26,7 +62,7 @@ class ShizukuClientTest(unittest.TestCase):
         self.socket.listen()
 
     def client(self, *args):
-        return subprocess.Popen([sys.executable, str(self.script), *args],
+        return subprocess.Popen(["shizuku", *args], env=self.env,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
     def exchange(self, args, response):

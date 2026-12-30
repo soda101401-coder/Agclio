@@ -1,4 +1,8 @@
-#!/usr/bin/env python3
+#!/bin/sh
+""":"
+# Resolve the existing guest Python via shell exec, not a multicall env applet.
+exec python3 "$0" "$@"
+":"""
 """Agclio local Android command client. Never connects to an IP address."""
 import os
 import shlex
