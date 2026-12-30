@@ -51,8 +51,10 @@ internal fun ExperimentalPhoneSettings() {
                 if (actual.scope.independent) R.string.phone_experiment_ready else R.string.phone_experiment_limited,
                 actual.scope.displayId, actual.scope.width, actual.scope.height,
             )
-            if (actual.scope.targetPackage.isBlank()) screen
-            else stringResource(R.string.phone_experiment_target, screen, actual.scope.targetPackage)
+            val target = actual.scope.targetPackage.ifBlank {
+                stringResource(R.string.phone_experiment_waiting_target)
+            }
+            stringResource(R.string.phone_experiment_target, screen, target)
         }
     }
 
@@ -94,7 +96,9 @@ private fun ExperimentalPhonePreview(scope: ExperimentalPhoneSession.Scope) {
             .clip(DsSquircleShape(AgclioDesign.radii.concentric(AgclioDesign.radii.cardGroup, padding))),
         contentAlignment = Alignment.Center,
     ) {
-        if (bitmap == null) {
+        if (bitmap == null && scope.targetPackage.isBlank()) {
+            DsHintBanner(text = stringResource(R.string.phone_experiment_waiting_target), icon = DsRoundedIcons.Monitor)
+        } else if (bitmap == null) {
             DsLoadingRow(stringResource(R.string.phone_background_waiting_frame))
         } else {
             val image = remember(bitmap) { bitmap.asImageBitmap() }

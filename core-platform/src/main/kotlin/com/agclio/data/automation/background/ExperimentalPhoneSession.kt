@@ -33,13 +33,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -89,13 +87,11 @@ object ExperimentalPhoneSession {
         val closed = AtomicBoolean()
         val frames = BackgroundDisplayFrames()
         val frameReader = BackgroundPhoneFrameReader()
-        val firstFrame = CompletableDeferred<Unit>()
         val displayRemoved = CompletableDeferred<Unit>()
         val released = CompletableDeferred<Unit>()
         @Volatile var scope: Scope? = null
         @Volatile var captureScope: Scope? = null
         @Volatile var display: Display? = null
-        var presentation: BackgroundPhonePresentation? = null
         var receiver: BroadcastReceiver? = null
         var displayListener: DisplayManager.DisplayListener? = null
         var shizukuDeath: Shizuku.OnBinderDeadListener? = null
@@ -262,16 +258,12 @@ object ExperimentalPhoneSession {
                     if (count > 0) requestPreview(run)
                 }
             }
-            // Draw our real non-focusable presentation until an actual Agent launch request.
-            val presentation = BackgroundPhonePresentation(app, display, displayId)
-            run.presentation = presentation
-            presentation.show()
-            withTimeout(FIRST_FRAME_TIMEOUT) { run.firstFrame.await() }
-            ensureActive(run)
-            mutableState.value = State.Ready(initial)
+            // The shell-owned display is ready once Android has returned its verified lease.
+            // A target app may not exist yet: Presentation windows are optional UI, and
+            // Android can refuse them on a multi-activity display. A preview frame is
+            // never a prerequisite for the first real Agent launch.
+            publishReady(run, initial)
             Result.success(initial)
-        } catch (timeout: TimeoutCancellationException) {
-            fail(run, IllegalStateException("Independent display did not render its first frame."))
         } catch (cancelled: CancellationException) {
             if (active === run) {
                 epoch.incrementAndGet()
@@ -311,8 +303,6 @@ object ExperimentalPhoneSession {
                 mutablePreview.value = null
                 mutableState.value = State.Starting
             }
-            run.presentation?.dismiss()
-            run.presentation = null
             val start = SystemClock.elapsedRealtime()
             if (page == null) {
                 run.bridge.launch(scope.displayId, target, mutableMuteAudio.value && AutomationControl.accessibilityRunning.value)
@@ -370,12 +360,6 @@ object ExperimentalPhoneSession {
         // Keep the display and its tasks. A missing target requires a new explicit launch.
         val restored = previous.copy(targetPackage = confirmed.orEmpty())
         try {
-            run.captureScope = restored
-            if (restored.targetPackage.isBlank()) {
-                val presentation = BackgroundPhonePresentation(run.context, requireNotNull(run.display), previous.displayId)
-                run.presentation = presentation
-                presentation.show()
-            }
             publishReady(run, restored)
         } catch (lost: Exception) {
             return fail(run, lost)
@@ -498,10 +482,6 @@ object ExperimentalPhoneSession {
                     return
                 }
                 val bitmap = run.frameReader.copy(image, scope.width, scope.height) ?: return
-                if (!run.firstFrame.isCompleted && !BackgroundPhoneFrameReader.hasPresentationContent(bitmap)) {
-                    bitmap.recycle()
-                    return
-                }
                 synchronized(publication) {
                     if (active !== run || run.closed.get() || run.captureScope !== scope) {
                         bitmap.recycle()
@@ -513,7 +493,6 @@ object ExperimentalPhoneSession {
                         return
                     }
                     mutablePreview.value = Frame(scope, bitmap, sequence)
-                    run.firstFrame.complete(Unit)
                 }
             }
         } catch (failure: Exception) {
@@ -529,10 +508,8 @@ object ExperimentalPhoneSession {
         try {
             releaseFence.withLock {
                 run.frames.close()
-                run.firstFrame.completeExceptionally(CancellationException("Independent display stopped."))
                 run.previewJob?.cancel()
                 run.accessibilityJob?.cancel()
-                runCatching { run.presentation?.dismiss() }
                 runCatching { run.reader.setOnImageAvailableListener(null, null) }
                 run.receiver?.let { runCatching { run.context.unregisterReceiver(it) } }
                 run.shizukuDeath?.let { runCatching { Shizuku.removeBinderDeadListener(it) } }
@@ -573,7 +550,6 @@ object ExperimentalPhoneSession {
 
     private const val PREFS_NAME = "experimental_phone"
     private const val KEY_MUTE_AUDIO = "mute_audio"
-    private const val FIRST_FRAME_TIMEOUT = 5_000L
     private const val RELEASE_TIMEOUT = 1_500L
 }
 
