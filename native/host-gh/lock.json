@@ -1,0 +1,12 @@
+{
+  "repository": "https://github.com/cli/cli.git",
+  "version": "v2.108.0",
+  "revision": "2f28d66fec4786d7e0fe6e549407932b73435b81",
+  "license": "MIT",
+  "go": "1.27.5",
+  "go_linux_amd64_url": "https://dl.google.com/go/go1.27.5.linux-amd64.tar.gz",
+  "go_linux_amd64_sha256": "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91",
+  "ndk": "28.2.13676358",
+  "api": 28,
+  "abi": "arm64-v8a"
+}
