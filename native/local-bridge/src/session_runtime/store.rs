@@ -967,6 +967,14 @@ fn prepare_wire_delta(snapshot: &SessionSnapshot, mut delta: SessionDelta) -> Se
     delta
 }
 
+/// An explicit non-blocking native Codex input request remains answerable
+/// but must not make the session's running phase appear stopped.
+pub(crate) fn approval_blocks_run(provider: ProviderId, approval: &super::types::ApprovalItem) -> bool {
+    !(provider == ProviderId::Codex
+        && approval.kind == "item/tool/requestUserInput"
+        && approval.payload["isBlocking"] == false)
+}
+
 pub(super) fn apply_delta_to_snapshot(
     snapshot: &mut SessionSnapshot,
     delta: &SessionDelta,
@@ -1153,20 +1161,38 @@ pub(super) fn apply_delta_to_snapshot(
             } else {
                 snapshot.pending_approvals.push(approval.clone());
             }
-            snapshot.run_state.phase = RunPhase::WaitingApproval;
+            if approval_blocks_run(snapshot.key.provider, approval) {
+                snapshot.run_state.phase = RunPhase::WaitingApproval;
+            } else if snapshot.run_state.phase == RunPhase::WaitingApproval
+                && snapshot.run_state.active_turn_id.is_some()
+                && snapshot.run_state.status_text.as_deref() == Some("waitingOnUserInput")
+                && !snapshot.pending_approvals.iter().any(|a| approval_blocks_run(snapshot.key.provider, a))
+            {
+                // Codex can publish the thread flag before the request carrying
+                // its isBlocking field. Correct that provisional input wait.
+                snapshot.run_state.phase = RunPhase::Running;
+                snapshot.run_state.status_text = None;
+            }
         }
         SessionDelta::ApprovalResolved { request_id } => {
+            let resolved_nonblocking = snapshot.pending_approvals.iter().any(|a|
+                a.request_id == *request_id && !approval_blocks_run(snapshot.key.provider, a));
             snapshot
                 .pending_approvals
                 .retain(|a| a.request_id != *request_id);
-            if snapshot.pending_approvals.is_empty()
-                && snapshot.run_state.phase == RunPhase::WaitingApproval
-            {
+            let clear_wait = !resolved_nonblocking
+                && !snapshot.pending_approvals.iter().any(|a| approval_blocks_run(snapshot.key.provider, a));
+            if clear_wait && snapshot.run_state.phase == RunPhase::WaitingApproval {
                 snapshot.run_state.phase = if snapshot.run_state.active_turn_id.is_some() {
                     RunPhase::Running
                 } else {
                     RunPhase::Idle
                 };
+                if snapshot.key.provider == ProviderId::Codex && matches!(snapshot.run_state.status_text.as_deref(),
+                    Some("waitingOnUserInput" | "waitingOnApproval"))
+                {
+                    snapshot.run_state.status_text = None;
+                }
             }
         }
         SessionDelta::ContextUpdated { context_state } => {

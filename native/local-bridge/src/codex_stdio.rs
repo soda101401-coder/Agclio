@@ -253,7 +253,20 @@ struct Rpc {
 }
 
 fn failed(message: &str) -> Value {
-    json!({"success": false, "error": message, "codex_unavailable": true})
+    json!({"success": false, "error": message, "codex_unavailable": true, "outcome": "notDispatched"})
+}
+
+// These standard JSON-RPC rejections have not applied the requested operation.
+// Application/internal errors may follow partial work; do not classify them blindly.
+fn native_rpc_error(error: &Value) -> Value {
+    let mut reply = json!({"success": false, "error": error["message"], "code": error["code"],
+        "data": error["data"]});
+    match error["code"].as_i64() {
+        Some(-32601) => reply["outcome"] = json!("notSupported"),
+        Some(-32602) => reply["outcome"] = json!("notDispatched"),
+        _ => {}
+    }
+    reply
 }
 
 fn not_dispatched(message: &str) -> Value {
@@ -534,10 +547,7 @@ impl Codex {
         let result = match self.write_until(&request, write_deadline).await {
             Ok(()) => match timeout_at(deadline, rx).await {
                 Ok(Ok(reply)) => match reply.get("error") {
-                    Some(error) => json!({
-                        "success": false, "error": error["message"], "code": error["code"],
-                        "data": error["data"],
-                    }),
+                    Some(error) => native_rpc_error(error),
                     None => account_observation::rpc_receipt(&reply),
                 },
                 Ok(Err(_)) => {

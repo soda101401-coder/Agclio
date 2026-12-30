@@ -293,10 +293,12 @@ class AgclioSessionClient(
         runCatching {
             val body = sendTurnBody(key,input,attachments,params,timeoutMs,clientTxnId,deliveryMode)
             val command = postCommand(key.profile, body, extraHeaders, mayDispatch = mayDispatch)
-            if ((command["receiptDurable"] as? JsonPrimitive)?.booleanOrNull == false) {
-                throw SessionCommandFailure("Native send receipt could not be saved", outcome = null)
-            }
-            command["result"] ?: JsonNull
+            directSendResult(command, key.provider)
+                .also {
+                    if ((command["receiptDurable"] as? JsonPrimitive)?.booleanOrNull == false) {
+                        android.util.Log.w("AgclioSessionClient", "Native send accepted, but durable admission receipt was not saved; do not replay")
+                    }
+                }
         }
     }
 
@@ -786,6 +788,19 @@ class AgclioSessionClient(
             return obj
         }
     }
+}
+
+/** A confirmed direct native admission may be shown even when the receipt journal failed.
+ * The durable offline outbox continues using its own receipt/recovery contract.
+ * Older bridges that cannot distinguish these facts remain conservative.
+ */
+internal fun directSendResult(command: JsonObject, provider: ProviderId): JsonElement {
+    if ((command["receiptDurable"] as? JsonPrimitive)?.booleanOrNull == false &&
+        !(provider == ProviderId.CODEX &&
+            (command["nativeAdmissionConfirmed"] as? JsonPrimitive)?.booleanOrNull == true)) {
+        throw SessionCommandFailure("Native send receipt could not be saved", outcome = null)
+    }
+    return command["result"] ?: JsonNull
 }
 
 internal class SessionCommandFailure(

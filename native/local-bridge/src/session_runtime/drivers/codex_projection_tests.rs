@@ -533,3 +533,68 @@ fn async_history_uses_native_tagged_answer_not_a_markdown_guess_or_arbitrary_use
     assert!(s.messages[0].meta["codexAsyncQuestions"].is_array());
     assert!(s.messages[1].meta["codexAsyncQuestionAnswers"].is_null());
 }
+
+
+#[test]
+fn codex_native_nonblocking_requests_do_not_stop_the_run_even_with_native_input_flag() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Codex, "native-question").unwrap();
+    let event = |method: &str, params: Value, request: Option<&str>| {
+        project_codex_bridge_frame(&store, "default", &json!({"type":"bridge_line","requestKey":request,
+            "payload":{"method":method,"params":params}}));
+    };
+    let status = |flags: Vec<&str>| event("thread/status/changed",
+        json!({"threadId":"native-question","status":{"type":"active","activeFlags":flags}}), None);
+    let question = |id: &str, blocking: bool| event("item/tool/requestUserInput",
+        json!({"threadId":"native-question","turnId":"turn","itemId":id,"isBlocking":blocking,
+            "questions":[{"id":"q","header":"Question","question":"Choose","isOther":false,"isSecret":false,"options":null}]}),Some(id));
+    let resolve = |id: &str| event("serverRequest/resolved", json!({"threadId":"native-question"}), Some(id));
+    event("turn/started", json!({"threadId":"native-question","turn":{"id":"turn"}}),None);
+    // Native app-server can report the flag first, before the typed request.
+    status(vec!["waitingOnUserInput"]);
+    assert_eq!(store.snapshot(&key).unwrap().run_state.phase, RunPhase::WaitingApproval);
+    question("nonblocking",false);
+    let s=store.snapshot(&key).unwrap();
+    assert_eq!(s.run_state.phase, RunPhase::Running);
+    assert_eq!(s.pending_approvals.len(),1);
+    assert_eq!(s.pending_approvals[0].payload["isBlocking"],false);
+    status(vec!["waitingOnUserInput"]);
+    assert_eq!(store.snapshot(&key).unwrap().run_state.phase,RunPhase::Running);
+
+    question("blocking",true);
+    status(vec!["waitingOnUserInput"]);
+    assert_eq!(store.snapshot(&key).unwrap().run_state.phase,RunPhase::WaitingApproval);
+    resolve("blocking");
+    let s=store.snapshot(&key).unwrap();
+    assert_eq!(s.run_state.phase,RunPhase::Running);
+    assert_eq!(s.pending_approvals.len(),1);
+    status(vec!["waitingOnUserInput","waitingOnApproval"]);
+    assert_eq!(store.snapshot(&key).unwrap().run_state.phase,RunPhase::WaitingApproval);
+    question("another-nonblocking",false);
+    assert_eq!(store.snapshot(&key).unwrap().run_state.phase,RunPhase::WaitingApproval);
+    resolve("another-nonblocking");
+    assert_eq!(store.snapshot(&key).unwrap().run_state.phase,RunPhase::WaitingApproval);
+    // Older protocol without isBlocking has its original blocking semantics.
+    let old=codex_approval("old","item/tool/requestUserInput",&json!({}));
+    assert!(crate::session_runtime::store::approval_blocks_run(ProviderId::Codex,&old));
+    let native_nonblocking=store.snapshot(&key).unwrap().pending_approvals[0].clone();
+    assert!(crate::session_runtime::store::approval_blocks_run(ProviderId::Dsh,&native_nonblocking));
+}
+
+
+#[test]
+fn resumed_codex_projects_explicit_nonblocking_requests_without_waiting_phase() {
+    let key = SessionKey::validated("default",ProviderId::Codex,"resume-native-question").unwrap();
+    let result = json!({"thread":{"turns":[{"id":"turn","status":"inProgress","items":[]}]}});
+    let question = json!({"key":"q","method":"item/tool/requestUserInput","params":{
+        "threadId":"resume-native-question","turnId":"turn","isBlocking":false}});
+    let permission = json!({"key":"p","method":"item/commandExecution/requestApproval","params":{
+        "threadId":"resume-native-question","turnId":"turn"}});
+    let mut s=build_codex_snapshot(&key,&result);
+    restore_open_codex_requests(&mut s,vec![&question]);
+    assert_eq!(s.run_state.phase,RunPhase::Running);
+    assert_eq!(s.pending_approvals.len(),1);
+    restore_open_codex_requests(&mut s,vec![&question,&permission]);
+    assert_eq!(s.run_state.phase,RunPhase::WaitingApproval);
+    assert_eq!(s.pending_approvals.len(),2);
+}

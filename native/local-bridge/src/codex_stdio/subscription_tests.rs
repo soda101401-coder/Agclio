@@ -4,6 +4,10 @@ use super::*;
 fn transport_failure_distinguishes_undispatched_from_unknown() {
     assert_eq!(not_dispatched("deadline")["outcome"], "notDispatched");
     assert_eq!(unknown_outcome("timeout")["outcome"], "unknown");
+    assert_eq!(failed("unavailable before write")["outcome"], "notDispatched");
+    assert_eq!(native_rpc_error(&json!({"code":-32601,"message":"method not found"}))["outcome"], "notSupported");
+    assert_eq!(native_rpc_error(&json!({"code":-32602,"message":"invalid params"}))["outcome"], "notDispatched");
+    assert!(native_rpc_error(&json!({"code":-32000,"message":"internal error"})).get("outcome").is_none());
 }
 
 #[test]

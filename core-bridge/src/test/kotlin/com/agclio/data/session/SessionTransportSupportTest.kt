@@ -32,6 +32,19 @@ class SessionTransportSupportTest {
     }
 
     @Test
+    fun directCodexNativeAdmissionDoesNotDependOnReceiptJournal() {
+        val confirmed = SessionRuntimeJson.parseToJsonElement(
+            """{"success":true,"nativeAdmissionConfirmed":true,"receiptDurable":false,"result":{"turnId":"turn"}}"""
+        ).jsonObject
+        assertEquals(confirmed["result"], directSendResult(confirmed, ProviderId.CODEX))
+        assertTrue(runCatching {
+            directSendResult(JsonObject(confirmed - "nativeAdmissionConfirmed"), ProviderId.CODEX)
+        }.exceptionOrNull() is SessionCommandFailure)
+        assertTrue(runCatching { directSendResult(confirmed, ProviderId.CLAUDE) }
+            .exceptionOrNull() is SessionCommandFailure)
+    }
+
+    @Test
     fun decodeBridgeErrorEnvelopeRecognizesWakeRequiredAndSleepingCode() {
         val byFlag = SessionRuntimeJson.parseToJsonElement(
             """{"success":false,"error":"sleeping","wakeRequired":true,"outcome":"rejected","errorCode":-32022}"""

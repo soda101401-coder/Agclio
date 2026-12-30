@@ -7,8 +7,11 @@ internal class FirstNativeDraftReceipt(initialTxnId: String) {
     private var txnId = initialTxnId
     private var phase = Phase.IN_FLIGHT
 
-    @Synchronized fun claim(requestTxnId: String, sameScope: Boolean): Claim = when (phase) {
-        Phase.IN_FLIGHT -> Claim.IN_FLIGHT
+    @Synchronized fun claim(requestTxnId: String, sameScope: Boolean, activeNativeTurnConfirmed: Boolean = false): Claim = when (phase) {
+        // A different intent may use the already proven native turn. This is
+        // not a retry of the first transaction and must not change its receipt.
+        Phase.IN_FLIGHT -> if (requestTxnId != txnId && sameScope && activeNativeTurnConfirmed)
+            Claim.NEXT_TURN else Claim.IN_FLIGHT
         Phase.ACCEPTED -> Claim.NEXT_TURN
         Phase.UNKNOWN -> if (requestTxnId == txnId) Claim.UNCONFIRMED else Claim.NEXT_TURN
         Phase.DEFINITIVELY_UNSENT -> if (!sameScope) Claim.SCOPE_CHANGED else {

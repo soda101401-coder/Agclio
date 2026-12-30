@@ -132,8 +132,15 @@ fn project_codex_bridge_frame_fenced(store: &SessionStore, profile: &str, frame:
             let waiting_approval = flags.is_some_and(|rows| rows.iter().any(|row| row == "waitingOnApproval"));
             // Native flags expose waiting/running only, not a terminal turn receipt.
             if waiting_input || waiting_approval || status["type"] == "active" {
-                if let Some(mut state) = store.inspect_snapshot(&key, |snapshot| snapshot.run_state.clone()) {
+                if let Some((mut state, known_nonblocking_only)) = store.inspect_snapshot(&key, |snapshot| {
+                    let blocking = |a: &ApprovalItem| crate::session_runtime::store::approval_blocks_run(ProviderId::Codex, a);
+                    (snapshot.run_state.clone(), !snapshot.pending_approvals.is_empty()
+                        && !snapshot.pending_approvals.iter().any(blocking))
+                }) {
                     if state.active_turn_id.is_some() && state.phase != RunPhase::Cancelling {
+                        // Native app-server counts every input request in this
+                        // flag. A known non-blocking-only set is not a run stop.
+                        let waiting_input = waiting_input && !known_nonblocking_only;
                         state.phase = if waiting_input || waiting_approval { RunPhase::WaitingApproval } else { RunPhase::Running };
                         state.status_text = if waiting_approval { Some("waitingOnApproval".to_owned()) }
                             else if waiting_input { Some("waitingOnUserInput".to_owned()) }

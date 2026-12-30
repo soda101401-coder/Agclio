@@ -59,10 +59,22 @@ impl SubmittedTurn {
             Self::Fresh { ack, .. } | Self::Recovered(ack) => ack,
         };
         ack["turnId"].as_str()
+            .or_else(|| ack["result"]["turnId"].as_str())
             .or_else(|| ack["result"]["turn"]["id"].as_str())
             .or_else(|| ack["turn"]["id"].as_str())
             .filter(|id| !id.is_empty())
     }
+}
+
+// Exact native admission and persistence are independent facts. The current
+// Codex drivers validate these receipts before returning Ok. Expose that
+// evidence, rather than making the direct UI infer it from the journal.
+fn has_native_admission_receipt(ack: &Value) -> bool {
+    let identified = |value: &Value| value.as_str().is_some_and(|id| !id.trim().is_empty());
+    if ack["accepted"] == false || ack["written"] == false { return false; }
+    (ack["success"] == true &&
+        (identified(&ack["result"]["turnId"]) || identified(&ack["result"]["turn"]["id"]))) ||
+        (ack["accepted"] == true && ack["queued"] == true && identified(&ack["queuedSubmissionId"]))
 }
 
 impl IntoResponse for SubmittedTurn {
@@ -70,6 +82,7 @@ impl IntoResponse for SubmittedTurn {
         Json(match self {
             Self::Fresh { ack, resources_pending, receipt_durable } => json!({
                 "success": true, "result": ack, "resourcesPending": resources_pending,
+                "nativeAdmissionConfirmed": has_native_admission_receipt(&ack),
                 "receiptDurable": receipt_durable,
             }),
             Self::Recovered(ack) => json!({
@@ -418,5 +431,23 @@ impl SessionRuntime {
             Ok(_)=>{let after=self.store.snapshot(key);let _=resources::finish_native(home,txn,key,after.as_ref().or(snapshot.as_ref())).await;}
             Err(e)=>resources::abort_native(home,txn,matches!(e.outcome,Some("notDispatched"|"notSupported"))).await,
         }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn native_admission_is_independent_of_receipt_storage() {
+    for ack in [
+        json!({"success":true,"result":{"turn":{"id":"started"}}}),
+        json!({"success":true,"result":{"turnId":"steered"}}),
+        json!({"accepted":true,"queued":true,"queuedSubmissionId":"queued"}),
+    ] {
+        assert!(has_native_admission_receipt(&ack));
+        let sent = SubmittedTurn::Fresh { ack, resources_pending: false, receipt_durable: false };
+        assert!(!sent.is_durably_accepted()); // outbox must retain its no-replay state
+    }
+    for ack in [json!({}), json!({"success":true,"result":{}}),
+        json!({"accepted":true,"queued":true}), json!({"success":false,"result":{"turnId":"wrong"}})] {
+        assert!(!has_native_admission_receipt(&ack));
     }
 }

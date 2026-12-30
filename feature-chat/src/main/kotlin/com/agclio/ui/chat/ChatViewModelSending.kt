@@ -334,13 +334,15 @@ internal fun ChatViewModel.sendNow(
         return true
     }
     val unknownReported = java.util.concurrent.atomic.AtomicBoolean(false)
-    fun nativeUnsettled() {
+    fun nativeUnsettled(reason: String? = null) {
         draftStore.unsettlePending(pendingSubmissionId)
         if (draftStore.isUnconfirmed(pendingSubmissionId)) {
             if (unknownReported.compareAndSet(false, true)) {
                 onDeferredOutcome?.invoke(SendMessageResult.UNCONFIRMED)
                 if (currentSendOrigin().hostKey == origin.hostKey) viewModelScope.launch(Dispatchers.Main) {
-                    agentUiHooks.onErrorMessage(getApplication<Application>().getString(R.string.chat_send_pending_unknown))
+                    val summary = getApplication<Application>().getString(R.string.chat_send_pending_unknown)
+                    val detail = reason?.trim()?.take(240)?.takeIf { it.isNotBlank() }
+                    agentUiHooks.onErrorMessage(if (detail == null) summary else "$summary\n$detail")
                 }
             }
         } else releaseAttachments(origin.attachmentIds)
@@ -429,8 +431,8 @@ internal fun ChatViewModel.sendNow(
         onNativeDispatch = { draftStore.markDispatching(pendingSubmissionId, batchAttachments) },
         onNativeBound = ::nativeBound,
         onNativeAccepted = ::nativeAccepted,
-        onNativeUnsettled = ::nativeUnsettled,
-        onUnconfirmed = { nativeUnsettled() },
+        onNativeUnsettled = { nativeUnsettled() },
+        onUnconfirmed = { reason -> nativeUnsettled(reason) },
         onNotSent = { reason ->
             if (reason.isNotBlank()) agentUiHooks.onErrorMessage(reason)
             recoverDraft(recoveryId, true)

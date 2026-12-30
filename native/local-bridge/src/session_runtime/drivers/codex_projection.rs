@@ -115,14 +115,18 @@ pub(crate) async fn publish_codex_resume(
         if !running {
             return None;
         }
-        snapshot.pending_approvals = open.into_iter().filter_map(|req| {
-            Some(codex_approval(req["key"].as_str()?, req["method"].as_str()?, &req["params"]))
-        }).collect();
-        if !snapshot.pending_approvals.is_empty() {
-            snapshot.run_state.phase = RunPhase::WaitingApproval;
-        }
+        restore_open_codex_requests(&mut snapshot, open);
         store.replace_snapshot_at_revision(snapshot, expected)
     }).await.flatten()
+}
+
+fn restore_open_codex_requests(snapshot: &mut SessionSnapshot, open: Vec<&Value>) {
+    snapshot.pending_approvals = open.into_iter().filter_map(|req| {
+        Some(codex_approval(req["key"].as_str()?, req["method"].as_str()?, &req["params"]))
+    }).collect();
+    if snapshot.pending_approvals.iter().any(|a| crate::session_runtime::store::approval_blocks_run(ProviderId::Codex, a)) {
+        snapshot.run_state.phase = RunPhase::WaitingApproval;
+    }
 }
 
 fn upsert_tool_dedup(tools: &mut Vec<ToolRecord>, incoming: ToolRecord) {

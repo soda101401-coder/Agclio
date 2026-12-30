@@ -843,6 +843,7 @@ fn extract_rpc_result(reply: &Value) -> Result<&Value, DriverError> {
         let mut error = DriverError::internal(reply["error"].as_str().unwrap_or("Codex RPC failed"));
         error.outcome = match reply["outcome"].as_str() {
             Some("notDispatched") => Some("notDispatched"),
+            Some("notSupported") => Some("notSupported"),
             Some("unknown") => Some("unknown"),
             _ => None,
         };

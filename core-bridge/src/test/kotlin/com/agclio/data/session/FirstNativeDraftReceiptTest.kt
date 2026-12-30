@@ -20,6 +20,20 @@ class FirstNativeDraftReceiptTest {
         assertEquals(FirstNativeDraftReceipt.Claim.NEXT_TURN, receipt.claim("later", true))
     }
 
+    @Test fun genuineActiveNativeTurnLetsAnotherIntentThroughWithoutSettlingFirstReceipt() {
+        val receipt = FirstNativeDraftReceipt("first")
+        assertEquals(FirstNativeDraftReceipt.Claim.IN_FLIGHT, receipt.claim("other", true))
+        assertEquals(FirstNativeDraftReceipt.Claim.IN_FLIGHT, receipt.claim("first", true, true))
+        assertEquals(FirstNativeDraftReceipt.Claim.IN_FLIGHT, receipt.claim("other", false, true))
+        assertEquals(FirstNativeDraftReceipt.Claim.NEXT_TURN, receipt.claim("other", true, true))
+        // The independent submit cannot settle or replay the first receipt.
+        receipt.settle("other", accepted = true, definitivelyUnsent = false)
+        assertEquals(FirstNativeDraftReceipt.Claim.IN_FLIGHT, receipt.claim("first", true, true))
+        receipt.settle("first", accepted = false, definitivelyUnsent = false)
+        assertEquals(FirstNativeDraftReceipt.Claim.UNCONFIRMED, receipt.claim("first", true))
+        assertEquals(FirstNativeDraftReceipt.Claim.NEXT_TURN, receipt.claim("another", true))
+    }
+
     @Test fun unknownCannotReplayTheSameDurableEditorIntent() {
         val receipt = FirstNativeDraftReceipt("first")
         receipt.settle("first", accepted = false, definitivelyUnsent = false)

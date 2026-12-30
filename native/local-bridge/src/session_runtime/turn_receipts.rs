@@ -145,13 +145,13 @@ fn acceptance(result:&Value)->Value{
     // Native send success attests dispatch, not a finished answer. Only known
     // small receipt fields are persisted; no native output/prompt/path/token.
     let mut ack=json!({"accepted":true,"nativeReceiptConfirmed":true});
-    for key in ["turnId","requestId","clientMessageId","uuid"] {
+    for key in ["turnId","requestId","clientMessageId","uuid","queuedSubmissionId"] {
         if let Some(id)=result[key].as_str().filter(|s|!s.is_empty()&&s.len()<=256&&!s.chars().any(char::is_control)){
             ack[key]=json!(id);
         }
     }
     if ack.get("turnId").is_none(){
-        if let Some(id)=result["result"]["turn"]["id"].as_str().filter(|s|!s.is_empty()&&s.len()<=256&&!s.chars().any(char::is_control)){ack["turnId"]=json!(id);}
+        if let Some(id)=result["result"]["turnId"].as_str().or_else(||result["result"]["turn"]["id"].as_str()).filter(|s|!s.is_empty()&&s.len()<=256&&!s.chars().any(char::is_control)){ack["turnId"]=json!(id);}
     }
     if let Some(queued)=result["queued"].as_bool(){ack["queued"]=json!(queued)}
     if let Some(disposition)=result["disposition"].as_str().filter(|s|matches!(*s,"queued"|"turn_queued"|"sent"|"accepted"|"started"|"steered")){ack["disposition"]=json!(disposition)}
@@ -193,6 +193,10 @@ pub(super) fn unconfirmed()->DriverError{
         match reopened.lookup(&k,"id",&f).unwrap(){Lookup::Accepted(v)=>{assert_eq!(v["turnId"],"turn-1");assert_eq!(v["nativeReceiptConfirmed"],true);},_=>panic!("missed accepted receipt")}
         reopened.clear_session(&k).unwrap();
         assert!(matches!(reopened.lookup(&k,"id",&f).unwrap(),Lookup::Missing));
+    }
+    #[test] fn native_steer_and_queue_keep_exact_recovery_identity(){
+        assert_eq!(acceptance(&json!({"success":true,"result":{"turnId":"turn-1"}}))["turnId"],"turn-1");
+        assert_eq!(acceptance(&json!({"accepted":true,"queued":true,"queuedSubmissionId":"q-1"}))["queuedSubmissionId"],"q-1");
     }
     #[test] fn exact_rejected_admission_can_retry_but_corrupt_receipt_cannot(){
         let home=tempfile::tempdir().unwrap();let k=key("work");let f=fp(&k,"hi");

@@ -1146,6 +1146,8 @@ class RustAgentChatBackend(
         val nativeAccepted = java.util.concurrent.atomic.AtomicBoolean(false)
         val clientTxnId = voiceTxnId ?: submissionTxnId ?: java.util.UUID.randomUUID().toString()
         val echoId = localDelivery.owner(submissionTxnId, focused)?.message?.renderClientId
+            // Codex echoes this exact editor intent even when no optimistic row is displayed.
+            ?: submissionTxnId?.takeIf { provider == ProviderId.CODEX }
         var stagedResourceTxn: String? = null
         suspend fun releasePendingCopies() {
             val txn = stagedResourceTxn ?: return
@@ -1365,7 +1367,14 @@ class RustAgentChatBackend(
             val frozen = promoted?.firstTurn
             fun ownsFrozenControls(): Boolean = promoted != null && isDraftControlPromotion(promoted.owner, key.conversationId)
             val retry = if (existing != null && frozen != null) {
-                when (frozen.receipt.claim(clientTxnId, ownsFrozenControls())) {
+                val activeNativeTurnConfirmed = provider == ProviderId.CODEX &&
+                    currentKey == key && focus?.let { it.key == key && isCurrentFocus(it) } == true &&
+                    lastSnapshot.value?.let { snapshot ->
+                        snapshot.key == key && snapshot.bridgeEpoch == frozen.initialEpoch &&
+                            (snapshot.runState.phase == RunPhase.RUNNING || snapshot.runState.phase == RunPhase.WAITING_APPROVAL) &&
+                            !snapshot.runState.activeTurnId.isNullOrBlank()
+                    } == true
+                when (frozen.receipt.claim(clientTxnId, ownsFrozenControls(), activeNativeTurnConfirmed)) {
                     FirstNativeDraftReceipt.Claim.RETRY -> frozen
                     FirstNativeDraftReceipt.Claim.NEXT_TURN -> null
                     FirstNativeDraftReceipt.Claim.SCOPE_CHANGED -> {
