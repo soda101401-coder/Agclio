@@ -181,6 +181,7 @@ internal fun rememberChatFeedItems(convKey: String, input: FeedInput): State<Lis
         var activeConvKey = convKey
         var awaitingSelectedMessages = true
         var parser = ChatFeedCache.SessionParser()
+        var renderIdentity = UserRenderIdentityProjection()
         var previousInput: FeedInput? = null
         var previousWindow = emptyList<ChatMessage>()
         var previousFeed: List<ChatFeedItem> = emptyList()
@@ -195,6 +196,7 @@ internal fun rememberChatFeedItems(convKey: String, input: FeedInput): State<Lis
                 activeConvKey = currentConvKey
                 awaitingSelectedMessages = true
                 parser = ChatFeedCache.SessionParser()
+                renderIdentity = UserRenderIdentityProjection()
                 previousInput = null
                 previousWindow = emptyList()
                 previousFeed = emptyList()
@@ -212,6 +214,7 @@ internal fun rememberChatFeedItems(convKey: String, input: FeedInput): State<Lis
                 previousInput = currentInput
                 previousWindow = emptyList()
                 previousFeed = emptyList()
+                renderIdentity = UserRenderIdentityProjection()
                 codeToWarm.value = emptyList()
                 value = currentConvKey to emptyList()
                 return@collect
@@ -238,7 +241,7 @@ internal fun rememberChatFeedItems(convKey: String, input: FeedInput): State<Lis
                     expandedKeys = emptySet(),
                     foldMinimum = currentInput.minimum
                 ).let { displayed ->
-                    withExactUserRenderIdentity(if (currentInput.planInComposer) withoutCurrentTurnPlans(displayed) else displayed)
+                    renderIdentity.project(if (currentInput.planInComposer) withoutCurrentTurnPlans(displayed) else displayed)
                 }
             }
             value = currentConvKey to itemsForKey

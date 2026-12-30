@@ -346,7 +346,7 @@ impl SessionStore {
         ReplayResult,
     ) {
         let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        evict_if_needed(&mut guard.loaded, key, self.persist_dir.is_some());
+        evict_if_needed(&mut guard, key, self.persist_dir.is_some());
         let epoch = self.bridge_epoch;
         let previous_cold = guard.cold.remove(key);
         let slot = guard.loaded
@@ -382,7 +382,7 @@ impl SessionStore {
         let epoch = self.bridge_epoch;
         let stored = {
             let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
-            evict_if_needed(&mut guard.loaded, &key, self.persist_dir.is_some());
+            evict_if_needed(&mut guard, &key, self.persist_dir.is_some());
             let previous_cold = guard.cold.remove(&key);
             let slot = guard.loaded
                 .entry(key.clone())
@@ -514,7 +514,7 @@ impl SessionStore {
             // A missing RAM slot is not proof that no durable owner exists.
             let recovered = if guard.loaded.contains_key(key) { None } else { self.restore_snapshot(key) };
             if !accepts(guard.loaded.get(key).map(|slot| &slot.snapshot).or(recovered.as_ref())) { return None; }
-            evict_if_needed(&mut guard.loaded, key, self.persist_dir.is_some());
+            evict_if_needed(&mut guard, key, self.persist_dir.is_some());
             let previous_cold = guard.cold.remove(key);
             let slot = guard.loaded.entry(key.clone()).or_insert_with(|| match recovered {
                 Some(snapshot) => SessionSlot::from_snapshot(snapshot, self.bridge_epoch),
@@ -948,27 +948,35 @@ fn snapshot_file_path(dir: &Path, key: &SessionKey) -> PathBuf {
     dir.join(format!("{}_{}_{:016x}.json", safe_profile, key.provider.as_str(), hash))
 }
 
-fn evict_if_needed(map: &mut HashMap<SessionKey, SessionSlot>, incoming: &SessionKey, durable: bool) {
-    if map.contains_key(incoming) {
+fn evict_if_needed(index: &mut SessionIndex, incoming: &SessionKey, durable: bool) {
+    if index.loaded.contains_key(incoming) {
         return;
     }
-    while map.len() >= MAX_SESSIONS {
-        let victim = map
+    while index.loaded.len() >= MAX_SESSIONS {
+        let victim = index.loaded
             .iter()
-            // The cache limit is soft: do not replace a live or unsaved revision
-            // with an older disk snapshot just because no client is watching.
+            // The cache limit is soft: keep genuine outstanding work (including
+            // queued/approval work with an Idle phase) and unsaved revisions.
             .filter(|(key, slot)| {
                 *key != incoming
                     && slot.tx.receiver_count() == 0
-                    && matches!(slot.snapshot.run_state.phase, RunPhase::Idle | RunPhase::Error)
                     && (!durable || (slot.snapshot.revision == slot.durable_revision && !slot.projection_dirty.replace_empty))
+                    && !cold_history::evidence_requires_recovery(&slot.snapshot)
             })
             .min_by_key(|(_, slot)| slot.last_touch_ms)
             .map(|(k, _)| k.clone());
         let Some(victim) = victim else {
             break;
         };
-        map.remove(&victim);
+        if let Some(slot) = index.loaded.remove(&victim) {
+            // Cache eviction is not a conversation delete. Actual persisted
+            // sessions retain their lightweight directory observation; empty
+            // subscription-only slots have revision zero and no durable body.
+            if durable && slot.durable_revision > 0 {
+                let row = super::run_directory::observation_without_voice(&slot.snapshot);
+                index.cold.insert(victim, row);
+            }
+        }
     }
 }
 

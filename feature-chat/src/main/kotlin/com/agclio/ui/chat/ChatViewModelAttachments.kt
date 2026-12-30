@@ -19,6 +19,12 @@ import kotlinx.serialization.encodeToString
 import android.util.Log
 import java.util.UUID
 
+/** Optional inline text budget; larger picks still use the normal file reference path. */
+internal fun inlineTextAttachmentFits(attachments: List<ChatAttachment>, newBytes: Int): Boolean =
+    attachments.filter {
+        !it.reference && com.agclio.data.files.AttachedFiles.isInlineTextMime(it.mimeType.orEmpty())
+    }.sumOf { it.size } + newBytes <= 1024 * 1024
+
 internal fun ChatViewModel.editableAttachments(): List<ChatAttachment> =
     _attachments.value.filterNot { it.id in reservedAttachmentIds.value }
 
@@ -287,11 +293,10 @@ internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: and
                 contentResolver.openInputStream(uri)?.use { com.agclio.data.files.AttachedFiles.readInlineText(it) }
             }
             if (attachmentFocus() != focus || !sameDestination()) return
-            val existingInlineBytes = _attachments.value
-                .filter { !it.reference && com.agclio.data.files.AttachedFiles.isInlineTextMime(it.mimeType.orEmpty()) }
-                .sumOf { it.size }
-            if (bytes != null && origin.snapshot().matchesDestination(currentSendOrigin().snapshot()) &&
-                existingInlineBytes + bytes.size <= 1024 * 1024) {
+            // Other chips can finish while this URI is being read. They do not change
+            // the destination or make this independently selected file stale.
+            if (bytes != null && origin.matchesSendOwner(currentSendOrigin()) &&
+                inlineTextAttachmentFits(_attachments.value, bytes.size)) {
                 val saved = withContext(Dispatchers.IO) {
                     val attachment = ChatAttachment(
                         id = newAttachmentId(), name = fileName, path = "",
@@ -300,14 +305,23 @@ internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: and
                     )
                     com.agclio.data.files.AttachedFiles.saveLocal(context, attachment, bytes.inputStream())
                 }
-                if (attachmentFocus() == focus && sameDestination()) {
+                fun stillOwnsPick() = attachmentFocus() == focus && sameDestination() &&
+                    origin.matchesSendOwner(currentSendOrigin())
+                if (stillOwnsPick() && inlineTextAttachmentFits(_attachments.value, bytes.size)) {
+                    // Main-dispatcher check and publication are contiguous. Another
+                    // attachment may have consumed the budget while saveLocal ran in IO.
                     _attachments.update { it + saved }
                 } else {
                     withContext(Dispatchers.IO) { com.agclio.data.files.AttachedFiles.discardLocal(context, saved) }
+                    if (stillOwnsPick()) {
+                        // Do not drop the user's selected file: use the existing
+                        // referenced-file upload with the bytes already read.
+                        startCopy(uri, context, fileName, bytes.size.toLong(), mimeType, bytesOverride = bytes)
+                    }
                 }
                 return
             }
-            if (!origin.snapshot().matchesDestination(currentSendOrigin().snapshot())) return
+            if (!origin.matchesSendOwner(currentSendOrigin())) return
         }
         val budget = com.agclio.data.files.AttachedFiles.nativeMediaInlineBudget(
             _attachments.value

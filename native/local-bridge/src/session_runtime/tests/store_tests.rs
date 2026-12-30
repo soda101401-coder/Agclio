@@ -23,7 +23,7 @@ fn reconnect_reloads_evicted_durable_snapshot_and_advances_revision() {
         let unrelated = SessionKey::validated("work", ProviderId::Dsh, format!("other-{index}")).unwrap();
         let (_unused_receiver, _) = store.subscribe(&unrelated, None);
     }
-    assert!(!store.list_keys_for("work", Some(ProviderId::Dsh)).contains(&chosen));
+    assert!(store.list_keys_for("work", Some(ProviderId::Dsh)).contains(&chosen));
 
     let snapshot = store.snapshot(&chosen).expect("snapshot read must fall back to disk");
     assert_eq!(snapshot.key, chosen);
@@ -53,6 +53,7 @@ fn reconnect_reloads_evicted_durable_snapshot_and_advances_revision() {
     store.remove_session(&chosen).unwrap();
     assert!(store.snapshot(&chosen).is_none());
     assert_eq!(store.snapshot_or_empty(&chosen).revision, 0);
+    assert!(!store.list_keys_for("work", Some(ProviderId::Dsh)).contains(&chosen));
 }
 
 #[test]
@@ -71,7 +72,7 @@ fn evicted_slot_rejects_corrupt_durable_snapshot_and_does_not_mix_scope() {
         let unrelated = SessionKey::validated("work", ProviderId::Codex, format!("other-{index}")).unwrap();
         let (_unused_receiver, _) = store.subscribe(&unrelated, None);
     }
-    assert!(!store.list_keys_for("personal", Some(ProviderId::Dsh)).contains(&chosen));
+    assert!(store.list_keys_for("personal", Some(ProviderId::Dsh)).contains(&chosen));
     std::fs::write(&file, b"truncated{").unwrap();
     assert!(store.snapshot(&chosen).is_none());
     let mut wrong = SessionSnapshot::empty(alternate.clone());
@@ -107,7 +108,7 @@ fn eviction_keeps_unflushed_and_running_slots_without_subscribers() {
     let restored = store.snapshot(&dirty).unwrap();
     assert_eq!(restored.revision, dirty_revision);
     assert_eq!(restored.messages[0].text, "unflushed");
-    assert!(!store.list_keys_for("default", Some(ProviderId::Dsh)).contains(&unchanged));
+    assert!(store.list_keys_for("default", Some(ProviderId::Dsh)).contains(&unchanged));
     let (_, replay) = store.subscribe_with_epoch(&dirty, Some(dirty_revision), Some(restored.bridge_epoch));
     assert!(matches!(replay, ReplayResult::Events(events) if events.is_empty()));
     assert_eq!(store.apply_delta(&dirty, append(" tail")).revision, dirty_revision + 1);
@@ -491,7 +492,8 @@ fn evicted_owner_is_not_available_for_rebinding() {
         let k = SessionKey::validated("work", ProviderId::Codex, format!("evict-{index}")).unwrap();
         let (_rx, _) = store.subscribe(&k, None);
     }
-    assert!(!store.list_keys_for("work", Some(ProviderId::Codex)).contains(&key));
+    // Eviction preserves the directory entry, not a new native owner.
+    assert!(store.list_keys_for("work", Some(ProviderId::Codex)).contains(&key));
     let conflict = store.apply_delta_if(&key, SessionDelta::NativeExtPatched { patch: json!({"codexOwner":{"runtimeId":"app:linux:b"}}) }, |current| current.is_none_or(|s| s.native_ext.pointer("/codexOwner/runtimeId").and_then(Value::as_str).is_none()));
     assert!(conflict.is_none());
     let after = store.snapshot(&key).unwrap();

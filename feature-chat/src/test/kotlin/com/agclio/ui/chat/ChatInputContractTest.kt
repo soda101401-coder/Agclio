@@ -88,6 +88,41 @@ class ChatInputContractTest {
     }
 
     @Test
+    fun attachmentPreparationIgnoresConcurrentChipsButNotOwnerChanges() {
+        val picking = ChatViewModel.SendOrigin(
+            conversationId = "session", agent = com.agclio.domain.model.AgentKind.CODEX,
+            acpProvider = null, hostKey = "local:profile", localRuntimeId = "runtime",
+            workspaceUri = "file:///workspace", cloud = false, terminalBoundary = 0,
+            attachmentIds = emptySet(), workingDirectory = "/workspace",
+        )
+        val anotherFileFinished = picking.copy(attachmentIds = setOf("other-file"))
+        // Whole-intent equality is correct for a deferred send, not an independent
+        // attachment being prepared while other chips are added or removed.
+        assertFalse(picking.snapshot().matchesDestination(anotherFileFinished.snapshot()))
+        assertTrue(picking.matchesSendOwner(anotherFileFinished))
+        assertFalse(picking.matchesSendOwner(anotherFileFinished.copy(hostKey = "local:other-profile")))
+        assertFalse(picking.matchesSendOwner(anotherFileFinished.copy(workingDirectory = "/other")))
+        assertFalse(picking.matchesSendOwner(anotherFileFinished.copy(conversationId = "other")))
+        assertFalse(picking.matchesSendOwner(anotherFileFinished.copy(pendingAuthFence = "new-auth")))
+    }
+
+    @Test
+    fun inlineAttachmentBudgetRechecksTheCurrentChipsAfterIo() {
+        fun text(id: String, size: Long, reference: Boolean = false) =
+            com.agclio.domain.model.ChatAttachment(
+                id = id, name = "$id.txt", path = "", size = size,
+                mimeType = "text/plain", reference = reference,
+            )
+        val initial = (1..5).map { text("existing-$it", 180_000L) }
+        val anotherFile = text("concurrent", 100_000L)
+        assertTrue(inlineTextAttachmentFits(initial, 100_000))
+        // Both picks could initially fit alone; the later IO result cannot add
+        // another inline payload once its peer was published.
+        assertFalse(inlineTextAttachmentFits(initial + anotherFile, 100_000))
+        assertTrue(inlineTextAttachmentFits(initial + anotherFile.copy(reference = true), 100_000))
+    }
+
+    @Test
     fun submittedDraftPreservesNewEditsAndRejectsEarlierDebouncedWrites() {
         val store = ChatDraftStore()
         val key = "conv-1"

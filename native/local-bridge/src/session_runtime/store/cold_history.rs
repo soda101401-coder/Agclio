@@ -26,7 +26,7 @@ pub(super) struct RecoveryHeader {
     pub(super) requires_full_recovery: bool,
 }
 
-fn evidence_requires_recovery(snapshot: &SessionSnapshot) -> bool {
+pub(super) fn evidence_requires_recovery(snapshot: &SessionSnapshot) -> bool {
     let ext = &snapshot.native_ext;
     // Canonical queued_count may be projected from the native raw queue. Older
     // snapshots and provider-specific queue shapes still get a real restore.

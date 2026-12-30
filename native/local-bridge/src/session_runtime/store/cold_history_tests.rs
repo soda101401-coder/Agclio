@@ -111,9 +111,18 @@ fn many_cold_histories_stay_unmaterialized_and_exact_open_delete_scope() {
         let scratch=key("scratch",ProviderId::Dsh,&format!("slot-{i}"));
         let (_receiver,_) = store.subscribe(&scratch,None);
     }
-    assert!(!store.inner.read().unwrap().loaded.contains_key(k));
+    {
+        let index = store.inner.read().unwrap();
+        assert!(!index.loaded.contains_key(k));
+        assert!(index.cold.contains_key(k), "evicted durable history remains indexed");
+    }
+    assert!(store.list_keys_for("work", None).contains(k));
+    assert_eq!(store.list_keys_for("work", None).len(), 299);
+    assert!(store.run_directory("work", None).iter().any(|row| row.key == *k));
     assert_eq!(store.snapshot(k).unwrap().messages,original.messages,"eviction never loses durable transcript");
     store.remove_session(k).unwrap();
+    assert!(!store.list_keys_for("work", None).contains(k));
+    assert!(!store.run_directory("work", None).iter().any(|row| row.key == *k));
     let restarted=SessionStore::with_home_dir(home.path().to_owned());
     assert!(restarted.snapshot(removed).is_none());
     assert!(restarted.snapshot(k).is_none());
@@ -173,4 +182,28 @@ fn interrupted_queued_and_terminal_native_receipts_keep_original_recovery_rules(
     assert!(exact.is_some());
     assert_eq!(store.snapshot(&terminal).unwrap().messages[0].text,"done");
     assert!(!store.inner.read().unwrap().cold.contains_key(&terminal));
+}
+
+#[test]
+fn eviction_keeps_idle_queued_native_work_and_reclaims_subscription_placeholders() {
+    let home = tempfile::tempdir().unwrap();
+    let store = SessionStore::with_home_dir(home.path().to_owned());
+    let queued = key("work", ProviderId::Dsh, "native-queued-idle");
+    let mut waiting = snapshot(queued.clone(), "queued".into());
+    waiting.native_ext = json!({"dshOwner":{"runtimeId":"dsh-real","generation":8},
+        "dshQueue":[{"id":"q","text":"later","placement":"queued"}]});
+    let waiting = store.replace_snapshot(waiting);
+    assert_eq!(waiting.run_state.phase, RunPhase::Idle);
+    assert!(store.runtime_has_active_work(ProviderId::Dsh, "dsh-real"));
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    for i in 0..(super::super::MAX_SESSIONS+2) {
+        let scratch = key("scratch", ProviderId::Codex, &format!("placeholder-{i}"));
+        let (_receiver, _) = store.subscribe(&scratch, None);
+    }
+    assert!(store.runtime_has_active_work(ProviderId::Dsh, "dsh-real"));
+    assert!(store.list_keys_for("work", None).contains(&queued));
+    let index = store.inner.read().unwrap();
+    assert!(index.loaded.contains_key(&queued));
+    assert!(index.cold.is_empty(), "ephemeral placeholders must not grow the cold index");
+    assert_eq!(index.loaded.len(), super::super::MAX_SESSIONS);
 }

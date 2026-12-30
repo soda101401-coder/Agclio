@@ -34,6 +34,34 @@ class ChatExactRenderIdentityTest {
             withExactUserRenderIdentity(listOf(row("wire"))).single().key)
     }
 
+    @Test fun streamingTailReusesExactUserRowsAndRechecksAmbiguity() {
+        val projection = UserRenderIdentityProjection()
+        val history = (0 until 600).map { row("native-$it", clientId = "client-$it") }
+        val initial = projection.project(history)
+        repeat(47) { update ->
+            val tail = ChatFeedItem.AssistantTyping("live-$update", "model")
+            val updated = projection.project(history + tail)
+            assertEquals(withExactUserRenderIdentity(history + tail), updated)
+            history.indices.forEach { i -> org.junit.Assert.assertSame(initial[i], updated[i]) }
+        }
+        // A later duplicated client ID must remove the stable key from BOTH rows.
+        val duplicate = row("late-native", clientId = "client-0")
+        val ambiguous = projection.project(history + duplicate)
+        assertEquals("user_native-0", ambiguous.first().key)
+        assertEquals("user_late-native", ambiguous.last().key)
+        assertEquals(withExactUserRenderIdentity(history + duplicate), ambiguous)
+
+        val resolved = projection.project(history)
+        assertEquals("user-client_client-0", resolved.first().key)
+        assertEquals(withExactUserRenderIdentity(history), resolved)
+        val replaced = history.toMutableList().apply {
+            this[0] = row("different-native", clientId = "client-0")
+        }
+        val corrected = projection.project(replaced)
+        assertEquals("different-native", (corrected.first() as ChatFeedItem.User).message.id)
+        assertEquals(withExactUserRenderIdentity(replaced), corrected)
+    }
+
     @Test fun promotionRequiresExactIdInTheSelectedConversation() {
         val draft = withExactUserRenderIdentity(listOf(row("local", "new", "c1")))
         val remote = row("wire", "session", "c1")
