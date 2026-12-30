@@ -7,6 +7,10 @@ use axum::{
 use tokio::net::TcpListener;
 
 async fn spawn_mock_opencode() -> (OpenCodeDriver, Arc<Mutex<Vec<(String, String, Value)>>>) {
+    spawn_mock_opencode_with_activity(true).await
+}
+
+async fn spawn_mock_opencode_with_activity(active_available: bool) -> (OpenCodeDriver, Arc<Mutex<Vec<(String, String, Value)>>>) {
     let recorded: Arc<Mutex<Vec<(String, String, Value)>>> = Arc::new(Mutex::new(Vec::new()));
     let rec = recorded.clone();
     let app = Router::new().fallback(any(move |req: Request| {
@@ -33,8 +37,13 @@ async fn spawn_mock_opencode() -> (OpenCodeDriver, Arc<Mutex<Vec<(String, String
                 })));
             }
             if method == "GET" {
+                if path == "/api/session/active" && !active_available {
+                    return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":"native activity unavailable"})));
+                }
                 let pending = match path.as_str() {
-                    "/api/session/active" => Some(json!({"data": {"reconnect": {}}})),
+                    "/api/session/active" => Some(json!({"data": {"reconnect": {}, "running": {}}})),
+                    _ if path.starts_with("/api/session/running/message?") => Some(json!({"data": []})),
+                    "/api/session/reconnect" => Some(json!({"data":{"id":"reconnect","location":{"directory":"/work/demo"}}})),
                     "/api/session/reconnect/permission" => Some(json!({"data": [
                         {"sessionID": "reconnect", "id": "p-live", "action": "edit"},
                     ]})),
@@ -300,6 +309,46 @@ async fn recovery_follows_native_message_cursors_before_replacing_history() {
     assert!(recorded.lock().unwrap().iter().any(|(_, path, _)| {
         path == "/api/session/paged/message?cursor=second&limit=200"
     }));
+}
+
+#[tokio::test]
+async fn initial_resume_reads_native_activity_and_approvals_without_reconnect() {
+    let (driver, recorded) = spawn_mock_opencode().await;
+    let ctx = DriverContext {
+        profile: "default".into(),
+        opencode_generation: Some("gen-1".into()),
+        ..Default::default()
+    };
+    let key = SessionKey::validated("default", ProviderId::Opencode, "reconnect").unwrap();
+    // The directory is unknown until native session info is read.
+    let snapshot = driver.resume_session(&ctx, &key, Value::Null).await.unwrap();
+    assert_eq!(snapshot.native_ext["directory"], "/work/demo");
+    let mut ids: Vec<_> = snapshot.pending_approvals.iter().map(|item| item.request_id.as_str()).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["f-live", "p-live", "q-live"]);
+    assert_eq!(snapshot.run_state.phase, RunPhase::WaitingApproval);
+
+    let running = SessionKey::validated("default", ProviderId::Opencode, "running").unwrap();
+    let snapshot = driver.resume_session(&ctx, &running, Value::Null).await.unwrap();
+    assert_eq!(snapshot.run_state.phase, RunPhase::Running);
+    let calls = recorded.lock().unwrap();
+    assert!(calls.iter().any(|(_, path, _)| path == "/api/session/active"));
+    assert!(calls.iter().any(|(_, path, _)| path == "/api/question?directory=%2Fwork%2Fdemo"));
+    assert!(!calls.iter().any(|(method, _, _)| method == "POST"));
+}
+
+#[tokio::test]
+async fn initial_resume_unknown_activity_does_not_invent_idle() {
+    let (driver, _) = spawn_mock_opencode_with_activity(false).await;
+    let ctx = DriverContext {profile:"default".into(), opencode_generation:Some("gen-1".into()), ..Default::default()};
+    let key = SessionKey::validated("default", ProviderId::Opencode, "running").unwrap();
+    let mut cached = SessionSnapshot::empty(key.clone());
+    cached.run_state.phase = RunPhase::Running;
+    cached.run_state.active_turn_id = Some("live".into());
+    driver.store.replace_snapshot(cached);
+    let resume = driver.resume_session(&ctx, &key, Value::Null).await.unwrap();
+    assert_eq!(resume.run_state.phase, RunPhase::Running);
+    assert_eq!(resume.run_state.active_turn_id.as_deref(), Some("live"));
 }
 
 #[tokio::test]

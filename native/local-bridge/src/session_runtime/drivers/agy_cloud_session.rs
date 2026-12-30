@@ -10,20 +10,23 @@ impl AgyDriver {
             .await.map_err(DriverError::unavailable)
     }
 
-    async fn list_cloud_summaries(&self, ctx: &DriverContext, target: &AgyHubTarget) -> Result<Vec<SessionSummary>, DriverError> {
-        let before = Self::cloud_account_at_target(target).await;
+    async fn list_cloud_summaries(&self, ctx: &DriverContext, target: &AgyHubTarget) -> Result<(String, Vec<SessionSummary>), DriverError> {
+        // Without the existing native account receipt no Cloud row can be bound
+        // to its owner. Do not start the remote stream (or a second account read)
+        // merely to discard its result; the local feed is independent.
+        let before = Self::cloud_account_at_target(target).await?;
         let frame = agy_hub_rpc::first_stream_frame(&target.base_url, target.framed_header.clone(), &target.csrf, "JetboxSubscribeToSummaries", &json!({"backend":"BACKEND_TYPE_REMOTE_AICODE"}), STREAM_FIRST_FRAME_TIMEOUT).await.map_err(map_rpc_error)?;
         let after = Self::cloud_account_at_target(target).await?;
-        let before = before?;
         if before != after { return Err(DriverError::conflict("AGY cloud account changed during history read")); }
         let mut rows = project_summaries_backend(&ctx.profile, &frame, true);
         for row in &mut rows { row.native_ext["cloudAccount"] = json!(before); }
-        Ok(rows)
+        Ok((before, rows))
     }
 
     /// Recover the account identity of legacy cloud rows without trusting UI route flags or an old cache.
     pub(super) async fn confirm_cloud_identity(&self, ctx: &DriverContext, key: &SessionKey, target: &AgyHubTarget) -> Result<(), DriverError> {
-        let row = self.list_cloud_summaries(ctx, target).await?.into_iter().find(|row| row.key == *key)
+        let (_, rows) = self.list_cloud_summaries(ctx, target).await?;
+        let row = rows.into_iter().find(|row| row.key == *key)
             .ok_or_else(|| DriverError::unavailable("AGY cloud history did not confirm this conversation"))?;
         if !self.observe_inventory_hub(key, target) { return Err(DriverError::conflict("AGY cloud owner changed")); }
         let saved = self.saved_session_config(key);
@@ -59,7 +62,9 @@ impl AgyDriver {
             };
             // Never relabel rows from the local feed as confirmed cloud history if the cloud feed fails.
             summaries.retain(|row| row.native_ext["cloud"] != true);
-            if let Ok(cloud) = remote {
+            let mut cloud_account = None;
+            if let Ok((account, cloud)) = remote {
+                cloud_account = Some(account);
                 // The cloud-specific native inventory is authoritative when a hub exposes a row on both feeds.
                 let remote_ids: std::collections::HashSet<_> = cloud.iter().map(|row| row.key.clone()).collect();
                 summaries.retain(|row| !remote_ids.contains(&row.key));
@@ -74,6 +79,8 @@ impl AgyDriver {
                 let saved = self.saved_session_config(&row.key);
                 let mut configs = self.session_configs.lock().unwrap_or_else(|e| e.into_inner());
                 let cfg = configs.entry(row.key.clone()).or_insert(saved);
+                // A known Cloud row cannot be re-labelled from a partial local feed.
+                if cfg.cloud && row.native_ext["cloud"] != true { return false; }
                 if cfg.cloud_account.as_deref().zip(row.native_ext["cloudAccount"].as_str()).is_some_and(|(known, observed)| known != observed) { return false; }
                 cfg.observe_cloud(&row.native_ext);
                 cfg.publish_cloud(&mut row.native_ext);
@@ -104,6 +111,12 @@ impl AgyDriver {
                     continue;
                 }
                 let cfg = self.session_config(&key);
+                // A shared Hub generation can outlive an account switch. An old
+                // cloud snapshot is not a row for this native account merely because
+                // its runtime/generation match. Keep the local fallback independent.
+                if cfg.cloud && (cloud_account.is_none() || cfg.cloud_account.as_deref() != cloud_account.as_deref()) {
+                    continue;
+                }
                 let raw_title = snap
                     .canonical_meta
                     .title
@@ -379,8 +392,8 @@ impl AgyDriver {
                 "warnings": resp["warnings"],
             });
             if let Some(lease)=lease.as_ref() {
-                let row = self.list_cloud_summaries(ctx, &target).await.map_err(|e| cloud_fork_unconfirmed(e.message))?
-                    .into_iter().find(|row| row.key == new_key).ok_or_else(|| cloud_fork_unconfirmed("native cloud inventory has not published the fork; refresh history".into()))?;
+                let (_, rows) = self.list_cloud_summaries(ctx, &target).await.map_err(|e| cloud_fork_unconfirmed(e.message))?;
+                let row = rows.into_iter().find(|row| row.key == new_key).ok_or_else(|| cloud_fork_unconfirmed("native cloud inventory has not published the fork; refresh history".into()))?;
                 let cfg = cloud_fork_config(&source_cfg, &row.native_ext).map_err(cloud_fork_unconfirmed)?;
                 lease.verify().await.map_err(cloud_fork_unconfirmed)?;
                 snap.native_ext.as_object_mut().unwrap().remove("newWorkspaceUri");

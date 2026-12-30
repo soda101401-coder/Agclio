@@ -2,6 +2,7 @@
 //! monotonic bridge_epoch, disk persistence, and live fanout.
 
 mod reference_history;
+mod cold_history;
 mod connection_challenge;
 
 use super::{
@@ -11,7 +12,6 @@ use super::{
         SessionEventEnvelope, SessionKey, SessionMessage, SessionSnapshot,
     },
 };
-use crate::services::storage::write_json_atomic;
 use serde_json::Value;
 use std::{
     collections::{hash_map::DefaultHasher, HashMap, VecDeque},
@@ -133,9 +133,17 @@ fn new_persistence_shards() -> Arc<Vec<Mutex<()>>> {
     Arc::new((0..PERSISTENCE_SHARDS).map(|_| Mutex::new(())).collect())
 }
 
+#[derive(Default)]
+struct SessionIndex {
+    // Only opened, active or mutated sessions own transcript bodies and a live
+    // replay buffer. Recovery observations use the same lock and exact key.
+    loaded: HashMap<SessionKey, SessionSlot>,
+    cold: HashMap<SessionKey, SessionSnapshot>,
+}
+
 #[derive(Clone)]
 pub struct SessionStore {
-    inner: Arc<RwLock<HashMap<SessionKey, SessionSlot>>>,
+    inner: Arc<RwLock<SessionIndex>>,
     bridge_epoch: u64,
     persist_dir: Option<PathBuf>,
     persistence_shards: Arc<Vec<Mutex<()>>>,
@@ -154,7 +162,7 @@ impl SessionStore {
     pub(super) fn provider_selection_path(&self)->Option<PathBuf>{self.persist_dir.as_ref()?.parent().map(|p|p.join("provider-selection.json"))}
     pub fn new() -> Self {
         Self {
-            inner: Arc::new(RwLock::new(HashMap::new())),
+            inner: Arc::new(RwLock::new(SessionIndex::default())),
             bridge_epoch: next_bridge_epoch(),
             persist_dir: None,
             persistence_shards: new_persistence_shards(),
@@ -167,19 +175,29 @@ impl SessionStore {
     pub fn with_home_dir(home_dir: PathBuf) -> Self {
         let persist_dir = home_dir.join(".agclio").join("session_runtime");
         let bridge_epoch = next_bridge_epoch();
-        let mut map = HashMap::new();
+        let mut map = SessionIndex::default();
         if let Ok(entries) = fs::read_dir(&persist_dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
                 if path.extension().and_then(|s| s.to_str()) != Some("json") {
                     continue;
                 }
+                if let Some(header) = cold_history::read_header(&path) {
+                    if !header.requires_full_recovery {
+                        let row = header.observation(bridge_epoch);
+                        map.cold.insert(row.key.clone(), row);
+                        continue;
+                    }
+                }
+                // Read genuinely interrupted/queued work using its complete owner
+                // receipt. Fall back to the original full decode if a header fails.
                 if let Some(mut snap) = read_snapshot(&path) {
+                    if snapshot_file_path(&persist_dir, &snap.key) != path { continue; }
                     // Normalize crashed non-terminal snapshots on startup so clients never
                     // reconnect to zombie Running/WaitingApproval/Cancelling states.
                     normalize_recovered_snapshot(&mut snap);
                     let key = snap.key.clone();
-                    map.insert(key, SessionSlot::from_snapshot(snap, bridge_epoch));
+                    map.loaded.insert(key, SessionSlot::from_snapshot(snap, bridge_epoch));
                 }
             }
         }
@@ -200,7 +218,7 @@ impl SessionStore {
 
     pub(super) fn run_directory(&self, profile: &str, runtime: Option<&str>) -> Vec<SessionSnapshot> {
         let guard = self.inner.read().unwrap_or_else(|e| e.into_inner());
-        let mut rows: Vec<_> = guard.values().map(|slot| &slot.snapshot)
+        let mut rows: Vec<_> = guard.loaded.values().map(|slot| &slot.snapshot)
             .filter(|s| s.key.profile == profile && !s.canonical_meta.archived &&
                 runtime.is_none_or(|id| s.canonical_meta.runtime_id.as_deref() == Some(id)))
             .map(|s|{
@@ -215,6 +233,9 @@ impl SessionStore {
                 }
                 row
             }).collect();
+        rows.extend(guard.cold.values().filter(|s| s.key.profile == profile
+            && !s.canonical_meta.archived
+            && runtime.is_none_or(|id| s.canonical_meta.runtime_id.as_deref() == Some(id))).cloned());
         rows.sort_by(|a,b| a.key.provider.as_str().cmp(b.key.provider.as_str())
             .then_with(|| a.key.conversation_id.cmp(&b.key.conversation_id)));
         rows
@@ -237,7 +258,7 @@ impl SessionStore {
     pub fn snapshot(&self, key: &SessionKey) -> Option<SessionSnapshot> {
         let cached = {
             let guard = self.inner.read().unwrap_or_else(|e| e.into_inner());
-            guard.get(key).map(|slot| slot.snapshot.clone())
+            guard.loaded.get(key).map(|slot| slot.snapshot.clone())
         };
         cached.or_else(|| self.restore_snapshot(key))
     }
@@ -247,7 +268,7 @@ impl SessionStore {
     ) -> Option<T> {
         {
             let guard = self.inner.read().unwrap_or_else(|e| e.into_inner());
-            if let Some(slot) = guard.get(key) {
+            if let Some(slot) = guard.loaded.get(key) {
                 return Some(inspect(&slot.snapshot));
             }
         }
@@ -283,6 +304,17 @@ impl SessionStore {
         }
     }
 
+    // Directory/UI observation only: a cold header is no proof of a live
+    // native process and is never used to authorize commands or settle turns.
+    pub(super) fn history_phase(&self, key: &SessionKey) -> Option<RunPhase> {
+        {
+            let guard = self.inner.read().unwrap_or_else(|e| e.into_inner());
+            if let Some(slot) = guard.loaded.get(key) { return Some(slot.snapshot.run_state.phase); }
+            if let Some(row) = guard.cold.get(key) { return Some(row.run_state.phase); }
+        }
+        self.inspect_snapshot(key, |snapshot| snapshot.run_state.phase)
+    }
+
     pub fn snapshot_or_empty(&self, key: &SessionKey) -> SessionSnapshot {
         self.snapshot(key).unwrap_or_else(|| {
             let mut snap = SessionSnapshot::empty(key.clone());
@@ -314,11 +346,15 @@ impl SessionStore {
         ReplayResult,
     ) {
         let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        evict_if_needed(&mut guard, key, self.persist_dir.is_some());
+        evict_if_needed(&mut guard.loaded, key, self.persist_dir.is_some());
         let epoch = self.bridge_epoch;
-        let slot = guard
+        let previous_cold = guard.cold.remove(key);
+        let slot = guard.loaded
             .entry(key.clone())
             .or_insert_with(|| self.restore_slot(key));
+        if previous_cold.as_ref().is_some_and(|row| !super::run_directory::same_observation(row, &super::run_directory::observation(&slot.snapshot))) {
+            self.signal_run_change();
+        }
         slot.last_touch_ms = now_ms();
         let rx = slot.tx.subscribe();
         let epoch_mismatch = since_epoch.is_some_and(|e| e != 0 && e != epoch);
@@ -346,10 +382,14 @@ impl SessionStore {
         let epoch = self.bridge_epoch;
         let stored = {
             let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
-            evict_if_needed(&mut guard, &key, self.persist_dir.is_some());
-            let slot = guard
+            evict_if_needed(&mut guard.loaded, &key, self.persist_dir.is_some());
+            let previous_cold = guard.cold.remove(&key);
+            let slot = guard.loaded
                 .entry(key.clone())
                 .or_insert_with(|| self.restore_slot(&key));
+            if previous_cold.as_ref().is_some_and(|row| !super::run_directory::same_observation(row, &super::run_directory::observation(&slot.snapshot))) {
+                self.signal_run_change();
+            }
             if expected.is_some_and(|revision| revision != slot.snapshot.revision) {
                 return None;
             }
@@ -472,13 +512,17 @@ impl SessionStore {
         let (event, persisted_snap, checkpoint_needed, dirty) = {
             let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
             // A missing RAM slot is not proof that no durable owner exists.
-            let recovered = if guard.contains_key(key) { None } else { self.restore_snapshot(key) };
-            if !accepts(guard.get(key).map(|slot| &slot.snapshot).or(recovered.as_ref())) { return None; }
-            evict_if_needed(&mut guard, key, self.persist_dir.is_some());
-            let slot = guard.entry(key.clone()).or_insert_with(|| match recovered {
+            let recovered = if guard.loaded.contains_key(key) { None } else { self.restore_snapshot(key) };
+            if !accepts(guard.loaded.get(key).map(|slot| &slot.snapshot).or(recovered.as_ref())) { return None; }
+            evict_if_needed(&mut guard.loaded, key, self.persist_dir.is_some());
+            let previous_cold = guard.cold.remove(key);
+            let slot = guard.loaded.entry(key.clone()).or_insert_with(|| match recovered {
                 Some(snapshot) => SessionSlot::from_snapshot(snapshot, self.bridge_epoch),
                 None => SessionSlot::new(key.clone(), self.bridge_epoch),
             });
+            if previous_cold.as_ref().is_some_and(|row| !super::run_directory::same_observation(row, &super::run_directory::observation(&slot.snapshot))) {
+                self.signal_run_change();
+            }
             let delta = prepare_wire_delta(&slot.snapshot, delta);
             let track_run = self.run_changes.receiver_count()>0 && (matches!(&delta, SessionDelta::RunStateChanged { .. } | SessionDelta::ApprovalAdded { .. } |
                 SessionDelta::ApprovalResolved { .. } | SessionDelta::CanonicalMetaUpdated { .. } |
@@ -546,7 +590,7 @@ impl SessionStore {
 
     fn retry_projection(&self, key: &SessionKey, failed: ProjectionDirty) {
         if failed.history || failed.usage {
-            if let Some(slot) = self.inner.write().unwrap_or_else(|e| e.into_inner()).get_mut(key) {
+            if let Some(slot) = self.inner.write().unwrap_or_else(|e| e.into_inner()).loaded.get_mut(key) {
                 slot.projection_dirty.merge(failed);
             }
         }
@@ -557,7 +601,7 @@ impl SessionStore {
     fn persist_current_checkpoint(&self, key: &SessionKey) {
         let latest = {
             let guard = self.inner.read().unwrap_or_else(|e| e.into_inner());
-            guard.get(key).filter(|slot| slot.snapshot.revision > slot.durable_revision)
+            guard.loaded.get(key).filter(|slot| slot.snapshot.revision > slot.durable_revision)
                 .map(|slot| slot.snapshot.clone())
         };
         if let Some(snapshot) = latest { self.persist_snapshot(&snapshot); }
@@ -574,7 +618,9 @@ impl SessionStore {
                     Err(error) => return Err(error),
                 }
             }
-            if guard.remove(key).is_some() { self.signal_run_change(); }
+            let had_loaded = guard.loaded.remove(key).is_some();
+            let had_cold = guard.cold.remove(key).is_some();
+            if had_loaded || had_cold { self.signal_run_change(); }
         }
         if let Some(sync) = &self.sync {
             sync.sync_delete(key)?;
@@ -588,23 +634,23 @@ impl SessionStore {
             matches!(s.run_state.phase, RunPhase::Starting|RunPhase::Running|RunPhase::WaitingApproval|RunPhase::Cancelling)
     }
     pub(crate) fn any_active_work(&self)->bool{
-        self.inner.read().unwrap_or_else(|e|e.into_inner()).values().any(|slot|Self::snapshot_has_active_work(&slot.snapshot))
+        self.inner.read().unwrap_or_else(|e|e.into_inner()).loaded.values().any(|slot|Self::snapshot_has_active_work(&slot.snapshot))
     }
     pub(crate) fn runtime_has_active_work(&self,provider:super::types::ProviderId,runtime_id:&str)->bool{
-        self.inner.read().unwrap_or_else(|e|e.into_inner()).values().any(|slot|{let s=&slot.snapshot;s.key.provider==provider&&s.canonical_meta.runtime_id.as_deref().is_none_or(|id|id==runtime_id)&&Self::snapshot_has_active_work(s)})
+        self.inner.read().unwrap_or_else(|e|e.into_inner()).loaded.values().any(|slot|{let s=&slot.snapshot;s.key.provider==provider&&s.canonical_meta.runtime_id.as_deref().is_none_or(|id|id==runtime_id)&&Self::snapshot_has_active_work(s)})
     }
     pub(crate) fn provider_has_active_work(&self,provider:super::types::ProviderId)->bool{
-        self.inner.read().unwrap_or_else(|e|e.into_inner()).values().any(|slot|{let s=&slot.snapshot;s.key.provider==provider&&Self::snapshot_has_active_work(s)})
+        self.inner.read().unwrap_or_else(|e|e.into_inner()).loaded.values().any(|slot|{let s=&slot.snapshot;s.key.provider==provider&&Self::snapshot_has_active_work(s)})
     }
     pub(crate) fn workspace_claims(&self,runtime_id:Option<&str>)->std::io::Result<Vec<Option<String>>>{
         use std::collections::HashMap;
-        let mut snapshots:HashMap<SessionKey,SessionSnapshot>=self.inner.read().unwrap_or_else(|e|e.into_inner()).iter().map(|(key,slot)|(key.clone(),slot.snapshot.clone())).collect();
+        let mut snapshots:HashMap<SessionKey,SessionSnapshot>=self.inner.read().unwrap_or_else(|e|e.into_inner()).loaded.iter().map(|(key,slot)|(key.clone(),slot.snapshot.clone())).collect();
         if let Some(dir)=self.persist_dir.as_ref(){match fs::read_dir(dir){Ok(entries)=>for item in entries{let path=item?.path();if path.extension().and_then(|v|v.to_str())!=Some("json"){continue}let snapshot=read_snapshot(&path).ok_or_else(||std::io::Error::other("Unknown persisted workspace lease"))?;snapshots.entry(snapshot.key.clone()).or_insert(snapshot);},Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{},Err(e)=>return Err(e)}}
         Ok(snapshots.into_values().filter(|s|!s.canonical_meta.archived&&!s.canonical_meta.runtime_id.as_deref().zip(runtime_id).is_some_and(|(a,b)|a!=b)).filter_map(|s|match s.canonical_meta.cwd{Some(cwd)=>Some(Some(cwd)),None if matches!(s.run_state.phase,super::types::RunPhase::Starting|super::types::RunPhase::Running|super::types::RunPhase::WaitingApproval|super::types::RunPhase::Cancelling)=>Some(None),_=>None}).collect())
     }
     // At-rest MCP reads projection snapshots only; never list/wake native CLI.
     pub(super) fn external_snapshots(&self,profile:&str,runtime:&str)->Vec<SessionSnapshot>{
-        let mut rows:HashMap<SessionKey,SessionSnapshot>=self.inner.read().unwrap_or_else(|e|e.into_inner()).iter()
+        let mut rows:HashMap<SessionKey,SessionSnapshot>=self.inner.read().unwrap_or_else(|e|e.into_inner()).loaded.iter()
             .filter(|(key,_)|key.profile==profile).map(|(key,slot)|(key.clone(),slot.snapshot.clone())).collect();
         if let Some(dir)=self.persist_dir.as_ref(){if let Ok(entries)=fs::read_dir(dir){for item in entries.flatten(){
             let path=item.path();if path.extension().and_then(|s|s.to_str())!=Some("json"){continue}
@@ -617,8 +663,7 @@ impl SessionStore {
 
     pub fn list_keys_for(&self, profile: &str, provider: Option<super::types::ProviderId>) -> Vec<SessionKey> {
         let guard = self.inner.read().unwrap_or_else(|e| e.into_inner());
-        guard
-            .keys()
+        guard.loaded.keys().chain(guard.cold.keys())
             .filter(|k| k.profile == profile && provider.is_none_or(|p| k.provider == p))
             .cloned()
             .collect()
@@ -626,7 +671,7 @@ impl SessionStore {
 
     pub(crate) fn has_subscribers(&self, key: &SessionKey) -> bool {
         self.inner.read().unwrap_or_else(|e| e.into_inner())
-            .get(key).is_some_and(|slot| slot.tx.receiver_count() > 0)
+            .loaded.get(key).is_some_and(|slot| slot.tx.receiver_count() > 0)
     }
 
     /// Flushes all sessions that have unpersisted streaming deltas or revisions ahead
@@ -637,7 +682,7 @@ impl SessionStore {
         }
         let dirty_keys: Vec<SessionKey> = {
             let guard = self.inner.read().unwrap_or_else(|e| e.into_inner());
-            guard
+            guard.loaded
                 .iter()
                 .filter(|(_, slot)| {
                     slot.snapshot.revision > slot.durable_revision
@@ -651,7 +696,7 @@ impl SessionStore {
             let _persistence = self.lock_persistence(&key);
             let latest = {
                 let guard = self.inner.read().unwrap_or_else(|e| e.into_inner());
-                guard.get(&key).and_then(|slot| {
+                guard.loaded.get(&key).and_then(|slot| {
                     if slot.snapshot.revision > slot.durable_revision
                         || slot.unpersisted_stream_bytes > 0
                     {
@@ -694,16 +739,16 @@ impl SessionStore {
         // let a delayed throttled checkpoint overwrite a newer durable revision.
         {
             let guard = self.inner.read().unwrap_or_else(|e| e.into_inner());
-            let Some(slot) = guard.get(&snapshot.key) else { return; };
+            let Some(slot) = guard.loaded.get(&snapshot.key) else { return; };
             if snapshot.revision <= slot.durable_revision || snapshot.revision > slot.snapshot.revision {
                 return;
             }
         }
         let path = snapshot_file_path(dir, &snapshot.key);
-        match write_json_atomic(&path, snapshot) {
+        match cold_history::write_snapshot(&path, snapshot) {
             Ok(()) => {
                 let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
-                if let Some(slot) = guard.get_mut(&snapshot.key) {
+                if let Some(slot) = guard.loaded.get_mut(&snapshot.key) {
                     if snapshot.revision > slot.durable_revision {
                         slot.durable_revision = snapshot.revision;
                     }
@@ -724,8 +769,7 @@ impl SessionStore {
 }
 
 fn read_snapshot(path: &Path) -> Option<SessionSnapshot> {
-    let raw = fs::read(path).ok()?;
-    serde_json::from_slice(&raw).ok()
+    serde_json::from_reader(std::io::BufReader::new(fs::File::open(path).ok()?)).ok()
 }
 
 fn should_persist_delta(delta: &SessionDelta) -> bool {

@@ -15,6 +15,18 @@ mod mcp_config;
 #[path = "codex_capabilities.rs"]
 mod capabilities;
 
+fn rejected_thin_resume(reply: &Value) -> bool {
+    // Standard invalid-params is a pre-dispatch rejection. Retry only when
+    // the native error explicitly names the unsupported thin-resume field.
+    reply["success"] == false && reply["code"].as_i64() == Some(-32602)
+        && reply["error"].as_str().is_some_and(|message| {
+            let message = message.to_ascii_lowercase();
+            message.contains("excludeturns")
+                && (message.contains("unknown") || message.contains("unsupported")
+                    || message.contains("unexpected") || message.contains("unrecognized"))
+        })
+}
+
 fn check_control_owner(consent: Option<u64>, actual: Option<u64>) -> Result<(), DriverError> {
     if consent.is_some() && consent != actual {
         return Err(DriverError::conflict("Codex permission or plan scope changed; confirm the control again"));
@@ -388,13 +400,12 @@ impl ProviderDriver for CodexDriver {
                 let cwd = row["cwd"].as_str().map(str::to_owned).or_else(||stored.as_ref()?.cwd.clone());
                 let created_at_ms = codex_timestamp_ms(&row["createdAt"])
                     .or_else(||stored.as_ref()?.native_ext["createdAtMs"].as_i64());
-                let cached = self.store.snapshot(&key);
                 let updated_at_ms = codex_timestamp_ms(&row["updatedAt"])
                     .or_else(||stored.as_ref()?.native_ext["updatedAtMs"].as_i64())
                     .or(created_at_ms)
-                    .or_else(||cached.as_ref().map(|s|crate::session_runtime::native_history::snapshot_times(s).1))
+                    .or_else(||self.store.inspect_snapshot(&key, |s|crate::session_runtime::native_history::snapshot_times(s).1))
                     .unwrap_or(0);
-                let phase = cached.map_or(RunPhase::Idle, |s| s.run_state.phase);
+                let phase = self.store.history_phase(&key).unwrap_or(RunPhase::Idle);
                 summaries.push(SessionSummary {
                     key,
                     title,
@@ -570,25 +581,38 @@ impl ProviderDriver for CodexDriver {
             // Fence the history refresh BEFORE sending native resume. A
             // notification projected while that request is in flight wins.
             let expected_revision = self.store.snapshot_or_empty(key).revision;
-            #[cfg(test)]
-            if let CodexSource::Mock(handler, _) = &self.source {
-                let reply = handler("thread/resume", params);
-                let result = extract_rpc_result(&reply)?;
-                if result["thread"]["turns"].as_array().is_none() && result["turns"].as_array().is_none() {
-                    return Err(DriverError::internal("Codex native history was not returned"));
-                }
-                return Ok(self.store.replace_snapshot_at_revision(
-                    build_codex_snapshot_with_store(Some(&self.store), key, result),Some(expected_revision))
-                    .unwrap_or_else(|| self.store.snapshot_or_empty(key)));
+            let epoch_before = match &self.source {
+                #[cfg(test)]
+                CodexSource::Mock(..) => None,
+                _ => Some(self.resolve_codex(ctx)?.account_epoch().await),
+            };
+            params["excludeTurns"] = json!(true);
+            let (mut reply, mut team) = self.team_launch_rpc(ctx, "thread/resume", params.clone()).await?;
+            let mut thin = true;
+            if rejected_thin_resume(&reply) {
+                // Release the original provisional Team lease before retrying.
+                drop(team);
+                params.as_object_mut().unwrap().remove("excludeTurns");
+                (reply, team) = self.team_launch_rpc(ctx, "thread/resume", params).await?;
+                thin = false;
             }
-            let (reply, team) = self.team_launch_rpc(ctx, "thread/resume", params).await?;
-            let (codex, launch) = team.ok_or_else(|| DriverError::internal("Missing Codex runtime"))?;
             let result = extract_rpc_result(&reply)?;
             if result["thread"]["id"].as_str() != Some(key.conversation_id.as_str()) {
                 return Err(DriverError::internal("Codex resumed an unexpected thread"));
             }
-            if result["thread"]["turns"].as_array().is_none() && result["turns"].as_array().is_none() {
-                return Err(DriverError::internal("Codex native history was not returned"));
+            history::ensure_history_epoch(epoch_before, &reply)?;
+            let receipt_epoch = reply["account_epoch"].as_u64();
+            let hydrated = self.hydrate_resume_history(ctx, key, result, thin, receipt_epoch).await?;
+            let result = &hydrated;
+            #[cfg(test)]
+            if matches!(&self.source, CodexSource::Mock(..)) {
+                return Ok(self.store.replace_snapshot_at_revision(
+                    build_codex_snapshot_with_store(Some(&self.store), key, result),Some(expected_revision))
+                    .unwrap_or_else(|| self.store.snapshot_or_empty(key)));
+            }
+            let (codex, launch) = team.ok_or_else(|| DriverError::internal("Missing Codex runtime"))?;
+            if Some(codex.account_epoch().await) != receipt_epoch {
+                return Err(DriverError::conflict("Codex account changed during the native history read"));
             }
             let prior_pending = self
                 .store
@@ -601,6 +625,10 @@ impl ProviderDriver for CodexDriver {
             self.stamp_owner(&codex, &mut snapshot).map_err(|error| DriverError { outcome: None, ..error })?;
             let expected=Some(expected_revision);
             let newly_admitted = self.attach_team_projection(&codex, &mut snapshot, result, launch).await;
+            if Some(codex.account_epoch().await) != receipt_epoch {
+                self.release_unpublished_team_root(&codex, key, newly_admitted).await;
+                return Err(DriverError::conflict("Codex account changed during the native history read"));
+            }
             let Some(published) = publish_codex_resume(&self.store, &codex.native_requests(), snapshot, expected).await else {
                 self.release_unpublished_team_root(&codex, key, newly_admitted).await;
                 if let Some(live) = self.store.snapshot(key).filter(|s| {

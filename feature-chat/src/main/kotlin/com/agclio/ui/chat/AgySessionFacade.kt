@@ -311,23 +311,33 @@ class AgySessionFacade(
         }
     }
 
-    private fun refreshCloudHistoryIfEnabled(prepare: Boolean = false) {
+    internal fun refreshCloudHistoryIfEnabled() {
         if (!RustBridgeControlStore.agyCloudEnabled.value || cloudHistoryRead?.isActive == true) return
+        // Passive history presentation never starts a Hub. Explicit Cloud project
+        // actions still use their existing prepare=true path; a genuine READY owner
+        // refreshes this same directory when its native transport becomes available.
+        if (LocalServerManager.ownsAgyHub() &&
+            LocalServerManager.currentAgyHubRpcBinding(RuntimeEnvironments.current(application).id) == null) return
         cloudHistoryRead = scope.launch {
-            // Read-only native flag/project warmup; local history has already been requested independently.
-            RustBridgeControlStore.refreshAgyCloudProjects(prepare = prepare)
+            RustBridgeControlStore.refreshAgyCloudProjects(prepare = false)
         }
     }
 
     fun start() {
         observeCloudHistory()
-        rustBackend.refreshSessions()
-        checkAgyAuthStatus()
+        if (LocalServerManager.ownsAgyHub()) {
+            // Show history immediately; the native READY observation below also
+            // refreshes after cold start, independent of account authentication.
+            rustBackend.warmHistoryCatalog()
+        } else {
+            rustBackend.refreshSessions()
+            checkAgyAuthStatus()
+        }
         refreshCloudHistoryIfEnabled()
     }
     fun onDrawerOpened() {
         rustBackend.refreshSessions()
-        refreshCloudHistoryIfEnabled(prepare = true)
+        refreshCloudHistoryIfEnabled()
     }
     val isAuthFlowPending: Boolean get() = loginJob?.isActive == true || _pendingLoginUrl.value != null
 

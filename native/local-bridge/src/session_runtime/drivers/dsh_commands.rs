@@ -236,7 +236,7 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                 let phase = if item["running"].as_bool() == Some(true) {
                     RunPhase::Running
                 } else {
-                    self.store.snapshot(&key).map_or(RunPhase::Idle, |s| s.run_state.phase)
+                    self.store.history_phase(&key).unwrap_or(RunPhase::Idle)
                 };
                 out.push(SessionSummary {
                     key,

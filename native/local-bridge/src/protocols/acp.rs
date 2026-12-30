@@ -332,12 +332,15 @@ impl AcpCapabilities {
             .unwrap_or(false)
     }
 
-    pub fn can_restore_session(&self) -> bool {
+    pub fn can_resume_session(&self) -> bool {
         self.session_caps()
             .and_then(|s| s.get("resume"))
             .is_some_and(Value::is_object)
-            || self.can_load_session()
             || self.is_v2_session_baseline()
+    }
+
+    pub fn can_restore_session(&self) -> bool {
+        self.can_resume_session() || self.can_load_session()
     }
 
     pub fn can_logout(&self) -> bool {

@@ -40,7 +40,7 @@ use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     io,
     path::PathBuf,
     sync::{
@@ -87,11 +87,13 @@ struct LiveChannel {
     approval_flow: std::sync::Mutex<()>,
     phone_sessions: std::sync::Mutex<HashMap<String, Arc<phone::BoundPhone>>>,
     pending: std::sync::Mutex<HashMap<RpcId, oneshot::Sender<Result<Value, Value>>>>,
+    // A route can arrive before a setup RPC succeeds. Only acknowledged setup is reusable.
+    setup_receipts: std::sync::Mutex<HashSet<String>>,
 }
 
 impl LiveChannel {
     fn new(execution_id: String, profile: String, stdin_tx: mpsc::Sender<StdinFrame>) -> Self {
-        Self { execution_id, profile, stdin_tx, native: None, approval_flow: std::sync::Mutex::new(()), phone_sessions: Default::default(), pending: std::sync::Mutex::new(HashMap::new()) }
+        Self { execution_id, profile, stdin_tx, native: None, approval_flow: std::sync::Mutex::new(()), phone_sessions: Default::default(), pending: std::sync::Mutex::new(HashMap::new()), setup_receipts: Default::default() }
     }
 
     pub(super) fn try_send_stdin(&self, line: String) -> io::Result<()> {
@@ -219,18 +221,46 @@ impl Host {
         self.resolve_channel(profile, Some(session_id), None).is_ok()
     }
 
-    pub(crate) fn release_session_route(&self, profile: &str, session_id: &str) {
-        if let Ok(channel) = self.resolve_channel(profile, Some(session_id), None) {
-            channel.replace_phone(session_id, None);
+    pub(crate) fn session_execution(&self, profile: &str, session_id: &str) -> Option<String> {
+        self.resolve_channel(profile, Some(session_id), None).ok().map(|channel| channel.execution_id.clone())
+    }
+
+    pub(crate) fn confirm_session_setup(&self, profile: &str, session_id: &str, execution: &str) {
+        let channels = self.channels.lock().unwrap_or_else(|e| e.into_inner());
+        let routes = self.session_routes.lock().unwrap_or_else(|e| e.into_inner());
+        if routes.get(&(profile.to_owned(), session_id.to_owned())).map(String::as_str) != Some(execution) { return; }
+        if let Some(channel) = channels.get(execution).filter(|channel| channel.profile == profile) {
+            channel.setup_receipts.lock().unwrap_or_else(|e| e.into_inner()).insert(session_id.to_owned());
         }
-        let execution = {
+    }
+
+    pub(crate) fn confirmed_session_execution(&self, profile: &str, session_id: &str) -> Option<String> {
+        let channels = self.channels.lock().unwrap_or_else(|e| e.into_inner());
+        let routes = self.session_routes.lock().unwrap_or_else(|e| e.into_inner());
+        let execution = routes.get(&(profile.to_owned(), session_id.to_owned()))?;
+        let channel = channels.get(execution).filter(|channel| channel.profile == profile)?;
+        if !channel.setup_receipts.lock().unwrap_or_else(|e| e.into_inner()).contains(session_id) {
+            return None;
+        }
+        Some(channel.execution_id.clone())
+    }
+
+    pub(crate) fn release_session_route(&self, profile: &str, session_id: &str) {
+        let (channel, last_route) = {
+            let channels = self.channels.lock().unwrap_or_else(|e| e.into_inner());
             let mut routes = self.session_routes.lock().unwrap_or_else(|e| e.into_inner());
             let Some(execution) = routes.remove(&(profile.to_owned(), session_id.to_owned())) else { return };
-            if routes.values().any(|owner| owner == &execution) { return; }
-            execution
+            let channel = channels.get(&execution).filter(|channel| channel.profile == profile).cloned();
+            if let Some(channel) = channel.as_ref() {
+                channel.setup_receipts.lock().unwrap_or_else(|e| e.into_inner()).remove(session_id);
+            }
+            (channel, !routes.values().any(|owner| owner == &execution))
         };
-        if let Ok(channel) = self.resolve_channel(profile, None, Some(&execution)) {
-            if let Some(owner) = channel.native.as_ref() { owner.request_stop(); }
+        if let Some(channel) = channel {
+            channel.replace_phone(session_id, None);
+            if last_route {
+                if let Some(owner) = channel.native.as_ref() { owner.request_stop(); }
+            }
         }
     }
 

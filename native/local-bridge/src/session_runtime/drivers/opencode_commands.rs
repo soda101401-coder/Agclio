@@ -184,8 +184,8 @@ let mut opts=vec![option("model","model","Model",json!(selected),choices),option
                     .or(created_at_ms).unwrap_or(0);
                 let phase = self
                     .store
-                    .snapshot(&key)
-                    .map_or(RunPhase::Idle, |s| s.run_state.phase);
+                    .history_phase(&key)
+                    .unwrap_or(RunPhase::Idle);
                 out.push(SessionSummary {
                     key,
                     title,
@@ -282,9 +282,10 @@ let mut opts=vec![option("model","model","Model",json!(selected),choices),option
                 .filter(|v| v.as_object().is_some_and(|m| !m.is_empty()));
             let revision = snap.revision;
             let (base, auth, client) = self.upstream(ctx, Some(key))?;
-            let items = recovery::load_transcript(&client, &auth, &base, key).await?;
+            recovery::resume_read(&client, &auth, &base, &mut snap).await?;
+            // The native read may return after a runtime generation changed.
+            self.resolved_context(ctx, Some(key))?;
             self.require_owner_claim(ctx, key)?;
-            recovery::project_transcript(&mut snap, &items);
             if let Some(runtime) = self.runtime_for(ctx, key) { snap.native_ext["openCodeRuntimeId"] = json!(runtime); }
             let replaced = self
                 .store

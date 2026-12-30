@@ -94,3 +94,55 @@ async fn failed_local_history_does_not_hide_native_cloud_and_double_failure_repo
         server.abort();
     }
 }
+
+#[tokio::test]
+async fn local_history_without_native_account_does_not_start_remote_feed_or_show_old_cloud() {
+    let state = MockHubState {
+        user_status: Some(json!({"userStatus":{}})),
+        ..Default::default()
+    };
+    let (target, server) = spawn_mock_hub(state.clone()).await;
+    let store = SessionStore::new();
+    let key = SessionKey::validated("work", ProviderId::Agy, "old-cloud").unwrap();
+    let mut old = SessionSnapshot::empty(key);
+    old.run_state.phase = RunPhase::Running;
+    old.canonical_meta.title = Some("Old Cloud".into());
+    old.native_ext = json!({"cloud":true,"cloudProjectId":"previous-project","cloudAccount":"previous-account",
+        "agyHub":{"runtimeId":"app:termux","generation":1}});
+    store.replace_snapshot(old);
+    let driver = AgyDriver::with_resolver(store, Arc::new(StaticResolver { target }));
+    let ctx = DriverContext { profile:"work".into(), ..Default::default() };
+    let rows = driver.list_sessions(&ctx).await.unwrap();
+    assert_eq!(rows.iter().map(|r|r.key.conversation_id.as_str()).collect::<Vec<_>>(),vec!["cas-1"]);
+    let calls = state.calls.lock().unwrap();
+    assert_eq!(calls.iter().filter(|(method,_)|method=="GetUserStatus").count(),1);
+    assert!(!calls.iter().any(|(method,body)|method=="JetboxSubscribeToSummaries" && body["backend"]=="BACKEND_TYPE_REMOTE_AICODE"));
+    server.abort();
+}
+
+#[tokio::test]
+async fn cached_cloud_history_requires_same_current_native_account_even_same_hub_generation() {
+    use sha2::{Digest,Sha256};
+    let state = MockHubState::default();
+    let (target, server) = spawn_mock_hub(state).await;
+    let store = SessionStore::new();
+    let current = hex::encode(Sha256::digest("dev@example.com".as_bytes()));
+    for (id, account) in [("wrong-cloud", "old-account"),("right-cloud", current.as_str())] {
+        let key = SessionKey::validated("work", ProviderId::Agy, id).unwrap();
+        let mut old = SessionSnapshot::empty(key);
+        old.run_state.phase = RunPhase::Running;
+        old.canonical_meta.title = Some("Cached cloud".into());
+        old.native_ext = json!({"cloud":true,"cloudProjectId":"project","cloudAccount":account,
+            "agyHub":{"runtimeId":"app:termux","generation":1}});
+        store.replace_snapshot(old);
+    }
+    let driver = AgyDriver::with_resolver(store, Arc::new(StaticResolver { target }));
+    let ctx = DriverContext { profile:"work".into(), ..Default::default() };
+    let rows = driver.list_sessions(&ctx).await.unwrap();
+    assert!(rows.iter().any(|row|row.key.conversation_id=="cas-1"));
+    assert!(!rows.iter().any(|row|row.key.conversation_id=="wrong-cloud"));
+    let cloud = rows.iter().find(|row|row.key.conversation_id=="right-cloud").unwrap();
+    assert_eq!(cloud.native_ext["cloudAccount"],current);
+    assert!(cloud.cwd.is_none());
+    server.abort();
+}

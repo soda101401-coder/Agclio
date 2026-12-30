@@ -50,7 +50,8 @@ fn candidates(
         read_index(root)?.threads
     };
     let seen: HashSet<_> = rows.iter().filter(|row| row.message_count > 0).map(|row| row.id.as_str()).collect();
-    let missing = store.project_history_candidates(profile, |snapshot| {
+    let missing = store.project_history_candidates(profile,
+        |key| !seen.contains(native_product_id(key).as_str()), |snapshot| {
         let id = native_product_id(&snapshot.key);
         if seen.contains(id.as_str()) || !can_reference(snapshot) {
             return None;

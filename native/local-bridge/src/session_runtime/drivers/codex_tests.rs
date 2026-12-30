@@ -318,7 +318,7 @@ async fn codex_edit_reverts_only_the_validated_native_user_turn() {
     assert_eq!(result["key"], json!(key));
     assert_eq!(result["text"], "first line\nsecond line");
     assert_eq!(records.lock().unwrap()[1], ("thread/revert".into(),json!({"threadId":"thread","beforeTurnId":"old"})));
-    assert_eq!(records.lock().unwrap()[2], ("thread/resume".into(),json!({"threadId":"thread"})));
+    assert_eq!(records.lock().unwrap()[2], ("thread/resume".into(),json!({"threadId":"thread","excludeTurns":true})));
     assert!(result.get("refreshError").is_none());
     assert!(store.snapshot(&key).is_some());
     native_test_edit_receipts(&driver, &ctx, &key, &outcomes).await;
@@ -853,10 +853,160 @@ async fn codex_resume_cannot_erase_cached_transcript_or_overwrite_a_new_native_d
     assert!(invalid.resume_session(&ctx,&key,json!({})).await.is_err());
     assert_eq!(store.snapshot(&key).unwrap().messages[0].text,"keep");
     let concurrent=store.clone();let target=key.clone();
-    let driver=CodexDriver::new(CodexSource::Mock(Arc::new(move |_,_|{
-        concurrent.apply_delta(&target,SessionDelta::MessageAppend{message_id:"live".into(),role:"assistant".into(),turn_id:Some("new".into()),delta:"fresh".into()});
-        json!({"success":true,"result":{"thread":{"id":"history","turns":[]}}})
+    let driver=CodexDriver::new(CodexSource::Mock(Arc::new(move |method,_|{
+        match method {
+            "thread/resume" => json!({"success":true,"result":{"thread":{"id":"history","turns":[]}}}),
+            "thread/turns/list" => {
+                // A live event during the paged history read must still win.
+                concurrent.apply_delta(&target,SessionDelta::MessageAppend{message_id:"live".into(),role:"assistant".into(),turn_id:Some("new".into()),delta:"fresh".into()});
+                json!({"success":true,"result":{"data":[],"nextCursor":null}})
+            }
+            _ => panic!("Unexpected native RPC: {method}"),
+        }
     }),None),store.clone());
     let read=driver.resume_session(&ctx,&key,json!({})).await.unwrap();
     assert!(read.messages.iter().any(|m|m.id=="live"&&m.text=="fresh"));
+}
+
+
+#[tokio::test]
+async fn resume_hydrates_thin_native_history_in_order_before_publication() {
+    let key = SessionKey::validated("default", ProviderId::Codex, "thin").unwrap();
+    let store = SessionStore::new();
+    let records = Arc::new(Mutex::new(Vec::<String>::new()));
+    let captured = records.clone();
+    let driver = CodexDriver::new(CodexSource::Mock(Arc::new(move |method, params| {
+        captured.lock().unwrap().push(method.to_owned());
+        match method {
+            "thread/resume" => {
+                assert_eq!(params["excludeTurns"], true);
+                json!({"success":true,"result":{"thread":{"id":"thin","turns":[]},
+                    "turnsBackwardsCursor":"resume-inclusive"}})
+            }
+            "thread/turns/list" => {
+                assert_eq!(params["sortDirection"], "desc");
+                assert_eq!(params["itemsView"], "full");
+                let (id, text, next) = match params["cursor"].as_str() {
+                    Some("resume-inclusive") => ("new", "latest", json!("old-page")),
+                    Some("old-page") => ("old", "earlier", Value::Null),
+                    _ => panic!("Unexpected native cursor"),
+                };
+                json!({"success":true,"result":{"data":[{"id":id,"status":"completed","itemsView":"full",
+                    "items":[{"id":id,"type":"agentMessage","text":text}]}],"nextCursor":next}})
+            }
+            _ => panic!("Unexpected native RPC: {method}"),
+        }
+    }), None), store.clone());
+    let ctx = DriverContext { profile: key.profile.clone(), ..Default::default() };
+    let snapshot = driver.resume_session(&ctx, &key, json!({})).await.unwrap();
+    assert_eq!(snapshot.messages.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(),
+        ["earlier", "latest"]);
+    assert_eq!(*records.lock().unwrap(), ["thread/resume", "thread/turns/list", "thread/turns/list"]);
+}
+
+#[tokio::test]
+async fn resume_keeps_cached_history_on_late_failure_or_cursor_cycle() {
+    for cycle in [false, true] {
+        let key = SessionKey::validated("default", ProviderId::Codex, "thin").unwrap();
+        let store = SessionStore::new();
+        let mut cached = SessionSnapshot::empty(key.clone());
+        cached.messages = serde_json::from_value(json!([{"id":"cached","role":"assistant","text":"keep"}])).unwrap();
+        let saved = store.replace_snapshot(cached);
+        let driver = CodexDriver::new(CodexSource::Mock(Arc::new(move |method, params| {
+            match method {
+                "thread/resume" => json!({"success":true,"result":{"thread":{"id":"thin","turns":[]}}}),
+                "thread/turns/list" if params["cursor"].is_null() =>
+                    json!({"success":true,"result":{"data":[{"id":"new","items":[],"status":"completed"}],"nextCursor":"next"}}),
+                "thread/turns/list" if cycle =>
+                    json!({"success":true,"result":{"data":[{"id":"old","items":[],"status":"completed"}],"nextCursor":"next"}}),
+                "thread/turns/list" => json!({"success":false,"error":"native page read failed"}),
+                _ => panic!("Unexpected native RPC: {method}"),
+            }
+        }), None), store.clone());
+        let ctx = DriverContext { profile:key.profile.clone(), ..Default::default() };
+        assert!(driver.resume_session(&ctx, &key, json!({})).await.is_err());
+        let after = store.snapshot(&key).unwrap();
+        assert_eq!(after.revision, saved.revision);
+        assert_eq!(after.messages[0].text, "keep");
+    }
+}
+
+#[tokio::test]
+async fn resume_retries_only_explicit_native_thin_parameter_rejection() {
+    for explicit in [true, false] {
+        let key = SessionKey::validated("default", ProviderId::Codex, "thin").unwrap();
+        let store = SessionStore::new();
+        let calls = Arc::new(Mutex::new(0));
+        let capture = calls.clone();
+        let driver = CodexDriver::new(CodexSource::Mock(Arc::new(move |method, params| {
+            assert_eq!(method, "thread/resume");
+            *capture.lock().unwrap() += 1;
+            if params["excludeTurns"] == true {
+                if explicit {
+                    json!({"success":false,"code":-32602,"outcome":"notDispatched","error":"unknown field `excludeTurns`"})
+                } else {
+                    json!({"success":false,"code":-32603,"error":"unknown field `excludeTurns`"})
+                }
+            } else {
+                json!({"success":true,"result":{"thread":{"id":"thin","turns":[]}}})
+            }
+        }), None), store);
+        let ctx = DriverContext { profile:key.profile.clone(), ..Default::default() };
+        assert_eq!(driver.resume_session(&ctx, &key, json!({})).await.is_ok(), explicit);
+        assert_eq!(*calls.lock().unwrap(), if explicit { 2 } else { 1 });
+    }
+}
+
+#[tokio::test]
+async fn resume_legacy_history_uses_only_confirmed_native_full_receipts() {
+    for ignored in [true, false] {
+        let key = SessionKey::validated("default", ProviderId::Codex, "thin").unwrap();
+        let store = SessionStore::new();
+        let calls = Arc::new(Mutex::new(Vec::<String>::new()));
+        let capture = calls.clone();
+        let turn = json!({"id":"t","status":"completed","items":[{"id":"m","type":"agentMessage","text":"legacy"}]});
+        let driver = CodexDriver::new(CodexSource::Mock(Arc::new(move |method, params| {
+            capture.lock().unwrap().push(method.to_owned());
+            match method {
+                "thread/resume" => json!({"success":true,"result":{"thread":{"id":"thin",
+                    "turns":if ignored {json!([turn])} else {json!([])}}}}),
+                "thread/turns/list" if !ignored => json!({"success":false,"code":-32601,"outcome":"notSupported","error":"method not found"}),
+                "thread/read" if !ignored => {
+                    assert_eq!(params["includeTurns"], true);
+                    json!({"success":true,"result":{"thread":{"id":"thin","turns":[turn]}}})
+                }
+                _ => panic!("Unexpected native RPC: {method}"),
+            }
+        }), None), store);
+        let ctx = DriverContext { profile:key.profile.clone(), ..Default::default() };
+        let read = driver.resume_session(&ctx, &key, json!({})).await.unwrap();
+        assert_eq!(read.messages[0].text, "legacy");
+        if ignored {
+            assert_eq!(*calls.lock().unwrap(), ["thread/resume"]);
+        } else {
+            assert_eq!(*calls.lock().unwrap(), ["thread/resume", "thread/turns/list", "thread/read"]);
+        }
+    }
+}
+
+#[tokio::test]
+async fn resume_discards_a_late_page_from_another_native_account_epoch() {
+    let key = SessionKey::validated("default", ProviderId::Codex, "thin").unwrap();
+    let store = SessionStore::new();
+    let mut cached = SessionSnapshot::empty(key.clone());
+    cached.messages = serde_json::from_value(json!([{"id":"cached","role":"assistant","text":"keep"}])).unwrap();
+    let saved = store.replace_snapshot(cached);
+    let driver = CodexDriver::new(CodexSource::Mock(Arc::new(move |method, params| match method {
+        "thread/resume" => json!({"success":true,"account_epoch":7,"result":{"thread":{"id":"thin","turns":[]}}}),
+        "thread/turns/list" if params["cursor"].is_null() =>
+            json!({"success":true,"account_epoch":7,"result":{"data":[{"id":"new","items":[],"status":"completed"}],"nextCursor":"old"}}),
+        "thread/turns/list" =>
+            json!({"success":true,"account_epoch":8,"result":{"data":[{"id":"old","items":[],"status":"completed"}],"nextCursor":null}}),
+        _ => panic!("Unexpected native RPC: {method}"),
+    }), None), store.clone());
+    let ctx = DriverContext { profile:key.profile.clone(), ..Default::default() };
+    assert!(driver.resume_session(&ctx, &key, json!({})).await.is_err());
+    let after = store.snapshot(&key).unwrap();
+    assert_eq!(after.revision, saved.revision);
+    assert_eq!(after.messages[0].text, "keep");
 }

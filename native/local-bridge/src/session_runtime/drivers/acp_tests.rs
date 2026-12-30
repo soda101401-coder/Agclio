@@ -218,6 +218,7 @@ async fn cold_acp_resume_reuses_registered_native_owner_and_reports_no_fake_sess
     assert!(wrong.try_recv().is_err());
 
     let mut process = host.attach_ready_native_fixture("ready", "work", "app:linux:debian", "custom-a", "/project");
+    host.seed_fixture_restore_modes("ready", "work", json!({"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"resume":{}}}}));
     let (resumed, rpc) = tokio::join!(
         driver.resume_session(&ctx, &key, json!({"ensureConnected":true,"executionId":"ready"})),
         async {
@@ -238,6 +239,92 @@ async fn cold_acp_resume_reuses_registered_native_owner_and_reports_no_fake_sess
     let warm = driver.resume_session(&ctx, &key, json!({"ensureConnected":true})).await.unwrap();
     assert_eq!(warm.key, key);
     assert!(process.try_recv().is_err());
+    // Focus and an explicitly pinned connection both read the already active owner.
+    // The old implementation issued session/load again here.
+    for params in [json!({}), json!({"ensureConnected":true,"executionId":"ready"})] {
+        let actual = tokio::time::timeout(std::time::Duration::from_secs(1), driver.resume_session(&ctx, &key, params)).await.unwrap().unwrap();
+        assert_eq!(actual.key, key);
+        assert!(process.try_recv().is_err());
+    }
+    store.apply_delta(&key, SessionDelta::MessageAppend { message_id:"existing".into(), role:"assistant".into(), turn_id:None, delta:"retained".into() });
+    let (updated, ()) = tokio::join!(
+        driver.resume_session(&ctx, &key, json!({"ensureConnected":true,"executionId":"ready","mcpServers":[]})),
+        async {
+            let line = process.recv().await.unwrap();
+            let req: Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(req["method"], "session/resume");
+            assert_eq!(req["params"]["mcpServers"], json!([]));
+            host.inject_stdout_for_test("ready","work",&json!({"jsonrpc":"2.0","id":req["id"],"result":{}}).to_string());
+        }
+    );
+    let updated = updated.unwrap();
+    assert_eq!(updated.messages.iter().find(|row| row.id == "existing").unwrap().text, "retained");
+}
+
+#[tokio::test]
+async fn acp_load_error_after_route_notification_does_not_confirm_setup() {
+    let store = SessionStore::new();
+    let (_tx, rx) = watch::channel(false);
+    let host = acp_host::Host::new(PathBuf::from("runtime-core"), rx);
+    host.attach_session_store(store.clone());
+    let ctx = DriverContext { profile:"work".into(), ..Default::default() };
+    let driver = AcpDriver::with_host(host.clone(),store.clone());
+    let key = SessionKey::validated("work",ProviderId::Acp,"partial-setup").unwrap();
+    store.apply_delta(&key, SessionDelta::NativeExtPatched {patch:json!({"cwd":"/project","acpProvider":"custom-a","runtimeId":"app:linux:debian","executionId":"old"})});
+    let mut process = host.attach_ready_native_fixture("ready","work","app:linux:debian","custom-a","/project");
+    let (failed, ()) = tokio::join!(
+        driver.resume_session(&ctx,&key,json!({"ensureConnected":true,"executionId":"ready"})),
+        async {
+            let req: Value = serde_json::from_str(&process.recv().await.unwrap()).unwrap();
+            host.inject_stdout_for_test("ready","work",&json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"partial-setup","update":{"sessionUpdate":"available_commands_update","availableCommands":[]}}}).to_string());
+            host.inject_stdout_for_test("ready","work",&json!({"jsonrpc":"2.0","id":req["id"],"error":{"code":-32601,"message":"unsupported"}}).to_string());
+        }
+    );
+    assert!(failed.is_err());
+    assert!(host.has_live_session("work","partial-setup"));
+    assert_eq!(host.confirmed_session_execution("work","partial-setup"),None);
+    assert!(process.try_recv().is_err(), "must not probe unadvertised session/resume");
+    let (recovered, ()) = tokio::join!(
+        driver.resume_session(&ctx,&key,json!({"ensureConnected":true})),
+        async {
+            let req: Value = serde_json::from_str(&process.recv().await.unwrap()).unwrap();
+            assert_eq!(req["method"],"session/load");
+            host.inject_stdout_for_test("ready","work",&json!({"jsonrpc":"2.0","id":req["id"],"result":{}}).to_string());
+        }
+    );
+    assert!(recovered.is_ok());
+    assert_eq!(host.confirmed_session_execution("work","partial-setup").as_deref(),Some("ready"));
+    // Retain another route so closing this receipt does not stop its whole process.
+    assert!(host.register_session_route("work","other","ready"));
+    host.release_session_route("work","partial-setup");
+    assert!(host.register_session_route("work","partial-setup","ready"));
+    assert_eq!(host.confirmed_session_execution("work","partial-setup"),None);
+    assert_eq!(host.confirmed_session_execution("other","partial-setup"),None);
+}
+
+#[tokio::test]
+async fn acp_resume_only_agent_uses_advertised_v1_method() {
+    let store = SessionStore::new();
+    let (_tx, rx) = watch::channel(false);
+    let host = acp_host::Host::new(PathBuf::from("runtime-core"), rx);
+    host.attach_session_store(store.clone());
+    let ctx = DriverContext {profile:"work".into(),..Default::default()};
+    let driver = AcpDriver::with_host(host.clone(),store.clone());
+    let key = SessionKey::validated("work",ProviderId::Acp,"resume-only").unwrap();
+    store.apply_delta(&key,SessionDelta::NativeExtPatched {patch:json!({"cwd":"/project","acpProvider":"custom-a","runtimeId":"app:linux:debian","executionId":"old"})});
+    let mut process = host.attach_ready_native_fixture("ready","work","app:linux:debian","custom-a","/project");
+    host.seed_fixture_restore_modes("ready","work",json!({"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"resume":{}}}}));
+    let (resumed, ()) = tokio::join!(
+        driver.resume_session(&ctx,&key,json!({"ensureConnected":true,"executionId":"ready"})),
+        async {
+            let req: Value = serde_json::from_str(&process.recv().await.unwrap()).unwrap();
+            assert_eq!(req["method"],"session/resume");
+            host.inject_stdout_for_test("ready","work",&json!({"jsonrpc":"2.0","id":req["id"],"result":{}}).to_string());
+        }
+    );
+    let snap=resumed.unwrap();
+    assert!(snap.messages.is_empty(), "nonreplay capability does not manufacture missing history");
+    assert_eq!(snap.native_ext["executionId"],"ready");
 }
 
 #[test]

@@ -26,6 +26,26 @@ internal data class EnabledCliStartCompletion(
     val agent: AgentKind, val revision: Long, val failed: Boolean, val failedAt: Long?,
 )
 
+/** Read the actual native account once after the launch receipt. AGY's aggregate
+ * endpoint already publishes its native auth/quota observation into AuthCatalog. */
+internal fun readStartupAccountReceipt(
+    agent: AgentKind, provider: String, profile: String, scopeQuery: String, agyGeneration: Long?,
+    call: (path: String, body: JSONObject?, timeoutSeconds: Long, headers: Map<String, String>) -> JSONObject,
+): Boolean = if (agent == AgentKind.AGY) {
+    // This endpoint resolves profile from the header, not the query. Pin the
+    // already launched generation so this background read cannot restart a Hub.
+    val result = call("/api/v2/agy/account?$scopeQuery&generation=${checkNotNull(agyGeneration)}",
+        null, 30, mapOf("X-Agclio-Persistence-Environment" to profile))
+    check(result.optJSONObject("account")?.opt("isLoggedIn") is Boolean) {
+        "AGY did not return a native authentication receipt"
+    }
+    true
+} else {
+    call("/api/v2/auth/status?$scopeQuery",
+        JSONObject().put("provider", provider).put("probeOnly", true), 30, emptyMap())
+        .optString("source") == "native"
+}
+
 /** Single-owner startup bookkeeping; only the event collector changes these tables. */
 internal class EnabledCliStartupState {
     private var selectionRevision: Long? = null
@@ -137,6 +157,7 @@ internal suspend fun LocalServerManager.startEnabledLocalClis(
                         // Claude CLI is per native conversation. Only probe its
                         // native authentication; never create a blank conversation
                         // just to keep a process resident.
+                        var agyGeneration: Long? = null
                         if (agent != AgentKind.CLAUDE) {
                             val receipt = LocalProviderWakeCoordinator.ensureReady(
                                 context = context,
@@ -147,21 +168,23 @@ internal suspend fun LocalServerManager.startEnabledLocalClis(
                             )
                             check(stillRequested() && receipt.result.getString("runtimeId") == runtime.id &&
                                 !receipt.result.isNull("generation")) { "Native CLI owner not confirmed" }
+                            if (agent == AgentKind.AGY) agyGeneration = receipt.result.getLong("generation")
                         }
                         // Observe native auth and quota panels asynchronously without blocking startup.
                         if (stillRequested()) {
                             launch {
                                 val scopeQuery = "profile=${Uri.encode(profile)}&runtimeId=${Uri.encode(runtime.id)}"
-                                val auth = runCatching {
-                                    session.call("/api/v2/auth/status?$scopeQuery",
-                                        JSONObject().put("provider", provider).put("probeOnly", true), timeoutSeconds = 30)
+                                val authObserved = runCatching {
+                                    readStartupAccountReceipt(agent, provider, profile, scopeQuery, agyGeneration) { path, body, seconds, headers ->
+                                        session.call(path, body, timeoutSeconds = seconds, headers = headers)
+                                    }
                                 }.onFailure { err ->
                                     if (err is CancellationException) throw err
                                     Log.w("EnabledLocalCliStartup", "Auth status observation failed for ${agent.name} (${runtime.id})", err)
                                 }.getOrNull()
                                 // Observe the catalog only after the real account has been resolved.
                                 // This read uses the already launched owner and cannot wake another CLI.
-                                if (auth?.optString("source") == "native" && stillRequested()) {
+                                if (authObserved == true && stillRequested()) {
                                     runCatching {
                                         session.call("/api/v2/providers/controls?$scopeQuery&provider=${Uri.encode(provider)}&wake=false&refresh=true",
                                             timeoutSeconds = 30)
@@ -170,14 +193,7 @@ internal suspend fun LocalServerManager.startEnabledLocalClis(
                                         Log.w("EnabledLocalCliStartup", "Control catalog observation failed for ${agent.name} (${runtime.id})", err)
                                     }
                                 }
-                                if (agent == AgentKind.AGY && stillRequested()) {
-                                    runCatching {
-                                        session.call("/api/v2/agy/account?profile=${Uri.encode(profile)}&runtimeId=${Uri.encode(runtime.id)}",
-                                            timeoutSeconds = 20)
-                                    }.onFailure { err ->
-                                        if (err is CancellationException) throw err
-                                    }
-                                }
+
                             }
                         }
                     } catch (cancelled: CancellationException) { throw cancelled }

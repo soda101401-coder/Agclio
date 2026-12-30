@@ -13,6 +13,17 @@ impl CodexDriver {
         limit: usize,
         cursor: Option<&str>,
     ) -> Result<(Vec<Value>, Option<String>), DriverError> {
+        self.native_history_page_on_epoch(ctx, key, limit, cursor, None).await
+    }
+
+    async fn native_history_page_on_epoch(
+        &self,
+        ctx: &DriverContext,
+        key: &SessionKey,
+        limit: usize,
+        cursor: Option<&str>,
+        epoch: Option<u64>,
+    ) -> Result<(Vec<Value>, Option<String>), DriverError> {
         let mut params = json!({
             "threadId": key.conversation_id, "limit": limit,
             "itemsView": "full", "sortDirection": "desc",
@@ -20,11 +31,77 @@ impl CodexDriver {
         if let Some(cursor) = cursor { params["cursor"] = json!(cursor); }
         let mut page = self.rpc(ctx, "thread/turns/list", params, Duration::from_secs(30)).await?;
         extract_rpc_result(&page)?;
+        ensure_history_epoch(epoch, &page)?;
         let next = crate::session_runtime::native_history::decode_cursor(&page["result"]["nextCursor"])?;
         match page["result"]["data"].take() {
             Value::Array(rows) if rows.len() <= limit && rows.iter().all(Value::is_object) => Ok((rows, next)),
             _ => Err(DriverError::internal("Codex returned an invalid history page")),
         }
+    }
+
+    // Keep the existing complete snapshot contract. The native reply is thin,
+    // then bounded full-item pages are collected in native chronological order.
+    // A later page failure or repeated cursor must never publish a partial history.
+    pub(super) async fn hydrate_resume_history(
+        &self,
+        ctx: &DriverContext,
+        key: &SessionKey,
+        result: &Value,
+        thin: bool,
+        epoch: Option<u64>,
+    ) -> Result<Value, DriverError> {
+        let native_turns = result["thread"]["turns"].as_array()
+            .or_else(|| result["turns"].as_array())
+            .ok_or_else(|| DriverError::internal("Codex native history was not returned"))?;
+        let mut seen = NativeCursor::default();
+        let mut cursor = seen.next(&result["turnsBackwardsCursor"])?;
+        if !thin || (cursor.is_none() && !native_turns.is_empty()
+            && native_turns.iter().all(full_turn)) {
+            // Older servers may ignore the new resume parameter and return the
+            // complete native history directly.
+            return Ok(result.clone());
+        }
+        let mut turns = Vec::new();
+        let mut turn_ids = std::collections::HashSet::new();
+        loop {
+            let (rows, next) = match self.native_history_page_on_epoch(ctx, key, 30, cursor.as_deref(), epoch).await {
+                // A native server explicitly lacking the pagination RPC can
+                // still expose the legacy read-only full history, without
+                // performing a second resume or starting another thread.
+                Err(error) if error.outcome == Some("notSupported") && turns.is_empty() => {
+                    let reply = self.rpc(ctx, "thread/read", json!({
+                        "threadId": key.conversation_id, "includeTurns": true,
+                    }), Duration::from_secs(60)).await?;
+                    let thread = &extract_rpc_result(&reply)?["thread"];
+                    ensure_history_epoch(epoch, &reply)?;
+                    if thread["id"].as_str() != Some(key.conversation_id.as_str()) {
+                        return Err(DriverError::internal("Codex read an unexpected native thread"));
+                    }
+                    let rows = thread["turns"].as_array().filter(|rows| rows.iter().all(full_turn))
+                        .ok_or_else(|| DriverError::internal("Codex native history was not returned"))?;
+                    let mut hydrated = result.clone();
+                    hydrated["thread"]["turns"] = json!(rows);
+                    return Ok(hydrated);
+                }
+                other => other?,
+            };
+            for row in rows {
+                if !full_turn(&row) {
+                    return Err(DriverError::internal("Codex returned a partial native history turn"));
+                }
+                let id = row["id"].as_str().unwrap();
+                if !turn_ids.insert(id.to_owned()) {
+                    return Err(DriverError::internal("Codex native history repeated a turn"));
+                }
+                turns.push(row);
+            }
+            cursor = seen.next(&json!(next))?;
+            if cursor.is_none() { break; }
+        }
+        turns.reverse();
+        let mut hydrated = result.clone();
+        hydrated["thread"]["turns"] = json!(turns);
+        Ok(hydrated)
     }
 
     // Cold history is read-only: it can read an unimported thread or a thread
@@ -186,6 +263,21 @@ impl CodexDriver {
         }
         Ok(result)
     }
+}
+
+// A response stamped by the native reader belongs to the same account
+// epoch as the resume receipt, or must be discarded with the incomplete read.
+pub(super) fn ensure_history_epoch(expected: Option<u64>, reply: &Value) -> Result<(), DriverError> {
+    if expected.is_some() && reply["account_epoch"].as_u64() != expected {
+        return Err(DriverError::conflict("Codex account changed during the native history read"));
+    }
+    Ok(())
+}
+
+fn full_turn(row: &Value) -> bool {
+    row["id"].as_str().is_some_and(|id| !id.is_empty())
+        && row["items"].is_array()
+        && (row["itemsView"].is_null() || row["itemsView"] == "full")
 }
 
 /// Preserve the lightweight history preview (not the live timeline projection

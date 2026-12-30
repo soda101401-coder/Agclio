@@ -342,14 +342,10 @@ impl ProviderDriver for ClaudeDriver {
                         };
                         seen.insert(id.to_owned());
                         let busy = row["busy"].as_bool().unwrap_or(false);
-                        let phase = self.store.snapshot(&key).map_or_else(
+                        let phase = self.store.history_phase(&key).map_or_else(
                             || if busy { RunPhase::Running } else { RunPhase::Idle },
-                            |s| {
-                                if s.run_state.phase == RunPhase::Idle && busy {
-                                    RunPhase::Running
-                                } else {
-                                    s.run_state.phase
-                                }
+                            |phase| {
+                                if phase == RunPhase::Idle && busy { RunPhase::Running } else { phase }
                             },
                         );
                         let title = row["title"]

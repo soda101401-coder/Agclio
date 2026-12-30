@@ -29,6 +29,7 @@ struct MockHubState {
     discovery_no_data: bool,
     discovery_empty: bool,
     auth_status: Option<Value>,
+    user_status: Option<Value>,
     cloud_summaries: Option<Value>,
     local_summary_error: bool,
 }
@@ -201,7 +202,7 @@ async fn handle_mock_rpc(
         }
         "GetCascadeModelConfigs" => grpc_web_ok(&json!({ "clientModelConfigs": [] })),
         "RetrieveUserQuotaSummary" => grpc_web_ok(&json!({ "response": { "groups": [] } })),
-        "GetUserStatus" => grpc_web_ok(&json!({ "userStatus": { "email": "dev@example.com" } })),
+        "GetUserStatus" => grpc_web_ok(&state.user_status.clone().unwrap_or_else(||json!({ "userStatus": { "email": "dev@example.com" } }))),
         "GetAuthStatus" => grpc_web_ok(state.auth_status.as_ref().expect("auth status fixture")),
         "GetTrajectoryFileDiffs" if state.discovery_fixture => grpc_web_ok(&json!({
             "diffs":[

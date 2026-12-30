@@ -455,6 +455,7 @@ impl AcpDriver {
             self.store.replace_snapshot(snapshot);
             host.finish_phone_setup(&key, &exec_id, phone);
             self.apply_session_setup_response(&key, &result);
+            host.confirm_session_setup(&ctx.profile, &key.conversation_id, &exec_id);
             if let Some(draft) = draft.as_ref() {
                 self.record_native_draft(draft, &key, &exec_id);
                 if draft.preview { let mut snapshot=self.store.snapshot_or_empty(&key); snapshot.config_options=acp_catalog(&snapshot).config_options; return Ok(snapshot); }
@@ -582,7 +583,7 @@ impl ProviderDriver for AcpDriver {
                         for row in rows {
                             let Some(sid) = row["sessionId"].as_str().filter(|s| !s.is_empty()) else { continue };
                             let Ok(key) = SessionKey::validated(&ctx.profile, ProviderId::Acp, sid) else { continue };
-                            let phase = self.store.snapshot(&key).map_or(RunPhase::Idle, |s| s.run_state.phase);
+                            let phase = self.store.history_phase(&key).unwrap_or(RunPhase::Idle);
                             let updated=crate::session_runtime::native_history::iso8601(&row["updatedAt"])
                                 .or_else(||crate::session_runtime::native_history::millis(&row["updatedAt"]));
                             let mut native_ext=row.clone();
@@ -610,7 +611,7 @@ impl ProviderDriver for AcpDriver {
             if let Some(home) = self.home_dir.as_deref() {
                 for local in acp_history::list_local_sessions(home, &ctx.profile) {
                     let Ok(key) = SessionKey::validated(&ctx.profile, ProviderId::Acp, &local.session_id) else { continue };
-                    let phase = self.store.snapshot(&key).map_or(RunPhase::Idle, |s| s.run_state.phase);
+                    let phase = self.store.history_phase(&key).unwrap_or(RunPhase::Idle);
                     by_id.entry(local.session_id.clone())
                         .and_modify(|existing| {
                             if existing.title == existing.key.conversation_id && local.title != local.session_id {
@@ -703,16 +704,32 @@ impl ProviderDriver for AcpDriver {
                 || saved_cwd.zip(params["cwd"].as_str()).is_some_and(|(owner, requested)| owner != requested) {
                 return Err(DriverError::conflict("ACP session owner changed"));
             }
-            let live = self.host.as_ref().is_some_and(|host| host.has_live_session(&ctx.profile, &key.conversation_id));
+            let routed_execution = self.host.as_ref().and_then(|host| host.session_execution(&ctx.profile, &key.conversation_id));
+            let live = routed_execution.is_some();
             let resolved_exec=if !live && expected_exec.is_none(){
                 if let (Some(runtime),Some(provider),Some(cwd))=(saved_runtime,saved_provider,saved_cwd){
                     if ensure && ctx.has_host_requests(){Some(self.prepare_native_execution(ctx,runtime,provider,cwd,Some(key)).await?.0)}
                     else { self.host.as_ref().and_then(|host|host.native_ready_execution(&ctx.profile,runtime,provider,cwd).ok()) }
                 }else{None}
             }else{None};
-            let requested_exec = expected_exec.or(resolved_exec.as_deref());
-            if ensure && live && requested_exec.is_none() {
-                return Ok(self.store.snapshot_or_empty(key));
+            let requested_exec = expected_exec.or(resolved_exec.as_deref())
+                .or_else(|| saved_runtime.and(routed_execution.as_deref()));
+            // A session/update can establish a route while session/load is still
+            // pending or has failed. Reuse only acknowledged setup on this exact owner.
+            let confirmed_exec = self.host.as_ref().and_then(|host| host.confirmed_session_execution(&ctx.profile, &key.conversation_id))
+                .filter(|execution| ext.and_then(|e| e["executionId"].as_str()) == Some(execution.as_str()))
+                .filter(|execution| requested_exec.is_none_or(|requested| requested == execution));
+            let setup_mutation = ["mcpServers", "scopedTeamMcpServer", "_meta", "metadata", "configOptions"]
+                .iter().any(|field| params.get(*field).is_some()) || params["full"] == true;
+            if let Some(execution) = confirmed_exec.as_deref() {
+                if let (Some(runtime), Some(provider), Some(cwd)) = (saved_runtime, saved_provider, saved_cwd) {
+                    self.require_host()?.verify_native_owner(&ctx.profile, runtime, provider, cwd, execution)
+                        .map_err(Self::map_io_err)?;
+                }
+                if !setup_mutation {
+                    self.flush_pending_config(ctx, key, Some(execution)).await;
+                    return Ok(self.store.snapshot_or_empty(key));
+                }
             }
             if ensure && !live && requested_exec.is_none() {
                 return Err(DriverError {
@@ -743,22 +760,19 @@ impl ProviderDriver for AcpDriver {
                 let exec_hint = requested_exec;
                 let mut mcp_servers=self.shared_mcp_servers(ctx,&params,ext.and_then(|e| e["acpProvider"].as_str()),ext.and_then(|e| e["runtimeId"].as_str()),Some(&key.conversation_id),exec_hint).await?;
                 let phone = self.prepare_phone_setup(ctx, saved_runtime, Some(&key.conversation_id), exec_hint, &mut mcp_servers);
-                let load_frame = encode_session_setup(
-                    1, "session/load", cwd, mcp_servers.clone(), Some(&key.conversation_id), metadata.clone(), &initial_config,
-                ).map_err(|e| DriverError::bad_request(e.to_string()))?;
-                let resp = match host
-                    .rpc_request(&ctx.profile, Some(&key.conversation_id), exec_hint, "session/load", load_frame["params"].clone(), DEFAULT_RPC_TIMEOUT)
-                    .await
-                {
-                    Ok(ok) => Ok(ok),
-                    Err(err) if err.to_string().contains("-32601") => {
-                        let resume_frame = encode_session_setup(
-                            1, "session/resume", cwd, mcp_servers, Some(&key.conversation_id), metadata, &initial_config,
-                        ).map_err(|e| DriverError::bad_request(e.to_string()))?;
-                        host.rpc_request(&ctx.profile, Some(&key.conversation_id), exec_hint, "session/resume", resume_frame["params"].clone(), DEFAULT_RPC_TIMEOUT).await
-                    }
-                    Err(err) => Err(err),
+                let (can_load, can_resume) = host.channel_restore_modes(&ctx.profile, Some(&key.conversation_id), exec_hint);
+                // ACP v1 resume is explicitly advertised and never replays history.
+                // When both exist, a cold restore/full read still needs the native
+                // transcript: a nonempty local cache is not a completeness receipt.
+                let method = if can_resume && (!can_load || (confirmed_exec.is_some() && params["full"] != true)) {
+                    "session/resume"
+                } else {
+                    "session/load"
                 };
+                let frame = encode_session_setup(
+                    1, method, cwd, mcp_servers, Some(&key.conversation_id), metadata, &initial_config,
+                ).map_err(|e| DriverError::bad_request(e.to_string()))?;
+                let resp = host.rpc_request(&ctx.profile, Some(&key.conversation_id), exec_hint, method, frame["params"].clone(), DEFAULT_RPC_TIMEOUT).await;
                 match resp {
                     Ok((exec_id, result)) => {
                         if !host.register_session_route(&ctx.profile, &key.conversation_id, &exec_id) {
@@ -769,6 +783,7 @@ impl ProviderDriver for AcpDriver {
                         });
                         host.finish_phone_setup(key, &exec_id, phone);
                         self.apply_session_setup_response(key, &result);
+                        host.confirm_session_setup(&ctx.profile, &key.conversation_id, &exec_id);
                         self.flush_pending_config(ctx, key, Some(&exec_id)).await;
                         resumed_live = true;
                     }
@@ -1142,6 +1157,7 @@ impl ProviderDriver for AcpDriver {
             self.store.apply_delta(&new_key, SessionDelta::NativeExtPatched { patch: json!({ "cwd":cwd, "executionId":exec_id, "acpProvider":provider_id, "runtimeId":runtime_id, "supportsSteeringExtension": host.native_steering(&ctx.profile, &exec_id) }) });
             host.finish_phone_setup(&new_key, &exec_id, phone);
             self.apply_session_setup_response(&new_key, &res);
+            host.confirm_session_setup(&ctx.profile, &new_key.conversation_id, &exec_id);
             Ok(self.store.snapshot_or_empty(&new_key))
         })
     }

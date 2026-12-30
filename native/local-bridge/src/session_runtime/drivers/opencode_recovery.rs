@@ -68,44 +68,9 @@ pub(super) async fn reconcile(
                     }
                     let revision = snapshot.revision;
                     let is_active = active.map(|list| list.contains_key(&key.conversation_id));
-                    let (messages, (permissions, forms, questions)) = tokio::join!(
-                        load_transcript(client, auth, base, &key),
-                        load_pending(client, auth, base, &snapshot),
-                    );
-                    let retry = messages.is_err()
-                        || permissions.is_err()
-                        || forms.is_err()
-                        || questions.is_err();
-                    if let Ok(messages) = messages {
-                        project_transcript(&mut snapshot, &messages);
-                    }
-                    replace_pending(
-                        &mut snapshot,
-                        &["permission.asked", "permission.updated"],
-                        permissions,
-                    );
-                    replace_pending(&mut snapshot, &["form.created"], forms);
-                    replace_pending(&mut snapshot, &["question.asked"], questions);
-                    if !snapshot.pending_approvals.is_empty() {
-                        snapshot.run_state.phase = RunPhase::WaitingApproval;
-                    } else if is_active == Some(true) {
-                        if snapshot.run_state.phase != RunPhase::Cancelling {
-                            snapshot.run_state.phase = RunPhase::Running;
-                        }
-                    } else if is_active == Some(false)
-                        && !matches!(snapshot.run_state.phase, RunPhase::Idle | RunPhase::Error)
-                    {
-                        crate::session_runtime::store::apply_delta_to_snapshot(
-                            &mut snapshot,
-                            &SessionDelta::RunStateChanged {
-                                run_state: RunState::default(),
-                            },
-                            revision,
-                            now_ms(),
-                        );
-                    } else if snapshot.run_state.phase == RunPhase::WaitingApproval {
-                        snapshot.run_state.phase = RunPhase::Running;
-                    }
+                    let receipt = read_session(client, auth, base, &snapshot).await;
+                    let retry = project_session(&mut snapshot, receipt, is_active, false)
+                        .unwrap_or(true);
                     let guard = owners.lock().unwrap();
                     let same_upstream = proxy
                         .resolve_upstream_auth(generation.as_deref())
@@ -129,6 +94,110 @@ pub(super) async fn reconcile(
             .collect()
             .await;
     }
+}
+
+// Opening a native session and repairing an interrupted event stream use the
+// same receipts and projection. An unavailable active/approval read is not an
+// idle receipt, and an unavailable transcript must not replace cached history.
+struct SessionRead {
+    messages: Result<Vec<Value>, DriverError>,
+    permissions: PendingList,
+    forms: PendingList,
+    questions: PendingList,
+    directory: Option<String>,
+}
+
+async fn read_session(
+    client: &Client,
+    auth: &OpenCodeAuth,
+    base: &str,
+    snapshot: &SessionSnapshot,
+) -> SessionRead {
+    let requests = async {
+        let directory = if session_directory(snapshot).is_none() {
+            // A cold imported session has no snapshot cwd yet. Obtain the
+            // exact native session's directory for legacy question/permission
+            // routes (which are directory scoped), not the UI's current cwd.
+            read(client, auth, format!("{base}/session/{}", encode_seg(&snapshot.key.conversation_id)))
+                .await.and_then(|body| {
+                    let row = unwrap_data(&body);
+                    if row["id"].as_str() != Some(snapshot.key.conversation_id.as_str()) {
+                        return None;
+                    }
+                    row["location"]["directory"].as_str().or_else(|| row["directory"].as_str())
+                        .filter(|value| !value.is_empty()).map(str::to_owned)
+                })
+        } else {
+            None
+        };
+        let requests = load_pending(client, auth, base, &snapshot.key.conversation_id,
+            directory.as_deref().or_else(||session_directory(snapshot))).await;
+        (requests, directory)
+    };
+    let (messages, ((permissions, forms, questions), directory)) = tokio::join!(
+        load_transcript(client, auth, base, &snapshot.key),
+        requests,
+    );
+    SessionRead { messages, permissions, forms, questions, directory }
+}
+
+fn project_session(
+    snapshot: &mut SessionSnapshot,
+    receipt: SessionRead,
+    is_active: Option<bool>,
+    require_transcript: bool,
+) -> Result<bool, DriverError> {
+    let SessionRead { messages, permissions, forms, questions, directory } = receipt;
+    let retry = messages.is_err() || permissions.is_err() || forms.is_err() || questions.is_err();
+    match messages {
+        Ok(messages) => project_transcript(snapshot, &messages),
+        Err(error) if require_transcript => return Err(error),
+        Err(_) => {}
+    }
+    if let Some(directory) = directory {
+        if !snapshot.native_ext.is_object() { snapshot.native_ext = json!({}); }
+        snapshot.native_ext["directory"] = json!(directory);
+    }
+    replace_pending(snapshot, &["permission.asked", "permission.updated"], permissions);
+    replace_pending(snapshot, &["form.created"], forms);
+    replace_pending(snapshot, &["question.asked"], questions);
+    if !snapshot.pending_approvals.is_empty() {
+        snapshot.run_state.phase = RunPhase::WaitingApproval;
+    } else if is_active == Some(true) {
+        if snapshot.run_state.phase != RunPhase::Cancelling {
+            snapshot.run_state.phase = RunPhase::Running;
+        }
+    } else if is_active == Some(false)
+        && !matches!(snapshot.run_state.phase, RunPhase::Idle | RunPhase::Error)
+    {
+        let revision = snapshot.revision;
+        crate::session_runtime::store::apply_delta_to_snapshot(
+            snapshot,
+            &SessionDelta::RunStateChanged { run_state: RunState::default() },
+            revision,
+            now_ms(),
+        );
+    } else if snapshot.run_state.phase == RunPhase::WaitingApproval {
+        snapshot.run_state.phase = RunPhase::Running;
+    }
+    Ok(retry)
+}
+
+/// A single native receipt round on explicit resume, not a periodic status read.
+pub(super) async fn resume_read(
+    client: &Client,
+    auth: &OpenCodeAuth,
+    base: &str,
+    snapshot: &mut SessionSnapshot,
+) -> Result<(), DriverError> {
+    let (receipt, active) = tokio::join!(
+        read_session(client, auth, base, snapshot),
+        read(client, auth, format!("{base}/session/active")),
+    );
+    let is_active = active.as_ref().and_then(|body| body["data"].as_object())
+        .map(|sessions| sessions.contains_key(&snapshot.key.conversation_id));
+    project_session(snapshot, receipt, is_active, true)?;
+    Ok(())
 }
 
 fn owns_session(
@@ -159,11 +228,10 @@ async fn load_pending(
     client: &Client,
     auth: &OpenCodeAuth,
     base: &str,
-    snapshot: &SessionSnapshot,
+    session_id: &str,
+    directory: Option<&str>,
 ) -> (PendingList, PendingList, PendingList) {
-    let session_id = &snapshot.key.conversation_id;
     let session = format!("{base}/session/{}", encode_seg(session_id));
-    let directory = session_directory(snapshot);
     let permissions = async {
         let rows = read_list(client, auth, format!("{session}/permission")).await?;
         if rows.is_some() {

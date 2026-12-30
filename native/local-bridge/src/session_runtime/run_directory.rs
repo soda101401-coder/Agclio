@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::time::Duration;
 use tokio::{sync::watch,time::timeout};
 
-pub(super) fn observation(source: &SessionSnapshot) -> SessionSnapshot {
+pub(super) fn observation_without_voice(source: &SessionSnapshot) -> SessionSnapshot {
     let mut row = SessionSnapshot::empty(source.key.clone());
     row.bridge_epoch = source.bridge_epoch;
     row.revision = source.revision;
@@ -35,11 +35,18 @@ pub(super) fn observation(source: &SessionSnapshot) -> SessionSnapshot {
                     obj.get(*field).map(|value| ((*field).to_owned(),value.clone()))).collect()));
             }
         }
-        if let Some((worker,operation))=super::voice_worker_link::observation(source) {
-            facts.insert("voiceWorker".into(),worker);
-            facts.insert("voiceOperation".into(),operation);
-        }
         row.native_ext=Value::Object(facts);
+    }
+    row
+}
+
+pub(super) fn observation(source: &SessionSnapshot) -> SessionSnapshot {
+    let mut row = observation_without_voice(source);
+    if let Some((worker, operation)) = super::voice_worker_link::observation(source) {
+        if let Some(facts) = row.native_ext.as_object_mut() {
+            facts.insert("voiceWorker".into(), worker);
+            facts.insert("voiceOperation".into(), operation);
+        }
     }
     row
 }
