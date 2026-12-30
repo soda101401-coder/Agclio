@@ -104,9 +104,11 @@ export async function executeExtension(ctx,rpc,name,input,context,ids){
 export async function installPhoneTools(ctx,rpc){
  const nameOf=tool=>tool.capability==='extension'?tool.name:`agclio_${tool.capability}_${tool.name}`;
  const effectiveName=(server,tool)=>`${server}_${tool.replace(/[^a-zA-Z0-9_-]/g,'_')}`;
- let legacyNames=[];
+ let legacyNames=[],androidLocal=false;
  const catalog=async sessionId=>{try{
   const result=await rpc({action:'phone-catalog',sessionId,directory:ctx.location?.directory});
+  // The private catalog identifies the real Android owner independently of socket/tool readiness.
+  if(result.androidLocal===true)androidLocal=true;
   const actual=(rows,capability)=>Array.isArray(rows)?rows.filter(t=>typeof t.name==='string'&&typeof t.description==='string'&&t.inputSchema&&typeof t.inputSchema==='object').map(t=>({...t,capability})):[];
   return [...actual(result.tools,'phone'),...actual(result.browserTools,'browser'),...actual(result.extensionTools,'extension')];
  }catch{return []}};
@@ -133,14 +135,25 @@ export async function installPhoneTools(ctx,rpc){
  });
  let promptHook,contextHook,legacyObserver;
  try{
-  // V2 MCP.list returns status, not config. The native editor exposes exact
-  // configuration; observe it without modifying or deleting any server.
-  try{legacyObserver=await ctx.mcp.transform(editor=>{legacyNames=appPhoneMcpNames(editor.list())})}catch{legacyNames=[]}
+  // Retire exact APP-owned legacy servers in Android's effective native inventory.
+  // The native transform owns a runtime location, not saved config or user servers.
+  // Without an Android owner receipt keep the existing remote behavior.
+  let legacyAndroidApplied=androidLocal;
+  try{legacyObserver=await ctx.mcp.transform(editor=>{
+   legacyNames=appPhoneMcpNames(editor.list());
+   if(androidLocal)for(const name of legacyNames)editor.remove(name);
+  })}catch{legacyNames=[]}
   promptHook=await ctx.session.hook('prompt',async event=>{
-   const next=await catalog(event.sessionID);if(!next.length)return;
+   const next=await catalog(event.sessionID);
+   // If initialization could not read the owner, reconcile once when the existing
+   // prompt admission learns it; device catalog can still be empty.
    // OpenCode snapshots executable tools before the context hook; additions must
    // therefore be loaded through its native transform/reload, not fake hook rows.
    refresh=refresh.catch(()=>{}).then(async()=>{
+    if(androidLocal&&!legacyAndroidApplied&&legacyObserver){
+     await ctx.mcp.reload();legacyAndroidApplied=true;
+    }
+    if(!next.length)return;
     const nextSignature=JSON.stringify(next);if(nextSignature===signature)return;
     definitions=next;
     await ctx.tool.reload();signature=nextSignature;
@@ -151,8 +164,11 @@ export async function installPhoneTools(ctx,rpc){
    const current=await catalog(event.sessionID);
    const allowed=new Set(current.map(nameOf));
    for(const name of registered)if(!allowed.has(name))delete event.tools[name];
-   // Only remove a same-session legacy direct tool whose real native replacement
-   // survived OpenCode's own permission/model selection. Nothing global is removed.
+   // The Android transform removed the exact MCP registration itself. Never use
+   // name-prefix filtering for unrelated tools on this owner.
+   if(androidLocal&&legacyAndroidApplied)return;
+   // Compatibility for non-Android owners: retain the previous same-session
+   // deduplication only when a real native tool is visible.
    for(const tool of current){
     // The unowned development-browser MCP remains compatible until its own native owner binding.
     if(tool.capability!=='phone')continue;

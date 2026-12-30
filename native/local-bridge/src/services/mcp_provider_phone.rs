@@ -90,6 +90,7 @@ impl Drop for Finish<'_>{fn drop(&mut self){self.phone.stop(self.call.clone());}
 
 fn catalog(phone: &ProviderPhone, profile: &str, extension_tools: Value) -> Value {
     json!({
+        "androidLocal": phone.host.broker.has_android_binding(),
         "tools": phone.host.broker.phone_catalog_now(profile).unwrap_or_else(|| json!([])),
         "browserTools": phone.host.broker.device_catalog_now(DeviceCapability::Browser, profile).unwrap_or_else(|| json!([])),
         "extensionTools": extension_tools,
@@ -147,6 +148,17 @@ pub(super) async fn dispatch(owner:&ProviderHostScope,req:&Value)->Response{
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn catalog_reports_android_owner_without_live_device() {
+        let store = SessionStore::new();
+        let android = ProviderPhone::new(OpenCodePhoneHost::new(
+            HostRequests::new_android("a".repeat(64), "owner".into()).unwrap(), store.clone()));
+        let remote = ProviderPhone::new(OpenCodePhoneHost::new(
+            HostRequests::new("b".repeat(64)).unwrap(), store));
+        assert_eq!(catalog(&android, "default", json!([]))["androidLocal"], true);
+        assert_eq!(catalog(&android, "default", json!([]))["tools"], json!([]));
+        assert_eq!(catalog(&remote, "default", json!([]))["androidLocal"], false);
+    }
     #[tokio::test]
     async fn browser_catalog_and_call_use_native_owner_without_phone() {
         use futures_util::{SinkExt, StreamExt};

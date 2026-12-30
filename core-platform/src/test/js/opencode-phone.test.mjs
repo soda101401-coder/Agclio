@@ -17,7 +17,7 @@ test('identify only actual managed legacy phone servers', () => {
   assert.deepEqual(appPhoneMcpNames([...rows,[managed,config]]), [old,'android_automation_mcp']);
 });
 
-test('suppress duplicate only in context with a real native replacement', async () => {
+test('older or non-Android catalogue suppresses duplicate only with a real native replacement', async () => {
   const definitions = [{name:'android_get_status', description:'status', inputSchema:{type:'object'}}];
   const tools = new Map(), hooks = new Map();
   let grant = true;
@@ -167,4 +167,63 @@ test('native authoring preserves edit permission, real owner, same workspace and
   const stale=JSON.parse((await invoke('stale')).content);
   assert.equal(stale.availability,'next-session');
   assert.equal(requests.filter(r=>r.action==='extension-confirm').length,1);
+});
+
+
+async function phoneRegistrationFixture({androidLocal, nativeAvailable = false, initialFailure = false}) {
+  const definition = {name:'android_get_status',description:'status',inputSchema:{type:'object'}};
+  const legacy = [managed, old, 'android_automation_mcp'];
+  const custom = [
+    ['custom',config],
+    ['android_automation_mcp_other',config],
+    ['agclio_android_auto_0123456789ab',{...config,url:'https://example.com/android'}],
+    ['agclio_android_auto_abcdef012345',{...config,headers:{Authorization:'fixture'}}]
+  ];
+  const rows = [...legacy.map(name=>[name,config]),...custom];
+  const hooks = new Map(), tools = new Map();
+  let effective = new Map(rows), toolTransform, mcpTransform, reloads=0;
+  let definitions = nativeAvailable?[definition]:[], failed=initialFailure;
+  const effect = {dispose:async()=>{}};
+  const applyTool=()=>{tools.clear();toolTransform({get:n=>tools.get(n),add:t=>tools.set(t.name,t)});};
+  const applyMcp=()=>{effective=new Map(rows);mcpTransform({list:()=>[...effective],remove:n=>effective.delete(n)});};
+  const context={
+    tool:{transform:async fn=>{toolTransform=fn;applyTool();return effect;},reload:async()=>applyTool()},
+    mcp:{transform:async fn=>{mcpTransform=fn;applyMcp();return effect;},reload:async()=>{reloads++;applyMcp();}},
+    session:{hook:async(kind,fn)=>{hooks.set(kind,fn);return effect;}}
+  };
+  await installPhoneTools(context,async request=>{
+    assert.equal(request.action,'phone-catalog');
+    if(failed){failed=false;throw new Error('fixture disconnected');}
+    return {androidLocal,tools:definitions};
+  });
+  const visible=async()=>{
+    const event={sessionID:'actual',tools:Object.fromEntries([...effective.keys()].map(n=>[n+'_android_get_status',{}]).concat([...tools.keys()].map(n=>[n,{}])))};
+    await hooks.get('context')(event);
+    return Object.keys(event.tools);
+  };
+  return {legacy,custom:custom.map(([n])=>n),rows:()=>[...effective.keys()],visible,hooks,
+    reloads:()=>reloads,loseNative:()=>{definitions=[];}};
+}
+
+test('Android owner retires only exact app preset even with no native phone catalogue', async () => {
+  const local=await phoneRegistrationFixture({androidLocal:true,nativeAvailable:true});
+  assert.deepEqual(local.rows(),local.custom);
+  assert.deepEqual(await local.visible(),[...local.custom.map(n=>n+'_android_get_status'),'agclio_phone_android_get_status']);
+  local.loseNative();
+  assert.deepEqual(await local.visible(),local.custom.map(n=>n+'_android_get_status'));
+  const unavailable=await phoneRegistrationFixture({androidLocal:true});
+  assert.deepEqual(unavailable.rows(),unavailable.custom);
+  assert.deepEqual(await unavailable.visible(),unavailable.custom.map(n=>n+'_android_get_status'));
+});
+
+test('late confirmed Android owner reconciles once; non-Android inventory remains unchanged', async () => {
+  const late=await phoneRegistrationFixture({androidLocal:true,initialFailure:true});
+  assert.deepEqual(late.rows(),[...late.legacy,...late.custom]);
+  await Promise.all([late.hooks.get('prompt')({sessionID:'actual'}),late.hooks.get('prompt')({sessionID:'actual'})]);
+  assert.equal(late.reloads(),1);
+  assert.deepEqual(late.rows(),late.custom);
+  assert.deepEqual(await late.visible(),late.custom.map(n=>n+'_android_get_status'));
+  const remote=await phoneRegistrationFixture({androidLocal:false});
+  assert.deepEqual(remote.rows(),[...remote.legacy,...remote.custom]);
+  assert.deepEqual(await remote.visible(),[...remote.legacy,...remote.custom].map(n=>n+'_android_get_status'));
 });

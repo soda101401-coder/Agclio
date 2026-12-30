@@ -10,12 +10,11 @@ import android.view.inputmethod.EditorInfo
 /**
  * Unified native text & key editor for Android Automation (MCP + real-time drivers).
  *
- * Uses Android 13+ [android.accessibilityservice.AccessibilityService.InputMethod]
- * (`currentInputConnection`) as the primary path so text entry works across Flutter,
- * WebView, Compose, and custom editors with full Unicode/Chinese support, without
- * switching the user's IME or touching the clipboard. Falls back to
- * [AccessibilityNodeInfo.ACTION_SET_TEXT] partial-range replacement when no IME
- * connection is active. Never writes into password fields.
+ * Uses [AccessibilityNodeInfo.ACTION_SET_TEXT] for a real editable node; Android 13+
+ * [android.accessibilityservice.AccessibilityService.InputMethod] is retained for
+ * keyboard-only editors and node paths that cannot express text. Both support
+ * Unicode without switching the user's IME or touching the clipboard. Never
+ * repeats a failed node write through the IME or writes into password fields.
  */
 object AutomationEditor {
 
@@ -67,12 +66,14 @@ object AutomationEditor {
     ): Boolean {
         if (text.isEmpty() || text.length > 8192) return false
 
-        // 1. Keyboard-only editor (root == null, e.g. custom canvas / WebView / game)
+        // Keyboard-only editor: retain a real scoped InputConnection, never shell text.
         if (explicitNode == null && target?.inputBinding != null) {
             if (requireSelection) return false
+            val binding = target.inputBinding
             val ime = svc.inputMethod ?: return false
             val info = ime.currentInputEditorInfo ?: return false
-            if (isSensitiveInputType(info.inputType)) return false
+            if (!ime.currentInputStarted || svc.editorBinding != binding ||
+                !binding.matches(target.windowId, info.packageName, info.inputType)) return false
             val connection = ime.currentInputConnection ?: return false
             if (replaceExisting) {
                 connection.performContextMenuAction(android.R.id.selectAll)
@@ -82,10 +83,11 @@ object AutomationEditor {
             return true
         }
 
-        // 2. Standard AccessibilityNodeInfo-backed editor
-        val node = explicitNode
-            ?: svc.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-            ?: svc.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        // Prefer the explicit/current main-display editable node, as in the
+        // original phone control path. Use the IME only when the node cannot
+        // represent text entry, not to repeat an attempted node write.
+        val node = explicitNode ?: target?.focusedEditor
+            ?: AndroidUiTreeRead.root(svc)?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
             ?: return false
         if (!node.refresh() || !node.isEnabled || !node.isEditable ||
             node.isPassword || isSensitiveInputType(node.inputType)
@@ -93,18 +95,9 @@ object AutomationEditor {
         if (target != null && node.windowId != target.windowId) return false
         if (explicitNode != null && !node.isFocused) {
             node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-            node.refresh()
+            if (!node.refresh() || !node.isEnabled || !node.isEditable ||
+                node.isPassword || isSensitiveInputType(node.inputType)) return false
         }
-
-        val ime = svc.inputMethod
-        val info = ime?.currentInputEditorInfo
-        val samePackage = info != null &&
-            (node.packageName == null || info.packageName == node.packageName?.toString())
-        if (info != null && isSensitiveInputType(info.inputType)) return false
-        val connection = if (samePackage && ime.currentInputStarted && node.isFocused) {
-            ime.currentInputConnection
-        } else null
-
         val existing = if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
         val selStart = minOf(node.textSelectionStart, node.textSelectionEnd)
         val selEnd = maxOf(node.textSelectionStart, node.textSelectionEnd)
@@ -115,45 +108,74 @@ object AutomationEditor {
                 return false
             }
         }
+        val replacement = editorReplacement(
+            existing, text, replaceExisting, selStart, selEnd, node.text == null,
+        )
+        val nodeSupportsText = node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }
 
-        if (connection != null && info != null) {
-            if (replaceExisting && existing.isNotEmpty() && !requireSelection) {
-                connection.performContextMenuAction(android.R.id.selectAll)
-            }
-            connection.commitText(text, 1, null)
-            if (submit) submitViaConnection(connection, info)
-            return true
+        fun currentConnection(): Pair<android.accessibilityservice.InputMethod.AccessibilityInputConnection, EditorInfo>? {
+            // A connection belongs to the real current editor, never merely a
+            // package shared with the node. Check it only for this fallback.
+            if (!node.refresh() || !node.isFocused || !node.isEnabled || !node.isEditable ||
+                node.isPassword || isSensitiveInputType(node.inputType)) return null
+            val liveTarget = svc.resolveSafeTarget(allowSelfPackage = true) ?: return null
+            if (!sameEditorConnectionTarget(node.windowId, node.packageName?.toString(),
+                    liveTarget.windowId, liveTarget.packageName, liveTarget.focusedEditor == node, target?.windowId)) return null
+            val ime = svc.inputMethod ?: return null
+            val info = ime.currentInputEditorInfo ?: return null
+            if (!ime.currentInputStarted || info.packageName != liveTarget.packageName ||
+                isSensitiveInputType(info.inputType)) return null
+            val connection = ime.currentInputConnection ?: return null
+            return connection to info
         }
 
-        // 3. Fallback when no InputConnection is attached: safe ACTION_SET_TEXT
-        val replacement = if (replaceExisting) {
-            text
-        } else {
-            if (selStart < 0 || selEnd > existing.length || (node.text == null && selEnd != 0)) {
-                return false
-            }
-            existing.replaceRange(selStart, selEnd, text)
-        }
-        val ok = node.performAction(
-            AccessibilityNodeInfo.ACTION_SET_TEXT,
-            Bundle().apply {
-                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, replacement)
+        return dispatchEditorText(
+            replacement = replacement,
+            supportsSetText = nodeSupportsText,
+            setText = { value ->
+                val accepted = node.performAction(
+                    AccessibilityNodeInfo.ACTION_SET_TEXT,
+                    Bundle().apply {
+                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+                    },
+                )
+                if (!accepted) throw GuiBatchStop("Android did not confirm the text write. Inspect the editor. Do not replay.")
+                if (!replaceExisting && selEnd < existing.length) {
+                    val caret = selStart + text.length
+                    if (!node.performAction(
+                        AccessibilityNodeInfo.ACTION_SET_SELECTION,
+                        Bundle().apply {
+                            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, caret)
+                            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, caret)
+                        },
+                    )) throw GuiBatchStop("Text was set. Cursor position was not confirmed. Do not replay.")
+                }
+                if (submit) {
+                    if (!node.refresh() || !node.isFocused || !node.isEnabled || !node.isEditable ||
+                        node.isPassword || isSensitiveInputType(node.inputType)) {
+                        throw GuiBatchStop("Text was set. Editor changed before submission. Do not replay.")
+                    }
+                    val enter = AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id
+                    if (node.actionList.any { it.id == enter }) {
+                        if (!node.performAction(enter)) throw GuiBatchStop("Text was set. Submission was not confirmed. Do not replay.")
+                    } else {
+                        val (connection, info) = currentConnection()
+                            ?: throw GuiBatchStop("Text was set. No editor action was available to submit. Do not replay.")
+                        submitViaConnection(connection, info)
+                    }
+                }
+                accepted
+            },
+            commitText = {
+                val (connection, info) = currentConnection() ?: return@dispatchEditorText false
+                if (replaceExisting && existing.isNotEmpty() && !requireSelection) {
+                    connection.performContextMenuAction(android.R.id.selectAll)
+                }
+                connection.commitText(text, 1, null)
+                if (submit) submitViaConnection(connection, info)
+                true
             },
         )
-        if (ok && !replaceExisting && selEnd < existing.length) {
-            val caret = selStart + text.length
-            node.performAction(
-                AccessibilityNodeInfo.ACTION_SET_SELECTION,
-                Bundle().apply {
-                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, caret)
-                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, caret)
-                },
-            )
-        }
-        if (ok && submit) {
-            node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
-        }
-        return ok
     }
 
     /**
@@ -322,4 +344,27 @@ object AutomationEditor {
             connection.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER, 0, 0))
         }
     }
+}
+
+/** Compute the node operation without changing the user's text or selection. */
+internal fun editorReplacement(
+    existing: String, text: String, replaceExisting: Boolean,
+    selStart: Int, selEnd: Int, noNodeText: Boolean,
+): String? {
+    if (replaceExisting) return text
+    if (selStart < 0 || selEnd < selStart || selEnd > existing.length || (noNodeText && selEnd != 0)) return null
+    return existing.replaceRange(selStart, selEnd, text)
+}
+
+internal fun sameEditorConnectionTarget(
+    nodeWindow: Int, nodePackage: String?, liveWindow: Int, livePackage: String,
+    sameFocusedNode: Boolean, expectedWindow: Int?,
+): Boolean = nodeWindow == liveWindow && nodePackage == livePackage && sameFocusedNode &&
+    (expectedWindow == null || expectedWindow == liveWindow)
+
+/** One text-write attempt; a failed node dispatch is not permission to repeat it via IME. */
+internal inline fun dispatchEditorText(
+    replacement: String?, supportsSetText: Boolean, setText: (String) -> Boolean, commitText: () -> Boolean,
+): Boolean {
+    return if (supportsSetText && replacement != null) setText(replacement) else commitText()
 }

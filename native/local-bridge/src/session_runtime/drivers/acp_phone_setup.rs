@@ -9,14 +9,22 @@ fn is_legacy_phone(server: &Value) -> bool {
             headers[0]["name"].as_str().is_some_and(|name|name.eq_ignore_ascii_case("X-Device-Id")) && headers[0]["value"].as_str().is_some_and(|value| value.len()>5))
 }
 
+fn retire_legacy_phone(servers: &mut Vec<Value>, android_local: bool) {
+    if android_local {
+        servers.retain(|server| !is_legacy_phone(server));
+    }
+}
+
 impl AcpDriver {
     pub(super) fn prepare_phone_setup(
         &self, ctx: &DriverContext, runtime: Option<&str>, session: Option<&str>,
         execution: Option<&str>, mcp_servers: &mut Vec<Value>,
     ) -> Option<acp_host::PreparedPhone> {
         let broker = ctx.host_requests.as_ref()?;
+        // Retire only the APP preset on this Android owner even if its native grant
+        // cannot be established. Never fall back to the unscoped main display.
+        retire_legacy_phone(mcp_servers, broker.has_android_binding());
         let grant = self.host.as_ref()?.prepare_phone(broker, &ctx.profile, runtime?, session, execution, mcp_servers)?;
-        mcp_servers.retain(|s| !is_legacy_phone(s));
         mcp_servers.push(grant.server());
         Some(grant)
     }
@@ -38,5 +46,14 @@ mod tests {
         let mut different = old.clone();
         different["headers"][0]["name"] = json!("Authorization");
         assert!(!is_legacy_phone(&different));
+        let foreign_rows = vec![custom, foreign, different];
+        let mut configured = vec![old];
+        configured.extend(foreign_rows.clone());
+        let mut remote = configured.clone();
+        retire_legacy_phone(&mut remote, false);
+        assert_eq!(remote, configured);
+        // The APP preset is retired even before a native session grant exists.
+        retire_legacy_phone(&mut configured, true);
+        assert_eq!(configured, foreign_rows);
     }
 }

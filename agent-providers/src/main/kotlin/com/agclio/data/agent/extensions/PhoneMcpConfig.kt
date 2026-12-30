@@ -22,8 +22,9 @@ private fun JsonObject.string(key: String): String? = str(key)
 
 /**
  * Compatibility only: keep the app-owned device transport for native sessions where a scoped
- * registration has not been confirmed. Session-owned Rust adapters handle the native tool
- * lifetime; local Codex no longer needs a persisted fallback. Never touch custom definitions.
+ * registration has not been confirmed (native AGY Hub only). The other local adapters
+ * own their session registration; never advertise a second app-owned disk fallback.
+ * Never touch custom definitions.
  * A failed native write is left to the next real lifecycle event, not a retry timer.
  */
 suspend fun SharedMcpManager.syncPhoneAutomation(
@@ -31,29 +32,59 @@ suspend fun SharedMcpManager.syncPhoneAutomation(
     preset: AndroidAutomationMcpPreset?,
     targetAgents: Set<AgentKind>,
 ): Boolean {
-    val snap = snapshot(definitionName = AndroidAutomationMcpPreset.SERVER)
-    val existing = snap.definitions.firstOrNull()
+    var snap = snapshot(definitionName = AndroidAutomationMcpPreset.SERVER)
+    var existing = snap.definitions.firstOrNull()
+    var retiredComplete = true
     if (existing != null && !AndroidAutomationMcpPreset.isAppPreset(existing.url, existing.headers)) return true
+    // The native adapters own their session registrations. Remove only the exact app-managed
+    // compatibility assignment in this profile/runtime, using the existing Rust batch receipts.
+    if (existing != null) {
+        val scope = activationScope()
+        val retired = legacyPhoneRetirementTargets(activeTargets(existing, scope))
+        if (retired.isNotEmpty()) {
+            retiredComplete = try {
+                val receipt = setEnabledForScope(existing.id, scope, false, retired)
+                receipt.results.size == retired.size && receipt.results.all { it.state == "OFF" && it.error == null }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+            snap = snapshot(definitionName = AndroidAutomationMcpPreset.SERVER)
+            existing = snap.definitions.firstOrNull()
+            if (existing != null && !AndroidAutomationMcpPreset.isAppPreset(existing.url, existing.headers)) return retiredComplete
+        }
+    }
     if (!enabled) {
         if (existing == null) return true
-        if (!detachPhoneDefinition(existing, snap)) return false
-        if (existing.name == AndroidAutomationMcpPreset.SERVER) {
+        val detached = detachPhoneDefinition(existing) ?: return false
+        if (detached.name == AndroidAutomationMcpPreset.SERVER) {
             try {
-                remove(existing.id)
+                remove(detached.id)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 return false
             }
         }
-        return true
+        return retiredComplete
+    }
+    // Only native AGY Hub still needs the legacy main-display transport. ACP, including
+    // AGY's explicit ACP selection, gets its real MCP declaration from session setup.
+    val agyAcp = readOwner().agyAcp
+    if (legacyAgyPhoneTargets(targetAgents, agyAcp, snap.nativeAgyScope).isEmpty()) {
+        // An entirely unassigned obsolete definition need not survive. Keep other profile/runtime
+        // assignments and desired targets until their own actual lifecycle handles removal.
+        if (retiredComplete && existing != null && existing.assignments.isEmpty() &&
+            existing.targetScopes.none { it.enabled } && existing.id !in snap.acpAssigned) remove(existing.id)
+        return retiredComplete
     }
     val live = preset ?: return false
     var def = existing
     var currentSnap = snap
     if (existing != null && (existing.url != live.url || existing.headers != live.headers)) {
-        if (!detachPhoneDefinition(existing, currentSnap)) return false
-        val updated = existing.copy(url = live.url, headers = live.headers, assignments = emptySet())
+        val detached = detachPhoneDefinition(existing) ?: return false
+        val updated = detached.copy(url = live.url, headers = live.headers, assignments = emptySet())
         try {
             replace(updated)
         } catch (cancelled: CancellationException) {
@@ -81,23 +112,8 @@ suspend fun SharedMcpManager.syncPhoneAutomation(
         currentSnap = snapshot(definitionName = AndroidAutomationMcpPreset.SERVER)
     }
     val activeDef = checkNotNull(def)
-    val diskTargets = buildSet {
-        addAll(targetAgents)
-        remove(AgentKind.CODEX)
-        if (currentSnap.nativeAgyScope) remove(AgentKind.AGY)
-    }
+    val diskTargets = legacyAgyPhoneTargets(targetAgents, readOwner().agyAcp, currentSnap.nativeAgyScope)
     val currentStates = currentSnap.states[activeDef.id].orEmpty()
-    // Retire only the app-owned legacy Codex assignment. Never rewrite custom servers.
-    if (currentStates[AgentKind.CODEX] in setOf(SharedMcpState.ASSIGNED, SharedMcpState.PENDING_SESSION, SharedMcpState.MISSING) &&
-        AndroidAutomationMcpPreset.isAppPreset(activeDef.url, activeDef.headers)) {
-        try {
-            assign(activeDef.id, AgentKind.CODEX, false)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            return false
-        }
-    }
     val skipped = mutableSetOf<AgentKind>()
     var failed = false
     for (agent in diskTargets) {
@@ -124,48 +140,40 @@ suspend fun SharedMcpManager.syncPhoneAutomation(
             failed = true
         }
     }
-    if (activeDef.id !in currentSnap.acpAssigned) {
-        try {
-            assignGenericAcp(activeDef.id, true)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            failed = true
-        }
-    }
     val after = snapshot(definitionName = AndroidAutomationMcpPreset.SERVER)
     val states = after.states[activeDef.id].orEmpty()
     val pending = diskTargets.filterNot { it in skipped }.any { agent ->
         val state = states[agent]
         state != SharedMcpState.ASSIGNED && state != SharedMcpState.PENDING_SESSION
     }
-    return !failed && !pending && activeDef.id in after.acpAssigned
+    return retiredComplete && !failed && !pending && activeDef.id !in after.acpAssigned
 }
 
-private suspend fun SharedMcpManager.detachPhoneDefinition(
-    def: SharedMcpDefinition,
-    snap: SharedMcpSnapshot,
-): Boolean {
-    var complete = true
-    for (agent in assignedAgents(def)) {
-        try {
-            assign(def.id, agent, false)
+/** Native session adapters (including generic ACP) no longer need the app's disk preset. */
+internal fun legacyPhoneRetirementTargets(active: List<SharedMcpTarget>): List<SharedMcpTarget> =
+    active.filter { it.provider != "agy" }.distinct()
+
+internal fun legacyAgyPhoneTargets(
+    targets: Set<AgentKind>, agyAcp: String?, nativeAgyScope: Boolean,
+): Set<AgentKind> =
+    if (AgentKind.AGY in targets && agyAcp == null && !nativeAgyScope) setOf(AgentKind.AGY) else emptySet()
+
+private suspend fun SharedMcpManager.detachPhoneDefinition(def: SharedMcpDefinition): SharedMcpDefinition? {
+    val scope = activationScope()
+    val targets = activeTargets(def, scope)
+    if (targets.isNotEmpty()) {
+        val receipt = try {
+            setEnabledForScope(def.id, scope, false, targets)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            complete = false
+            return null
         }
+        if (receipt.results.size != targets.size || receipt.results.any { it.state != "OFF" || it.error != null }) return null
     }
-    if (def.id in snap.acpAssigned) {
-        try {
-            assignGenericAcp(def.id, false)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            complete = false
-        }
-    }
-    val after = snapshot()
+    val after = snapshot(definitionName = AndroidAutomationMcpPreset.SERVER)
     val latest = after.definitions.firstOrNull { it.id == def.id }
-    return complete && latest != null && latest.assignments.isEmpty() && def.id !in after.acpAssigned
+    return latest?.takeIf { it.id == def.id && it.assignments.isEmpty() &&
+        it.targetScopes.none { target -> target.enabled } && it.id !in after.acpAssigned &&
+        AndroidAutomationMcpPreset.isAppPreset(it.url, it.headers) }
 }
