@@ -5,7 +5,6 @@ import com.agclio.data.preferences.AuthPreferences
 import com.agclio.data.remote.RemoteServerManager
 import com.agclio.theme.AgclioDesign
 import com.agclio.theme.AppColors
-import com.agclio.ui.designsystem.DsActionPair
 import com.agclio.ui.designsystem.DsCheckbox
 import com.agclio.ui.designsystem.DsConfirmDialog
 import com.agclio.ui.designsystem.DsEmptyState
@@ -141,15 +140,9 @@ internal fun ServersSaveProfileDialog(
     SettingsSheet(
         title = if (remote) stringResource(R.string.servers_settings_screen_save_server_profile) else stringResource(R.string.servers_settings_screen_save_local_profile),
         onDismiss = onDismiss,
-        footer = {
-            DsActionPair(
-                secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-                primaryLabel = stringResource(R.string.claude_providers_page_save),
-                primaryEnabled = profileName.isNotBlank(),
-                onSecondary = onDismiss,
-                onPrimary = onConfirm
-            )
-        }
+        onConfirm = onConfirm,
+        confirmEnabled = profileName.isNotBlank(),
+        confirmContentDescription = stringResource(R.string.claude_providers_page_save),
     ) {
         DsTextField(
             value = profileName,

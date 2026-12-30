@@ -7,7 +7,6 @@ import com.agclio.core.resources.R
 import com.agclio.data.agent.agy.AgyCloud
 import com.agclio.data.session.AgyCloudResourceV2
 import com.agclio.theme.AgclioDesign
-import com.agclio.ui.designsystem.DsActionPair
 import com.agclio.ui.designsystem.DsAnchoredChoiceMenu
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
@@ -108,29 +107,22 @@ internal fun CloudProjectEditor(
     SettingsSheet(
         title = title,
         onDismiss = { if (!saving) onDismiss() },
+        onConfirm = {
+            if (canSave) {
+                saving = true
+                saveError = null
+                scope.launch {
+                    try {
+                        onSave(name, picked.values.toList()).onFailure {
+                            saveError = "无法确认项目保存，请刷新项目后核对。"
+                        }
+                    } finally { saving = false }
+                }
+            }
+        },
+        confirmEnabled = canSave,
+        confirmContentDescription = if (saving) stringResource(R.string.claude_providers_page_saving) else confirm,
         scrollContent = false,
-        footer = {
-            DsActionPair(
-                secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-                primaryLabel = if (saving) stringResource(R.string.claude_providers_page_saving) else confirm,
-                onSecondary = { if (!saving) onDismiss() },
-                onPrimary = {
-                    if (!canSave) return@DsActionPair
-                    saving = true
-                    saveError = null
-                    scope.launch {
-                        try {
-                            onSave(name, picked.values.toList()).onFailure {
-                                saveError = "无法确认项目保存，请刷新项目后核对。"
-                            }
-                        } finally { saving = false }
-                    }
-                },
-                primaryEnabled = canSave,
-                secondaryEnabled = !saving,
-                primaryLoading = saving
-            )
-        }
     ) {
         if (askName) {
             DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.agy_cloud_ui_project_name), modifier = Modifier.fillMaxWidth(), placeholder = "例如 my-project", colors = com.agclio.ui.designsystem.dsTextFieldColors(com.agclio.ui.designsystem.dsGroupedCardColor()))

@@ -421,15 +421,13 @@ private fun TokenLogin() {
     DsSettingsRow(title = title, icon = DsRoundedIcons.Key, showChevron = true, onClick = { open = true })
     if (open) {
         var token by remember { mutableStateOf("") }
-        SettingsSheet(title = title, onDismiss = { open = false }, footer = {
-            DsButton(
-                text = stringResource(R.string.git_hub_screen_sign_in_with_token),
-                onClick = { GitHubManager.loginWithToken(token); token = ""; open = false },
-                kind = DsButtonKind.PRIMARY,
-                modifier = Modifier.fillMaxWidth(),
-                enabled = token.isNotEmpty()
-            )
-        }) {
+        SettingsSheet(
+            title = title,
+            onDismiss = { open = false },
+            onConfirm = { GitHubManager.loginWithToken(token); token = ""; open = false },
+            confirmEnabled = token.isNotEmpty(),
+            confirmContentDescription = stringResource(R.string.git_hub_screen_sign_in_with_token),
+        ) {
             Hint(stringResource(R.string.git_hub_screen_classic_tokens_need_the_repo_and_read))
             DsPasswordFormFieldRow(
                 label = stringResource(R.string.git_hub_screen_token),
@@ -587,14 +585,9 @@ private fun GitSetupCard(state: GitHubManager.State, cardBg: Color) {
         SettingsSheet(
             title = stringResource(R.string.git_hub_screen_commit_identity),
             onDismiss = { showIdentity = false },
-            footer = {
-                DsButton(
-                    text = stringResource(R.string.claude_providers_page_save),
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { GitHubManager.setGitIdentity(name, email); showIdentity = false },
-                    enabled = changed && name.isNotBlank() && email.contains('@') && state.busy == null
-                )
-            }
+            onConfirm = { GitHubManager.setGitIdentity(name, email); showIdentity = false },
+            confirmEnabled = changed && name.isNotBlank() && email.contains('@') && state.busy == null,
+            confirmContentDescription = stringResource(R.string.claude_providers_page_save),
         ) {
             DsFormGroup {
                 DsFormFieldRow(

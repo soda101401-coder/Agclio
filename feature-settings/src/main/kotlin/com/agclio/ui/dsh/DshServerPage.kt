@@ -367,21 +367,15 @@ internal fun DshServerPage(backend: DshChatBackend) {
         if (showRemoteForm) SettingsSheet(
             title = stringResource(R.string.settings_form_dsh_remote),
             onDismiss = { showRemoteForm = false },
-            footer = {
-                DsButton(
-                    text = stringResource(R.string.agy_cloud_ui_connect),
-                    kind = DsButtonKind.PRIMARY,
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = remoteUrlInput.isNotBlank(),
-                    onClick = {
-                        backend.connectRemote(
-                            baseUrlOrLaunchUrl = remoteUrlInput.trim(),
-                            hostHeader = remoteHostInput.trim().takeIf { it.isNotEmpty() }
-                        )
-                        showRemoteForm = false
-                    }
+            onConfirm = {
+                backend.connectRemote(
+                    baseUrlOrLaunchUrl = remoteUrlInput.trim(),
+                    hostHeader = remoteHostInput.trim().takeIf { it.isNotEmpty() }
                 )
-            }
+                showRemoteForm = false
+            },
+            confirmEnabled = remoteUrlInput.isNotBlank(),
+            confirmContentDescription = stringResource(R.string.agy_cloud_ui_connect),
         ) {
             DsFormGroup {
                 DsPasswordFormFieldRow(

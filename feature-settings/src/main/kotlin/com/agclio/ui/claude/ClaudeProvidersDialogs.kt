@@ -12,7 +12,6 @@ import com.agclio.theme.QuotaAmber
 import com.agclio.ui.components.AppToastHelper
 import com.agclio.ui.components.ChatToastType
 import com.agclio.ui.designsystem.DsAction
-import com.agclio.ui.designsystem.DsActionPair
 import com.agclio.ui.designsystem.DsAnchoredChoiceMenu
 import com.agclio.ui.designsystem.DsAnchoredChoiceRow
 import com.agclio.ui.designsystem.DsButton
@@ -86,24 +85,17 @@ internal fun ModelEditDialog(model: ClaudeProviderModel, provider: ClaudeProvide
     SettingsSheet(
         title = model.id,
         onDismiss = onDismiss,
-        scrollContent = true,
-        footer = {
-            DsActionPair(
-                secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-                primaryLabel = stringResource(R.string.agclio_claude_provider_confirm),
-                onSecondary = onDismiss,
-                onPrimary = {
-                    onSave(
-                        model.copy(
-                            name = name.trim().ifBlank { null }, context_length = ctxValue ?: 0, max_output_tokens = outValue ?: 0,
-                            thinking_mode = thinkMode, thinking_budget = if (thinkMode == "budget") budget ?: 0 else 0
-                        )
-                    )
-                },
-                primaryEnabled = ctxValue != null && outValue != null && budgetOk,
-                modifier = Modifier.fillMaxWidth()
+        onConfirm = {
+            onSave(
+                model.copy(
+                    name = name.trim().ifBlank { null }, context_length = ctxValue ?: 0, max_output_tokens = outValue ?: 0,
+                    thinking_mode = thinkMode, thinking_budget = if (thinkMode == "budget") budget ?: 0 else 0
+                )
             )
-        }
+        },
+        confirmEnabled = ctxValue != null && outValue != null && budgetOk,
+        confirmContentDescription = stringResource(R.string.agclio_claude_provider_confirm),
+        scrollContent = true,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             DsFormGroup {
@@ -190,19 +182,17 @@ internal fun FetchedModelsDialog(
     var picked by remember { mutableStateOf(models.map { it.id }.filter { it !in existing }.toSet()) }
     var query by remember { mutableStateOf("") }
     val shown = models.filter { query.isBlank() || it.id.contains(query, true) || it.name.orEmpty().contains(query, true) }
+    val confirmLabel = if (picked.isEmpty()) {
+        stringResource(R.string.claude_providers_page_update_sizes)
+    } else {
+        stringResource(R.string.claude_providers_page_add, picked.size.toString())
+    }
     SettingsSheet(
         title = stringResource(R.string.claude_providers_page_models_2, providerName.toString(), models.size.toString()),
         onDismiss = onDismiss,
+        onConfirm = { onAdd(models.filter { it.id in picked }) },
+        confirmContentDescription = confirmLabel,
         scrollContent = false,
-        footer = {
-            DsActionPair(
-                secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-                primaryLabel = if (picked.isEmpty()) stringResource(R.string.claude_providers_page_update_sizes) else stringResource(R.string.claude_providers_page_add, picked.size.toString()),
-                onSecondary = onDismiss,
-                onPrimary = { onAdd(models.filter { it.id in picked }) },
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             if (models.size > 8) {
@@ -407,16 +397,9 @@ internal fun ModelsMappingDialog(
     SettingsSheet(
         title = stringResource(R.string.claude_providers_page_field_mapping_pagination_2),
         onDismiss = onDismiss,
+        onConfirm = { onApply(m) },
+        confirmContentDescription = stringResource(R.string.claude_providers_page_apply_fetch),
         scrollContent = true,
-        footer = {
-            DsActionPair(
-                secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-                primaryLabel = stringResource(R.string.claude_providers_page_apply_fetch),
-                onSecondary = onDismiss,
-                onPrimary = { onApply(m) },
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(

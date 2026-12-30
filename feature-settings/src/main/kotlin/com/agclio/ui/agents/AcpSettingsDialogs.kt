@@ -18,7 +18,6 @@ import com.agclio.theme.AppColors
 import com.agclio.theme.DarkWorkspaceTheme
 import com.agclio.ui.components.AcpAgentIcon
 import com.agclio.ui.components.LocalTerminalContent
-import com.agclio.ui.designsystem.DsActionPair
 import com.agclio.ui.designsystem.DsSectionFooter
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
@@ -116,33 +115,29 @@ internal fun AcpEditProviderDialog(
     val valid = servers != null && servers.all { it is JsonObject } && name.isNotBlank() && !parsedCommand.isNullOrEmpty() && parsedCommand.first().isNotBlank() &&
         (directory.isBlank() || directory.startsWith("/")) &&
         lines.all { it.substringBefore('=').matches(Regex("[A-Za-z_][A-Za-z0-9_]*")) && '=' in it }
+    val saveProvider = {
+        val command = parsedCommand
+        if (command != null) {
+            val overrides = lines.associate { it.substringBefore('=') to it.substringAfter('=') }
+            onSave(
+                custom.copy(
+                    name = name.trim(),
+                    command = command,
+                    directory = directory.trim(),
+                    environment = overrides,
+                    usesAgyAccount = custom.usesAgyAccount && command == custom.command && overrides == custom.environment,
+                    mcpServers = servers ?: JsonArray(emptyList()),
+                )
+            )
+        }
+    }
     SettingsSheet(
         title = stringResource(R.string.agclio_acp_dialog_custom_provider),
         onDismiss = onDismiss,
+        onConfirm = saveProvider,
+        confirmEnabled = valid,
+        confirmContentDescription = stringResource(R.string.agclio_acp_dialog_save),
         scrollContent = true,
-        footer = {
-            DsActionPair(
-                secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-                primaryLabel = stringResource(R.string.agclio_acp_dialog_save),
-                onSecondary = onDismiss,
-                onPrimary = {
-                    val command = parsedCommand ?: return@DsActionPair
-                    val overrides = lines.associate { it.substringBefore('=') to it.substringAfter('=') }
-                    onSave(
-                        custom.copy(
-                            name = name.trim(),
-                            command = command,
-                            directory = directory.trim(),
-                            environment = overrides,
-                            usesAgyAccount = custom.usesAgyAccount && command == custom.command && overrides == custom.environment,
-                            mcpServers = servers ?: JsonArray(emptyList()),
-                        )
-                    )
-                },
-                primaryEnabled = valid,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
     ) {
         DsSpacedColumn(
             verticalSpacing = 8.dp,

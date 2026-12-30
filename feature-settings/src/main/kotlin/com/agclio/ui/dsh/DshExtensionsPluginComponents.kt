@@ -11,7 +11,6 @@ import com.agclio.protocol.dsh.DshPluginBundle
 import com.agclio.protocol.dsh.DshPluginRegistries
 import com.agclio.theme.AgclioDesign
 import com.agclio.theme.AppColors
-import com.agclio.ui.designsystem.DsActionPair
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsEmptyState
 import com.agclio.ui.designsystem.DsLoadingRow
@@ -306,22 +305,16 @@ internal fun DshInstallPluginDialog(
     SettingsSheet(
         title = resources.getString(R.string.agclio_dsh_plugin_component_dialog_install),
         onDismiss = onDismiss,
-        footer = {
-            DsActionPair(
-                secondaryLabel = resources.getString(R.string.accounts_ui_cancel),
-                primaryLabel = resources.getString(R.string.agclio_dsh_plugin_component_install),
-                primaryEnabled = spec.trim().isNotEmpty(),
-                onSecondary = onDismiss,
-                onPrimary = {
-                    val reg = when (regTab) {
-                        0 -> registries.mirror
-                        1 -> registries.official
-                        else -> null
-                    }
-                    onInstall(spec.trim(), reg)
-                }
-            )
-        }
+        onConfirm = {
+            val reg = when (regTab) {
+                0 -> registries.mirror
+                1 -> registries.official
+                else -> null
+            }
+            onInstall(spec.trim(), reg)
+        },
+        confirmEnabled = spec.trim().isNotEmpty(),
+        confirmContentDescription = resources.getString(R.string.agclio_dsh_plugin_component_install),
     ) {
         DsTextField(
             value = spec,

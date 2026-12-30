@@ -176,32 +176,25 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeSessionFacade, direc
             title = stringResource(R.string.open_code_saved_rules_edit_title),
             subtitle = stringResource(R.string.open_code_saved_rules_edit_message),
             onDismiss = { if (!busy) editing = null },
-            footer = {
-                DsActionPair(
-                    secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-                    primaryLabel = stringResource(R.string.open_code_saved_rules_save),
-                    secondaryEnabled = !busy,
-                    primaryEnabled = !busy && editAction.isNotBlank(),
-                    onSecondary = { if (!busy) editing = null },
-                    onPrimary = {
-                        val current = location
-                        val action = editAction.trim()
-                        val resource = editResource.trim()
-                        if (current != null && action.isNotBlank()) {
-                            scope.launch {
-                                operation.run {
-                                    backend.client.updateSavedPermission(rule.id, action, resource, current)
-                                        .onSuccess {
-                                            editing = null
-                                            readPermissions()
-                                        }
-                                        .onFailure { failure = it.message ?: context.getString(R.string.open_code_saved_rules_update_failed) }
+            onConfirm = {
+                val current = location
+                val action = editAction.trim()
+                val resource = editResource.trim()
+                if (current != null && action.isNotBlank()) {
+                    scope.launch {
+                        operation.run {
+                            backend.client.updateSavedPermission(rule.id, action, resource, current)
+                                .onSuccess {
+                                    editing = null
+                                    readPermissions()
                                 }
-                            }
+                                .onFailure { failure = it.message ?: context.getString(R.string.open_code_saved_rules_update_failed) }
                         }
                     }
-                )
-            }
+                }
+            },
+            confirmEnabled = !busy && editAction.isNotBlank(),
+            confirmContentDescription = stringResource(R.string.open_code_saved_rules_save),
         ) {
             val standardActions = listOf(
                 DsSegmentOption("allow", stringResource(R.string.open_code_saved_rules_allow)),
