@@ -23,7 +23,6 @@ enum class SettingsSection(
     SERVERS("Where agents run", "This phone or your server, and how the app reaches it", R.string.settings_section_servers_title, R.string.settings_section_servers_subtitle),
     SHARED_MCP("MCP", "Manage MCP servers shared across agents", R.string.settings_section_shared_mcp_title, R.string.settings_section_shared_mcp_subtitle),
     SHARED_SKILLS("Skills", "Install and manage skills shared across agents", R.string.extension_skills, R.string.settings_section_shared_skills_subtitle),
-    EXTENSIONS("Discover", "Discover MCP servers, skills and plugins", R.string.ext_plaza_tab_title, R.string.settings_section_extensions_subtitle),
     SLASH_COMMANDS("Slash Commands", "Your own / commands and what they expand to", R.string.settings_section_slash_commands_title, R.string.settings_section_slash_commands_subtitle),
     MCP("MCP Servers", "Model Context Protocol tools & integrations", R.string.settings_section_mcp_title, R.string.settings_section_mcp_subtitle),
     SKILLS_PLUGINS("Skills & Plugins", "Agent capabilities, Google plugins, and extensions", R.string.settings_section_skills_plugins_title, R.string.settings_section_skills_plugins_subtitle),

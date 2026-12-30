@@ -387,11 +387,10 @@ private fun MainSettingsMenu(
                     valueColor = if (renderEnabledCount > 0) QuotaGreen else null
                 )
             ),
-            // 3. Shared inventories and discovery are independent destinations.
+            // 3. Shared MCP and Skills are independent destinations; each embeds its own Discover tab.
             listOf(
                 row(SettingsSection.SHARED_MCP, DsRoundedIcons.Mcp, c.info, SettingsGlyphTone.CONNECTION),
                 row(SettingsSection.SHARED_SKILLS, DsRoundedIcons.Skills, c.accentAlt, SettingsGlyphTone.SETTINGS),
-                row(SettingsSection.EXTENSIONS, DsIconKind.Extensions.vector, c.accentTeal, SettingsGlyphTone.SETTINGS),
             ),
             // 4. Instructions & memory
             listOf(

@@ -1,9 +1,7 @@
 package com.agclio.ui.settings
 
-import com.agclio.theme.rememberDsPopupTriggerState
-import com.agclio.ui.designsystem.dsPopupMenuTrigger
-import com.agclio.ui.designsystem.DsPopupSourceKind
 import com.agclio.core.resources.R
+import com.agclio.data.agent.extensions.BuiltinMcpCapability
 import com.agclio.data.agent.extensions.SharedMcpDefinition
 import com.agclio.data.agent.extensions.SharedMcpManager
 import com.agclio.data.agent.extensions.SharedMcpSnapshot
@@ -21,13 +19,10 @@ import com.agclio.ui.designsystem.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -69,6 +64,8 @@ private fun pairs(text: String, delimiter: Char): Map<String, String> =
 internal fun SharedMcpContent(
     manager: SharedMcpManager,
     inventoryRevision: Int = 0,
+    externalAddRequest: Pair<Int, McpDraft>? = null,
+    onExternalAddConsumed: () -> Unit = {},
     onBusyChanged: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -94,8 +91,13 @@ internal fun SharedMcpContent(
     var editing by remember(owner) { mutableStateOf<SharedMcpDefinition?>(null) }
     var removing by remember(owner) { mutableStateOf<SharedMcpDefinition?>(null) }
     var selectedDefId by remember(owner) { mutableStateOf<String?>(null) }
-    var showPresets by remember(owner) { mutableStateOf(false) }
     var showAdvanced by remember(owner, selectedDefId) { mutableStateOf(false) }
+    LaunchedEffect(externalAddRequest?.first) {
+        val req = externalAddRequest ?: return@LaunchedEffect
+        editing = null
+        draft = req.second
+        onExternalAddConsumed()
+    }
     var enableSelection by remember(owner) { mutableStateOf<SharedMcpDefinition?>(null) }
     var lastReceipt by remember(owner) { mutableStateOf<com.agclio.data.agent.extensions.SharedMcpBatchResult?>(null) }
     var oauthRecords by remember(owner) { mutableStateOf<Map<String, SharedMcpOAuthRecord>>(emptyMap()) }
@@ -193,61 +195,9 @@ internal fun SharedMcpContent(
             }
         }
     }
-    DsSettingsGroup(2, dividerStartIndent = 54.dp) { index ->
-        when (index) {
-            0 -> DsSettingsRow(
-                title = stringResource(R.string.shared_mcp_add),
-                icon = DsRoundedIcons.Add,
-                enabled = !busy&&!importBusy,
-                showChevron = true,
-                onClick = {
-                    editing = null
-                    draft = McpDraft()
-                }
-            )
-            else -> Box {
-                val popupTrigger = rememberDsPopupTriggerState()
-                DsSettingsRow(
-                    title = stringResource(R.string.shared_mcp_presets),
-                    modifier = Modifier.dsPopupMenuTrigger(expanded = showPresets, trigger = popupTrigger, onOpen = { showPresets = true }, enabled = !busy && !importBusy, kind = DsPopupSourceKind.BARE),
-                    icon = DsRoundedIcons.Mcp,
-                    enabled = !busy&&!importBusy,
-                    onClick = { showPresets = true }
-                )
-                DsAnchoredPopup(
-                    expanded = showPresets,
-                    trigger = popupTrigger,
-                    onDismissRequest = { showPresets = false },
-                    fitContent = true
-                ) {
-                    val presets = listOf(
-                        Triple("terminal", "/terminal", R.string.shared_mcp_terminal),
-                        Triple("theme", "/theme", R.string.shared_mcp_theme),
-                    )
-                    presets.forEach { (name, path, label) ->
-                        DsActionItem(
-                            text = { Text(stringResource(label)) },
-                            leadingIcon = { Icon(DsRoundedIcons.Mcp, null) },
-                            enabled = true,
-                            onClick = {
-                                showPresets = false
-                                val deviceId = android.provider.Settings.Secure.getString(
-                                    context.contentResolver,
-                                    android.provider.Settings.Secure.ANDROID_ID
-                                ).orEmpty()
-                                editing = null
-                                draft = McpDraft(
-                                    name = name,
-                                    url = "http://127.0.0.1:" + bridge.boundPort + path,
-                                    headers = if (deviceId.isBlank()) "" else "X-Device-Id: " + deviceId
-                                )
-                            }
-                        )
-                    }
-                }
-            }
-        }
-    }
+    val builtinDefs = snapshot?.definitions.orEmpty()
+        .mapNotNull { def -> def.builtinCapability?.let { it to def } }
+        .sortedBy { it.first.ordinal }
     if ((busy || readState?.refreshing != false) && snapshot == null) DsLoadingRow(label = stringResource(R.string.shared_mcp_loading))
     if (failed || readState?.error != null) DsHintBanner(text = stringResource(R.string.shared_mcp_failure), tone = DsStatusTone.DANGER)
     lastReceipt?.let { receipt ->
@@ -316,6 +266,55 @@ internal fun SharedMcpContent(
                     }
                 })},
                 onClick = { selectedDefId = def.id }
+            )
+        }
+    }
+    if (builtinDefs.isNotEmpty()) {
+        DsSectionHeader(stringResource(R.string.shared_mcp_builtin_section))
+        DsSettingsGroup(builtinDefs.size, dividerStartIndent = 54.dp) { index ->
+            val (capability, def) = builtinDefs[index]
+            val (icon, titleRes, subtitleRes) = when (capability) {
+                BuiltinMcpCapability.WEB_PREVIEW -> Triple(
+                    DsRoundedIcons.Globe,
+                    R.string.shared_mcp_builtin_web_preview_title,
+                    R.string.shared_mcp_builtin_web_preview_subtitle,
+                )
+                BuiltinMcpCapability.NOVEL_MEMORY -> Triple(
+                    DsRoundedIcons.Memory,
+                    R.string.shared_mcp_builtin_novel_memory_title,
+                    R.string.shared_mcp_builtin_novel_memory_subtitle,
+                )
+                BuiltinMcpCapability.VIDEO_STUDIO -> Triple(
+                    DsRoundedIcons.Video,
+                    R.string.shared_mcp_builtin_video_studio_title,
+                    R.string.shared_mcp_builtin_video_studio_subtitle,
+                )
+            }
+            val currentScope = runCatching { manager.activationScope(agyWorkspace, def.remote) }.getOrNull()
+            val active = currentScope?.let { manager.activeTargets(def, it) }.orEmpty()
+            val remembered = currentScope?.let { manager.ownedTargets(def, it) }.orEmpty()
+            val on = active.isNotEmpty()
+            DsSettingsRow(
+                title = stringResource(titleRes),
+                subtitle = stringResource(subtitleRes),
+                icon = icon,
+                trailing = {
+                    DsSwitch(
+                        checked = on,
+                        enabled = !busy && currentScope != null,
+                        onCheckedChange = { checked ->
+                            val captured = currentScope ?: return@DsSwitch
+                            if (checked && (remembered.isEmpty() || remembered.any { it !in captured.targets })) {
+                                enableSelection = def
+                            } else {
+                                val targets = if (checked) remembered else active
+                                if (targets.isNotEmpty()) {
+                                    perform { lastReceipt = manager.setEnabledForScope(def.id, captured, checked, targets) }
+                                }
+                            }
+                        },
+                    )
+                },
             )
         }
     }

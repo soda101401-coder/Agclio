@@ -51,4 +51,15 @@
     <string name="agent_mcp_detail_endpoint">地址</string>
     <string name="agent_mcp_detail_command">命令</string>
     <string name="agent_mcp_detail_status">状态</string>
+    <string name="shared_extension_tab_installed">已安装</string>
+    <string name="shared_extension_tab_discover">发现</string>
+    <string name="shared_mcp_search_placeholder">搜索 MCP 服务器…</string>
+    <string name="shared_skills_search_placeholder">搜索技能…</string>
+    <string name="shared_mcp_builtin_section">应用内置能力</string>
+    <string name="shared_mcp_builtin_web_preview_title">网页预览控制</string>
+    <string name="shared_mcp_builtin_web_preview_subtitle">让智能体查看、点击与调试本地网页预览</string>
+    <string name="shared_mcp_builtin_novel_memory_title">小说记忆库</string>
+    <string name="shared_mcp_builtin_novel_memory_subtitle">跨章节追踪人物、剧情线与设定一致性</string>
+    <string name="shared_mcp_builtin_video_studio_title">视频工作室</string>
+    <string name="shared_mcp_builtin_video_studio_subtitle">让智能体协助分镜、剪辑与字幕编排</string>
 </resources>

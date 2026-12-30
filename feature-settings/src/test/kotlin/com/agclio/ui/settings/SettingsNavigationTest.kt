@@ -33,7 +33,7 @@ class SettingsNavigationTest {
     fun independentSettingsAreDirectSiblings() {
         val main = SettingsSection.MAIN
         listOf(
-            SettingsSection.SHARED_MCP, SettingsSection.SHARED_SKILLS, SettingsSection.EXTENSIONS,
+            SettingsSection.SHARED_MCP, SettingsSection.SHARED_SKILLS,
             SettingsSection.GLOBAL_CONTEXT, SettingsSection.AGENT_MEMORY, SettingsSection.SLASH_COMMANDS,
             SettingsSection.LOCAL_AUTOMATIONS, SettingsSection.ANDROID_AUTOMATION, SettingsSection.ADB_CONNECT, SettingsSection.ROOT_ACCESS,
             SettingsSection.STORAGE_MANAGEMENT, SettingsSection.PROJECT_CHECKPOINTS, SettingsSection.BACKUPS, SettingsSection.AGENT_HISTORY,
@@ -47,7 +47,6 @@ class SettingsNavigationTest {
         val main = SettingsSection.MAIN
         val agents = SettingsSection.AGENTS
         val memory = SettingsSection.AGENT_MEMORY
-        val plaza = SettingsSection.EXTENSIONS
         listOf(
             SettingsSection.AGY_CLI, SettingsSection.CLAUDE_PAGE, SettingsSection.OPENCODE_PAGE,
             SettingsSection.CODEX_PAGE, SettingsSection.DSH_PAGE
@@ -59,13 +58,6 @@ class SettingsNavigationTest {
         }
         listOf(SettingsSection.CLAUDE_PAGE, SettingsSection.CODEX_PAGE).forEach { page ->
             assertEquals(listOf(main, memory, page), settingsNavigationPath(page, main, listOf(memory)))
-        }
-        listOf(
-            SettingsSection.SKILLS_PLUGINS, SettingsSection.CODEX_PAGE, SettingsSection.OPENCODE_PAGE,
-            SettingsSection.DSH_PAGE, SettingsSection.CLAUDE_PAGE
-        ).forEach { page ->
-            assertEquals(listOf(main, plaza, page), settingsNavigationPath(page, main, listOf(plaza)))
-            assertEquals(listOf(plaza, page), settingsNavigationPath(page, plaza, listOf(plaza)))
         }
     }
 
@@ -99,16 +91,6 @@ class SettingsNavigationTest {
         assertEquals(listOf(terminal, servers), settingsNavigationPath(servers, terminal, listOf(terminal)))
     }
 
-    @Test
-    fun discoveryInstallLinksOpenTheSameInventoriesAndReturnToDiscovery() {
-        val main = SettingsSection.MAIN
-        val discovery = SettingsSection.EXTENSIONS
-        listOf(SettingsSection.SHARED_MCP, SettingsSection.SHARED_SKILLS).forEach { inventory ->
-            assertEquals(listOf(main, inventory), settingsNavigationPath(inventory, main))
-            assertEquals(listOf(main, discovery, inventory), settingsNavigationPath(inventory, main, listOf(discovery)))
-            assertEquals(listOf(discovery, inventory), settingsNavigationPath(inventory, discovery, listOf(discovery)))
-        }
-    }
     @Test
     fun providerBackPathHasOneAgentDirectoryAndNeverCycles() {
         val main = SettingsSection.MAIN

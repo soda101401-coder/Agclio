@@ -26,7 +26,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal fun SharedMcpDefinition.isOAuthRemoteCandidate(): Boolean =
-    remote && url.isNotBlank() && !AndroidAutomationMcpPreset.isAppPreset(url, headers)
+    remote && url.isNotBlank() &&
+        !isAppManagedBuiltin &&
+        !AndroidAutomationMcpPreset.isAppPreset(url, headers)
 
 internal fun sharedMcpOAuthStatusLabel(record: SharedMcpOAuthRecord?): String {
     val status = record?.statusAt(System.currentTimeMillis() / 1000L) ?: SharedMcpOAuthStatus.NONE

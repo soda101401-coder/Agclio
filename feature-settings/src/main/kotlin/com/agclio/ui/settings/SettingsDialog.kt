@@ -288,7 +288,9 @@ fun SettingsDialog(
                     else -> stringResource(section.titleRes)
                 }
                 val hasOwnHeader = section == SettingsSection.PROJECT_CHECKPOINTS ||
-                    section == SettingsSection.GITHUB
+                    section == SettingsSection.GITHUB ||
+                    section == SettingsSection.SHARED_MCP ||
+                    section == SettingsSection.SHARED_SKILLS
                 val brandAgent = when (section) {
                     SettingsSection.ANTIGRAVITY, SettingsSection.AGY_CLI,
                     SettingsSection.AGY_CLI_SETTINGS, SettingsSection.AGY_HOOKS_RULES,
@@ -334,54 +336,13 @@ fun SettingsDialog(
 
                         SettingsSection.VOICE -> VoiceSettingsScreen(cardBg = cardBg)
 
-                        SettingsSection.SHARED_MCP -> SettingsPageBody {
-                            SharedMcpContent(sharedMcpManager)
-                        }
+                        SettingsSection.SHARED_MCP -> SharedMcpScreen(
+                            manager = sharedMcpManager,
+                            onBack = { navigateBackFrom(SettingsSection.SHARED_MCP) },
+                        )
 
-                        SettingsSection.SHARED_SKILLS -> SettingsPageBody {
-                            AgentSkillsContent(
-                                agent = null,
-                                accent = AppColors.primary,
-                                showAdd = true,
-                                showInstalled = true,
-                            )
-                        }
-
-                        SettingsSection.EXTENSIONS -> ExtensionDiscoveryScreen(
-                            mcpManager = sharedMcpManager,
-                            claude = claude?.config, codex = codex, openCode = openCode,
-                            enabledAgents = enabledAgents,
-                            dsh = dsh,
-                            onOpenMcp = { openShortcut(section, SettingsSection.SHARED_MCP) },
-                            onOpenSkills = { openShortcut(section, SettingsSection.SHARED_SKILLS) },
-                            onOpenCodexSource = { entry ->
-                                codexPage = com.agclio.ui.codex.CodexSettingsPage.PLUGINS
-                                codexPluginEntry = entry
-                                openShortcut(section, SettingsSection.CODEX_PAGE)
-                            },
-                            onOpenPlugins = { agent ->
-                                val target = when (agent) {
-                                    com.agclio.domain.model.AgentKind.AGY -> SettingsSection.SKILLS_PLUGINS
-                                    com.agclio.domain.model.AgentKind.CODEX -> {
-                                        codexPage = com.agclio.ui.codex.CodexSettingsPage.PLUGINS
-                                        codexPluginEntry = com.agclio.ui.codex.CodexPluginEntry.Discover
-                                        SettingsSection.CODEX_PAGE
-                                    }
-                                    com.agclio.domain.model.AgentKind.CLAUDE -> {
-                                        claudePage = com.agclio.ui.claude.ClaudeSettingsPage.PLUGINS
-                                        SettingsSection.CLAUDE_PAGE
-                                    }
-                                    com.agclio.domain.model.AgentKind.OPENCODE -> {
-                                        openCodePage = com.agclio.ui.opencode.OpenCodeSettingsPage.PLUGINS
-                                        SettingsSection.OPENCODE_PAGE
-                                    }
-                                    com.agclio.domain.model.AgentKind.DSH -> {
-                                        dshPage = com.agclio.ui.dsh.DshSettingsPage.PLUGINS
-                                        SettingsSection.DSH_PAGE
-                                    }
-                                }
-                                openShortcut(section, target)
-                            }
+                        SettingsSection.SHARED_SKILLS -> SharedSkillsScreen(
+                            onBack = { navigateBackFrom(SettingsSection.SHARED_SKILLS) },
                         )
 
                         SettingsSection.SHARED_TOOLS -> SharedToolsScreen(

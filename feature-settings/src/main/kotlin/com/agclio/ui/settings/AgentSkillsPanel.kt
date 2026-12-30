@@ -118,7 +118,7 @@ fun AgentSkillsPanel(agent: AgentKind, accent: Color, onChanged: () -> Unit = {}
 }
 
 @Composable
-internal fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boolean, showInstalled: Boolean, inventoryRevision: Int = 0, onChanged: () -> Unit = {}, onBusyChanged: (Boolean) -> Unit = {}) {
+internal fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boolean, showInstalled: Boolean, inventoryRevision: Int = 0, externalAddRequest: Int = 0, showAddAction: Boolean = true, onChanged: () -> Unit = {}, onBusyChanged: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
         .collectAsStateWithLifecycle(initialValue = RuntimeEnvironments.current(context))
@@ -131,13 +131,13 @@ internal fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boole
     }
     val owner = remember(context, agent, target, epoch) { SkillsSettingsRead.owner(context, agent, target) }
     key(owner) {
-        AgentSkillsScopedContent(agent,accent,showAdd,showInstalled,owner,inventoryRevision,onChanged,onBusyChanged)
+        AgentSkillsScopedContent(agent,accent,showAdd,showInstalled,owner,inventoryRevision,externalAddRequest,showAddAction,onChanged,onBusyChanged)
     }
 }
 
 @Composable
 private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: Boolean, showInstalled: Boolean,
-    owner: SkillsSettingsRead.Owner,inventoryRevision:Int,onChanged:()->Unit,onBusyChanged:(Boolean)->Unit) {
+    owner: SkillsSettingsRead.Owner,inventoryRevision:Int,externalAddRequest:Int,showAddAction:Boolean,onChanged:()->Unit,onBusyChanged:(Boolean)->Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val skillsTarget = owner.target
@@ -228,6 +228,9 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
     }
 
     var addSheetOpen by remember(agent) { mutableStateOf(false) }
+    LaunchedEffect(externalAddRequest) {
+        if (externalAddRequest > 0) addSheetOpen = true
+    }
     var lastAutoSource by remember(agent){mutableStateOf("")}
     LaunchedEffect(addSheetOpen,source,inspecting,installing,showAdd,showInstalled){
         val text=source.trim();if(showAdd&&(!showInstalled||addSheetOpen)&&!inspecting&&!installing&&text!=lastAutoSource&&text.isNotEmpty()&&com.agclio.data.local.LocalSkillsService.validRepositorySource(text)){
@@ -241,7 +244,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
     var expandedSkills by remember(agent) { mutableStateOf(setOf<String>()) }
     var dirExpanded by remember(agent) { mutableStateOf(false) }
     val hasTopBarHost = LocalSettingsTopBarActions.current != null
-    if (showAdd && showInstalled && hasTopBarHost) {
+    if (showAdd && showAddAction && showInstalled && hasTopBarHost) {
         SettingsTopBarActions {
             DsTopBarIconButton(
                 icon = DsRoundedIcons.Add,
@@ -250,7 +253,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
             )
         }
     }
-    if (showAdd && showInstalled && !hasTopBarHost) {
+    if (showAdd && showAddAction && showInstalled && !hasTopBarHost) {
         DsGroupedCard {
             DsSettingsRow(
                 title = stringResource(R.string.extension_add_skill),

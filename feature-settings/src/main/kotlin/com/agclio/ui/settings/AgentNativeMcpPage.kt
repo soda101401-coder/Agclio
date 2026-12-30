@@ -33,7 +33,10 @@ import com.agclio.ui.designsystem.DsSettingsRow
 import com.agclio.ui.designsystem.DsStatusPill
 import com.agclio.ui.designsystem.DsStatusTone
 import com.agclio.ui.designsystem.DsSwitch
+import com.agclio.data.remote.AndroidAutomationMcpPreset
+import com.agclio.theme.rememberDsPopupTriggerState
 import com.agclio.ui.designsystem.DsTopBarExpandButton
+import com.agclio.ui.designsystem.dsPopupMenuTrigger
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -154,7 +157,11 @@ internal fun AgentNativeMcpPage(
         }
     }
 
-    val definitions = snapshot?.definitions.orEmpty()
+    val definitions = snapshot?.definitions.orEmpty().filterNot {
+        it.isAppManagedBuiltin ||
+            AndroidAutomationMcpPreset.isAppPreset(it.url, it.headers) ||
+            it.name == AndroidAutomationMcpPreset.SERVER || it.name.equals("android", true)
+    }
     val stateOf: (SharedMcpDefinition) -> SharedMcpState = { def ->
         snapshot?.states?.get(def.id)?.get(agent) ?: SharedMcpState.OFF
     }
@@ -162,15 +169,23 @@ internal fun AgentNativeMcpPage(
     val availableDefs = definitions.filter { !stateOf(it).isSelectedForSharedMcp() }
 
     SettingsTopBarActions {
+        val addMenuTrigger = rememberDsPopupTriggerState()
         Box {
             DsTopBarExpandButton(
                 expanded = showAddMenu,
                 onToggle = { showAddMenu = !showAddMenu },
                 contentDescription = stringResource(R.string.shared_mcp_add),
+                modifier = Modifier.dsPopupMenuTrigger(
+                    expanded = showAddMenu,
+                    trigger = addMenuTrigger,
+                    onOpen = { showAddMenu = true },
+                    enabled = !busy && !importBusy,
+                ),
                 enabled = !busy && !importBusy,
             )
             DsAnchoredPopup(
                 expanded = showAddMenu,
+                trigger = addMenuTrigger,
                 onDismissRequest = { showAddMenu = false },
                 fitContent = true,
                 belowAnchor = true,
