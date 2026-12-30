@@ -26,6 +26,8 @@ internal fun ChatViewModel.codexRequestBackend(conversation: Conversation?) =
         ?.let(backendRegistry::rustBackendFor)
 
 internal fun ApprovalItem.forCodexThread(conversationId: String): CodexPending? {
+    // Async questions are native agent messages answered by a user turn, not server-request replies.
+    if (kind == "codex_async_question") return null
     val params = payload as? JsonObject ?: return null
     if (params.str("threadId") != conversationId) return null
     return CodexPending(requestId, kind, params, conversationId, params.str("turnId"), params.str("itemId"))

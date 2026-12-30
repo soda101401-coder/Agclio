@@ -110,6 +110,9 @@ fn project_codex_bridge_frame_fenced(store: &SessionStore, profile: &str, frame:
                 .as_str()
                 .or_else(|| params["turnId"].as_str())
                 .map(str::to_owned);
+            if let Some(id) = turn_id.as_deref() {
+                async_questions::refresh(store, &key, owner, async_questions::Change::Started(id));
+            }
             apply(
                 &key,
                 SessionDelta::RunStateChanged {
@@ -171,6 +174,9 @@ fn project_codex_bridge_frame_fenced(store: &SessionStore, profile: &str, frame:
                 }
             }
             apply(&key, SessionDelta::RunStateChanged { run_state });
+            if let Some(id) = native_turn {
+                async_questions::refresh(store, &key, owner, async_questions::Change::Terminal(id, status));
+            }
             let terminal=params["turn"]["status"].as_str().or_else(||params["status"].as_str()).and_then(|status|match status{"completed"=>Some("COMPLETED"),"failed"=>Some("FAILED"),"interrupted"|"cancelled"=>Some("CANCELLED"),_=>None});
             if let (Some(turn),Some(status),Some((runtime,generation)))=(native_turn,terminal,owner){
                 let owns=|s:&SessionSnapshot|s.native_ext["codexOwner"]["runtimeId"].as_str()==Some(runtime)&&s.native_ext["codexOwner"]["generation"].as_u64()==Some(generation);
@@ -190,6 +196,10 @@ fn project_codex_bridge_frame_fenced(store: &SessionStore, profile: &str, frame:
                 || params["willRetry"].as_str() == Some("true")
             {
                 return;
+            }
+            if let Some(id) = params["turnId"].as_str().map(str::to_owned).or_else(||
+                store.inspect_snapshot(&key, |s| s.run_state.active_turn_id.clone()).flatten()) {
+                async_questions::refresh(store, &key, owner, async_questions::Change::Terminal(&id, "failed"));
             }
             let msg = params["error"]["message"]
                 .as_str()
@@ -469,7 +479,12 @@ fn project_codex_bridge_frame_fenced(store: &SessionStore, profile: &str, frame:
                 return;
             }
             if let Some(msg) = parse_codex_text_item_with_store(Some(store), Some(&key), item, turn_id) {
+                let question = msg.meta["codexAsyncQuestions"].is_array();
+                let answer = msg.meta["codexAsyncQuestionAnswers"].is_array();
                 apply(&key, SessionDelta::MessageUpsert { message: msg });
+                if question {
+                    if let Some(id) = turn_id { async_questions::refresh(store, &key, owner, async_questions::Change::Question(id)); }
+                } else if answer { async_questions::refresh(store, &key, owner, async_questions::Change::Answer); }
             } else if let Some(tool) = parse_codex_tool_item(item) {
                 if let Some(subagent) = crate::session_runtime::drivers::subagent_projection::build_tool_subagent(&tool, turn_id) {
                     apply(&key, SessionDelta::SubagentUpdated { subagent });

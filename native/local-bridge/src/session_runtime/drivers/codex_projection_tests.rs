@@ -450,3 +450,86 @@ fn native_auth_recovery_updates_only_its_exact_active_turn() {
     notify("modelProvider/authRecoveryStarted", json!({"turnId":"current","provider":"openai"}));
     assert!(store.snapshot(&key).unwrap().run_state.status_text.is_none());
 }
+
+
+#[test]
+fn native_async_questions_are_nonblocking_and_survive_only_the_latest_successful_turn() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Codex, "async-thread").unwrap();
+    let event = |method: &str, params: Value| {
+        project_codex_bridge_frame(&store, "default", &json!({"type":"bridge_line","payload":{"method":method,"params":params}}));
+    };
+    event("turn/started", json!({"threadId":"async-thread","turn":{"id":"t1"}}));
+    let native = json!({"type":"agentMessage","id":"q1","phase":"final_answer","delivery":"async",
+        "text":"Choose\n- A\n- B","questions":[{"title":"Choose $tool @plugin","options":["A","B"]}]});
+    event("item/completed", json!({"threadId":"async-thread","turnId":"t1","item":native}));
+    let s = store.snapshot(&key).unwrap();
+    assert_eq!(s.run_state.phase, RunPhase::Running);
+    assert!(s.pending_approvals.is_empty());
+    let request = &s.native_ext["interactionRequests"][0];
+    assert_eq!(request["kind"], "codex_async_question");
+    assert_eq!(request["payload"]["isBlocking"], false);
+    assert_eq!(request["payload"]["questions"][0]["id"], r#"["request_user_input_async","q1",0]"#);
+    assert_eq!(s.messages.last().unwrap().meta["codexAsyncQuestions"][0]["options"][1]["label"], "B");
+
+    // Identical replay must not add a second chooser. Plain text with
+    // Markdown options never becomes a question.
+    event("item/completed", json!({"threadId":"async-thread","turnId":"t1","item":native}));
+    event("item/completed", json!({"threadId":"async-thread","turnId":"t1","item":{"type":"agentMessage","id":"ordinary","text":"Choose\n- X\n- Y"}}));
+    event("item/completed", json!({"threadId":"async-thread","turnId":"t1","item":{"type":"agentMessage","id":"q2","delivery":"async","text":"Other?","questions":[{"title":"Other?"}]}}));
+    event("turn/completed", json!({"threadId":"async-thread","turn":{"id":"t1","status":"completed"}}));
+    let s = store.snapshot(&key).unwrap();
+    assert_eq!(s.run_state.phase, RunPhase::Idle);
+    assert!(s.pending_approvals.is_empty());
+    assert_eq!(s.native_ext["interactionRequests"].as_array().unwrap().len(), 2);
+
+    let response = json!({"responses":[{"questionId":r#"["request_user_input_async","q1",0]"#,"selectedOptionIds":["1"]}]});
+    let (turn, text, active) = async_questions::claim(&store, &key, None, "codex-async-question:q1", Some(&response), false).unwrap();
+    assert_eq!(turn, "t1");
+    assert!(!active);
+    assert!(!text.contains("$tool"));
+    assert!(!text.contains("@plugin"));
+    assert_eq!(async_questions::native_reply(&[json!({"type":"text","text":text})]).unwrap()[0]["answer"], "B");
+    assert!(async_questions::claim(&store, &key, None, "codex-async-question:q1", Some(&response), false).is_err());
+    async_questions::release_not_dispatched(&store, &key, None, &turn, "codex-async-question:q1");
+    assert_eq!(store.snapshot(&key).unwrap().native_ext["interactionRequests"].as_array().unwrap().len(), 2);
+    event("turn/started", json!({"threadId":"async-thread","turn":{"id":"t2"}}));
+    assert!(store.snapshot(&key).unwrap().native_ext["interactionRequests"].as_array().unwrap().is_empty());
+    assert!(async_questions::claim(&store, &key, None, "codex-async-question:q1", Some(&response), false).is_err());
+    assert!(store.snapshot(&key).unwrap().messages.iter().any(|m| m.meta["codexAsyncQuestions"].is_array()));
+}
+
+#[test]
+fn async_history_uses_native_tagged_answer_not_a_markdown_guess_or_arbitrary_user_turn() {
+    let key = SessionKey::validated("default", ProviderId::Codex, "async-history").unwrap();
+    let q = json!({"type":"agentMessage","id":"q1","delivery":"async","text":"Which?",
+        "questions":[{"title":"First?","options":["A","B"]},{"title":"Second?"}]});
+    let result = json!({"thread":{"turns":[{"id":"t1","status":"completed","items":[q]}]}});
+    let s = build_codex_snapshot(&key, &result);
+    let request = &s.native_ext["interactionRequests"][0];
+    let responses = json!({"responses":[
+        {"questionId":r#"["request_user_input_async","q1",0]"#,"selectedOptionIds":["1"]},
+        {"questionId":r#"["request_user_input_async","q1",1]"#,"selectedOptionIds":[],"customText":"自定义"}
+    ]});
+    let text = async_questions::answer_text(request, &responses).unwrap();
+    assert!(async_questions::answer_text(request,&json!({"responses":[{"questionId":"foreign","selectedOptionIds":["1"]}]})).is_err());
+    let tagged = async_questions::native_reply(&[json!({"type":"text","text":text})]).unwrap();
+    assert_eq!(tagged[0]["answer"], "B");
+    assert_eq!(tagged[1]["answer"], "自定义");
+    assert!(async_questions::native_reply(&[json!({"type":"text","text":"Which?\n- B"})]).is_none());
+
+    let mut answered = result.clone();
+    answered["thread"]["turns"][0]["items"].as_array_mut().unwrap().push(json!({"type":"userMessage","id":"answer","content":[{"type":"text","text":text}]}));
+    let s = build_codex_snapshot(&key,&answered);
+    assert!(s.native_ext["interactionRequests"].as_array().unwrap().is_empty());
+    assert_eq!(s.messages.last().unwrap().meta["codexAsyncQuestionAnswers"],tagged);
+    let mut failed = result.clone();
+    failed["thread"]["turns"][0]["status"] = json!("failed");
+    assert!(build_codex_snapshot(&key,&failed).native_ext["interactionRequests"].is_null());
+    let mut superseded = result;
+    superseded["thread"]["turns"].as_array_mut().unwrap().push(json!({"id":"t2","status":"completed","items":[{"type":"userMessage","id":"ordinary","content":[{"type":"text","text":"A"}]}]}));
+    let s = build_codex_snapshot(&key,&superseded);
+    assert!(s.native_ext["interactionRequests"].is_null());
+    assert!(s.messages[0].meta["codexAsyncQuestions"].is_array());
+    assert!(s.messages[1].meta["codexAsyncQuestionAnswers"].is_null());
+}

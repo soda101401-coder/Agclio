@@ -20,6 +20,8 @@ mod reply;
 mod image_receipt;
 #[path = "codex_reasoning.rs"]
 mod reasoning;
+#[path = "codex_async_questions.rs"]
+pub(crate) mod async_questions;
 
 #[allow(dead_code)]
 pub(crate) fn build_codex_snapshot(
@@ -98,6 +100,7 @@ pub(crate) fn build_codex_snapshot_with_store(
     snapshot.config_options = cfg;
     let mut thread=result["thread"].as_object().cloned().unwrap_or_default();thread.remove("turns");
     snapshot.native_ext=json!({"thread":thread,"cwd":result["thread"]["cwd"],"nativeStartSettings":super::codex::native_start_settings(result)});
+    async_questions::restore(store, &mut snapshot, turns.and_then(|turns| turns.last()));
     snapshot
 }
 
@@ -253,7 +256,8 @@ pub(crate) fn parse_codex_text_item_with_store(
                 .join("\n");
             let attachments = extract_codex_user_attachments(store, key, parts);
             let client_id = item["clientId"].as_str().filter(|id| !id.is_empty());
-            let meta = if client_id.is_none() && attachments.is_empty() {
+            let native_answers = async_questions::native_reply(parts);
+            let meta = if client_id.is_none() && attachments.is_empty() && native_answers.is_none() {
                 Value::Null
             } else {
                 let mut obj = serde_json::Map::new();
@@ -263,6 +267,7 @@ pub(crate) fn parse_codex_text_item_with_store(
                 if !attachments.is_empty() {
                     obj.insert("attachments".to_owned(), Value::Array(attachments));
                 }
+                if let Some(answers) = native_answers { obj.insert("codexAsyncQuestionAnswers".to_owned(), answers); }
                 Value::Object(obj)
             };
             ("user", text, meta)

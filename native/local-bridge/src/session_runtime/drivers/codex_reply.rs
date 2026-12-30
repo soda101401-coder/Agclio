@@ -2,11 +2,16 @@
 use super::*;
 
 pub(super) fn text_meta(item: &Value) -> Value {
-    json!({
+    let mut meta = json!({
         "itemType": item["type"],
         "phase": item["phase"],
         "replyFinal": false,
-    })
+    });
+    if let Some(questions) = async_questions::questions(item) {
+        meta["delivery"] = json!("async");
+        meta["codexAsyncQuestions"] = questions;
+    }
+    meta
 }
 
 fn duration_ms(turn: &Value) -> Option<i64> {

@@ -748,6 +748,41 @@ impl ProviderDriver for CodexDriver {
         Box::pin(async move {
             let scoped = self.session_context(ctx, key, false)?;
             let ctx = &scoped;
+            use crate::session_runtime::drivers::codex_projection::async_questions as questions;
+            if questions::is_request(request_id) {
+                let owner = ctx.runtime_selection().zip(ctx.codex_generation);
+                // Resolve the actual native binding before claiming the choice.
+                let _ = self.resolve_codex(ctx)?;
+                let dismissed = error.as_ref().is_some_and(|e| e["cancelled"] == true);
+                if error.is_some() && !dismissed {
+                    return Err(DriverError::bad_request("Unsupported Codex question response"));
+                }
+                let (turn, text, active) = questions::claim(&self.store, key, owner, request_id, result.as_ref(), dismissed)?;
+                if dismissed { return Ok(json!({"dismissed":true})); }
+                let mut params = json!({"threadId":key.conversation_id,"input":[{"type":"text","text":text,"text_elements":[]}]});
+                let method = if active { params["expectedTurnId"] = json!(turn); "turn/steer" } else { "turn/start" };
+                let reply = match self.rpc(ctx, method, params, Duration::from_secs(120)).await {
+                    Ok(reply) => reply,
+                    Err(err) => {
+                        questions::release_not_dispatched(&self.store,key,owner,&turn,request_id);
+                        return Err(err);
+                    }
+                };
+                let result = match extract_rpc_result(&reply) {
+                    Ok(result) => result,
+                    Err(err) => {
+                        if matches!(err.outcome, Some("notDispatched" | "notSupported")) {
+                            questions::release_not_dispatched(&self.store,key,owner,&turn,request_id);
+                        }
+                        return Err(err);
+                    }
+                };
+                if (active && result["turnId"].as_str() != Some(turn.as_str())) ||
+                    (!active && result["turn"]["id"].as_str().is_none_or(|id|id.is_empty())) {
+                    return Err(DriverError::internal("Codex question answer delivery is unconfirmed"));
+                }
+                return Ok(reply);
+            }
             let codex = self.resolve_codex(ctx)?;
             let reply = codex.reply_request(
                 request_id.to_owned(), Some(key.conversation_id.clone()), result, error,
