@@ -325,6 +325,17 @@ fn merge_row(existing: ConversationCatalogRow, incoming: ConversationCatalogRow,
         DEFAULT_TITLE.to_owned()
     };
 
+    // Only actual Rust session receipts may add organization references. A normal
+    // client upsert or a cold provider list cannot clear or claim them.
+    let mut organization_project_refs = existing.organization_project_refs;
+    if session_receipt {
+        for project in incoming.organization_project_refs {
+            if !organization_project_refs.contains(&project) {
+                organization_project_refs.push(project);
+            }
+        }
+    }
+    organization_project_refs.sort();
     let workspace_uri = if !incoming.workspace_uri.is_empty() {
         incoming.workspace_uri
     } else {
@@ -360,6 +371,7 @@ fn merge_row(existing: ConversationCatalogRow, incoming: ConversationCatalogRow,
         primary_agent,
         acp_provider,
         workspace_uri,
+        organization_project_refs,
         created_at_ms,
         updated_at_ms,
         is_running,
@@ -458,6 +470,7 @@ fn upsert_in_path_with_receipt(
         let id=sanitize_id(&raw.id)?;
         let acked=ack_set.contains(&id)&&ack_is_unique(&id,&by_id);
         let mut normalized=normalize_row(raw,source_is_local,acked)?;
+        if !session_receipt { normalized.organization_project_refs.clear(); }
         if tombstoned(&snapshot.tombstones,&normalized){continue;}
         let key=catalog_key(&normalized);
         if let Some(existing)=by_id.remove(&key){by_id.insert(key,merge_row(existing,normalized,session_receipt));}

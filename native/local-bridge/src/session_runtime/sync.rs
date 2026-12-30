@@ -6,7 +6,9 @@
 //! - `services::usage_ledger` (cumulative token ledger)
 //! - `services::mcp_memory` (turn-time lexical memory recall)
 
-use super::types::{ProviderId, RunPhase, SessionKey, SessionSnapshot, SessionSummary};
+use super::types::{ProviderId, RunPhase, SessionDelta, SessionKey, SessionSnapshot, SessionSummary};
+#[path = "project_receipts.rs"]
+mod project_receipts;
 use crate::services::{
     conversation_catalog::{self, ConversationCatalogRow, ConversationCatalogSnapshot, ConversationMutation, NativeDirectoryEvidence},
     mcp_memory,
@@ -58,6 +60,7 @@ impl SessionSync {
                 primary_agent: provider.as_str().to_owned(),
                 acp_provider: native_str("acpProvider"),
                 workspace_uri: workspace_identity(&s.cwd.clone().or_else(||native_str("cwd")).or_else(||native_str("workspaceUri")).unwrap_or_default(), &s.native_ext),
+                organization_project_refs: Vec::new(),
                 created_at_ms,
                 updated_at_ms,
                 is_running: false, // durable metadata never proves a live process
@@ -79,6 +82,17 @@ impl SessionSync {
     }
 
     pub fn sync_snapshot(&self, snapshot: &SessionSnapshot, replace_empty_messages: bool) {
+        let project_refs = project_receipts::organization_refs(&self.home_dir, snapshot, None);
+        self.sync_snapshot_with_refs(snapshot, replace_empty_messages, project_refs);
+    }
+
+    pub(super) fn sync_delta(&self, snapshot: &SessionSnapshot, delta: &SessionDelta) {
+        let project_refs = project_receipts::organization_refs(&self.home_dir, snapshot, Some(delta));
+        self.sync_snapshot_with_refs(snapshot, false, project_refs);
+    }
+
+    fn sync_snapshot_with_refs(&self, snapshot: &SessionSnapshot, replace_empty_messages: bool,
+        organization_project_refs: Vec<String>) {
         let profile = snapshot.key.profile.as_str();
         let id = snapshot.key.conversation_id.clone();
         let primary_agent = snapshot.key.provider.as_str().to_owned();
@@ -124,6 +138,7 @@ impl SessionSync {
             primary_agent: primary_agent.clone(),
             acp_provider,
             workspace_uri: workspace_uri.clone(),
+            organization_project_refs,
             created_at_ms,
             updated_at_ms,
             is_running,

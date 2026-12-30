@@ -298,6 +298,7 @@ pub(crate) fn cold_catalog_rows(root: &Path, profile: &str)
             primary_agent: key.provider.as_str().to_owned(),
             acp_provider: summary.primary_agent.strip_prefix("acp:").map(str::to_owned),
             workspace_uri: crate::services::projects::canonical_workspace_uri(&summary.workspace_uri),
+            organization_project_refs: Vec::new(),
             created_at_ms: summary.created_at,
             updated_at_ms: summary.updated_at,
             is_running: false,

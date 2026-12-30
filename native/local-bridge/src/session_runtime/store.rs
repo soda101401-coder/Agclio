@@ -528,7 +528,7 @@ impl SessionStore {
             self.persist_snapshot(&snap);
             if delta_is_durable {
                 if let Some(sync) = &self.sync {
-                    sync.sync_snapshot(&snap, false);
+                    sync.sync_delta(&snap, &event.delta);
                 }
             }
             drop(persistence);

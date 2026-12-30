@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use std::{fs, io, path::Path};
 
 pub(crate) const GUEST_PROJECTS: &str = "/opt/agclio/projects";
-const WORK_FOLDERS: [&str; 3] = ["Development", "Documents", "Video"];
+pub(crate) const WORK_FOLDERS: [&str; 3] = ["Development", "Documents", "Video"];
 
 /// Seed only missing categories. Existing files/projects are never moved,
 /// and a collision/non-writable category must not stop an Agent from working.
@@ -44,7 +44,7 @@ pub(crate) fn default_create_cwd(android_projects: Option<&Path>, runtime_id: Op
 }
 
 pub(crate) fn work_layout_hint(root: &str) -> String {
-    format!("Use {root} for new user work, organizing new named projects under Development, Documents or Video as appropriate. Existing and user-specified paths take precedence; the starting directory does not limit native-authorized file access.")
+    format!("Use {root} for user work. Before creating a named project, inspect existing folders in Development, Documents or Video using your native file tools; reuse the real matching project (verify Git identity for code, existing files for documents, supplied planId/assetId for video). Create a meaningful new subfolder only if none fits. Existing and user-specified paths take precedence; the starting directory does not limit native-authorized file access.")
 }
 
 pub(crate) fn composer_hint(android_projects: Option<&Path>, runtime_id: Option<&str>, native_ext: &Value) -> Option<String> {

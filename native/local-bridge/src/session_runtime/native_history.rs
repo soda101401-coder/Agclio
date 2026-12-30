@@ -99,6 +99,9 @@ pub(super) fn project_catalog(
         ext["pinned"]=json!(row.pinned);
         ext["preview"]=json!(row.preview);
         ext["workspaceUri"]=json!(row.workspace_uri);
+        if !row.organization_project_refs.is_empty() {
+            ext["organizationProjectRefs"] = json!(row.organization_project_refs);
+        }
         ext["hideFromConversationList"]=json!(row.hide_from_conversation_list);
         if row.acp_provider.is_some(){ext["acpProvider"]=json!(row.acp_provider);}
         if row.parent_conversation_id.is_some(){ext["parentConversationId"]=json!(row.parent_conversation_id);}

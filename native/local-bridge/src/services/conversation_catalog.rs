@@ -65,6 +65,9 @@ pub struct ConversationCatalogRow {
     pub acp_provider: Option<String>,
     #[serde(default)]
     pub workspace_uri: String,
+    /// Actual task organization, independent of the provider's working directory.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub organization_project_refs: Vec<String>,
     #[serde(default)]
     pub created_at_ms: i64,
     #[serde(default)]
@@ -244,12 +247,13 @@ fn filter_snapshot(
         }
         if let Some(ref needle) = query_filter {
             let hay = format!(
-                "{}\n{}\n{}\n{}\n{}",
+                "{}\n{}\n{}\n{}\n{}\n{}",
                 row.title,
                 row.preview,
                 row.subagent_role.as_deref().unwrap_or(""),
                 row.primary_agent,
                 row.workspace_uri,
+                row.organization_project_refs.join("\n"),
             )
             .to_ascii_lowercase();
             if !hay.contains(needle) {
@@ -274,6 +278,8 @@ async fn list_conversations(
     };
     let agent = query.get("agent").cloned();
     let workspace_uri = query.get("workspaceUri").cloned();
+    let organization_project = query.get("organizationProject").map(|path|
+        crate::services::projects::canonical_workspace_uri(path).trim_start_matches("file://").to_owned());
     let include_archived = query
         .get("includeArchived")
         .map(|s| s.eq_ignore_ascii_case("true") || s == "1")
@@ -289,7 +295,10 @@ async fn list_conversations(
     let home_dir = state.home_dir.clone();
     let outcome = tokio::task::spawn_blocking(move || -> io::Result<ConversationCatalogSnapshot> {
         let _guard = _guard;
-        let snapshot=read_reconciled_snapshot(&home_dir,&profile)?;
+        let mut snapshot=read_reconciled_snapshot(&home_dir,&profile)?;
+        if let Some(project) = organization_project.as_deref() {
+            snapshot.rows.retain(|row| row.organization_project_refs.iter().any(|path| path == project));
+        }
         Ok(filter_snapshot(
             snapshot,
             agent.as_deref(),

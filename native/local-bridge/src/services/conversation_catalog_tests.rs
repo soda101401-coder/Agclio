@@ -9,6 +9,7 @@ fn row(id: &str, agent: &str, updated_at_ms: i64) -> ConversationCatalogRow {
         primary_agent: agent.to_owned(),
         acp_provider: None,
         workspace_uri: "file:///ws".to_owned(),
+        organization_project_refs: Vec::new(),
         created_at_ms: updated_at_ms.saturating_sub(10),
         updated_at_ms,
         is_running: false,
@@ -456,4 +457,39 @@ fn certified_at_rest_native_db_repairs_stale_running_projection_without_touching
     assert!(!stale.is_running);assert_eq!(stale.created_at_ms,100);assert_eq!(stale.updated_at_ms,200);
     let live=snapshot.rows.iter().find(|row|row.id=="live").unwrap();
     assert!(live.is_running);assert_eq!(live.updated_at_ms,99999);
+}
+
+
+#[test]
+fn organization_project_refs_require_native_receipt_and_survive_cross_provider_catalog_updates() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = resolve_catalog_path(tmp.path(), "default").unwrap();
+    let mut ordinary = row("receipt", "codex", 100);
+    ordinary.provider = Some(ProviderId::Codex);
+    ordinary.workspace_uri = "file:///opt/agclio/projects".into();
+    ordinary.organization_project_refs = vec!["/fake/guess".into()];
+    let first = upsert_in_path(&path, "default", UpsertCatalogRowsRequest {
+        rows: vec![ordinary.clone()], ..Default::default()
+    }).unwrap();
+    assert!(first.rows[0].organization_project_refs.is_empty());
+    let mut native = ordinary.clone();
+    native.organization_project_refs = vec!["/opt/agclio/projects/Development/Alpha".into()];
+    sync_session_row(tmp.path(), "default", native).unwrap();
+    let mut other = row("other", "claude", 102);
+    other.provider = Some(ProviderId::Claude);
+    other.workspace_uri = ordinary.workspace_uri.clone();
+    other.organization_project_refs = vec!["/opt/agclio/projects/Development/Alpha".into()];
+    sync_session_row(tmp.path(), "default", other).unwrap();
+    ordinary.organization_project_refs.clear();
+    ordinary.title = "Updated title".into();
+    upsert_in_path(&path, "default", UpsertCatalogRowsRequest {
+        rows: vec![ordinary], ..Default::default()
+    }).unwrap();
+    let snapshot = read_snapshot(&path, "default").unwrap();
+    let matched = filter_snapshot(snapshot, None, None, true, Some("Development/Alpha"), 10);
+    assert_eq!(matched.rows.len(), 2);
+    for row in matched.rows {
+        assert_eq!(row.workspace_uri, "file:///opt/agclio/projects");
+        assert_eq!(row.organization_project_refs, vec!["/opt/agclio/projects/Development/Alpha"]);
+    }
 }

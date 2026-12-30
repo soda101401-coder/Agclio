@@ -1,4 +1,4 @@
-use axum::{extract::State, http::StatusCode, response::IntoResponse, Json};
+use axum::{extract::{Query, State}, http::StatusCode, response::IntoResponse, Json};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use super::{fs_actions::{open_directory, rename_entry, Stage}, fs_stream::{c_name, open_at, parent_and_name}, storage::write_json_atomic};
@@ -6,6 +6,8 @@ use std::{ffi::OsStr, io::{self, Write}, path::Component};
 
 #[path = "workspace_identity.rs"]
 mod identity;
+#[path = "project_discovery.rs"]
+mod discovery;
 pub(crate) use identity::canonical_workspace_uri;
 use identity::SharedWorkspace;
 
@@ -160,9 +162,13 @@ impl ProjectsState {
     }
 }
 
-pub async fn list_projects(State(state): State<ProjectsState>) -> impl IntoResponse {
+pub async fn list_projects(
+    State(state): State<ProjectsState>,
+    Query(query): Query<discovery::ProjectDiscoveryQuery>,
+) -> impl IntoResponse {
     match tokio::task::spawn_blocking(move || {
-        match state.list() {
+        let projects = if query.requested() { state.discover(&query) } else { state.list() };
+        match projects {
             Ok(projects) => (StatusCode::OK, Json(json!({"success":true,"projects":projects,"projectsDir":state.projects_dir}))),
             Err(e) => registry_error(e),
         }
@@ -347,6 +353,41 @@ fn create_project_sync(state: ProjectsState, req: CreateProjectReq) -> (StatusCo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn discover_existing_category_projects_without_changing_default_listing() {
+        let home = tempfile::tempdir().unwrap();
+        let projects = home.path().join("projects");
+        let alpha = projects.join("Development/Alpha");
+        let notes = projects.join("Documents/Alpha Notes");
+        let video = projects.join("Video/Alpha Edit");
+        let legacy = projects.join("Alpha Legacy");
+        let custom = home.path().join("elsewhere");
+        for dir in [&alpha, &notes, &video, &legacy, &custom] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        let state = ProjectsState { home_dir: home.path().to_owned(), projects_dir: projects.clone() };
+        state.save_custom(&[ProjectSummary { name: "Alpha Alias".into(), path: custom.display().to_string(), is_custom: true }]).unwrap();
+        let app = axum::Router::new()
+            .route("/api/projects", axum::routing::get(list_projects))
+            .with_state(state);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/api/projects", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap(); });
+        let client = reqwest::Client::new();
+        let regular: serde_json::Value = client.get(&base).send().await.unwrap().json().await.unwrap();
+        assert!(!regular["projects"].as_array().unwrap().iter().any(|p| p["path"] == alpha.display().to_string()));
+        let discovered: serde_json::Value = client.get(&base).query(&[("discover", "true"), ("q", "alpha")])
+            .send().await.unwrap().json().await.unwrap();
+        let rows = discovered["projects"].as_array().unwrap();
+        for dir in [&alpha,&notes,&video,&legacy,&custom] {
+            assert!(rows.iter().any(|p| p["path"] == dir.display().to_string()), "{}", dir.display());
+        }
+        assert_eq!(rows[0]["name"], "Alpha");
+        assert_eq!(rows.len(), 5);
+        assert!(!projects.join("Alpha").exists(), "discovery never creates a project");
+        server.abort();
+    }
 
     #[tokio::test]
     async fn first_workspace_get_distinguishes_missing_root_from_broken_root() {
