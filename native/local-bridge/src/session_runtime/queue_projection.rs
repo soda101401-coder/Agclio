@@ -12,7 +12,7 @@ pub(super) fn project(snapshot:&SessionSnapshot)->(Vec<SessionQueueEntry>,bool){
     let mut rows=Vec::new();let mut complete=false;
     match snapshot.key.provider{
         ProviderId::Codex=>{
-            if let Some(data)=ext["codexQueue"].as_array(){complete=true;
+            if let Some(data)=ext["codexQueue"].as_array(){complete=ext["codexQueueComplete"].as_bool().unwrap_or(true);
                 for item in data {if let Some(id)=item["id"].as_str(){rows.extend(row(id,item["text"].as_str().unwrap_or(""),item["attachmentCount"].as_u64().unwrap_or(0),snapshot.run_state.phase==RunPhase::Idle,true,false,"AFTER_TURN"));}}
             }
         },
@@ -49,6 +49,33 @@ pub(super) fn project(snapshot:&SessionSnapshot)->(Vec<SessionQueueEntry>,bool){
     (rows,complete)
 }
 #[cfg(test)] mod tests{use super::*;use crate::session_runtime::types::SessionKey;use serde_json::json;
+ #[test]
+ fn codex_invalidation_keeps_last_native_count_until_complete_list() {
+     use crate::session_runtime::store::SessionStore;
+     use crate::session_runtime::types::SessionDelta;
+     let store = SessionStore::new();
+     let key = SessionKey::validated("work", ProviderId::Codex, "s").unwrap();
+     let rows = json!([{"id":"q1","text":"queued","attachmentCount":0}]);
+     store.apply_delta(&key, SessionDelta::NativeExtPatched { patch: json!({
+         "codexQueue":rows, "codexQueueComplete":true
+     }) });
+     assert_eq!(store.snapshot(&key).unwrap().canonical_meta.queued_count, 1);
+     store.apply_delta(&key, SessionDelta::NativeExtPatched { patch: json!({
+         "codexQueueToken":2, "codexQueueComplete":false
+     }) });
+     let observed = store.snapshot(&key).unwrap();
+     assert_eq!(observed.canonical_meta.queued_count, 1);
+     assert_eq!(observed.canonical_meta.queued_items[0].id, "q1");
+     assert!(!observed.canonical_meta.queue_details_complete);
+     assert!(store.any_active_work());
+     store.apply_delta(&key, SessionDelta::NativeExtPatched { patch: json!({
+         "codexQueue":[], "codexQueueComplete":true
+     }) });
+     let cleared = store.snapshot(&key).unwrap();
+     assert_eq!(cleared.canonical_meta.queued_count, 0);
+     assert!(cleared.canonical_meta.queue_details_complete);
+     assert!(!store.any_active_work());
+ }
  #[test]fn native_queue_shapes_and_delivery_are_exact(){
   let mut make=|p:ProviderId,ext:Value|{let mut s=SessionSnapshot::empty(SessionKey::validated("work",p,"s").unwrap());s.bridge_epoch=7;s.native_ext=ext;s};
   let c=make(ProviderId::Claude,json!({"queuedMessages":{"x":{"state":"queued","text":"A","attachmentCount":1},"y":{"state":"finished","text":"B"}}}));let (q,complete)=project(&c);assert!(complete&&q.len()==1&&q[0].interrupts_current_turn);

@@ -377,6 +377,13 @@ mod tests {
         let client = reqwest::Client::new();
         let regular: serde_json::Value = client.get(&base).send().await.unwrap().json().await.unwrap();
         assert!(!regular["projects"].as_array().unwrap().iter().any(|p| p["path"] == alpha.display().to_string()));
+        let all: serde_json::Value = client.get(&base).query(&[("discover", "true")])
+            .send().await.unwrap().json().await.unwrap();
+        let all_rows = all["projects"].as_array().unwrap();
+        for dir in [&alpha, &notes, &video, &legacy, &custom] {
+            assert!(all_rows.iter().any(|p| p["path"] == dir.display().to_string()));
+        }
+        assert_eq!(all_rows.len(), 5, "category containers are not projects");
         let discovered: serde_json::Value = client.get(&base).query(&[("discover", "true"), ("q", "alpha")])
             .send().await.unwrap().json().await.unwrap();
         let rows = discovered["projects"].as_array().unwrap();

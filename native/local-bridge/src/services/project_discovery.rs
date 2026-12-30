@@ -19,6 +19,12 @@ impl ProjectDiscoveryQuery {
 impl ProjectsState {
     pub(super) fn discover(&self, query: &ProjectDiscoveryQuery) -> io::Result<Vec<ProjectSummary>> {
         let mut rows = self.list()?;
+        // Categories organize shared storage; they are not named projects unless
+        // explicitly registered. Their actual children are the project entries.
+        let root = self.projects_dir.canonicalize().unwrap_or_else(|_| self.projects_dir.clone());
+        rows.retain(|row| row.is_custom || !WORK_FOLDERS.iter().any(|category| {
+            self.host_path(&row.path) == root.join(category)
+        }));
         let mut seen = HashSet::new();
         rows.retain(|row| seen.insert(self.host_path(&row.path).canonicalize()
             .map(|p| self.project_identity(&p.to_string_lossy()))
@@ -61,7 +67,11 @@ impl ProjectsState {
         };
         rows.retain(|row| rank(row) < 4);
         rows.sort_by_key(|row| (rank(row), row.name.to_lowercase(), row.path.clone()));
-        rows.truncate(query.limit.unwrap_or(100).clamp(1, 500));
+        // An unfiltered workspace-management read needs the entire registry.
+        // Model search and explicitly bounded requests retain their existing limit.
+        if let Some(limit) = query.limit.or_else(|| query.q.as_ref().map(|_| 100)) {
+            rows.truncate(limit.clamp(1, 500));
+        }
         Ok(rows)
     }
 
@@ -115,6 +125,28 @@ impl ProjectsState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn workspace_picker_discovery_returns_all_real_projects_and_preserves_alias() {
+        let home = tempfile::tempdir().unwrap();
+        let projects = home.path().join("projects");
+        for i in 0..510 {
+            fs::create_dir_all(projects.join(format!("Development/repo-{i:03}"))).unwrap();
+        }
+        let aliased = projects.join("Development/repo-000");
+        let state = ProjectsState { home_dir: home.path().to_owned(), projects_dir: projects.clone() };
+        state.save_custom(&[ProjectSummary {
+            name: "My repo".into(), path: aliased.display().to_string(), is_custom: true,
+        }]).unwrap();
+        let rows = state.discover(&ProjectDiscoveryQuery { discover: true, ..Default::default() }).unwrap();
+        assert_eq!(rows.len(), 510);
+        assert_eq!(rows.iter().filter(|row| row.path == aliased.display().to_string()).count(), 1);
+        assert!(rows.iter().any(|row| row.name == "My repo" && row.is_custom));
+        let searched = state.discover(&ProjectDiscoveryQuery {
+            q: Some("repo".into()), ..Default::default()
+        }).unwrap();
+        assert_eq!(searched.len(), 100, "model search stays bounded");
+    }
+
     #[test]
     fn actual_files_identify_named_projects_without_binding_cwd() {
         let home = tempfile::tempdir().unwrap();

@@ -230,11 +230,12 @@ fun SessionMessage.toChatMessage(
             tag.takeIf { it.startsWith("client_msg:") }?.removePrefix("client_msg:")?.takeIf(String::isNotBlank)
         }.distinct().singleOrNull()
     } else null
+    val displayedAnswer = codexAsyncAnswerDisplay(provider)
     return ChatMessage(
         id = id,
         conversationId = conversationId,
         role = mappedRole,
-        content = text,
+        content = displayedAnswer ?: text,
         thoughtText = thought,
         toolCalls = mappedToolCalls,
         structuredBlocks = mappedBlocks,
@@ -246,7 +247,7 @@ fun SessionMessage.toChatMessage(
         createdAt = updatedAtMs,
         voiceLine = metaObj?.str("voiceLine"),
         checkpointKey = metaObj?.str("checkpointKey"),
-        sentContent = metaObj?.str("sentContent"),
+        sentContent = metaObj?.str("sentContent") ?: text.takeIf { displayedAnswer != null },
         nativeTurnId = turnId,
         nativeEventId = metaObj?.str("nativeEventId"),
         stepIndex = metaObj?.int("stepIndex"),

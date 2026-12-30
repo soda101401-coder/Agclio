@@ -378,10 +378,12 @@ internal fun ChatViewModel.confirmCrossEngineHandoff(preview: CrossEngineHandoff
 }
 
 
-internal fun ChatViewModel.selectConversationImpl(id: String) {
+internal fun ChatViewModel.selectConversationImpl(id: String, provider: ProviderId? = null) {
     pendingColdHistoryOpen?.cancel()
     if (dotIsolatedRegistry.contains(id)) return
-    val live = conversationFor(id)
+    fun liveCandidate() = backendRegistry.findConversation(id, store.currentConversation.value, provider)
+    fun retainedCandidate() = backendRegistry.findHistorySelectionCandidate(id, provider)
+    val live = liveCandidate()
     if (live != null) {
         selectResolvedHistory(live)
         return
@@ -390,7 +392,7 @@ internal fun ChatViewModel.selectConversationImpl(id: String) {
     // Reuse the exact focused parent's confirmed child directory, never synthesize a normal conversation.
     val parent = store.currentConversation.value
     val dsh = parent?.takeIf { it.toProviderId() == ProviderId.DSH }?.let(backendRegistry::rustBackendFor)
-    if (parent != null && dsh != null && dsh.dshFocusToken(parent.id) != null) {
+    if ((provider == null || provider == ProviderId.DSH) && parent != null && dsh != null && dsh.dshFocusToken(parent.id) != null) {
         val catalog = (dsh.nativeExt.value as? kotlinx.serialization.json.JsonObject)
             ?.get("dshSubagentCatalog") as? kotlinx.serialization.json.JsonArray
         if (catalog?.any { row ->
@@ -402,10 +404,10 @@ internal fun ChatViewModel.selectConversationImpl(id: String) {
             return
         }
     }
-    val candidate = coldHistoryCandidate(id)
+    val candidate = retainedCandidate() ?: coldHistoryCandidate(id, provider)
     val expectedOwner = localHistoryOwner.value
     if (candidate == null || expectedOwner == null) {
-        requireConversation(id)
+        agentUiHooks.onErrorMessage("会话已不可用，请刷新会话列表。")
         return
     }
     val app = getApplication<Application>()
@@ -417,7 +419,10 @@ internal fun ChatViewModel.selectConversationImpl(id: String) {
             com.agclio.data.local.LocalServerManager.prepareLocalChatHost(app)
             if (localHistoryOwner.value != expectedOwner || store.currentConversation.value?.id != previousFocus ||
                 withContext(Dispatchers.IO) { com.agclio.data.local.currentLocalHistoryCatalogOwner(app) } != expectedOwner) return@launch
-            val target = conversationFor(id) ?: coldHistoryCandidate(id) ?: run { requireConversation(id); return@launch }
+            val target = liveCandidate() ?: retainedCandidate() ?: coldHistoryCandidate(id, provider) ?: run {
+                agentUiHooks.onErrorMessage("会话已不可用，请刷新会话列表。")
+                return@launch
+            }
             if (target.toProviderId() == candidate.toProviderId()) selectResolvedHistory(target)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled

@@ -101,7 +101,7 @@ internal fun ChatHistoryItemRow(
     subagentCount: Int,
     isSubagent: Boolean = false,
     onOpenSubagents: () -> Unit,
-    onSelectConversation: (String) -> Unit,
+    onSelectConversation: (Conversation) -> Unit,
     onForkConversation: (String) -> Unit,
     onHandoffConversation: (Conversation) -> Unit = {},
     canFork: Boolean,
@@ -142,7 +142,7 @@ internal fun ChatHistoryItemRow(
             modifier = Modifier.weight(1f)
                 .heightIn(min = AgclioDesign.sizes.touchTarget)
                 .combinedClickable(
-                    onClick = { onSelectConversation(conv.id) },
+                    onClick = { onSelectConversation(conv) },
                     onLongClickLabel = if (conv.readOnly) null else stringResource(R.string.chat_history_drawer_options),
                     onLongClick = if (conv.readOnly) null else {
                         {

@@ -85,7 +85,10 @@ internal fun rememberChatDraftState(
             CodeBlockExpansionCache.setChat(newKey)
         }
     }
-    LaunchedEffect(activeStorageScope) {
+    // The editor's initial text is an in-memory projection. Restore delivery/chips
+    // after composition, under the same editor owner, not while the field is being mounted.
+    LaunchedEffect(activeConversationKey, activeStorageScope) {
+        viewModel.restoreDraftDelivery(activeConversationKey, activeStorageScope)
         if (viewModel.hasUnconfirmedEditorInput(activeStorageScope)) AppToastHelper.showToast(warningContext.getString(R.string.chat_send_pending_unknown), ChatToastType.INFO)
     }
     LaunchedEffect(inputState) {
@@ -217,6 +220,7 @@ internal class ChatListScrollState(
     val shouldAutoScroll: Boolean,
     val isUserDragging: Boolean,
     val onResumeFollowTail: () -> Unit,
+    val onExpandComposer: () -> Unit,
     val onPauseFollowTail: () -> Unit,
     val onUserSentMessage: () -> Unit,
 ) {
@@ -270,6 +274,10 @@ internal fun rememberChatListScrollState(
     val hideWorkspaceThresholdPx = remember(density) { with(density) { 80.dp.toPx() } }
     val showWorkspaceThresholdPx = remember(density) { with(density) { 36.dp.toPx() } }
     var isUserDragging by remember(listState) { mutableStateOf(false) }
+    val composerMotion = remember(listState, hideWorkspaceThresholdPx, showWorkspaceThresholdPx) {
+        ComposerScrollMotion(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset,
+            hideWorkspaceThresholdPx, showWorkspaceThresholdPx)
+    }
     var pendingSendFeed by remember(listState) {
         mutableStateOf<List<ChatFeedItem>?>(null, referentialEqualityPolicy())
     }
@@ -282,19 +290,28 @@ internal fun rememberChatListScrollState(
     val chatInputFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
     val emptyScrollState = rememberScrollState()
 
+    val expandComposer = {
+        composerMotion.onScrollIdle()
+        showWorkspaceCapsuleState.value = true
+    }
+    val latestExpandComposer by rememberUpdatedState(expandComposer)
     DisposableEffect(focusCoordinator) {
         focusCoordinator.registerScreen(
             mode = com.agclio.AppViewMode.CHAT,
             isNativeViewHost = false,
-            onRequestFocus = { runCatching { chatInputFocusRequester.requestFocus(); true }.getOrDefault(false) },
+            onRequestFocus = {
+                latestExpandComposer()
+                runCatching { chatInputFocusRequester.requestFocus(); true }.getOrDefault(false)
+            },
             onClearFocus = { focusManager.clearFocus(force = true) }
         )
         onDispose { focusCoordinator.unregisterScreen(com.agclio.AppViewMode.CHAT) }
     }
-    LaunchedEffect(listState) {
+    LaunchedEffect(listState, composerMotion) {
         listState.interactionSource.interactions.collect { interaction ->
             when (interaction) {
                 is DragInteraction.Start -> {
+                    composerMotion.onDragStarted()
                     isUserDragging = true
                     shouldAutoScroll = false
                     pendingSendFeed = null
@@ -303,41 +320,12 @@ internal fun rememberChatListScrollState(
             }
         }
     }
-    LaunchedEffect(listState, hideWorkspaceThresholdPx, showWorkspaceThresholdPx) {
-        var prevIndex = listState.firstVisibleItemIndex
-        var prevOffset = listState.firstVisibleItemScrollOffset
-        var accumUpPx = 0f
-        var accumDownPx = 0f
+    LaunchedEffect(listState, composerMotion) {
         snapshotFlow {
-            Triple(
-                listState.firstVisibleItemIndex,
-                listState.firstVisibleItemScrollOffset,
-                listState.canScrollForward
-            )
+            Triple(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, listState.canScrollForward)
         }.collect { (index, offset, canScrollForward) ->
-            if (!canScrollForward) {
-                if (!isUserDragging) {
-                    showWorkspaceCapsuleState.value = true
-                }
-                accumUpPx = 0f
-                accumDownPx = 0f
-            } else if (listState.isScrollInProgress && (index < prevIndex || (index == prevIndex && offset < prevOffset))) {
-                val delta = if (index < prevIndex) hideWorkspaceThresholdPx else (prevOffset - offset).toFloat()
-                accumUpPx += delta
-                accumDownPx = 0f
-                if (accumUpPx >= hideWorkspaceThresholdPx) {
-                    showWorkspaceCapsuleState.value = false
-                }
-            } else if (listState.isScrollInProgress && (index > prevIndex || (index == prevIndex && offset > prevOffset))) {
-                val delta = if (index > prevIndex) showWorkspaceThresholdPx else (offset - prevOffset).toFloat()
-                accumDownPx += delta
-                accumUpPx = 0f
-                if (accumDownPx >= showWorkspaceThresholdPx) {
-                    showWorkspaceCapsuleState.value = true
-                }
-            }
-            prevIndex = index
-            prevOffset = offset
+            composerMotion.update(index, offset, canScrollForward, listState.isScrollInProgress, isUserDragging)
+                ?.let { showWorkspaceCapsuleState.value = it }
         }
     }
     // Do not resume while a drag or its fling is still moving the viewport.
@@ -347,8 +335,9 @@ internal fun rememberChatListScrollState(
             showWorkspaceCapsuleState.value = true
         }
     }
-    LaunchedEffect(isScrollInProgress) {
+    LaunchedEffect(composerMotion, isScrollInProgress) {
         if (!isScrollInProgress) {
+            composerMotion.onScrollIdle()
             isUserDragging = false
         }
     }
@@ -371,8 +360,11 @@ internal fun rememberChatListScrollState(
         onResumeFollowTail = {
             pendingSendFeed = null
             shouldAutoScroll = true
-            showWorkspaceCapsuleState.value = true
+            expandComposer()
         },
+        // Tapping the input capsule expands it in place. It is not a request
+        // to jump over the entire historical transcript to the live tail.
+        onExpandComposer = expandComposer,
         onPauseFollowTail = {
             pendingSendFeed = null
             shouldAutoScroll = false
@@ -382,7 +374,7 @@ internal fun rememberChatListScrollState(
         onUserSentMessage = {
             if (!shouldAutoScroll && latestFeed.isNotEmpty()) pendingSendFeed = latestFeed
             shouldAutoScroll = true
-            showWorkspaceCapsuleState.value = true
+            expandComposer()
         },
     )
 }

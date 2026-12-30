@@ -160,7 +160,7 @@ private fun HistorySearchFilterSurface(
 fun SearchChatsDialog(
     conversations: List<Conversation>,
     currentConversationId: String?,
-    onSelectConversation: (String) -> Unit,
+    onSelectConversation: (Conversation) -> Unit,
     onDismiss: () -> Unit,
     initialQuery: String = ""
 ) {
@@ -360,7 +360,7 @@ fun SearchChatsDialog(
                             DsChoiceSurface(
                                 selected = isSelected,
                                 onClick = {
-                                    onSelectConversation(conv.id)
+                                    onSelectConversation(conv)
                                     onDismiss()
                                 },
                                 kind = DsChoiceSurfaceKind.PICKER,

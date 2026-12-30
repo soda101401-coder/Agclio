@@ -242,8 +242,14 @@ internal fun ChatComposerArea(
     val observedChrome by viewModel.focusedChatChrome.collectAsStateWithLifecycle()
     val rustChrome = observedChrome.forSession(viewModel.chatSessionKeyFor(currentConv))
     val queuedMessages = rustChrome.queuedMessages
-    val offlineBackend = viewModel.offlineQueueBackend(currentConv)
     val offlineSessionKey = viewModel.chatSessionKeyFor(currentConv)
+    val offlineCandidate = viewModel.offlineQueueCandidate(currentConv)
+    val offlineBackend = if (offlineCandidate != null && offlineSessionKey != null) key(offlineCandidate, offlineSessionKey) {
+        val available by remember(offlineCandidate, offlineSessionKey) {
+            offlineCandidate.observeOfflineQueueAvailable(offlineSessionKey)
+        }.collectAsStateWithLifecycle(initialValue = false)
+        offlineCandidate.takeIf { available }
+    } else null
     val offlineRows = if(offlineBackend!=null && offlineSessionKey!=null)
         key(offlineBackend,offlineSessionKey) {
             val rows by offlineBackend.offlineOutbox.collectAsStateWithLifecycle()
@@ -320,9 +326,7 @@ internal fun ChatComposerArea(
     remember(context) { com.agclio.data.preferences.ChatNavStylePrefs.ensureInit(context) }
     val workspaceLayoutMode by com.agclio.data.preferences.ChatNavStylePrefs.workspaceLayoutMode.collectAsStateWithLifecycle()
     val isTopWorkspaceCard = workspaceLayoutMode == com.agclio.data.preferences.ChatWorkspaceLayoutMode.TOP_WORKSPACE_WITH_COMPOSER_CARD
-    val showBottomWorkspace = showNativeProjectCapsule(
-        com.agclio.data.preferences.AuthPreferences.currentRemoteMode, currentConv?.isCloud == true
-    ) && state.navStyle.usesBottomWorkspace && !isReadOnlyChat && !isTopWorkspaceCard
+    val showBottomWorkspace = state.navStyle.usesBottomWorkspace && !isReadOnlyChat && !isTopWorkspaceCard
     val showLocalRuntime = showBottomWorkspace && currentConv?.isCloud != true &&
         !com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint()
     var workspaceRuntimeId by remember(currentConv?.id, showLocalRuntime) { mutableStateOf<String?>(null) }
@@ -380,11 +384,12 @@ internal fun ChatComposerArea(
         R.string.project_sidebar_select_project else R.string.main_ui_workspace)
     val cloudLabel = stringResource(R.string.main_ui_cloud)
     val codexCloudCatalog = rememberCodexCloudCatalog(currentConv?.isCloud == true && currentConv.agent == AgentKind.CODEX)
+    val localProject by com.agclio.data.daemon.IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
     val bottomWorkspaceName = when {
         currentConv?.isCloud == true && currentConv.agent == AgentKind.CODEX ->
             com.agclio.data.agent.codex.CodexCloudWorkspace.labelFor(context, currentConv.cloudProjectId, codexCloudCatalog)
         currentConv?.isCloud == true -> com.agclio.data.session.RustBridgeControlStore.agyCloudProjectName(currentConv.cloudProjectId) ?: cloudLabel
-        !com.agclio.data.preferences.AuthPreferences.currentRemoteMode -> workspaceLabel
+        !com.agclio.data.preferences.AuthPreferences.currentRemoteMode -> localProject?.name ?: workspaceLabel
         else -> currentConv?.workspaceUri?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() }?.let { File(it).name } ?: workspaceLabel
     }
     val configuration = LocalConfiguration.current

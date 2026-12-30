@@ -44,7 +44,7 @@ pub(crate) fn default_create_cwd(android_projects: Option<&Path>, runtime_id: Op
 }
 
 pub(crate) fn work_layout_hint(root: &str) -> String {
-    format!("Use {root} for user work. Before creating a named project, inspect existing folders in Development, Documents or Video using your native file tools; reuse the real matching project (verify Git identity for code, existing files for documents, supplied planId/assetId for video). Create a meaningful new subfolder only if none fits. Existing and user-specified paths take precedence; the starting directory does not limit native-authorized file access.")
+    format!("Use {root} for user work. Before creating a named project, inspect existing folders in Development, Documents or Video using your native file tools; reuse the real matching project (verify Git identity for code, existing files for documents, supplied planId/assetId for video). Create a meaningful new subfolder only if none fits. Read applicable project AGENTS.md or native project instructions before editing. Existing and user-specified paths take precedence; the starting directory does not limit native-authorized file access.")
 }
 
 pub(crate) fn composer_hint(android_projects: Option<&Path>, runtime_id: Option<&str>, native_ext: &Value) -> Option<String> {
@@ -78,6 +78,7 @@ mod tests {
         assert!(composer_hint(Some(host), Some("app:linux:debian"), &json!({"cloud":true})).is_none());
         let hint = composer_hint(Some(host), Some("app:linux:debian"), &json!({})).unwrap();
         assert!(hint.contains(GUEST_PROJECTS) && hint.contains("user-specified paths take precedence"));
+        assert!(hint.contains("Read applicable project AGENTS.md"));
     }
 
     #[test]

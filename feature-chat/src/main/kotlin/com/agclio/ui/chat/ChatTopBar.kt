@@ -190,7 +190,8 @@ internal fun ChatTopBar(
             val selectProjectLabel = stringResource(R.string.project_sidebar_select_project)
             val codexCloudCatalog = rememberCodexCloudCatalog(currentConv?.isCloud == true &&
                 currentConv.agent == com.agclio.domain.model.AgentKind.CODEX)
-            val displayedProjectName = remember(currentConv?.workspaceUri, isChatStarted, currentConv?.isCloud, currentConv?.cloudProjectId, currentConv?.agent, cloudProjects, cloudLabel, workspaceLabel, outsideLabel, selectProjectLabel, codexCloudCatalog) {
+            val localProject by com.agclio.data.daemon.IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
+            val displayedProjectName = remember(localProject, currentConv?.workspaceUri, isChatStarted, currentConv?.isCloud, currentConv?.cloudProjectId, currentConv?.agent, cloudProjects, cloudLabel, workspaceLabel, outsideLabel, selectProjectLabel, codexCloudCatalog) {
                 val convUri = currentConv?.workspaceUri
                 if (currentConv?.isCloud == true && currentConv.agent == com.agclio.domain.model.AgentKind.CODEX) {
                     com.agclio.data.agent.codex.CodexCloudWorkspace.labelFor(context, currentConv.cloudProjectId, codexCloudCatalog)
@@ -198,7 +199,7 @@ internal fun ChatTopBar(
                     // an Antigravity cloud chat: its cloud project
                     com.agclio.data.session.RustBridgeControlStore.agyCloudProjectName(currentConv?.cloudProjectId) ?: cloudLabel
                 } else if (!AuthPreferences.currentRemoteMode) {
-                    workspaceLabel
+                    localProject?.name ?: workspaceLabel
                 } else if (!convUri.isNullOrBlank()) {
                     val clean = convUri.removePrefix("file://").trimEnd('/')
                     File(clean).name.ifBlank { workspaceLabel }

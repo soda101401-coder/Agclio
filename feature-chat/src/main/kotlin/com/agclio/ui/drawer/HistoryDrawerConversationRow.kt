@@ -24,7 +24,7 @@ internal fun HistoryDrawerConversationRow(
     canForkAcp: (String) -> Boolean,
     showHistoryTime: Boolean,
     onOpenSubagents: (String) -> Unit,
-    onSelectConversation: (String) -> Unit,
+    onSelectConversation: (Conversation) -> Unit,
     onForkConversation: (String) -> Unit,
     onHandoffConversation: (Conversation) -> Unit,
     onRequestDelete: (Conversation) -> Unit,
@@ -66,7 +66,7 @@ internal fun HistoryDrawerConversationRow(
         isSubagent = item.depth > 0,
         onOpenSubagents = { onOpenSubagents(conv.id) },
         onSelectConversation = {
-            onSelectConversation(conv.id)
+            onSelectConversation(conv)
         },
         onForkConversation = onForkConversation,
         onHandoffConversation = onHandoffConversation,

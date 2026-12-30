@@ -87,7 +87,7 @@ fun ChatHistoryDrawer(
     showArchived: Boolean = false,
     onToggleShowArchived: (Boolean) -> Unit = {},
     onRetry: () -> Unit = {},
-    onSelectConversation: (String) -> Unit,
+    onSelectConversation: (Conversation) -> Unit,
     onNewChat: () -> Unit,
     onDeleteConversation: (String) -> Unit,
     onForkConversation: (String) -> Unit = {},
@@ -179,12 +179,13 @@ fun ChatHistoryDrawer(
     val drawerCoroutineScope = rememberCoroutineScope()
     val latestOnSelectConversation by rememberUpdatedState(onSelectConversation)
     var pendingSelectJob by remember { mutableStateOf<Job?>(null) }
-    val selectConversationCloseFirst: (String) -> Unit = { id ->
+    val latestHistoryOwner by rememberUpdatedState(owner)
+    val selectConversationCloseFirst: (Conversation) -> Unit = { row ->
         dismissKeyboard()
         pendingSelectJob?.cancel()
         pendingSelectJob = drawerCoroutineScope.launch {
             drawerState.close()
-            latestOnSelectConversation(id)
+            if (latestHistoryOwner == owner) latestOnSelectConversation(row)
         }
     }
 
@@ -278,7 +279,7 @@ fun ChatHistoryDrawer(
             HistorySubagentSheet(parent, currentPage.subagentsByParent, runStates, systemConnectionState.isHubOnline, onDismiss = { subagentSheetParent = null }) { child ->
                 retainChildOrigin = true
                 subagentSheetParent = null
-                selectConversationCloseFirst(child.id)
+                selectConversationCloseFirst(child)
             }
         }
     }

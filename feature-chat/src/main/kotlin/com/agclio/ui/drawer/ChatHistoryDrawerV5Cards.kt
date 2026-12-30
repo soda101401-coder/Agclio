@@ -81,7 +81,7 @@ internal fun ChatHistoryV5StatusTier(
     pinnedChats: List<Conversation>,
     isOpen: Boolean,
     colors: ColorScheme,
-    onSelectConversation: (String) -> Unit,
+    onSelectConversation: (Conversation) -> Unit,
     onUnpinConversation: (String) -> Unit,
     modifier: Modifier = Modifier,
     showRunning: Boolean = true,
@@ -242,7 +242,7 @@ internal fun ChatHistoryV5StatusTier(
                                 },
                                 onClick = {
                                     popupExpanded = false
-                                    onSelectConversation(conv.id)
+                                    onSelectConversation(conv)
                                 },
                             )
                             if (!conv.readOnly && prepareStopConversation != null && (target.kind == DrawerRunKind.WORKING || conv.isRunning)) {
@@ -286,7 +286,7 @@ internal fun ChatHistoryV5StatusTier(
                             .combinedClickable(
                                 interactionSource = interaction,
                                 indication = LocalIndication.current,
-                                onClick = { onSelectConversation(conv.id) },
+                                onClick = { onSelectConversation(conv) },
                                 onLongClick = { onUnpinConversation(conv.id) },
                             )
                             .padding(horizontal = 11.dp, vertical = 7.dp),

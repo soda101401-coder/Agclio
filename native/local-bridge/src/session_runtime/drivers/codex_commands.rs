@@ -752,6 +752,12 @@ impl ProviderDriver for CodexDriver {
                     client_id.is_some_and(|id| submission["clientUserMessageId"].as_str() != Some(id)) {
                     return Err(DriverError::internal("Codex native follow-up queue delivery is unconfirmed"));
                 }
+                // The confirmed add is also an observation trigger. Do not
+                // depend exclusively on the lightweight queue invalidation
+                // arriving after a reconnect (or between registration events).
+                if let Ok(native) = self.resolve_codex(ctx) {
+                    self.refresh_queue(&native, key);
+                }
                 return Ok(json!({ "accepted": true, "queued": true, "queuedSubmissionId": submission["id"] }));
             }
             // Flush any settings changed while Codex was sleeping before starting the turn.

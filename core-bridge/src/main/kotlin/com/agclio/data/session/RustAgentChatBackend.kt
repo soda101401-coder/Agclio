@@ -300,11 +300,13 @@ class RustAgentChatBackend(
     internal class Route(val profile: String, val scope: String, @Volatile var generation: String?)
     internal class Focus(val key: SessionKey, val route: Route)
 
-    internal var focus: Focus? = null
+    @Volatile internal var focus: Focus? = null
     private var streamRoute: Route? = null
     private class StreamAttempt(val owner: Focus)
     private var streamAttempt: StreamAttempt? = null
     private var catalogRoute: Route? = null
+    // Metadata only: this never participates in session/command ownership.
+    private var historyStorageRoute: Route? = null
     private var confirmedCatalogRoute: Route? = null
     private var catalogReadRoute: Route? = null
     private var catalogReadJob: Job? = null
@@ -319,6 +321,22 @@ class RustAgentChatBackend(
         val (scope, generation) = connectionIdentity()
         return Route(profileProvider(), scope, generation)
     }
+
+    private fun isSameHistoryStorage(route: Route): Boolean =
+        route.profile == profileProvider() && route.scope == connectionIdentity().first
+
+    // A restart changes process authority, not the identity of durable history.
+    // A retained row is only an intent to open; native resume/snapshot still
+    // decides whether that session exists on the current host.
+    fun historySelectionCandidate(id: String): Conversation? =
+        historyStorageRoute?.takeIf(::isSameHistoryStorage)?.let {
+            conversations.value.singleOrNull { row ->
+                row.id == id && !isDraft(row.id) &&
+                    // Remote/Cloud account identity must be confirmed by its
+                    // current directory. Never reopen stale Cloud rows by ID.
+                    (!row.isCloud || catalogRoute?.let(::isCurrentRoute) == true)
+            }
+        }
 
     internal fun isCurrentRoute(route: Route): Boolean {
         val (scope, generation) = connectionIdentity()
@@ -694,6 +712,7 @@ class RustAgentChatBackend(
         if (!isCurrentRoute(route) || conversation.id.isBlank() || isDraft(conversation.id)) return
         if (catalogRoute?.let(::isCurrentRoute) != true) {
             catalogRoute = route
+            historyStorageRoute = route
             confirmedCatalogRoute = null
             _historyCatalogChanges.value++
             sessionCatalogOwners = emptyMap()
@@ -779,7 +798,12 @@ class RustAgentChatBackend(
     }
     fun historyCatalogSlice(): HistoryCatalogSlice = HistoryCatalogSlice(
         provider,
-        conversations.value.takeIf { catalogRoute?.let(::isCurrentRoute) == true }.orEmpty(),
+        conversations.value.takeIf { historyStorageRoute?.let(::isSameHistoryStorage) == true }
+            .orEmpty().let { rows ->
+                if (catalogRoute?.let(::isCurrentRoute) == true) rows
+                else rows.filterNot { it.isCloud }
+                    .map { if (it.isRunning) it.copy(isRunning = false) else it }
+            },
         confirmedCatalogRoute?.let(::isCurrentRoute) == true,
         !policy.isDirectRoute(currentRoute().scope),
     )
@@ -801,8 +825,14 @@ class RustAgentChatBackend(
         val attempt = Any().also { catalogAttempt = it }
         if (catalogRoute?.let(::isCurrentRoute) != true) {
             confirmedCatalogRoute = null
+            // A new generation's successful native listing must supersede old
+            // local optimistic rows; do not reclassify them as confirmed.
             localCatalogRows.clear()
-            _conversations.value = emptyList()
+            sessionCatalogOwners = emptyMap()
+            if (historyStorageRoute?.let(::isSameHistoryStorage) != true) {
+                historyStorageRoute = null
+                _conversations.value = emptyList()
+            }
             _historyCatalogChanges.value++
         }
         catalogReadJob?.cancel()
@@ -817,6 +847,7 @@ class RustAgentChatBackend(
                 .onSuccess { rows ->
                     if (isCurrentRoute(route) && catalogAttempt === attempt) {
                         catalogRoute = route
+                        historyStorageRoute = route
                         val mappedOwners = rows.asSequence()
                             .filter { it.key.profile == route.profile && it.key.provider == provider }
                             .mapNotNull { row -> row.canonicalMeta.runtimeId?.let { row.key.conversationId to it } }
@@ -1039,6 +1070,12 @@ class RustAgentChatBackend(
         get()=offlineController?.rows ?: emptyOutbox.asStateFlow()
     private val emptyOutboxError=MutableStateFlow<String?>(null)
     val offlineOutboxError: StateFlow<String?> get()=offlineController?.storageError ?: emptyOutboxError.asStateFlow()
+    // Presentation-only observation, with live admission retained at actual send.
+    fun observeOfflineQueueAvailable(key: SessionKey): Flow<Boolean> = observeNativeOutboxAvailable(
+        lastSnapshot, com.agclio.data.local.LocalServerManager.rustHostStatus, key,
+        verify = { outboxBinding(false)?.let { it.key == key && !isDraft(key.conversationId) && it.isCurrent() } == true },
+    )
+
     fun canQueueOffline(conversationId:String):Boolean = outboxBinding(false)?.let {
         it.key.conversationId==conversationId && !isDraft(conversationId) && it.isCurrent()
     }==true
@@ -1800,7 +1837,11 @@ class RustAgentChatBackend(
 
     /** Invalidates cached host/catalog observations when the underlying local host restarts. */
     fun invalidateHostObservations() {
+        // Keep metadata only for same-storage history selection. A process
+        // replacement immediately revokes every old catalog command binding.
         catalogRoute = null
+        localCatalogRows.clear()
+        sessionCatalogOwners = emptyMap()
         confirmedCatalogRoute = null
         _historyCatalogChanges.value++
         controlCatalogObservation = null

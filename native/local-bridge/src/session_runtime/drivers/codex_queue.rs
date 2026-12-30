@@ -27,13 +27,16 @@ async fn read(native:&Codex,key:&SessionKey)->Result<Vec<Value>,DriverError>{
 }
 pub(super) fn schedule(native:Codex,store:SessionStore,key:SessionKey,runtime:Option<String>,running:Arc<Mutex<HashSet<(SessionKey,u64)>>>) {
     let generation=native.generation();let token=NEXT_OBSERVATION.fetch_add(1,Ordering::Relaxed);
-    if store.apply_delta_if(&key,SessionDelta::NativeExtPatched{patch:json!({"codexQueueToken":token,"codexQueue":null})},|s|s.is_some_and(|s|owns(s,runtime.as_deref(),generation))).is_none(){return;}
+    // A queue-changed notification carries no entries or count. Keep the last
+    // native list until its replacement arrives: invalidation is not an empty
+    // queue receipt, and must not falsely report that background work is done.
+    if store.apply_delta_if(&key,SessionDelta::NativeExtPatched{patch:json!({"codexQueueToken":token,"codexQueueComplete":false})},|s|s.is_some_and(|s|owns(s,runtime.as_deref(),generation))).is_none(){return;}
     if !running.lock().unwrap().insert((key.clone(),generation)){return;}
     tokio::spawn(async move{
         loop {
             let Some(marker)=store.inspect_snapshot(&key,|s|owns(s,runtime.as_deref(),generation).then(||s.native_ext["codexQueueToken"].as_u64()).flatten()).flatten()else{running.lock().unwrap().remove(&(key.clone(),generation));break;};
             let rows=read(&native,&key).await.ok();
-            if let Some(rows)=rows {let _=store.apply_delta_if(&key,SessionDelta::NativeExtPatched{patch:json!({"codexQueue":rows})},|s|s.is_some_and(|s|owns(s,runtime.as_deref(),generation)&&s.native_ext["codexQueueToken"].as_u64()==Some(marker)));}
+            if let Some(rows)=rows {let _=store.apply_delta_if(&key,SessionDelta::NativeExtPatched{patch:json!({"codexQueue":rows,"codexQueueComplete":true})},|s|s.is_some_and(|s|owns(s,runtime.as_deref(),generation)&&s.native_ext["codexQueueToken"].as_u64()==Some(marker)));}
             let mut guard=running.lock().unwrap();
             if !store.inspect_snapshot(&key,|s|owns(s,runtime.as_deref(),generation)&&s.native_ext["codexQueueToken"].as_u64().is_some_and(|n|n!=marker)).unwrap_or(false){guard.remove(&(key.clone(),generation));break;}
         }

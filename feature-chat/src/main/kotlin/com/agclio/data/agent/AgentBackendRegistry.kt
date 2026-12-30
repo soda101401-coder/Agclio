@@ -78,7 +78,7 @@ class AgentBackendRegistry(val rustHub: RustSessionHub) {
         rustBackendFor(conversation)
 
     /** Look up the live owner catalogs, not the filtered/asynchronous sidebar projection. */
-    fun findConversation(id: String, focused: Conversation?): Conversation? {
+    fun findConversation(id: String, focused: Conversation?, provider: ProviderId? = null): Conversation? {
         if (id.isBlank()) return null
         val candidates = ArrayList<Conversation>()
         focused?.takeIf { it.id == id && rustBackend(it.toProviderId()).let { backend ->
@@ -88,8 +88,14 @@ class AgentBackendRegistry(val rustHub: RustSessionHub) {
             if (backend.ownsKnownSession(id)) candidates.addAll(backend.conversations.value.filter { it.id == id })
         }
         // Legacy ID-only callers cannot choose between different native owners.
-        return candidates.distinctBy { it.toProviderId() }.singleOrNull()
+        return candidates.filter { provider == null || it.toProviderId() == provider }
+            .distinctBy { it.toProviderId() }.singleOrNull()
     }
+
+    /** A same-storage, old-generation row is only a history-open intent, not command ownership. */
+    fun findHistorySelectionCandidate(id: String, provider: ProviderId? = null): Conversation? =
+        rustHub.allInitializedBackends().filter { provider == null || it.provider == provider }.mapNotNull { it.historySelectionCandidate(id) }
+            .distinctBy { it.toProviderId() }.singleOrNull()
 
     /** Message-card actions operate on the message of the currently attached native chat. */
     fun nativeAgentForMessage(conversation: Conversation?, messageId: String): AgentKind? {

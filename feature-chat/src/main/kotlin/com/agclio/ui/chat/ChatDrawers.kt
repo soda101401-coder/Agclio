@@ -222,9 +222,9 @@ internal fun ChatHistoryDrawerHost(
                 onToggleShowArchived = { viewModel.setShowArchivedChats(it) },
                 onRetry = { viewModel.retryConnections() },
                 isOpen = drawerState.isOpen || drawerState.targetValue == DrawerValue.Open,
-                onSelectConversation = { id ->
+                onSelectConversation = { row ->
                     prepareHistoryNavigation()
-                    viewModel.selectConversation(id)
+                    viewModel.selectHistoryConversation(row)
                     scope.launch { drawerState.close() }
                 },
                 onNewChat = {

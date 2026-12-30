@@ -51,18 +51,19 @@ internal fun ChatWorkspacePicker(
 ) {
     val remote = AuthPreferences.currentRemoteMode
     LaunchedEffect(remote) {
-        if (remote) IdeDaemonManager.loadProjects(conversations)
+        IdeDaemonManager.loadProjects(conversations)
     }
     val pickerContext = LocalContext.current
     val currentConvPath = if (currentConv?.isCloud == true) "" else
         com.agclio.data.local.RuntimeEnvironments.appWorkspacePath(pickerContext, currentConv?.workspaceUri)
     val nativeLocal = currentConv?.acpProvider == null && !AuthPreferences.currentRemoteMode &&
         currentConv?.agent in setOf(com.agclio.domain.model.AgentKind.CODEX, com.agclio.domain.model.AgentKind.OPENCODE)
+    val localSelection by IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
     val activeProj = if (remote && currentConvPath.isNotBlank()) {
         usedProjects.find {
             com.agclio.data.local.RuntimeEnvironments.appWorkspacePath(pickerContext, it.path) == currentConvPath
         } ?: if (nativeLocal) null else ProjectItem(File(currentConvPath).name, currentConvPath)
-    } else null
+    } else if (!remote) localSelection else null
 
     val agyWorkspace = isAgyChat
     val chatCloudId = if (agyWorkspace) {
@@ -156,7 +157,8 @@ internal fun ChatWorkspacePicker(
         }
     if (inline) {
         com.agclio.ui.components.ProjectPickerContent(
-            projects = if (remote) usedProjects else emptyList(), activeProject = if (anyCloudSelected) null else activeProj,
+            projects = if (!remote && anyCloudSelected) emptyList() else usedProjects,
+            activeProject = if (anyCloudSelected) null else activeProj,
             onSelectProject = onSelect, onBrowseFolder = onOpenWorkspaceFolderBrowser,
             onCloneRepo = onOpenGitClone, onCreateCloud = createCloud, onManageWorkspaces = manageCloud,
             onOpenProjectInstructions = openProjectInstructions,
@@ -167,7 +169,8 @@ internal fun ChatWorkspacePicker(
         )
     } else {
         ProjectPickerDialog(
-            projects = if (remote) usedProjects else emptyList(), activeProject = if (anyCloudSelected) null else activeProj,
+            projects = if (!remote && anyCloudSelected) emptyList() else usedProjects,
+            activeProject = if (anyCloudSelected) null else activeProj,
             onSelectProject = onSelect, onBrowseFolder = onOpenWorkspaceFolderBrowser,
             onCloneRepo = onOpenGitClone, onCreateCloud = createCloud, onManageWorkspaces = manageCloud,
             onOpenProjectInstructions = openProjectInstructions,

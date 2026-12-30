@@ -106,10 +106,10 @@ object IdeApiClient {
 
     private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
-    suspend fun getProjects(scope: String, owner: String = RustPublicServices.projectRegistryOwner()): List<ProjectItem>? = withContext(Dispatchers.IO) {
+    suspend fun getProjects(scope: String, owner: String = RustPublicServices.projectRegistryOwner(), discover: Boolean = false): List<ProjectItem>? = withContext(Dispatchers.IO) {
         try {
             val request = Request.Builder()
-                .url("$baseUrl/api/projects")
+                .url("$baseUrl/api/projects" + if (discover) "?discover=true" else "")
                 .tag(RustPublicServices.EditorRequest::class.java, RustPublicServices.EditorRequest(scope))
                 .tag(RustPublicServices.ProjectRegistryRequest::class.java, RustPublicServices.ProjectRegistryRequest(owner))
                 .get()

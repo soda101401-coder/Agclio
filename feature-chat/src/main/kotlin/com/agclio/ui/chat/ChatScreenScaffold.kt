@@ -121,8 +121,7 @@ internal fun ChatScreenScaffold(
     val context = androidx.compose.ui.platform.LocalContext.current
     remember(context) { com.agclio.data.preferences.ChatNavStylePrefs.ensureInit(context) }
     val workspaceLayoutMode by com.agclio.data.preferences.ChatNavStylePrefs.workspaceLayoutMode.collectAsStateWithLifecycle()
-    val showProjectCapsule = showNativeProjectCapsule(
-        com.agclio.data.preferences.AuthPreferences.currentRemoteMode, currentConv?.isCloud == true)
+    val showProjectCapsule = !isReadOnlyChat
     val isTopWorkspaceCard = workspaceLayoutMode == com.agclio.data.preferences.ChatWorkspaceLayoutMode.TOP_WORKSPACE_WITH_COMPOSER_CARD && !isReadOnlyChat
     val liveRunSnapshot = composerUiState.activeRunState.takeIf { !isReadOnlyChat && it.conversationId == currentConv?.id }
     val observedRustChrome by viewModel.focusedChatChrome.collectAsStateWithLifecycle()
@@ -547,7 +546,7 @@ internal fun ChatScreenScaffold(
                                     teamParentNode = teamParent,
                                     teamChildNodes = teamChildren,
                                     retainTeamResults = teamRows.isNotEmpty(),
-                                    onExpandComposer = scrollState.onResumeFollowTail,
+                                    onExpandComposer = scrollState.onExpandComposer,
                                     petEnabled = petEnabled,
                                     petVisible = isVisible && dialogs.settingsRequest == null && !drawerFullyOpen,
                                     workspacePicker = { close ->

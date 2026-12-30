@@ -370,7 +370,12 @@ internal fun BoxScope.ChatUtilityDialogsHost(
         com.agclio.ui.components.GitCloneDialog(
             onCloned = { clonedProj ->
                 onDismissGitClone()
-                viewModel.selectChatWorkspace(clonedProj)
+                if (com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint()) {
+                    viewModel.selectChatWorkspace(clonedProj)
+                } else {
+                    // The actual clone receipt is a named project, not a new chat cwd.
+                    IdeDaemonManager.setActiveProject(clonedProj, register = true)
+                }
             },
             onDismiss = { onDismissGitClone() }
         )

@@ -684,6 +684,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
     }
 
     fun selectConversation(id: String) = selectConversationImpl(id)
+
+    fun selectHistoryConversation(row: Conversation) = selectConversationImpl(row.id, row.toProviderId())
     fun startPersistentStream(conversationId: String) = startPersistentStreamImpl(conversationId)
     fun deleteConversation(id: String, onDeleted: () -> Unit = {}) = deleteConversationImpl(id, onDeleted)
     fun forkConversation(id: String, onSelected: () -> Unit = {}) = forkConversationImpl(id, onSelected)
@@ -796,11 +798,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
         dotDisableTools = dotDisableTools,
         )
     }
-    internal fun offlineQueueBackend(conversation: Conversation?): com.agclio.data.session.RustAgentChatBackend? {
+    internal fun offlineQueueCandidate(conversation: Conversation?): com.agclio.data.session.RustAgentChatBackend? {
         if(conversation==null || conversation.id.isBlank() || conversation.isCloud || conversation.readOnly ||
             AuthPreferences.isRemoteEndpoint()) return null
-        return backendRegistry.rustBackendFor(conversation)?.takeIf{it.canQueueOffline(conversation.id)}
+        return backendRegistry.rustBackendFor(conversation)
     }
+    internal fun offlineQueueBackend(conversation: Conversation?): com.agclio.data.session.RustAgentChatBackend? =
+        offlineQueueCandidate(conversation)?.takeIf { conversation != null && it.canQueueOffline(conversation.id) }
     internal fun recoveredOfflineDraft(id:String,scope:String):String? = draftStore.restoredPendingText(id,scope)
     internal fun transferOfflineDraft(id:String,scope:String):Boolean = draftStore.transferPendingToOutbox(id,scope)
     fun retryMessage(target: ChatMessage) = retryMessageImpl(target)
@@ -972,10 +976,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
         }
     }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    internal fun coldHistoryCandidate(id: String): Conversation? {
+    internal fun coldHistoryCandidate(id: String, provider: ProviderId? = null): Conversation? {
         val owner = localHistoryOwner.value ?: return null
         val saved = coldHistory.value?.takeIf { it.owner == owner } ?: return null
-        val row = saved.rows.filter { it.id == id }.singleOrNull() ?: return null
+        val row = saved.rows.filter { it.id == id && (provider == null || it.toProviderId() == provider) }.singleOrNull() ?: return null
         if (row.acpProvider == null && row.agent !in enabledAgents.value) return null
         val slice = backendRegistry.rustBackend(row.toProviderId()).historyCatalogSlice()
         if (slice.confirmed || !slice.allowLocalProjection) return null
@@ -1435,7 +1439,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
 
     fun draftVersion(conversationId: String, storageKey: String = composerDraftScope(conversationId)): Long = draftStore.versionOf(storageKey)
 
-    fun getDraft(conversationId: String, storageKey: String = composerDraftScope(conversationId)): androidx.compose.ui.text.input.TextFieldValue {
+    fun getDraft(conversationId: String, storageKey: String = composerDraftScope(conversationId)): androidx.compose.ui.text.input.TextFieldValue =
+        draftStore.recoverPending(storageKey, draftStore.get(storageKey))
+
+    internal fun restoreDraftDelivery(conversationId: String, storageKey: String) {
+        if (!draftStore.hasRestorablePending(storageKey)) return
         val conv = store.currentConversation.value
         if ((conv?.id?.ifBlank { "new" } ?: "new") == conversationId && storageKey == composerDraftScope(conversationId)) {
             if (conv != null) {
@@ -1446,7 +1454,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
             }
             restorePendingDraftAttachments(storageKey)
         }
-        return draftStore.recoverPending(storageKey, draftStore.get(storageKey))
     }
 
     fun setDraft(conversationId: String, value: androidx.compose.ui.text.input.TextFieldValue, storageKey: String = composerDraftScope(conversationId)) {

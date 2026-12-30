@@ -86,6 +86,80 @@ class SessionCatalogContinuityTest {
     }
 
     @Test
+    fun agyFirstTurnCatalogCanBeReopenedAfterHostGenerationChangesWithoutCommandAuthority() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/v2/sessions") { exchange ->
+            val data = """{"success":true,"profile":"default","sessions":[]}""".toByteArray()
+            exchange.responseHeaders.add("Content-Type", "application/json")
+            exchange.sendResponseHeaders(200, data.size.toLong())
+            exchange.responseBody.use { it.write(data) }
+        }
+        server.start()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var profile = "default"
+            var hostScope = "shared:local"
+            var generation = "gen-1"
+            val backend = RustAgentChatBackend(
+                provider = ProviderId.AGY,
+                client = AgclioSessionClient(baseUrlProvider = { "http://127.0.0.1:${server.address.port}" }),
+                parentScope = scope,
+                profileProvider = { profile },
+                connectionIdentity = { hostScope to generation },
+            )
+            val promoted = promoteSessionDraft(
+                created = SessionSnapshot(key = SessionKey(profile, ProviderId.AGY, "cascade-1")),
+                provider = ProviderId.AGY,
+                kind = AgentKind.AGY,
+                focused = null,
+                modelId = "native-model",
+                text = "First prompt",
+                attachmentName = null,
+            )
+            backend.upsertCatalogConversation(promoted, runtimeId = "app:linux:ubuntu")
+            val cloud = promoted.copy(id = "cloud-cascade", sessionId = "cloud-cascade", cloudProjectId = "remote-project")
+            backend.upsertCatalogConversation(cloud)
+            backend.detach()
+            backend.invalidateHostObservations()
+            assertFalse(backend.ownsKnownSession(promoted.id)) // even before the generation edge is seen
+            generation = "gen-2"
+
+            // The first native session still has a selection intent while the
+            // new generation is reading its catalog. This grants no command
+            // ownership, and the actual native open confirms the ID.
+            assertFalse(backend.ownsKnownSession(promoted.id))
+            assertEquals(promoted, backend.historySelectionCandidate(promoted.id))
+            assertEquals(listOf(promoted.id), backend.historyCatalogSlice().rows.map { it.id })
+            assertFalse(backend.historyCatalogSlice().confirmed)
+            assertEquals(null, backend.historySelectionCandidate(cloud.id))
+
+            profile = "other"
+            assertEquals(null, backend.historySelectionCandidate(promoted.id))
+            assertTrue(backend.historyCatalogSlice().rows.isEmpty())
+            profile = "default"
+            hostScope = "shared:another"
+            assertEquals(null, backend.historySelectionCandidate(promoted.id))
+            assertTrue(backend.historyCatalogSlice().rows.isEmpty())
+
+            // Once the new generation returns its actual complete catalog,
+            // old rows omitted from it have no selection authority.
+            hostScope = "shared:local"
+            backend.warmHistoryCatalog()
+            val deadline = System.currentTimeMillis() + 3000L
+            while (!backend.historyCatalogSlice().confirmed && System.currentTimeMillis() < deadline) {
+                Thread.sleep(20)
+            }
+            assertTrue(backend.historyCatalogSlice().confirmed)
+            assertTrue(backend.historyCatalogSlice().rows.isEmpty())
+            assertEquals(null, backend.historySelectionCandidate(promoted.id))
+            assertEquals(null, backend.historySelectionCandidate(cloud.id))
+        } finally {
+            scope.cancel()
+            server.stop(0)
+        }
+    }
+
+    @Test
     fun detachedLocalCatalogRowSurvivesEmptyRefreshUntilListedAndForgetsOnDelete() {
         val requestCount = AtomicInteger(0)
         val responseBody = AtomicReference("{\"success\":true,\"profile\":\"default\",\"sessions\":[]}")

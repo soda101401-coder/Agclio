@@ -115,7 +115,7 @@ object IdeDaemonManager {
         val read = projectRead.incrementAndGet()
         val connection = RustPublicServices.editorConnectionScope()
         val owner = RustPublicServices.projectRegistryOwner()
-        val registry = IdeApiClient.getProjects(connection, owner)
+        val registry = IdeApiClient.getProjects(connection, owner, discover = !AuthPreferences.isRemoteEndpoint())
         currentCoroutineContext().ensureActive()
         val current = RustPublicServices.projectRegistryOwner()
         if (read != projectRead.get() || owner != current) {
@@ -131,11 +131,14 @@ object IdeDaemonManager {
             mergeProjects(conversations, registry.orEmpty())
         } else {
             fun displayPath(path: String) = RuntimeEnvironments.appWorkspacePath(context, path)
+            val sharedRoot = displayPath(com.agclio.data.local.LocalEnvironmentManager.getProjectsDir(context).absolutePath)
+            // The common cwd must not appear as its own named project. Retain an
+            // explicit selection only when its actual accessible directory still exists.
             mergeProjects(conversations, registry.orEmpty(), active, ::displayPath) { raw ->
                 // A history entry is not a registered project and can outlive its directory.
                 runCatching {
                     val appPath = displayPath(raw)
-                    if (!appPath.startsWith("/")) return@runCatching ""
+                    if (!appPath.startsWith("/") || appPath == sharedRoot) return@runCatching ""
                     val direct = java.io.File(appPath)
                     if (direct.isDirectory && direct.canExecute()) return@runCatching appPath
                     // A bare guest /root path from history has no runtime/HOME
@@ -161,7 +164,7 @@ object IdeDaemonManager {
                 _activeProject.compareAndSet(null, merged.firstOrNull { it.path.startsWith(prefix) })
             } else if (context != null && runtime != null) {
                 val selected = RuntimeEnvironments.appWorkspacePath(context, active.path)
-                merged.firstOrNull { it.path == selected }?.let { _activeProject.compareAndSet(active, it) }
+                _activeProject.compareAndSet(active, merged.firstOrNull { it.path == selected })
             }
         } else {
             projectListScope = null
