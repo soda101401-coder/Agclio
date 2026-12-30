@@ -31,7 +31,7 @@ internal fun ChatViewModel.prepareHistoryStop(conversation: Conversation): (() -
 }
 
 internal fun ChatViewModel.canChangeWorkingDirectoryImpl(conversation: Conversation?): Boolean =
-    conversation != null && !conversation.readOnly && when (backendRegistry.ownerOf(conversation)) {
+    AuthPreferences.isRemoteEndpoint() && conversation != null && !conversation.readOnly && when (backendRegistry.ownerOf(conversation)) {
         AgentBackendRegistry.Owner.ACP -> backendRegistry.rustBackend(ProviderId.ACP).isDraft(conversation.id)
         AgentBackendRegistry.Owner.NATIVE -> conversation.agent == AgentKind.CODEX && codexBackend.canChangeWorkingDirectory()
     }
@@ -64,7 +64,8 @@ internal fun ChatViewModel.changeWorkingDirectoryImpl(conversationId: String, pa
 
 
 internal fun ChatViewModel.onProjectChangedImpl(projectPath: String) {
-    applyChatWorkspace(projectPath)
+    // Local IDE browsing is not a conversation mutation.
+    if (AuthPreferences.isRemoteEndpoint()) applyChatWorkspace(projectPath)
 }
 
 /** Change only the selected chat, using its owner's existing workspace semantics. */
@@ -89,12 +90,16 @@ internal fun ChatViewModel.applyChatWorkspace(projectPath: String, onError: (Str
 }
 
 internal fun ChatViewModel.canChangeChatWorkspaceImpl(conversation: Conversation?): Boolean =
-    conversation == null || (!conversation.readOnly &&
-        backendRegistry.rustBackendFor(conversation)?.isDraft(conversation.id) == true)
+    AuthPreferences.isRemoteEndpoint() && (conversation == null || (!conversation.readOnly &&
+        backendRegistry.rustBackendFor(conversation)?.isDraft(conversation.id) == true))
 
 /** Publish the active project only after the selected chat accepts it. */
 
 internal fun ChatViewModel.selectChatWorkspaceImpl(project: com.agclio.data.daemon.ProjectItem?): Boolean {
+    if (!AuthPreferences.isRemoteEndpoint()) {
+        com.agclio.data.daemon.IdeDaemonManager.setActiveProject(project)
+        return true
+    }
     if (store.currentConversation.value == null) startNewChat()
     val conversation = store.currentConversation.value
     var failure: String? = null
@@ -116,6 +121,10 @@ internal fun ChatViewModel.selectVerifiedWorktree(project:com.agclio.data.daemon
     if(!AuthPreferences.isRemoteEndpoint() && com.agclio.data.local.RuntimeEnvironments.current(app).id!=runtimeId){
         agentUiHooks.onErrorMessage(app.getString(R.string.workspace_worktree_select_runtime_first))
         return false
+    }
+    if (!AuthPreferences.isRemoteEndpoint()) {
+        com.agclio.data.daemon.IdeDaemonManager.setActiveProject(project, register = true)
+        return true
     }
     val previous=store.currentConversation.value
     val rust=previous?.let(backendRegistry::rustBackendFor)
@@ -176,8 +185,10 @@ internal fun ChatViewModel.startNewChatInternal(
     val rustAcp = if (provider != null) backendRegistry.rustBackend(ProviderId.ACP) else null
     saveCurrentAttachments()
     if (provider != null) {
-        val workspace = store.currentConversation.value?.workspaceUri?.takeIf { it.isNotBlank() }
-            ?: com.agclio.data.daemon.IdeDaemonManager.activeProject.value?.path.orEmpty()
+        val workspace = if (AuthPreferences.isRemoteEndpoint()) {
+            store.currentConversation.value?.workspaceUri?.takeIf { it.isNotBlank() }
+                ?: com.agclio.data.daemon.IdeDaemonManager.activeProject.value?.path.orEmpty()
+        } else ""
         clearPendingThreadContexts()
         restoreAttachmentsFor(null)
         if (rustAcp != null) {

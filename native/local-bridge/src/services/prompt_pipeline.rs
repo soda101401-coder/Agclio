@@ -317,6 +317,12 @@ fn provider_matches(scope: Option<&str>, provider: Option<&str>) -> bool {
     }
 }
 
+/// Product context follows the existing hidden composer representation, so it
+/// never becomes a visible user message or history title.
+pub(crate) fn prepend_hidden_context(text: &str, body: &str) -> String {
+    format!("{}\n{text}", expansion_block("", body))
+}
+
 fn expansion_block(command: &str, body: &str) -> String {
     let attr = command.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;").replace('>', "&gt;");
     let safe_body = body.replace(&format!("</{EXPANSION_TAG}>"), &format!("</{EXPANSION_TAG}\u{2060}>"));

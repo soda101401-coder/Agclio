@@ -220,9 +220,13 @@ fn group_context(request: &Request) -> GroupContext<'_> {
     let mode = if *pure_chat {
         "[Current room mode: PURE_CHAT]\nDo not execute tasks or call tools in this mode. Discuss, answer or explain in chat; the current mode supersedes earlier app session modes.\n\n"
     } else {
-        "[Current room mode: WORK]\nEarlier messages are conversation history, not a statement of current session capabilities. For the user's current task, perform the authorized work using available native tools, using the selected workspace as the starting directory and respecting actual provider permissions. Do not merely claim to act or assert a previous chat-only limitation. For ordinary discussion, reply normally without unnecessary tool calls; report actual results or a concrete blocker. Respect the user's instructions and native approval requirements.\n\n"
+        "[Current room mode: WORK]\nEarlier messages are conversation history, not a statement of current session capabilities. For the user's current task, perform the authorized work using available native tools, using its native starting directory and respecting actual provider permissions. Do not merely claim to act or assert a previous chat-only limitation. For ordinary discussion, reply normally without unnecessary tool calls; report actual results or a concrete blocker. Respect the user's instructions and native approval requirements.\n\n"
     };
     let mut room_prompt = String::from(mode);
+    if !*pure_chat && crate::bootstrap::android().is_some() {
+        room_prompt.push_str(&crate::services::workspace_policy::work_layout_hint("the shared user projects root"));
+        room_prompt.push_str("\n\n");
+    }
     room_prompt.push_str("[Group Announcement / Global Context]\nThis is the current saved announcement. It replaces any earlier group announcement.\n");
     let announcement = announcement.trim();
     room_prompt.push_str(if announcement.is_empty() { "(No active announcement.)" } else { announcement });
@@ -398,7 +402,7 @@ mod tests {
             let work = group_context(&request).room_prompt;
             assert!(work.starts_with("[Current room mode: WORK]"));
             assert!(work.contains("native tools"));
-            assert!(work.contains("selected workspace as the starting directory"));
+            assert!(work.contains("native starting directory"));
             assert!(work.contains("actual provider permissions"));
             assert!(work.contains("native approval requirements"));
             assert!(!work.contains("within the bound workspace"));

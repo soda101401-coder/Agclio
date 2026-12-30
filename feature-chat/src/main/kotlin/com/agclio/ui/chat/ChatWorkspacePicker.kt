@@ -49,15 +49,16 @@ internal fun ChatWorkspacePicker(
     onOpenProjectInstructions: (String) -> Unit = {},
     inline: Boolean = false
 ) {
-    LaunchedEffect(Unit) {
-        IdeDaemonManager.loadProjects(conversations)
+    val remote = AuthPreferences.currentRemoteMode
+    LaunchedEffect(remote) {
+        if (remote) IdeDaemonManager.loadProjects(conversations)
     }
     val pickerContext = LocalContext.current
     val currentConvPath = if (currentConv?.isCloud == true) "" else
         com.agclio.data.local.RuntimeEnvironments.appWorkspacePath(pickerContext, currentConv?.workspaceUri)
     val nativeLocal = currentConv?.acpProvider == null && !AuthPreferences.currentRemoteMode &&
         currentConv?.agent in setOf(com.agclio.domain.model.AgentKind.CODEX, com.agclio.domain.model.AgentKind.OPENCODE)
-    val activeProj = if (currentConvPath.isNotBlank()) {
+    val activeProj = if (remote && currentConvPath.isNotBlank()) {
         usedProjects.find {
             com.agclio.data.local.RuntimeEnvironments.appWorkspacePath(pickerContext, it.path) == currentConvPath
         } ?: if (nativeLocal) null else ProjectItem(File(currentConvPath).name, currentConvPath)
@@ -116,8 +117,9 @@ internal fun ChatWorkspacePicker(
     }
     val anyCloudSelected = currentConv?.isCloud == true || codexCloudSelected
     val isAcp = currentConv?.acpProvider != null
-    val editable = viewModel.canChangeChatWorkspace(currentConv)
-    val allowNoWorkspace = true
+    // Local folder browsing/creation remains available, but no local row binds a chat.
+    val editable = !remote || viewModel.canChangeChatWorkspace(currentConv)
+    val allowNoWorkspace = remote
     val onSelect: (ProjectItem?) -> Boolean = viewModel::selectChatWorkspace
     val createCloud = onOpenCloudCreate.takeIf { cloudAvailable }
     val manageCloud = onOpenCloudProjects.takeIf { cloudAvailable }
@@ -136,37 +138,25 @@ internal fun ChatWorkspacePicker(
     val openProjectInstructions: (ProjectItem) -> Unit = { project ->
         project.path.takeIf { it.isNotBlank() }?.let(onOpenProjectInstructions)
     }
-    val activeLocalGitPath = if (inline) null
-        else activeProj?.path?.takeIf { it.isNotBlank() && !anyCloudSelected && !AuthPreferences.currentRemoteMode }
+    val returnToLocal = !remote && anyCloudSelected
     val combinedExtraSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? =
-        if (cloudPickerSection == null && activeLocalGitPath == null) null
+        if (cloudPickerSection == null && !returnToLocal) null
         else fun androidx.compose.foundation.lazy.LazyListScope.() {
-            cloudPickerSection?.invoke(this)
-            if (activeLocalGitPath != null) {
-                item(key = "workspace_git_workbench_header") {
-                    com.agclio.ui.designsystem.DsSectionHeader(
-                        title = "Git 与并行分支",
-                        modifier = androidx.compose.ui.Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
-                }
-                item(key = "workspace_git_workbench_row") {
-                    com.agclio.ui.components.WorkspacePickerRow(
-                        title = "Git 工作台",
-                        description = "查看变更、提交推送、创建或切换并行分支",
-                        icon = com.agclio.ui.designsystem.DsRoundedIcons.Code,
-                        selected = false,
-                        index = 0,
-                        count = 1,
-                    ) {
-                        onDismissProjectPicker()
-                        viewModel.openChatGitWorkbench(currentConv, activeLocalGitPath)
-                    }
+            if (returnToLocal) item(key = "local_execution_route") {
+                com.agclio.ui.components.WorkspacePickerRow(
+                    title = stringResource(R.string.agent_mcp_source_local),
+                    description = null, icon = com.agclio.ui.designsystem.DsRoundedIcons.Folder,
+                    selected = false, index = 0, count = 1,
+                ) {
+                    viewModel.startNewChatInternal(activeAgent, nativeOnly = true)
+                    onDismissProjectPicker()
                 }
             }
+            cloudPickerSection?.invoke(this)
         }
     if (inline) {
         com.agclio.ui.components.ProjectPickerContent(
-            projects = usedProjects, activeProject = if (anyCloudSelected) null else activeProj,
+            projects = if (remote) usedProjects else emptyList(), activeProject = if (anyCloudSelected) null else activeProj,
             onSelectProject = onSelect, onBrowseFolder = onOpenWorkspaceFolderBrowser,
             onCloneRepo = onOpenGitClone, onCreateCloud = createCloud, onManageWorkspaces = manageCloud,
             onOpenProjectInstructions = openProjectInstructions,
@@ -177,7 +167,7 @@ internal fun ChatWorkspacePicker(
         )
     } else {
         ProjectPickerDialog(
-            projects = usedProjects, activeProject = if (anyCloudSelected) null else activeProj,
+            projects = if (remote) usedProjects else emptyList(), activeProject = if (anyCloudSelected) null else activeProj,
             onSelectProject = onSelect, onBrowseFolder = onOpenWorkspaceFolderBrowser,
             onCloneRepo = onOpenGitClone, onCreateCloud = createCloud, onManageWorkspaces = manageCloud,
             onOpenProjectInstructions = openProjectInstructions,

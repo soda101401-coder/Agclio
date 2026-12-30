@@ -1190,7 +1190,15 @@ async fn prepare_interactive_composer(
         DriverError::bad_request(error.to_string())
     } else { DriverError::unavailable("Cannot read the current profile's prompt catalog") })?;
     let is_native_slash = native.is_some() || prepared.agy_native_slash;
-    let result = prepared.text;
+    let mut result = prepared.text;
+    if !is_native_slash && allow_recall && !text.trim().is_empty() {
+        let projects = crate::bootstrap::android().map(|android| android.projects_dir());
+        if let Some(hint) = runtime.store.inspect_snapshot(key, |snapshot|
+            crate::services::workspace_policy::composer_hint(projects.as_deref(), snapshot.canonical_meta.runtime_id.as_deref(), &snapshot.native_ext)
+        ).flatten() {
+            result = crate::services::prompt_pipeline::prepend_hidden_context(&result, &hint);
+        }
+    }
     if is_native_slash {
         if let Some(map) = params.as_object_mut() {
             map.remove("injectMemory");

@@ -197,6 +197,8 @@ internal fun ChatTopBar(
                 } else if (currentConv?.isCloud == true) {
                     // an Antigravity cloud chat: its cloud project
                     com.agclio.data.session.RustBridgeControlStore.agyCloudProjectName(currentConv?.cloudProjectId) ?: cloudLabel
+                } else if (!AuthPreferences.currentRemoteMode) {
+                    workspaceLabel
                 } else if (!convUri.isNullOrBlank()) {
                     val clean = convUri.removePrefix("file://").trimEnd('/')
                     File(clean).name.ifBlank { workspaceLabel }
@@ -454,7 +456,7 @@ internal fun ChatTopBar(
                         val configuration = androidx.compose.ui.platform.LocalConfiguration.current
                         val panelHeight = (configuration.screenHeightDp.dp * 0.55f).coerceAtMost(420.dp)
                         val panelWidth = (configuration.screenWidthDp.dp - 24.dp).coerceIn(1.dp, 400.dp)
-                        val activeLocalWsPath = if(currentConv?.let{it.isCloud}==true) null else currentConv
+                        val activeLocalWsPath = if(currentConv?.isCloud == true || !AuthPreferences.currentRemoteMode) null else currentConv
                             ?.takeIf { !it.isCloud }
                             ?.workspaceUri
                             ?.removePrefix("file://")

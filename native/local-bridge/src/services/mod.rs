@@ -4,6 +4,7 @@ mod lsp_rpc;
 pub(crate) mod acp_discovery;
 pub(crate) mod acp_history;
 pub(crate) mod prompt_pipeline;
+pub(crate) mod workspace_policy;
 pub(crate) mod unified_history;
 pub(crate) mod usage_ledger;
 pub(crate) mod storage;

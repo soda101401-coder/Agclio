@@ -1,7 +1,7 @@
 //! A workspace identity is not an I/O path and never grants filesystem access.
 use std::{path::{Component, Path, PathBuf}, sync::OnceLock};
 
-const GUEST_PROJECTS: &str = "/opt/agclio/projects";
+use crate::services::workspace_policy::GUEST_PROJECTS;
 
 pub(super) struct SharedWorkspace {
     host: PathBuf,

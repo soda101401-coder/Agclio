@@ -377,9 +377,10 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     }
 
     if (showWorkspaceFolderBrowserDialog) {
-        val initialWorkspacePath = currentConv?.workspaceUri?.removePrefix("file://")?.takeIf { it.startsWith("/") }
+        val remote = com.agclio.data.preferences.AuthPreferences.currentRemoteMode
+        val initialWorkspacePath = if (remote) currentConv?.workspaceUri?.removePrefix("file://")?.takeIf { it.startsWith("/") }
             ?: IdeDaemonManager.activeProject.value?.path
-            ?: com.agclio.data.local.LocalEnvironmentManager.localProjectsBrowsePath(context)
+            else com.agclio.data.local.RuntimeEnvironments.defaultUserWorkDirectory(context)
         val initialWorkspaceSide = if (!com.agclio.data.preferences.AuthPreferences.currentRemoteMode &&
             initialWorkspacePath != null &&
             (initialWorkspacePath.startsWith("/storage/") || initialWorkspacePath == "/sdcard" || initialWorkspacePath.startsWith("/sdcard/"))
@@ -387,17 +388,22 @@ internal fun BoxScope.ChatUtilityDialogsHost(
         com.agclio.ui.files.FileExplorerDialog(
             stateKey = "chat_workspace",
             initialPath = initialWorkspacePath,
-            title = stringResource(R.string.main_ui_choose_the_chat_s_project_folder),
+            title = stringResource(if (remote) R.string.main_ui_choose_the_chat_s_project_folder else R.string.main_ui_workspace),
             confirmLabel = stringResource(R.string.main_ui_use_this_folder),
             allowPhoneTab = true,
             initialSide = initialWorkspaceSide,
-            onConfirmFolder = { folder ->
+            onConfirmFolder = if (remote) { folder ->
                 val selectedProj = ProjectItem(File(folder).name.ifBlank { folder }, folder)
                 if (viewModel.selectChatWorkspace(selectedProj)) {
                     com.agclio.data.daemon.IdeDaemonManager.setActiveProject(selectedProj, register = true)
                     onDismissWorkspaceFolderBrowser()
                 }
-            },
+            } else null,
+            onOpenFolderInIde = if (!remote) { folder ->
+                com.agclio.data.files.IdeFileLauncher.openFolderAsProject(folder)
+                onDismissWorkspaceFolderBrowser()
+                onNavigateToIde()
+            } else null,
             onOpenedInIde = {
                 onDismissWorkspaceFolderBrowser()
                 onNavigateToIde()

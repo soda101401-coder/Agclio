@@ -244,7 +244,9 @@ internal fun BoxScope.TimelineMentionSuggestions(
     val scope = rememberCoroutineScope()
     val activeChatProject by com.agclio.data.daemon.IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
     val mentionProjectPath = remember(activeChatProject?.path, currentConv?.workingDirectory, currentConv?.workspaceUri) {
-        UnifiedMentionSource.resolveWorkspaceRoot(activeChatProject?.path, currentConv)
+        if (!com.agclio.data.preferences.AuthPreferences.currentRemoteMode && currentConv?.isCloud != true)
+            com.agclio.data.local.RuntimeEnvironments.defaultUserWorkDirectory(context)
+        else UnifiedMentionSource.resolveWorkspaceRoot(activeChatProject?.path, currentConv)
     }
     // Floating Mention Suggestions when user types @ (sessions immediately, workspace files on query)
     val atIndex = mention?.index ?: -1

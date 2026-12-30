@@ -135,6 +135,8 @@ pub(super) async fn create(
     provider: ProviderId, mut params: Value,
 ) -> Result<CreatedSession, DriverError> {
     let _workspace_admission = runtime.workspace_read_guard().await;
+    let android_projects = crate::bootstrap::android().map(|android| android.projects_dir());
+    crate::services::workspace_policy::default_create_cwd(android_projects.as_deref(), ctx.runtime_id.as_deref(), &mut params);
     if provider==ProviderId::Acp {
         if params["agclioAcpDraft"]["preview"]!=true {
             let stored=params["agclioAcpDraft"]["id"].as_str().and_then(|id|SessionKey::validated(&ctx.profile,provider,id).ok())

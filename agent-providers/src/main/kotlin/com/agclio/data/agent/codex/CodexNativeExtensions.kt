@@ -261,16 +261,16 @@ internal suspend fun CodexSessionFacade.evaluateNativeRuleImpl(file: NativeRuleF
 internal suspend fun CodexSessionFacade.nativeExtensionScope(settingsTarget: String? = null) : Pair<RustCodexRuntime.Binding?, String?> {
     val conversation = if (settingsTarget == null) store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX && it.acpProvider == null && !it.isCloud } else null
     val binding = if (settingsTarget != null) mcpBinding(null, settingsTarget) else client.captureLocalBinding(conversation?.id)
-    val project = com.agclio.data.daemon.IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")?.takeIf { it.startsWith("/") }
     val cwd = conversation?.let { executionDirectory(it, binding?.runtime) }
-        ?: project?.let { path -> binding?.runtime?.let { com.agclio.data.local.RuntimeEnvironments.projectPathForRuntime(application, it, path) } ?: path }
+        ?: nativePluginSettingsCwdImpl(binding)
     return binding to cwd
 }
 
 internal fun CodexSessionFacade.nativePluginSettingsCwdImpl(binding: RustCodexRuntime.Binding?) : String? {
-    val path = com.agclio.data.daemon.IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")
-        ?.takeIf { it.startsWith("/") } ?: return null
-    return binding?.runtime?.let { com.agclio.data.local.RuntimeEnvironments.projectPathForRuntime(application, it, path) } ?: path
+    if (binding != null) return com.agclio.data.local.RuntimeEnvironments.userWorkDirectory(application, binding.runtime)
+    if (!com.agclio.data.preferences.AuthPreferences.currentRemoteMode) return null
+    return com.agclio.data.daemon.IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")
+        ?.takeIf { it.startsWith("/") }
 }
 
 internal suspend fun CodexSessionFacade.nativeSkillsImpl(force: Boolean, settingsTarget: String?) : Result<List<NativeSkill>> = runCatching {

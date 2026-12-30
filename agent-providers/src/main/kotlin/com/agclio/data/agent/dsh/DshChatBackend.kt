@@ -684,7 +684,7 @@ class DshChatBackend(
     }
 
     override fun startNewChat() {
-        localChat()?.backend?.startNewDraft(workspace = com.agclio.data.agent.nativeDraftWorkspace(app))
+        localChat()?.backend?.startNewDraft()
     }
 
     override fun selectConversation(id: String) {

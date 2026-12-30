@@ -370,6 +370,18 @@ object RuntimeEnvironments {
             (runtime is RuntimeEnvironment.Termux ||
                 independentDistro(runtime) != null)
 
+    /** Default cwd for new local user work. Independent of the IDE's selected folder. */
+    fun defaultUserWorkDirectory(context: Context, runtimeId: String? = null): String? {
+        if (AuthPreferences.currentRemoteMode) return null
+        val runtime = if (runtimeId == null) current(context) else byId(context, runtimeId) ?: return null
+        return userWorkDirectory(context, runtime)
+    }
+
+    /** Same default for a caller already bound to a concrete local runtime. */
+    fun userWorkDirectory(context: Context, runtime: RuntimeEnvironment): String =
+        if (runtime is RuntimeEnvironment.IndependentLinux) LinuxEnvironmentManager.GUEST_PROJECTS
+        else LocalEnvironmentManager.getProjectsDir(context).absolutePath
+
     /** Translate only the app-owned project tree; remote and guest-private paths stay unchanged. */
     fun projectPathForCurrent(context: Context, path: String): String {
         if (AuthPreferences.currentRemoteMode) return path

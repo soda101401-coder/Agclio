@@ -419,6 +419,9 @@ async fn run_bridge_async(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         .or_else(|| env::var("AGCLIO_PROJECTS_DIR").ok().filter(|v| !v.is_empty()).map(PathBuf::from))
         .unwrap_or_else(|| home_dir.join("projects"));
     if server_managed { std::fs::create_dir_all(&projects_dir)?; }
+    if let Some(android) = bootstrap::android() {
+        services::workspace_policy::seed_work_folders(&android.projects_dir());
+    }
     let components_dir = components_dir_arg
         .or_else(|| env::var("AGCLIO_COMPONENTS_DIR").ok().filter(|v| !v.is_empty()).map(PathBuf::from))
         .unwrap_or_else(|| home_dir.join("components"));

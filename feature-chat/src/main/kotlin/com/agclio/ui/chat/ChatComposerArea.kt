@@ -320,7 +320,9 @@ internal fun ChatComposerArea(
     remember(context) { com.agclio.data.preferences.ChatNavStylePrefs.ensureInit(context) }
     val workspaceLayoutMode by com.agclio.data.preferences.ChatNavStylePrefs.workspaceLayoutMode.collectAsStateWithLifecycle()
     val isTopWorkspaceCard = workspaceLayoutMode == com.agclio.data.preferences.ChatWorkspaceLayoutMode.TOP_WORKSPACE_WITH_COMPOSER_CARD
-    val showBottomWorkspace = state.navStyle.usesBottomWorkspace && !isReadOnlyChat && !isTopWorkspaceCard
+    val showBottomWorkspace = showNativeProjectCapsule(
+        com.agclio.data.preferences.AuthPreferences.currentRemoteMode, currentConv?.isCloud == true
+    ) && state.navStyle.usesBottomWorkspace && !isReadOnlyChat && !isTopWorkspaceCard
     val showLocalRuntime = showBottomWorkspace && currentConv?.isCloud != true &&
         !com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint()
     var workspaceRuntimeId by remember(currentConv?.id, showLocalRuntime) { mutableStateOf<String?>(null) }
@@ -374,13 +376,15 @@ internal fun ChatComposerArea(
         }
     } else null
 
-    val workspaceLabel = stringResource(R.string.project_sidebar_select_project)
+    val workspaceLabel = stringResource(if (com.agclio.data.preferences.AuthPreferences.currentRemoteMode)
+        R.string.project_sidebar_select_project else R.string.main_ui_workspace)
     val cloudLabel = stringResource(R.string.main_ui_cloud)
     val codexCloudCatalog = rememberCodexCloudCatalog(currentConv?.isCloud == true && currentConv.agent == AgentKind.CODEX)
     val bottomWorkspaceName = when {
         currentConv?.isCloud == true && currentConv.agent == AgentKind.CODEX ->
             com.agclio.data.agent.codex.CodexCloudWorkspace.labelFor(context, currentConv.cloudProjectId, codexCloudCatalog)
         currentConv?.isCloud == true -> com.agclio.data.session.RustBridgeControlStore.agyCloudProjectName(currentConv.cloudProjectId) ?: cloudLabel
+        !com.agclio.data.preferences.AuthPreferences.currentRemoteMode -> workspaceLabel
         else -> currentConv?.workspaceUri?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() }?.let { File(it).name } ?: workspaceLabel
     }
     val configuration = LocalConfiguration.current
@@ -688,7 +692,7 @@ internal fun ChatComposerArea(
         } else executionStatus,
         workspaceAction = if (showBottomWorkspace) {
             {
-                val activeLocalWsPath = if(state.currentConv?.let{it.isCloud}==true) null else state.currentConv
+                val activeLocalWsPath = if(state.currentConv?.isCloud == true || !com.agclio.data.preferences.AuthPreferences.currentRemoteMode) null else state.currentConv
                     ?.takeIf { !it.isCloud }
                     ?.workspaceUri
                     ?.removePrefix("file://")

@@ -913,7 +913,14 @@ class RustAgentChatBackend(
         val id = "${provider.wire}-new-${UUID.randomUUID()}"
         draftId = id
         _draftControlSelection.value = null
-        store.currentConversation.value = newSessionDraft(id, provider, kind, workspace,
+        val initialDirectory = workspace.ifBlank {
+            // Null runtime is a remote route (including direct remote DSH), not an Android path.
+            val localRuntime = selectedRuntimeIntent()
+            attachmentContext?.let { app ->
+                localRuntime?.let { RuntimeEnvironments.defaultUserWorkDirectory(app) }
+            }.orEmpty()
+        }
+        store.currentConversation.value = newSessionDraft(id, provider, kind, initialDirectory,
             _selectedModelId.value, acpProvider)
         if (!modelId.isNullOrBlank() && provider != ProviderId.ACP) {
             draftControlOwner(id)?.let { owner ->

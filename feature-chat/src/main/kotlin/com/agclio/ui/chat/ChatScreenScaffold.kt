@@ -121,6 +121,8 @@ internal fun ChatScreenScaffold(
     val context = androidx.compose.ui.platform.LocalContext.current
     remember(context) { com.agclio.data.preferences.ChatNavStylePrefs.ensureInit(context) }
     val workspaceLayoutMode by com.agclio.data.preferences.ChatNavStylePrefs.workspaceLayoutMode.collectAsStateWithLifecycle()
+    val showProjectCapsule = showNativeProjectCapsule(
+        com.agclio.data.preferences.AuthPreferences.currentRemoteMode, currentConv?.isCloud == true)
     val isTopWorkspaceCard = workspaceLayoutMode == com.agclio.data.preferences.ChatWorkspaceLayoutMode.TOP_WORKSPACE_WITH_COMPOSER_CARD && !isReadOnlyChat
     val liveRunSnapshot = composerUiState.activeRunState.takeIf { !isReadOnlyChat && it.conversationId == currentConv?.id }
     val observedRustChrome by viewModel.focusedChatChrome.collectAsStateWithLifecycle()
@@ -186,7 +188,7 @@ internal fun ChatScreenScaffold(
         chromeDerived.second.filterNot { it.childConversationId in teamChildIds }
             .map { if (currentConv?.agent != com.agclio.domain.model.AgentKind.CLAUDE || currentConv?.acpProvider != null) it.copy(canCancel = false) else it } + teamRows
     }
-    val topBarShowLocalRuntime = isTopWorkspaceCard && currentConv?.isCloud != true &&
+    val topBarShowLocalRuntime = showProjectCapsule && isTopWorkspaceCard && currentConv?.isCloud != true &&
         !com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint()
     var topBarWorkspaceRuntimeId by remember(currentConv?.id, topBarShowLocalRuntime) { mutableStateOf<String?>(null) }
     LaunchedEffect(
@@ -303,13 +305,13 @@ internal fun ChatScreenScaffold(
                                 onOpenAcpSettings = { dialogs.settingsRequest = ChatSettingsRequest(section = com.agclio.ui.settings.SettingsSection.AGENTS) },
                                 onCapsuleDragOffsetChange = { topCapsuleDragPx = it },
                                 contextHudState = contextHudState,
-                                showTopWorkspaceButton = isTopWorkspaceCard,
+                                showTopWorkspaceButton = isTopWorkspaceCard && showProjectCapsule,
                                 showLocalRuntime = topBarShowLocalRuntime,
                                 workspaceRuntimeId = topBarWorkspaceRuntimeId,
                                 onOpenTerminal = composerCallbacks.onOpenTerminal,
                                 onOpenTeamDot = onOpenTeamDot,
                                 teamDotActiveCount = teamDotActiveCount,
-                                workspacePicker = if (isTopWorkspaceCard) {
+                                workspacePicker = if (isTopWorkspaceCard && showProjectCapsule) {
                                     { close ->
                                         ChatWorkspacePicker(
                                             viewModel, currentConv, conversations, mode.isAgy, cloudEnabled,
@@ -350,7 +352,7 @@ internal fun ChatScreenScaffold(
                         maxOf(expandedBottomDockHeight, bottomDockHeight)
                     }
                     val overlayPadding = with(density) { timelineBottomDockHeight.toDp() }
-                    val hasSeparateWorkspaceRow = composerUiState.navStyle.usesBottomWorkspace &&
+                    val hasSeparateWorkspaceRow = showProjectCapsule && composerUiState.navStyle.usesBottomWorkspace &&
                         !isReadOnlyChat && !isTopWorkspaceCard
                     val hasActiveExecutionPlan = latestPlan != null
                     val composerPadding = with(density) { composerContentHeight.toDp() }

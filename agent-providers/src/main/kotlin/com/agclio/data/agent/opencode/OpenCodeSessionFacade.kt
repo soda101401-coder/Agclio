@@ -669,9 +669,10 @@ class OpenCodeSessionFacade(
     internal fun activeOpenCodeSessionId(): String? = focusedOpenCode()?.id?.takeUnless(rustBackend::isDraft)
     internal fun isCurrentNativeSession(id: String): Boolean = activeOpenCodeSessionId() == id
 
-    internal fun nativeTransferDirectory(): String? = activeWorkspaceUri().removePrefix("file://")
-        .takeIf { it.startsWith("/") }
-        ?.let { RuntimeEnvironments.projectPathForCurrent(application, it) }
+    internal fun nativeTransferDirectory(): String? =
+        if (com.agclio.data.preferences.AuthPreferences.currentRemoteMode)
+            activeWorkspaceUri().removePrefix("file://").takeIf { it.startsWith("/") }
+        else RuntimeEnvironments.defaultUserWorkDirectory(application)
 
     fun replyPermission(permission: OpenCodeTranscript.Permission, decision: String, message: String? = null) {
         if (decision != "once" && decision != "always" && decision != "reject") return

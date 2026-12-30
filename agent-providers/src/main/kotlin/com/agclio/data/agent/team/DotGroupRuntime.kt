@@ -252,16 +252,7 @@ class DotGroupRuntime internal constructor(
         val activeWorkSurface = workSurface.takeUnless { pureChat }
         val nativeRoot = !pureChat && (soloWork || useFixedGroupWorkspace) &&
             (provider is CodexTeamProvider || (provider is ClaudeTeamProvider && activeWorkSurface == TeamWorkSurface.NOVEL))
-        val cwd = if (pureChat || nativeRoot || useFixedGroupWorkspace) {
-            try {
-                AgentPersistentStorage.dotGroupWorkspace(app, runtime, profileId)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                return@withContext DotGroupTurnResult.Failed(null, "Dot group workspace is unavailable")
-            }
-        } else runtime.homePath
-        val binding = TeamRuntimeBinding(runtime, cwd, cwd, profileId) {
+        val routeLive = {
             !AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(app).id == runtime.id &&
                 AgentPersistentStorage.activeProfile(app) == profileId
         }
@@ -269,7 +260,7 @@ class DotGroupRuntime internal constructor(
         val effort = nativeTeamReasoningEffort(reasoningEffort)
 
         withMemberTurn(key) { slot ->
-            fun ownsSlot() = members[key] === slot && !slot.retireWhenIdle && binding.isLive()
+            fun ownsSlot() = members[key] === slot && !slot.retireWhenIdle && routeLive()
             suspend fun publishReply(text: String) {
                 if (ownsSlot()) onReplyObserved(text)
             }
@@ -282,7 +273,7 @@ class DotGroupRuntime internal constructor(
                 val sameConfig = cached != null && cached.runtimeId == runtime.id && cached.profileId == profileId &&
                     cached.modelId == modelId && cached.acpProviderId == acpProviderId &&
                     cached.effort == effort && cached.pureChat == pureChat &&
-                    cached.cwd == cwd && cached.nativeRoot == nativeRoot &&
+                    cached.nativeRoot == nativeRoot &&
                     cached.personalConversation == personalConversation && cached.workSurface == activeWorkSurface
                 if (!sameConfig && !closeSession(slot, automatic = true)) {
                     return@withMemberTurn DotGroupTurnResult.Failed(cached?.child?.id,
@@ -293,6 +284,20 @@ class DotGroupRuntime internal constructor(
                     closeSession(slot, automatic = true)
                 }
                 val existing = slot.session
+                // Reuse the confirmed native cwd throughout an existing session. The shared
+                // default only takes effect for the next truly new WORK session.
+                val cwd = try {
+                    resolveDotMemberCwd(existing?.cwd, pureChat,
+                        RuntimeEnvironments.userWorkDirectory(app, runtime)) {
+                        AgentPersistentStorage.dotGroupWorkspace(app, runtime, profileId)
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    return@withMemberTurn DotGroupTurnResult.Failed(existing?.child?.id,
+                        failure.message?.takeIf { it.isNotBlank() } ?: "Dot group workspace is unavailable")
+                }
+                val binding = TeamRuntimeBinding(runtime, cwd, cwd, profileId, routeLive)
                 val personal = personalMemory?.takeIf { personalConversation && com.agclio.data.memory.AgentMemory.enabled.value && it.userText.isNotBlank() && it.turnId.isNotBlank() }
                     ?.let { DotPersonalMemoryTurn(it, kind, binding) }
                 suspend fun <T> sendPersonal(child: NativeTeamChild, send: suspend () -> T): T =
@@ -378,7 +383,7 @@ class DotGroupRuntime internal constructor(
                 DotGroupTurnResult.Failed(sessionId, e.message?.takeIf { it.isNotBlank() } ?: "Failed to run $displayName")
             } finally {
                 _activeTurnCount.update { (it - 1).coerceAtLeast(0) }
-                if (!binding.isLive()) {
+                if (!routeLive()) {
                     closeSession(slot)
                     members.remove(key, slot)
                 }

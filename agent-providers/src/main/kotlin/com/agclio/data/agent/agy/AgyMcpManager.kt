@@ -99,6 +99,9 @@ class AgyMcpManager(
         )
     }
 
+    internal fun defaultWorkspaceForOrigin(origin: ReadOrigin): String? =
+        origin.runtimeId?.let { RuntimeEnvironments.defaultUserWorkDirectory(context, it) }
+
     private val _mcpReadOrigin = MutableStateFlow<ReadOrigin?>(null)
     val mcpReadOrigin = _mcpReadOrigin.asStateFlow()
 

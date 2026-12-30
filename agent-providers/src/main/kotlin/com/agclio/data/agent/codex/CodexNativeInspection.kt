@@ -150,7 +150,7 @@ internal fun CodexSessionFacade.goalActionImpl(argument: String, objective: Bool
 
 internal suspend fun CodexSessionFacade.nativeHooksImpl(binding: RustCodexRuntime.Binding?) : Result<NativeHooks> = runCatching {
     val cwd = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.let { executionDirectory(it) }
-        ?: com.agclio.data.daemon.IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")?.takeIf { it.startsWith("/") }
+        ?: nativePluginSettingsCwdImpl(binding)
     val response = client.rpc("hooks/list", buildJsonObject {
         cwd?.let { put("cwds", JsonArray(listOf(JsonPrimitive(it)))) }
     }, binding = binding).getOrThrow()

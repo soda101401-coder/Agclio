@@ -588,7 +588,14 @@ fun ChatScreen(
                         onOpenAgentTeamSettings = { dialogs.settingsRequest = ChatSettingsRequest(section = com.agclio.ui.settings.SettingsSection.AGENT_TEAM) },
                         onOpenTeamDot = { scope.launch { teamDotPagerState.animateScrollToPage(1) } },
                         onOpenAccounts = { dialogs.showAccountsDialog = true },
-                        onOpenProjects = { dialogs.showProjectPickerDialog = true },
+                        onOpenProjects = {
+                            if (openNativeProjectPicker(
+                                    com.agclio.data.preferences.AuthPreferences.currentRemoteMode,
+                                    currentConv?.isCloud == true, currentConv?.agent ?: newChatAgent,
+                                    currentConv?.acpProvider != null, cloudEnabled
+                                )) dialogs.showProjectPickerDialog = true
+                            else dialogs.showWorkspaceFolderBrowserDialog = true
+                        },
                         onOpenProjectInstructions = { dialogs.projectContextWorkspace = it },
                         onNavigateToTerminal = onNavigateToTerminal,
                         onNavigateToFiles = onNavigateToFiles,

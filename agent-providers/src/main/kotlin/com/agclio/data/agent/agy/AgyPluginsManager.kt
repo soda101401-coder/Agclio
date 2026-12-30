@@ -88,9 +88,13 @@ class AgyPluginsManager(
             try {
                 val workspaceUris: List<String> = when (scope) {
                     "WORKSPACE", "ALL" -> {
-                        val currentWs = com.agclio.data.daemon.IdeDaemonManager.activeProject.value?.path
-                            ?: _currentConversation.value?.workspaceUri
-                            ?: ""
+                        val chat = _currentConversation.value?.takeIf {
+                            it.agent == com.agclio.domain.model.AgentKind.AGY && it.acpProvider == null
+                        }
+                        val currentWs = if (origin.runtimeId == null) {
+                            com.agclio.data.daemon.IdeDaemonManager.activeProject.value?.path ?: chat?.workspaceUri.orEmpty()
+                        } else if (chat?.isCloud == true) "" else
+                            chat?.workspaceUri?.takeIf(String::isNotBlank) ?: mcpManager.defaultWorkspaceForOrigin(origin).orEmpty()
                         if (currentWs.isNotBlank()) {
                             listOf(if (currentWs.startsWith("file://")) currentWs else "file://$currentWs")
                         } else emptyList()
