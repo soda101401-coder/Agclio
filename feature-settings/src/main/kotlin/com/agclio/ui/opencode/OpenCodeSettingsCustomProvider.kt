@@ -22,7 +22,7 @@ import com.agclio.ui.designsystem.DsFormGroup
 import com.agclio.ui.designsystem.DsHintBanner
 import com.agclio.ui.designsystem.DsOptionRow
 import com.agclio.ui.designsystem.DsPasswordFormFieldRow
-import com.agclio.ui.designsystem.DsPresetChip
+import com.agclio.ui.designsystem.DsCategoryStrip
 import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.DsSearchField
 import com.agclio.ui.designsystem.DsSegmentOption
@@ -30,7 +30,6 @@ import com.agclio.ui.designsystem.DsStatusTone
 import com.agclio.ui.designsystem.DsTopBarExpandCard
 import com.agclio.ui.settings.SettingsContentCard
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -455,20 +454,21 @@ internal fun OpenCodeCustomProviderEditor(
                                 )
                             }
                             if (rows.isNotEmpty()) {
-                                Row(
-                                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                                ) {
-                                    ModelFilter.entries.forEach { f ->
-                                        val n = when (f) {
-                                            ModelFilter.ALL -> rows.size
-                                            ModelFilter.ADDED -> models.size
-                                            ModelFilter.IMAGES -> rows.count { (models[it.id] ?: it).images }
-                                            ModelFilter.REASONING -> rows.count { (models[it.id] ?: it).reasoning }
-                                        }
-                                        DsPresetChip(selected = filter == f, onClick = { filter = f }, label = "${stringResource(f.labelRes)} · $n")
+                                val filterOptions = ModelFilter.entries.map { f ->
+                                    val n = when (f) {
+                                        ModelFilter.ALL -> rows.size
+                                        ModelFilter.ADDED -> models.size
+                                        ModelFilter.IMAGES -> rows.count { (models[it.id] ?: it).images }
+                                        ModelFilter.REASONING -> rows.count { (models[it.id] ?: it).reasoning }
                                     }
+                                    DsSegmentOption(f, "${stringResource(f.labelRes)} · $n")
                                 }
+                                DsCategoryStrip(
+                                    items = filterOptions,
+                                    selected = filter,
+                                    onSelect = { filter = it },
+                                    showOverflowMenu = false,
+                                )
                                 val allShownAdded = shown.isNotEmpty() && shown.all { models.containsKey(it.id) }
                                 FlowRow(
                                     modifier = Modifier.fillMaxWidth(),

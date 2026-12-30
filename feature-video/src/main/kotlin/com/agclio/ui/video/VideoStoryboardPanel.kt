@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,6 +42,8 @@ import com.agclio.ui.designsystem.DsBlockScanIndicator
 import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsButtonSize
+import com.agclio.ui.designsystem.DsCategoryStrip
+import com.agclio.ui.designsystem.DsSegmentOption
 import com.agclio.ui.designsystem.DsCard
 import com.agclio.ui.designsystem.DsSheetHeader
 import com.agclio.ui.designsystem.DsSheetHeightPolicy
@@ -440,24 +441,18 @@ internal fun VideoShotPickerSheet(
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
             if (allTags.isNotEmpty()) {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                ) {
-                    item {
-                        TagFilterChip(
-                            label = "全部",
-                            selected = selectedTag == null,
-                            onClick = { selectedTag = null },
-                        )
-                    }
-                    items(allTags) { tag ->
-                        TagFilterChip(
-                            label = tag,
-                            selected = selectedTag == tag,
-                            onClick = { selectedTag = if (selectedTag == tag) null else tag },
-                        )
-                    }
+                val tagOptions = remember(allTags) {
+                    listOf(DsSegmentOption<String?>(null, "全部")) +
+                        allTags.map { DsSegmentOption<String?>(it, it) }
                 }
+                DsCategoryStrip(
+                    items = tagOptions,
+                    selected = selectedTag,
+                    onSelect = { tag ->
+                        selectedTag = if (tag != null && selectedTag == tag) null else tag
+                    },
+                    overflowContentDescription = "全部标签",
+                )
             }
 
             if (filtered.isEmpty()) {
@@ -565,36 +560,5 @@ internal fun VideoShotPickerSheet(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun TagFilterChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val shape = DsSquircleShape(AgclioDesign.radii.sm)
-    Box(
-        modifier = Modifier
-            .heightIn(min = 32.dp)
-            .clip(shape)
-            .background(if (selected) dsSoftSelectedFill() else dsGroupedCardColor())
-            .dsRowPressHighlight()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            ),
-            color = MaterialTheme.colorScheme.onSurface,
-        )
     }
 }

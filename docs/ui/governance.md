@@ -58,7 +58,8 @@
 - **确认与破坏性操作 → 居中 `DsConfirmDialog`**：最多 2 个按钮（破坏性动作使用红字浅底），纯告知 1 个按钮；禁止用底部 Sheet 做破坏性确认。
 - **单层面板与零按钮堆砌**：`DsBottomSheet` 与 `DsSettingsGroup` 内不套子卡片（依赖 `LocalSurfaceLevel` 与 `DsInsetDivider` 分层）；设置页顶部不放并排胶囊操作卡，新建/同步等动作统一进顶栏 `DsTopBarIconButton` / `DsTopBarActionCapsule`，连接测试等服务动作做成整行 `DsSettingsRow`。
 - **异步进度与零禁用清单**：统一非阻塞顶部进度条 + 行内锁定 + 顶部浮层提示（`DsNotificationHost`），零阻塞 Loading 弹窗；全端 **0 FAB、0 侧滑删除、0 下拉刷新、0 底部 SnackBar/Toast**；单行最多 4 槽位且仅 1 个主控件，移动 Sheet 顶栏 ≤3 个动作槽位。
-- **明确禁止**：禁止用 `DsExpandableContent` / 折叠行隐藏设置单选、禁止整页手写 `DsRadioButton` 单选列表、禁止用 `FlowRow` + `DsPresetChip` 替代常规单选或表单预设、禁止把多选项拆成两排堆叠滑块。
+- **4+ 项平级分类与多维筛选 → 36dp 公共标准（`DsCategoryStrip` / `DsFilterPickerButton`）**：4 项以上平级分类走 `36dp` 横滑 `DsCategoryStrip`（超宽自动附 `24dp` 渐隐与 `36dp` `⌄` 溢出菜单）；多维状态/排序/属性筛选走 `36dp` 中性 `DsFilterPickerButton` + `DsAnchoredPopup`。正文顶部最多保留 1 层分类或筛选条，禁止把分段器、常驻搜索栏、分类条与筛选行多层叠放。
+- **明确禁止**：禁止用 `DsExpandableContent` / 折叠行隐藏设置单选、禁止整页手写 `DsRadioButton` 单选列表、禁止用 `FlowRow` + `DsPresetChip` 或业务私有 `TagFilterChip` 替代分类/单选/表单预设、禁止把多选项拆成两排堆叠滑块。
 
 ## 分组说明与提示文案下沉规则（卡片外 Footer）
 

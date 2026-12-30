@@ -2,15 +2,13 @@ package com.agclio.ui.settings.marketplace
 
 import com.agclio.core.resources.R
 import com.agclio.theme.AgclioDesign
-import com.agclio.theme.rememberDsPopupTriggerState
 import com.agclio.ui.designsystem.DsActionItem
-import com.agclio.ui.designsystem.DsAnchoredPopup
+import com.agclio.ui.designsystem.DsFilterPickerButton
+import com.agclio.ui.designsystem.DsFilterPickerStyle
 import com.agclio.ui.designsystem.DsHairlineDivider
 import com.agclio.ui.designsystem.DsNestedPopupContent
 import com.agclio.ui.designsystem.DsPopupBackHeader
-import com.agclio.ui.designsystem.DsPopupSourceKind
 import com.agclio.ui.designsystem.DsRoundedIcons
-import com.agclio.ui.designsystem.dsPopupMenuTrigger
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -141,54 +139,15 @@ private fun CompactFilterAnchorTrigger(
     onOpenChange: (Boolean) -> Unit,
     menuContent: @Composable () -> Unit,
 ) {
-    val popupTrigger = rememberDsPopupTriggerState()
-    val tint = if (hasActiveFilter || expanded) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    Box {
-        Row(
-            modifier = Modifier
-                .heightIn(min = 36.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .dsPopupMenuTrigger(
-                    expanded = expanded,
-                    trigger = popupTrigger,
-                    onOpen = { onOpenChange(true) },
-                    kind = DsPopupSourceKind.BARE,
-                )
-                .clickable(
-                    role = Role.DropdownList,
-                    onClick = { onOpenChange(!expanded) },
-                )
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Text(
-                text = label,
-                style = AgclioDesign.typography.rowSubtitle,
-                fontWeight = if (hasActiveFilter) FontWeight.SemiBold else FontWeight.Medium,
-                color = tint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Icon(
-                imageVector = DsRoundedIcons.Down,
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(15.dp),
-            )
-        }
-        DsAnchoredPopup(
-            expanded = expanded,
-            trigger = popupTrigger,
-            onDismissRequest = { onOpenChange(false) },
-            maxMenuWidth = 248.dp,
-            belowAnchor = true,
-            content = menuContent,
-        )
+    DsFilterPickerButton(
+        label = label,
+        expanded = expanded,
+        onExpandedChange = onOpenChange,
+        highlightActive = hasActiveFilter,
+        style = DsFilterPickerStyle.BARE,
+        maxMenuWidth = 248.dp,
+    ) {
+        menuContent()
     }
 }
 
