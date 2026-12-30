@@ -108,6 +108,9 @@ internal fun ChatComposerExecutionPlanSlot(
     autoExpandOnAttention: Boolean = false,
     onOpenChild: ((String) -> Unit)? = null,
     onStopChild: ((String) -> Unit)? = null,
+    onApproveChild: ((String) -> Unit)? = null,
+    onRejectChild: ((String) -> Unit)? = null,
+    onRetryChild: ((String) -> Unit)? = null,
     retainTeamResults: Boolean = false,
 ) {
     if (!retainTeamResults && !hasLiveComposerExecutionStatus(latestPlan, subagents)) return
@@ -167,6 +170,9 @@ internal fun ChatComposerExecutionPlanSlot(
                             latestPlan = latestPlan,
                             subagents = subagents,
                             onStopChild = onStopChild,
+                            onApproveChild = onApproveChild,
+                            onRejectChild = onRejectChild,
+                            onRetryChild = onRetryChild,
                             onOpenChild = onOpenChild?.let { callback ->
                                 { childId ->
                                     processExpanded = false

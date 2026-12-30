@@ -60,4 +60,24 @@ class TeamExecutionProjectionTest {
             listOf(mail(TeamControlMailboxStatus.UNCERTAIN).copy(recipientSessionId = "other")), ::label).single()
         assertEquals(ExecutionState.SUCCESS, done.status)
     }
+
+    @Test fun separatesRoleFromEngineModelAndMarksFailedNodesRetryable() {
+        val reviewer = node(TeamControlNodeStatus.FAILED).copy(
+            profileId = "code_reviewer",
+            agentKind = "CODEX",
+            modelId = "gpt-5.4",
+        )
+        val row = projectTeamExecutionRows(
+            listOf(reviewer),
+            emptyList(),
+            emptyList(),
+            ::label,
+            roleDisplayNames = mapOf("code_reviewer" to "Code Reviewer"),
+        ).single()
+        assertEquals("Code Reviewer", row.role)
+        assertEquals("CODEX", row.agentType)
+        assertEquals("gpt-5.4", row.modelId)
+        assertTrue(row.canRetry)
+        assertFalse(row.canCancel)
+    }
 }

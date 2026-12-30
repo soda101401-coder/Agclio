@@ -22,6 +22,9 @@ import com.agclio.data.local.localTeamHosts
 import com.agclio.data.preferences.AuthPreferences
 import com.agclio.data.files.AttachedFiles
 import com.agclio.domain.model.AgentKind
+import com.agclio.data.session.AgclioSessionClient
+import com.agclio.data.session.ProviderId
+import com.agclio.data.session.SessionKey
 import com.agclio.data.session.toProviderId
 import com.agclio.domain.model.ChatAttachment
 import com.agclio.domain.model.Conversation
@@ -52,6 +55,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.json.JSONObject
 import java.security.SecureRandom
 import java.util.UUID
@@ -611,6 +616,107 @@ class NativeTeamRuntime private constructor(private val app: Application) : Team
         orchestrator.handleMcpToolCall(rootId, "cancel_agent",
             Json.parseToJsonElement(JSONObject().put("target_session_id", childId).toString()) as JsonObject,
             root.bindingEpoch).ok
+    }
+
+    suspend fun retryChild(rootId: String, child: TeamControlNode): Boolean = withContext(Dispatchers.IO) {
+        val root = roots[rootId]?.takeIf { it.binding.live() } ?: return@withContext false
+        val args = JSONObject().apply {
+            put("profile_id", child.profileId)
+            put("prompt", child.title.ifBlank { child.profileId })
+            if (child.title.isNotBlank()) put("title", child.title)
+            put("read_only", child.readOnly)
+            child.worktreePath?.takeIf { it.isNotBlank() }?.let { put("worktree_path", it) }
+        }
+        orchestrator.handleMcpToolCall(
+            rootId,
+            TeamOrchestrator.TOOL_CREATE_CHILD_AGENT,
+            Json.parseToJsonElement(args.toString()) as JsonObject,
+            root.bindingEpoch,
+        ).ok
+    }
+
+    suspend fun dispatchDirectMention(
+        callerSessionId: String,
+        profileId: String,
+        prompt: String,
+        worktreePath: String? = null,
+    ): TeamToolResult = withContext(Dispatchers.IO) {
+        val root = rootFor(callerSessionId)?.takeIf { it.binding.live() }
+            ?: return@withContext TeamToolResult(false, "Team runtime unavailable")
+        val args = JSONObject().apply {
+            put("profile_id", profileId)
+            put("prompt", prompt)
+            worktreePath?.takeIf { it.isNotBlank() }?.let { put("worktree_path", it) }
+        }
+        orchestrator.handleMcpToolCall(
+            callerSessionId,
+            TeamOrchestrator.TOOL_CREATE_CHILD_AGENT,
+            Json.parseToJsonElement(args.toString()) as JsonObject,
+            root.bindingEpoch,
+        )
+    }
+
+    suspend fun respondChildApproval(child: TeamControlNode, allow: Boolean): Boolean = withContext(Dispatchers.IO) {
+        val ownerWire = child.nativeOwner ?: return@withContext false
+        val host = RustPublicServices.localTeamHosts.value?.takeIf { it.isAlive } ?: return@withContext false
+        val provider = ProviderId.entries.firstOrNull { it.wire == ownerWire.provider } ?: return@withContext false
+        val owner = TeamNativeOwner(
+            ownerWire.profile,
+            ownerWire.provider,
+            ownerWire.conversationId,
+            ownerWire.runtimeId,
+            ownerWire.generation,
+            ownerWire.executionId,
+        )
+        val key = SessionKey(owner.profile, provider, owner.conversationId)
+        val headers = owner.dotHeaders()
+        val client = AgclioSessionClient({ host.baseUrl }, { mapOf(host.authHeaderName to "1") })
+        val snapshot = client.snapshot(key, headers).getOrNull() ?: return@withContext false
+        val pending = snapshot.pendingApprovals.firstOrNull { item ->
+            !item.kind.contains("question", ignoreCase = true) &&
+                !item.kind.contains("elicitation", ignoreCase = true)
+        } ?: return@withContext false
+        val resultPayload = if (allow) {
+            val choiceId = pending.options.firstOrNull { opt ->
+                opt.kind?.startsWith("allow", ignoreCase = true) == true ||
+                    opt.id.equals("accept", ignoreCase = true) ||
+                    opt.id.equals("allow", ignoreCase = true) ||
+                    opt.id.equals("approve", ignoreCase = true) ||
+                    opt.id.equals("once", ignoreCase = true)
+            }?.id ?: pending.options.firstOrNull { opt ->
+                opt.kind?.startsWith("reject", ignoreCase = true) != true &&
+                    !opt.id.contains("reject", ignoreCase = true) &&
+                    !opt.id.contains("deny", ignoreCase = true) &&
+                    !opt.id.contains("decline", ignoreCase = true) &&
+                    !opt.id.contains("cancel", ignoreCase = true)
+            }?.id ?: "accept"
+            buildJsonObject {
+                put("choiceId", choiceId)
+                put("decision", choiceId)
+            }
+        } else {
+            pending.options.firstOrNull { opt ->
+                opt.kind?.startsWith("reject", ignoreCase = true) == true ||
+                    opt.id.contains("reject", ignoreCase = true) ||
+                    opt.id.contains("deny", ignoreCase = true) ||
+                    opt.id.contains("decline", ignoreCase = true)
+            }?.id?.let { denyId ->
+                buildJsonObject {
+                    put("choiceId", denyId)
+                    put("decision", denyId)
+                }
+            }
+        }
+        val errorPayload = if (!allow && resultPayload == null) {
+            buildJsonObject { put("cancelled", true) }
+        } else null
+        client.respondApproval(
+            key = key,
+            requestId = pending.requestId,
+            result = resultPayload,
+            error = errorPayload,
+            extraHeaders = headers,
+        ).isSuccess
     }
 
     private fun rootIdFor(sessionId: String): String? =

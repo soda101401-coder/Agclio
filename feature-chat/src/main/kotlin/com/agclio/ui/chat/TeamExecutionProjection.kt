@@ -16,6 +16,7 @@ internal fun projectTeamExecutionRows(
     attempts: List<TeamControlAttempt>,
     mailbox: List<TeamControlMailboxMessage>,
     label: (Int) -> String,
+    roleDisplayNames: Map<String, String> = emptyMap(),
 ): List<StructuredBlock.SubagentActivity> {
     val attemptsByChild = attempts.filter { it.childSessionId != null }.associateBy { it.childSessionId }
     val nodeIds = nodes.mapTo(hashSetOf()) { it.sessionId }
@@ -69,13 +70,17 @@ internal fun projectTeamExecutionRows(
             timestampMs = node.updatedAtMs,
             status = state,
             childConversationId = node.nativeOwner?.conversationId,
-            role = node.agentKind,
+            role = roleDisplayNames[node.profileId]?.takeIf { it.isNotBlank() }
+                ?: node.profileId.takeIf { it.isNotBlank() && !it.equals(node.agentKind, ignoreCase = true) }.orEmpty(),
             agentType = node.agentKind,
+            modelId = node.modelId,
             taskPrompt = node.title.ifBlank { node.profileId },
             resultSummary = node.error?.takeIf { it.isNotBlank() } ?: node.lastSummary,
             statusDetail = detail,
             canCancel = node.status in setOf(TeamControlNodeStatus.PENDING, TeamControlNodeStatus.RUNNING,
                 TeamControlNodeStatus.IDLE, TeamControlNodeStatus.WAITING_APPROVAL, TeamControlNodeStatus.WAITING_INPUT),
+            canRetry = node.status in setOf(TeamControlNodeStatus.FAILED, TeamControlNodeStatus.CANCELLED,
+                TeamControlNodeStatus.INTERRUPTED),
         )
     }
     // The Rust reservation exists before native session creation. No fake child ID,
@@ -89,7 +94,7 @@ internal fun projectTeamExecutionRows(
                     "rejected" -> ExecutionState.REJECTED
                     else -> ExecutionState.UNKNOWN
                 },
-                role = attempt.agentKind, agentType = attempt.agentKind,
+                role = "", agentType = attempt.agentKind, modelId = attempt.modelId,
                 taskPrompt = attempt.title, resultSummary = attempt.workspacePath.orEmpty(), statusDetail = when (attempt.status) {
                     "reserved" -> label(R.string.team_dispatch_preparing)
                     "uncertain" -> label(R.string.team_dispatch_unconfirmed)

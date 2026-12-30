@@ -542,6 +542,7 @@ internal fun ChatScreenScaffold(
                                     workspaceCapsuleVisible = scrollState.showWorkspaceCapsule,
                                     latestPlan = latestPlan,
                                     activeSubagents = activeSubagents,
+                                    teamParentNode = teamParent,
                                     teamChildNodes = teamChildren,
                                     retainTeamResults = teamRows.isNotEmpty(),
                                     onExpandComposer = scrollState.onResumeFollowTail,

@@ -113,6 +113,17 @@ private fun StructuredBlock.SubagentActivity.displayRole(fallback: String): Stri
         .ifBlank { agentType.cleanSubagentLabel() }
         .ifBlank { fallback }
 
+private fun StructuredBlock.SubagentActivity.displayRoleAndEngine(): String {
+    val cleanRole = role.cleanSubagentLabel()
+    val cleanEngine = listOf(agentType.cleanSubagentLabel(), modelId.trim())
+        .filter { it.isNotBlank() }
+        .joinToString(" · ")
+    return listOf(cleanRole, cleanEngine)
+        .filter { it.isNotBlank() }
+        .distinct()
+        .joinToString(" · ")
+}
+
 /** Action-first primary label: show what the subagent is actually doing rather than durations or placeholder boilerplate. */
 private fun StructuredBlock.SubagentActivity.displayAction(fallback: String): String =
     if (status.isActive || isWaiting()) {
@@ -136,6 +147,9 @@ internal fun UnifiedExecutionStatusBody(
     onOpenChild: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
     onStopChild: ((String) -> Unit)? = null,
+    onApproveChild: ((String) -> Unit)? = null,
+    onRejectChild: ((String) -> Unit)? = null,
+    onRetryChild: ((String) -> Unit)? = null,
 ) {
     val hasPlan = latestPlan != null
     val hasSubagents = subagents.isNotEmpty()
@@ -181,7 +195,10 @@ internal fun UnifiedExecutionStatusBody(
                     latestPlan = latestPlan,
                     subagents = subagents,
                     onOpenChild = onOpenChild,
-                    onStopChild = onStopChild
+                    onStopChild = onStopChild,
+                    onApproveChild = onApproveChild,
+                    onRejectChild = onRejectChild,
+                    onRetryChild = onRetryChild,
                 )
             }
         } else {
@@ -190,7 +207,10 @@ internal fun UnifiedExecutionStatusBody(
                 latestPlan = latestPlan,
                 subagents = subagents,
                 onOpenChild = onOpenChild,
-                    onStopChild = onStopChild
+                onStopChild = onStopChild,
+                onApproveChild = onApproveChild,
+                onRejectChild = onRejectChild,
+                onRetryChild = onRetryChild,
             )
         }
     }
@@ -203,6 +223,9 @@ private fun UnifiedStatusScrollBody(
     subagents: List<StructuredBlock.SubagentActivity>,
     onOpenChild: ((String) -> Unit)?,
     onStopChild: ((String) -> Unit)?,
+    onApproveChild: ((String) -> Unit)? = null,
+    onRejectChild: ((String) -> Unit)? = null,
+    onRetryChild: ((String) -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier
@@ -222,7 +245,10 @@ private fun UnifiedStatusScrollBody(
             UnifiedStatusTab.AGENTS -> CompactSubagentStatusList(
                 subagents = subagents,
                 onOpenChild = onOpenChild,
-                    onStopChild = onStopChild
+                onStopChild = onStopChild,
+                onApproveChild = onApproveChild,
+                onRejectChild = onRejectChild,
+                onRetryChild = onRetryChild,
             )
         }
     }
@@ -324,6 +350,9 @@ private fun CompactSubagentStatusList(
     subagents: List<StructuredBlock.SubagentActivity>,
     onOpenChild: ((String) -> Unit)? = null,
     onStopChild: ((String) -> Unit)? = null,
+    onApproveChild: ((String) -> Unit)? = null,
+    onRejectChild: ((String) -> Unit)? = null,
+    onRetryChild: ((String) -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val isDark = isAppInDarkTheme()
@@ -343,7 +372,7 @@ private fun CompactSubagentStatusList(
             val isQueued = block.status == ExecutionState.QUEUED
             val isUnknown = block.status == ExecutionState.UNKNOWN
             val isFailed = block.isFailed()
-            val roleText = block.displayRole(fallbackRole)
+            val roleText = block.displayRoleAndEngine().ifBlank { block.displayRole(fallbackRole) }
             val actionText = block.displayAction(fallbackRole)
             val stateLabel = executionStateLabel(block.status)
             val primaryColor = when {
@@ -453,6 +482,39 @@ private fun CompactSubagentStatusList(
                         color = trailingColor,
                         maxLines = 1,
                         overflow = if (isWaiting) TextOverflow.Clip else TextOverflow.Ellipsis
+                    )
+                }
+                if (childId != null && block.status == ExecutionState.WAITING_APPROVAL && onApproveChild != null) {
+                    DsCircleIconButton(
+                        icon = DsRoundedIcons.Check,
+                        contentDescription = stringResource(R.string.chat_local_team_approve_child),
+                        onClick = { onApproveChild(childId) },
+                        size = 28.dp,
+                        iconSize = 14.dp,
+                        containerColor = AppColors.success.copy(alpha = if (isDark) 0.18f else 0.12f),
+                        contentColor = AppColors.success,
+                    )
+                }
+                if (childId != null && block.status == ExecutionState.WAITING_APPROVAL && onRejectChild != null) {
+                    DsCircleIconButton(
+                        icon = DsRoundedIcons.Close,
+                        contentDescription = stringResource(R.string.chat_local_team_reject_child),
+                        onClick = { onRejectChild(childId) },
+                        size = 28.dp,
+                        iconSize = 14.dp,
+                        containerColor = AppColors.danger.copy(alpha = if (isDark) 0.16f else 0.10f),
+                        contentColor = AppColors.danger,
+                    )
+                }
+                if (childId != null && onRetryChild != null && block.canRetry) {
+                    DsCircleIconButton(
+                        icon = DsRoundedIcons.Refresh,
+                        contentDescription = stringResource(R.string.chat_local_team_retry_child),
+                        onClick = { onRetryChild(childId) },
+                        size = 28.dp,
+                        iconSize = 14.dp,
+                        containerColor = Color.Transparent,
+                        contentColor = scheme.primary,
                     )
                 }
                 if (childId != null && onStopChild != null && block.canCancel) {

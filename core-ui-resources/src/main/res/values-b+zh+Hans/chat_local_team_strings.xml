@@ -13,4 +13,15 @@
     <string name="chat_local_team_stop_unconfirmed">原生停止待核对</string>
     <string name="chat_local_team_depth_badge">L%1$d</string>
     <string name="chat_local_team_interrupted">上次中断（已恢复）</string>
+    <string name="chat_local_team_approve_child">批准</string>
+    <string name="chat_local_team_reject_child">拒绝</string>
+    <string name="chat_local_team_retry_child">重启</string>
+    <string name="chat_local_team_approval_unconfirmed">未能确认审批操作，请点进子会话处理。</string>
+    <string name="chat_local_team_retry_unconfirmed">未能重启子任务。</string>
+    <string name="chat_local_team_mention_button">派发</string>
+    <string name="chat_local_team_mention_persistent_section">常驻角色</string>
+    <string name="chat_local_team_mention_engine_section">跨模型临时岗</string>
+    <string name="chat_local_team_mention_empty">当前会话暂无可派发的角色或模型。</string>
+    <string name="chat_local_team_mention_dispatched">已派发 %1$d 个子智能体，主协调模型未切换。</string>
+    <string name="chat_local_team_mention_dispatch_failed">未能派发 %1$s。</string>
 </resources>

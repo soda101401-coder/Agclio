@@ -13,4 +13,15 @@
     <string name="chat_local_team_stop_unconfirmed">Native stop unconfirmed</string>
     <string name="chat_local_team_depth_badge">L%1$d</string>
     <string name="chat_local_team_interrupted">Interrupted (recovered)</string>
+    <string name="chat_local_team_approve_child">Approve</string>
+    <string name="chat_local_team_reject_child">Reject</string>
+    <string name="chat_local_team_retry_child">Retry</string>
+    <string name="chat_local_team_approval_unconfirmed">Could not confirm approval. Open the child conversation to respond.</string>
+    <string name="chat_local_team_retry_unconfirmed">Could not restart child task.</string>
+    <string name="chat_local_team_mention_button">Dispatch</string>
+    <string name="chat_local_team_mention_persistent_section">Persistent roles</string>
+    <string name="chat_local_team_mention_engine_section">Cross-model workers</string>
+    <string name="chat_local_team_mention_empty">No available roles or models for this session.</string>
+    <string name="chat_local_team_mention_dispatched">Dispatched %1$d child worker(s) without switching main model.</string>
+    <string name="chat_local_team_mention_dispatch_failed">Could not dispatch %1$s.</string>
 </resources>

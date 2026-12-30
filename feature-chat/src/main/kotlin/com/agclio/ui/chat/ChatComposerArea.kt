@@ -159,6 +159,7 @@ internal fun ChatComposerArea(
     workspaceCapsuleVisible: Boolean = true,
     latestPlan: StructuredBlock.PlanProgress?,
     activeSubagents: List<StructuredBlock.SubagentActivity>,
+    teamParentNode: TeamControlNode? = null,
     teamChildNodes: List<TeamControlNode> = emptyList(),
     retainTeamResults: Boolean = false,
     onExpandComposer: (() -> Unit)? = null,
@@ -433,6 +434,30 @@ internal fun ChatComposerArea(
     val collapsedStatusMeta = collapsedMetaParts.take(2).joinToString(" · ").ifBlank { null }
 
     val isInputBlank by remember(inputState) { derivedStateOf { inputState.text.isBlank() } }
+    var mentionExpanded by remember(state.activeConversationKey) { mutableStateOf(false) }
+    var mentionProfiles by remember(teamParentNode?.sessionId) {
+        mutableStateOf<List<com.agclio.data.agent.team.TeamMemberProfile>>(emptyList())
+    }
+    var selectedMentionTargets by remember(state.activeConversationKey) {
+        mutableStateOf<List<com.agclio.data.agent.team.TeamMemberProfile>>(emptyList())
+    }
+    LaunchedEffect(mentionExpanded, teamParentNode?.sessionId) {
+        val parentId = teamParentNode?.sessionId
+        if (mentionExpanded && parentId != null) {
+            mentionProfiles = runCatching { viewModel.teamRuntime.forSession(parentId, null) }.getOrDefault(emptyList())
+        }
+    }
+    val trailingAtTrigger by remember(inputState) {
+        derivedStateOf {
+            val t = inputState.text.toString()
+            t.endsWith("@") && (t.length == 1 || t[t.length - 2].isWhitespace())
+        }
+    }
+    LaunchedEffect(trailingAtTrigger, teamParentNode?.sessionId, isReadOnlyChat) {
+        if (trailingAtTrigger && teamParentNode != null && !isReadOnlyChat) {
+            mentionExpanded = true
+        }
+    }
     ChatComposerLiveStrips(
         viewModel = viewModel,
         state = state,
@@ -471,6 +496,48 @@ internal fun ChatComposerArea(
                 autoExpandOnAttention = isTopWorkspaceCard,
                 retainTeamResults = retainTeamResults,
                 onOpenChild = { childId -> viewModel.selectConversation(childId) },
+                onApproveChild = if (!isReadOnlyChat && teamChildNodes.isNotEmpty()) {
+                    { childId ->
+                        val child = teamChildNodes.singleOrNull { it.nativeOwner?.conversationId == childId }
+                        if (child != null) viewModel.viewModelScope.launch {
+                            val confirmed = try {
+                                viewModel.teamRuntime.respondChildApproval(child, allow = true)
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) { false }
+                            if (!confirmed) AppToastHelper.showToast(
+                                context.getString(R.string.chat_local_team_approval_unconfirmed), ChatToastType.ERROR)
+                        }
+                    }
+                } else null,
+                onRejectChild = if (!isReadOnlyChat && teamChildNodes.isNotEmpty()) {
+                    { childId ->
+                        val child = teamChildNodes.singleOrNull { it.nativeOwner?.conversationId == childId }
+                        if (child != null) viewModel.viewModelScope.launch {
+                            val confirmed = try {
+                                viewModel.teamRuntime.respondChildApproval(child, allow = false)
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) { false }
+                            if (!confirmed) AppToastHelper.showToast(
+                                context.getString(R.string.chat_local_team_approval_unconfirmed), ChatToastType.ERROR)
+                        }
+                    }
+                } else null,
+                onRetryChild = if (!isReadOnlyChat && teamChildNodes.isNotEmpty()) {
+                    { childId ->
+                        val child = teamChildNodes.singleOrNull { it.nativeOwner?.conversationId == childId }
+                        if (child != null) viewModel.viewModelScope.launch {
+                            val confirmed = try {
+                                viewModel.teamRuntime.retryChild(child.rootSessionId, child)
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) { false }
+                            if (!confirmed) AppToastHelper.showToast(
+                                context.getString(R.string.chat_local_team_retry_unconfirmed), ChatToastType.ERROR)
+                        }
+                    }
+                } else null,
                 onStopChild = if (!isReadOnlyChat && (teamChildNodes.isNotEmpty() ||
                     (currentConv.agent == AgentKind.CLAUDE && currentConv.acpProvider == null))) {
                     { childId ->
@@ -491,6 +558,12 @@ internal fun ChatComposerArea(
             )
         }
     } else null
+    if (!isReadOnlyChat && selectedMentionTargets.isNotEmpty()) {
+        ChatComposerMentionChipsRow(
+            selectedTargets = selectedMentionTargets,
+            onRemoveTarget = { id -> selectedMentionTargets = selectedMentionTargets.filterNot { it.id == id } },
+        )
+    }
     // Chat Input Bar with Bottom Model & Thinking Selector Pills (Claude Android Style)
     if (!isReadOnlyChat) ChatInputBar(
         swipeQuote = state.swipeQuote,
@@ -607,7 +680,28 @@ internal fun ChatComposerArea(
             }
         } else null,
         allowQueueWhileStreaming = canSendWhileRunning,
-        composerActions = null,
+        composerActions = if (!isReadOnlyChat && teamParentNode != null) {
+            {
+                ChatComposerMentionTrigger(
+                    expanded = mentionExpanded,
+                    profiles = mentionProfiles,
+                    selectedIds = selectedMentionTargets.mapTo(hashSetOf()) { it.id },
+                    onExpandedChange = { mentionExpanded = it },
+                    onSelectProfile = { profile ->
+                        selectedMentionTargets = if (selectedMentionTargets.any { it.id == profile.id }) {
+                            selectedMentionTargets.filterNot { it.id == profile.id }
+                        } else {
+                            selectedMentionTargets + profile
+                        }
+                        val raw = inputState.text.toString()
+                        if (raw.endsWith("@")) {
+                            inputState.edit { replace(length - 1, length, "") }
+                        }
+                        mentionExpanded = false
+                    },
+                )
+            }
+        } else null,
         textFieldState = inputState,
         onOpenModelSelector = { callbacks.onSetModelPopoverOpen(true) },
         isStreaming = isActivelyRunning,
@@ -656,6 +750,46 @@ internal fun ChatComposerArea(
                     ChatToastType.ERROR
                 )
                 return@ChatInputBar
+            }
+            if (selectedMentionTargets.isNotEmpty() && teamParentNode != null) {
+                val targets = selectedMentionTargets
+                val prompt = text.trim()
+                if (prompt.isNotBlank()) {
+                    val callerSessionId = teamParentNode.sessionId
+                    val worktree = teamParentNode.worktreePath
+                    selectedMentionTargets = emptyList()
+                    mentionExpanded = false
+                    inputState.clearText()
+                    viewModel.viewModelScope.launch {
+                        var dispatched = 0
+                        for (target in targets) {
+                            val res = try {
+                                viewModel.teamRuntime.dispatchDirectMention(
+                                    callerSessionId = callerSessionId,
+                                    profileId = target.id,
+                                    prompt = prompt,
+                                    worktreePath = worktree,
+                                )
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (e: Exception) {
+                                com.agclio.data.agent.team.TeamToolResult(false, e.message.orEmpty())
+                            }
+                            if (res.ok) dispatched++
+                            else AppToastHelper.showToast(
+                                context.getString(R.string.chat_local_team_mention_dispatch_failed, target.displayName.ifBlank { target.id }),
+                                ChatToastType.ERROR,
+                            )
+                        }
+                        if (dispatched > 0) {
+                            AppToastHelper.showToast(
+                                context.getString(R.string.chat_local_team_mention_dispatched, dispatched),
+                                ChatToastType.INFO,
+                            )
+                        }
+                    }
+                    return@ChatInputBar
+                }
             }
             val originKey = activeConversationKey
             val originStorageScope = latestStorageScope
