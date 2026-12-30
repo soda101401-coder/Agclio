@@ -58,6 +58,56 @@ pub(super) async fn seed(state: &VideoStudioState, plan_id: &str) {
 }
 
 #[tokio::test]
+async fn mcp_discovery_prioritizes_receipt_plan_and_asset_without_removing_latest() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = test_state(dir.path());
+    seed(&state, "room-a").await;
+    seed(&state, "room-z").await;
+    async fn response_json(response: Response) -> Value {
+        serde_json::from_slice(&axum::body::to_bytes(response.into_body(), 1024 * 1024).await.unwrap()).unwrap()
+    }
+    let init = response_json(mcp::video_mcp(
+        State(state.clone()), HeaderMap::new(),
+        Json(json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}})),
+    ).await).await;
+    let guidance = init["result"]["instructions"].as_str().unwrap();
+    assert!(guidance.contains("use the supplied planId for every project call"));
+    assert!(guidance.contains("supplied assetId"));
+    assert!(guidance.contains("If no plan was supplied"));
+    assert!(!guidance.contains("omit planId to target latest"));
+    let catalog = response_json(mcp::video_mcp(
+        State(state.clone()), HeaderMap::new(),
+        Json(json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})),
+    ).await).await;
+    let tools = catalog["result"]["tools"].as_array().unwrap();
+    let mut plan_fields = 0;
+    let mut asset_fields = 0;
+    for tool in tools {
+        let props = &tool["inputSchema"]["properties"];
+        if let Some(description) = props["planId"]["description"].as_str() {
+            assert!(description.contains("supplied planId"), "{}", tool["name"]);
+            assert!(description.contains("no planId was supplied"), "{}", tool["name"]);
+            plan_fields += 1;
+        }
+        if let Some(description) = props["assetId"]["description"].as_str() {
+            assert!(description.contains("supplied assetId"), "{}", tool["name"]);
+            asset_fields += 1;
+        }
+        if tool["name"] == "media_listen" {
+            assert!(props.get("planId").is_none());
+            assert_eq!(tool["inputSchema"]["required"], json!(["fileRef","startMs","endMs"]));
+        }
+    }
+    assert_eq!(plan_fields, 6);
+    assert_eq!(asset_fields, 4);
+    // Both plans have the same seed timestamp: native summary ordering makes room-z latest.
+    assert_eq!(resolve_target_plan_id(&state, &json!({"planId":"room-a"})).await.unwrap(), "room-a");
+    assert_eq!(resolve_target_plan_id(&state, &json!({})).await.unwrap(), "room-z");
+    // An explicit unknown ID must not be replaced by an unrelated latest draft.
+    assert_eq!(resolve_target_plan_id(&state, &json!({"planId":"missing"})).await.unwrap(), "missing");
+}
+
+#[tokio::test]
 async fn mcp_auto_resolves_latest_returns_diff_and_supports_single_call_undo() {
     let dir = tempfile::tempdir().unwrap();
     let state = test_state(dir.path());

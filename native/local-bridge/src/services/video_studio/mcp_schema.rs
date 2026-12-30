@@ -1,13 +1,15 @@
 use serde_json::{json, Value};
 
 pub(super) const VIDEO_MCP_INSTRUCTIONS: &str = "For a supplied chat media attachment, use media_listen(fileRef, startMs, endMs) only if you need to inspect a bounded audio excerpt; no video project is needed. Prefer native media input when available.\n\
-For video editing work only, follow this fast workflow:\n\
-- Start in ONE call: call video_storyboard(action=\"get_edit_brief\", includeContactSheets=true) to get active version, layout lock, packed transcript, narrationBeats, BGM profile, shot cards, timeline summary, and 3x3 contact sheets together (omit planId to target latest active session).\n\
+For video editing work only, use the supplied planId for every project call and the supplied assetId for that source when supported. If no plan was supplied, let the first edit brief resolve latest or use video_session(action=\"list\"/\"latest\"); reuse the returned planId. Do not switch to latest after an explicit ID fails. Follow this fast workflow:\n\
+- Start in ONE call: call video_storyboard(action=\"get_edit_brief\", includeContactSheets=true) to get active version, layout lock, packed transcript, narrationBeats, BGM profile, shot cards, timeline summary, and 3x3 contact sheets together.\n\
 - Batch edits in ONE call: after reading contact sheets, call video_storyboard(action=\"upsert_shots\", shots=[...], sheet={...}, compile=true) or set_sheet(sheet={...}, compile=true) to label, arrange, and compile a new version atomically; use video_plan(patches=[...]) for multi-step tweaks.\n\
-- Listen to tone, sound events or a mix with video_session(action=\"listen_audio\", startMs=12000, endMs=18000). Use assetId for source media or pass the exported fileUri as filePath for a mix. Clients without audio input use includeAudio=false for local analysis.\n\
+- Listen to tone, sound events or a mix with video_session(action=\"listen_audio\", startMs=12000, endMs=18000). Use the supplied assetId for source media or pass the exported fileUri as filePath for a mix. Clients without audio input use includeAudio=false for local analysis.\n\
 - Voiceover, bilingual subtitles & dubbing: video_session(action=\"synthesize_voiceover\") generates controllable TTS voiceover (OpenAI-compatible self-hosted Qwen3-TTS/VoxCPM2, Azure Speech with style/pitch, or local Kokoro fallback); for bilingual/overseas dubbing, read numbered cues via video_transcript(captionSheet=true), write translated secondary lines via video_plan(captionTranslations={\"1\":\"...\"}, showBilingualCaptions=true), then use video_session(action=\"synthesize_voiceover\", alignToCaptions=true) to dub each cue in its original time window. video_session(action=\"transcribe_media\") extracts full audio and runs offline SenseVoice speech-to-text to return clean text, timed transcript, ready-to-use SRT subtitles, and extracted audio file path.\n\
 - Export in ONE call: call video_export(..., waitSeconds=45) so Android Media3 finishes and returns the verified artifact + QA without polling loops (pass waitSeconds=0 only for fire-and-forget).\n\
 - Other tools: video_trends reads Trend Browser snapshots; video_inspect fetches source frames/scenes or rendered frames via exportJobId; video_transcript reads detailed transcripts or captionSheet; video_session also handles list/latest/add_asset/undo/select_version.";
+
+const PLAN_ID_HINT: &str = "Use the supplied planId. Only when no planId was supplied may you discover or default to latest.";
 
 pub(super) fn tool_definitions() -> Value {
     Value::Array(vec![
@@ -31,8 +33,8 @@ pub(super) fn tool_definitions() -> Value {
                     "limit": { "type": "integer", "minimum": 1, "maximum": 20, "description": "Max items returned by search_broll (default 8)." },
                     "tag": { "type": "string", "description": "Optional mood/scene tag filter when action is list_bgm." },
                     "title": { "type": "string", "description": "Custom draft title (max 80 chars; empty string clears back to fileName) when action is rename." },
-                    "planId": { "type": "string", "description": "Optional session plan ID (defaults to latest active session; not required when filePath is given for transcribe_media)." },
-                    "assetId": { "type": "string", "description": "Optional asset ID for listen_audio or transcribe_media (defaults to primary video in the session)." },
+                    "planId": { "type": "string", "description": "Use the supplied planId. Only when no planId was supplied may you discover or default to latest. Deletion requires an explicit ID. Standalone filePath listening/transcription needs no plan." },
+                    "assetId": { "type": "string", "description": "Use the supplied assetId for listen_audio or transcribe_media; defaults to primary only when no source was specified." },
                     "filePath": { "type": "string", "description": "Optional local video or audio file path for listen_audio or transcribe_media (e.g. a video dropped directly into chat); works standalone without an existing editing session." },
                     "language": { "type": "string", "description": "Optional language code for listen_audio or transcribe_media (default 'zh')." },
                     "startMs": { "type":"integer", "minimum":0, "description":"listen_audio inclusive source start, in milliseconds." },
@@ -63,7 +65,7 @@ pub(super) fn tool_definitions() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "planId": { "type": "string", "description": "Optional video editing session plan ID (defaults to latest)." },
+                    "planId": { "type": "string", "description": PLAN_ID_HINT },
                     "version": { "type": "integer", "description": "Immutable plan version (defaults to active at request)." },
                     "startMs": { "type": "integer", "description": "Output timeline range start." },
                     "endMs": { "type": "integer", "description": "Exclusive output range end." },
@@ -72,7 +74,7 @@ pub(super) fn tool_definitions() -> Value {
                     "frameTimesMs": { "type": "array", "items":{"type":"integer"}, "description":"Optional 1–12 output times for one actual source-frame contact sheet; omitted means no decoding." },
                     "sceneOverview":{"type":"boolean","description":"Return one bounded coarse visual survey with approximate scene intervals and up to 12 representative source frames. Uses startMs/endMs; no frameTimesMs needed."},
                     "sampling": { "type": "string", "enum":["sync","nearest"], "description":"Explicit source frame seek strategy, defaults to sync for quick overview." },
-                    "assetId": { "type": "string", "description": "Optional registered video assetId from the footage pool to inspect raw source frames/scenes before placing it on the timeline." }
+                    "assetId": { "type": "string", "description": "Use the supplied assetId to inspect registered raw source frames/scenes before placing footage on the timeline." }
                 }
             }
         }),
@@ -82,8 +84,8 @@ pub(super) fn tool_definitions() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "planId": { "type": "string", "description": "Optional video editing session plan ID (defaults to latest)." },
-                    "assetId": { "type": "string", "description": "Optional imported audio/voiceover assetId to inspect its local transcript (defaults to primary narration transcript)." },
+                    "planId": { "type": "string", "description": PLAN_ID_HINT },
+                    "assetId": { "type": "string", "description": "Use the supplied assetId for an imported audio/voiceover transcript; defaults to primary narration when no source was specified." },
                     "captionSheet": { "type":"boolean", "description":"Read all numbered output captions with start/end milliseconds for the selected version." },
                     "silenceThresholdMs": { "type": "integer", "description": "Pause grouping threshold in ms (default 500)." },
                     "version": { "type": "integer", "description": "Read an immutable plan version." },
@@ -94,7 +96,7 @@ pub(super) fn tool_definitions() -> Value {
         }),
         {
             let mut props = match json!({
-                "planId": { "type": "string", "description": "Optional video editing session plan ID (defaults to latest)." },
+                "planId": { "type": "string", "description": PLAN_ID_HINT },
                 "shortFormPreset": { "type": "string", "enum": ["none", "feed_ad", "talking_head", "commentary_montage"], "description": "Curated short-form style preset setting pacing, 9:16 framing, caption style, and ducking guardrails." },
                 "style": { "type": "string", "enum": ["tight", "natural", "podcast"] },
                 "aspectRatio": { "type": "string", "enum": ["9:16", "16:9", "1:1", "original"] },
@@ -198,7 +200,7 @@ pub(super) fn tool_definitions() -> Value {
                         "type": "string",
                         "enum": ["get_edit_brief", "upsert_shots", "list_shots", "save_contact_sheets", "get_contact_sheets", "set_sheet", "get_sheet", "update_entry", "compile_sheet", "compute_reframe"]
                     },
-                    "planId": { "type": "string", "description": "Optional video editing session plan ID (defaults to latest)." },
+                    "planId": { "type": "string", "description": PLAN_ID_HINT },
                     "pauseSplitMs": { "type": "integer", "description": "Pause split threshold in ms for get_edit_brief narrationBeats (default 450)." },
                     "includeTranscript": { "type": "boolean", "description": "For get_edit_brief: include 10x packed narration transcript (default true)." },
                     "includeTimeline": { "type": "boolean", "description": "For get_edit_brief: include compact output timeline segments (default true)." },
@@ -208,7 +210,7 @@ pub(super) fn tool_definitions() -> Value {
                     "contactSheets": { "type": "array", "items": { "type": "object" }, "description": "ContactSheetArtifact array for save_contact_sheets." },
                     "maxSheets": { "type": "integer", "description": "Maximum number of 3x3 contact sheets to return in get_contact_sheets or get_edit_brief(includeContactSheets=true) (default 4, max 8)." },
                     "replaceAll": { "type": "boolean", "description": "When true in upsert_shots, replaces existing catalog." },
-                    "assetId": { "type": "string", "description": "Optional filter in list_shots/get_contact_sheets or source asset in compute_reframe." },
+                    "assetId": { "type": "string", "description": "Use the supplied assetId as the filter in list_shots/get_contact_sheets or source in compute_reframe when applicable." },
                     "tag": { "type": "string", "description": "Optional keyword/tag filter in list_shots." },
                     "sheet": { "type": "object", "description": "ShotSheet payload for set_sheet, or optional batched ShotSheet to save right after upsert_shots in the same call ({title, preset, audioDriven, entries})." },
                     "compile": { "type": "boolean", "description": "For set_sheet, update_entry, or upsert_shots(with sheet): immediately compile the saved ShotSheet into a new EditPlan version in the same call (default false)." },
@@ -229,7 +231,7 @@ pub(super) fn tool_definitions() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "planId": { "type": "string", "description": "Optional video editing session plan ID (defaults to latest)." },
+                    "planId": { "type": "string", "description": PLAN_ID_HINT },
                     "version": { "type": "integer", "description": "Specific immutable plan version (defaults to active when submitted)." },
                     "jobId": { "type": "string", "description": "Submitted job ID; returns actual status and artifact (or waits up to waitSeconds for terminal state)." },
                     "action": { "type": "string", "enum": ["status", "cancel"] },
