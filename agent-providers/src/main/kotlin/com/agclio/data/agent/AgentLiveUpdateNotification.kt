@@ -134,7 +134,7 @@ internal object AgentLiveUpdateNotification {
         val count = active.size
         val attentionTarget = active.firstOrNull { it.phase.needsAttention }
         val primary = attentionTarget ?: active.firstOrNull()
-        val displayPhase = active.singleOrNull()?.phase ?: attentionTarget?.phase
+        val displayPhase = active.singleOrNull()?.presentationPhase ?: attentionTarget?.presentationPhase
         val darkPalette = resolveIslandPalette(app)
         val badgeColor = badgeColorOf(darkPalette, displayPhase)
         val lightBadgeColor = badgeColorOf(resolveIslandPalette(app, dark = false), displayPhase)
@@ -549,8 +549,10 @@ internal object AgentLiveUpdateNotification {
     ): String {
         val snap = active.singleOrNull()
         if (snap != null) {
-            val base = snap.label.takeUnless { it.isBlank() || it == snap.phase.defaultLabel() || it == snap.phase.compactLabel() }
-                ?: snap.phase.liveLabel(app)
+            val base = snap.label.takeUnless {
+                it.isBlank() || it == snap.phase.defaultLabel() || it == snap.phase.compactLabel() ||
+                    it == "waitingOnApproval" || it == "waitingOnUserInput"
+            } ?: snap.presentationPhase.liveLabel(app)
             val target = snap.targetObject?.trim()?.takeIf { it.isNotEmpty() }
             return if (target != null && !base.contains(target, ignoreCase = true)) {
                 "$base · $target"
@@ -592,7 +594,7 @@ internal object AgentLiveUpdateNotification {
         val attention = active.firstOrNull { it.phase.needsAttention }
         if (attention != null) {
             val others = active.size - 1
-            return app.getString(R.string.live_agent_others, shortName(attention), attention.phase.liveLabel(app), others)
+            return app.getString(R.string.live_agent_others, shortName(attention), attention.presentationPhase.liveLabel(app), others)
         }
         val names = active.map(::shortName).distinct()
         return if (names.size <= 3) names.joinToString(" · ")
@@ -648,7 +650,7 @@ internal object AgentLiveUpdateNotification {
             return if (attentionCount > 0) app.getString(R.string.live_agent_pending, attentionCount)
             else app.getString(R.string.agent_live_update_chip_count, active.size)
         }
-        return active[0].phase.liveLabel(app)
+        return active[0].presentationPhase.liveLabel(app)
     }
 
     private fun actionIconOf(phase: AgentRunPhase?): Int = when (phase) {

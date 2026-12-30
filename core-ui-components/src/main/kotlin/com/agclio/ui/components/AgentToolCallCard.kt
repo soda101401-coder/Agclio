@@ -118,6 +118,7 @@ fun AgentToolCallCard(
     val actionResource = toolActionLabelResource(toolCall)
     val isObserve = actionResource == R.string.agclio_chat_tool_action_background_observe
     val nativeDescription = toolCall.actionTitle?.takeIf(String::isNotBlank)
+        ?.takeUnless { it == toolCall.name && isFixedToolProtocolName(toolCall) }
     val actionLabel = stringResource(actionResource)
     val actionPrefix = when {
         isQueued -> stringResource(R.string.agclio_execution_state_queued)
@@ -253,7 +254,7 @@ fun AgentToolCallCard(
                         }
                     }
 
-                    val toolName = shortDiagnosticTitle(toolCall.name).orEmpty()
+                    val toolName = if (isFixedToolProtocolName(toolCall)) "" else shortDiagnosticTitle(toolCall.name).orEmpty()
                     val commandTitle = shortDiagnosticTitle(toolCall.command)
                     val genericToolTitle = toolName.takeIf { it.isNotBlank() && it != "ACP" }
                     val summary = if (isFailed && !isSystemNotice) {

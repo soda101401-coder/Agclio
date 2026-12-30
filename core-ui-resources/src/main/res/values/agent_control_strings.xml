@@ -36,4 +36,13 @@
     <string name="codex_control_execute">Execute</string>
     <string name="codex_control_next_turn_speed">Next turn speed</string>
     <string name="codex_control_fast_description">1.5× generation speed, higher usage.</string>
+    <string name="agent_control_flex">Flex</string>
+    <string name="agent_control_ultrafast">Ultra-fast</string>
+    <string name="agent_control_approval_reviewer">Approval reviewer</string>
+    <string name="agent_control_reviewer_user">User</string>
+    <string name="agent_control_reviewer_agent">Review agent</string>
+    <string name="agent_control_verbosity">Response detail</string>
+    <string name="agent_control_reasoning_summary">Reasoning summary</string>
+    <string name="agent_control_summary_concise">Concise</string>
+    <string name="agent_control_summary_detailed">Detailed</string>
 </resources>

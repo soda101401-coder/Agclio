@@ -185,6 +185,17 @@ data class AgentRunSnapshot(
     val nativeTerminalReceipt: AgentNativeTerminalReceipt? = null,
 ) {
     val isActive: Boolean get() = phase.isActive
+
+    /** UI-only interpretation of explicit native waiting labels; never changes phase or dispatch state. */
+    val presentationPhase: AgentRunPhase
+        get() = if (!isCanceling && (phase == AgentRunPhase.WAITING_APPROVAL || phase == AgentRunPhase.WAITING_INPUT)) {
+            when (label) {
+                "waitingOnApproval" -> AgentRunPhase.WAITING_APPROVAL
+                "waitingOnUserInput" -> AgentRunPhase.WAITING_INPUT
+                else -> phase
+            }
+        } else phase
+
     val effectiveLabel: String get() = label.ifBlank { phase.defaultLabel() }
 
     companion object {

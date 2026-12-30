@@ -58,11 +58,25 @@ fun isSubagentToolCall(toolCall: ToolCall): Boolean {
     return name in SUBAGENT_TOOL_NAMES || name.contains("subagent") || name.contains("collabagent")
 }
 
+/** These are transport item kinds, not actual user/plugin tool identifiers. */
+internal fun isFixedToolProtocolName(toolCall: ToolCall): Boolean = when (toolCall.toolType) {
+    ToolType.BASH -> toolCall.name in setOf("commandExecution", "command_execution")
+    ToolType.EDIT_FILE -> toolCall.name in setOf("fileChange", "file_change")
+    ToolType.SEARCH_WEB -> toolCall.name in setOf("webSearch", "web_search")
+    ToolType.VIEW_FILE -> toolCall.name in setOf("imageView", "image_view")
+    ToolType.GENERATE_IMAGE -> toolCall.name in setOf("imageGeneration", "generate_image")
+    ToolType.MCP -> toolCall.name in setOf("mcpToolCall", "dynamicToolCall")
+    ToolType.UNKNOWN -> toolCall.name in setOf("autoApprovalReview", "auto_approval_review")
+    else -> false
+}
+
 /** Shared localized action label resource for any tool call across chat cards and voice call status. */
 fun toolActionLabelResource(toolCall: ToolCall): Int {
     val isObserve = isObserveToolCall(toolCall)
     if (isObserve) return R.string.agclio_chat_tool_action_background_observe
     if (isSubagentToolCall(toolCall)) return R.string.agclio_chat_tool_action_subagent
+    if (toolCall.toolType == ToolType.UNKNOWN && isFixedToolProtocolName(toolCall))
+        return R.string.agclio_chat_tool_action_approval_review
     if (toolCall.toolType == ToolType.SYSTEM_NOTIFICATION || toolCall.name == "system_notice") {
         return R.string.agclio_chat_tool_action_system_event
     }

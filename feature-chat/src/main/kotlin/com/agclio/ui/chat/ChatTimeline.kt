@@ -447,7 +447,7 @@ internal fun ChatTimeline(
                                                         categoryCounts = feedItem.categoryCounts,
                                                         thinkingCount = feedItem.thinkingCount,
                                                         noticeCount = feedItem.noticeCount,
-                                                        activePhase = if (isLiveTrace) workingSnapshot?.phase else null,
+                                                        activePhase = if (isLiveTrace) workingSnapshot?.presentationPhase else null,
                                                         failureCount = feedItem.failureCount,
                                                         hasDetails = hasRecords,
                                                         expanded = isExpanded,

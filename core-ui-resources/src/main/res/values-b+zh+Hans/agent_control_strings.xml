@@ -36,4 +36,13 @@
     <string name="codex_control_execute">执行</string>
     <string name="codex_control_next_turn_speed">下一轮速度</string>
     <string name="codex_control_fast_description">1.5 倍生成速度，消耗更多额度。</string>
+    <string name="agent_control_flex">经济</string>
+    <string name="agent_control_ultrafast">极速</string>
+    <string name="agent_control_approval_reviewer">审批人</string>
+    <string name="agent_control_reviewer_user">用户</string>
+    <string name="agent_control_reviewer_agent">审核智能体</string>
+    <string name="agent_control_verbosity">回答详略</string>
+    <string name="agent_control_reasoning_summary">推理摘要</string>
+    <string name="agent_control_summary_concise">简洁</string>
+    <string name="agent_control_summary_detailed">详细</string>
 </resources>

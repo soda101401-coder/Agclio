@@ -45,10 +45,34 @@ object AgentControlText {
         else -> null
     }
 
+    // The native fields are shared by settings and chat; match only the known enum values.
+    fun permissionProfileRes(value: String): Int? = when (normalized(value).trimStart(':')) {
+        "read-only", "readonly" -> R.string.codex_preset_read
+        "workspace", "workspace-write", "auto", "default" -> R.string.codex_preset_workspace
+        "danger-full-access", "full-access", "full", "unrestricted" -> R.string.codex_preset_full
+        "ask", "on-request", "untrusted" -> R.string.codex_preset_ask
+        else -> null
+    }
+
+    fun approvalPolicyRes(value: String): Int? = when (normalized(value)) {
+        "untrusted", "unless-trusted" -> R.string.codex_preset_risk
+        "on-request", "onrequest" -> R.string.codex_preset_request
+        "on-failure", "onfailure" -> R.string.codex_preset_failure
+        "never" -> R.string.codex_preset_never
+        else -> null
+    }
+
+    fun sandboxTypeRes(value: String): Int? = when (normalized(value)) {
+        "read-only", "readonly" -> R.string.codex_preset_readonly
+        "workspace-write", "workspacewrite" -> R.string.codex_preset_limited
+        "danger-full-access", "dangerfullaccess", "full-access", "fullaccess" -> R.string.codex_preset_unlimited
+        else -> null
+    }
+
     internal fun titleRes(label: String): Int? = when (normalized(label)) {
         "权限 · 自定义" -> R.string.composer_permission_custom
         "权限 · 待同步" -> R.string.composer_permission_syncing
-        "权限", "permission", "permissions", "permission mode", "permission policy",
+        "权限", "permission", "permissions", "permission mode", "permission policy", "permission profile",
         "auto execution policy" -> R.string.agent_control_permissions
         "模式", "mode", "execution mode", "agent mode", "session mode", "collaboration mode",
         "planning mode" -> R.string.agent_control_mode
@@ -62,6 +86,9 @@ object AgentControlText {
         "sandbox", "sandbox mode" -> R.string.agent_control_sandbox
         "network access" -> R.string.agent_control_network
         "web search" -> R.string.agent_control_web_search
+        "approvals reviewer", "approval reviewer" -> R.string.agent_control_approval_reviewer
+        "verbosity" -> R.string.agent_control_verbosity
+        "reasoning summary" -> R.string.agent_control_reasoning_summary
         else -> null
     }
 
@@ -69,6 +96,31 @@ object AgentControlText {
         choice.permissionKind?.let { permissionRes(it) }?.let { return it }
         val label = normalized(choice.label)
         val choiceId = normalized(choice.id)
+        if (label == choiceId) {
+            val field = normalized(control.id).replace("_", "").replace("-", "")
+            val resource = when (field) {
+                "approvalsreviewer" -> when (choiceId) {
+                    "user" -> R.string.agent_control_reviewer_user
+                    "guardian_subagent" -> R.string.agent_control_reviewer_agent
+                    else -> null
+                }
+                "verbosity" -> when (choiceId) {
+                    "low" -> R.string.claude_ui_kit_effort_low
+                    "medium" -> R.string.claude_ui_kit_effort_medium
+                    "high" -> R.string.claude_ui_kit_effort_high
+                    else -> null
+                }
+                "reasoningsummary" -> when (choiceId) {
+                    "auto" -> R.string.quick_permission_auto
+                    "concise" -> R.string.agent_control_summary_concise
+                    "detailed" -> R.string.agent_control_summary_detailed
+                    "none" -> R.string.agclio_ui_off
+                    else -> null
+                }
+                else -> null
+            }
+            if (resource != null) return resource
+        }
         if (control.semantic == AgentControlCategory.REASONING) return when (label) {
             "默认", "default" -> R.string.claude_ui_kit_effort_default
             "on", "on (default)", "true" -> R.string.agclio_composer_on
@@ -84,6 +136,16 @@ object AgentControlText {
             "standard" -> R.string.agent_control_standard
             "extended" -> R.string.quick_permission_extended
             else -> null
+        }
+        if (control.semantic == AgentControlCategory.PERMISSION && label == choiceId) {
+            val field = normalized(control.id).replace("_", "").replace("-", "")
+            val nativeResource = when (field) {
+                "permissionprofile" -> permissionProfileRes(choice.id)
+                "approvalpolicy" -> approvalPolicyRes(choice.id)
+                "sandboxmode" -> sandboxTypeRes(choice.id)
+                else -> null
+            }
+            if (nativeResource != null) return nativeResource
         }
         if (control.semantic in setOf(AgentControlCategory.MODE, AgentControlCategory.PERMISSION)) {
             if (control.id.equals("planningMode", ignoreCase = true)) {
@@ -130,7 +192,9 @@ object AgentControlText {
         if (control.semantic == AgentControlCategory.SPEED || control.id.removePrefix("feature:") == "service_tier") {
             return when (label) {
                 "normal", "standard", "default" -> R.string.agent_control_standard
-                "fast" -> R.string.agent_control_fast
+                "fast", "priority" -> R.string.agent_control_fast
+                "flex" -> R.string.agent_control_flex
+                "ultrafast", "ultra-fast", "ultra fast" -> R.string.agent_control_ultrafast
                 else -> null
             }
         }

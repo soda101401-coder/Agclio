@@ -4,19 +4,16 @@ import android.content.res.Resources
 import com.agclio.core.resources.R
 import androidx.compose.ui.platform.LocalResources
 import com.agclio.data.agent.codex.CodexPreferences
+import com.agclio.ui.components.AgentControlText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 
 private fun normalizeProfileKey(profileId: String): String =
     profileId.trim().trimStart(':').lowercase()
 
-fun Resources.codexNativeProfileLabel(profileId: String): String = when (normalizeProfileKey(profileId)) {
-    "read-only", "readonly" -> getString(R.string.codex_preset_read)
-    "workspace", "workspace-write", "auto", "default" -> getString(R.string.codex_preset_workspace)
-    "danger-full-access", "full-access", "full", "unrestricted" -> getString(R.string.codex_preset_full)
-    "ask", "on-request", "untrusted" -> getString(R.string.codex_preset_ask)
-    else -> profileId.trim().trimStart(':').ifBlank { getString(R.string.codex_preset_default) }
-}
+fun Resources.codexNativeProfileLabel(profileId: String): String =
+    AgentControlText.permissionProfileRes(profileId)?.let { getString(it) }
+        ?: profileId.trim().trimStart(':').ifBlank { getString(R.string.codex_preset_default) }
 
 fun Resources.codexNativeProfileDescription(profileId: String, rawDescription: String? = null): String =
     when (normalizeProfileKey(profileId)) {
@@ -27,20 +24,11 @@ fun Resources.codexNativeProfileDescription(profileId: String, rawDescription: S
         else -> rawDescription?.takeIf { it.isNotBlank() } ?: getString(R.string.codex_preset_custom)
     }
 
-fun Resources.codexApprovalPolicyLabel(policy: String): String = when (policy.trim().lowercase()) {
-    "untrusted", "unless-trusted" -> getString(R.string.codex_preset_risk)
-    "on-request", "onrequest" -> getString(R.string.codex_preset_request)
-    "on-failure", "onfailure" -> getString(R.string.codex_preset_failure)
-    "never" -> getString(R.string.codex_preset_never)
-    else -> policy
-}
+fun Resources.codexApprovalPolicyLabel(policy: String): String =
+    AgentControlText.approvalPolicyRes(policy)?.let { getString(it) } ?: policy
 
-fun Resources.codexSandboxTypeLabel(sandbox: String): String = when (sandbox.trim().lowercase()) {
-    "read-only", "readonly" -> getString(R.string.codex_preset_readonly)
-    "workspace-write", "workspacewrite" -> getString(R.string.codex_preset_limited)
-    "danger-full-access", "dangerfullaccess", "full-access", "fullaccess" -> getString(R.string.codex_preset_unlimited)
-    else -> sandbox
-}
+fun Resources.codexSandboxTypeLabel(sandbox: String): String =
+    AgentControlText.sandboxTypeRes(sandbox)?.let { getString(it) } ?: sandbox
 
 @Composable
 fun codexModeLabel(mode: String): String = when (mode) {

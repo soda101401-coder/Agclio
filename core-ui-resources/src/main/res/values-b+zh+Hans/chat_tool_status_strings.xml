@@ -77,4 +77,5 @@
     <string name="agclio_chat_tool_output_empty">未返回输出</string>
     <string name="agclio_chat_run_status_retry_countdown">%1$d 秒</string>
     <string name="agclio_chat_tool_action_waiting_approval">待审批：%1$s</string>
+    <string name="agclio_chat_tool_action_approval_review">自动审批审核</string>
 </resources>

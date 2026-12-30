@@ -77,4 +77,5 @@
     <string name="agclio_chat_tool_output_empty">No output returned</string>
     <string name="agclio_chat_run_status_retry_countdown">%1$d s</string>
     <string name="agclio_chat_tool_action_waiting_approval">Approval needed: %1$s</string>
+    <string name="agclio_chat_tool_action_approval_review">Automatic approval review</string>
 </resources>

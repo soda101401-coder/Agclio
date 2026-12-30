@@ -99,9 +99,9 @@ private fun mapRawStatusLabelResource(rawLabel: String): Int? {
         "calling mcp", "mcp", "mcp call" -> AgentRunPhase.CALLING_MCP.compactLabelResource()
         "testing", "building", "running tests" -> AgentRunPhase.TESTING_BUILDING.compactLabelResource()
         "delegating", "running subtasks", "running subagent" -> AgentRunPhase.DELEGATING.compactLabelResource()
-        "waiting for approval", "waiting approval", "approval required", "needs approval" ->
+        "waiting for approval", "waiting approval", "approval required", "needs approval", "waitingonapproval" ->
             AgentRunPhase.WAITING_APPROVAL.compactLabelResource()
-        "waiting for input", "waiting input", "awaiting input" -> AgentRunPhase.WAITING_INPUT.compactLabelResource()
+        "waiting for input", "waiting input", "awaiting input", "waitingonuserinput" -> AgentRunPhase.WAITING_INPUT.compactLabelResource()
         "compacting", "compacting context" -> AgentRunPhase.COMPACTING.compactLabelResource()
         "retrying", "retrying model request" -> AgentRunPhase.RETRYING.compactLabelResource()
         "rate limited", "rate-limited" -> AgentRunPhase.RATE_LIMITED.compactLabelResource()
@@ -205,7 +205,7 @@ fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapsho
     val needsAttention = snapshot?.phase?.needsAttention == true
     val isAnimating = active && !needsAttention && !AgclioDesign.reducedMotion
     val label = localizedWorkingStatusLabel(snapshot, stringResource(R.string.agent_working_spinner_running))
-    val foreground = workingForeground(active, snapshot?.phase)
+    val foreground = workingForeground(active, snapshot?.presentationPhase)
     val sharedPhase = AppMotion.repeatingPhase(
         isAnimating,
         AppMotion.Durations.AGENT_LABEL_SHIMMER_CYCLE,
@@ -228,7 +228,7 @@ fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapsho
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
-            imageVector = workingPhaseIcon(snapshot?.phase),
+            imageVector = workingPhaseIcon(snapshot?.presentationPhase),
             contentDescription = null,
             tint = foreground,
             modifier = Modifier
