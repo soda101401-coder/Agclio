@@ -400,21 +400,7 @@ object GitHubManager {
             }
             return emptyList()
         }
-        val script = """
-            if command -v git >/dev/null 2>&1; then echo "@@GIT 1"; else echo "@@GIT 0"; fi
-            echo "@@GITNAME ${'$'}(git config --global user.name 2>/dev/null)"
-            echo "@@GITEMAIL ${'$'}(git config --global user.email 2>/dev/null)"
-            echo "@@HELPER ${'$'}(git config --global --get-all credential.https://github.com.helper 2>/dev/null | tr '\n' ' ')"
-            command -v gh >/dev/null 2>&1 || { echo "@@NOGH"; exit 0; }
-            if version=${'$'}(gh --version 2>&1); then
-                printf '@@VER %s\n' "${'$'}(printf '%s\n' "${'$'}version" | head -1)"
-            else
-                printf '%s\n' "${'$'}version" >&2
-                exit 1
-            fi
-            if gh auth token -h $HOST >/dev/null 2>&1; then echo "@@AUTH 1"; else echo "@@AUTH 0"; fi
-            echo "@@STATUS ${'$'}(gh auth status -h $HOST --json hosts 2>/dev/null | tr -d '\n')"
-        """.trimIndent()
+        val script = GitHubStatusProbe.command(HOST)
         val result = try {
             shell(script, 30)
         } catch (cancelled: CancellationException) {
@@ -424,8 +410,7 @@ object GitHubManager {
         }
         boundTarget()
         val out = result.output
-        fun value(tag: String): String? = out.lineSequence().firstOrNull { it == "@@$tag" || it.startsWith("@@$tag ") }
-            ?.removePrefix("@@$tag")?.trim()
+        fun value(tag: String): String? = GitHubStatusProbe.field(out, tag)
         val missing = value("NOGH") != null
         val version = value("VER")?.takeIf { it.isNotBlank() }
         if (result.exitCode != 0 || value("GIT") == null || (!missing && version == null)) {
@@ -443,7 +428,7 @@ object GitHubManager {
         var authProblem: String? = null
         // `gh auth status --json` needs gh 2.57+; older versions just leave these empty
         runCatching {
-            val entry = JSONObject(value("STATUS").orEmpty()).optJSONObject("hosts")?.optJSONArray(HOST)
+            val entry = JSONObject(GitHubStatusProbe.authStatusJson(out)).optJSONObject("hosts")?.optJSONArray(HOST)
                 ?.let { arr -> (0 until arr.length()).map { arr.getJSONObject(it) } }
                 ?.let { list -> list.firstOrNull { it.optBoolean("active") } ?: list.firstOrNull() }
             if (entry != null) {
@@ -460,7 +445,7 @@ object GitHubManager {
                 gitInstalled = value("GIT") == "1",
                 gitUserName = value("GITNAME")?.takeIf { v -> v.isNotBlank() },
                 gitUserEmail = value("GITEMAIL")?.takeIf { v -> v.isNotBlank() },
-                gitCredentialHelper = value("HELPER")?.contains("auth git-credential") == true,
+                gitCredentialHelper = value("HELPER") == "1",
                 ghInstalled = ghInstalled,
                 ghVersion = version,
                 statusError = null,
