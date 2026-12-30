@@ -39,7 +39,6 @@
 ## 圆角令牌与轮廓
 
 - 圆角只由 [`AppRadii` / `AgclioDesign.radii`](../../core-designsystem/src/main/kotlin/com/agclio/theme/DesignTokens.kt) 和 [`DsSquircleShape`](../../core-designsystem/src/main/kotlin/com/agclio/ui/designsystem/DsSquircleShape.kt) 管理：普通阶梯为 `xs/sm/md/lg/xl/xxl`；分组卡外缘 `cardGroup`、浮层菜单 `popover`、底部面板 `sheet`、居中确认 `alert`、悬浮输入栏 `composer`、独立输入凹槽 `md`，不互借半径；胶囊和圆按钮保留真正的圆形或胶囊轮廓。
-- [FlClash 固定版本](https://github.com/concord-net/FlClash/tree/3bd22c49e67c1ae805a6278d102bd317435ad844) 通过 [prism_ui 固定版本](https://github.com/chen08209/prism_ui/tree/c661c8040033daac613f12e8bedae0f4d061e69f) 使用 Flutter 圆润超椭圆；Agclio 对齐其分层与连续观感，复用自身 Kotlin 曲线。
 - Snap 半屏留边时用同一连续轮廓；有设备圆角时随浮起系数平滑回到贴边物理圆弧。`AppRadii.fit` 按最短边三分之一向下选阶梯；同心内嵌用 `AppRadii.concentric` 递减半径。分组相邻行接缝为方角，不额外套卡、加底色或加行间距。
 - 底部提示卡 `DsBottomNoticeCard` 是共享 SnapSheet 的内容贴合单停驻形态：无拖拽把手、不空撑常规半屏的 9/16/90% 高度，内容溢出时原地升级正常半屏，边界见 [通知三级阅读](feedback.md#通知三级阅读)。
 
