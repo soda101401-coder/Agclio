@@ -697,12 +697,10 @@ internal fun ChatComposerArea(
         } else executionStatus,
         workspaceAction = if (showBottomWorkspace) {
             {
-                val activeLocalWsPath = if(state.currentConv?.isCloud == true || !com.agclio.data.preferences.AuthPreferences.currentRemoteMode) null else state.currentConv
-                    ?.takeIf { !it.isCloud }
-                    ?.workspaceUri
-                    ?.removePrefix("file://")
-                    ?.takeIf { it.startsWith("/") }
-                    ?: com.agclio.data.daemon.IdeDaemonManager.activeProject.value?.path?.takeIf { it.startsWith("/") }
+                val activeLocalWsPath = workspaceGitTargetPath(
+                    com.agclio.data.preferences.AuthPreferences.currentRemoteMode, state.currentConv?.isCloud == true,
+                    localProject?.path, state.currentConv?.workspaceUri,
+                )
                 ChatComposerWorkspaceControl(
                     workspaceExpanded = workspaceExpanded,
                     workspaceTab = workspaceTab,

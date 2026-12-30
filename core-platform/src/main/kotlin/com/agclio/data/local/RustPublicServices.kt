@@ -34,6 +34,14 @@ object RustPublicServices {
     /** A passive session read may reuse this owner, never start its replacement. */
     data class ExistingSessionHost(val generation: String)
     object GitRequest
+    private val gitBindingMemo = GitRuntimeBindingMemo()
+    private data class GitBindingStamp(val host: String, val generation: String)
+
+    /** A conflict may mean another process replaced the current Git binding. */
+    fun onGitBindingConflict(request: Request) {
+        val stamp = request.tag(GitBindingStamp::class.java) ?: return
+        runBlocking(Dispatchers.IO) { gitBindingMemo.invalidate(stamp.host, stamp.generation) }
+    }
     data class GitConnection(val scope: String, val runtimeId: String? = null)
     fun gitConnectionScope(runtimeId: String? = null): String {
         val connection = editorConnectionScope()
@@ -954,7 +962,9 @@ object RustPublicServices {
                     builder.header("X-Agclio-Git-Clone-Selection",
                         capturedCloneSelection.put("owner_generation", session.generation).toString())
                 }
-                val generation = session.call("/api/local/git/bind", payload).getString("generation")
+                val generation = gitBindingMemo.resolve(session.generation, sha256Hex(payload.toString())) {
+                    session.call("/api/local/git/bind", payload).getString("generation")
+                }
                 validateGitConnection(request)
                 session to generation
             }
@@ -967,6 +977,7 @@ object RustPublicServices {
             .removeHeader("Host").removeHeader(AuthPreferences.currentFramedHeader)
             .removeHeader("Authorization").removeHeader("Cookie")
             .header(session.authHeaderName, "1")
-            .header("X-Agclio-Git-Generation", generation).build()
+            .header("X-Agclio-Git-Generation", generation)
+            .tag(GitBindingStamp::class.java, GitBindingStamp(session.generation, generation)).build()
     }
 }

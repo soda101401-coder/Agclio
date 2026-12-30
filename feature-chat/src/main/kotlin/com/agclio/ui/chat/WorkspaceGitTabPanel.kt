@@ -32,9 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,33 +43,29 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-/** Show the last confirmed owner snapshot immediately and start a refresh on workspace entry. */
+/** Show the last confirmed owner snapshot and read Git only on explicit Git-tab entry. */
 @Composable
 internal fun rememberWorkspaceGitPreview(
     workspacePath: String,
-    runtimeId: String?,
-    expanded: Boolean,
+    visible: Boolean,
 ): Result<GitRepoSnapshot>? {
     val context = LocalContext.current
     val runtimeFlow = remember(context) { RuntimeEnvironments.observeCurrent(context) }
     val selectedRuntime by runtimeFlow.collectAsStateWithLifecycle<RuntimeEnvironment?>(initialValue = remember(context) { RuntimeEnvironments.current(context) })
     val executorRevision by com.agclio.data.local.LinuxEnvironmentManager.executorChanges.collectAsStateWithLifecycle()
-    val remote = com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint()
-    val runtime = remember(context, selectedRuntime, runtimeId, executorRevision, remote) {
-        if (remote) selectedRuntime else runtimeId?.let { RuntimeEnvironments.byId(context, it) }
-    }
+    // A public workspace Git read uses the selected host environment, not the
+    // current native model session. The projection still includes the real owner.
+    val runtime = selectedRuntime
     val owner = runtime?.let { WorkspaceGitRepository.projectionOwner(context, workspacePath, it) }
     val state = if (owner != null) androidx.compose.runtime.key(owner) {
         val current by remember(owner) { WorkspaceGitRepository.projection.observe(owner) }
             .collectAsStateWithLifecycle(initialValue = WorkspaceGitRepository.projection.states.value[owner])
         current
     } else null
-    var requestedOwner by remember { mutableStateOf<com.agclio.data.git.GitProjectionOwner?>(null) }
-    LaunchedEffect(owner, expanded) {
+    LaunchedEffect(owner, visible, executorRevision) {
+        if (!visible) return@LaunchedEffect
         val boundRuntime = runtime ?: return@LaunchedEffect
         val boundOwner = owner ?: return@LaunchedEffect
-        if (!expanded && requestedOwner == boundOwner) return@LaunchedEffect
-        requestedOwner = boundOwner
         WorkspaceGitRepository.refreshProjection(context, workspacePath, boundRuntime, owner = boundOwner)
     }
     return state?.snapshot?.let { Result.success(it) } ?: state?.error?.let { Result.failure(it) }

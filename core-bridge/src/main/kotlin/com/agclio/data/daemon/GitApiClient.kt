@@ -127,10 +127,12 @@ object GitApiClient {
                         val tagged = chain.request().newBuilder()
                             .tag(com.agclio.data.local.RustPublicServices.GitRequest::class.java,
                                 com.agclio.data.local.RustPublicServices.GitRequest).build()
-                        if (com.agclio.data.local.RustPublicServices.active()) {
+                        val response = if (com.agclio.data.local.RustPublicServices.active()) {
                             val seconds = if (tagged.url.encodedPath in setOf("/api/git/push", "/api/git/pull")) 620 else 110
                             chain.withReadTimeout(seconds, TimeUnit.SECONDS).proceed(tagged)
                         } else chain.proceed(tagged)
+                        if (response.code == 409) com.agclio.data.local.RustPublicServices.onGitBindingConflict(response.request)
+                        response
                     })
                 }.build().also {
                     cachedClientBase = base
@@ -151,7 +153,9 @@ object GitApiClient {
                         com.agclio.data.local.RustPublicServices.GitRequest).build()
                 val routed = com.agclio.data.local.RustPublicServices.route(request)
                     ?: throw java.io.IOException("运行环境已切换，请重新发起 Git 操作。")
-                chain.proceed(routed)
+                chain.proceed(routed).also { response ->
+                    if (response.code == 409) com.agclio.data.local.RustPublicServices.onGitBindingConflict(response.request)
+                }
             }.build()
     }
 

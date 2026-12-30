@@ -313,8 +313,8 @@ object LocalServerManager {
     fun initializeRustHost(context: Context) = initializeRustHostImpl(context)
 
     /** Await the same host for native provider operations, including explicit cold starts. */
-    suspend fun ensureRustHost(context: Context): RustLocalBridge.Session =
-        ensureRustHostImpl(context)
+    suspend fun ensureRustHost(context: Context, userInitiated: Boolean = false): RustLocalBridge.Session =
+        ensureRustHostImpl(context, userInitiated = userInitiated)
 
     suspend fun prepareLocalChatHost(context: Context) {
         if (ownsAgyHub()) ensureRustHostImpl(context, userInitiated = true)

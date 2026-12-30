@@ -565,14 +565,13 @@ internal fun ChatTopBarWorkspaceButton(
     val keyboardController = LocalSoftwareKeyboardController.current
     var expanded by remember { mutableStateOf(false) }
     val workspaceTrigger = rememberDsPopupTriggerState()
-    val showGitTab = !activeLocalWorkspacePath.isNullOrBlank() && ((showLocalRuntime && workspaceRuntimeId != null) || (com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint() && com.agclio.data.local.RustPublicServices.hasSharedBridgeCapability("workspace-worktrees-v1")))
+    val showGitTab = !activeLocalWorkspacePath.isNullOrBlank() && (showLocalRuntime || (com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint() && com.agclio.data.local.RustPublicServices.hasSharedBridgeCapability("workspace-worktrees-v1")))
     var activeTab by remember(showLocalRuntime, showGitTab) { mutableStateOf(WorkspacePopoverTab.PROJECTS) }
     val reducedMotion = AgclioDesign.reducedMotion
     val gitPreview = if (showGitTab) {
         rememberWorkspaceGitPreview(
             workspacePath = activeLocalWorkspacePath.orEmpty(),
-            runtimeId = workspaceRuntimeId,
-            expanded = expanded,
+            visible = expanded && activeTab == WorkspacePopoverTab.GIT,
         )
     } else null
 

@@ -19,11 +19,13 @@ object WorkspaceWorktreesClient {
         val profile=if(remote)"default" else AgentPersistentStorage.activeProfile(context);val revision=LinuxEnvironmentManager.executorChanges.value
         fun selected()=scope==RustPublicServices.sharedBridgeScope()&&remote==AuthPreferences.isRemoteEndpoint()&&(if(remote)base==AuthPreferences.currentBridgeHttpUrl.trimEnd('/')else profile==AgentPersistentStorage.activeProfile(context)&&revision==LinuxEnvironmentManager.executorChanges.value&&RuntimeEnvironments.byId(context,runtime.id)?.identity==runtime.identity)
         check(selected()){"Workspace connection changed"}
-        if(!remote)LocalServerManager.prepareLocalChatHost(context)
-        val generation=if(remote)null else LocalServerManager.rustHostConnection().generation
-        fun current()=selected()&&(remote||generation!=null&&generation==LocalServerManager.rustHostConnection().generation)
+        // This is a public Git operation, not a model or chat startup.
+        val host=if(remote)null else LocalServerManager.ensureRustHost(context,userInitiated=true)
+        fun current()=selected()&&(remote||host?.let { it.isAlive && LocalServerManager.rustHostConnection().generation==it.generation }==true)
         val data=buildJsonObject{put("operation",operation);put("project",project);put("profile",profile);if(!remote)put("runtimeId",runtime.id);branch?.let{put("branch",it)};path?.let{put("path",it)};repositoryId?.let{put("repositoryId",it)};expectedHead?.let{put("expectedHead",it)};expectedBinding?.let{put("expectedBinding",it)};expectedStaged?.let{put("expectedStaged",it)};expectedUntracked?.let{put("expectedUntracked",it)};message?.let{put("message",it)};push?.let{put("push",it)};editMode?.let{put("editMode",it)};editAction?.let{put("editAction",it)};hunkIndex?.let{put("hunkIndex",it)};expectedDiff?.let{put("expectedDiff",it)};stagedOnly?.let{put("stagedOnly",it)}}
-        val req=Request.Builder().url("$base/api/v2/workspaces/worktrees").header(AgclioV2ServicesClient.PROFILE_HEADER,profile).post(data.toString().toRequestBody("application/json".toMediaType())).build()
+        val req=Request.Builder().url("$base/api/v2/workspaces/worktrees").header(AgclioV2ServicesClient.PROFILE_HEADER,profile)
+            .apply { host?.let { tag(RustPublicServices.ExistingSessionHost::class.java,RustPublicServices.ExistingSessionHost(it.generation)) } }
+            .post(data.toString().toRequestBody("application/json".toMediaType())).build()
         check(current()){"Workspace connection changed"};val exact=RustPublicServices.routeSharedBridge(req,scope,"workspace-worktrees-v1");check(current()){"Workspace connection changed"}
         http.newCall(exact).execute().use{response->
             val raw=SessionRuntimeJson.parseToJsonElement(response.body?.string().orEmpty()).jsonObject

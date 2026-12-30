@@ -121,6 +121,7 @@ internal fun ChatTopBar(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val localProject by com.agclio.data.daemon.IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
     var recentVisited by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     LaunchedEffect(currentConv?.id) {
         currentConv?.id?.takeIf { it.isNotBlank() }?.let { id ->
@@ -190,7 +191,6 @@ internal fun ChatTopBar(
             val selectProjectLabel = stringResource(R.string.project_sidebar_select_project)
             val codexCloudCatalog = rememberCodexCloudCatalog(currentConv?.isCloud == true &&
                 currentConv.agent == com.agclio.domain.model.AgentKind.CODEX)
-            val localProject by com.agclio.data.daemon.IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
             val displayedProjectName = remember(localProject, currentConv?.workspaceUri, isChatStarted, currentConv?.isCloud, currentConv?.cloudProjectId, currentConv?.agent, cloudProjects, cloudLabel, workspaceLabel, outsideLabel, selectProjectLabel, codexCloudCatalog) {
                 val convUri = currentConv?.workspaceUri
                 if (currentConv?.isCloud == true && currentConv.agent == com.agclio.domain.model.AgentKind.CODEX) {
@@ -457,12 +457,10 @@ internal fun ChatTopBar(
                         val configuration = androidx.compose.ui.platform.LocalConfiguration.current
                         val panelHeight = (configuration.screenHeightDp.dp * 0.55f).coerceAtMost(420.dp)
                         val panelWidth = (configuration.screenWidthDp.dp - 24.dp).coerceIn(1.dp, 400.dp)
-                        val activeLocalWsPath = if(currentConv?.isCloud == true || !AuthPreferences.currentRemoteMode) null else currentConv
-                            ?.takeIf { !it.isCloud }
-                            ?.workspaceUri
-                            ?.removePrefix("file://")
-                            ?.takeIf { it.startsWith("/") }
-                            ?: com.agclio.data.daemon.IdeDaemonManager.activeProject.value?.path?.takeIf { it.startsWith("/") }
+                        val activeLocalWsPath = workspaceGitTargetPath(
+                            AuthPreferences.currentRemoteMode, currentConv?.isCloud == true,
+                            localProject?.path, currentConv?.workspaceUri,
+                        )
                         ChatTopBarWorkspaceButton(
                             topControlBase = topControlBase,
                             topControlBorder = topControlBorder,

@@ -219,7 +219,7 @@ internal fun ChatComposerWorkspaceControl(
     var openedFromDot by remember { mutableStateOf(false) }
     val workspaceTrigger = rememberDsFluidPopupTrigger()
     val fluidAnimation = isJellyPopupMotionEnabled()
-    val showGitTab = !activeLocalWorkspacePath.isNullOrBlank() && ((showLocalRuntime && workspaceRuntimeId != null) || (com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint() && com.agclio.data.local.RustPublicServices.hasSharedBridgeCapability("workspace-worktrees-v1")))
+    val showGitTab = !activeLocalWorkspacePath.isNullOrBlank() && (showLocalRuntime || (com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint() && com.agclio.data.local.RustPublicServices.hasSharedBridgeCapability("workspace-worktrees-v1")))
     val activeTab = if ((workspaceTab == WorkspacePopoverTab.GIT && !showGitTab) ||
         (workspaceTab == WorkspacePopoverTab.RUNTIME && !showLocalRuntime)) {
         WorkspacePopoverTab.PROJECTS
@@ -239,8 +239,7 @@ internal fun ChatComposerWorkspaceControl(
     val gitPreview = if (showGitTab) {
         rememberWorkspaceGitPreview(
             workspacePath = activeLocalWorkspacePath.orEmpty(),
-            runtimeId = workspaceRuntimeId,
-            expanded = workspaceExpanded,
+            visible = workspaceExpanded && activeTab == WorkspacePopoverTab.GIT,
         )
     } else null
     val capsuleOverlayAlphaState = animateFloatAsState(

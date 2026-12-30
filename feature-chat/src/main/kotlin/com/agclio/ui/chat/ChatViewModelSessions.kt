@@ -115,29 +115,35 @@ internal fun ChatViewModel.selectChatWorkspaceImpl(project: com.agclio.data.daem
 }
 
 
-/** An existing native session keeps its original cwd; switching worktree creates a new draft. */
-internal fun ChatViewModel.selectVerifiedWorktree(project:com.agclio.data.daemon.ProjectItem,runtimeId:String):Boolean{
-    val app=getApplication<Application>()
-    if(!AuthPreferences.isRemoteEndpoint() && com.agclio.data.local.RuntimeEnvironments.current(app).id!=runtimeId){
+/**
+ * Choosing a verified Git worktree is an explicit execution-directory intent,
+ * unlike selecting an ordinary project for browsing. Never move an active
+ * native session: reuse an unsent draft, or start a separate native draft.
+ */
+internal fun ChatViewModel.selectVerifiedWorktree(project: com.agclio.data.daemon.ProjectItem, runtimeId: String): Boolean {
+    val app = getApplication<Application>()
+    if (!AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(app).id != runtimeId) {
         agentUiHooks.onErrorMessage(app.getString(R.string.workspace_worktree_select_runtime_first))
         return false
     }
-    if (!AuthPreferences.isRemoteEndpoint()) {
-        com.agclio.data.daemon.IdeDaemonManager.setActiveProject(project, register = true)
-        return true
-    }
-    val previous=store.currentConversation.value
-    val rust=previous?.let(backendRegistry::rustBackendFor)
-    if(previous?.readOnly==true)return false
-    if(previous!=null&&rust!=null&&!rust.isDraft(previous.id)&&RuntimeEnvironments.workspaceIdentityPath(app, previous.workspaceUri)!=RuntimeEnvironments.workspaceIdentityPath(app, project.path)){
-        saveCurrentAttachments();clearPendingThreadContexts();restoreAttachmentsFor(null)
+    if (store.currentConversation.value == null) startNewChat()
+    val previous = store.currentConversation.value?.takeUnless { it.readOnly || it.isCloud } ?: return false
+    val rust = backendRegistry.rustBackendFor(previous) ?: return false
+    val desired = RuntimeEnvironments.workspaceIdentityPath(app, project.path)
+    val current = RuntimeEnvironments.workspaceIdentityPath(app, previous.workingDirectory ?: previous.workspaceUri)
+    if (rust.isDraft(previous.id)) {
+        if (!rust.selectDraftWorkspace(previous.id, project.path)) return false
+    } else if (current != desired) {
+        saveCurrentAttachments()
+        clearPendingThreadContexts()
+        restoreAttachmentsFor(null)
         backendRegistry.detachAllExceptProvider(rust.provider)
-        rust.startNewDraft(workspace=project.path,acpProvider=previous.acpProvider,modelId=previous.modelId)
-        com.agclio.data.daemon.IdeDaemonManager.setActiveProject(project, register = true)
-        return true
+        rust.startNewDraft(workspace = project.path, acpProvider = previous.acpProvider, modelId = previous.modelId)
     }
-    return selectChatWorkspace(project)
+    com.agclio.data.daemon.IdeDaemonManager.setActiveProject(project, register = true)
+    return true
 }
+
 
 internal fun ChatViewModel.startNewChatDefaultImpl() {
     startNewChat(newChatAgent.value.takeIf { it in enabledAgents.value }

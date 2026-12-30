@@ -49,10 +49,12 @@ private fun ChatViewModel.chatActionTarget(
         val remote=AuthPreferences.isRemoteEndpoint()
         if(remote&&!com.agclio.data.local.RustPublicServices.hasSharedBridgeCapability("workspace-worktrees-v1"))return null
         fun appPath(raw:String?):String=if(remote)raw.orEmpty().removePrefix("file://").trimEnd('/') else RuntimeEnvironments.appWorkspacePath(app,raw)
-        val workspace = appPath(chat?.workspaceUri).ifBlank { appPath(IdeDaemonManager.activeProject.value?.path) }
+        val workspace = appPath(workspaceGitTargetPath(
+            remote, conversation?.isCloud == true, IdeDaemonManager.activeProject.value?.path, chat?.workspaceUri,
+        ))
         if (workspace.isBlank() || appPath(gitPath) != workspace) return null
-        val runtimeId = if (remote || conversation == null) RuntimeEnvironments.current(app).id
-            else workspaceRuntimeId(conversation) ?: return null
+        // Shared Git belongs to the selected host, not a native chat process.
+        val runtimeId = RuntimeEnvironments.current(app).id
         if (RuntimeEnvironments.byId(app, runtimeId) == null) return null
         ChatActionTarget(chat, destination, ChatActionTarget.GitRuntime(
             runtimeId, LinuxEnvironmentManager.executorChanges.value, gitPath,
