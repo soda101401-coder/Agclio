@@ -186,21 +186,24 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
         var virtual: VirtualDisplay? = null
         val death = IBinder.DeathRecipient { synchronized(lock) { if (active?.owner == owner) releaseLocked() } }
         var linked = false
+        var stage = "owner"
         try {
             check(active == null) { "An independent display is already owned by this service." }
             check(surface.isValid && width > 0 && height > 0 && density > 0)
+            stage = "shell context"
             val host = shellContext()
-            check(isUnlocked(host)) { "Unlock the phone before using an independent display." }
-            check(host.packageManager.hasSystemFeature(PackageManager.FEATURE_ACTIVITIES_ON_SECONDARY_DISPLAYS)) {
-                "Android does not support activities on secondary displays."
-            }
+            stage = "screen state"
+            verifyOwnerUnlocked(owner)
+            stage = "trusted display permission"
             // This is an existing system grant, never requested, manufactured, or bypassed.
             if (host.checkSelfPermission("android.permission.ADD_TRUSTED_DISPLAY") != PackageManager.PERMISSION_GRANTED) {
                 throw SecurityException("The authorized shell does not have Android's trusted display permission.")
             }
+            stage = "display policy"
             val policy = IndependentDisplayPolicy.resolve()
             owner.linkToDeath(death, 0)
             linked = true
+            stage = "virtual display"
             val manager = requireNotNull(host.getSystemService(DisplayManager::class.java))
             virtual = requireNotNull(manager.createVirtualDisplay(
                 "Agclio-independent", width, height, density, surface, policy.creationFlags,
@@ -210,8 +213,10 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
                     }
                 }, Handler(Looper.getMainLooper()),
             )) { "Android refused to create an independent display." }
+            stage = "isolation verification"
             policy.verify(virtual.display)
-            check(owner.isBinderAlive && isUnlocked(host)) { "Independent display authorization ended." }
+            stage = "owner screen state"
+            verifyOwnerUnlocked(owner)
             audioHost = host
             audioExecutor.execute {
                 val loaded = DisplayAudioJournal.load(owner)
@@ -226,13 +231,18 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
             runCatching { virtual?.release() }
             runCatching { surface.release() }
             if (linked) runCatching { owner.unlinkToDeath(death, 0) }
-            throw failure
+            Log.w("AndroidPhoneHost", "Independent display creation failed at $stage", failure)
+            throw IllegalStateException("Independent display creation failed at $stage: ${failure.message ?: failure.javaClass.simpleName}", failure)
         }
+    }
+
+    private fun verifyOwnerUnlocked(owner: IBinder) {
+        verifyDisplayOwnerUnlocked({ owner.isBinderAlive }) { DisplayAudioJournal.readUnlocked(owner) }
     }
 
     private fun launch(current: OwnedDisplay, target: ComponentName) {
         val context = current.host
-        check(current.owner.isBinderAlive && isUnlocked(context)) { "Independent display authorization ended." }
+        verifyOwnerUnlocked(current.owner)
         check(current.display.display.isValid) { "Android removed the independent display." }
         val id = current.display.display.displayId
         val start = SystemClock.elapsedRealtime()
@@ -256,7 +266,7 @@ class ShizukuBackgroundDisplayService(private val appContext: Context) : Binder(
 
     private fun injectKey(current: OwnedDisplay, keyCode: Int) {
         val context = current.host
-        check(current.owner.isBinderAlive && isUnlocked(context)) { "Independent display authorization ended." }
+        verifyOwnerUnlocked(current.owner)
         check(current.display.display.isValid) { "Android removed the independent display." }
         val displayId = current.display.display.displayId
         check(displayId != Display.DEFAULT_DISPLAY && keyCode > KeyEvent.KEYCODE_UNKNOWN) {

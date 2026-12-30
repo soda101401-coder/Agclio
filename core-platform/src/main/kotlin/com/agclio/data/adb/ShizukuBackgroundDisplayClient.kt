@@ -14,7 +14,7 @@ internal class ShizukuBackgroundDisplayClient(
     context: Context,
     private val onLost: () -> Unit,
 ) {
-    private val session = ShizukuUserServiceSession(context, ShizukuBackgroundDisplayService::class.java, "background_display")
+    private val session = ShizukuUserServiceSession(context, ShizukuBackgroundDisplayService::class.java, "background_display", serviceVersion = 3)
     private val owner = DisplayAudioJournal(context)
     private val death = IBinder.DeathRecipient { onLost() }
     @Volatile private var remote: IBinder? = null

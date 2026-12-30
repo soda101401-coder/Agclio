@@ -150,7 +150,7 @@ object AndroidAutomation {
         notReadyMessage(context)?.let { return error(it) }
         val svc = AutomationAccessibilityService.instance ?: return error(notReadyMessage(context) ?: "Accessibility service not running")
         if (currentAutomaticRead != null && name != "android_get_ui_tree") return error("Read capability only.")
-        val foregroundAdmitted = com.agclio.data.automation.background.ExperimentalPhoneAutomation.foregroundScope(admitted) ?: return error("Independent display selected; use its scoped phone connection.")
+        val foregroundAdmitted = com.agclio.data.automation.background.ExperimentalPhoneAutomation.foregroundScope(admitted) ?: return error("Independent display selected; this connection cannot operate it. Use its scoped phone connection if supported; otherwise stop and report the limitation. Do not substitute shell, ADB, Shizuku input or main-screen actions.")
         return try {
             AutomationControl.execute(svc, name, foregroundAdmitted) { checkActive, generation ->
                 if (name == "android_batch") return@execute prepareBatch(svc, args, generation, foregroundAdmitted).execute()

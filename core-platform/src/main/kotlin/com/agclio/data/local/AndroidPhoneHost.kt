@@ -144,33 +144,22 @@ private suspend fun executePhone(
     fun ownerAdmitted() = live() && RuntimeBridgeHooks.selectedPhoneFocus() === focus && focus?.invoke(owner) == true
     fun admitted() = ownerAdmitted() && ExperimentalPhoneSession.modeGeneration == mode
     var jpeg: ByteArray? = null
-    val result = try {
-        check(request.getString("profile") == profile &&
-            request.getString("kind") == "androidPhone" && turn.isNotBlank() && admitted())
-        val readScope = if (tool == "android_get_ui_tree") {
-            val epoch = checkNotNull(AutomationControl.automaticUiReadGeneration(context))
-            val checkRead = { admitted() && AutomationControl.automaticUiReadGeneration(context) == epoch }
-            checkRead
-        } else null
-        check(displayTurns.bind(displayOwner, mode)) { "Display mode changed for this turn." }
-        val arguments = intent.getJSONObject("args")
-        (if (experimental) {
-            val display = ExperimentalPhoneSession.current()
-            if (display == null) ExperimentalPhoneAutomation.unavailable()
-            else ExperimentalPhoneAutomation.call(context, tool, arguments, displayOwner, display, ::admitted) { jpeg = it }
-        } else AndroidAutomation.call(context, tool, arguments, readScope, ::admitted) { jpeg = it })
-            .also {
-                // Native launch failure can revoke its display generation. Preserve that real
-                // error for the still-authorized owner, never a result from a stale display.
-                check(if (experimental && it.optBoolean("isError")) ownerAdmitted() else admitted())
-            }
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (_: Exception) {
-        jpeg = null
-        JSONObject().put("isError", true).put("content", JSONArray().put(JSONObject()
-            .put("type", "text").put("text", "Phone scope changed or outcome unknown. Stop and do not replay.")))
-    }
+    val result = executePhoneTool(
+        requestMatches = { request.getString("profile") == profile &&
+            request.getString("kind") == "androidPhone" && turn.isNotBlank() },
+        tool = tool, experimental = experimental,
+        ownerAdmitted = ::ownerAdmitted, admitted = ::admitted,
+        currentDisplay = ExperimentalPhoneSession::current,
+        unavailable = ExperimentalPhoneAutomation::unavailable,
+        readEpoch = { AutomationControl.automaticUiReadGeneration(context) },
+        bindDisplay = { displayTurns.bind(displayOwner, mode) },
+        secondary = { display ->
+            ExperimentalPhoneAutomation.call(context, tool, intent.getJSONObject("args"), displayOwner, display, ::admitted) { jpeg = it }
+        },
+        foreground = { readScope ->
+            AndroidAutomation.call(context, tool, intent.getJSONObject("args"), readScope, ::admitted) { jpeg = it }
+        },
+    )
     if (!live()) return false
     val header = result.put("id", id).toString()
     val image = jpeg?.takeUnless { result.optBoolean("isError") }
@@ -180,4 +169,50 @@ private suspend fun executePhone(
     }
     Log.d(TAG, "hostMs=${SystemClock.elapsedRealtime() - start} jpegBytes=${image?.size ?: 0} sent=$sent")
     return sent
+}
+
+/** Distinguish an unavailable screen before dispatch from an unconfirmed dispatched call.
+ * The authenticated socket and selected host owner must still agree for every receipt.
+ */
+internal suspend fun executePhoneTool(
+    requestMatches: () -> Boolean, tool: String, experimental: Boolean,
+    ownerAdmitted: () -> Boolean, admitted: () -> Boolean,
+    currentDisplay: () -> ExperimentalPhoneSession.Scope?, unavailable: () -> JSONObject,
+    readEpoch: () -> Long?, bindDisplay: () -> Boolean,
+    secondary: suspend (ExperimentalPhoneSession.Scope) -> JSONObject,
+    foreground: suspend ((() -> Boolean)?) -> JSONObject,
+): JSONObject {
+    fun failed(message: String) = JSONObject().put("isError", true).put("content",
+        JSONArray().put(JSONObject().put("type", "text").put("text", message)))
+    var dispatched = false
+    val unknown = "Phone scope changed or outcome unknown. Stop and do not replay."
+    return try {
+        if (!requestMatches()) return failed("Phone request scope is invalid. No action was dispatched.")
+        if (!ownerAdmitted()) return failed("Phone control owner is no longer active. No action was dispatched.")
+        if (!admitted()) return failed("Phone display mode changed. No action was dispatched.")
+        // Startup failures already carry the native display error. Do not make this
+        // depend on a main-screen read epoch or bind a turn that did not dispatch.
+        val display = if (experimental) currentDisplay() else null
+        if (experimental && display == null) {
+            val result = unavailable()
+            return if (ownerAdmitted()) result else failed("Phone control owner is no longer active. No action was dispatched.")
+        }
+        val readScope: (() -> Boolean)? = if (!experimental && tool == "android_get_ui_tree") {
+            val epoch = readEpoch() ?: return failed("Automatic foreground UI access is unavailable. Unlock the phone and check Phone Control. No action was dispatched.")
+            val checkRead = { admitted() && readEpoch() == epoch }
+            checkRead
+        } else null
+        if (!admitted()) return failed("Phone scope changed before dispatch. No action was dispatched.")
+        if (!bindDisplay()) return failed("Display mode changed for this turn. No action was dispatched.")
+        dispatched = true
+        val result = if (display != null) secondary(display) else foreground(readScope)
+        // Native launch failure can revoke its display generation. Preserve that real
+        // error only for the still-authorized owner; never publish a stale success.
+        if (if (experimental && result.optBoolean("isError")) ownerAdmitted() else admitted()) result
+        else failed(unknown)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        failed(if (dispatched) unknown else "Phone request could not be prepared. No action was dispatched.")
+    }
 }

@@ -26,11 +26,12 @@ internal class ShizukuUserServiceSession(
     context: Context,
     service: Class<*>,
     tag: String,
+    serviceVersion: Int = 2,
 ) {
     private val args = Shizuku.UserServiceArgs(ComponentName(context.applicationContext, service))
         .tag(tag)
         // v2 uses the com.agclio private Binder descriptors; recreate older service instances.
-        .version(2)
+        .version(serviceVersion)
         .processNameSuffix(tag)
         .daemon(false)
     private val mutex = Mutex()

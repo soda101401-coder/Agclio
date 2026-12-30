@@ -499,7 +499,8 @@ class AndroidLocalBridgeServer private constructor() {
             "initialize" -> {
                 val result = JSONObject().apply {
                     put("protocolVersion", "2024-11-05")
-                    if (endpoint == McpEndpoint.ANDROID) put("instructions", com.agclio.data.automation.AndroidAutomation.INSTRUCTIONS)
+                    if (endpoint == McpEndpoint.ANDROID) put("instructions",
+                        AndroidAutomationMcpPreset.legacyInstructions(com.agclio.data.automation.AndroidAutomation.INSTRUCTIONS))
                     LocalMcpRegistry.providerFor(endpoint)?.instructions(appContext)?.takeIf { it.isNotBlank() }?.let {
                         put("instructions", it)
                     }
@@ -552,7 +553,14 @@ class AndroidLocalBridgeServer private constructor() {
     }
 
     // Built-in schemas are static. Keep provider-supplied catalogs live.
-    private val phoneCatalog by lazy { com.agclio.data.automation.AndroidAutomation.tools() }
+    private val phoneCatalog by lazy {
+        com.agclio.data.automation.AndroidAutomation.tools().apply {
+            for (i in 0 until length()) {
+                val spec = getJSONObject(i)
+                spec.put("description", AndroidAutomationMcpPreset.legacyToolDescription(spec.optString("description")))
+            }
+        }
+    }
 
     private suspend fun getMcpToolsList(endpoint: McpEndpoint): JSONArray {
         LocalMcpRegistry.providerFor(endpoint)?.let { return it.tools(appContext!!) }

@@ -17,6 +17,12 @@ class AndroidAutomationMcpPreset private constructor(
         const val SERVER = "android_automation_mcp"
         const val DEVICE_HEADER = "X-Device-Id"
         internal const val PATH = "/android"
+        internal const val LEGACY_DISPLAY_NOTICE = "This compatibility MCP controls the main display only. It does not support the independent display. If independent mode is selected, stop and report the limitation. Never substitute shell, ADB, Shizuku input, or main-screen actions."
+
+        internal fun legacyInstructions(sharedInstructions: String): String =
+            LEGACY_DISPLAY_NOTICE + "\n" + sharedInstructions.replace(" (required first when the secondary display is empty)", "")
+
+        internal fun legacyToolDescription(description: String): String = "Main-display compatibility only. $description"
         private val localUrl = Regex("""http://127\.0\.0\.1:[1-9][0-9]{0,4}$PATH""")
 
         fun isAppPreset(url: String, headers: Map<String, String>): Boolean =

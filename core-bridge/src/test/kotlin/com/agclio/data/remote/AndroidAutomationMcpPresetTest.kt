@@ -18,6 +18,18 @@ class AndroidAutomationMcpPresetTest {
         assertEquals("http://127.0.0.1:20817/android", preset.url)
         assertEquals(mapOf("X-Device-Id" to "fixture-device"), preset.headers)
     }
+    @Test fun legacyDiscoveryDoesNotAdvertiseIndependentDisplayOrSuggestFallback() {
+        val shared = com.agclio.data.automation.AndroidAutomation.INSTRUCTIONS
+        val legacy = AndroidAutomationMcpPreset.legacyInstructions(shared)
+        assertTrue(legacy.contains("main display only"))
+        assertTrue(legacy.contains("does not support the independent display"))
+        assertTrue(legacy.contains("Never substitute shell, ADB, Shizuku input, or main-screen actions"))
+        assertFalse(legacy.contains("required first when the secondary display is empty"))
+        assertTrue(shared.contains("required first when the secondary display is empty"))
+        val desc = "Screenshot of the selected display as an image."
+        assertEquals("Main-display compatibility only. $desc", AndroidAutomationMcpPreset.legacyToolDescription(desc))
+    }
+
     @Test fun oldPresetMustBelongToThisPhone() {
         val live = requireNotNull(AndroidAutomationMcpPreset.forListener(20817, "fixture-device"))
         val oldUrl = "http://127.0.0.1:20816/android"
