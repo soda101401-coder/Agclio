@@ -56,6 +56,10 @@ impl Auth {
         })
     }
 
+    pub(crate) fn header_name(&self) -> &HeaderName {
+        &self.header
+    }
+
     pub(crate) fn hub_token(&self) -> &str {
         &self.header.as_str()[4..16]
     }

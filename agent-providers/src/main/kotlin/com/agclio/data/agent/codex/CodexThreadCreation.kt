@@ -6,16 +6,7 @@ import com.agclio.data.agent.opencode.obj
 import com.agclio.data.agent.opencode.str
 import com.agclio.data.local.RustCodexRuntime
 import com.agclio.domain.model.Conversation
-import android.content.Context
 import android.util.Log
-import com.agclio.data.agent.extensions.AGCLIO_VIDEO_MCP_NAME
-import com.agclio.data.agent.extensions.reconcileLocalVideoMcp
-import com.agclio.data.agent.extensions.videoMcpConfig
-import com.agclio.data.preferences.AuthPreferences
-import com.agclio.domain.model.AgentKind
-import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -70,9 +61,6 @@ internal suspend fun CodexSessionFacade.createThread(
         }
         ensureNovelMemoryMcpAttached(newSessionBinding).onFailure {
             Log.w("CodexSessionFacade", "Unable to attach novel memory MCP", it)
-        }
-        ensureVideoMcpAttached(newSessionBinding, cwd).onFailure {
-            Log.w("CodexSessionFacade", "Unable to attach video studio MCP", it)
         }
         null
     }
@@ -180,48 +168,3 @@ internal suspend fun CodexSessionFacade.ensureNovelMemoryMcpAttached(binding: Ru
         },
     )
 }
-
-internal suspend fun CodexSessionFacade.ensureVideoMcpAttached(
-    binding: RustCodexRuntime.Binding?,
-    cwd: String? = null,
-): Result<Boolean> = if (binding == null) Result.success(false)
-else client.ensureVideoMcpAttached(application, binding, cwd)
-
-/** Ordinary chat and a cold Dot WORK session reconcile the same native video MCP. */
-internal suspend fun CodexBridgeClient.ensureVideoMcpAttached(
-    context: Context,
-    binding: RustCodexRuntime.Binding,
-    cwd: String?,
-): Result<Boolean> = runCatching {
-    if (AuthPreferences.isRemoteEndpoint()) return@runCatching false
-    val verify = {
-        check(RustCodexRuntime.isActiveBinding(context, binding)) { "Codex MCP owner changed" }
-    }
-    val serverName = AGCLIO_VIDEO_MCP_NAME
-    val config = nativeMcpConfig(binding, "mcp/config/read", buildJsonObject {
-        cwd?.let { put("cwd", it) }
-        put("includeUser", true)
-    }, verify).obj()
-    val effective = config.o("effective") ?: error("Codex returned no MCP configuration")
-    val existing = effective[serverName] as? JsonObject
-    val saved = config.o("user")?.get(serverName) as? JsonObject
-    // Do not replace a server that this user's config layer does not own.
-    if (serverName in effective && saved == null) return@runCatching false
-    reconcileLocalVideoMcp(
-        context = context,
-        agent = AgentKind.CODEX,
-        existingPresent = serverName in effective,
-        existingConfig = existing,
-        onRemove = {
-            writeMcpAtBinding(
-                this, binding, serverName, JsonNull, expectedExisting = checkNotNull(saved), verify = verify,
-            ).getOrThrow()
-        },
-        onUpsert = { endpoint, replacing ->
-            writeMcpAtBinding(
-                this, binding, serverName, videoMcpConfig(endpoint, AgentKind.CODEX),
-                editing = replacing, requireAbsent = !replacing, expectedExisting = saved, verify = verify,
-            ).getOrThrow()
-        },
-    )
-}.onFailure { if (it is CancellationException) throw it }

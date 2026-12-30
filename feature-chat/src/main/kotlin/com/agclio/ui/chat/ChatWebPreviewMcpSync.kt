@@ -28,8 +28,9 @@ internal fun ChatViewModel.installWebPreviewMcpSync() {
     val bridge = AndroidLocalBridgeServer.instance
     viewModelScope.launch {
         var browserKey: Triple<SharedMcpReadOwner, Set<AgentKind>, Int>? = null
-        var workflowKey: Triple<SharedMcpReadOwner, Set<AgentKind>, Int>? = null
-        var dshKey: Pair<SharedMcpReadOwner, Int?>? = null
+        var workflowKey: Triple<SharedMcpReadOwner, Set<AgentKind>, String?>? = null
+        var dshWorkflowKey: Pair<SharedMcpReadOwner, String?>? = null
+        var dshBrowserKey: Pair<SharedMcpReadOwner, Int>? = null
         merge(
             enabledAgents.map { Unit },
             dshBackend.connected.map { Unit },
@@ -42,11 +43,11 @@ internal fun ChatViewModel.installWebPreviewMcpSync() {
             LocalServerManager.rustHostStatus.map { Unit },
             bridge.listeningPortState.map { Unit },
         ).conflate().collect {
-            if (AuthPreferences.isRemoteEndpoint() || AuthPreferences.currentRemoteMode ||
-                !RustPublicServices.hasActiveCapability("shared-mcp-credentials-v1")) {
+            if (AuthPreferences.isRemoteEndpoint() || AuthPreferences.currentRemoteMode) {
                 browserKey = null
                 workflowKey = null
-                dshKey = null
+                dshWorkflowKey = null
+                dshBrowserKey = null
                 return@collect
             }
             val enabled = enabledAgents.value
@@ -58,10 +59,44 @@ internal fun ChatViewModel.installWebPreviewMcpSync() {
             val manager = SharedMcpManager(app, mcpManager, claudeConfig, codexBackend,
                 openCodeBackend, enabled, dshBackend)
             val owner = manager.readOwner().copy(enabledAgents = emptySet())
-            val port = bridge.listeningPort()
-            if (port == null) bridge.start(app)
+            // Video and novel live on the Rust listener. Its identity changes even
+            // when Android's independent preview server keeps the same port.
+            val host = LocalServerManager.rustHostConnection()
+            val shared = RustPublicServices.hasActiveCapability("shared-mcp-credentials-v1")
+            val workflowTargets = ready + enabled.filter { it == AgentKind.OPENCODE }
+            val nextWorkflow = if (shared) Triple(owner.copy(enabledAgents = ready), workflowTargets, host.generation) else null
+            if (nextWorkflow != workflowKey) {
+                workflowKey = nextWorkflow
+                if (nextWorkflow != null) {
+                    reconcileOnEvent {
+                        if (!manager.syncVideoMcp(app, workflowTargets))
+                            android.util.Log.w("WorkflowMcp", "Video MCP registration not confirmed")
+                    }
+                    reconcileOnEvent {
+                        if (!manager.syncNovelMemoryMcp(app, workflowTargets))
+                            android.util.Log.w("WorkflowMcp", "Novel Memory MCP registration not confirmed")
+                    }
+                }
+            }
 
-            val nextBrowser = port?.let { Triple(owner, ready, it) }
+            // DSH uses its attached worker. Codex receives its transport on
+            // native thread launch, including first send before any UI event.
+            val dsh = owner.takeIf { AgentKind.DSH in enabled && dshBackend.connected.value }
+            val nextDshWorkflow = dsh?.takeIf {
+                RustPublicServices.hasActiveCapability("video-studio-v1") ||
+                    RustPublicServices.hasActiveCapability("novel-memory-v1")
+            }?.let { it to host.generation }
+            if (nextDshWorkflow != dshWorkflowKey) {
+                dshWorkflowKey = nextDshWorkflow
+                if (nextDshWorkflow != null) {
+                    reconcileOnEvent { dshBackend.ensureVideoMcpAttached().getOrThrow() }
+                    reconcileOnEvent { dshBackend.ensureNovelMemoryMcpAttached().getOrThrow() }
+                }
+            }
+
+            val port = bridge.listeningPort()
+            if (port == null && shared) reconcileOnEvent { bridge.start(app) }
+            val nextBrowser = port?.takeIf { shared }?.let { Triple(owner, ready, it) }
             if (nextBrowser != browserKey) {
                 browserKey = nextBrowser
                 if (nextBrowser != null) reconcileOnEvent {
@@ -70,35 +105,10 @@ internal fun ChatViewModel.installWebPreviewMcpSync() {
                     }
                 }
             }
-            // OpenCode's real ConfigState permits an offline scoped write.
-            // The other native providers retry only when their owner/readiness
-            // changes, never by a timer or an unrelated settings screen.
-            val workflowTargets = ready + enabled.filter { it == AgentKind.OPENCODE }
-            val nextWorkflow = port?.let { Triple(owner.copy(enabledAgents = ready), workflowTargets, it) }
-            if (nextWorkflow != workflowKey) {
-                workflowKey = nextWorkflow
-                if (nextWorkflow != null) {
-                    reconcileOnEvent {
-                        if (!manager.syncNovelMemoryMcp(app, workflowTargets))
-                            android.util.Log.w("WorkflowMcp", "Novel Memory MCP registration not confirmed")
-                    }
-                    reconcileOnEvent {
-                        if (!manager.syncVideoMcp(app, workflowTargets))
-                            android.util.Log.w("WorkflowMcp", "Video MCP registration not confirmed")
-                    }
-                }
-            }
-
-            // DSH's attached worker is not a disk MCP target; retain its native path.
-            val nextDsh = owner.takeIf { AgentKind.DSH in enabled && dshBackend.connected.value }
-            val dshAttachment = nextDsh?.let { it to port }
-            if (dshAttachment != dshKey) {
-                dshKey = dshAttachment
-                if (nextDsh != null && port != null) {
-                    reconcileOnEvent { dshBackend.ensureWebPreviewMcpAttached() }
-                    reconcileOnEvent { dshBackend.ensureNovelMemoryMcpAttached() }
-                    reconcileOnEvent { dshBackend.ensureVideoMcpAttached() }
-                }
+            val nextDshBrowser = port?.let { value -> dsh?.let { it to value } }
+            if (nextDshBrowser != dshBrowserKey) {
+                dshBrowserKey = nextDshBrowser
+                if (nextDshBrowser != null) reconcileOnEvent { dshBackend.ensureWebPreviewMcpAttached() }
             }
         }
     }

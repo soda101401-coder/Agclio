@@ -258,11 +258,10 @@ class SharedMcpManager(context:Context,private val agy:AgyMcpManager,private val
         }
         val id = definition?.id ?: checkNotNull(current).id
         val targets = buildList {
-            // Codex uses dynamic/native provisioning and DSH attaches to its existing worker.
+            // The caller supplies ready native targets. Session-scoped tools use their own transport.
             // AGY native workspace projection is not an app-global Hub registration.
             readyAgents.intersect(enabledAgents).forEach { agent ->
-                if (agent != AgentKind.CODEX && agent != AgentKind.DSH &&
-                    (agent != AgentKind.AGY || owner.agyAcp == null)) {
+                if (agent != AgentKind.AGY || owner.agyAcp == null) {
                     add(SharedMcpTarget(agent.name.lowercase(java.util.Locale.ROOT)))
                 }
             }

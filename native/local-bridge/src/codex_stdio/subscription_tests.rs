@@ -110,6 +110,7 @@ pub(super) fn test_codex() -> Codex {
         stop_requested,
         reaped,
         phone: Arc::default(),
+        video: None,
         last_activity: Arc::new(std::sync::Mutex::new(std::time::Instant::now())),
     }
 }

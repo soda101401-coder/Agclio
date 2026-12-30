@@ -32,7 +32,7 @@ internal suspend fun reconcileLocalVideoMcp(
     isExistingEnabled: Boolean = true,
     onRemove: suspend (JsonObject) -> Unit,
     onUpsert: suspend (endpoint: VideoMcpEndpoint, replacing: Boolean) -> Unit,
-): Boolean = reconcileLocalMcp(
+): Boolean = if (existingPresent && !isExistingEnabled) false else reconcileLocalMcp(
     shouldAttach = RustPublicServices.hasActiveCapability("video-studio-v1"),
     existingPresent = existingPresent,
     existingConfig = existingConfig,

@@ -48,6 +48,7 @@ fn stale_binding() -> io::Error {
 #[derive(Clone)]
 pub(crate) struct Host {
     core: Arc<str>,
+    video: Option<codex_stdio::VideoMcp>,
     instances: Arc<RwLock<BTreeMap<String, Arc<Instance>>>>,
     shutdown: watch::Receiver<bool>,
     host_requests: Arc<std::sync::OnceLock<(HostRequests, SessionStore)>>,
@@ -103,7 +104,8 @@ impl Host {
         }
         instance.retire(None).await?;
         let (stop, _) = watch::channel(false);
-        let codex = Codex::start(&self.core, plan, stop).await?;
+        let mut codex = Codex::start(&self.core, plan, stop).await?;
+        codex.video = self.video.clone();
         if *self.shutdown.borrow() {
             codex.stop().await?;
             return Err(io::Error::other("Bridge is stopping"));
@@ -449,6 +451,7 @@ async fn select(State(host): State<Host>, mut request: Request, next: Next) -> R
 
 pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
     core: PathBuf, shutdown: watch::Receiver<bool>,
+    video: Option<codex_stdio::VideoMcp>,
 ) -> io::Result<(Router<S>, Host)> {
     if !core.is_absolute() || !core.is_file() {
         return Err(io::Error::other("Invalid runtime core path"));
@@ -457,6 +460,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
         .map_err(|_| io::Error::other("Invalid runtime core path encoding"))?.into();
     let host = Host {
         core,
+        video,
         instances: Arc::new(RwLock::new(BTreeMap::new())),
         shutdown,
         host_requests: Arc::default(),
