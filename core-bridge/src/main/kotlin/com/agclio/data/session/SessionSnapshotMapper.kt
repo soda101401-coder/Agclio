@@ -385,7 +385,8 @@ fun SessionSummary.toConversation(): Conversation {
         sessionId = key.conversationId,
         workingDirectory = if (cloudProject != null) null else cwd,
         workspaceUri = if (cloudProject != null || ext?.bool("cloud") == true) "" else
-            RustPublicServices.workspaceIdentityUri(cwd.orEmpty()),
+            ext?.str("workspaceUri")?.takeIf { it.isNotBlank() } ?: RustPublicServices.workspaceIdentityUri(cwd.orEmpty()),
+        summary = ext?.str("preview")?.takeIf { it.isNotBlank() },
         cloudProjectId = cloudProject,
         createdAt = ext?.long("createdAtMs")?.takeIf { it > 0L } ?: updatedAtMs,
         updatedAt = updatedAtMs,
@@ -393,17 +394,18 @@ fun SessionSummary.toConversation(): Conversation {
         notFullyIdle = isAgy && ext?.bool("notFullyIdle") == true,
         runStatus = if (isAgy) ext?.str("runStatus") ?: "CASCADE_RUN_STATUS_IDLE" else "CASCADE_RUN_STATUS_IDLE",
         stepCount = if (isAgy) (ext?.int("stepCount") ?: 0).coerceAtLeast(0) else 0,
-        pinned = isAgy && ext?.bool("pinned") == true,
+        pinned = ext?.bool("pinned") == true,
         hasUnread = isAgy && ext?.bool("markedAsUnread") == true,
         awaitingApproval = awaitingApproval,
         waitingStepCount = waitingStepCount,
         agent = key.provider.toAgentKind(),
-        archived = canonicalMeta.archived || ext?.bool("archived") == true,
+        archived = ext?.bool("archived") ?: canonicalMeta.archived,
         parentConversationId = when (key.provider) {
-            ProviderId.OPENCODE -> ext?.str("parentID")
-            ProviderId.AGY -> ext?.str("parentConversationId")
-            else -> null
+            ProviderId.OPENCODE -> ext?.str("parentID") ?: ext?.str("parentConversationId")
+            else -> ext?.str("parentConversationId")
         }?.takeUnless { it == key.conversationId },
+        subagentRole = ext?.str("subagentRole"),
+        hideFromConversationList = ext?.bool("hideFromConversationList") == true,
         runPhase = runPhase,
         runSummary = ext?.str("runSummary"),
         acpProvider = if (isAcp) ext?.str("acpProvider") ?: ext?.str("providerId") ?: "acp" else null,

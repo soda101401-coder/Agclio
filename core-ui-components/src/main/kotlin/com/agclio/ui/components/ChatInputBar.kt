@@ -481,6 +481,7 @@ fun ChatInputBar(
                         }
                     }
 
+                    val actionBtnSize = AgclioDesign.sizes.composerActionButton
                     val modelPicker: @Composable () -> Unit = {
                         val haptic = LocalHapticFeedback.current
                         var pillCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -570,7 +571,8 @@ fun ChatInputBar(
                             Row(
                                 modifier = Modifier
                                     .animateContentSize(animationSpec = AppMotion.Springs.snappy(pillReducedMotion))
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    .height(actionBtnSize)
+                                    .padding(horizontal = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 val modelMark = remember(selectedModel.id, selectedModel.displayName, selectedModel.family) {
@@ -649,7 +651,6 @@ fun ChatInputBar(
                     }
 
                     // 3. Bottom Action Row: [+] [Model Chip] ... [Voice / Send / Stop Button]
-                    val actionBtnSize = AgclioDesign.sizes.composerActionButton
                     val highContrastBg = dsHighContrastFill()
                     val highContrastFg = dsOnHighContrastFill()
                     Row(

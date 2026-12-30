@@ -18,6 +18,7 @@ dependencies {
     api(project(":core-prefs"))
     api(project(":core-platform"))
     implementation(project(":core-voice"))
+    implementation(project(":core-video"))
 
     implementation(project(":core-ui-components"))
     implementation(project(":core-designsystem"))

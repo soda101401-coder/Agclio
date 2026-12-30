@@ -284,7 +284,11 @@ pub(crate) fn cold_catalog_rows(root: &Path, profile: &str)
         } else {
             let Some(provider) = agent_provider(&summary.primary_agent) else { continue; };
             let Ok(key) = SessionKey::validated(profile, provider, &summary.id) else { continue; };
-            if legacy_owned_thread(root, &index, &key)?.is_none() { continue; }
+            match legacy_owned_thread(root, &index, &key) {
+                Ok(Some(_))=>{},
+                Ok(None)=>continue,
+                Err(err)=>{eprintln!("agclio: legacy history row unavailable: {:?}",err.kind());continue;}
+            }
             key
         };
         rows.push(ConversationCatalogRow {

@@ -546,7 +546,7 @@ async fn list_sessions_follows_all_pages_and_deduplicates_native_ids() {
     assert_eq!(rows.iter().map(|row| row.key.conversation_id.as_str()).collect::<Vec<_>>(), vec!["a","b","c"]);
     assert_eq!(rows[0].native_ext["createdAtMs"], 1700000000000i64);
     assert_eq!(rows[1].updated_at_ms, 1600000000000);
-    assert_eq!(*calls.lock().unwrap(), vec![json!({}),json!({"cursor":"next"}),json!({"cursor":"last"})]);
+    assert_eq!(*calls.lock().unwrap(), vec![json!({"modelProviders":[]}),json!({"modelProviders":[],"cursor":"next"}),json!({"modelProviders":[],"cursor":"last"})]);
 }
 
 #[tokio::test]

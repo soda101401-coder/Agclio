@@ -254,6 +254,7 @@ fn filters_by_agent_workspace_archived_query_and_limit() {
         updated_at_ms: 300,
         revision: 1,
         rows: vec![r_claude, r_acp],
+        tombstones:vec![],
     };
 
     let only_claude = filter_snapshot(snap.clone(), Some("claude"), None, false, None, 10);
@@ -357,7 +358,7 @@ fn native_catalog_time_repairs_legacy_receipt_clock_but_not_newer_publication() 
     old.created_at_ms=99998;
     sync_session_row(tmp.path(),"default",old).unwrap();
     let mut times=std::collections::HashMap::new();
-    times.insert((ProviderId::Codex,"session".to_owned()),(Some(100),Some(200)));
+    times.insert((ProviderId::Codex,"session".to_owned()),NativeDirectoryEvidence{created_at_ms:Some(100),updated_at_ms:Some(200),archived:None,cold_at_rest:false});
     let start=begin_session_list(tmp.path(),"default").unwrap();
     seed_session_rows(tmp.path(),"default",vec![row("session","codex",200)],start,&times).unwrap();
     let fixed=read_snapshot(&path,"default").unwrap();
@@ -400,4 +401,59 @@ fn absent_catalog_reads_existing_native_mirror_without_waking_or_resurrecting() 
     sync_mutate_row(tmp.path(),"default",ProviderId::Codex,"same".into(),ConversationMutation::Delete).unwrap();
     assert_eq!(read_snapshot(&path,"default").unwrap().rows.len(),2);
     assert!(!read_snapshot(&path,"default").unwrap().rows.iter().any(|r|r.id=="same" && r.provider==Some(ProviderId::Codex)));
+}
+
+#[test]
+fn partial_catalog_reconciles_existing_index_and_persists_only_explicit_deletion() {
+    let tmp=tempfile::tempdir().unwrap();
+    let mut archived=row("archive","codex",200);archived.archived=true;
+    sync_session_row(tmp.path(),"default",archived).unwrap(); // pre-existing partial catalog
+    for (profile,provider,id) in [
+        ("default",ProviderId::Codex,"missing"),
+        ("default",ProviderId::Codex,"removed"),
+        ("default",ProviderId::Claude,"removed"),
+        ("other",ProviderId::Codex,"other"),
+    ] {
+        crate::services::unified_history::sync_thread_snapshot(tmp.path(),profile,provider,id.into(),id.into(),provider.as_str().into(),"/native".into(),100,vec![],false).unwrap();
+    }
+    // This is an explicit native-confirmed deletion, not an inference from a
+    // no-row native directory or from a native archive bit.
+    sync_mutate_row(tmp.path(),"default",ProviderId::Codex,"removed".into(),ConversationMutation::Delete).unwrap();
+    let first=read_reconciled_snapshot(tmp.path(),"default").unwrap();
+    assert_eq!(first.rows.len(),3);
+    assert!(first.rows.iter().any(|r|r.id=="archive"&&r.archived));
+    assert!(first.rows.iter().any(|r|r.id=="missing"));
+    assert!(first.rows.iter().any(|r|r.id=="removed"&&r.provider==Some(ProviderId::Claude)));
+    assert!(first.is_deleted(ProviderId::Codex,"removed"));
+    assert!(!first.is_deleted(ProviderId::Claude,"removed"));
+    assert!(!first.is_deleted(ProviderId::Codex,"archive"));
+    // A later native list may still return the archived original of a deleted
+    // thread. Exact persisted tombstone wins across reload/startup.
+    let epoch=begin_session_list(tmp.path(),"default").unwrap();
+    let after=seed_session_rows(tmp.path(),"default",vec![row("removed","codex",300)],epoch,&Default::default()).unwrap();
+    assert_eq!(after.rows.len(),3);
+    let loaded=read_snapshot(&resolve_catalog_path(tmp.path(),"default").unwrap(),"default").unwrap();
+    assert!(loaded.is_deleted(ProviderId::Codex,"removed"));
+    assert_eq!(loaded.rows.len(),3);
+    // An old late native publication cannot resurrect the deleted row.
+    let late=sync_session_row(tmp.path(),"default",row("removed","codex",400)).unwrap();
+    assert_eq!(late.rows.len(),3);
+    assert!(late.is_deleted(ProviderId::Codex,"removed"));
+}
+
+#[test]
+fn certified_at_rest_native_db_repairs_stale_running_projection_without_touching_live_owner(){
+    let tmp=tempfile::tempdir().unwrap();
+    for id in ["stale","live"]{
+        let mut old=row(id,"codex",99999);old.is_running=true;sync_session_row(tmp.path(),"default",old).unwrap();
+    }
+    let mut evidence=std::collections::HashMap::new();
+    evidence.insert((ProviderId::Codex,"stale".into()),NativeDirectoryEvidence{created_at_ms:Some(100),updated_at_ms:Some(200),archived:Some(false),cold_at_rest:true});
+    evidence.insert((ProviderId::Codex,"live".into()),NativeDirectoryEvidence{created_at_ms:Some(100),updated_at_ms:Some(200),archived:Some(false),cold_at_rest:false});
+    let epoch=begin_session_list(tmp.path(),"default").unwrap();
+    let snapshot=seed_session_rows(tmp.path(),"default",vec![row("stale","codex",200),row("live","codex",200)],epoch,&evidence).unwrap();
+    let stale=snapshot.rows.iter().find(|row|row.id=="stale").unwrap();
+    assert!(!stale.is_running);assert_eq!(stale.created_at_ms,100);assert_eq!(stale.updated_at_ms,200);
+    let live=snapshot.rows.iter().find(|row|row.id=="live").unwrap();
+    assert!(live.is_running);assert_eq!(live.updated_at_ms,99999);
 }

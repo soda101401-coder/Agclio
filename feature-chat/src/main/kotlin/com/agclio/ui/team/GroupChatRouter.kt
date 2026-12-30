@@ -232,7 +232,7 @@ internal class GroupChatRouter(
         val claim = currentCoroutineContext()[GroupDispatchClaim] ?: return
         val routing = RustGroupChatRouting(members)
         val policy = config.groupRoutingPolicy
-        var batch = routing.wave(claim, user, config, lastSpeaker, attachments.isNotEmpty()) ?: run {
+        var batch = routing.wave(claim, user, config, lastSpeaker, attachments.isNotEmpty() || user.attachments.any { it.videoAsset != null }) ?: run {
             currentCoroutineContext().ensureActive()
             claim.failedBeforeDispatch = true
             store.appendMessage(roomId, TeamDotThreadItem.SystemNotice(
@@ -405,6 +405,7 @@ internal class GroupChatRouter(
             context = context,
             transcript = store.messagesOfThread(roomId),
             trigger = user,
+            videoRoomId = roomId.takeIf { isVideoWorkRoom(TeamDotMode.GROUP_CHAT, config) },
             announcement = announcement,
             owner = config.ownerNickname,
             peers = peerList,

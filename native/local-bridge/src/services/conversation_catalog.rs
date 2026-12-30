@@ -11,7 +11,7 @@
 //! - Emits v1 `ConversationCatalogSnapshot` envelopes on `WsHub`
 
 use super::{
-    storage::{JsonCache, ProfileLocks, reply_err, resolve_profile},
+    storage::{ProfileLocks, reply_err, resolve_profile},
     ws_hub::WsHub,
 };
 use axum::{
@@ -28,16 +28,17 @@ use std::{
     collections::HashMap,
     io,
     path::PathBuf,
-    sync::Arc,
 };
 
 #[path = "conversation_catalog_store.rs"]
 mod snapshot_store;
 
 pub(crate) use snapshot_store::{
-    begin_session_list, seed_session_rows, sync_mutate_row, sync_session_row,
+    begin_session_list, read_reconciled_snapshot, seed_session_rows, sync_mutate_row, sync_session_row,
 };
-use snapshot_store::{mutate_in_path, read_snapshot, resolve_catalog_path, upsert_in_path};
+use snapshot_store::{mutate_in_path, resolve_catalog_path, upsert_in_path};
+#[cfg(test)]
+use snapshot_store::read_snapshot;
 
 const MAX_QUERY_LIMIT: usize = 2_000;
 const DEFAULT_QUERY_LIMIT: usize = 200;
@@ -48,7 +49,6 @@ struct ConversationCatalogState {
     home_dir: PathBuf,
     ws_hub: WsHub,
     locks: ProfileLocks,
-    cache: Arc<JsonCache<ConversationCatalogSnapshot>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -91,6 +91,22 @@ pub struct ConversationCatalogRow {
     pub hide_from_conversation_list: bool,
 }
 
+/// A native deletion acknowledged for this exact provider/id in the existing
+/// profile projection. An archive, absent row or failed read is not deletion.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct CatalogTombstone {
+    pub provider: ProviderId,
+    pub id: String,
+}
+
+#[derive(Clone,Debug,Default)]
+pub(crate) struct NativeDirectoryEvidence {
+    pub created_at_ms:Option<i64>,
+    pub updated_at_ms:Option<i64>,
+    pub archived:Option<bool>,
+    pub cold_at_rest:bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ConversationCatalogSnapshot {
@@ -101,6 +117,8 @@ pub struct ConversationCatalogSnapshot {
     pub revision: u64,
     #[serde(default)]
     pub rows: Vec<ConversationCatalogRow>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    pub(crate) tombstones:Vec<CatalogTombstone>,
 }
 
 impl ConversationCatalogSnapshot {
@@ -110,7 +128,12 @@ impl ConversationCatalogSnapshot {
             updated_at_ms: 0,
             revision: 0,
             rows: Vec::new(),
+            tombstones:Vec::new(),
         }
+    }
+
+    pub(crate) fn is_deleted(&self,provider:ProviderId,id:&str)->bool{
+        self.tombstones.iter().any(|entry|entry.provider==provider && entry.id==id)
     }
 }
 
@@ -161,7 +184,6 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(
         home_dir,
         ws_hub,
         locks: ProfileLocks::new(),
-        cache: Arc::new(JsonCache::new(8)),
     };
     Router::new()
         .route("/api/catalog/conversations", get(list_conversations))
@@ -257,7 +279,6 @@ async fn list_conversations(
         .map(|s| s.eq_ignore_ascii_case("true") || s == "1")
         .unwrap_or(false);
     let q = query.get("q").cloned();
-    let cache = state.cache.clone();
     let limit = query
         .get("limit")
         .and_then(|s| s.parse::<usize>().ok())
@@ -268,11 +289,7 @@ async fn list_conversations(
     let home_dir = state.home_dir.clone();
     let outcome = tokio::task::spawn_blocking(move || -> io::Result<ConversationCatalogSnapshot> {
         let _guard = _guard;
-        let path = resolve_catalog_path(&home_dir, &profile)?;
-        let snapshot = match cache.read(&path)? {
-            Some(snapshot) => (*snapshot).clone(),
-            None => read_snapshot(&path, &profile)?,
-        };
+        let snapshot=read_reconciled_snapshot(&home_dir,&profile)?;
         Ok(filter_snapshot(
             snapshot,
             agent.as_deref(),

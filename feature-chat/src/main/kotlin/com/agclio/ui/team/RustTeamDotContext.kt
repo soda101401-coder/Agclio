@@ -22,6 +22,7 @@ internal object RustTeamDotContext {
         context: Context,
         transcript: List<TeamDotThreadItem>,
         trigger: TeamDotThreadItem.UserBubble,
+        videoRoomId: String? = null,
         announcement: String,
         owner: String,
         peers: String,
@@ -35,11 +36,13 @@ internal object RustTeamDotContext {
         deliveryOnly: Boolean = false,
         peerFollowUp: Boolean = false,
     ): Group? = withContext(Dispatchers.Default) {
+        val videoProfile = videoRoomId?.let { com.agclio.data.local.AgentPersistentStorage.activeProfile(context) }
         val raw = RustPublicServices.projectTeamDotContext(context, JSONObject()
             .put("mode", "group")
             .put("pureChat", workProfile == DotWorkProfile.PURE_CHAT)
-            .put("transcript", toWire(transcript, group = true, handles = handles))
-            .put("trigger", user(trigger))
+            .put("transcript", toWire(transcript, group = true, handles = handles,
+                videoRoomId = videoRoomId, videoProfile = videoProfile))
+            .put("trigger", user(trigger, videoRoomId, videoProfile))
             .put("announcement", announcement)
             .put("owner", owner)
             .put("peers", peers)
@@ -107,13 +110,13 @@ internal object RustTeamDotContext {
     /** There is no route from internal agent transcripts, failed or streaming rows into this wire. */
     private fun toWire(
         timeline: List<TeamDotThreadItem>, group: Boolean, handles: Map<String, String> = emptyMap(),
-        voiceCallId: String? = null,
+        voiceCallId: String? = null, videoRoomId: String? = null, videoProfile: String? = null,
     ): JSONArray = JSONArray().apply {
         val boundary = timeline.indexOfLast { it is TeamDotThreadItem.TopicDivider }
         for (index in boundary + 1 until timeline.size) {
             val item = timeline[index]
             when (item) {
-                is TeamDotThreadItem.UserBubble -> put(user(item))
+                is TeamDotThreadItem.UserBubble -> put(user(item, videoRoomId, videoProfile))
                 is TeamDotThreadItem.DotBubble -> {
                     if (item.failed || item.groupStatus != GroupBubbleStatus.COMPLETED ||
                         (group && item.groupMemberId == null)) continue
@@ -139,10 +142,14 @@ internal object RustTeamDotContext {
         }
     }
 
-    private fun user(item: TeamDotThreadItem.UserBubble): JSONObject = JSONObject()
+    private fun user(item: TeamDotThreadItem.UserBubble, videoRoomId: String? = null,
+        videoProfile: String? = null): JSONObject = JSONObject()
         .put("id", item.id)
         .put("kind", "user")
-        .put("text", item.text)
+        .put("text", if (videoRoomId != null && videoProfile != null) {
+            listOf(item.text, videoAssetPrompt(videoRoomId, videoProfile, item.attachments))
+                .filter { it.isNotBlank() }.joinToString("\n\n")
+        } else item.text)
         .put("hasAttachments", item.attachments.isNotEmpty())
         .putQuote(item.replyTo)
 

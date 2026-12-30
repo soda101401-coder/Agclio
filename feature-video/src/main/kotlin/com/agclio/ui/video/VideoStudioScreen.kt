@@ -85,7 +85,7 @@ import com.agclio.ui.components.ChatToastType
 fun VideoStudioScreen(
     isVisible: Boolean,
     onNavigateBack: () -> Unit,
-    onAskAiToEdit: ((String) -> Unit)? = null,
+    onAskAiToEdit: ((String, com.agclio.core.video.VideoStudioProjectHandoff.Request?) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -104,7 +104,10 @@ fun VideoStudioScreen(
         controller.onProfileChanged(profile)
         if (isVisible) {
             controller.refreshPersonalBgms(syncToBridge = true)
-            if (controller.state.plan != null) {
+            val requested = profile?.let { com.agclio.core.video.VideoStudioProjectHandoff.consume(it) }
+            if (requested != null) {
+                controller.openSession(com.agclio.core.video.VideoBridgeClient.SessionSummary(requested.planId))
+            } else if (controller.state.plan != null) {
                 controller.refreshActiveSession()
             } else {
                 controller.loadRecentSessions()
@@ -765,7 +768,11 @@ fun VideoStudioScreen(
                 onSubmitInstruction = { prompt ->
                     controller.clearQuotedTokens()
                     controller.dismissSheet()
-                    onAskAiToEdit?.invoke(prompt)
+                    onAskAiToEdit?.invoke(prompt, activePlan?.planId?.let { id ->
+                        controller.sessionScope?.profile?.let { p ->
+                            com.agclio.core.video.VideoStudioProjectHandoff.Request(id, p)
+                        }
+                    })
                 },
                 onDismiss = controller::dismissSheet,
             )
@@ -774,7 +781,15 @@ fun VideoStudioScreen(
             VideoTrendBrowserSheet(
                 activePlanId = state.plan?.planId,
                 activeFileName = state.plan?.probe?.fileName,
-                onSubmitToAi = onAskAiToEdit,
+                onSubmitToAi = onAskAiToEdit?.let { submit ->
+                    { prompt ->
+                        submit(prompt, state.plan?.planId?.let { id ->
+                            controller.sessionScope?.profile?.let { p ->
+                                com.agclio.core.video.VideoStudioProjectHandoff.Request(id, p)
+                            }
+                        })
+                    }
+                },
                 onDismiss = controller::dismissSheet,
             )
         }

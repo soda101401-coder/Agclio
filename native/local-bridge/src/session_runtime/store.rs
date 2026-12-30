@@ -550,7 +550,7 @@ impl SessionStore {
             if guard.remove(key).is_some() { self.signal_run_change(); }
         }
         if let Some(sync) = &self.sync {
-            sync.sync_delete(key);
+            sync.sync_delete(key)?;
         }
         drop(persistence);
         Ok(())

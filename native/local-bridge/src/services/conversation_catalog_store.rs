@@ -1,7 +1,7 @@
 //! Profile-scoped catalog storage, row normalization, and native list merging.
 
 use super::{
-    ConversationCatalogRow, ConversationCatalogSnapshot, ConversationMutation,
+    CatalogTombstone, ConversationCatalogRow, ConversationCatalogSnapshot, ConversationMutation, NativeDirectoryEvidence,
     MutateConversationRowRequest, UpsertCatalogRowsRequest,
 };
 use crate::{services::storage::write_json_atomic, session_runtime::types::ProviderId};
@@ -29,24 +29,57 @@ fn mutation_epoch(path: &Path) -> u64 {
         .get(path).unwrap_or(&0)
 }
 
+/// Explicit sidebar/list reads reconcile the existing transcript index into the
+/// existing catalog. Live message persistence never repeatedly walks the index.
+pub(crate) fn read_reconciled_snapshot(home:&Path,profile:&str)->io::Result<ConversationCatalogSnapshot>{
+    let path=resolve_catalog_path(home,profile)?;
+    let root=path.parent().ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,"missing profile path"))?.join("conversations");
+    let indexed=crate::services::unified_history::cold_catalog_rows(&root,profile);
+    let _guard=CATALOG_WRITE_LOCK.lock().unwrap_or_else(|err|err.into_inner());
+    let exists=path.is_file();
+    let mut snapshot=read_snapshot(&path,profile)?;
+    let indexed=match indexed{
+        Ok(rows)=>rows,
+        Err(err)=>{eprintln!("agclio: offline history index unavailable: {:?}",err.kind());return Ok(snapshot);}
+    };
+    let mut keys:HashSet<_>=snapshot.rows.iter().map(catalog_key).collect();
+    let mut changed=false;
+    for raw in indexed{
+        let Ok(row)=normalize_row(raw,false,true)else{continue;};
+        if tombstoned(&snapshot.tombstones,&row) || !keys.insert(catalog_key(&row)){continue;}
+        snapshot.rows.push(row);changed=true;
+    }
+    if changed || (!exists && !snapshot.rows.is_empty()){
+        sort_and_cap_rows(&mut snapshot.rows);
+        snapshot.revision=snapshot.revision.saturating_add(1);
+        snapshot.updated_at_ms=Utc::now().timestamp_millis();
+        match write_json_atomic(&path,&snapshot){
+            Ok(())=>advance_epoch(&path),
+            Err(err)=>eprintln!("agclio: cold catalog materialization failed: {:?}",err.kind()),
+        }
+    }
+    Ok(snapshot)
+}
+
 pub(crate) fn begin_session_list(home: &Path, profile: &str) -> io::Result<u64> {
+    read_reconciled_snapshot(home,profile)?;
     Ok(mutation_epoch(&resolve_catalog_path(home, profile)?))
 }
 
 pub(crate) fn seed_session_rows(
     home: &Path, profile: &str, rows: Vec<ConversationCatalogRow>, expected_epoch: u64,
-    native_times: &HashMap<(ProviderId,String),(Option<i64>,Option<i64>)>,
-) -> io::Result<()> {
-    if rows.is_empty() { return Ok(()); }
+    native_times: &HashMap<(ProviderId,String),NativeDirectoryEvidence>,
+) -> io::Result<ConversationCatalogSnapshot> {
     let path = resolve_catalog_path(home, profile)?;
     let _disk_guard = CATALOG_WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    if mutation_epoch(&path) != expected_epoch { return Ok(()); }
     let mut snapshot = read_snapshot(&path, profile)?;
+    if rows.is_empty() || mutation_epoch(&path) != expected_epoch { return Ok(snapshot); }
     let mut by_id: BTreeMap<_, _> = snapshot.rows.into_iter().map(|r| (catalog_key(&r), r)).collect();
     let mut changed = false;
     for raw in rows {
         // One malformed provider row cannot lose valid summaries from another.
         let Ok(mut row) = normalize_row(raw, false, true) else { continue; };
+        if tombstoned(&snapshot.tombstones,&row){continue;}
         let key = catalog_key(&row);
         let time_evidence=inferred_provider(&row).and_then(|p|native_times.get(&(p,row.id.clone())));
         if let Some(existing) = by_id.get_mut(&key) {
@@ -68,12 +101,21 @@ pub(crate) fn seed_session_rows(
             // A fenced native directory can repair legacy receipt-clock or
             // seconds-as-ms metadata. Never replace live activity with stale
             // inventory or touch explicit mutation metadata.
+            if time_evidence.is_some_and(|evidence|evidence.cold_at_rest) && !existing.local_optimistic {
+                // The provider certified this native DB row has no current
+                // runtime owner. Repair only the stale display projection.
+                existing.is_running=false;
+            }
             if !existing.is_running && !existing.local_optimistic {
-                if let Some((created,updated))=time_evidence {
-                    if let Some(created)=created { existing.created_at_ms=*created; }
-                    if let Some(updated)=updated { existing.updated_at_ms=*updated; }
+                if let Some(evidence)=time_evidence {
+                    if let Some(created)=evidence.created_at_ms { existing.created_at_ms=created; }
+                    if let Some(updated)=evidence.updated_at_ms { existing.updated_at_ms=updated; }
                 }
             }
+            if let Some(archived)=time_evidence.and_then(|evidence|evidence.archived){
+                if !existing.local_optimistic{existing.archived=archived;}
+            }
+            existing.hide_from_conversation_list |= row.hide_from_conversation_list;
             if *existing != before {
                 existing.revision = existing.revision.saturating_add(1);
                 changed = true;
@@ -85,15 +127,17 @@ pub(crate) fn seed_session_rows(
             changed = true;
         }
     }
+    snapshot.rows = by_id.into_values().collect();
+    sort_and_cap_rows(&mut snapshot.rows);
     if changed {
-        snapshot.rows = by_id.into_values().collect();
-        sort_and_cap_rows(&mut snapshot.rows);
         snapshot.updated_at_ms = Utc::now().timestamp_millis();
         snapshot.revision = snapshot.revision.saturating_add(1);
-        write_json_atomic(&path, &snapshot)?;
-        advance_epoch(&path);
+        match write_json_atomic(&path,&snapshot){
+            Ok(())=>advance_epoch(&path),
+            Err(err)=>eprintln!("agclio: native catalog materialization failed: {:?}",err.kind()),
+        }
     }
-    Ok(())
+    Ok(snapshot)
 }
 
 const DEFAULT_TITLE: &str = "New Chat";
@@ -211,6 +255,9 @@ fn inferred_provider(row:&ConversationCatalogRow)->Option<ProviderId>{
 }
 fn catalog_key(row:&ConversationCatalogRow)->(String,String){
     (inferred_provider(row).map(|p|p.as_str().to_owned()).unwrap_or_else(||format!("legacy:{}",row.primary_agent.to_ascii_lowercase())),row.id.clone())
+}
+fn tombstoned(tombstones:&[CatalogTombstone],row:&ConversationCatalogRow)->bool{
+    inferred_provider(row).is_some_and(|provider|tombstones.iter().any(|entry|entry.provider==provider && entry.id==row.id))
 }
 fn normalize_row(
     mut row: ConversationCatalogRow,
@@ -353,6 +400,7 @@ pub(super) fn read_snapshot(path: &Path, profile: &str) -> io::Result<Conversati
             }
             if snap.profile != profile {return Err(io::Error::new(io::ErrorKind::InvalidData,"catalog profile mismatch"));}
             for row in &mut snap.rows {row.provider=inferred_provider(row);}
+            snap.rows.retain(|row|!tombstoned(&snap.tombstones,row));
             Ok(snap)
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -384,6 +432,10 @@ fn upsert_in_path_with_receipt(
 ) -> io::Result<ConversationCatalogSnapshot> {
     let _disk_guard=CATALOG_WRITE_LOCK.lock().unwrap_or_else(|e|e.into_inner());
     let mut snapshot = read_snapshot(path, profile)?;
+    if session_receipt && req.acknowledge_ids.is_empty() &&
+        req.rows.iter().all(|row|tombstoned(&snapshot.tombstones,row)){
+        return Ok(snapshot); // no late native publication can resurrect a deletion
+    }
     let source_is_local = req
         .source
         .as_deref()
@@ -406,6 +458,7 @@ fn upsert_in_path_with_receipt(
         let id=sanitize_id(&raw.id)?;
         let acked=ack_set.contains(&id)&&ack_is_unique(&id,&by_id);
         let mut normalized=normalize_row(raw,source_is_local,acked)?;
+        if tombstoned(&snapshot.tombstones,&normalized){continue;}
         let key=catalog_key(&normalized);
         if let Some(existing)=by_id.remove(&key){by_id.insert(key,merge_row(existing,normalized,session_receipt));}
         else{if normalized.title.is_empty(){normalized.title=DEFAULT_TITLE.to_owned();}normalized.revision=normalized.revision.max(1);by_id.insert(key,normalized);}
@@ -448,10 +501,19 @@ pub(super) fn mutate_in_path(
 
     match req.mutation {
         ConversationMutation::Delete => {
+            let provider=req.provider.or_else(||snapshot.rows.iter().find(|row|matches(row)).and_then(inferred_provider));
             let before = snapshot.rows.len();
             snapshot.rows.retain(|r| !matches(r));
             deleted = snapshot.rows.len() < before;
             changed = deleted;
+            // Even a native-confirmed delete with no cached row must not
+            // reappear on a later native index/SQLite read.
+            if let Some(provider)=provider{
+                if !snapshot.is_deleted(provider,&id){
+                    snapshot.tombstones.push(CatalogTombstone{provider,id:id.clone()});
+                    changed=true;
+                }
+            }
         }
         ConversationMutation::Rename { title } => {
             let clean = title.trim().to_owned();

@@ -61,15 +61,16 @@ internal const val DOT_ROOM_SHEET_UPGRADE_THRESHOLD = 6
  * directly into Dot's Video Editing room instead of the developer code workspace.
  */
 object TeamDotVideoHandoff {
-    private val _pendingPrompt = MutableStateFlow<String?>(null)
-    val pendingPrompt: StateFlow<String?> = _pendingPrompt.asStateFlow()
+    data class EditRequest(val prompt: String, val project: com.agclio.core.video.VideoStudioProjectHandoff.Request?)
+    private val _pendingPrompt = MutableStateFlow<EditRequest?>(null)
+    val pendingPrompt: StateFlow<EditRequest?> = _pendingPrompt.asStateFlow()
 
-    fun requestEdit(prompt: String) {
+    fun requestEdit(prompt: String, project: com.agclio.core.video.VideoStudioProjectHandoff.Request? = null) {
         val clean = prompt.trim()
-        if (clean.isNotEmpty()) _pendingPrompt.value = clean
+        if (clean.isNotEmpty()) _pendingPrompt.value = EditRequest(clean, project)
     }
 
-    fun consume(): String? {
+    fun consume(): EditRequest? {
         val value = _pendingPrompt.value
         _pendingPrompt.value = null
         return value

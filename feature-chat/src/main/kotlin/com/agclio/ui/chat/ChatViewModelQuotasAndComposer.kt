@@ -126,35 +126,38 @@ internal fun ChatViewModel.refreshClaudeChatAccountForTarget(target: Triple<Stri
 internal fun ChatViewModel.buildUnifiedRustQuotasFlow(
     provider: ProviderId,
     modelIdFlow: Flow<String>,
-): Flow<List<ModelQuota>> = combine(
-    modelIdFlow,
-    RustBridgeControlStore.scopedAuthCatalog,
-    com.agclio.data.local.AgentPersistentStorage.observeActiveProfile(getApplication<Application>()),
-    runtimeSelection,
-) { modelId, catalog, _, _ ->
-    val statuses = RustBridgeControlStore.currentAuthRows(catalog)
-    val windows = statuses[provider]?.takeIf {
-        it.profile == rustSessionHub.chatStorageProfile() && it.runtimeId == null
-    }?.quotas.orEmpty()
+): Flow<List<ModelQuota>> {
+    val focusedOwner = combine(
+        com.agclio.data.local.AgentPersistentStorage.observeActiveProfile(getApplication<Application>()),
+        runtimeSelection, store.currentConversation, com.agclio.data.local.LocalServerManager.rustHostStatus,
+    ) { profile, runtime, conversation, host ->
+        listOf(profile, runtime, conversation?.id, conversation?.toProviderId(), host) to conversation
+    }.distinctUntilChangedBy { it.first }.transform { (_, conversation) ->
+        emit(conversation)
+        // Hydrate the existing at-rest account row once for this owner's actual route.
+        // A cold ring never requires opening the model panel or waking the CLI.
+        if (provider == ProviderId.CODEX && (conversation == null || conversation.toProviderId() == provider)) {
+            refreshSelectedQuotaCatalog(provider, conversation)
+        }
+    }
+    return combine(modelIdFlow, RustBridgeControlStore.scopedAuthCatalog, focusedOwner) { modelId, catalog, conversation ->
+    if (conversation != null && conversation.toProviderId() != provider) return@combine emptyList()
+    val auth = quotaAccountRow(catalog, provider, conversation) ?: return@combine emptyList()
+    if (auth.phase != AuthPhase.SIGNED_IN || modelId.isBlank()) return@combine emptyList()
+    val windows = auth.quotas
     if (windows.isEmpty()) return@combine emptyList()
     // Account windows are not interchangeable with model buckets or another execution's quotas.
     val (primary, secondary) = when (provider) {
         ProviderId.AGY, ProviderId.ACP, ProviderId.PASEO -> return@combine emptyList()
         ProviderId.CLAUDE -> return@combine emptyList()
         ProviderId.CODEX -> {
-            val scopes = windows.groupBy { it.id.substringBeforeLast(':') }
-            val scope = scopes["default"] ?: scopes.values.singleOrNull() ?: return@combine emptyList()
+            val scope = codexDefaultQuotaWindows(auth)
             scope.singleOrNull { it.id.endsWith(":primary") } to scope.singleOrNull { it.id.endsWith(":secondary") }
         }
         else -> windows.singleOrNull { it.windowDurationMins == 300L } to
             windows.singleOrNull { it.windowDurationMins == 10080L }
     }
-    val confirmedPrimary = primary ?: return@combine emptyList()
-    fun remainingFraction(remPct: Double?, usedPct: Double?): Float? = when {
-        remPct != null -> (remPct / 100.0).toFloat().coerceIn(0f, 1f)
-        usedPct != null -> (1.0 - usedPct / 100.0).toFloat().coerceIn(0f, 1f)
-        else -> null
-    }
+
     fun countdownMs(resetsAtMs: Long?): String? = resetsAtMs?.takeIf { it > 0L }?.let { ms ->
         val left = ms - System.currentTimeMillis()
         when {
@@ -164,19 +167,24 @@ internal fun ChatViewModel.buildUnifiedRustQuotasFlow(
             else -> "${(left / 60_000L).coerceAtLeast(1L)}m"
         }
     }
-    val primaryRem = remainingFraction(confirmedPrimary.remainingPercent, confirmedPrimary.usedPercent) ?: return@combine emptyList()
-    val primaryUsedPct = confirmedPrimary.usedPercent ?: ((1.0 - primaryRem) * 100.0)
+    val primaryRem = primary?.remainingQuotaFraction()
+    val weeklyRem = secondary?.remainingQuotaFraction()
+    if (primaryRem == null && (provider != ProviderId.CODEX || weeklyRem == null)) return@combine emptyList()
+    val primaryUsedPct = primaryRem?.let { (1.0 - it) * 100.0 }
     listOf(
         ModelQuota(
             modelId = modelId,
             remainingFraction = primaryRem,
-            usedPercentage = "${primaryUsedPct.toInt()}%",
-            resetCountdown = countdownMs(confirmedPrimary.resetsAtMs),
-            weeklyRemainingFraction = secondary?.let { remainingFraction(it.remainingPercent, it.usedPercent) },
+            usedPercentage = primaryUsedPct?.let { "${kotlin.math.round(it).toInt()}%" },
+            resetCountdown = countdownMs(primary?.resetsAtMs),
+            weeklyRemainingFraction = weeklyRem,
             weeklyResetCountdown = secondary?.let { countdownMs(it.resetsAtMs) },
+            pillFraction = primaryRem ?: weeklyRem,
+            pillIsWeekly = primaryRem == null && weeklyRem != null,
         )
     )
-}.distinctUntilChanged().flowOn(Dispatchers.Default)
+    }.distinctUntilChanged().flowOn(Dispatchers.Default)
+}
 
 internal fun ChatViewModel.buildClaudeQuotasFlow(): Flow<List<ModelQuota>> =
     combine(
@@ -193,44 +201,13 @@ internal fun ChatViewModel.buildClaudeQuotasFlow(): Flow<List<ModelQuota>> =
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
 /** Codex's plan limits as the model pill's quota (the account's limits apply to every model). */
 
-internal fun ChatViewModel.buildCodexQuotasFlow(): Flow<List<ModelQuota>> = combine(codexBackend.selectedModelId, codexBackend.chatRateLimits) { modelId, limits ->
-    val primary = limits?.primary ?: return@combine emptyList()
-    fun countdown(resetsAt: Long?): String? = resetsAt?.let { s ->
-        val left = s * 1000 - System.currentTimeMillis()
-        when {
-            left <= 0 -> "now"
-            left >= 48 * 3_600_000L -> "${left / 86_400_000L}d"
-            left >= 3_600_000L -> "${left / 3_600_000L}h ${(left % 3_600_000L) / 60_000L}m"
-            else -> "${left / 60_000L}m"
-        }
-    }
-    val secondary = limits.secondary
-    listOf(
-        ModelQuota(
-            modelId = modelId,
-            remainingFraction = (1f - (primary.usedPercent / 100.0).toFloat()).coerceIn(0f, 1f),
-            usedPercentage = "${primary.usedPercent.toInt()}%",
-            resetCountdown = countdown(primary.resetsAt),
-            weeklyRemainingFraction = secondary?.let { (1f - (it.usedPercent / 100.0).toFloat()).coerceIn(0f, 1f) },
-            weeklyUsedPercentage = secondary?.let { "${it.usedPercent.toInt()}%" },
-            weeklyResetCountdown = secondary?.let { countdown(it.resetsAt) }
-        )
-    )
-}.distinctUntilChanged().flowOn(Dispatchers.Default)
-
 /** Account observations, never a receipt for a message or session. */
 internal fun quotaWindowsFromRustAuth(status: ProviderAuthStatus?): List<QuotaWindowUi> {
-    val raw = status?.quotas.orEmpty()
+    val raw = if (status?.provider == ProviderId.CODEX) codexDefaultQuotaWindows(status) else status?.quotas.orEmpty()
     if (raw.isEmpty()) return emptyList()
     return raw.mapNotNull { w ->
-        val remainingPercent = w.remainingPercent
-        val usedPercent = w.usedPercent
-        val remaining = when {
-            remainingPercent != null -> (remainingPercent / 100.0).toFloat().coerceIn(0f, 1f)
-            usedPercent != null -> (1.0 - usedPercent / 100.0).toFloat().coerceIn(0f, 1f)
-            else -> return@mapNotNull null
-        }
-        val label = w.label?.takeIf { it.isNotBlank() } ?: when {
+        val remaining = w.remainingQuotaFraction() ?: return@mapNotNull null
+        val label = w.label?.takeIf { it.isNotBlank() && status?.provider != ProviderId.CODEX } ?: when {
             w.id == "five_hour" || w.id.endsWith(":primary") || w.windowDurationMins == 300L -> "5h"
             w.id == "seven_day" || w.id.endsWith(":secondary") || w.windowDurationMins == 10080L -> "7d"
             else -> w.id
@@ -252,16 +229,17 @@ private fun ChatViewModel.quotaAccountRow(
     catalog: ScopedRustAuthCatalog, provider: ProviderId, conversation: Conversation?,
 ): ProviderAuthStatus? {
     val profile = rustSessionHub.chatStorageProfile()
-    val runtime = conversation?.takeIf { it.toProviderId() == provider }?.let {
-        backendRegistry.rustBackend(provider)?.sessionRuntimeId(it.id)
-    }
-    val exact = RustBridgeControlStore.currentAuthRow(catalog, provider, profile, runtime)
-    if (exact != null || runtime == null) return exact
+    val backend = backendRegistry.rustBackend(provider)
+    val matching = conversation?.takeIf { it.toProviderId() == provider }
+    val boundRuntime = matching?.id?.let(backend::sessionRuntimeId)
     val defaultRuntime = if (AuthPreferences.isRemoteEndpoint()) {
         "remote:${AuthPreferences.currentBridgeHttpUrl}"
     } else {
         com.agclio.data.local.RuntimeEnvironments.current(getApplication<Application>()).id
     }
+    val runtime = boundRuntime ?: defaultRuntime.takeIf { matching == null || backend.isDraft(matching.id) }
+    val exact = RustBridgeControlStore.currentAuthRow(catalog, provider, profile, runtime)
+    if (exact != null || runtime == null) return exact
     return if (runtime == defaultRuntime) RustBridgeControlStore.currentAuthRow(catalog, provider, profile) else null
 }
 
@@ -326,10 +304,12 @@ internal fun ChatViewModel.observeNativeComposerQuotaImpl(backend: AgentChatOpti
             com.agclio.data.agent.claude.ClaudeQuotaGroups.groupOf(model.id, model.displayName, groups, overrides)
                 ?.headerWindows.orEmpty()
         }
-        codexBackend -> combine(codexBackend.chatRateLimits, RustBridgeControlStore.scopedAuthCatalog) { limits, rustCatalog ->
-            com.agclio.ui.codex.codexQuotaWindows(limits, application.resources)
-                .ifEmpty { quotaWindowsFromRustAuth(scopedAuthFor(rustCatalog, ProviderId.CODEX)) }
-        }
+        codexBackend -> combine(
+            RustBridgeControlStore.scopedAuthCatalog, store.currentConversation,
+            com.agclio.data.local.AgentPersistentStorage.observeActiveProfile(application), runtimeSelection,
+        ) { catalog, conversation, _, _ ->
+            quotaWindowsFromRustAuth(quotaAccountRow(catalog, ProviderId.CODEX, conversation)?.takeIf { it.phase == AuthPhase.SIGNED_IN })
+        }.distinctUntilChanged()
         agyBackend -> combine(
             agyBackend.quotaSummary,
             ModelGroupPrefs.overrides(QuotaAgent.AGY),
@@ -392,12 +372,22 @@ private suspend fun ChatViewModel.refreshSelectedQuotaCatalog(
             RustBridgeControlStore.scopedAuthCatalog.value, provider, conversation), System.currentTimeMillis())) return
     if (remote && boundRuntime == null) {
         // The remote profile is the existing authenticated bridge route.
-        RustBridgeControlStore.refreshAuthStatuses(profile)
+        if (provider == ProviderId.CODEX && force) {
+            RustBridgeControlStore.updateAuthStatus(com.agclio.data.session.AuthStatusUpdateRequest(
+                provider, profile, probeOnly = true))
+        } else RustBridgeControlStore.refreshAuthStatuses(profile)
         return
     }
     val runtime = boundRuntime ?: if (conversation == null || backend.isDraft(conversation.id)) {
         if (remote) return else RuntimeEnvironments.current(getApplication<Application>()).id
     } else return
+    if (provider == ProviderId.CODEX && force) {
+        // This is the requested native quota read, not a readiness check. Rust returns
+        // its scoped cached receipt if the native refresh is temporarily unavailable.
+        RustBridgeControlStore.updateAuthStatus(com.agclio.data.session.AuthStatusUpdateRequest(
+            provider, profile, probeOnly = true), runtime)
+        return
+    }
     RustBridgeControlStore.readScopedAuthStatus(provider, runtime, profile, probe = false) {
         val focused = store.currentConversation.value
         val currentProvider = focused?.toProviderId() ?: newChatAgent.value.toProviderId()
@@ -421,9 +411,7 @@ internal suspend fun ChatViewModel.refreshNativeComposerQuotaImpl(backend: Agent
         claudeBackend -> if (com.agclio.data.agent.claude.ClaudeSessionFacade.providerOf(modelId).isEmpty()) refreshClaudeChatAccount()
         codexBackend -> {
             if (codexBackend.availableModels.value.isEmpty()) codexBackend.refreshModels()
-            if (conversationId != null && codexBackend.nativeRuntimeId(conversationId) != null)
-                codexBackend.refreshFocusedNativeAccount(conversationId)
-            else codexBackend.refreshRateLimits()
+            refreshSelectedQuotaCatalog(ProviderId.CODEX, store.currentConversation.value, force = true)
         }
         agyBackend -> {
             val conv = store.currentConversation.value
@@ -458,8 +446,7 @@ internal fun ChatViewModel.refreshQuotasImpl(force: Boolean = true, showToastFee
                 viewModelScope.launch {
                     val focused = store.currentConversation.value
                     if (focused?.id != id || (focused?.agent ?: newChatAgent.value) != AgentKind.CODEX) return@launch
-                    if (id != null && codexBackend.nativeRuntimeId(id) != null) codexBackend.refreshFocusedNativeAccount(id)
-                    else codexBackend.refreshRateLimits()
+                    refreshSelectedQuotaCatalog(ProviderId.CODEX, focused, force)
                 }
             }
             AgentKind.OPENCODE -> {

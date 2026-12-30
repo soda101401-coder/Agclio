@@ -871,6 +871,10 @@ async fn provider_auth_stream(State(runtime):State<SessionRuntime>,headers:Heade
 }
 
 pub(crate) fn enrich_session_summary(store: &SessionStore, summary: &mut types::SessionSummary) {
+    if summary.native_ext["historySource"]=="codexStateSqlite" {
+        // Read-only native DB metadata has no live runtime/approval receipt.
+        return;
+    }
     let Some(snap) = store.snapshot(&summary.key) else {
         summary.canonical_meta.runtime_id = store::canonical_runtime_id(summary.key.provider, &summary.native_ext);
         return;
@@ -914,11 +918,12 @@ async fn list_sessions(
 
     let catalog_epoch = runtime.store.sync().and_then(|sync| sync.begin_catalog_list(&ctx.profile));
     let mut sessions = Vec::new();
+    let mut succeeded=std::collections::HashSet::new();
     let mut provider_errors = serde_json::Map::new();
     for provider in providers {
         if let Ok(driver) = runtime.driver(provider) {
             match driver.list_sessions(&ctx).await {
-                Ok(mut rows) => sessions.append(&mut rows),
+                Ok(mut rows) => {succeeded.insert(provider);sessions.append(&mut rows);},
                 Err(err) => {
                     provider_errors.insert(
                         provider.as_str().to_owned(),
@@ -935,7 +940,9 @@ async fn list_sessions(
         enrich_session_summary(&runtime.store, summary);
     }
     if let (Some(sync), Some(epoch)) = (runtime.store.sync(), catalog_epoch) {
-        sync.seed_catalog_summaries(&ctx.profile, &sessions, epoch);
+        if let Some(catalog)=sync.seed_catalog_summaries(&ctx.profile,&sessions,epoch){
+            sessions=native_history::project_catalog(&ctx.profile,&catalog,sessions,&succeeded);
+        }
     }
     sessions.sort_by(|a, b| b.updated_at_ms.cmp(&a.updated_at_ms));
     let mut payload = json!({
@@ -1346,11 +1353,14 @@ async fn dispatch_command(
             match driver.set_config(&ctx, &key, patch.clone()).await {
                 Ok(reply) => {
                     if persist_default {
-                        let acp_legacy = if provider==ProviderId::Acp && patch.get("configId").is_none() {
+                        let direct_option = if patch.get("configId").is_some() { None }
+                        else if provider==ProviderId::Acp {
                             patch.get("modelId").map(|value|("session/set_model",value)).or_else(||patch.get("modeId").map(|value|("session/set_mode",value)))
-                        } else{None};
-                        if let Some(config_id) = patch.get("configId").and_then(|v| v.as_str()).or(acp_legacy.map(|(id,_)|id)) {
-                            let value = patch.get("value").or(acp_legacy.map(|(_,value)|value)).cloned().unwrap_or(serde_json::Value::Null);
+                        } else {
+                            patch.get("model").filter(|value| value.is_string()).map(|value|("model",value))
+                        };
+                        if let Some(config_id) = patch.get("configId").and_then(|v| v.as_str()).or(direct_option.map(|(id,_)|id)) {
+                            let value = patch.get("value").or(direct_option.map(|(_,value)|value)).cloned().unwrap_or(serde_json::Value::Null);
                             let model_id = patch
                                 .get("expectedModel")
                                 .and_then(|v| v.as_str())
@@ -1367,7 +1377,10 @@ async fn dispatch_command(
                             let acp_snapshot = if provider==ProviderId::Acp {runtime.store.snapshot(&key)}else{None};
                             let acp_scope=acp_snapshot.as_ref().and_then(|snapshot|drivers::acp::acp_defaults_scope(&runtime.store,snapshot));
                             let model_control=acp_snapshot.as_ref().is_some_and(|snapshot|drivers::acp::acp_catalog(snapshot).config_options.iter().any(|option|option.id==config_id&&option.category=="model"));
-                            let runtime_id=acp_snapshot.as_ref().and_then(|snapshot|snapshot.native_ext["runtimeId"].as_str()).or(ctx.runtime_id.as_deref());
+                            let session_snapshot=runtime.store.snapshot(&key);
+                            let runtime_id=acp_snapshot.as_ref().and_then(|snapshot|snapshot.native_ext["runtimeId"].as_str())
+                                .or_else(||session_snapshot.as_ref().and_then(|snapshot|snapshot.canonical_meta.runtime_id.as_deref()))
+                                .or(ctx.runtime_id.as_deref());
                             let _ = runtime.provider_defaults.upsert_option_scoped(
                                 &ctx.profile,provider,runtime_id,config_id,value,model_id.as_deref(),None,acp_scope.as_deref(),model_control,
                             );

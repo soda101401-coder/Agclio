@@ -6,6 +6,8 @@ import com.agclio.domain.model.MessageRole
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -195,6 +197,27 @@ class SessionSnapshotMapperTest {
         assertEquals(1700000000200L, mapped.updatedAt)
         assertEquals("/root/private", mapped.workingDirectory)
         assertEquals(old.updatedAtMs, old.copy(nativeExt = kotlinx.serialization.json.JsonNull).toConversation().createdAt)
+    }
+
+    @Test
+    fun coldNativeCatalogMetadataIsDisplayedWithoutInventingWorkingDirectoryOrRunState() {
+        val row = SessionSummary(
+            key = SessionKey("default", ProviderId.CODEX, "cold"),
+            title = "Native history",
+            updatedAtMs = 1700000000000L,
+            nativeExt = buildJsonObject {
+                put("workspaceUri", JsonPrimitive("file:///opt/agclio/projects/known"))
+                put("preview", JsonPrimitive("Recovered native preview"))
+                put("pinned", JsonPrimitive(true))
+                put("archived", JsonPrimitive(true))
+                put("hideFromConversationList", JsonPrimitive(true))
+            },
+        ).toConversation()
+        assertEquals("file:///opt/agclio/projects/known", row.workspaceUri)
+        assertNull(row.workingDirectory)
+        assertEquals("Recovered native preview", row.summary)
+        assertTrue(row.pinned && row.archived && row.hideFromConversationList)
+        assertFalse(row.isRunning)
     }
 
     @Test

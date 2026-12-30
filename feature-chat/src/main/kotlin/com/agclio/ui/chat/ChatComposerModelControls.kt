@@ -446,7 +446,18 @@ internal fun rememberDraftQuickPanelControls(
                     if (!canRevalidateLiveAgy) return@LaunchedEffect
                 }
                 // Closed/sleeping owners never trigger native negotiation or a prepare.
-                DraftCatalogRead.DEFER -> if (resolvedIdentity != readIdentity) return@LaunchedEffect
+                DraftCatalogRead.DEFER -> if (resolvedIdentity != readIdentity) {
+                    if (localNative && cached?.source == "atRestMiss") {
+                        val live = backend.readProviderControls(owner.conversationId, owner.runtimeId,
+                            cwd = owner.cwd, allowWake = false, refresh = true).getOrNull()
+                        if (current() && live?.source in setOf("native", "atRestCached")) {
+                            catalog = live?.catalog
+                            failure = live?.catalogError
+                            resolvedIdentity = readIdentity
+                        }
+                    }
+                    return@LaunchedEffect
+                }
                 DraftCatalogRead.NATIVE -> Unit
             }
             if (canRevalidateLiveAgy && resolvedIdentity == readIdentity && catalog != null) {

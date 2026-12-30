@@ -56,4 +56,10 @@ class ColdHistoryProjectionTest {
         assertEquals(setOf(AgentKind.CODEX,AgentKind.AGY),rows.map{it.agent}.toSet())
         assertEquals(2,rows.size)
     }
+    @Test fun cachedWorkspaceIdentityDoesNotInventExecutionDirectory() {
+        val raw = """{"profile":"one","rows":[{"id":"native","provider":"codex","title":"native","workspaceUri":"file:///opt/agclio/projects/known"}]}"""
+        val row = checkNotNull(decodeColdHistory(owner,raw)).rows.single()
+        assertEquals("file:///opt/agclio/projects/known", row.workspaceUri)
+        assertNull(row.workingDirectory)
+    }
 }

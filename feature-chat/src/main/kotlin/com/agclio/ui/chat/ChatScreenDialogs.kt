@@ -52,6 +52,7 @@ internal class ChatScreenDialogState(
     showCodexGoalState: MutableState<Boolean>,
     showCodexBackgroundTerminalsState: MutableState<Boolean>,
     showAttachmentSelectorState: MutableState<Boolean>,
+    showTeamMentionState: MutableState<Boolean>,
     showDshSessionRefDialogState: MutableState<Boolean>,
     showDshTrajectoryDialogState: MutableState<Boolean>,
     showDshGoalDialogState: MutableState<Boolean>,
@@ -94,6 +95,7 @@ internal class ChatScreenDialogState(
     var showCodexGoal by showCodexGoalState
     var showCodexBackgroundTerminals by showCodexBackgroundTerminalsState
     var showAttachmentSelector by showAttachmentSelectorState
+    var showTeamMention by showTeamMentionState
     var showDshSessionRefDialog by showDshSessionRefDialogState
     var showDshTrajectoryDialog by showDshTrajectoryDialogState
     var showDshGoalDialog by showDshGoalDialogState
@@ -141,6 +143,7 @@ internal fun rememberChatScreenDialogState(
     val showCodexGoalState = remember(currentConv?.id) { mutableStateOf(false) }
     val showCodexBackgroundTerminalsState = remember(currentConv?.id) { mutableStateOf(false) }
     val showAttachmentSelectorState = remember(currentConv?.id) { mutableStateOf(false) }
+    val showTeamMentionState = remember(currentConv?.id) { mutableStateOf(false) }
     val showDshSessionRefDialogState = remember(currentConv?.id) { mutableStateOf(false) }
     val showDshTrajectoryDialogState = remember(currentConv?.id) { mutableStateOf(false) }
     val showDshGoalDialogState = remember(currentConv?.id) { mutableStateOf(false) }
@@ -179,6 +182,7 @@ internal fun rememberChatScreenDialogState(
         showCodexGoalState = showCodexGoalState,
         showCodexBackgroundTerminalsState = showCodexBackgroundTerminalsState,
         showAttachmentSelectorState = showAttachmentSelectorState,
+        showTeamMentionState = showTeamMentionState,
         showDshSessionRefDialogState = showDshSessionRefDialogState,
         showDshTrajectoryDialogState = showDshTrajectoryDialogState,
         showDshGoalDialogState = showDshGoalDialogState,
@@ -451,6 +455,9 @@ internal fun BoxScope.ChatScreenDialogsHost(
         onOpenNativeChildren = if (!isReadOnlyChat && currentConv?.sessionId?.isNotBlank() == true &&
             currentConv?.isCloud != true && (mode.isCodex || mode.isAcp)) {
             { dialogs.nativeLiveChildId = null; dialogs.nativeChildrenConversation = currentConv?.id }
+        } else null,
+        onOpenTeamDispatch = if (canUseChatTeamMention(currentConv, isReadOnlyChat, AuthPreferences.isRemoteEndpoint())) {
+            { dialogs.showTeamMention = true }
         } else null,
         onRetainTurn = retainTurn,
         deliveryMode = runningControls?.let { viewModel.busyDeliveryMode.collectAsStateWithLifecycle().value },

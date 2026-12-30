@@ -72,6 +72,16 @@ internal suspend fun CodexSessionFacade.prepareRustChatCommand(
     return AgclioSessionClient.CodexCommandBinding(generation,params,::current)
 }
 
+/** A focused native history row without a runtime owner may be reopened on
+ * the user's selected runtime. This is launch intent, not a native owner.
+ * The existing Rust thread/resume response establishes the actual generation. */
+internal fun codexLaunchRuntimeIntent(
+    recordedRuntime: String?, command: String, confirmedHistory: Boolean,
+    selectedRuntime: () -> String,
+): String? = recordedRuntime ?: if (command == "create" || (command == "resume" && confirmedHistory)) {
+    selectedRuntime()
+} else null
+
 /** Creation and resume use exactly the same command as other frontends. Team
  * enrollment is a generic host actor, not a Codex process bind. The native
  * generation is learned only from the authoritative session response. */
@@ -82,8 +92,17 @@ private suspend fun CodexSessionFacade.codexLaunchIntent(
     val draft = thread?.takeIf(::isCodexDraftId)
     draft?.let(client::pinDraftRuntime)
     val creating = command == "create"
-    val runtime = projectedRuntime ?: thread?.let(client::runtimeIdForThread)
-        ?: RuntimeEnvironments.current(application).id.takeIf { creating }
+    val recordedRuntime = projectedRuntime ?: thread?.let(client::runtimeIdForThread)
+    val confirmedHistory = command == "resume" && thread != null && focused?.id == thread &&
+        rustBackend.historyCatalogSlice().let { slice ->
+            slice.confirmed && slice.allowLocalProjection && slice.provider == ProviderId.CODEX &&
+                slice.rows.any { row ->
+                    row.id == thread && row.agent == AgentKind.CODEX && row.acpProvider == null && !row.isCloud
+                }
+        }
+    val runtime = codexLaunchRuntimeIntent(recordedRuntime, command, confirmedHistory) {
+        RuntimeEnvironments.current(application).id
+    }
     val persistence = runtime?.let(RustPublicServices::memoryScope)
     val executorRevision = LinuxEnvironmentManager.executorChanges.value
     val bridge = java.util.concurrent.atomic.AtomicReference(LocalServerManager.rustHostConnection().generation)

@@ -308,10 +308,10 @@ fun ChatScreen(
 
     val pendingVideoEditPrompt by com.agclio.ui.team.TeamDotVideoHandoff.pendingPrompt.collectAsStateWithLifecycle()
     LaunchedEffect(pendingVideoEditPrompt, isVisible) {
-        if (!isVisible || pendingVideoEditPrompt.isNullOrBlank()) return@LaunchedEffect
+        if (!isVisible || pendingVideoEditPrompt == null) return@LaunchedEffect
         val prompt = com.agclio.ui.team.TeamDotVideoHandoff.consume() ?: return@LaunchedEffect
         teamDotPagerState.animateScrollToPage(1)
-        teamDotController.openOrCreateVideoRoomAndSend(prompt)
+        teamDotController.openOrCreateVideoRoomAndSend(prompt.prompt, prompt.project)
     }
     val dotVoiceBridge = remember(teamDotController) {
         DotVoiceBridge(
@@ -471,6 +471,8 @@ fun ChatScreen(
         activeRunState = activeRunState,
         activeContextState = activeContextState,
         isAttachmentMenuOpen = dialogs.showAttachmentSelector,
+        isTeamMentionOpen = dialogs.showTeamMention,
+        attachmentAnchor = dialogs.attachmentAnchor,
         attachmentMenuTrigger = dialogs.attachmentMenuTrigger,
         isModelPopoverOpen = modelAnchorOwnerActive && showModelPopover,
         isModelAnchorOwnerActive = modelAnchorOwnerActive,
@@ -520,7 +522,15 @@ fun ChatScreen(
             onOpenAcpSettings = { dialogs.settingsRequest = ChatSettingsRequest(section = com.agclio.ui.settings.SettingsSection.AGENTS) },
             onOpenAttachmentSelector = {
                 showModelPopover = false
-                dialogs.showAttachmentSelector = !dialogs.showAttachmentSelector
+                if (dialogs.showTeamMention) dialogs.showTeamMention = false
+                else dialogs.showAttachmentSelector = !dialogs.showAttachmentSelector
+            },
+            onSetTeamMentionOpen = { open ->
+                if (open) {
+                    showModelPopover = false
+                    dialogs.showAttachmentSelector = false
+                }
+                dialogs.showTeamMention = open
             },
             onOpenStopConfirm = { dialogs.showStopConfirmDialog = true },
             onSetExpandedToolRuns = { expandedToolRuns = it },
@@ -541,7 +551,7 @@ fun ChatScreen(
     val chatMaterialVisible = com.agclio.ui.designsystem.LocalMaterialPageActive.current ?: isVisible
     val hasChatHostOverlay = nativeReviewOpen || nativeTerminalsOpen ||
         dialogs.projectContextWorkspace != null || dialogs.showProjectPickerDialog ||
-        dialogs.showAccountsDialog || dialogs.showAttachmentSelector
+        dialogs.showAccountsDialog || dialogs.showAttachmentSelector || dialogs.showTeamMention
     CompositionLocalProvider(
         LocalChatVisualStyle provides chatVisualStyle,
         LocalChatDisplayMode provides chatDisplayPolicy.mode,

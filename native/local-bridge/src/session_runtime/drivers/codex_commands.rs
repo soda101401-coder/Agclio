@@ -311,26 +311,63 @@ impl ProviderDriver for CodexDriver {
             // same app-server generation. A failed later page is not an empty
             // or partially successful directory.
             let mut scoped = ctx.clone();
+            let mut cold = std::collections::HashMap::new();
+            let mut cold_read_confirmed=false;
             if let CodexSource::Hosted(host) = &self.source {
-                let native = self.resolve_codex(ctx)?;
-                scoped.codex_generation = Some(native.generation());
-                scoped.runtime_id = host.runtime_for_generation(native.generation());
+                match self.resolve_codex(ctx) {
+                    Ok(native) => {
+                        scoped.codex_generation = Some(native.generation());
+                        scoped.runtime_id = host.runtime_for_generation(native.generation());
+                        // The current local native DB contains other model
+                        // providers/archives omitted by the native default list.
+                        // This is the same explicit directory read, never a wake.
+                        if crate::bootstrap::android().is_some() {
+                            match super::cold_history::read_profile(&ctx.profile).await {
+                                Ok(rows) => {cold_read_confirmed=true;cold.extend(rows.into_iter().map(|row|(row.key.conversation_id.clone(),row)));},
+                                Err(err) => eprintln!("agclio: Codex cold catalog unavailable: {:?}",err.kind()),
+                            }
+                        }
+                    }
+                    Err(err) if err.status == axum::http::StatusCode::SERVICE_UNAVAILABLE &&
+                        ctx.codex_generation.is_none() && !ctx.owner_pinned() && crate::bootstrap::android().is_some() => {
+                        // A sleeping CLI is not an empty history. Read its exact
+                        // profile-owned DB without starting another process.
+                        return super::cold_history::read_profile(&ctx.profile).await.map(|mut rows|{
+                            for row in &mut rows{super::cold_history::preserve_native_owner(host,&self.store,row);}
+                            rows
+                        }).map_err(|failure|DriverError::unavailable(format!("Codex native history unavailable ({:?})",failure.kind())));
+                    }
+                    Err(err) => return Err(err),
+                }
             }
             let ctx = &scoped;
-            let mut rows = Vec::new();
-            let mut cursor: Option<String> = None;
-            let mut pages = NativeCursor::default();
-            loop {
-                let mut params = json!({});
-                if let Some(cursor) = cursor.as_deref() { params["cursor"] = json!(cursor); }
-                let reply = self.rpc(ctx, "thread/list", params, Duration::from_secs(30)).await?;
-                let result = extract_rpc_result(&reply)?;
-                let page = result["data"].as_array().or_else(|| result["threads"].as_array())
-                    .ok_or_else(|| DriverError::internal("Codex returned an invalid thread list page"))?;
-                rows.extend(page.iter().cloned());
-                cursor = pages.next(&result["nextCursor"])?;
-                if cursor.is_none() { break; }
-            }
+            let native:Result<Vec<Value>,DriverError>=async {
+                let mut rows = Vec::new();
+                let mut cursor: Option<String> = None;
+                let mut pages = NativeCursor::default();
+                loop {
+                    let mut params = json!({"modelProviders":[]});
+                    if let Some(cursor) = cursor.as_deref() { params["cursor"] = json!(cursor); }
+                    let reply = self.rpc(ctx, "thread/list", params, Duration::from_secs(30)).await?;
+                    let result = extract_rpc_result(&reply)?;
+                    let page = result["data"].as_array().or_else(|| result["threads"].as_array())
+                        .ok_or_else(|| DriverError::internal("Codex returned an invalid thread list page"))?;
+                    rows.extend(page.iter().cloned());
+                    cursor = pages.next(&result["nextCursor"])?;
+                    if cursor.is_none() { break; }
+                }
+                Ok(rows)
+            }.await;
+            let rows=match native{
+                Ok(rows)=>rows,
+                Err(err) if cold_read_confirmed=>{
+                    // The complete read-only native database is a separate
+                    // true receipt, not the partial app-server pages.
+                    eprintln!("agclio: Codex native directory RPC unavailable ({}); retaining SQLite history",err.status);
+                    Vec::new()
+                }
+                Err(err)=>return Err(err),
+            };
             let mut summaries = Vec::with_capacity(rows.len());
             let mut seen_ids = std::collections::HashSet::with_capacity(rows.len());
             for row in rows {
@@ -341,24 +378,21 @@ impl ProviderDriver for CodexDriver {
                 let Ok(key) = SessionKey::validated(&ctx.profile, ProviderId::Codex, id) else {
                     continue;
                 };
-                let raw_title = row["name"]
-                    .as_str()
-                    .filter(|s| !s.is_empty())
-                    .or_else(|| row["preview"].as_str())
-                    .or_else(|| row["title"].as_str())
-                    .unwrap_or("Codex");
+                let stored = cold.remove(id);
+                let raw_title = row["name"].as_str().filter(|s|!s.is_empty())
+                    .or_else(||stored.as_ref().map(|s|s.title.as_str()).filter(|s|!s.is_empty()))
+                    .or_else(||row["preview"].as_str())
+                    .or_else(||row["title"].as_str()).unwrap_or("Codex");
                 let cleaned_title = crate::session_runtime::sync::clean_history_title(raw_title);
-                let title = if cleaned_title.is_empty() {
-                    "Codex".to_owned()
-                } else {
-                    cleaned_title
-                };
-                let cwd = row["cwd"].as_str().map(str::to_owned);
-                let created_at_ms = codex_timestamp_ms(&row["createdAt"]);
+                let title = if cleaned_title.is_empty() {"Codex".to_owned()}else{cleaned_title};
+                let cwd = row["cwd"].as_str().map(str::to_owned).or_else(||stored.as_ref()?.cwd.clone());
+                let created_at_ms = codex_timestamp_ms(&row["createdAt"])
+                    .or_else(||stored.as_ref()?.native_ext["createdAtMs"].as_i64());
                 let cached = self.store.snapshot(&key);
                 let updated_at_ms = codex_timestamp_ms(&row["updatedAt"])
+                    .or_else(||stored.as_ref()?.native_ext["updatedAtMs"].as_i64())
                     .or(created_at_ms)
-                    .or_else(|| cached.as_ref().map(|s| s.updated_at_ms))
+                    .or_else(||cached.as_ref().map(|s|crate::session_runtime::native_history::snapshot_times(s).1))
                     .unwrap_or(0);
                 let phase = cached.map_or(RunPhase::Idle, |s| s.run_state.phase);
                 summaries.push(SessionSummary {
@@ -368,10 +402,13 @@ impl ProviderDriver for CodexDriver {
                     updated_at_ms,
                     phase,
                     native_ext: json!({
-                        "model": row["model"],
+                        "model": row.get("model").filter(|v|!v.is_null()).or_else(||stored.as_ref().map(|s|&s.native_ext["model"])).cloned(),
                         "archived": row["archived"].as_bool().unwrap_or(false),
                         "createdAtMs": created_at_ms,
                         "updatedAtMs": updated_at_ms,
+                        "preview":row["preview"].as_str().or_else(||stored.as_ref()?.native_ext["preview"].as_str()),
+                        "pinned":stored.as_ref().and_then(|s|s.native_ext["pinned"].as_bool()),
+                        "hideFromConversationList":stored.as_ref().and_then(|s|s.native_ext["hideFromConversationList"].as_bool()),
                         "codexOwner": ctx.runtime_selection().zip(ctx.codex_generation).map(|(runtime,generation)|json!({"runtimeId":runtime,"generation":generation})),
                     }),
                     pending_approval_count: 0,
@@ -386,7 +423,7 @@ impl ProviderDriver for CodexDriver {
                 let Some(snap) = self.store.snapshot(&key) else {
                     continue;
                 };
-                if snap.native_ext.get("codexCloud").is_some() {
+                if super::super::codex_cloud::is_cloud_session(&self.store,&key,&Value::Null) {
                     continue;
                 }
                 let is_active = matches!(
@@ -419,25 +456,41 @@ impl ProviderDriver for CodexDriver {
                     .unwrap_or("Codex");
                 let cleaned = crate::session_runtime::sync::clean_history_title(raw_title);
                 let title = if cleaned.is_empty() { "Codex".to_owned() } else { cleaned };
+                let (created,updated)=crate::session_runtime::native_history::snapshot_times(&snap);
+                let previous=cold.remove(&key.conversation_id);
+                let mut ext=previous.as_ref().map(|s|s.native_ext.clone()).unwrap_or_else(||json!({}));
+                if !ext.is_object(){ext=json!({});}
+                ext["model"]=snap.native_ext["model"].clone();
+                ext["archived"]=json!(snap.canonical_meta.archived);
+                if created>0 {ext["createdAtMs"]=json!(created);}
+                if updated>0 {ext["updatedAtMs"]=json!(updated);}
+                ext["historySource"]=json!("nativeLive");
                 live_summaries.push(SessionSummary {
                     key,
                     title,
-                    cwd: snap.canonical_meta.cwd.clone(),
-                    updated_at_ms: snap.updated_at_ms,
+                    cwd: snap.canonical_meta.cwd.clone().or_else(||previous.as_ref()?.cwd.clone()),
+                    updated_at_ms: updated.max(previous.as_ref().map(|s|s.updated_at_ms).unwrap_or(0)),
                     phase: snap.run_state.phase,
-                    native_ext: json!({
-                        "model": snap.native_ext["model"],
-                        "archived": snap.canonical_meta.archived,
-                    }),
+                    native_ext: ext,
                     pending_approval_count: snap.pending_approvals.len() as u32,
                     canonical_meta: snap.canonical_meta.clone(),
                 });
             }
-            if !live_summaries.is_empty() {
-                live_summaries.sort_by(|a, b| b.updated_at_ms.cmp(&a.updated_at_ms));
+            // Preserve native page order and the established live-first
+            // projection. The shared history endpoint owns final UI sorting.
+            if !live_summaries.is_empty(){
+                live_summaries.sort_by(|a,b|b.updated_at_ms.cmp(&a.updated_at_ms));
                 live_summaries.append(&mut summaries);
-                summaries = live_summaries;
+                summaries=live_summaries;
             }
+            // SQLite-only summaries are durable native metadata, never proof
+            // of an active turn. The common catalogue joins and fences them.
+            if let CodexSource::Hosted(host)=&self.source{
+                for row in cold.values_mut(){super::cold_history::preserve_native_owner(host,&self.store,row);}
+            }
+            let mut cold_rows:Vec<_>=cold.into_values().collect();
+            cold_rows.sort_by(|a,b|b.updated_at_ms.cmp(&a.updated_at_ms).then_with(||a.key.conversation_id.cmp(&b.key.conversation_id)));
+            summaries.extend(cold_rows);
             Ok(summaries)
         })
     }

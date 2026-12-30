@@ -96,6 +96,8 @@ internal data class ChatComposerUiState(
     val activeRunState: com.agclio.domain.model.AgentRunSnapshot = com.agclio.domain.model.AgentRunSnapshot.IDLE,
     val activeContextState: com.agclio.domain.model.ContextWindowState = com.agclio.domain.model.ContextWindowState.EMPTY,
     val isAttachmentMenuOpen: Boolean = false,
+    val isTeamMentionOpen: Boolean = false,
+    val attachmentAnchor: IntRect? = null,
     val attachmentMenuTrigger: DsPopupTriggerState? = null,
     val isModelPopoverOpen: Boolean = false,
     val isModelAnchorOwnerActive: Boolean = true,
@@ -127,6 +129,7 @@ internal data class ChatComposerCallbacks(
     val onSetModelPopoverOpen: (Boolean) -> Unit = {},
     val onOpenAcpSettings: () -> Unit = {},
     val onOpenAttachmentSelector: () -> Unit,
+    val onSetTeamMentionOpen: (Boolean) -> Unit = {},
     val onOpenStopConfirm: () -> Unit,
     val onUpdateSwipeQuote: ((com.agclio.ui.components.ChatComposerSwipeQuote) -> Unit)? = null,
     val onSetExpandedToolRuns: (Set<String>) -> Unit,
@@ -395,17 +398,22 @@ internal fun ChatComposerArea(
         allQueuedMessages.isNotEmpty() || offlineRows.isNotEmpty() || offlineError!=null ||
         !availability.isOnline ||
         !availability.isAuth
-    var mentionExpanded by remember(state.activeConversationKey) { mutableStateOf(false) }
+    val canUseLocalTeamMention = canUseChatTeamMention(state.currentConv, state.isReadOnlyChat,
+        com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint())
+    val mentionExpanded = state.isTeamMentionOpen && canUseLocalTeamMention
+    LaunchedEffect(canUseLocalTeamMention) {
+        if (!canUseLocalTeamMention) callbacks.onSetTeamMentionOpen(false)
+    }
     var mentionProfiles by remember(state.activeConversationKey, teamParentNode?.sessionId) {
         mutableStateOf<List<com.agclio.data.agent.team.TeamMemberProfile>>(emptyList())
     }
     var selectedMentionTargets by remember(state.activeConversationKey) {
         mutableStateOf<List<com.agclio.data.agent.team.TeamMemberProfile>>(emptyList())
     }
-    BackHandler(enabled = mentionExpanded) { mentionExpanded = false }
+    BackHandler(enabled = mentionExpanded) { callbacks.onSetTeamMentionOpen(false) }
     LaunchedEffect(state.activeConversationKey, state.isModelPopoverOpen, state.isAttachmentMenuOpen, state.isReadOnlyChat, state.isActivelyRunning, workspaceExpanded) {
         if (state.isModelPopoverOpen || state.isAttachmentMenuOpen || state.isReadOnlyChat || state.isActivelyRunning || workspaceExpanded) {
-            mentionExpanded = false
+            callbacks.onSetTeamMentionOpen(false)
         }
     }
     val scrollCollapseAllowed = !hasBlockingComposerOverlay &&
@@ -449,8 +457,6 @@ internal fun ChatComposerArea(
     val collapsedStatusMeta = collapsedMetaParts.take(2).joinToString(" · ").ifBlank { null }
 
     val isInputBlank by remember(inputState) { derivedStateOf { inputState.text.isBlank() } }
-    val canUseLocalTeamMention = !isReadOnlyChat && currentConv != null && !currentConv.isCloud &&
-        !com.agclio.data.preferences.AuthPreferences.isRemoteEndpoint()
     LaunchedEffect(mentionExpanded, teamParentNode?.sessionId, currentConv?.id, currentConv?.workingDirectory, currentConv?.workspaceUri, canUseLocalTeamMention) {
         if (!mentionExpanded || !canUseLocalTeamMention) return@LaunchedEffect
         val parentId = teamParentNode?.sessionId
@@ -469,7 +475,7 @@ internal fun ChatComposerArea(
     }
     LaunchedEffect(trailingAtTrigger, canUseLocalTeamMention) {
         if (trailingAtTrigger && canUseLocalTeamMention) {
-            mentionExpanded = true
+            callbacks.onSetTeamMentionOpen(true)
         }
     }
     ChatComposerLiveStrips(
@@ -572,6 +578,23 @@ internal fun ChatComposerArea(
             )
         }
     } else null
+    if (canUseLocalTeamMention) ChatComposerMentionPopup(
+        anchor = state.attachmentAnchor,
+        trigger = state.attachmentMenuTrigger,
+        expanded = mentionExpanded,
+        profiles = mentionProfiles,
+        selectedIds = selectedMentionTargets.mapTo(hashSetOf()) { it.id },
+        onExpandedChange = callbacks.onSetTeamMentionOpen,
+        onSelectProfile = { profile ->
+            selectedMentionTargets = if (selectedMentionTargets.any { it.id == profile.id }) {
+                selectedMentionTargets.filterNot { it.id == profile.id }
+            } else {
+                selectedMentionTargets + profile
+            }
+            val raw = inputState.text.toString()
+            if (raw.endsWith("@")) inputState.edit { replace(length - 1, length, "") }
+        },
+    )
     // Chat Input Bar with Bottom Model & Thinking Selector Pills (Claude Android Style)
     if (!isReadOnlyChat) ChatInputBar(
         composerHeader = if (selectedMentionTargets.isNotEmpty()) {
@@ -628,7 +651,7 @@ internal fun ChatComposerArea(
                 }
             }
         },
-        isAttachmentMenuOpen = state.isAttachmentMenuOpen,
+        isAttachmentMenuOpen = state.isAttachmentMenuOpen || mentionExpanded,
         isModelMenuOpen = state.isModelPopoverOpen || quickModelOpen,
         attachmentMenuTrigger = state.attachmentMenuTrigger,
         modelMenuTrigger = modelMenuTrigger,
@@ -696,27 +719,6 @@ internal fun ChatComposerArea(
             }
         } else null,
         allowQueueWhileStreaming = canSendWhileRunning,
-        composerActions = if (canUseLocalTeamMention) {
-            {
-                ChatComposerMentionTrigger(
-                    expanded = mentionExpanded,
-                    profiles = mentionProfiles,
-                    selectedIds = selectedMentionTargets.mapTo(hashSetOf()) { it.id },
-                    onExpandedChange = { mentionExpanded = it },
-                    onSelectProfile = { profile ->
-                        selectedMentionTargets = if (selectedMentionTargets.any { it.id == profile.id }) {
-                            selectedMentionTargets.filterNot { it.id == profile.id }
-                        } else {
-                            selectedMentionTargets + profile
-                        }
-                        val raw = inputState.text.toString()
-                        if (raw.endsWith("@")) {
-                            inputState.edit { replace(length - 1, length, "") }
-                        }
-                    },
-                )
-            }
-        } else null,
         textFieldState = inputState,
         onOpenModelSelector = { callbacks.onSetModelPopoverOpen(true) },
         isStreaming = isActivelyRunning,
@@ -776,7 +778,7 @@ internal fun ChatComposerArea(
                     val handoff = buildMentionHandoffContext(viewModel.messages.value)
                     val taskTitle = buildMentionTaskTitle(prompt)
                     selectedMentionTargets = emptyList()
-                    mentionExpanded = false
+                    callbacks.onSetTeamMentionOpen(false)
                     inputState.clearText()
                     viewModel.viewModelScope.launch {
                         var dispatched = 0
@@ -820,7 +822,7 @@ internal fun ChatComposerArea(
                 if (prompt.isNotBlank() || attachments.isNotEmpty()) {
                     outgoingText = buildMentionDelegationMessage(targets, prompt)
                     selectedMentionTargets = emptyList()
-                    mentionExpanded = false
+                    callbacks.onSetTeamMentionOpen(false)
                 }
             }
             val originKey = activeConversationKey

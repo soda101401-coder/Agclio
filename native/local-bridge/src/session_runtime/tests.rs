@@ -1497,3 +1497,35 @@ async fn outbox_resource_confirmation_requires_original_runtime() {
     assert_eq!(get_resources(State(runtime.clone()),HeaderMap::new(),query("runtime-b")).await.status(),StatusCode::CONFLICT);
     assert_eq!(get_resources(State(runtime),HeaderMap::new(),query("runtime-a")).await.status(),StatusCode::OK);
 }
+
+#[tokio::test]
+async fn native_history_list_returns_the_same_partial_catalog_projection_and_exact_tombstone(){
+    use axum::{body::to_bytes,extract::{Query,State},http::HeaderMap};
+    let home=tempfile::tempdir().unwrap();
+    let builder=SessionRuntime::builder_with_home(home.path().to_owned());
+    let store=builder.store();
+    let runtime=builder.register_driver(Arc::new(MockDriver{provider:ProviderId::Codex,store})).build();
+    for (profile,provider,id) in [
+        ("default",ProviderId::Codex,"visible"),
+        ("default",ProviderId::Codex,"removed"),
+        ("default",ProviderId::Claude,"visible"),
+        ("other",ProviderId::Codex,"foreign"),
+    ]{
+        crate::services::unified_history::sync_thread_snapshot(home.path(),profile,provider,id.into(),id.into(),provider.as_str().into(),"/native".into(),200,vec![],false).unwrap();
+    }
+    crate::services::conversation_catalog::sync_mutate_row(home.path(),"default",ProviderId::Codex,"removed".into(),crate::services::conversation_catalog::ConversationMutation::Delete).unwrap();
+    // Native driver's real list is legitimately empty: no live in-memory
+    // sessions. Rust's shared directory still returns the durable projection.
+    let query:super::ListQuery=serde_json::from_value(json!({"profile":"default","provider":"codex"})).unwrap();
+    let response=super::list_sessions(State(runtime),HeaderMap::new(),Query(query)).await;
+    assert_eq!(response.status(),axum::http::StatusCode::OK);
+    let raw=to_bytes(response.into_body(),1024*1024).await.unwrap();
+    let body:Value=serde_json::from_slice(&raw).unwrap();
+    let rows=body["sessions"].as_array().unwrap();
+    assert_eq!(rows.len(),1);
+    assert_eq!(rows[0]["key"]["conversationId"],"visible");
+    assert_eq!(rows[0]["key"]["provider"],"codex");
+    assert_eq!(rows[0]["phase"],"idle");
+    assert_eq!(rows[0]["nativeExt"]["historySource"],"appCatalogProjection");
+    assert_eq!(rows[0]["nativeExt"]["updatedAtMs"],200);
+}

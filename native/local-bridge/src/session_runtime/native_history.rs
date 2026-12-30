@@ -70,6 +70,58 @@ pub(super) fn snapshot_times(snapshot: &SessionSnapshot) -> (i64, i64) {
     (created, updated)
 }
 
+/// One history projection for the UI, irrespective of native online/cold
+/// driver. Never claim deletion from a successful but narrower native query.
+/// Keep live controls and true cwd from native receipts; only catalog metadata
+/// is overlaid. A durable-only entry cannot truthfully claim a live process.
+pub(super) fn project_catalog(
+    profile:&str,
+    snapshot:&crate::services::conversation_catalog::ConversationCatalogSnapshot,
+    summaries:Vec<SessionSummary>,
+    succeeded:&HashSet<super::types::ProviderId>,
+)->Vec<SessionSummary>{
+    use super::types::{RunPhase,SessionCanonicalMeta,SessionKey};
+    use crate::services::conversation_catalog::ConversationCatalogRow;
+    use serde_json::json;
+    let mut native:std::collections::HashMap<_,_>=summaries.into_iter()
+        .filter(|summary|summary.key.profile==profile&&!snapshot.is_deleted(summary.key.provider,&summary.key.conversation_id))
+        .map(|summary|(summary.key.clone(),summary)).collect();
+    let mut output=Vec::new();
+    fn apply(summary:&mut SessionSummary,row:&ConversationCatalogRow){
+        summary.title=row.title.clone();
+        summary.updated_at_ms=row.updated_at_ms;
+        summary.canonical_meta.archived=row.archived;
+        if !summary.native_ext.is_object(){summary.native_ext=json!({});}
+        let ext=&mut summary.native_ext;
+        ext["createdAtMs"]=json!(row.created_at_ms);
+        ext["updatedAtMs"]=json!(row.updated_at_ms);
+        ext["archived"]=json!(row.archived);
+        ext["pinned"]=json!(row.pinned);
+        ext["preview"]=json!(row.preview);
+        ext["workspaceUri"]=json!(row.workspace_uri);
+        ext["hideFromConversationList"]=json!(row.hide_from_conversation_list);
+        if row.acp_provider.is_some(){ext["acpProvider"]=json!(row.acp_provider);}
+        if row.parent_conversation_id.is_some(){ext["parentConversationId"]=json!(row.parent_conversation_id);}
+        if row.subagent_role.is_some(){ext["subagentRole"]=json!(row.subagent_role);}
+    }
+    for row in &snapshot.rows {
+        let Some(provider)=row.provider else{continue;};
+        if !succeeded.contains(&provider)|| row.local_optimistic || snapshot.is_deleted(provider,&row.id){continue;}
+        let Ok(key)=SessionKey::validated(profile,provider,&row.id)else{continue;};
+        let mut summary=native.remove(&key).unwrap_or_else(||SessionSummary{
+            key,title:row.title.clone(),cwd:None,updated_at_ms:row.updated_at_ms,
+            phase:RunPhase::Idle,pending_approval_count:0,canonical_meta:SessionCanonicalMeta::default(),
+            native_ext:json!({"historySource":"appCatalogProjection"}),
+        });
+        apply(&mut summary,row);
+        output.push(summary);
+    }
+    // The catalog has a bounded projection; do not truncate a complete native
+    // page set just because some of its rows have not yet materialized.
+    output.extend(native.into_values());
+    output
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

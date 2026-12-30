@@ -283,6 +283,8 @@ mod queue;
 mod team;
 #[path = "codex_history.rs"]
 mod history;
+#[path = "codex_cold_history.rs"]
+mod cold_history;
 #[path = "codex_inventory.rs"]
 mod inventory;
 

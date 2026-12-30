@@ -78,6 +78,7 @@ fun AttachmentSelectorBottomSheet(
     onDeliveryMode: ((String) -> Unit)? = null,
     onOpenNativeCli: (() -> Unit)? = null,
     onOpenNativeChildren: (() -> Unit)? = null,
+    onOpenTeamDispatch: (() -> Unit)? = null,
     showCamera: Boolean = true,
     showWorkspace: Boolean = true,
     onOpenCodexGoal: (() -> Unit)? = null,
@@ -126,12 +127,17 @@ fun AttachmentSelectorBottomSheet(
                     if (showWorkspace) AttachmentAction(stringResource(R.string.agclio_attachment_menu_workspace), DsRoundedIcons.Folder, afterClose == null) { close { (onOpenWorkspace ?: onPickFromFiles).invoke() } }
                     if (onOpenVideoStudio != null) AttachmentAction("视频剪辑", DsRoundedIcons.Video, afterClose == null) { close { onOpenVideoStudio() } }
                     if (onOpenSkills != null || onOpenMcp != null || onOpenNativeCli != null || onOpenNativeChildren != null ||
-                        onRetainTurn != null || deliveryMode != null || onOpenCodexGoal != null ||
+                        onOpenTeamDispatch != null || onRetainTurn != null || deliveryMode != null || onOpenCodexGoal != null ||
                         onOpenBackgroundTerminals != null || onOpenSessionChanges != null ||
                         onOpenAgyHooksRules != null || onOpenAgyCliSettings != null ||
                         onOpenClaudeMemory != null || onOpenClaudeHooks != null || onOpenClaudePlugins != null ||
                         onOpenDshSessionRef != null || onOpenDshTrajectory != null || onOpenDshGoal != null) {
                         DsHairlineDivider(modifier = Modifier.padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs))
+                    }
+                    if (onOpenTeamDispatch != null) {
+                        AttachmentAction(stringResource(R.string.chat_local_team_mention_button), DsRoundedIcons.Account, afterClose == null) {
+                            close { onOpenTeamDispatch() }
+                        }
                     }
                     if (onOpenSkills != null) {
                         AttachmentAction(stringResource(R.string.agclio_attachment_menu_skills), DsRoundedIcons.Skills, afterClose == null) { close { onOpenSkills() } }

@@ -14,23 +14,26 @@ import com.agclio.data.session.toProviderId
 import com.agclio.domain.model.Conversation
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
 
 /** Durable Rust-projected metadata only, never a native session/approval/run receipt. */
 internal data class ColdHistorySnapshot(val owner: LocalHistoryCatalogOwner, val rows: List<Conversation>)
 
-internal suspend fun loadColdHistory(context: Context, owner: LocalHistoryCatalogOwner): ColdHistorySnapshot? {
+internal fun loadColdHistory(context: Context, owner: LocalHistoryCatalogOwner): Flow<ColdHistorySnapshot?> = flow {
     val raw = readLocalHistoryCatalog(context, owner)
     val cached = raw?.let { withContext(Dispatchers.Default) { decodeColdHistory(owner, it) } }
-    if (cached != null) return cached
-    // The already-running Rust host can bootstrap the same projection from its
-    // existing offline index. No Kotlin history parser and no CLI warmup.
-    val scope = ConversationCatalogBridgeClient.localStorageScope() ?: return null
-    if (withContext(Dispatchers.IO) { currentLocalHistoryCatalogOwner(context) } != owner) return null
-    val snapshot = ConversationCatalogBridgeClient.readCold(scope).getOrNull() ?: return null
-    if (withContext(Dispatchers.IO) { currentLocalHistoryCatalogOwner(context) } != owner) return null
-    return snapshot.asColdHistory(owner)
+    // Draw the durable projection immediately, then allow the already-running
+    // Rust host to reconcile its same index. No native CLI or host is started.
+    emit(cached)
+    val scope = ConversationCatalogBridgeClient.localStorageScope() ?: return@flow
+    if (withContext(Dispatchers.IO) { currentLocalHistoryCatalogOwner(context) } != owner) return@flow
+    val snapshot = ConversationCatalogBridgeClient.readCold(scope).getOrNull() ?: return@flow
+    if (withContext(Dispatchers.IO) { currentLocalHistoryCatalogOwner(context) } != owner) return@flow
+    val projected = snapshot.asColdHistory(owner) ?: return@flow
+    if (projected != cached) emit(projected)
 }
 
 internal fun decodeColdHistory(owner: LocalHistoryCatalogOwner, raw: String): ColdHistorySnapshot? {
@@ -60,7 +63,9 @@ private fun ConversationCatalogRowDto.asColdHistoryRow(): Conversation? {
         createdAt = createdAtMs,
         updatedAt = updatedAtMs,
         workspaceUri = workspaceUri,
-        workingDirectory = workspaceUri.takeIf { it.isNotBlank() },
+        // A persisted logical identity is not proof of the current runtime's
+        // actual working directory. The native open resolves its owner.
+        workingDirectory = null,
         archived = archived,
         pinned = pinned,
         parentConversationId = parentConversationId?.takeUnless { it == id },

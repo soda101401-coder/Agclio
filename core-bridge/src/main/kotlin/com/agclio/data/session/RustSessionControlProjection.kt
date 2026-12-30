@@ -235,3 +235,13 @@ internal fun SessionSnapshot.projectChatModels(): Pair<List<AiModel>?, String?> 
     }
     return null to null
 }
+
+/** Rust catalog defaults are scoped intent, not a live session receipt. Never choose an arbitrary first model. */
+internal fun ProviderControlCatalog.projectDraftModels(): Pair<List<AiModel>, String?> {
+    val control = configOptions.firstOrNull { it.toAgentControl().semantic == AgentControlCategory.MODEL }
+        ?.toAgentControl() ?: return emptyList<AiModel>() to null
+    val models = control.choices.map { choice ->
+        choice.modelVariant ?: AiModel(id = choice.id, displayName = choice.label, description = choice.description)
+    }
+    return models to control.selectedId?.takeIf { id -> models.any { it.id == id } }
+}

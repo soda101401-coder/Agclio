@@ -1,9 +1,7 @@
 package com.agclio.ui.chat
 
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -25,10 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,19 +39,11 @@ import com.agclio.domain.model.ChatMessage
 import com.agclio.domain.model.MessageRole
 import com.agclio.theme.AgclioDesign
 import com.agclio.theme.isAppInDarkTheme
-import com.agclio.theme.isJellyPopupMotionEnabled
 import com.agclio.ui.designsystem.DsAnchoredPopupMotion
 import com.agclio.ui.designsystem.DsButtonAnchoredPopup
 import com.agclio.ui.designsystem.DsChoiceRow
 import com.agclio.ui.designsystem.DsFloatingPopover
 import com.agclio.ui.designsystem.DsRoundedIcons
-import com.agclio.ui.designsystem.dsFluidPopupTrigger
-import com.agclio.ui.designsystem.dsHighContrastFill
-import com.agclio.ui.designsystem.dsMaterialCardColor
-import com.agclio.ui.designsystem.dsMaterialHasBackdrop
-import com.agclio.ui.designsystem.dsOnHighContrastFill
-import com.agclio.ui.designsystem.dsReportButtonAnchor
-import com.agclio.ui.designsystem.rememberDsFluidPopupTrigger
 
 internal fun TeamMemberProfile.isManagedRole(): Boolean =
     !id.equals(agentKind.name, ignoreCase = true) && roleInstructions.isNotBlank()
@@ -157,110 +144,49 @@ internal fun ChatComposerMentionChipsRow(
     }
 }
 
+/** Same local dispatch availability before and after moving the action into the plus menu. */
+internal fun canUseChatTeamMention(conversation: com.agclio.domain.model.Conversation?, readOnly: Boolean, remote: Boolean): Boolean =
+    !readOnly && conversation != null && !conversation.isCloud && !remote
+
 @Composable
-internal fun ChatComposerMentionTrigger(
+internal fun ChatComposerMentionPopup(
+    anchor: IntRect?,
+    trigger: com.agclio.theme.DsPopupTriggerState?,
     expanded: Boolean,
     profiles: List<TeamMemberProfile>,
     selectedIds: Set<String>,
     onExpandedChange: (Boolean) -> Unit,
     onSelectProfile: (TeamMemberProfile) -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val isDark = isAppInDarkTheme()
-    var anchor by remember { mutableStateOf<IntRect?>(null) }
     val transition = remember { MutableTransitionState(false) }
-    val fluidTrigger = rememberDsFluidPopupTrigger()
-    val fluid = isJellyPopupMotionEnabled()
     LaunchedEffect(expanded) { transition.targetState = expanded }
-
-    val pillShape = RoundedCornerShape(AgclioDesign.radii.pill)
-    val baseControlFill = if (isDark) scheme.surfaceContainerHighest else scheme.surfaceVariant
-    val closedFill = if (dsMaterialHasBackdrop()) dsMaterialCardColor(baseControlFill) else baseControlFill
-    val bg = when {
-        expanded -> dsHighContrastFill()
-        selectedIds.isNotEmpty() -> scheme.primary.copy(alpha = if (isDark) 0.18f else 0.11f)
-        else -> closedFill
-    }
-    val fg = when {
-        expanded -> dsOnHighContrastFill()
-        selectedIds.isNotEmpty() -> scheme.primary
-        else -> scheme.onSurface
-    }
-    val border = if (!expanded) {
-        BorderStroke(
-            AgclioDesign.borders.hairline,
-            scheme.outlineVariant.copy(alpha = 0.4f),
-        )
-    } else null
-
-    Box {
-        Row(
-            modifier = Modifier
-                .dsReportButtonAnchor { anchor = it }
-                .dsFluidPopupTrigger(fluidTrigger, fluid)
-                .height(AgclioDesign.sizes.composerActionButton)
-                .clip(pillShape)
-                .then(if (border != null) Modifier.border(border, pillShape) else Modifier)
-                .background(bg)
-                .clickable { onExpandedChange(!expanded) }
-                .padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
+    if (anchor != null && (expanded || transition.currentState || !transition.isIdle)) {
+        DsButtonAnchoredPopup(
+            anchor = anchor,
+            onDismissRequest = { onExpandedChange(false) },
+            horizontalAlignment = Alignment.Start,
+            focusable = false,
+            dismissOnOutsideTap = true,
+            waitForFirstPlacement = true,
+            popupTrigger = trigger,
+            fluidExpanded = expanded,
+            fluidRadius = AgclioDesign.radii.popover,
         ) {
-            Text(
-                text = "@",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                color = fg,
-                maxLines = 1,
-            )
-            Text(
-                text = stringResource(R.string.chat_local_team_mention_button),
-                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
-                fontWeight = FontWeight.SemiBold,
-                color = fg,
-                maxLines = 1,
-            )
-            if (selectedIds.isNotEmpty()) {
-                Text(
-                    text = "${selectedIds.size}",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (expanded) fg.copy(alpha = 0.85f) else scheme.primary,
-                    maxLines = 1,
-                )
-            }
-        }
-
-        val currentAnchor = anchor
-        if (currentAnchor != null && (expanded || transition.currentState || !transition.isIdle || fluidTrigger.retainsPopup)) {
-            DsButtonAnchoredPopup(
-                anchor = currentAnchor,
-                onDismissRequest = { onExpandedChange(false) },
-                horizontalAlignment = Alignment.Start,
-                focusable = false,
-                dismissOnOutsideTap = true,
-                waitForFirstPlacement = true,
-                fluidTrigger = fluidTrigger,
-                fluidExpanded = expanded,
-                fluidRadius = AgclioDesign.radii.popover,
-            ) {
-                DsAnchoredPopupMotion(visibleState = transition) {
-                    DsFloatingPopover(
-                        modifier = Modifier
-                            .widthIn(min = 264.dp, max = 336.dp)
-                            .heightIn(max = 320.dp),
-                        contentPadding = PaddingValues(6.dp),
-                        cornerRadius = AgclioDesign.radii.popover,
-                        backdrop = true,
-                        opaque = false,
-                    ) {
-                        ChatComposerMentionPopupBody(
-                            profiles = profiles,
-                            selectedIds = selectedIds,
-                            onSelectProfile = onSelectProfile,
-                        )
-                    }
+            DsAnchoredPopupMotion(visibleState = transition) {
+                DsFloatingPopover(
+                    modifier = Modifier
+                        .widthIn(min = 264.dp, max = 336.dp)
+                        .heightIn(max = 320.dp),
+                    contentPadding = PaddingValues(6.dp),
+                    cornerRadius = AgclioDesign.radii.popover,
+                    backdrop = true,
+                    opaque = false,
+                ) {
+                    ChatComposerMentionPopupBody(
+                        profiles = profiles,
+                        selectedIds = selectedIds,
+                        onSelectProfile = onSelectProfile,
+                    )
                 }
             }
         }

@@ -22,6 +22,10 @@ import com.agclio.data.files.AttachedFiles
 import com.agclio.data.files.FileExplorerApi
 import com.agclio.data.files.ImageShrinker
 import com.agclio.data.local.RuntimeEnvironments
+import com.agclio.data.local.AgentPersistentStorage
+import com.agclio.core.video.AssetKind
+import com.agclio.core.video.VideoRoomMediaImporter
+import kotlinx.coroutines.sync.withLock
 import com.agclio.data.local.RustPublicServices
 import com.agclio.data.preferences.AuthPreferences
 import com.agclio.domain.model.ChatAttachment
@@ -70,31 +74,55 @@ internal fun TeamDotController.addAttachmentsFromUris(uris: List<Uri>) {
         return
     }
     val originThreadId = convStore.activeThreadId.value
+    val originProfile = AgentPersistentStorage.activeProfile(appContext)
+    val originRuntime = RuntimeEnvironments.current(appContext).id
+    val videoRoom = isVideoWorkRoom(activeMode(), prefs.config.value)
+    fun stillCurrent() = convStore.activeThreadId.value == originThreadId &&
+        AgentPersistentStorage.activeProfile(appContext) == originProfile &&
+        RuntimeEnvironments.current(appContext).id == originRuntime
+    var previousImport: Job? = null
     uris.forEach { uri ->
         val attId = "dot-att-${UUID.randomUUID()}"
-        val job = scope.launch {
+        val predecessor = previousImport
+        if (videoRoom) {
+            pendingAttachments.update { it + TeamDotAttachment(attId, uri.lastPathSegment ?: "素材",
+                localUri = uri.toString(), isUploading = true, progress = 0f) }
+        }
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                val stagedList = withContext(Dispatchers.IO) { stageAttachmentFromUri(attId, uri) }
+                val stagedList = if (videoRoom) {
+                    predecessor?.join()
+                    videoAttachmentMutex.withLock {
+                        if (!stillCurrent()) return@withLock emptyList()
+                        withContext(Dispatchers.IO) {
+                            stageAttachmentFromUri(attId, uri, originThreadId, originProfile, ::stillCurrent)
+                        }
+                    }
+                } else withContext(Dispatchers.IO) { stageAttachmentFromUri(attId, uri) }
                 if (stagedList.isEmpty()) {
+                    pendingAttachments.update { list -> list.filterNot { it.id == attId } }
+                    if (!stillCurrent()) return@launch
                     AppToastHelper.showToast(
                         appContext.getString(com.agclio.core.resources.R.string.team_dot_attach_read_failed),
                         ChatToastType.ERROR,
                     )
                     return@launch
                 }
-                if (convStore.activeThreadId.value != originThreadId) {
+                if (!stillCurrent()) {
+                    pendingAttachments.update { list -> list.filterNot { it.id == attId } }
                     withContext(Dispatchers.IO) {
-                        stagedList.forEach { AttachedFiles.discardLocal(appContext, it.payload) }
+                        stagedList.forEach { staged -> staged.payload?.let { AttachedFiles.discardLocal(appContext, it) } }
                     }
                     return@launch
                 }
                 val newIds = hashSetOf(attId)
                 stagedList.forEach { staged ->
-                    pendingPayloads[staged.ui.id] = staged.payload
+                    staged.payload?.let { pendingPayloads[staged.ui.id] = it }
                     newIds.add(staged.ui.id)
                 }
                 pendingAttachments.update { list -> list.filterNot { it.id in newIds } + stagedList.map { it.ui } }
             } catch (e: CancellationException) {
+                pendingAttachments.update { list -> list.filterNot { it.id == attId } }
                 throw e
             } catch (e: Exception) {
                 pendingAttachments.update { list -> list.filterNot { it.id == attId } }
@@ -109,6 +137,8 @@ internal fun TeamDotController.addAttachmentsFromUris(uris: List<Uri>) {
             }
         }
         pendingUploadJobs[attId] = job
+        if (videoRoom) previousImport = job
+        job.start()
     }
 }
 
@@ -138,10 +168,13 @@ internal fun TeamDotController.clearPendingAttachments(discardBlobs: Boolean) {
 
 private data class StagedDotAttachment(
     val ui: TeamDotAttachment,
-    val payload: ChatAttachment,
+    val payload: ChatAttachment?,
 )
 
-private suspend fun TeamDotController.stageAttachmentFromUri(attId: String, uri: Uri): List<StagedDotAttachment> {
+private suspend fun TeamDotController.stageAttachmentFromUri(
+    attId: String, uri: Uri, videoRoomId: String? = null, videoProfile: String? = null,
+    stillCurrent: () -> Boolean = { true },
+): List<StagedDotAttachment> {
     val resolver = appContext.contentResolver
     var fileName = "attachment_${System.currentTimeMillis()}"
     var fileSize = -1L
@@ -156,9 +189,35 @@ private suspend fun TeamDotController.stageAttachmentFromUri(attId: String, uri:
         }
     }
     val ext = fileName.substringAfterLast('.', "").lowercase()
-    val mimeType = resolver.getType(uri)
-        ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+    val providerMime = resolver.getType(uri)
+    val mimeType = providerMime?.takeUnless {
+        videoRoomId != null && (it == "application/octet-stream" || it == "*/*")
+    } ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
         ?: AttachedFiles.mimeOf(fileName)
+
+    if (videoRoomId != null && videoProfile != null) {
+        val existing = currentVideoProject(videoRoomId, videoProfile)
+        val kind = when {
+            mimeType.startsWith("video/") -> AssetKind.VIDEO
+            mimeType.startsWith("audio/") && existing != null -> AssetKind.AUDIO
+            else -> null
+        }
+        if (kind != null) {
+            val placeholder = TeamDotAttachment(id = attId, name = fileName, localUri = uri.toString(),
+                size = fileSize.coerceAtLeast(0), mimeType = mimeType, isUploading = true, progress = 0f)
+            pendingAttachments.update { list -> list.filterNot { it.id == attId } + placeholder }
+            check(stillCurrent()) { "视频工作组已切换，请重新选择素材。" }
+            val registered = VideoRoomMediaImporter(appContext).register(uri, kind, fileName, existing?.planId,
+                attId.removePrefix("dot-att-"), videoProfile)
+            check(stillCurrent()) { "视频工作组已切换，请重新选择素材。" }
+            registered.warning?.let { AppToastHelper.showToast(it, ChatToastType.INFO) }
+            val receipt = DotVideoAssetRef(videoRoomId, registered.profile, registered.planId, registered.assetId, registered.version)
+            // Keep the exact current project in memory until the receipt is published.
+            selectedVideoProject = DotVideoProjectRef(videoRoomId, registered.profile, registered.planId)
+            return listOf(StagedDotAttachment(placeholder.copy(localUri = registered.previewUri,
+                isUploading = false, progress = 1f, videoAsset = receipt), payload = null))
+        }
+    }
 
     if (fileSize > MAX_ATTACHMENT_BYTES) {
         throw java.io.IOException(appContext.getString(com.agclio.core.resources.R.string.team_dot_attach_too_large))
@@ -325,13 +384,20 @@ internal fun TeamDotController.sendMessage(rawText: String, fromVoice: Boolean =
     if (text.isEmpty() && currentPending.isEmpty()) return
     val snapshotUi = currentPending
     val snapshotPayloads = snapshotUi.mapNotNull { pendingPayloads[it.id] }
+    val config = prefs.config.value
+    val roomId = convStore.activeThreadId.value
+    val profile = AgentPersistentStorage.activeProfile(appContext)
+    if (snapshotUi.any { it.videoAsset?.let { ref ->
+                !isVideoWorkRoom(activeMode(), config) || ref.roomId != roomId || ref.profile != profile
+            } == true }) {
+        AppToastHelper.showToast("视频素材属于原视频工作组，请返回原工作组发送或移除。", ChatToastType.ERROR)
+        return
+    }
     if (activeMode() == TeamDotMode.GROUP_CHAT) {
-        val config = prefs.config.value
         val members = config.groupMembers.filter {
             it.agentKind in viewModel.enabledAgents.value && viewModel.teamRuntime.dotGroup.supports(it.agentKind)
         }
         if (members.size < 2) return
-        val roomId = convStore.activeThreadId.value
         clearPendingAttachments(discardBlobs = false)
         val user = TeamDotThreadItem.UserBubble(
             id = "user-${UUID.randomUUID()}",

@@ -676,8 +676,8 @@ class MainActivity : ComponentActivity() {
                                                         onNavigateBack = {
                                                             goBack()
                                                         },
-                                                        onAskAiToEdit = { prompt ->
-                                                            com.agclio.ui.team.TeamDotVideoHandoff.requestEdit(prompt)
+                                                        onAskAiToEdit = { prompt, project ->
+                                                            com.agclio.ui.team.TeamDotVideoHandoff.requestEdit(prompt, project)
                                                             navigateToRoute(AppRoute.Chat)
                                                         }
                                                     )

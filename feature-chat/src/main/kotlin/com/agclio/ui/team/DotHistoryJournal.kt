@@ -217,6 +217,7 @@ internal fun encodeDotHistoryItem(item: TeamDotThreadItem): JSONObject {
                             if (a.size > 0L) put("size", a.size)
                             a.mimeType?.let { put("mimeType", it) }
                             if (a.reference) put("reference", true)
+                            a.videoAsset?.let { put("videoAsset", it.toJson()) }
                         })
                     }
                 })

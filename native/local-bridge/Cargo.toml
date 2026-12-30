@@ -17,6 +17,7 @@ libc.workspace = true
 memchr.workspace = true
 quick-xml.workspace = true
 regex.workspace = true
+rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

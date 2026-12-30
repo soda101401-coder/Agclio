@@ -91,6 +91,13 @@ internal data class TeamDotAttachment(
     val reference: Boolean = false,
     val isUploading: Boolean = false,
     val progress: Float = 1f,
+    val videoAsset: DotVideoAssetRef? = null,
+)
+
+/** Receipt of an actual Rust-registered video project asset; never a CLI file reference. */
+@Immutable
+internal data class DotVideoAssetRef(
+    val roomId: String, val profile: String, val planId: String, val assetId: String, val version: Int,
 )
 
 @Immutable

@@ -383,7 +383,12 @@ internal fun TeamDotConversation(
                     TeamDotGroupPreset.fromId(state.groupPresetId) == TeamDotGroupPreset.VIDEO_TEAM &&
                     onOpenVideoStudio != null
                 ) {
-                    TeamDotVideoContextBar(onOpenVideoStudio = onOpenVideoStudio)
+                    TeamDotVideoContextBar(onOpenVideoStudio = {
+                        controller.currentVideoProject()?.let {
+                            com.agclio.core.video.VideoStudioProjectHandoff.open(it.planId, it.profile)
+                        }
+                        onOpenVideoStudio()
+                    })
                 }
                 if (inGroup) {
                     TeamDotGroupBanners(
@@ -664,7 +669,7 @@ internal fun TeamDotConversation(
             onPickImage = {
                 runCatching {
                     photoPickerLauncher.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
                     )
                 }
             },

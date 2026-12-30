@@ -204,6 +204,7 @@ class RustAgentChatBackend(
         val accountBefore = if (provider == ProviderId.ACP) null else cloudOwner?.account ?: RustBridgeControlStore.controlAccountBinding(route.profile, provider, selectedRuntime)
         val acpDraft = conversationId?.takeIf { provider == ProviderId.ACP && isDraft(it) }
         val acpOwner = acpDraft?.let(::draftControlOwner)
+        val draftOwner = conversationId?.takeIf { key == null && provider != ProviderId.ACP }?.let(::draftControlOwner)
         val reply = client.providerControls(route.profile, provider, acpDraft ?: id, selectedRuntime, routedHeaders,
             cwd.takeUnless { cloudOwner != null || (provider == ProviderId.AGY && currentConversation.value?.isCloud == true) },
             allowWake = allowWake, cacheOnly = cacheOnly, refresh = refresh,
@@ -233,6 +234,18 @@ class RustAgentChatBackend(
             _configOptions.value = snapshotWithCatalog(snap).configOptions
             extractModels(snap)
             refreshAcpControls()
+        }
+        // Both cold cached and live catalogs carry Rust's accepted provider defaults.
+        if (draftOwner != null && draftControlOwner(draftOwner.conversationId) == draftOwner &&
+            reply.source in setOf("native", "atRestCached")) {
+            val (models, selected) = reply.catalog.projectDraftModels()
+            if (models.isNotEmpty()) _availableModels.value = models
+            val explicit = _draftControlSelection.value?.takeIf { it.owner == draftOwner }
+                ?.choices?.values?.any { it.modelControl } == true
+            if (!explicit && selected != null) {
+                _selectedModelId.value = selected
+                store.currentConversation.updateFocusedConversation(draftOwner.conversationId) { it.copy(modelId = selected) }
+            }
         }
         reply
     }.onFailure { if (it is CancellationException) throw it }
@@ -574,24 +587,35 @@ class RustAgentChatBackend(
         // Dependent values must never be reused for a different model.
         val retained = previous.filterValues { !modelControl || !it.modelControl && (!it.modelScoped || it.modelId == choiceId) }
         _draftControlSelection.value = DraftControlSelection(owner, retained + (option.id to choice))
-        if (modelControl) _selectedModelId.value = choiceId
+        if (modelControl) {
+            _selectedModelId.value = choiceId
+            store.currentConversation.updateFocusedConversation(owner.conversationId) { it.copy(modelId = choiceId) }
+        }
         // Choosing an effort for DSH's published default commits to that exact model on first send.
         else if (policy.commitModelOnScopedDraftControl && modelScoped && _selectedModelId.value.isBlank() && selectedModel.isNotBlank()) {
             _selectedModelId.value = selectedModel
         }
-        if (currentConversation.value?.isCloud != true && com.agclio.data.preferences.ChatDisplayPrefs.quickControlPersistence.value ==
-            com.agclio.data.preferences.QuickControlPersistenceMode.PERSIST_DEFAULTS
-        ) {
-            val persistedModel = if (modelControl) choiceId else selectedModel.takeIf(String::isNotBlank)
-            scope.launch {
+        persistDraftControlDefault(owner, option.id, choice)
+        return true
+    }
+
+    private val draftDefaultWrites = Mutex()
+
+    private fun persistDraftControlDefault(owner: DraftControlOwner, configId: String, choice: DraftControlChoice) {
+        if (currentConversation.value?.isCloud == true ||
+            com.agclio.data.preferences.ChatDisplayPrefs.quickControlPersistence.value !=
+                com.agclio.data.preferences.QuickControlPersistenceMode.PERSIST_DEFAULTS) return
+        val persistedModel = (if (choice.modelControl) choice.id else choice.modelId).takeIf(String::isNotBlank)
+        scope.launch {
+            draftDefaultWrites.withLock {
                 client.saveProviderDefault(
                     profile = owner.profile,
                     provider = provider,
                     runtimeId = owner.runtimeId,
-                    configId = option.id,
-                    value = native,
+                    configId = configId,
+                    value = choice.wireValue,
                     modelId = persistedModel,
-                    modelScoped = modelScoped,
+                    modelScoped = choice.modelScoped,
                     conversationId = owner.conversationId.takeIf { provider == ProviderId.ACP },
                     acpProviderId = owner.nativeProvider.takeIf { provider == ProviderId.ACP },
                     cwd = owner.cwd.takeIf { provider == ProviderId.ACP },
@@ -602,10 +626,14 @@ class RustAgentChatBackend(
                             (provider == ProviderId.ACP && draftControlOwner(owner.conversationId) == owner ||
                                 provider != ProviderId.ACP && RustBridgeControlStore.controlAccountBinding(owner.profile, provider, owner.runtimeId) == owner.accountBinding)
                     },
-                )
+                ).onFailure { error ->
+                    if (error is CancellationException) throw error
+                    if (draftControlOwner(owner.conversationId) == owner) {
+                        store.conversationError.value = error.message ?: "Failed to save provider defaults"
+                    }
+                }
             }
         }
-        return true
     }
 
     private fun draftCwd(conversation: Conversation?): String? =
@@ -826,14 +854,16 @@ class RustAgentChatBackend(
             return
         }
         if (isDraft(chat.id)) {
-            _draftControlSelection.value = _draftControlSelection.value
-                ?.takeIf { it.owner == draftControlOwner(chat.id) }
-                ?.let { selection ->
-                    selection.copy(choices = selection.choices.filterValues {
-                        !it.modelControl && (!it.modelScoped || it.modelId == modelId)
-                    })
-                }
+            val owner = draftControlOwner(chat.id)
+            val choice = DraftControlChoice(modelId, JsonPrimitive(modelId), modelId, modelControl = true, modelScoped = false)
+            val retained = _draftControlSelection.value?.takeIf { it.owner == owner }?.choices.orEmpty()
+                .filterValues { !it.modelControl && (!it.modelScoped || it.modelId == modelId) }
+            // Cloud-only drafts may deliberately have no local catalog owner; retain their existing
+            // local selection behavior without writing a default for an unrelated account.
+            _draftControlSelection.value = owner?.let { DraftControlSelection(it, retained + ("model" to choice)) }
             _selectedModelId.value = modelId
+            store.currentConversation.updateFocusedConversation(chat.id) { it.copy(modelId = modelId) }
+            if (owner != null) persistDraftControlDefault(owner, "model", choice)
             return
         }
         activeKey?.takeIf { it.conversationId == chat.id }?.let { retirePromotedControl(it, null) }
@@ -856,7 +886,9 @@ class RustAgentChatBackend(
         fun stillCurrent() = isCurrentFocus(owner) && (!useDshOwner || nativeDshOwner == dshOwner())
         scope.launch {
             if (!stillCurrent()) return@launch
-            client.setConfig(key, patch, headersForSession(key), mayDispatch = ::stillCurrent).onSuccess {
+            client.setConfig(key, patch, headersForSession(key), mayDispatch = ::stillCurrent,
+                persistDefault = !chat.isCloud && com.agclio.data.preferences.ChatDisplayPrefs.quickControlPersistence.value ==
+                    com.agclio.data.preferences.QuickControlPersistenceMode.PERSIST_DEFAULTS).onSuccess {
                 if (stillCurrent() && !useDshOwner) _selectedModelId.value = modelId
             }.onFailure { err ->
                 if (err is CancellationException) throw err
@@ -877,12 +909,19 @@ class RustAgentChatBackend(
         releaseAbandonedAcpPreview()
         detach()
         draftPanelPromotion = null
-        if (policy.resetSelectedModelOnNewDraft || !modelId.isNullOrBlank()) _selectedModelId.value = modelId.orEmpty()
+        if (policy.resetSelectedModelOnNewDraft || provider == ProviderId.CODEX || !modelId.isNullOrBlank()) _selectedModelId.value = modelId.orEmpty()
         val id = "${provider.wire}-new-${UUID.randomUUID()}"
         draftId = id
         _draftControlSelection.value = null
         store.currentConversation.value = newSessionDraft(id, provider, kind, workspace,
             _selectedModelId.value, acpProvider)
+        if (!modelId.isNullOrBlank() && provider != ProviderId.ACP) {
+            draftControlOwner(id)?.let { owner ->
+                _draftControlSelection.value = DraftControlSelection(owner, mapOf(
+                    "model" to DraftControlChoice(modelId, JsonPrimitive(modelId), modelId, modelControl = true, modelScoped = false)
+                ))
+            }
+        }
         clearProjection()
         _isLoadingConversation.value = false
         store.conversationError.value = null

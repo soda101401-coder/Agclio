@@ -1,6 +1,7 @@
 package com.agclio.ui.team
 
 import com.agclio.core.resources.R
+import com.agclio.core.video.VideoStudioProjectHandoff
 import com.agclio.core.voice.CascadedCallSummarySnapshot
 import com.agclio.core.voice.VoicePreferences
 import com.agclio.data.agent.AgentChatOptionsBackend
@@ -101,6 +102,8 @@ internal class TeamDotController(
     internal val pendingAttachments = MutableStateFlow<List<TeamDotAttachment>>(emptyList())
     internal val scheduleProposal = MutableStateFlow<DotScheduleProposal?>(null)
     internal val pendingPayloads = ConcurrentHashMap<String, ChatAttachment>()
+    internal val videoAttachmentMutex = kotlinx.coroutines.sync.Mutex()
+    @Volatile internal var selectedVideoProject: DotVideoProjectRef? = null
     internal val pendingUploadJobs = ConcurrentHashMap<String, Job>()
     private suspend fun groupDataForRoom(roomId: String, base: TeamDotConfig): TeamDotConfig =
         groupActions.refreshGroupData(roomId, base)
@@ -238,10 +241,13 @@ internal class TeamDotController(
         }
     }
 
-    fun openOrCreateVideoRoomAndSend(prompt: String) {
+    fun openOrCreateVideoRoomAndSend(prompt: String, project: VideoStudioProjectHandoff.Request? = null) {
         val clean = prompt.trim()
         if (clean.isEmpty()) return
         createAndEnterRoom(TeamDotGroupPreset.VIDEO_TEAM, TeamDotMode.GROUP_CHAT)
+        if (project != null && project.profile == AgentPersistentStorage.activeProfile(appContext)) {
+            selectedVideoProject = DotVideoProjectRef(convStore.activeThreadId.value, project.profile, project.planId)
+        }
         sendMessage(clean)
     }
 

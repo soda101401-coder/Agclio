@@ -481,7 +481,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
 
     fun refreshClaudeChatAccount(force: Boolean = false) = refreshClaudeChatAccountImpl(force)
     internal val claudeQuotas: Flow<List<ModelQuota>> = buildClaudeQuotasFlow()
-    internal val codexQuotas: Flow<List<ModelQuota>> = buildCodexQuotasFlow()
     val quotas = routed(
         native = { backend ->
             if (backend.kind == AgentKind.CLAUDE) return@routed claudeQuotas
@@ -919,8 +918,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
             addAll(providers)
             addAll(rustAcp)
             sortByDescending { it.updatedAt }
-            val seen = HashSet<String>()
-            if (removeAll { !seen.add(it.id) }) trimToSize()
+            val seen = HashSet<Pair<ProviderId, String>>()
+            if (removeAll { !seen.add(it.toProviderId() to it.id) }) trimToSize()
         }
     }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -935,7 +934,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
     }.distinctUntilChanged()
 
     internal val coldHistory = combine(localHistoryOwner, historyHostGeneration) { owner, _ -> owner }
-        .mapLatest { owner -> owner?.let { loadColdHistory(application, it) } }
+        .flatMapLatest { owner -> owner?.let { loadColdHistory(application, it) } ?: flowOf(null) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val historyBackendChanges = enabledAgents.flatMapLatest { enabled ->

@@ -667,6 +667,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
                                             size = a.optLong("size", 0L),
                                             mimeType = a.optString("mimeType").takeIf { it.isNotBlank() },
                                             reference = a.optBoolean("reference", false),
+                                            videoAsset = a.optJSONObject("videoAsset")?.toDotVideoAssetRef(),
                                         )
                                     )
                                 }
@@ -839,7 +840,7 @@ internal class TeamDotConversationStore private constructor(private val appConte
         runCatching {
             val files = com.agclio.data.files.AttachedFiles
             val newAttachments = items.takeLast(MAX_PERSISTED_MESSAGES).filterIsInstance<TeamDotThreadItem.UserBubble>()
-                .flatMap { it.attachments }.map { a -> com.agclio.domain.model.ChatAttachment(
+                .flatMap { it.attachments }.filter { it.videoAsset == null }.map { a -> com.agclio.domain.model.ChatAttachment(
                     id=a.id, name=a.name, path=a.path, isImage=a.isImage, localUri=a.localUri,
                     size=a.size, mimeType=a.mimeType, reference=a.reference,
                 ) }.distinct()
