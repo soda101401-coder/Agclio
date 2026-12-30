@@ -20,6 +20,7 @@
             entry: "opencode".into(),
             generation: generation.into(),
             termux: None,
+            store_guest_root: None,
         };
         let versions = home.join(CLI_HOME).join("opencode/1.2.3");
         let alias = home.join(".local/bin/opencode");
@@ -97,7 +98,7 @@
         fs::create_dir(&home)?;
         let imported = import_cli(&store, "opencode", ImportRequest {
             home: home.clone(), target: "linux-arm64".into(), version: "1.2.3".into(),
-            entry: "opencode".into(), generation: "first".into(), termux: None,
+            entry: "opencode".into(), generation: "first".into(), termux: None, store_guest_root: None,
         })?;
         let executable = home.join(imported.payload);
         let capture = || CaptureRequest { source: executable.clone(), target: None, version: None, activate: false };
@@ -149,7 +150,7 @@
         fs::create_dir(&home)?;
         let request = || ImportRequest {
             home: home.clone(), target: "linux-arm64".into(), version: version.clone(),
-            entry: "bin/codex".into(), generation: "first".into(), termux: None,
+            entry: "bin/codex".into(), generation: "first".into(), termux: None, store_guest_root: None,
         };
         let release = store.root.join("codex/linux-arm64").join(&version);
         fs::write(release.join("codex-path/rg"), b"tampered")?;
@@ -195,6 +196,7 @@
             entry: "opencode".into(),
             generation: generation.into(),
             termux: None,
+            store_guest_root: None,
         };
         let alias = ".local/bin/opencode";
         assert!(!import_cli(&store, "opencode", request(&termux, "1.2.3", "first"))?.reused);
@@ -227,5 +229,62 @@
             fs::read(store.root.join("opencode/linux-arm64/1.2.3/opencode"))?,
             b"old-release"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn zero_copy_guest_cli_import_links_store_and_prunes_legacy_copy() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let store = Store::new(temp.path().join("components"));
+        let home = temp.path().join("home");
+        fs::create_dir(&home)?;
+        for (version, payload) in [("1.6.4", b"old-agy"), ("1.6.5", b"new-agy")] {
+            let release = store.root.join("agy/linux-arm64").join(version);
+            fs::create_dir_all(&release)?;
+            fs::write(release.join(SOURCE_MARKER), format!("{}\n", "a".repeat(64)))?;
+            fs::write(release.join("agy"), payload)?;
+            fs::set_permissions(release.join("agy"), fs::Permissions::from_mode(0o700))?;
+        }
+        // Seed a legacy physical copy first.
+        let legacy = import_cli(&store, "agy", ImportRequest {
+            home: home.clone(),
+            target: "linux-arm64".into(),
+            version: "1.6.4".into(),
+            entry: "agy".into(),
+            generation: "01234567-1234-1234-1234-012345678900".into(),
+            termux: None,
+            store_guest_root: None,
+        })?;
+        assert!(!legacy.reused);
+        assert!(home.join(CLI_HOME).join("agy/1.6.4/01234567-1234-1234-1234-012345678900/package").is_dir());
+
+        // Import 1.6.5 in zero-copy mode: links directly to /opt/agclio/components and prunes 1.6.4 copy.
+        let linked = import_cli(&store, "agy", ImportRequest {
+            home: home.clone(),
+            target: "linux-arm64".into(),
+            version: "1.6.5".into(),
+            entry: "agy".into(),
+            generation: "01234567-1234-1234-1234-012345678901".into(),
+            termux: None,
+            store_guest_root: Some("/opt/agclio/components".into()),
+        })?;
+        assert!(!linked.reused && linked.activated);
+        let pkg = home.join(CLI_HOME).join("agy/1.6.5/01234567-1234-1234-1234-012345678901/package");
+        assert!(fs::symlink_metadata(&pkg)?.file_type().is_symlink());
+        assert_eq!(fs::read_link(&pkg)?, Path::new("/opt/agclio/components/agy/linux-arm64/1.6.5"));
+        assert!(!home.join(CLI_HOME).join("agy/1.6.4").exists());
+
+        // Repeat import reuses the existing zero-copy symlink generation.
+        let reused = import_cli(&store, "agy", ImportRequest {
+            home: home.clone(),
+            target: "linux-arm64".into(),
+            version: "1.6.5".into(),
+            entry: "agy".into(),
+            generation: "01234567-1234-1234-1234-012345678902".into(),
+            termux: None,
+            store_guest_root: Some("/opt/agclio/components".into()),
+        })?;
+        assert!(reused.reused && !reused.activated);
+        assert!(!home.join(CLI_HOME).join("agy/1.6.5/01234567-1234-1234-1234-012345678902").exists());
         Ok(())
     }

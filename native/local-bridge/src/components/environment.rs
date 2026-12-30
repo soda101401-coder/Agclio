@@ -110,6 +110,68 @@ fn managed(root:&Path,tool:&str,p:&Path)->Option<(String,PathBuf)>{
  let release=base.join(version).join(generation);let package=release.join("package");let payload=package.join(store::entrypoint_for(tool));
  let payload=if regular(&payload){payload}else{package.join(tool)};if p!=payload&&p!=release.join("launcher"){return None;}if !regular(&payload)||!executable(&payload)||payload.canonicalize().ok().as_ref()!=Some(&payload){return None;}Some((version.to_owned(),payload))
 }
+fn managed_guest(
+    root: &Path,
+    tool: &str,
+    guest_path: &str,
+    crest: bool,
+    components: Option<&Path>,
+) -> Option<(String, String, PathBuf)> {
+    let prefix = format!("/root/.local/share/agclio/cli/{tool}/");
+    let resolved_guest = if guest_path.starts_with(&prefix) {
+        guest_path.to_owned()
+    } else {
+        let alias_host = root.join(guest_path.strip_prefix('/')?);
+        let link = fs::read_link(&alias_host).ok()?;
+        let link_str = link.to_str()?;
+        if link_str.starts_with(&prefix) {
+            link_str.to_owned()
+        } else if let Some(rel) = link_str.strip_prefix(&format!("../share/agclio/cli/{tool}/")) {
+            if guest_path == format!("/root/.local/bin/{tool}") {
+                format!("{prefix}{rel}")
+            } else {
+                return None;
+            }
+        } else {
+            return None;
+        }
+    };
+    let rest = resolved_guest.strip_prefix(&prefix)?;
+    let mut parts = rest.split('/');
+    let version = parts.next()?;
+    let generation = parts.next()?;
+    if !store::is_valid_segment(version)
+        || generation.len() != 36
+        || !generation.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-')
+    {
+        return None;
+    }
+    let release_dir = root.join("root/.local/share/agclio/cli").join(tool).join(version).join(generation);
+    if !fs::symlink_metadata(&release_dir).is_ok_and(|m| m.is_dir())
+        || release_dir.canonicalize().ok().as_ref() != Some(&release_dir)
+    {
+        return None;
+    }
+    let entry_rel = store::entrypoint_for(tool).to_str()?;
+    let primary = format!("{prefix}{version}/{generation}/package/{entry_rel}");
+    let fallback = format!("{prefix}{version}/{generation}/package/{tool}");
+    let launcher = format!("{prefix}{version}/{generation}/launcher");
+    let (guest_payload, host_payload) = if let Some(host) = resolve_bound(root, &primary, crest, None, components)
+        .filter(|p| regular(p) && executable(p))
+    {
+        (primary, host)
+    } else if let Some(host) = resolve_bound(root, &fallback, crest, None, components)
+        .filter(|p| regular(p) && executable(p))
+    {
+        (fallback, host)
+    } else {
+        return None;
+    };
+    if resolved_guest != guest_payload && resolved_guest != launcher {
+        return None;
+    }
+    Some((version.to_owned(), guest_payload, host_payload))
+}
 fn portable(root:&Path,tool:&str,req:&Request,components:Option<&Path>)->Option<(String,String,PathBuf)>{
  if req.libc!="glibc"||store::is_sdk_package(tool)||tool=="android-build-tools"{return None;}let dir=direct_dir(root,&format!("{LOCAL}/{tool}"),req.crest_backing)?;
  let version=small_text(&dir.join("selected"),128)?.trim().to_owned();if !store::is_valid_segment(&version){return None;}
@@ -130,7 +192,7 @@ fn status(root:&Path,req:&Request,components:Option<&Path>,tool:&str,p:&Path,pat
  Status{tool_id:tool.into(),installed:true,path:Some(path),host_path:Some(p.to_owned()),version,compatible:probe.compatible(tool,&query(req),false)&&owned,managed_import:managed}
 }
 fn cli(root:&Path,req:&Request,components:Option<&Path>,tool:&str,portable_node_guest:Option<&str>)->Status{
- for dir in HOME_BINS{let rel=format!("/root/{dir}/{tool}");let Some(file)=resolve_bound(root,&rel,req.crest_backing,None,components).filter(|p|executable(p))else{continue;};if let Some((version,payload))=managed(root,tool,&file){let Some(path)=guest(root,&payload)else{continue;};return status(root,req,components,tool,&payload,path,Some(version),true);}
+ for dir in HOME_BINS{let rel=format!("/root/{dir}/{tool}");if let Some((version,guest_payload,host_payload))=managed_guest(root,tool,&rel,req.crest_backing,components){return status(root,req,components,tool,&host_payload,guest_payload,Some(version),true);}let Some(file)=resolve_bound(root,&rel,req.crest_backing,None,components).filter(|p|executable(p))else{continue;};if let Some((version,payload))=managed(root,tool,&file){let Some(path)=guest(root,&payload)else{continue;};return status(root,req,components,tool,&payload,path,Some(version),true);}
  // A legacy tool.version marker is not tied to this specific external executable.
  return status(root,req,components,tool,&file,rel,None,false);}
  for path in SYSTEM{let entry=format!("{path}/{tool}");if let Some(file)=resolve(root,&entry,req.crest_backing).filter(|p|executable(p)){return status(root,req,components,tool,&file,entry,None,false);}}
@@ -174,7 +236,7 @@ pub(super) fn inspect(req:Request)->io::Result<Value>{
      }
  }
  if let Some(a)=req.activation.as_ref(){activate(&root,&req,components,a)?;}
- if let Some(exact)=req.exact.as_ref(){if !ALL_CLI_TOOLS.contains(&exact.tool.as_str()){return Err(invalid("Invalid CLI"));}let version=resolve(&root,&exact.path,req.crest_backing).and_then(|p|managed(&root,&exact.tool,&p)).map(|(v,_)|v);return Ok(json!({"runtimeId":req.runtime_id,"version":version}));}
+ if let Some(exact)=req.exact.as_ref(){if !ALL_CLI_TOOLS.contains(&exact.tool.as_str()){return Err(invalid("Invalid CLI"));}let version=managed_guest(&root,&exact.tool,&exact.path,req.crest_backing,components).map(|(v,_,_)|v).or_else(||resolve(&root,&exact.path,req.crest_backing).and_then(|p|managed(&root,&exact.tool,&p)).map(|(v,_)|v));return Ok(json!({"runtimeId":req.runtime_id,"version":version}));}
  let mut statuses=Vec::new();let mut portable_paths=BTreeMap::new();let mut native_paths=BTreeMap::new();let mut prefixes=Vec::new();let mut node_guest: Option<String>=None;
  for &tool in ALL_SHARED_TOOLS{if store::is_sdk_package(tool)||tool=="android-build-tools"{continue;}let selected=direct_dir(&root,&format!("{LOCAL}/{tool}"),req.crest_backing).and_then(|dir|small_text(&dir.join("selected"),128));let portable=portable(&root,tool,&req,components);let native=native_package(&root,tool,&req);
   if let Some((version,guest_root,file))=portable.filter(|_|selected.as_deref()!=Some("@native")){let entry_rel=store::entrypoint_for(tool).to_str().ok_or_else(||invalid("Tool outside guest"))?;let path=format!("{guest_root}/{entry_rel}");statuses.push(status(&root,&req,components,tool,&file,path,Some(version),true));prefixes.push(format!("{guest_root}/bin"));portable_paths.insert(tool,guest_root.clone());if tool=="node"{node_guest=Some(guest_root);}}
@@ -300,6 +362,36 @@ pub(super) fn acp_route(v:&Value)->io::Result<Value>{let libc=v["libc"].as_str()
      let bt_row = sdk_out["tools"].as_array().unwrap().iter().find(|r| r["toolId"] == "android-build-tools").unwrap();
      assert_eq!(bt_row["installed"], true);
      assert_eq!(bt_row["compatible"], true);
+
+     let agy_bin = store.join("agy/linux-arm64/1.6.5/agy");
+     executable_fixture(&agy_bin);
+     let gen_id = "01234567-1234-1234-1234-012345678901";
+     let agy_gen = root.join("root/.local/share/agclio/cli/agy/1.6.5").join(gen_id);
+     fs::create_dir_all(&agy_gen).unwrap();
+     std::os::unix::fs::symlink("/opt/agclio/components/agy/linux-arm64/1.6.5", agy_gen.join("package")).unwrap();
+     fs::create_dir_all(root.join("root/.local/bin")).unwrap();
+     std::os::unix::fs::symlink(
+         format!("../share/agclio/cli/agy/1.6.5/{gen_id}/package/agy"),
+         root.join("root/.local/bin/agy"),
+     ).unwrap();
+     let mut cli_query = req(&root, "zero");
+     cli_query.components_root = Some(store.clone());
+     let cli_out = inspect(cli_query).unwrap();
+     let agy_row = cli_out["tools"].as_array().unwrap().iter().find(|r| r["toolId"] == "agy").unwrap();
+     assert_eq!(agy_row["installed"], true);
+     assert_eq!(agy_row["compatible"], true);
+     assert_eq!(agy_row["managedImport"], true);
+     assert_eq!(agy_row["version"], "1.6.5");
+     assert_eq!(agy_row["path"], format!("/root/.local/share/agclio/cli/agy/1.6.5/{gen_id}/package/agy"));
+     assert_eq!(agy_row["hostPath"], agy_bin.to_str().unwrap());
+
+     let mut exact_query = req(&root, "zero");
+     exact_query.components_root = Some(store.clone());
+     exact_query.exact = Some(Exact {
+         tool: "agy".into(),
+         path: format!("/root/.local/share/agclio/cli/agy/1.6.5/{gen_id}/package/agy"),
+     });
+     assert_eq!(inspect(exact_query).unwrap()["version"], "1.6.5");
  }
  #[test]fn acp_route_never_falls_back_to_wrong_arch(){let v=json!({"libc":"musl","abi":"arm64-v8a","binaries":[{"platform":"linux-x86_64","archiveUrl":"https://example.com/x"},{"platform":"linux-aarch64","archiveUrl":"https://example.com/a"}],"npx":true});assert_eq!(acp_route(&v).unwrap()["kind"],"npx");let mut no=v;no["npx"]=json!(false);assert!(acp_route(&no).is_err());}
 }

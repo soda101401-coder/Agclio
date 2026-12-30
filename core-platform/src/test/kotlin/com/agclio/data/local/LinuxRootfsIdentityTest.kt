@@ -106,4 +106,18 @@ class LinuxRootfsIdentityTest {
         assertFalse(LinuxCompatibility.ProbeObservation("not-ready\n", 0).marker("ready"))
         assertTrue(LinuxCompatibility.ProbeObservation("error", null, true).detail().contains("timeout"))
     }
+
+    @Test fun componentStoreSymlinksResolveOnlyWhenStoreRootIsProvided() {
+        val root = temp.newFolder("guest-zero")
+        val store = temp.newFolder("components-zero")
+        val bin = File(store, "agy/linux-arm64/1.6.5/agy").apply {
+            parentFile!!.mkdirs()
+            writeText("elf")
+        }
+        val gen = File(root, "root/.local/share/agclio/cli/agy/1.6.5/01234567-1234-1234-1234-012345678901").apply { mkdirs() }
+        Files.createSymbolicLink(File(gen, "package").toPath(), Paths.get("${SharedTools.STORE_GUEST_ROOT}/agy/linux-arm64/1.6.5"))
+        val guestPath = "/root/.local/share/agclio/cli/agy/1.6.5/01234567-1234-1234-1234-012345678901/package/agy"
+        assertNull(LinuxRootfsIdentity.resolve(root, guestPath))
+        assertEquals(bin.canonicalFile, LinuxRootfsIdentity.resolve(root, guestPath, store))
+    }
 }

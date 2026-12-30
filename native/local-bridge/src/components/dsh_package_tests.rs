@@ -46,6 +46,7 @@ fn retired_dsh_cannot_replace_the_official_package() -> io::Result<()> {
                 entry: "bin/dsh".into(),
                 generation: generation.into(),
                 termux: None,
+                store_guest_root: None,
             },
         )
     };

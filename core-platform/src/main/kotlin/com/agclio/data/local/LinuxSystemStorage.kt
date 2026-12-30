@@ -35,7 +35,7 @@ object LinuxSystemStorage {
         var entries = 0
     }
 
-    private val projections = listOf("opt/agclio/kernel-cli", "opt/agclio/kernel-tools", "opt/agclio/managed-hub", "opt/agclio/sdk-components")
+    private val projections = listOf("opt/agclio/kernel-cli", "opt/agclio/kernel-tools", "opt/agclio/managed-hub", "opt/agclio/sdk-components", "root/.agclio/agy-hub-preview")
     private val skipped = listOf("dev", "proc", "sys", "opt/agclio/cli", "opt/agclio/tools",
         "opt/agclio/components", "opt/agclio/bridge", "opt/agclio/projects", "opt/agclio/agent-data", "opt/agclio/agent-cache",
         "run/agclio-bridge")

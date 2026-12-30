@@ -32,7 +32,7 @@ internal object LinuxBackupTar {
         "opt/agclio/components", "opt/agclio/sdk-components",
         "opt/agclio/kernel-cli", "opt/agclio/kernel-tools", "opt/agclio/managed-hub",
         "opt/agclio/bridge", "opt/agclio/projects", "opt/agclio/agent-data", "opt/agclio/agent-cache",
-        "run/agclio-bridge")
+        "root/.agclio/agy-hub-preview", "run/agclio-bridge")
     private fun excluded(name: String) = excluded.any {
         name == it || (name.length > it.length && name[it.length] == '/' && name.startsWith(it))
     }

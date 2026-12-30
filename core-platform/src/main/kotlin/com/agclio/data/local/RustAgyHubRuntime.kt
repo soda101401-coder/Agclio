@@ -263,7 +263,7 @@ internal object RustAgyHubRuntime {
             } catch (_: RuntimeExecutableNotFound) {
                 throw java.io.IOException("当前环境（${runtime.distro.title}）未安装 AGY CLI，请在「设置 → 公共组件」中从软件仓库导入。")
             }
-            val source = LinuxRootfsIdentity.resolve(root, guestSource)
+            val source = LinuxRootfsIdentity.resolve(root, guestSource, SharedTools.root(context))
             check(source != null && source.isFile && source.canExecute()) {
                 "当前环境（${runtime.distro.title}）未找到可执行的 AGY CLI：$guestSource"
             }

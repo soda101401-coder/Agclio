@@ -193,6 +193,21 @@ object ManagedCliStorage {
         if (!validSegment(tool)) return null
         val alias = File(home.directory, ".local/bin/$name")
         if (!Files.isSymbolicLink(alias.toPath())) return null
+        val linkRaw = runCatching { Files.readSymbolicLink(alias.toPath()).toString() }.getOrNull()
+        if (linkRaw != null) {
+            val rest = linkRaw.removePrefix("../share/agclio/cli/$tool/")
+                .takeIf { it != linkRaw }
+                ?: linkRaw.removePrefix("/root/.local/share/agclio/cli/$tool/").takeIf { it != linkRaw }
+            if (rest != null) {
+                val parts = rest.split('/')
+                if (parts.size >= 3 && validSegment(parts[0]) && generationName.matches(parts[1]) &&
+                    (parts[2] == "package" || (home.environment == "termux" && parts[2] == "launcher"))
+                ) {
+                    val direct = File(home.directory, "$DIRECTORY/$tool/${parts[0]}/${parts[1]}")
+                    if (validGeneration(direct)) return direct
+                }
+            }
+        }
         val target = SharedCliReuse.resolveInHome(home.directory, ".local/bin/$name", guest = home.environment != "termux")
             ?.takeIf { it.isFile && it.canExecute() } ?: return null
         val toolDir = File(home.directory, "$DIRECTORY/$tool").toPath()
@@ -215,6 +230,11 @@ object ManagedCliStorage {
     private fun validGeneration(dir: File): Boolean {
         if (!generationName.matches(dir.name) || !dir.isDirectDirectory()) return false
         val payload = File(dir, "package")
+        val payloadPath = payload.toPath()
+        if (Files.isSymbolicLink(payloadPath)) {
+            val link = runCatching { Files.readSymbolicLink(payloadPath).toString() }.getOrNull() ?: return false
+            return link.startsWith("${SharedTools.STORE_GUEST_ROOT}/") && !link.split('/').contains("..")
+        }
         val marker = File(payload, MARKER).toPath()
         return payload.isDirectDirectory() && Files.isRegularFile(marker, NOFOLLOW_LINKS) &&
             Files.size(marker) in 64L..65L && digest.matches(Files.readString(marker).trim())

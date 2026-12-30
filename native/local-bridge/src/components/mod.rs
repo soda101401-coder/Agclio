@@ -111,6 +111,7 @@ struct DeployCli {
     termux: Option<import::TermuxLauncher>,
     existing: Option<import::ExistingCli>,
     action: DeployAction,
+    #[serde(default)] store_guest_root: Option<String>,
     #[serde(default)] job:Option<jobs::DeploymentScope>,
 }
 
@@ -173,6 +174,7 @@ where L: FnMut(&str) {
     let mut import = import::ImportRequest::from_release(request.home, release)
         .map_err(|e| e.to_string())?;
     import.termux = platform;
+    import.store_guest_root = request.store_guest_root;
     // Cooperate with the existing Android FileChannel preparation lock only
     // for the import. Downloading never blocks other environment operations.
     let _gate = request.preparation_lock.as_deref().map(import::preparation_lock)

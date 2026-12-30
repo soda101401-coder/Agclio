@@ -314,6 +314,9 @@ private suspend fun LocalServerManager.restartStandaloneHubLocked(
                         "hostWaitMs=$hostWaitMs handshakeMs=${binding.bindMetrics.coreHandshakeMs} bindMs=$bindTotalMs"
                 )
                 observeAgyHubPreview(binding)
+                managerScope.launch(Dispatchers.IO) {
+                    runCatching { pruneIdleAgyHubImages(context, runtime.id) }
+                }
                 if (previousPlans.isNotEmpty()) managerScope.launch {
                     previousPlans.forEach { old ->
                         runCatching { old.finishFromRecord() }
@@ -437,6 +440,36 @@ internal fun LocalServerManager.observeAgyHubPreview(initial: RustAgyHubRuntime.
             }
             delay(1_000L)
         }
+    }
+}
+
+private fun LocalServerManager.pruneIdleAgyHubImages(context: Context, keepRuntimeId: String) {
+    fun cleanDirIfIdle(imageDir: java.io.File, ownerDir: java.io.File) {
+        if (!imageDir.isDirectory || java.nio.file.Files.isSymbolicLink(imageDir.toPath())) return
+        if (java.io.File(imageDir, "hub-active.marker").exists() ||
+            java.io.File(ownerDir, "hub-active.marker").exists()
+        ) return
+        listOf("agy-hub", "agy-hub.meta").forEach { name ->
+            val file = java.io.File(imageDir, name)
+            if (file.isFile && !java.nio.file.Files.isSymbolicLink(file.toPath())) {
+                runCatching { file.delete() }
+            }
+        }
+    }
+    val filesBase = context.filesDir.canonicalFile
+    for (distro in LinuxTerminalRuntime.entries) {
+        val otherId = "app:linux:${distro.container}"
+        if (otherId == keepRuntimeId || hubInstances[otherId]?.binding != null) continue
+        if (!LinuxEnvironmentManager.installed(context, distro)) continue
+        val root = LinuxEnvironmentManager.rootfs(context, distro).canonicalFile
+        cleanDirIfIdle(
+            java.io.File(root, "root/.agclio/agy-hub-preview"),
+            java.io.File(filesBase, "agy-hub-preview-${distro.container}"),
+        )
+    }
+    if (keepRuntimeId != "app:termux" && hubInstances["app:termux"]?.binding == null) {
+        val termuxDir = java.io.File(filesBase, "agy-hub-preview")
+        cleanDirIfIdle(termuxDir, termuxDir)
     }
 }
 

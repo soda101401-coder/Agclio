@@ -9,15 +9,20 @@ import java.util.ArrayDeque
 
 /** Resolve absolute symlinks within the guest, never the Android host. */
 internal object LinuxRootfsIdentity {
-    fun resolve(root: File, guest: String): File? = runCatching { resolveChecked(root, guest) }.getOrNull()
+    fun resolve(root: File, guest: String, componentsRoot: File? = null): File? =
+        runCatching { resolveChecked(root, guest, componentsRoot) }.getOrNull()
 
-    private fun resolveChecked(root: File, guest: String): File {
+    private fun resolveChecked(root: File, guest: String, componentsRoot: File? = null): File {
         require(guest.startsWith("/") && '\u0000' !in guest) { "Invalid absolute Guest path" }
         require(Files.readAttributes(root.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS).isDirectory) {
             "Guest root is not a direct directory"
         }
         val base = root.canonicalFile.toPath()
+        val componentsBase = componentsRoot?.canonicalFile?.toPath()?.takeIf {
+            Files.isDirectory(it, NOFOLLOW_LINKS)
+        }
         val pending = ArrayDeque(guest.split('/'))
+        var activeBase = base
         var current = base
         var links = 0
         var steps = 0
@@ -25,14 +30,26 @@ internal object LinuxRootfsIdentity {
             if (++steps > 1024) throw IOException("Guest path traversal limit: $guest")
             when (val part = pending.removeFirst()) {
                 "", "." -> Unit
-                ".." -> if (current != base) current = current.parent
+                ".." -> if (current != activeBase) current = current.parent
                 else -> {
                     val candidate = current.resolve(part)
                     val attributes = Files.readAttributes(candidate, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
                     if (attributes.isSymbolicLink) {
                         if (++links > 40) throw IOException("Guest symlink traversal limit: $guest")
                         val target = Files.readSymbolicLink(candidate)
-                        if (target.isAbsolute) current = base
+                        val targetStr = target.toString()
+                        val storePrefix = "${SharedTools.STORE_GUEST_ROOT}/"
+                        if (componentsBase != null && (targetStr == SharedTools.STORE_GUEST_ROOT || targetStr.startsWith(storePrefix))) {
+                            activeBase = componentsBase
+                            current = componentsBase
+                            val rel = targetStr.removePrefix(SharedTools.STORE_GUEST_ROOT).trimStart('/')
+                            if (rel.isNotEmpty()) rel.split('/').asReversed().forEach(pending::addFirst)
+                            continue
+                        }
+                        if (target.isAbsolute) {
+                            activeBase = base
+                            current = base
+                        }
                         val store = base.resolve(".l2s")
                         val crestBacking = target.isAbsolute && target.parent == store &&
                             target.fileName.toString().matches(Regex("\\.l2s\\.[0-9]+")) &&
@@ -49,7 +66,7 @@ internal object LinuxRootfsIdentity {
                 }
             }
         }
-        require(current.toFile().canonicalFile.toPath() == current && current.startsWith(base)) {
+        require(current.toFile().canonicalFile.toPath() == current && current.startsWith(activeBase)) {
             "Guest path identity mismatch: $guest"
         }
         return current.toFile()

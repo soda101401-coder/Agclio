@@ -129,7 +129,12 @@ internal suspend fun SharedTools.deployCliImpl(
             .put("libraryDir", lib.absolutePath)
             .put("audit", LocalEnvironmentManager.GLIBC_SIGSYS_SHIM?.let { File(lib, it).absolutePath })
     } else null
-    val existing = if (preserveExisting) locateEnvironmentCli(app, env, toolId)?.let {
+    val zeroCopyGuest = env.distro != null && env.libc == RuntimeLibc.GLIBC
+    val legacyManagedDir = File(home, ".local/share/agclio/cli/$toolId").toPath()
+    val existing = if (preserveExisting) locateEnvironmentCli(app, env, toolId)?.takeUnless { found ->
+        // Upgrade legacy physical container copies to zero-copy store symlinks on import.
+        zeroCopyGuest && action == "import" && found.file.canonicalFile.toPath().startsWith(legacyManagedDir)
+    }?.let {
         JSONObject().put("path", it.file.canonicalPath).put("executable", it.path).put("version", it.version)
     } else null
     val launchHome = if (env.distro != null) "/root" else home.absolutePath
@@ -150,6 +155,7 @@ internal suspend fun SharedTools.deployCliImpl(
         .put("preparationLock", env.distro?.let { LinuxPreparationGate.lockFile(app, it).absolutePath })
         .put("termux", platform)
         .put("existing", existing)
+        .apply { if (zeroCopyGuest) put("storeGuestRoot", STORE_GUEST_ROOT) }
     var deployment: JSONObject? = null
     val result = ComponentTasks.execute(app, listOf(toolId, "--deploy-cli-json=$request"), 3600L,
         outputTailChars = 2048, targetRuntime = targetRuntime, executionId = jobId,

@@ -19,6 +19,7 @@ pub(super) struct ImportRequest {
     entry: String,
     generation: String,
     pub(super) termux: Option<TermuxLauncher>,
+    pub(super) store_guest_root: Option<String>,
 }
 
 impl ImportRequest {
@@ -38,6 +39,7 @@ impl ImportRequest {
             entry: release.entry.to_str().ok_or_else(|| invalid("Invalid component entrypoint"))?.to_owned(),
             generation,
             termux: None,
+            store_guest_root: None,
         })
     }
 }
@@ -520,6 +522,61 @@ fn prepare_directory(path: &Path) -> io::Result<()> {
     canonical_directory(path)
 }
 
+fn alias_generation_dir(home: &Path, tool: &str, link: &Path) -> Option<PathBuf> {
+    let raw = link.to_str()?;
+    let rel_prefix = format!("../share/agclio/cli/{tool}/");
+    let guest_prefix = format!("/root/.local/share/agclio/cli/{tool}/");
+    let rest = raw.strip_prefix(&rel_prefix).or_else(|| raw.strip_prefix(&guest_prefix))?;
+    let mut parts = rest.split('/');
+    let ver = parts.next().filter(|v| is_valid_segment(v))?;
+    let gen_id = parts.next().filter(|g| is_valid_segment(g))?;
+    let sub = parts.next()?;
+    if sub != "package" && sub != "launcher" {
+        return None;
+    }
+    Some(home.join(CLI_HOME).join(tool).join(ver).join(gen_id))
+}
+
+fn prune_inactive_generations(home: &Path, tool: &str, keep_generation: &Path) {
+    let tool_dir = home.join(CLI_HOME).join(tool);
+    if canonical_directory(&tool_dir).is_err() {
+        return;
+    }
+    let mut protected = std::collections::HashSet::new();
+    protected.insert(keep_generation.to_path_buf());
+    if let Ok(entries) = fs::read_dir(home.join(".local/bin")) {
+        for entry in entries.flatten() {
+            let Ok(link) = fs::read_link(entry.path()) else { continue };
+            if let Some(gen_dir) = alias_generation_dir(home, tool, &link) {
+                protected.insert(gen_dir);
+            }
+        }
+    }
+    let Ok(versions) = fs::read_dir(&tool_dir) else { return };
+    for ver_entry in versions.flatten() {
+        let ver_path = ver_entry.path();
+        if !ver_entry.file_type().is_ok_and(|k| k.is_dir())
+            || !ver_entry.file_name().to_str().is_some_and(is_valid_segment)
+        {
+            continue;
+        }
+        if let Ok(gens) = fs::read_dir(&ver_path) {
+            for gen_entry in gens.flatten() {
+                let gen_path = gen_entry.path();
+                if !gen_entry.file_type().is_ok_and(|k| k.is_dir())
+                    || !gen_entry.file_name().to_str().is_some_and(is_valid_segment)
+                {
+                    continue;
+                }
+                if !protected.contains(&gen_path) {
+                    let _ = fs::remove_dir_all(&gen_path);
+                }
+            }
+        }
+        let _ = fs::remove_dir(&ver_path);
+    }
+}
+
 fn activate_generation(home: &Path, tool: &str, executable: &Path) -> io::Result<()> {
     let bin = home.join(".local/bin");
     prepare_directory(&bin)?;
@@ -543,7 +600,7 @@ pub(super) fn import_cli(store: &Store, tool: &str, request: ImportRequest) -> i
     let key = Key { name: tool.into(), target: request.target, version: version.to_owned() };
     let root = store.root.parent().ok_or_else(|| invalid("Missing CLI repository parent"))?.canonicalize()?
         .join(store.root.file_name().ok_or_else(|| invalid("Missing CLI repository directory"))?);
-    let source = Store::new(root).release_dir(&key)?;
+    let source = Store::new(root.clone()).release_dir(&key)?;
     canonical_directory(&source)?;
     canonical_directory(&request.home)?;
     let marker = source.join(SOURCE_MARKER);
@@ -570,6 +627,57 @@ pub(super) fn import_cli(store: &Store, tool: &str, request: ImportRequest) -> i
 
     let versions = request.home.join(CLI_HOME).join(tool).join(version);
     let entry = Path::new(&request.entry);
+    // Zero-copy guest link: point the generation package directly at the shared read-only store mount
+    // and reclaim stale legacy copies instead of duplicating 100+ MB binaries per container.
+    if request.termux.is_none() {
+        if let Some(guest_store) = request.store_guest_root.as_deref() {
+            if !guest_store.starts_with('/') || guest_store.contains('\0')
+                || Path::new(guest_store).components().any(|c| matches!(c, Component::ParentDir))
+            {
+                return Err(invalid("Invalid store guest root"));
+            }
+            let rel = source.strip_prefix(&root).map_err(io::Error::other)?;
+            let expected_link = Path::new(guest_store).join(rel);
+            if let Ok(link) = fs::read_link(request.home.join(".local/bin").join(tool)) {
+                if let Some(gen_dir) = alias_generation_dir(&request.home, tool, &link) {
+                    let pkg = gen_dir.join("package");
+                    if gen_dir.parent() == Some(versions.as_path())
+                        && fs::symlink_metadata(&pkg).is_ok_and(|m| m.file_type().is_symlink())
+                        && fs::read_link(&pkg).ok().as_ref() == Some(&expected_link)
+                    {
+                        prune_inactive_generations(&request.home, tool, &gen_dir);
+                        return Ok(ImportedCli {
+                            version: version.to_owned(),
+                            reused: true,
+                            activated: false,
+                            payload: pkg.join(entry).strip_prefix(&request.home)
+                                .map_err(io::Error::other)?.to_path_buf(),
+                        });
+                    }
+                }
+            }
+            prepare_directory(&versions)?;
+            let stage = tempfile::Builder::new().prefix(".cli-import-").tempdir_in(&versions)?;
+            symlink(&expected_link, stage.path().join("package"))?;
+            let generation = versions.join(&request.generation);
+            if generation.symlink_metadata().is_ok() {
+                return Err(io::Error::new(io::ErrorKind::AlreadyExists, "CLI generation already exists"));
+            }
+            fs::rename(stage.path(), &generation)?;
+            if let Err(error) = activate_generation(&request.home, tool, &generation.join("package").join(&request.entry)) {
+                let _ = fs::remove_dir_all(&generation);
+                return Err(error);
+            }
+            prune_inactive_generations(&request.home, tool, &generation);
+            return Ok(ImportedCli {
+                version: version.to_owned(),
+                reused: false,
+                activated: true,
+                payload: generation.join("package").join(&request.entry)
+                    .strip_prefix(&request.home).map_err(io::Error::other)?.to_path_buf(),
+            });
+        }
+    }
     if let Some(platform) = &request.termux {
         require_executable(&platform.shell.canonicalize()?)?;
         let elf = super::extract::read_cli_elf(&source.join(entry))?;
