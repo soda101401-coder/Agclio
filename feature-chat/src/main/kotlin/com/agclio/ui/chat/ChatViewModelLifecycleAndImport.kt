@@ -173,7 +173,7 @@ internal fun ChatViewModel.onAppForegroundedImpl(forceReconnect: Boolean = false
         } == true
     val agyWaitingAuth = agyBackend.isAuthFlowPending ||
         (!AuthPreferences.isRemoteEndpoint() &&
-            com.agclio.data.local.LocalServerManager.agyHubStatuses.value[runtimeSelection.value.id]?.let {
+            com.agclio.data.local.LocalServerManager.agyHubStatuses.value[com.agclio.data.local.RuntimeEnvironments.current(app).id]?.let {
                 it.phase == com.agclio.data.local.LocalServerManager.AgyHubPreviewPhase.READY && it.loggedIn == false
             } == true)
     if (isAgyEnabled && (shouldRestore(AgentKind.AGY) || agyWaitingAuth)) agyBackend.onAppForegrounded()

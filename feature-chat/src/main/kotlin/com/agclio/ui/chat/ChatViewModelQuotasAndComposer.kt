@@ -428,7 +428,7 @@ internal suspend fun ChatViewModel.refreshNativeComposerQuotaImpl(backend: Agent
         agyBackend -> {
             val conv = store.currentConversation.value
             refreshSelectedQuotaCatalog(ProviderId.AGY, conv)
-            val boundRuntime = conv?.takeIf { it.toProviderId() == ProviderId.AGY }?.let(agyBackend::nativeRuntimeId)
+            val boundRuntime = conv?.takeIf { it.toProviderId() == ProviderId.AGY }?.id?.let(agyBackend::nativeRuntimeId)
             val runtime = boundRuntime ?: if (conv == null || agyBackend.rustBackend.isDraft(conv.id)) {
                 if (AuthPreferences.isRemoteEndpoint()) null else RuntimeEnvironments.current(getApplication<Application>()).id
             } else null

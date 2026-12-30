@@ -184,6 +184,8 @@ internal fun TeamDotHubSheet(
                         DotHubPage.MEMORY -> Column(modifier = Modifier.fillMaxSize()) {
                             DsTopBar(
                                 title = stringResource(R.string.team_dot_memory_title),
+                                navigationIcon = DsRoundedIcons.Back,
+                                navigationDescription = stringResource(R.string.team_dot_back_cd),
                                 onNavigateBack = navigateBack,
                             )
                             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {

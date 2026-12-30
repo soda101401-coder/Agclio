@@ -33,6 +33,7 @@ import com.agclio.ui.designsystem.dsGroupedCardColor
 import com.agclio.ui.designsystem.dsSheetHeightCap
 import com.agclio.ui.designsystem.dsTextFieldColors
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
