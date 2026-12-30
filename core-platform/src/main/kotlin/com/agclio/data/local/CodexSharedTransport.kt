@@ -29,13 +29,19 @@ internal object CodexSharedTransport {
     // remain authoritative; do not override approval_policy or write config.toml.
     private val localDefaults = listOf("-c", "default_permissions=\":danger-full-access\"")
 
+    // Native Codex questions are Plan-only by default. Enable the supported
+    // Default-mode tool in the managed local process without rewriting the
+    // user's config.toml or changing their chosen collaboration/permission mode.
+    // Use -c, not --enable: non-strict native launches tolerate unknown feature keys.
+    private val questionDefaults = listOf("-c", "features.default_mode_request_user_input=true")
+    private fun managedDefaults(disableSandbox: Boolean): List<String> =
+        (if (disableSandbox) localDefaults else emptyList()) + questionDefaults
+
     fun localAppServerArgv(executable: String, disableSandbox: Boolean = true): List<String> =
-        if (disableSandbox) listOf(executable) + localDefaults + "app-server"
-        else listOf(executable, "app-server")
+        listOf(executable) + managedDefaults(disableSandbox) + "app-server"
 
     fun argv(shell: String, executable: String, socket: String, disableSandbox: Boolean = true): List<String> =
-        if (disableSandbox) listOf(shell, "-c", SCRIPT, "agclio-codex", executable, socket) + localDefaults
-        else listOf(shell, "-c", SCRIPT, "agclio-codex", executable, socket)
+        listOf(shell, "-c", SCRIPT, "agclio-codex", executable, socket) + managedDefaults(disableSandbox)
 
     // Positional arguments keep all runtime paths out of shell source.
     // Stdout belongs exclusively to the official proxy's JSON-RPC stream.
