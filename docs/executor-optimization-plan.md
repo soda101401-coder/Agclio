@@ -119,3 +119,31 @@ Crest 0005 的设备验收要覆盖内核直接解析和设置 `CNG_OPENAT2_DENY
 下一版在现有「Linux 环境 → 诊断 → 工具执行检测」结果增加 **自研执行器预览 · 来宾入口条件**。显式运行诊断才启动当前已有的 Crest/Burrow/其他经授权的 Linux 环境，使用一次性独立工作区、profile 和只读测试文件，实际检查自研 Linux runner 所需的 namespace、挂载、FD 参数和环境契约（正常可联网 CLI 使用的 host-network 模式；检测本身不发网络请求）。没有安装 bwrap 就记缺失，实际执行失败就记失败，不自动下载、申请 Root 或换执行器。本项即使通过也只说明当前 guest 报告的离线契约成立，不能证明它具有真实 Linux namespace、普通 Android 独立执行入口或 CLI 聊天能力。
 
 当前不新增自研执行器切换选项，不替换默认 Crest/Burrow，不动现有 profile、rootfs 格式与数据。真机诊断后按[独立项目 CLI 验收矩阵](https://github.com/soda101401-coder/Agclio-Executor/blob/3fb32353ce8ae9e7c7e0b123583a1bbb90f5c9d6/docs/cli-acceptance.md) 确认官方支持的实际独立运行入口与五个原生 CLI 的安装、登录、发送、停止、恢复。未通过这条实际入口不注册为可用执行器。
+
+### Ubuntu 26.04 多调用命令与 guest auxiliary vector
+
+Ubuntu 的 Rust Coreutils 依据真实执行路径选择子命令；Android 新内核的
+`prctl(PR_GET_AUXV)` 如果透出执行器 ELF 的 auxv，可能将 `env` / `tr`
+误识别为 `chroot`。Crest 和 Burrow 通过各自锁定 native patch 返回已经
+建立的客体 auxv（保留实际执行路径与 argv[0] 的区别），不修改系统包、
+宿主授权或其他 prctl。
+
+以下是**离线回归指令，不参与生产启动**。在已安装 gcc/cc 的独立临时
+Linux 环境内，对相同 rootfs 的 Crest 和 Burrow 分别执行，不用真实账号：
+
+```sh
+work=$(mktemp -d)
+cc -O2 guest-auxv-probe.c -o "$work/probe"
+"$work/probe"
+ln -s "$work/probe" "$work/alias"
+"$work/alias"
+/usr/bin/env python3 -c 'print("env-ok")'
+printf '%s\n' 'a+b' | /usr/bin/tr -d '\n'
+printf '%s\n' 'first' 'second' | /usr/bin/head -n 1
+rm -rf "$work"
+```
+
+前两项检查 guest libc、/proc 和 PR_GET_AUXV 的实际执行路径、argv[0]
+保留、短缓冲及错误语义；后三项核实真实 Ubuntu 工具，而非替身。
+需要记录实际执行器、rootfs、设备内核、源码 SHA 及退出码。ARM64 链接或
+原生 Linux 契约测试通过并不代替 Android guest 真机验收。

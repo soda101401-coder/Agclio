@@ -74,7 +74,8 @@ pub(super) fn build_crest(root: &Path, lock: &ExecutorsLock, output_dir: &Path) 
             .join("jniLibs")
             .join(&lock.abi)
             .join(&lock.crest.binary_name);
-        install_if_changed(&obj_dir.join("chroot-ng"), &launcher, 0o755)?;
+        // The pinned upstream revision names its Makefile output crest-chroot.
+        install_if_changed(&obj_dir.join("crest-chroot"), &launcher, 0o755)?;
         let _ = fs::remove_dir_all(&obj_dir);
 
         let assets_crest = output_dir.join("assets/crest");
