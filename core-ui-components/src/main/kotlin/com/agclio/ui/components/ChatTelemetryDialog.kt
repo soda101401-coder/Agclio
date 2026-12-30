@@ -292,6 +292,7 @@ fun ChatTelemetryContent(
                     totalDurationMs = totalDurationMs,
                     totalCostUsd = totalCostUsd,
                     totalCostCurrency = totalCostCurrency,
+                    totalCostEstimated = useSummary && sessionUsage.source == MetricSource.ESTIMATED,
                     sessionQuotaDelta = sessionQuotaDelta,
                     cacheEfficiencyFraction = cacheEfficiencyFraction,
                     cacheEfficiencyPct = cacheEfficiencyPct,
@@ -437,6 +438,7 @@ private fun SessionCumulativeBody(
     totalDurationMs: Long,
     totalCostUsd: Double?,
     totalCostCurrency: String?,
+    totalCostEstimated: Boolean,
     sessionQuotaDelta: String?,
     cacheEfficiencyFraction: Float?,
     cacheEfficiencyPct: Int,
@@ -496,7 +498,7 @@ private fun SessionCumulativeBody(
                         CleanStatRow(stringResource(R.string.chat_telemetry_total_requests), stringResource(R.string.chat_telemetry_count_times, totalRequests))
                     }
                     totalCostUsd?.takeIf { it > 0.0 }?.let { c ->
-                        val prefix = if (sessionUsage.source == MetricSource.ESTIMATED) "≈" else ""
+                        val prefix = if (totalCostEstimated) "≈" else ""
                         CleanStatRow(stringResource(R.string.chat_telemetry_total_cost), prefix + formatTelemetryCost(c, totalCostCurrency))
                     }
                     sessionQuotaDelta?.let { delta ->
