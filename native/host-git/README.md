@@ -1,7 +1,7 @@
 # APK-local checkpoint Git
 
 The independent executable is Git v2.56.1 (official pin in the native executor lock, GPLv2-only).
-This is a local Git object/index/checkpoint tool, not the shared project's network Git or gh.
+This is a local Git object/index/checkpoint tool, also used for narrowly scoped raw committed blobs and object reachability of ordinary physical shared repositories. It is not the shared project's working-tree mutation, network Git or gh.
 The host's shared component store still holds Linux portable artifacts for the guest.
 Do not run portable GLIBC/MUSL or Termux-prefix executables in Android Native mode.
 

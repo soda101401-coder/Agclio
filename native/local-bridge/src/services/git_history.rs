@@ -105,7 +105,12 @@ pub async fn git_log(Query(q): Query<GitLogQuery>) -> Response {
         match run_git(&q.project, &["rev-list", "@{upstream}..HEAD"]).await {
             Ok((true, hashes, _)) => hashes,
             Ok((false, _, error)) if error.contains("no upstream") => {
-                match run_git(&q.project, &["rev-list", "HEAD", "--not", "--remotes"]).await {
+                let args = ["rev-list", "HEAD", "--not", "--remotes"];
+                let result = match super::super::git_runtime::run_bound_object(&q.project,&args).await {
+                    Some(result) => Ok(result),
+                    None => run_git(&q.project,&args).await,
+                };
+                match result {
                     Ok((true, hashes, _)) => hashes,
                     other => return action_response(other),
                 }
@@ -223,9 +228,26 @@ pub async fn git_commit_diff(Query(q): Query<GitCommitQuery>) -> Response {
 }
 
 pub async fn git_commit_content(Query(q): Query<GitCommitQuery>) -> Response {
-    if !valid_commit_hash(&q.hash){return invalid_commit();}
+    // HEAD is the only symbolic revision used by the IDE baseline. Never accept
+    // arbitrary revision expressions from the file preview request.
+    if q.hash != "HEAD" && !valid_commit_hash(&q.hash) { return invalid_commit(); }
+    let path = Path::new(&q.path);
+    if q.path.is_empty() || q.path.contains('\0') || path.is_absolute()
+        || path.components().any(|p| !matches!(p, std::path::Component::Normal(_) | std::path::Component::CurDir)) {
+        return (StatusCode::BAD_REQUEST, Json(json!({"success":false,"error":"invalid revision file path"}))).into_response();
+    }
     let spec=format!("{}:{}",q.hash,q.path);
-    match run_git(&q.project,&["show",&spec]).await{
+    let args = ["show", "--no-ext-diff", "--no-textconv", &spec];
+    // A full immutable hash or HEAD in a physical ordinary checkout can use
+    // the APK object reader; linked worktrees and non-portable object stores
+    // keep their actual guest owner. Only a read may fall back.
+    let read = if q.hash == "HEAD" || matches!(q.hash.len(),40|64) {
+        match super::super::git_runtime::run_bound_object(&q.project,&["cat-file","blob",&spec]).await {
+            Some(result) => Ok(result),
+            None => run_git(&q.project,&args).await,
+        }
+    } else { run_git(&q.project,&args).await };
+    match read {
         Ok((true,content,_))=>Json(json!({"success":true,"content":content})).into_response(),
         Ok((false,_,error)) if error.contains("does not exist in") =>
             (StatusCode::NOT_FOUND,Json(json!({"success":false,"error":error}))).into_response(),

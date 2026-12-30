@@ -774,8 +774,11 @@ object GitApiClient {
                 if (!response.isSuccessful) return@withContext null
                 val bodyStr = response.body?.string() ?: return@withContext null
                 val json = JSONObject(bodyStr)
-                json.optString("content", "")
+                if (json.optBoolean("success", true) && json.has("content") && !json.isNull("content"))
+                    json.getString("content") else null
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Log.d(TAG, "getCommitFileContent failed: ${e.message}")
             null

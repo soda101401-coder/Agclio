@@ -287,48 +287,36 @@ pub struct GitStatusQuery {
     stats: bool,
 }
 
+#[path = "git_status_v2.rs"]
+mod status_v2;
+
 pub async fn git_status(Query(q): Query<GitStatusQuery>) -> Response {
     if !Path::new(&q.project).is_dir() {
         return (
             StatusCode::BAD_REQUEST,
             Json(json!({"success": false, "error": "project directory not found"})),
-        )
-            .into_response();
+        ).into_response();
     }
-    let (ok, out, error) = match super::git_workbench::read(&q.project, &["rev-parse", "--is-inside-work-tree"]).await {
-        Ok(result) => result,
-        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"success": false, "error": error}))).into_response(),
-    };
-    if !ok && !error.contains("not a git repository") {
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({
-            "success": false, "error": if error.is_empty() { "Git execution failed".to_owned() } else { error }
-        }))).into_response();
-    }
-    if !ok || out.trim() != "true" {
-        return Json(json!({
-            "isGitRepo": false,
-            "branch": "",
-            "ahead": 0,
-            "behind": 0,
-            "unpushedCount": 0,
-            "stagedFiles": [],
-            "unstagedFiles": [],
-            "untrackedFiles": [],
-            "hasStash": false,
-        }))
-        .into_response();
-    }
-
-    let branch_out = match super::git_workbench::read(&q.project, &["status", "--porcelain=v1", "-z", "-b"]).await {
+    // v2 has branch/upstream/unborn and stash metadata in the same response.
+    // Keep actual guest semantics for worktree filters, while eliminating
+    // separate repo-detection and stash subprocesses.
+    let raw = match super::git_workbench::read(&q.project, &["status", "--porcelain=v2", "-z", "--branch", "--show-stash"]).await {
         Ok((true, out, _)) => out,
-        other => return action_response(other),
+        Ok((false, _, error)) if error.contains("not a git repository") || error.contains("must be run in a work tree") => {
+            return Json(json!({
+                "isGitRepo": false, "branch": "", "ahead": 0, "behind": 0,
+                "unpushedCount": 0, "stagedFiles": [], "unstagedFiles": [], "untrackedFiles": [],
+                "hasStash": false,
+            })).into_response();
+        }
+        Ok((false, _, error)) => return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({
+            "success": false, "error": if error.is_empty() { "Git status failed".to_owned() } else { error }
+        }))).into_response(),
+        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"success":false,"error":error}))).into_response(),
     };
-
-    let WorkbenchStatus { branch, tracking, ahead, behind, mut staged_files, mut unstaged_files, untracked_files } =
-        match decode_status_porcelain(&branch_out) {
-            Ok(status) => status,
-            Err(error) => return action_response(Err(error)),
-        };
+    let status_v2::StatusSnapshot { status: WorkbenchStatus { branch, tracking, ahead, behind,
+        mut staged_files, mut unstaged_files, untracked_files }, has_commits, has_stash } =
+        match status_v2::decode(&raw) { Ok(status) => status, Err(error) => return action_response(Err(error)) };
 
     if q.stats {
         for (files, staged) in [(&mut staged_files, true), (&mut unstaged_files, false)] {
@@ -342,18 +330,19 @@ pub async fn git_status(Query(q): Query<GitStatusQuery>) -> Response {
             }
         }
     }
-    let has_commits = !branch_out.starts_with("## No commits yet on ");
     let unpushed_count = if tracking.is_empty() && has_commits {
-        match run_git(&q.project, &["rev-list", "--count", "HEAD", "--not", "--remotes"]).await {
+        let args = ["rev-list", "--count", "HEAD", "--not", "--remotes"];
+        // This is raw reachability of the same physical object graph, not
+        // an upstream/config-dependent worktree operation.
+        let result = match super::git_runtime::run_bound_object(&q.project, &args).await {
+            Some(result) => Ok(result),
+            None => run_git(&q.project, &args).await,
+        };
+        match result {
             Ok((true, out, _)) => out.trim().parse::<i64>().unwrap_or(0),
             other => return action_response(other),
         }
     } else { i64::from(ahead) };
-    let stash_out = match run_git(&q.project, &["stash", "list"]).await {
-        Ok((true, out, _)) => out,
-        other => return action_response(other),
-    };
-
     Json(json!({
         "isGitRepo": true,
         "branch": branch,
@@ -364,7 +353,7 @@ pub async fn git_status(Query(q): Query<GitStatusQuery>) -> Response {
         "stagedFiles": staged_files,
         "unstagedFiles": unstaged_files,
         "untrackedFiles": untracked_files,
-        "hasStash": !stash_out.trim().is_empty(),
+        "hasStash": has_stash,
         "hasCommits": has_commits,
     }))
     .into_response()

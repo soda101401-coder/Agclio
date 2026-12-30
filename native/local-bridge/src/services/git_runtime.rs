@@ -37,6 +37,8 @@ pub struct GitPlan {
     #[serde(default)]
     persistence: Option<PersistencePlan>,
     #[serde(default)]
+    native_read: Option<NativeGitPlan>,
+    #[serde(default)]
     lease_environment: Option<String>,
     #[serde(default)]
     lease_identity: Option<String>,
@@ -56,10 +58,10 @@ struct PersistencePlan {
     home_identity: String,
     git: String,
     #[serde(default)]
-    native: Option<NativeCheckpointPlan>,
+    native: Option<NativeGitPlan>,
 }
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-struct NativeCheckpointPlan {
+struct NativeGitPlan {
     git: String,
     cwd: String,
     env: BTreeMap<String, String>,
@@ -165,6 +167,9 @@ impl GitRuntime {
             !(plan.guest_root == "/opt/agclio/projects" || native_root) ||
             plan.argv.iter().any(|v| v.contains('\0')) ||
             plan.env.iter().any(|(k,v)| k.is_empty() || k.contains('=') || k.contains('\0') || v.contains('\0')) ||
+            plan.native_read.as_ref().is_some_and(|n| !Path::new(&n.git).is_absolute() || !Path::new(&n.cwd).is_absolute() ||
+                n.git.contains('\0') || n.cwd.contains('\0') ||
+                n.env.iter().any(|(k,v)| k.is_empty() || k.contains('=') || k.contains('\0') || v.contains('\0'))) ||
             plan.persistence.as_ref().is_some_and(|p| (p.environment!="termux"&&!p.environment.starts_with("agclio-")) ||
                 (p.environment=="termux" && !native_root) || (p.environment!="termux" && plan.guest_root!="/opt/agclio/projects") ||
                 p.environment.len()>80 || !p.environment.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'-') ||
@@ -451,6 +456,14 @@ fn review_paths_preserve_host_and_guest_identity() {
     assert!(review_path_in_roots(&root, guest, "/opt/agclio/elsewhere/repo", false).is_err());
     std::os::unix::fs::symlink(fixture.path(), root.join("outside")).unwrap();
     assert!(review_path_in_roots(&root, guest, "/opt/agclio/projects/outside", false).is_err());
+}
+
+#[path = "git_native_read.rs"]
+mod native_read;
+
+pub(super) async fn run_bound_object(dir: &str, args: &[&str]) -> Option<(bool, String, String)> {
+    let binding = BINDING.try_with(Arc::clone).ok()?;
+    native_read::object_read(&binding, dir, args).await
 }
 
 pub async fn run_bound(dir: &str, args: &[&str]) -> Option<Result<(bool, String, String), String>> {

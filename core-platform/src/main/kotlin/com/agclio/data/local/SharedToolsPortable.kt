@@ -6,6 +6,7 @@ import android.content.Context
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -162,20 +163,25 @@ internal fun SharedTools.importAllStoreToolsToCurrentEnvironmentImpl(context: Co
     val app = context.applicationContext
     val runtime = RuntimeEnvironments.current(app) as? RuntimeEnvironment.IndependentLinux ?: return
     if (!runtime.isInstalled || runtime.distro.libc != RuntimeLibc.GLIBC) return
-    val guestRoot = LinuxEnvironmentManager.rootfs(app, runtime.distro)
     val storeRoot = root(app)
-    val pending = SharedTool.entries.filter { tool ->
+    val candidates = SharedTool.entries.filter { tool ->
         !tool.sdkData &&
             tool != SharedTool.ANDROID_BUILD_TOOLS &&
             tool != SharedTool.GIT &&
-            activeRelease(storeRoot, tool) != null &&
-            localPortableRelease(guestRoot, tool, storeRoot) == null &&
-            NativeToolPackages.verifiedGuestTool(guestRoot, runtime.distro, tool) == null
+            activeRelease(storeRoot, tool) != null
     }
-    if (pending.isEmpty()) return
-    val anchor = pending.first()
+    if (candidates.isEmpty()) return
+    val anchor = candidates.first()
     startJob(anchor, exclusiveGroup = "native-packages:${runtime.id}") {
+        // Use the same native inventory as the settings page. Only missing or
+        // incompatible effective tools need an offline link; a guest already
+        // using a compatible package/user executable must not be silently
+        // switched to the store release by a bulk action.
+        val target = checkNotNull(installedEnvironment(app, runtime.id))
+        val pending = missingPortableImports(candidates, readEnvironment(app, target).tools, runtime.id)
         var count = 0
+        var failures = 0
+        var firstFailure: String? = null
         for (tool in pending) {
             update(tool, SharedToolState(running = true, extracting = true, message = "正在离线导入到 ${runtime.distro.title}…"))
             try {
@@ -184,14 +190,29 @@ internal fun SharedTools.importAllStoreToolsToCurrentEnvironmentImpl(context: Co
                 if (tool != anchor) {
                     update(tool, SharedToolState(message = "${runtime.distro.title}: 已导入 $imported"))
                 }
+            } catch (cancelled: CancellationException) {
+                if (tool != anchor) update(tool, SharedToolState())
+                throw cancelled
             } catch (failure: Exception) {
+                failures++
+                val message = failure.message ?: "导入失败"
+                if (firstFailure == null) firstFailure = message
                 if (tool != anchor) {
-                    update(tool, SharedToolState(failed = true, message = failure.message ?: "导入失败"))
+                    update(tool, SharedToolState(failed = true, message = message))
                 }
             }
         }
-        SharedToolState(message = "${runtime.distro.title}: 已离线导入 $count 个工具")
+        val summary = "${runtime.distro.title}: 已离线导入 $count 个工具"
+        SharedToolState(failed = failures != 0, message = if (failures == 0) summary
+            else "$summary，$failures 个失败：$firstFailure")
     }
+}
+
+internal fun missingPortableImports(candidates: List<SharedTool>, statuses: List<SharedTools.EnvToolStatus>,
+    runtimeId: String): List<SharedTool> {
+    val ready = statuses.filter { it.environmentId == runtimeId && it.installed && it.compatible }
+        .mapTo(mutableSetOf()) { it.toolId }
+    return candidates.filter { it.id !in ready }
 }
 
 internal fun SharedTools.localPortableReleaseImpl(root: File, tool: SharedTool, storeRoot: File? = null): File? = runCatching {

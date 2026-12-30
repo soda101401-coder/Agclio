@@ -944,6 +944,14 @@ object RustPublicServices {
                     }
                     else -> throw IOException("当前环境不能运行 Git。")
                 }
+                // The APK-owned Git reads ordinary physical objects directly;
+                // the known guest binding remains for the rest of the workbench.
+                AndroidHostRuntime.nativeGitExecutable(context)?.let { hostGit ->
+                    val plan = AndroidHostRuntime.plan(context,
+                        RuntimeLaunchRequest(listOf(hostGit), context.filesDir.absolutePath, overrides))
+                    payload.put("native_read", JSONObject().put("git", plan.executable)
+                        .put("cwd", plan.cwd).put("env", JSONObject(plan.envMap)))
+                }
                 val leaseEnvironment = when (runtime) {
                     is RuntimeEnvironment.IndependentLinux -> LinuxEnvironmentLease.preparePersistenceLease(context, runtime.distro).name
                     is RuntimeEnvironment.Termux -> LinuxEnvironmentLease.prepareTermuxPersistenceLease(context).name

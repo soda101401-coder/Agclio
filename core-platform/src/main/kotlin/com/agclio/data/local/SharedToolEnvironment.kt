@@ -9,7 +9,12 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.json.JSONArray
 
-internal data class SharedEnvironmentView(val runtimeId:String,val tools:List<SharedTools.EnvToolStatus>,val binding:SharedTools.Binding)
+internal data class SharedEnvironmentView(val runtimeId:String,val tools:List<SharedTools.EnvToolStatus>,val binding:SharedTools.Binding) {
+    /** Exact guest executable already resolved through mounted store links by Rust. */
+    fun executableHostFile(path: String): File? = tools.firstOrNull {
+        it.path == path && it.installed && it.compatible && it.environmentId == runtimeId
+    }?.hostPath?.let(::File)?.takeIf { it.isFile && it.canExecute() }
+}
 
 /**
  * Null means the selected environment could not be inspected. An empty map means

@@ -30,6 +30,13 @@ internal object GuestNodeLauncher {
             .orEmpty()
             .split(':')
             .filter { it.isNotBlank() }
+        if (runtime is RuntimeEnvironment.IndependentLinux) {
+            // The same native view supplies the PATH and the resolved physical
+            // file, including the shared components bind. JVM canonicalFile
+            // cannot interpret absolute guest symlinks and must not choose a
+            // different system Node when the selected portable one is present.
+            return nodeFromEnvironmentView(runtime.sharedToolView, pathDirs)
+        }
         val candidates = (pathDirs + listOf("/usr/local/bin", "/usr/bin")).distinct()
         for (dir in candidates) {
             val guestNode = "${dir.trimEnd('/')}/node"
@@ -39,6 +46,14 @@ internal object GuestNodeLauncher {
             }
         }
         return null
+    }
+
+    internal fun nodeFromEnvironmentView(view: SharedEnvironmentView, pathDirs: List<String>): String? {
+        val node = view.tools.firstOrNull { it.toolId == SharedTool.NODE.id }?.path ?: return null
+        return node.takeIf {
+            pathDirs.any { dir -> "${dir.trimEnd('/')}/node" == node } &&
+                view.executableHostFile(node) != null
+        }
     }
 
     /**
@@ -52,7 +67,8 @@ internal object GuestNodeLauncher {
         binary: String,
         cliName: String? = null,
     ): Pair<String, String>? {
-        val hostBinary = RuntimeEnvironments.guestHostFile(context, runtime, binary) ?: return null
+        val hostBinary = (runtime as? RuntimeEnvironment.IndependentLinux)?.sharedToolView
+            ?.executableHostFile(binary) ?: RuntimeEnvironments.guestHostFile(context, runtime, binary) ?: return null
         if (!hostBinary.isFile || isElfBinary(hostBinary)) return null
         val nodeGuest = resolveGuestNodeBinary(context, runtime) ?: return null
 

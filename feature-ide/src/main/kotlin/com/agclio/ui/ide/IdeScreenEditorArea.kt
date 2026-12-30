@@ -346,6 +346,7 @@ internal fun ColumnScope.IdeEditorContentArea(
     coroutineScope: CoroutineScope,
     openTabs: List<OpenTab> = emptyList()
 ) {
+    val historicalReadFailure = stringResource(R.string.agclio_git_workbench_diff_failed)
     // Auto-Reload Info Banner
     var lastAutoUpdateText by remember { mutableStateOf("") }
     if (autoUpdateNotification != null) lastAutoUpdateText = autoUpdateNotification
@@ -448,9 +449,15 @@ internal fun ColumnScope.IdeEditorContentArea(
                         }
                         val commitHash = activeTab.commitHash
                         if (commitHash != null) {
-                            val content = GitApiClient.getCommitFileContent(projPath, commitHash, relPath) ?: ""
+                            val content = GitApiClient.getCommitFileContent(projPath, commitHash, relPath) ?: run {
+                                com.agclio.ui.components.AppToastHelper.showToast(historicalReadFailure, com.agclio.ui.components.ChatToastType.ERROR)
+                                return@launch
+                            }
                             val tabPath = "commit:$commitHash:$fullFilePath"
                             val tabName = "${File(fullFilePath).name} (${commitHash.take(7)})"
+                            if (IdeDaemonManager.openTabs.value.any { it.path == tabPath && it.isReadOnly }) {
+                                IdeDaemonManager.updateTabFromDiskAsync(tabPath, content)
+                            }
                             IdeDaemonManager.openOrSelectTab(
                                 path = tabPath,
                                 name = tabName,
@@ -458,9 +465,15 @@ internal fun ColumnScope.IdeEditorContentArea(
                                 isReadOnly = true
                             )
                         } else {
-                            val content = GitApiClient.getCommitFileContent(projPath, "HEAD", relPath) ?: (IdeApiClient.readFile(fullFilePath) ?: "")
+                            val content = GitApiClient.getCommitFileContent(projPath, "HEAD", relPath) ?: run {
+                                com.agclio.ui.components.AppToastHelper.showToast(historicalReadFailure, com.agclio.ui.components.ChatToastType.ERROR)
+                                return@launch
+                            }
                             val tabPath = "revision:HEAD:$fullFilePath"
                             val tabName = "${File(fullFilePath).name} (HEAD)"
+                            if (IdeDaemonManager.openTabs.value.any { it.path == tabPath && it.isReadOnly }) {
+                                IdeDaemonManager.updateTabFromDiskAsync(tabPath, content)
+                            }
                             IdeDaemonManager.openOrSelectTab(
                                 path = tabPath,
                                 name = tabName,

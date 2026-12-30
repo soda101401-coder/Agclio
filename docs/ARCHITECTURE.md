@@ -22,7 +22,8 @@
 
 Rust CLI 核心不扩展为 Android 系统服务；APP 控制系统进程与设备能力。现有 Rust 文件、Git、组件分发等下层公共服务保留各自既有边界，不作为扩大 CLI 核心职责的理由。其他平台可重用 Rust 契约，替换对应平台宿主及界面。
 
-- APP 自有 Git 检查点的私有 shadow 仓库使用实际随 APK 分发的 Android 原生 Git（如存在），复用 Runtime Core 的进程监督及原有检查点租约、环境 HOME 和项目存储身份，不迁移记录或改变项目本身。真实项目发现、HEAD 与嵌套仓库枚举仍由原工作树的运行环境处理，保留已有 guest 绝对 gitfile；需要 Git 子程序的 gc 仍由完整 Git 发行版执行。普通 Git 工作台、远端认证和项目命令继续交给原工作树所在环境，直到原生工具具备等价的 hooks、过滤器、签名、SSH/HTTPS 和工作树路径语义；没有原生工具时沿用现有执行入口，不冒充原生可用。
+- 共享便携工具本体只存 APP files/components；支持该发行包 ABI 的 Linux guest 通过只读挂载及自身选定版本链接使用同一份文件。环境标记和 native 软件包保留真实运行归属；普通工具和 CLI 的在册状态依据同一 native PATH 快照解析真实可执行文件。批量离线导入仅链接目标环境仍缺失或不兼容的工具，不改变已有兼容工具或借用其他环境的安装回执；原生账号和配置仍使用既有共享 profile 挂载。
+- APP 自有 Git 检查点的私有 shadow 仓库使用实际随 APK 分发的 Android 原生 Git（如存在），复用 Runtime Core 的进程监督及原有检查点租约、环境 HOME 和项目存储身份，不迁移记录或改变项目本身。真实项目发现、HEAD 与嵌套仓库枚举仍由原工作树的运行环境处理，保留已有 guest 绝对 gitfile；需要 Git 子程序的 gc 仍由完整 Git 发行版执行。普通共享 Git 工作台通过原绑定的同一真实执行器读取状态，porcelain v2 一次投射分支、上游、未提交与 stash，不再单独启动 repo 检查和 stash 进程。仅普通物理 .git 目录的原始历史 blob 与无上游纯对象可达性读取可复用 APK 原生 Git；已有 gitfile/commondir、replace ref 或原生无法确认的对象沿用原运行环境。工作树状态/差异（可能使用 clean filters）、用户 hooks、写操作、签名、SSH/HTTPS 和远端认证继续由真实原工作树环境执行；没有原生工具时沿用现有读取入口，不冒充原生可用。IDE HEAD 对照只接受 HEAD 或实际提交哈希，读取失败不以当前工作文件替代历史基准。
 
 模块与构建清单以 [Gradle settings](../settings.gradle.kts) 和 [Cargo Workspace](../native/Cargo.toml) 为准，不在本文件另维护数量。
 

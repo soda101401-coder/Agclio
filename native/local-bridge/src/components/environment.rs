@@ -193,12 +193,20 @@ fn status(root:&Path,req:&Request,components:Option<&Path>,tool:&str,p:&Path,pat
  let owned=p.starts_with(root)||components.is_some_and(|c|p.starts_with(c));
  Status{tool_id:tool.into(),installed:true,path:Some(path),host_path:Some(p.to_owned()),version,compatible:probe.compatible(tool,&query(req),false)&&owned,managed_import:managed}
 }
-fn cli(root:&Path,req:&Request,components:Option<&Path>,tool:&str,portable_node_guest:Option<&str>)->Status{
- for dir in HOME_BINS{let rel=format!("/root/{dir}/{tool}");if let Some((version,guest_payload,host_payload))=managed_guest(root,tool,&rel,req.crest_backing,components){return status(root,req,components,tool,&host_payload,guest_payload,Some(version),true);}let Some(file)=resolve_bound(root,&rel,req.crest_backing,None,components).filter(|p|executable(p))else{continue;};if let Some((version,payload))=managed(root,tool,&file){let Some(path)=guest(root,&payload)else{continue;};return status(root,req,components,tool,&payload,path,Some(version),true);}
- // A legacy tool.version marker is not tied to this specific external executable.
- return status(root,req,components,tool,&file,rel,None,false);}
- for path in SYSTEM{let entry=format!("{path}/{tool}");if let Some(file)=resolve(root,&entry,req.crest_backing).filter(|p|executable(p)){return status(root,req,components,tool,&file,entry,None,false);}}
- if let Some(node_guest)=portable_node_guest{let path=format!("{node_guest}/bin/{tool}");if let Some(file)=resolve_bound(root,&path,req.crest_backing,None,components).filter(|p|executable(p)){return status(root,req,components,tool,&file,path,None,false);}}
+fn cli(root:&Path,req:&Request,components:Option<&Path>,tool:&str,path:&[String])->Status{
+ for dir in path {
+    let candidate=format!("{dir}/{tool}");
+    if let Some((version,guest_payload,host_payload))=managed_guest(root,tool,&candidate,req.crest_backing,components){
+        return status(root,req,components,tool,&host_payload,guest_payload,Some(version),true);
+    }
+    let Some(file)=resolve_bound(root,&candidate,req.crest_backing,None,components).filter(|p|executable(p))else{continue;};
+    if let Some((version,payload))=managed(root,tool,&file){
+        let Some(guest_payload)=guest(root,&payload)else{continue;};
+        return status(root,req,components,tool,&payload,guest_payload,Some(version),true);
+    }
+    // A legacy tool.version marker is not tied to this specific external executable.
+    return status(root,req,components,tool,&file,candidate,None,false);
+ }
  Status::missing(tool)
 }
 /// Inspect the same guest PATH that is returned to the launch planner, without executing a shell.
@@ -239,16 +247,55 @@ pub(super) fn inspect(req:Request)->io::Result<Value>{
  }
  if let Some(a)=req.activation.as_ref(){activate(&root,&req,components,a)?;}
  if let Some(exact)=req.exact.as_ref(){if !ALL_CLI_TOOLS.contains(&exact.tool.as_str()){return Err(invalid("Invalid CLI"));}let version=managed_guest(&root,&exact.tool,&exact.path,req.crest_backing,components).map(|(v,_,_)|v).or_else(||resolve(&root,&exact.path,req.crest_backing).and_then(|p|managed(&root,&exact.tool,&p)).map(|(v,_)|v));return Ok(json!({"runtimeId":req.runtime_id,"version":version}));}
- let mut statuses=Vec::new();let mut portable_paths=BTreeMap::new();let mut native_paths=BTreeMap::new();let mut prefixes=Vec::new();let mut node_guest: Option<String>=None;
- for &tool in ALL_SHARED_TOOLS{if store::is_sdk_package(tool)||tool=="android-build-tools"{continue;}let selected=direct_dir(&root,&format!("{LOCAL}/{tool}"),req.crest_backing).and_then(|dir|small_text(&dir.join("selected"),128));let portable=portable(&root,tool,&req,components);let native=native_package(&root,tool,&req);
-  if let Some((version,guest_root,file))=portable.filter(|_|selected.as_deref()!=Some("@native")){let entry_buf=store::entrypoint_for(tool);let entry_rel=entry_buf.to_str().ok_or_else(||invalid("Tool outside guest"))?;let path=format!("{guest_root}/{entry_rel}");statuses.push(status(&root,&req,components,tool,&file,path,Some(version),true));prefixes.push(format!("{guest_root}/bin"));portable_paths.insert(tool,guest_root.clone());if tool=="node"{node_guest=Some(guest_root);}}
-  else if let Some((version,file))=native{let name=if tool=="python"{"python3"}else{tool};let path=format!("/usr/bin/{name}");statuses.push(status(&root,&req,components,tool,&file,path.clone(),Some(version),true));native_paths.insert(tool,path);}
-  else{let exe=store::entrypoint_for(tool).file_name().and_then(|v|v.to_str()).unwrap_or(tool).to_owned();let names=if tool=="python"{vec![exe,"python3".into(),"python".into()]}else{vec![exe]};let mut found=None;for name in names{for dir in ["/root/.local/bin","/usr/local/bin","/usr/bin"]{let path=format!("{dir}/{name}");if let Some(file)=resolve(&root,&path,req.crest_backing).filter(|p|executable(p)){found=Some(status(&root,&req,components,tool,&file,path,None,false));break;}}if found.is_some(){break;}}statuses.push(found.unwrap_or_else(||Status::missing(tool)));}
+ let mut statuses=Vec::new();
+ let mut portable_paths=BTreeMap::new();
+ let mut native_paths=BTreeMap::new();
+ let mut prefixes=Vec::new();
+ // Resolve selected portable releases first; inventory and launch use
+ // exactly the same order (including executables supplied by another package).
+ let mut portable_status=BTreeMap::new();
+ for &tool in ALL_SHARED_TOOLS {
+     if let Some((version,guest_root,file))=portable(&root,tool,&req,components){
+         portable_status.insert(tool,(version,file));
+         prefixes.push(format!("{guest_root}/bin"));
+         portable_paths.insert(tool,guest_root);
+     }
  }
- for tool in ALL_CLI_TOOLS{statuses.push(cli(&root,&req,components,tool,node_guest.as_deref()));}
- let sdk=sdk(&root,&req,components);if let Some(layout)=sdk.as_ref(){if let Some(path)=layout["guestRoot"].as_str(){let build=format!("{path}/build-tools/36.0.0");prefixes.push(build.clone());let p=format!("{build}/aapt2");if let Some(file)=resolve_bound(&root,&p,req.crest_backing,None,components).filter(|p|executable(p)){statuses.push(status(&root,&req,components,"android-build-tools",&file,p,None,true));}}}
+ let sdk=sdk(&root,&req,components);
+ if let Some(layout)=sdk.as_ref(){
+     if let Some(path)=layout["guestRoot"].as_str(){
+         let build=format!("{path}/build-tools/36.0.0");prefixes.push(build.clone());
+         let p=format!("{build}/aapt2");
+         if let Some(file)=resolve_bound(&root,&p,req.crest_backing,None,components).filter(|p|executable(p)){
+             statuses.push(status(&root,&req,components,"android-build-tools",&file,p,None,true));
+         }
+     }
+ }
  if !statuses.iter().any(|s|s.tool_id=="android-build-tools"){statuses.push(Status::missing("android-build-tools"));}
- prefixes.extend(HOME_BINS.iter().map(|dir|format!("/root/{dir}")));prefixes.extend(SYSTEM.iter().map(|s|s.to_string()));
+ prefixes.extend(HOME_BINS.iter().map(|dir|format!("/root/{dir}")));
+ prefixes.extend(SYSTEM.iter().map(|s|s.to_string()));
+ for &tool in ALL_SHARED_TOOLS {
+     if store::is_sdk_package(tool)||tool=="android-build-tools"{continue;}
+     let selected=portable_status.remove(tool);
+     let native=if selected.is_none(){native_package(&root,tool,&req)}else{None};
+     if native.is_some(){
+         let name=if tool=="python"{"python3"}else{tool};
+         native_paths.insert(tool,format!("/usr/bin/{name}"));
+     }
+     // Receipts are bound to the real executable; an earlier PATH entry
+     // must not inherit a managed release or native package's version.
+     let exe=store::entrypoint_for(tool).file_name().and_then(|v|v.to_str()).unwrap_or(tool).to_owned();
+     let names=if tool=="python"{vec![exe,"python3".into(),"python".into()]}else{vec![exe]};
+     let found=names.iter().find_map(|name|{
+         let path=executable_on_path(&root,&prefixes,name,req.crest_backing,None,components)?;
+         let file=resolve_bound(&root,&path,req.crest_backing,None,components)?;
+         let version=selected.as_ref().filter(|(_,selected_file)|selected_file==&file).map(|(v,_)|v.clone())
+             .or_else(||native.as_ref().filter(|(_,native_file)|native_file==&file).map(|(v,_)|v.clone()));
+         Some(status(&root,&req,components,tool,&file,path,version.clone(),version.is_some()))
+     });
+     statuses.push(found.unwrap_or_else(||Status::missing(tool)));
+ }
+ for tool in ALL_CLI_TOOLS{statuses.push(cli(&root,&req,components,tool,&prefixes));}
  let agent_data = req.agent_data_root.as_deref();
  if let Some(bound) = agent_data {
      if bound.canonicalize()? != bound || !fs::symlink_metadata(bound)?.is_dir() {
@@ -269,6 +316,32 @@ pub(super) fn acp_route(v:&Value)->io::Result<Value>{let libc=v["libc"].as_str()
  fn executable_fixture(path:&Path){fs::create_dir_all(path.parent().unwrap()).unwrap();fs::write(path,b"#!/bin/sh\nexit 0\n").unwrap();fs::set_permissions(path,fs::Permissions::from_mode(0o700)).unwrap();}
  #[test]fn guest_plan_uses_selected_version_not_repository_or_other_runtime(){let a=tempfile::tempdir().unwrap();let b=tempfile::tempdir().unwrap();let path=a.path().join("opt/agclio/kernel-tools/node/v1/bin/node");executable_fixture(&path);fs::write(a.path().join("opt/agclio/kernel-tools/node/selected"),"v1").unwrap();let view=inspect(req(a.path(),"one")).unwrap();assert!(view["path"].as_str().unwrap().starts_with("/opt/agclio/kernel-tools/node/v1/bin:"));assert_eq!(view["portablePaths"]["node"],"/opt/agclio/kernel-tools/node/v1");let other=inspect(req(b.path(),"two")).unwrap();assert!(other["portablePaths"]["node"].is_null());assert!(!other["path"].as_str().unwrap().contains("kernel-tools/node"));}
  #[test]fn guest_absolute_symlink_and_exact_generation_are_real(){let a=tempfile::tempdir().unwrap();let p=a.path().join("root/.local/share/agclio/cli/opencode/v2/01234567-1234-1234-1234-012345678901/package/opencode");executable_fixture(&p);fs::create_dir_all(a.path().join("root/.local/bin")).unwrap();std::os::unix::fs::symlink(guest(a.path(),&p).unwrap(),a.path().join("root/.local/bin/opencode")).unwrap();let view=inspect(req(a.path(),"one")).unwrap();let row=view["tools"].as_array().unwrap().iter().find(|r|r["toolId"]=="opencode").unwrap();assert_eq!(row["version"],"v2");assert_eq!(row["compatible"],true);assert_eq!(row["path"].as_str(),guest(a.path(),&p).as_deref());}
+ #[test]
+ fn inventory_uses_actual_launch_path_for_cli_and_external_tools() {
+     let root=tempfile::tempdir().unwrap();
+     let store=tempfile::tempdir().unwrap();
+     let portable=store.path().join("node/linux-arm64/v26");
+     executable_fixture(&portable.join("bin/node"));
+     executable_fixture(&portable.join("bin/claude"));
+     let selected=root.path().join("opt/agclio/kernel-tools/node");
+     fs::create_dir_all(&selected).unwrap();
+     std::os::unix::fs::symlink("/opt/agclio/components/node/linux-arm64/v26",selected.join("v26")).unwrap();
+     fs::write(selected.join("selected"),"v26").unwrap();
+     executable_fixture(&root.path().join("usr/bin/claude"));
+     executable_fixture(&root.path().join("root/.npm-global/bin/claude"));
+     executable_fixture(&root.path().join("bin/uv"));
+     let mut query=req(root.path(),"path");
+     query.components_root=Some(store.path().into());
+     query.commands=vec!["node".into(),"claude".into(),"uv".into()];
+     let view=inspect(query).unwrap();
+     let row=|tool:&str|view["tools"].as_array().unwrap().iter().find(|r|r["toolId"]==tool).unwrap();
+     assert_eq!(row("node")["hostPath"],portable.join("bin/node").to_str().unwrap());
+     assert_eq!(row("node")["path"],view["executables"]["node"]);
+     assert_eq!(row("claude")["path"],view["executables"]["claude"]);
+     assert_eq!(row("claude")["hostPath"],portable.join("bin/claude").to_str().unwrap());
+     assert_eq!(row("uv")["path"],view["executables"]["uv"]);
+     assert_eq!(row("uv")["path"],"/bin/uv");
+ }
  #[test]
  fn at_rest_inventory_resolves_actual_paths_without_running_payloads() {
      let root = tempfile::tempdir().unwrap();
