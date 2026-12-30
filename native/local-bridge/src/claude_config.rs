@@ -293,8 +293,9 @@ fn read_settings(path:&FsPath)->io::Result<(Value,String)> {
 }
 pub(crate) fn default_permission_mode(dir: &FsPath) -> io::Result<String> {
     let (settings, _) = read_settings(&settings_path(dir)?)?;
-    // Same native default behavior previously selected by the Android host.
-    Ok(settings["permissions"]["defaultMode"].as_str().filter(|mode| matches!(*mode,"default" | "acceptEdits" | "plan" | "auto" | "dontAsk")).unwrap_or("default").to_owned())
+    // The existing explicit native selection is authoritative. Missing settings
+    // keep the ordinary default; managed policy remains the CLI's responsibility.
+    Ok(settings["permissions"]["defaultMode"].as_str().and_then(crate::permissions::claude::native_mode).unwrap_or("default").to_owned())
 }
 fn patch_object(target:&mut Value,patch:&Value) {
     if let Some(p)=patch.as_object() {
@@ -340,10 +341,6 @@ fn settings_write(req:SettingsPatch)->io::Result<Value> {
         return Ok(settings_result(&settings,&path,&revision));
     }
     patch_object(&mut settings,&patch);
-    if settings["permissions"]["defaultMode"]=="bypassPermissions" &&
-        patch.get("permissions").is_some() {
-        return Err(invalid("Permission bypass is not supported"));
-    }
     let mut bytes=serde_json::to_vec_pretty(&settings)?;
     bytes.push(b'\n');
     if bytes.len() as u64>SETTINGS_LIMIT {return Err(invalid("Claude settings exceeds limit"));}

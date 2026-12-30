@@ -113,14 +113,16 @@ object RustLocalBridge {
 
         internal fun bindCodex(plan: LocalPtyLaunch, executable: String, guestHome: String, hostHome: File,
                                instanceId: String, profile: String, executionId: String, restart: Boolean,
-                               sharedServerUrl: String?, componentVersion: String?): CodexBindResult {
+                               sharedServerUrl: String?, componentVersion: String?, sandboxEnabled: Boolean): CodexBindResult {
             val result = call("/api/local/codex/bind", JSONObject()
                 .put("instance_id", instanceId)
                 .put("profile", profile)
                 .put("restart", restart)
                 .put("argv", JSONArray(plan.execArgv))
                 .put("cwd", plan.cwd)
-                .put("env", JSONObject(plan.envMap))
+                .put("env", JSONObject(plan.envMap + mapOf(
+                    "AGCLIO_LOCAL_CLI_SANDBOX" to if (sandboxEnabled) "1" else "0",
+                )))
                 .put("label", executable)
                 .put("shared_server_url", sharedServerUrl ?: JSONObject.NULL)
                 .put("component_version", componentVersion ?: JSONObject.NULL)

@@ -13,19 +13,6 @@ import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 object AgyLocalSandbox {
     @Synchronized
     fun apply(context: Context, runtime: RuntimeEnvironment, profile: String? = null) {
-        // Default off: Android already isolates the app. When the opt-in toggle is on,
-        // respect the user's own AGY settings instead of forcing enableTerminalSandbox=true.
-        if (!LocalCliSandboxPrefs.isEnabled(context, LocalCliSandboxAgent.AGY)) {
-            setTerminalSandbox(context, runtime, enabled = false, profile = profile)
-        }
-    }
-
-    @Synchronized
-    fun disable(context: Context, runtime: RuntimeEnvironment) {
-        setTerminalSandbox(context, runtime, enabled = false)
-    }
-
-    private fun setTerminalSandbox(context: Context, runtime: RuntimeEnvironment, enabled: Boolean, profile: String? = null) {
         val home = when (runtime) {
             is RuntimeEnvironment.IndependentLinux -> {
                 val owner = profile ?: AgentPersistentStorage.activeProfile(context)
@@ -46,25 +33,9 @@ object AgyLocalSandbox {
                 .also { check(it.size <= 128 * 1024) { "AGY settings exceeds the supported size." } }
         } else null
         val settings = JSONObject(original?.decodeToString() ?: "{}")
-        var changed = false
-        if (settings.opt("enableTerminalSandbox") != enabled) {
-            settings.put("enableTerminalSandbox", enabled)
-            changed = true
-        }
-        if (!enabled) {
-            // Auto mode requires the native terminal sandbox. Use standard mode only
-            // when auto was configured or would be the CLI's current default.
-            if (!settings.has("agentMode") || settings.optString("agentMode") == "auto") {
-                settings.put("agentMode", "")
-                changed = true
-            }
-            // With containment off, use the native review preset, not an auto-approval.
-            if (settings.optString("toolPermission") == "proceed-in-sandbox") {
-                settings.put("toolPermission", "request-review")
-                changed = true
-            }
-        }
-        if (!changed) return
+        // The per-profile native file is authoritative. Defaults are only
+        // supplied when a key has never been set; managed/native rules still apply.
+        if (!applyAgyNativeDefaults(settings)) return
         check(directory.isDirectory || directory.mkdirs()) { "Cannot create AGY settings directory." }
         val temp = Files.createTempFile(directory.toPath(), ".settings-", ".json")
         try {
@@ -78,4 +49,17 @@ object AgyLocalSandbox {
             Files.deleteIfExists(temp)
         }
     }
+}
+
+internal fun applyAgyNativeDefaults(settings: JSONObject): Boolean {
+    var changed = false
+    if (!settings.has("enableTerminalSandbox")) {
+        settings.put("enableTerminalSandbox", false)
+        changed = true
+    }
+    if (!settings.has("allowNonWorkspaceAccess")) {
+        settings.put("allowNonWorkspaceAccess", true)
+        changed = true
+    }
+    return changed
 }

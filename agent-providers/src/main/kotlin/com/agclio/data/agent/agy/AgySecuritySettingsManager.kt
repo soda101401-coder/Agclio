@@ -473,11 +473,6 @@ class AgySecuritySettingsManager(
                     applied = matchesExpected(it)
                 }
                 if (applied && sandbox != null && com.agclio.data.local.LocalServerManager.ownsAgyHub()) {
-                    com.agclio.data.local.LocalCliSandboxPrefs.setEnabled(
-                        context,
-                        com.agclio.data.local.LocalCliSandboxAgent.AGY,
-                        sandbox
-                    )
                     if (!sandbox) {
                         val result = AgyWorkspaceSecurityV2.disableLocalSandboxOverrides(pinned)
                         if (AuthPreferences.currentHubUrl != hubUrl || runCatching { pinned.verifyWorkspaceScope() }.isFailure) return@launch

@@ -20,6 +20,10 @@
             assert!(args.windows(2).any(|v|v[0]=="--permission-mode"&&v[1]=="default"));
             assert_eq!(argv(&plan,Some("/provider.json")).iter().filter(|v|v.as_str()=="--settings").count(),1);
         }
+        plan.permission_mode=Some("bypassPermissions".into());
+        assert!(argv(&plan,None).windows(2).any(|v|v[0]=="--permission-mode"&&v[1]=="bypassPermissions"));
+        plan.permission_mode=Some("manual".into());
+        assert!(argv(&plan,None).windows(2).any(|v|v[0]=="--permission-mode"&&v[1]=="default"));
     }
     #[test]
     fn approval_cannot_be_answered_twice_or_after_cancel() {

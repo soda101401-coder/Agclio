@@ -76,6 +76,10 @@ object RuntimeEnvironments {
         return when (runtime) {
             is RuntimeEnvironment.IndependentLinux -> {
                 val normalized = java.nio.file.Paths.get(guestPath).normalize().toString()
+                if (RuntimePrimaryStorage.isGuestPath(normalized)) {
+                    RuntimePrimaryStorage.authorized(context)?.hostPath(normalized)?.let { return it }
+                    if (!runtime.isRootExecutor) return null
+                }
                 val bindMounts = buildList<Pair<String, () -> File>> {
                     add(LinuxEnvironmentManager.GUEST_PROJECTS to { LocalEnvironmentManager.getProjectsDir(context) })
                     runtime.workspaceDirectory?.let { ws -> add("/workspace" to { ws }) }
@@ -115,7 +119,8 @@ object RuntimeEnvironments {
             val projectsDir = LocalEnvironmentManager.getProjectsDir(context)
             return (projectsDir.isDirectory || projectsDir.mkdirs()) && projectsDir.canExecute()
         }
-        if (normalized.startsWith("$projectsMount/") || normalized == "/workspace" || normalized.startsWith("/workspace/")) {
+        if ((!runtime.isRootExecutor && RuntimePrimaryStorage.isGuestPath(normalized)) || normalized.startsWith("$projectsMount/") ||
+            normalized == "/workspace" || normalized.startsWith("/workspace/")) {
             val host = guestHostFile(context, runtime, normalized) ?: return false
             return host.isDirectory && host.canExecute()
         }
@@ -381,6 +386,10 @@ object RuntimeEnvironments {
             return RuntimeProjectPaths.guestPrivateCwd(path, prefix) ?: path
         }
         if (type != RuntimeEnvironmentType.INDEPENDENT_LINUX && type != RuntimeEnvironmentType.TERMUX) return path
+        if (runtime is RuntimeEnvironment.IndependentLinux) {
+            if (RuntimePrimaryStorage.isGuestPath(path)) return path
+            RuntimePrimaryStorage.authorized(context)?.guestPath(path)?.let { return it }
+        }
 
         val root = LocalEnvironmentManager.getProjectsDir(context).absolutePath
         if (type == RuntimeEnvironmentType.TERMUX) {

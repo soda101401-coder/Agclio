@@ -450,16 +450,8 @@ internal fun ServersSubScreen(
         val devDebug = AppBuildConfig.isDebug
         val hasAllFilesRow = !remote && fullRuntimeOptions
         val allFilesGranted = if (hasAllFilesRow) rememberStoragePermission().value else false
-        var paseoHosts by remember { mutableStateOf<List<com.agclio.data.session.PaseoHostSummary>>(emptyList()) }
-        LaunchedEffect(liveBridge, runtimePage) {
-            if (liveBridge && runtimePage == null) {
-                com.agclio.data.session.PaseoHostsClient.forSharedBridge().listHosts()
-                    .onSuccess { paseoHosts = it }
-            }
-        }
         val primaryPages = buildList {
             add(RuntimePage.CONNECTION)
-            add(RuntimePage.PASEO_HOSTS)
             if (remote) add(RuntimePage.SSH)
         }
         val advancedPages = buildList {
@@ -484,14 +476,6 @@ internal fun ServersSubScreen(
                     stringResource(if (liveBridge) R.string.linux_guide_host_connected else R.string.linux_guide_host_disconnected)
                 else stringResource(if (liveHub && liveBridge) R.string.servers_settings_screen_connection_online
                     else R.string.servers_settings_screen_connection_incomplete)
-                RuntimePage.PASEO_HOSTS -> {
-                    val connected = paseoHosts.count { it.phase == com.agclio.data.session.PaseoHostPhase.CONNECTED }
-                    when {
-                        connected > 0 -> stringResource(R.string.paseo_hosts_summary_connected, connected)
-                        paseoHosts.isNotEmpty() -> stringResource(R.string.paseo_hosts_summary_paired_count, paseoHosts.size)
-                        else -> stringResource(R.string.paseo_hosts_summary_none)
-                    }
-                }
                 else -> null
             }
             val rowTitle = when {
@@ -674,7 +658,7 @@ internal fun ServersSubScreen(
     runtimePage?.let { page ->
         ServersRuntimePageHost(page, remote, tunnel, bridgeText, hubText, cardBg, subtle, onBack = { runtimePage = null }) {
             when (page) {
-                RuntimePage.HOST_TASKS, RuntimePage.PASEO_HOSTS -> Unit // Dedicated pages handled by ServersRuntimePageHost.
+                RuntimePage.HOST_TASKS -> Unit // Dedicated pages handled by ServersRuntimePageHost.
                 RuntimePage.STRATEGY -> AppRuntimeStrategySettings()
                 RuntimePage.CONNECTION -> {
                     if (!remote) {

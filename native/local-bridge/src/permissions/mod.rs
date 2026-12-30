@@ -376,7 +376,7 @@ mod tests {
     }
 
     #[test]
-    fn opencode_rules_preserve_plan_edit_deny_and_app_dirs() {
+    fn opencode_rules_preserve_plan_edit_deny_without_app_directory_gate() {
         let auto_plan = opencode::session_rules("auto", "plan").unwrap();
         assert_eq!(auto_plan.len(), 2);
         assert_eq!(auto_plan[0]["action"], "*");
@@ -385,8 +385,9 @@ mod tests {
 
         let ask_build = opencode::session_rules("ask", "build").unwrap();
         assert!(ask_build.iter().any(|r| r["action"] == "edit" && r["effect"] == "ask"));
-        assert!(ask_build.iter().any(|r| r["resource"] == "*/.antigem/uploads/*"));
-        assert!(ask_build.iter().any(|r| r["resource"] == "*/.antigem/memory/*"));
+        assert!(ask_build.iter().all(|r| r["action"] != "external_directory"));
+        assert!(ask_build.iter().any(|r| r["action"] == "shell" && r["effect"] == "ask"));
+        assert!(ask_build.iter().any(|r| r["action"] == "webfetch" && r["effect"] == "ask"));
 
         let ask_plan = opencode::session_rules("ask", "plan").unwrap();
         assert!(!ask_plan.iter().any(|r| r["action"] == "edit"));

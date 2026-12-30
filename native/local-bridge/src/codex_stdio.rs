@@ -116,7 +116,7 @@ fn needs_subscription(method: &str) -> bool {
 // Explicit native profiles (including read-only) and approval policies remain
 // authoritative. The remote bridge must never inherit Android's default.
 fn local_permission_default(method: &str, params: &mut Value, android_local: bool) {
-    if !android_local || !matches!(method, "thread/start" | "thread/resume" | "thread/fork" | "turn/start") {
+    if !android_local || method != "thread/start" {
         return;
     }
     let Some(obj) = params.as_object_mut() else { return; };
@@ -127,13 +127,10 @@ fn local_permission_default(method: &str, params: &mut Value, android_local: boo
     // Use the official legacy wire fields, also understood by older App Servers.
     // Do not send a named profile AND a legacy policy in the same request.
     obj.remove("permissions");
-    if method == "turn/start" {
-        obj.remove("sandbox");
-        obj.insert("sandboxPolicy".into(), json!({"type":"dangerFullAccess"}));
-    } else {
-        obj.remove("sandboxPolicy");
-        obj.insert("sandbox".into(), json!("danger-full-access"));
-    }
+    // A resumed/forked thread or later turn inherits its native execution scope.
+    // Only a new thread without an explicit policy receives the launch default.
+    obj.remove("sandboxPolicy");
+    obj.insert("sandbox".into(), json!("danger-full-access"));
 }
 
 fn changes_subscription(method: &str) -> bool {
@@ -601,10 +598,6 @@ impl Codex {
     async fn call_subscribed(&self, method: &str, mut params: Value, deadline: Instant) -> Value {
         let completed_epoch=params.as_object_mut().and_then(|p|p.remove("_agclio_team_resume_epoch")).and_then(|v|v.as_u64());
         let android_local = cfg!(target_os = "android") && self.execution_id().is_some() && !self.binding.local_sandbox_enabled;
-        // An explicitly restricted turn must not be temporarily widened by the
-        // prerequisite resume. Default only the operation that does not specify scope.
-        let explicit_scope = ["permissions", "sandbox", "sandboxPolicy"].iter()
-            .any(|key| params.get(*key).is_some_and(|value| !value.is_null()));
         local_permission_default(method, &mut params, android_local);
         // An active goal can immediately start a native turn; reads, pause and clear must not load a thread.
         let subscribe = needs_subscription(method) || method == "thread/realtime/start"
@@ -632,8 +625,7 @@ impl Codex {
                         state.subscribed.contains(id)
                     };
                     if !subscribed {
-                        let mut resume_params = json!({"threadId": id, "excludeTurns": true});
-                        local_permission_default("thread/resume", &mut resume_params, android_local && !explicit_scope);
+                        let resume_params = json!({"threadId": id, "excludeTurns": true});
                         let resumed = self.call("thread/resume", resume_params.clone(), deadline.saturating_duration_since(Instant::now())).await;
                         if resumed["success"] != true {
                             // The prerequisite resume may be ambiguous, but the requested operation was not sent.

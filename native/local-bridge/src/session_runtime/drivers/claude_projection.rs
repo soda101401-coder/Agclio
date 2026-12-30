@@ -16,7 +16,7 @@ use crate::session_runtime::{
 };
 use serde_json::{json, Map, Value};
 
-const PERMISSION_MODE_CHOICES: &[&str] = &["default", "acceptEdits", "plan", "auto", "dontAsk"];
+const PERMISSION_MODE_CHOICES: &[&str] = crate::permissions::claude::ALL_MODES;
 
 // Bound to the subscription's actual native instance, not another lookup.
 struct ClaudeEventStore<'a> {

@@ -85,11 +85,8 @@ pub(crate) fn build_approval_frames(
         if tool_name != "ExitPlanMode" {
             return Err(DriverError::bad_request("Claude Plan exit mode requires an ExitPlanMode request"));
         }
-        if !VALID_PERMISSION_MODES.contains(&mode) {
-            return Err(DriverError::bad_request(format!(
-                "Unsupported Claude permission mode '{mode}'"
-            )));
-        }
+        let mode = crate::permissions::claude::native_mode(mode).ok_or_else(||
+            DriverError::bad_request(format!("Unsupported Claude permission mode '{mode}'")))?;
         let mut perm = json!({
             "behavior": "allow",
             "updatedInput": orig_input,

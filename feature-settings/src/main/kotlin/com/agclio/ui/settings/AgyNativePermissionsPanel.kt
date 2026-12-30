@@ -205,15 +205,9 @@ internal fun AgyNativePermissionsPanel(
         DsSectionHeader(title = stringResource(R.string.agclio_agy_permissions_sandbox_rules))
         DsGroupedCard {
             Column(modifier = Modifier.fillMaxWidth()) {
-                val context = androidx.compose.ui.platform.LocalContext.current
                 val sandboxOn = sandboxField.boolOrFalse()
                 val sandboxEditable = sandboxField?.structuredEditable != false
                 val toggleAgySandbox: (Boolean) -> Unit = { checked ->
-                    com.agclio.data.local.LocalCliSandboxPrefs.setEnabled(
-                        context,
-                        com.agclio.data.local.LocalCliSandboxAgent.AGY,
-                        checked
-                    )
                     onPatch(listOf("enableTerminalSandbox"), JsonPrimitive(checked))
                 }
                 DsSettingsRow(

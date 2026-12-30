@@ -398,7 +398,8 @@ private fun LinuxEnvironmentManager.burrowPlan(
     guestCwd: String, guestEnv: Map<String, String>, isolatedProbe: Boolean = false,
     browserDirectory: File? = null,
     agentDataMounts: List<Pair<String, String>> = emptyList(),
-    readOnlyMounts: List<SharedTools.Mount> = emptyList()
+    readOnlyMounts: List<SharedTools.Mount> = emptyList(),
+    primaryStorage: PrimaryStorageMapping? = null,
 ): LocalPtyLaunch {
     val executable = executorFiles(context, LinuxExecutor.BURROW).first()
     require(executable.isFile && executable.canExecute()) { "This command requires the packaged Burrow backend" }
@@ -416,6 +417,7 @@ private fun LinuxEnvironmentManager.burrowPlan(
         addAll(listOf("-b", "/proc"))
         if (!isolatedProbe) {
             addAll(listOf("-b", "$projects:$GUEST_PROJECTS"))
+            primaryStorage?.let { addAll(listOf("-b", it.binding)) }
             agentDataMounts.forEach { (hostPath, guestPath) -> addAll(listOf("-b", "$hostPath:$guestPath")) }
             if (workspace.isNotEmpty()) addAll(listOf("-b", "$workspace:/workspace"))
             browserDirectory?.let { addAll(listOf("-b", "${it.absolutePath}:${LinuxBrowserBridge.GUEST_DIR}")) }
@@ -597,6 +599,10 @@ internal fun LinuxEnvironmentManager.launchPlan(
             ':' !in it.path && '\n' !in it.path) { "Workspace cannot be mapped" }
     }?.path.orEmpty()
     val projects = sharedProjects(context)
+    // Native authorization is re-read only at this process's ordinary launch.
+    // Existing running sessions are not stopped or restarted.
+    val primaryStorage = if (mode == LinuxExecutorMode.ROOT_NORMAL) null
+        else RuntimePrimaryStorage.authorized(context)
     val activeProfile = request.storageProfile ?: AgentPersistentStorage.activeProfile(context)
     val agentMounts = request.linuxAgentMounts(context, distro, root, activeProfile)
     check(request.storageProfile == null || agentMounts.isNotEmpty()) { "Shared Agent storage unavailable" }
@@ -664,7 +670,7 @@ internal fun LinuxEnvironmentManager.launchPlan(
     if (mode == LinuxExecutorMode.BURROW_NORMAL) {
         return burrowPlan(context, root, request.argv, workspace, projects, guestCwd,
             finalIdentity, browserDirectory = browserDirectory, agentDataMounts = agentMounts,
-            readOnlyMounts = readOnlyMounts)
+            readOnlyMounts = readOnlyMounts, primaryStorage = primaryStorage)
     }
     if (mode == LinuxExecutorMode.ROOT_NORMAL) {
         return rootChrootPlan(context, root, request.argv, workspace, projects, guestCwd,
@@ -677,6 +683,7 @@ internal fun LinuxEnvironmentManager.launchPlan(
     fun crestPlan(argv: List<String>, environment: Map<String, String>, cwd: String, mappedWorkspace: String): LocalPtyLaunch {
         val binds = buildList {
             add("$projects:$GUEST_PROJECTS")
+            primaryStorage?.let { add(it.binding) }
             agentMounts.forEach { (hostPath, guestPath) -> add("$hostPath:$guestPath") }
             if (mappedWorkspace.isNotEmpty()) add("$mappedWorkspace:/workspace")
             browserDirectory?.let { add("${it.absolutePath}:${LinuxBrowserBridge.GUEST_DIR}") }

@@ -139,7 +139,7 @@ internal fun JsonObject.withNativeDeliveryId(provider: ProviderId, echoId: Strin
         ProviderId.DSH -> "requestId"
         ProviderId.OPENCODE -> "id"
         ProviderId.ACP -> return this // the existing bridge turn owner binds clientTxnId
-        ProviderId.PASEO -> "requestId"
+        ProviderId.PASEO -> return this // retired owner: decode only
     }
     return JsonObject(this + (key to JsonPrimitive(echoId)))
 }

@@ -686,7 +686,7 @@ mod tests {
     #[test]
     fn projected_default_mode_matches_the_mode_used_by_native_launch() {
         let dir=tempfile::tempdir().unwrap();
-        for (configured, effective) in [("plan","plan"),("auto","auto"),("bypassPermissions","default")] {
+        for (configured, effective) in [("plan","plan"),("auto","auto"),("bypassPermissions","bypassPermissions")] {
             std::fs::write(dir.path().join("settings.json"),json!({"permissions":{"defaultMode":configured}}).to_string()).unwrap();
             assert_eq!(default_permission_mode(dir.path()).unwrap(), effective);
         }

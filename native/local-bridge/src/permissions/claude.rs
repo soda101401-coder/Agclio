@@ -12,6 +12,7 @@ pub(crate) const ALL_MODES: &[&str] = &[
     "plan",
     "auto",
     "dontAsk",
+    "bypassPermissions",
 ];
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -26,7 +27,14 @@ pub(crate) struct ClaudeCatalogContext {
 }
 
 pub(crate) fn is_valid_mode(mode: &str) -> bool {
-    ALL_MODES.contains(&mode) || mode == "bypassPermissions"
+    native_mode(mode).is_some()
+}
+
+/// Official native mode spelling, shared by launch and live configuration.
+/// `manual` is a historical display alias for `default`.
+pub(crate) fn native_mode(mode: &str) -> Option<&str> {
+    let mode = if mode == "manual" { "default" } else { mode };
+    ALL_MODES.contains(&mode).then_some(mode)
 }
 
 fn kind_for(mode: &str) -> &'static str {
@@ -75,9 +83,7 @@ pub(crate) fn build_params(
     custom_provider: bool,
     supports_auto_mode: bool,
 ) -> Result<Value, String> {
-    if !is_valid_mode(mode) {
-        return Err(format!("Unknown Claude permission mode: {mode}"));
-    }
+    let mode = native_mode(mode).ok_or_else(|| format!("Unknown Claude permission mode: {mode}"))?;
     if mode == "auto" && (custom_provider || !supports_auto_mode) {
         return Err("Current Claude model/provider does not support auto permission mode".to_owned());
     }

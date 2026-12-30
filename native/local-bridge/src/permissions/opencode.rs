@@ -39,12 +39,8 @@ pub(crate) fn session_rules(mode: &str, agent: &str) -> Option<Vec<Value>> {
             }
             rules.push(rule("webfetch", "ask", "*"));
             rules.push(rule("websearch", "ask", "*"));
-            rules.push(rule("external_directory", "ask", "*"));
-            // Files copied by the app for chat uploads (OpenCode's `*` matches across folders; last match wins).
-            rules.push(rule("external_directory", "allow", "*/.antigem/uploads/*"));
-            // Agent memory files and past chats referenced by the app.
-            rules.push(rule("external_directory", "allow", "*/.agclio/memory/*"));
-            rules.push(rule("external_directory", "allow", "*/.antigem/memory/*"));
+            // Leave external-directory policy to OpenCode itself. The V2
+            // native default and any user's native rules remain authoritative.
             Some(rules)
         }
         _ => None,

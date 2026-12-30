@@ -111,6 +111,11 @@ object RustCodexRuntime {
             return path.canonicalPath
         }
         val guestPath = RuntimeEnvironments.projectPathForRuntime(context, runtime, requested)
+        if (RuntimePrimaryStorage.isGuestPath(guestPath)) {
+            val host = RuntimePrimaryStorage.authorized(context)?.hostPath(guestPath)
+            if (host != null && host.isDirectory && host.canExecute()) return guestPath
+            require(runtime.isRootExecutor) { "Android shared storage directory is unavailable: $requested" }
+        }
         val projectsMount = LinuxEnvironmentManager.GUEST_PROJECTS
         if (guestPath == projectsMount || guestPath.startsWith("$projectsMount/")) {
             val hostPath = RuntimeEnvironments.hostProjectPath(context, guestPath)
@@ -306,7 +311,7 @@ object RustCodexRuntime {
                         session.bindCodex(
                             plan, executable, codexHome, hostCodexHome,
                             id, profile, executionId, restart,
-                            sharedSocket?.let { "unix://$it" }, componentVersion,
+                            sharedSocket?.let { "unix://$it" }, componentVersion, sandboxEnabled,
                         ).also {
                             check(it.profile == profile) { "Codex 所属配置不匹配。" }
                         }

@@ -179,10 +179,9 @@ impl Launch {
             argv.extend(["--model".into(), model.clone()]);
         }
         if let Some(mode) = &self.permission_mode {
-            if !matches!(mode.as_str(), "default" | "manual" | "acceptEdits" | "plan" | "auto" | "dontAsk") {
-                return Err(invalid("Unsupported Claude permission mode"));
-            }
-            argv.extend(["--permission-mode".into(), mode.clone()]);
+            let mode = crate::permissions::claude::native_mode(mode)
+                .ok_or_else(|| invalid("Unsupported Claude permission mode"))?;
+            argv.extend(["--permission-mode".into(), mode.to_owned()]);
         }
         if let Some(thinking)=self.thinking.as_deref() {
             match thinking {

@@ -36,7 +36,7 @@ internal fun ConfigOption.nativeComposerChoiceValue(choiceId:String):JsonElement
 internal fun SessionSnapshot.canSteerNow(
     capabilities: ProviderCapabilities? = null,
 ): Boolean {
-    if (runState.phase != RunPhase.RUNNING ||
+    if (key.provider == ProviderId.PASEO || runState.phase != RunPhase.RUNNING ||
         (key.provider == ProviderId.CODEX && runState.activeTurnId.isNullOrBlank())) return false
     val current = capabilities?.takeIf { it.provider == key.provider }
     if (key.provider == ProviderId.ACP) {
@@ -55,14 +55,15 @@ internal fun SessionSnapshot.canSteerNow(
 internal fun SessionSnapshot.canQueueNow(
     capabilities: ProviderCapabilities? = null,
 ): Boolean {
+    if (key.provider == ProviderId.PASEO) return false // retired, decode-only
     val waitingCodex = key.provider == ProviderId.CODEX && runState.phase == RunPhase.WAITING_APPROVAL &&
         !runState.activeTurnId.isNullOrBlank()
     if (runState.phase != RunPhase.RUNNING && !waitingCodex) return false
     val current = capabilities?.takeIf { it.provider == key.provider }
     return current?.supportsQueue ?: when (key.provider) {
         ProviderId.CODEX, ProviderId.CLAUDE,
-        ProviderId.OPENCODE, ProviderId.AGY, ProviderId.DSH, ProviderId.PASEO -> true
-        ProviderId.ACP -> false
+        ProviderId.OPENCODE, ProviderId.AGY, ProviderId.DSH -> true
+        ProviderId.ACP, ProviderId.PASEO -> false
     }
 }
 
@@ -188,11 +189,11 @@ internal fun SessionSnapshot.projectChatControls(
         commands = commands,
         approval = if (provider == ProviderId.ACP) pendingApprovals.firstNotNullOfOrNull { it.toAcpPermission() }
             else pendingApprovals.firstOrNull()?.toAgentApproval(),
-        canSteer = (runState.phase == RunPhase.RUNNING && canonicalMeta.canSteer &&
-            (provider != ProviderId.CODEX || !runState.activeTurnId.isNullOrBlank())) || canSteerNow(capabilities),
+        canSteer = provider != ProviderId.PASEO && ((runState.phase == RunPhase.RUNNING && canonicalMeta.canSteer &&
+            (provider != ProviderId.CODEX || !runState.activeTurnId.isNullOrBlank())) || canSteerNow(capabilities)),
         canQueue = canQueueNow(capabilities),
         queuedCount = canonicalMeta.queuedCount.coerceAtLeast(0),
-        canSend = runState.phase != RunPhase.CANCELLING,
+        canSend = key.provider != ProviderId.PASEO && runState.phase != RunPhase.CANCELLING,
     )
 }
 

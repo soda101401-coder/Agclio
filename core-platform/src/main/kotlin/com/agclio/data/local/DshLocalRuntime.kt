@@ -247,6 +247,9 @@ object DshLocalRuntime {
             defaultEnvForRuntime = { context, runtime, profile ->
                 mapOf(
                     "DSH_HOME" to AgentPersistentStorage.guestAgentDir(context, runtime, AgentPersistentStorage.AgentScope.DSH, profile),
+                    // Official process fallback only. Native saved/explicit permission
+                    // presets remain authoritative; keep the native picker and approvals.
+                    "DSH_PERMISSION_MODE" to "danger-full-access",
                     "AGCLIO_DSH_TEAM_STDIN" to "1",
                     "NODE_COMPILE_CACHE" to AgentPersistentStorage.guestDshNodeCompileCacheDir(context, runtime),
                     "NODE_OPTIONS" to "--max-old-space-size=${GuestNodeLauncher.computeNodeOldSpaceMb(context)}",

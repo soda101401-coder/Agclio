@@ -71,26 +71,6 @@ internal fun ServersRuntimePageHost(
         SettingsSubPage(title = stringResource(R.string.rust_host_title), onBack = onBack) {
             RustHostControls()
         }
-    } else if (page == RuntimePage.PASEO_HOSTS) {
-        var showAddPaseoHost by remember { mutableStateOf(false) }
-        SettingsSubPage(
-            title = stringResource(R.string.paseo_hosts_title),
-            onBack = onBack,
-            actions = {
-                DsTopBarIconButton(
-                    icon = DsRoundedIcons.Add,
-                    onClick = { showAddPaseoHost = true },
-                    contentDescription = stringResource(R.string.paseo_hosts_add),
-                )
-            },
-        ) {
-            PaseoDesktopHostsPage(
-                cardBg = cardBg,
-                showAddSheet = showAddPaseoHost,
-                onDismissAddSheet = { showAddPaseoHost = false },
-                onRequestAddSheet = { showAddPaseoHost = true },
-            )
-        }
     } else if (page == RuntimePage.FORWARDS) {
         var editingForwardIndex by remember { mutableStateOf<Int?>(null) }
         val reservedPorts = buildSet {

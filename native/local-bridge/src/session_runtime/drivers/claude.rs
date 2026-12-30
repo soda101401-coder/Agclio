@@ -30,14 +30,7 @@ use std::{
 
 const INLINE_IMAGE_BYTES: usize = 3_500_000;
 const INLINE_TEXT_BYTES: usize = 256 * 1024;
-const VALID_PERMISSION_MODES: &[&str] = &[
-    "default",
-    "manual",
-    "acceptEdits",
-    "plan",
-    "auto",
-    "dontAsk",
-];
+const VALID_PERMISSION_MODES: &[&str] = crate::permissions::claude::ALL_MODES;
 static UUID_SEQ: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone)]
@@ -579,11 +572,8 @@ pub(crate) fn build_config_control_requests(patch: &Value) -> Result<Vec<Value>,
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
     {
-        if !VALID_PERMISSION_MODES.contains(&mode) {
-            return Err(DriverError::bad_request(format!(
-                "Unsupported Claude permission mode '{mode}'"
-            )));
-        }
+        let mode = crate::permissions::claude::native_mode(mode).ok_or_else(||
+            DriverError::bad_request(format!("Unsupported Claude permission mode '{mode}'")))?;
         requests.push(json!({ "subtype": "set_permission_mode", "mode": mode }));
     }
     let thinking_budget = obj

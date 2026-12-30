@@ -12,6 +12,10 @@ internal object RustClaudeLinux {
 
     fun hostPath(context: Context, runtime: RuntimeEnvironment.IndependentLinux, guest: String): File {
         require(guest.startsWith("/") && guest.split('/').none { it == "." || it == ".." })
+        if (RuntimePrimaryStorage.isGuestPath(guest)) {
+            RuntimePrimaryStorage.authorized(context)?.hostPath(guest)?.let { return it }
+            check(runtime.isRootExecutor) { "Android shared storage directory is unavailable" }
+        }
         val mount = LinuxEnvironmentManager.GUEST_PROJECTS
         val shared = guest == mount || guest.startsWith("$mount/")
         val base = if (shared) File(context.filesDir.canonicalFile, "home/projects") else root(context, runtime)
@@ -33,6 +37,7 @@ internal object RustClaudeLinux {
         val base = File(context.filesDir.canonicalFile, "home/projects")
         val root = root(context, runtime)
         val path = file.canonicalFile.toPath()
+        RuntimePrimaryStorage.authorized(context)?.guestPath(path.toString())?.let { return it }
         return when {
             path.startsWith(base.toPath()) -> LinuxEnvironmentManager.GUEST_PROJECTS +
                 "/" + base.toPath().relativize(path).toString()

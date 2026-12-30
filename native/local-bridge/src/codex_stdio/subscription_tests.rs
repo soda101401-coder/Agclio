@@ -72,12 +72,11 @@ fn local_default_changes_only_inherited_execution_scope() {
         assert_eq!(params, original);
         local_permission_default(method, &mut params, true);
         assert_eq!(params["approvalPolicy"], "on-request");
-        if method == "turn/start" {
-            assert_eq!(params["sandboxPolicy"]["type"], "dangerFullAccess");
-            assert!(params.get("sandbox").is_none());
-        } else {
+        if method == "thread/start" {
             assert_eq!(params["sandbox"], "danger-full-access");
             assert!(params.get("sandboxPolicy").is_none());
+        } else {
+            assert_eq!(params, original, "inherited native execution scope must remain unchanged");
         }
         let mut explicit = json!({"permissions":":read-only","approvalPolicy":"on-request"});
         let original = explicit.clone();
