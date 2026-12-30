@@ -97,14 +97,17 @@ internal fun ChatViewModel.buildDisplayMessagesFlow(): StateFlow<List<ChatMessag
         conv?.let { it to backendRegistry.rustBackendFor(it) }
     }.shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, 0), replay = 1)
     val localDeliveryFlow = scopedFocus.flatMapLatest { selected ->
-        val (conv, backend) = selected ?: return@flatMapLatest flowOf(null to emptyList<ChatMessage>())
-        if (backend == null) flowOf(selected to emptyList())
-        else backend.localDeliveryMessages(conv.id).map { selected to it }
+        val (conv, backend) = selected ?: return@flatMapLatest flowOf(null to (emptyList<ChatMessage>() to null))
+        if (backend == null) flowOf(selected to (emptyList<ChatMessage>() to null))
+        else combine(
+            backend.localDeliveryMessages(conv.id),
+            backend.observeFocusedSnapshot(conv.id).map { it.nativeQueuePresentation() }.distinctUntilChanged(),
+        ) { local, queue -> selected to (local to queue) }
     }
 
-    return combine(scopedFocus, canonicalMessages, localDeliveryFlow) { selected, canonical, (owner, localDelivery) ->
+    return combine(scopedFocus, canonicalMessages, localDeliveryFlow) { selected, canonical, (owner, localProjection) ->
         if (selected == null || selected !== owner) canonical
-        else mergeLocalDeliveryMessages(canonical, localDelivery) {
+        else mergeLocalDeliveryMessages(canonical, localProjection.first, localProjection.second) {
             selected.second?.let { backend ->
                 backend.observeLocalDeliveryEcho(it)
                 settleEchoedComposerIntent(selected.first, backend, it)

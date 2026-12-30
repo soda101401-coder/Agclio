@@ -228,6 +228,10 @@ fun ChatScreen(
     )
     val currentQuota = when {
         mode.isAcp -> null
+        mode.isAgy -> quotas.firstOrNull { it.modelId == selectedModelId }
+            ?: currentModel.takeIf {
+                it.key.isNotBlank() && it.key.equals(selectedModelId, ignoreCase = true)
+            }?.let { chosen -> quotas.firstOrNull { it.modelId == chosen.id } }
         else -> quotas.find { it.modelId == selectedModelId }
     }
 

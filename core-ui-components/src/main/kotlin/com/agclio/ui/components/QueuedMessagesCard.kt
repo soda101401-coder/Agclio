@@ -124,11 +124,11 @@ fun QueuedMessagesCard(
         )
         val topPeekDp = (firstPeek * 8f + secondPeek * 7f).dp
 
-        val count = if (messages.size == 1) {
-            stringResource(R.string.queued_messages_card_1_queued_message)
-        } else {
+        // Only a folded multi-message deck needs an inventory count. A single
+        // supplement already has its content card and needs no routine queue notice.
+        val count = if (isStacked) {
             stringResource(R.string.queued_messages_card_queued_messages, messages.size.toString())
-        }
+        } else null
 
         val backCard1Color = if (isDark) colors.surfaceContainerHigh else dsGroupedCardColor()
         val backCard2Color = if (isDark) colors.surfaceContainer else colors.surfaceContainerLow
@@ -197,7 +197,7 @@ fun QueuedMessagesCard(
                         val delivery = queuedDeliveryLabel(leadMessage.delivery)
                         QueuedRow(
                             msg = leadMessage,
-                            status = "$count · $delivery",
+                            status = listOfNotNull(count, delivery).joinToString(" · ").ifBlank { null },
                             isStacked = isStacked,
                             isDeckExpanded = deckExpanded,
                             onToggleDeck = if (isStacked) { { deckExpanded = !deckExpanded } } else null,
@@ -300,21 +300,16 @@ private fun QueuedSecondaryRowEnter(
 }
 
 @Composable
-private fun queuedDeliveryLabel(delivery: QueuedMessageDelivery): String =
-    stringResource(
-        when (delivery) {
-            QueuedMessageDelivery.AFTER_TURN -> R.string.queued_messages_card_sends_when_the_agent_is_done
-            QueuedMessageDelivery.NEXT_MODEL_CALL -> R.string.queued_delivery_next_call
-            QueuedMessageDelivery.WAITING -> R.string.queued_delivery_waiting
-            QueuedMessageDelivery.SYNC_PENDING -> R.string.queued_delivery_sync_pending
-            QueuedMessageDelivery.SUBMITTING -> R.string.queued_delivery_submitting
-        }
-    )
+private fun queuedDeliveryLabel(delivery: QueuedMessageDelivery): String? =
+    when (delivery) {
+        QueuedMessageDelivery.SYNC_PENDING -> stringResource(R.string.queued_delivery_sync_pending)
+        else -> null
+    }
 
 @Composable
 private fun QueuedRow(
     msg: QueuedMessage,
-    status: String,
+    status: String?,
     isStacked: Boolean,
     isDeckExpanded: Boolean,
     onToggleDeck: (() -> Unit)?,
@@ -389,8 +384,8 @@ private fun QueuedRow(
             modifier = bodyModifier
         )
 
-        // Balanced bottom meta/action row: status (+ disclosure chevron when stacked) left, icon actions right.
-        Row(
+        // Keep actual pending confirmation and native actions, not routine delivery labels.
+        if (status != null || msg.isPending || isStacked || msg.canSendNow || msg.canDelete) Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -415,7 +410,7 @@ private fun QueuedRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
+                if (status != null) Text(
                     text = status,
                     style = AgclioDesign.typography.rowSubtitle,
                     color = colors.onSurfaceVariant,

@@ -124,7 +124,7 @@ internal fun chatDisplayModel(
         else -> AiModel.findInList(enabledModels, selectedModelId, preferredModelName)
     }
     if (!mode.isAgy || mode.isAcp) return model
-    val cleanName = model.displayName
+    val cleanName = com.agclio.domain.model.agyModelDisplayTitle(model.displayName)
         .replace(AGY_MODEL_SUFFIX_REGEX, "")
         .trim()
     return if (cleanName.isNotBlank() && cleanName != model.displayName) model.copy(displayName = cleanName) else model

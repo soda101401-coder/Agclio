@@ -490,6 +490,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
     internal val claudeQuotas: Flow<List<ModelQuota>> = buildClaudeQuotasFlow()
     val quotas = routed(
         native = { backend ->
+            // AGY quotas are model buckets, not the account-wide rate-limit windows.
+            // AgySessionFacade already projects the matching Rust account's grouped receipt.
+            if (backend.kind == AgentKind.AGY) return@routed agyBackend.quotas
             if (backend.kind == AgentKind.CLAUDE) return@routed claudeQuotas
             buildUnifiedRustQuotasFlow(backend.kind.toProviderId(), backend.selectedModelId)
         },

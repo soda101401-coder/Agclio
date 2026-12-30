@@ -438,16 +438,12 @@ internal fun ChatComposerArea(
         activeSubagents.count { it.status.isActive },
         visibleRunSnapshot?.activeSubagentCount ?: 0
     )
-    val serverQueuedCount = rustChrome.queuedCount
     val collapsedMetaParts = buildList {
         if (latestPlan != null && latestPlan.steps.isNotEmpty()) {
             add("${latestPlan.completedCount}/${latestPlan.steps.size}")
         }
         if (activeSubagentCount > 0) {
             add(stringResource(R.string.composer_scroll_pill_subagents, activeSubagentCount))
-        }
-        if (serverQueuedCount > 0 && size < 2) {
-            add(stringResource(R.string.composer_scroll_pill_queued, serverQueuedCount))
         }
         if (isPlanModeActive && size < 2) {
             add(stringResource(R.string.composer_scroll_pill_plan_mode))
@@ -491,7 +487,6 @@ internal fun ChatComposerArea(
         viewModel = viewModel,
         state = state,
         collapseLightStrips = scrollCollapseAllowed && isInputBlank && attachments.isEmpty() && !state.isDictating,
-        serverQueuedCount = serverQueuedCount,
         onSelectPromptSuggestion = { suggestion ->
             inputState.edit { replace(0, length, suggestion) }
         },

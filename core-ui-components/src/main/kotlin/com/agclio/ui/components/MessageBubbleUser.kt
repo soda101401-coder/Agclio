@@ -251,7 +251,8 @@ fun UserMessageBubble(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.weight(1f))
                         val delivery = message.supplementDelivery
-                        Text(
+                        if (delivery != com.agclio.domain.model.SupplementDelivery.QUEUED &&
+                            delivery != com.agclio.domain.model.SupplementDelivery.REQUEUED) Text(
                             stringResource(
                                 when (delivery) {
                                     com.agclio.domain.model.SupplementDelivery.SENDING -> R.string.chat_supplement_sending

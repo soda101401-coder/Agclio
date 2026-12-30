@@ -145,36 +145,44 @@ object AgyQuotaGroups {
     fun groupOf(m: AiModel, groups: List<QuotaGroup>, overrides: Map<String, String>): QuotaGroup? =
         resolveQuotaGroup(groups, modelKey(m), overrides) { autoGroup(m, groups) }
 
-    /**
-     * Best guess from the server's own words, most specific first: a group named after the model ("Gemini 4 Argon"),
-     * then a group whose description lists it ("Models within this group: Gemini Flash, Gemini Pro"), then the family.
+    /** Match the native model identity to an unambiguous reported group's title or listed models.
+     * A legacy single family bucket remains usable; an unrelated or ambiguous bucket never supplies a ring.
      */
     fun autoGroup(m: AiModel, groups: List<QuotaGroup>): QuotaGroup? {
         if (groups.isEmpty()) return null
-        val base = m.baseName.ifBlank { m.displayName }
-        val words = words("$base ${m.displayName}")
-        // "Gemini Models" is one word ("gemini") and fits every Gemini model, so the group naming the most words wins
-        val byTitle = groups
-            .map { g -> g to words(g.title) }
-            .filter { (_, t) -> t.isNotEmpty() && words.containsAll(t) }
-            .maxByOrNull { (_, t) -> t.size }
-        if (byTitle != null && byTitle.second.size >= 2) return byTitle.first
-        groups.firstOrNull { g ->
+        val modelWords = words(listOf(m.baseName, agyModelDisplayTitle(m.displayName), m.key, m.id).joinToString(" "))
+        val titles = groups.map { it to words(it.title) }
+            .filter { (_, title) -> title.isNotEmpty() && modelWords.containsAll(title) }
+        val specific = titles.filter { (_, title) -> title.size >= 2 }
+        if (specific.isNotEmpty()) {
+            val size = specific.maxOf { it.second.size }
+            return specific.filter { it.second.size == size }.singleOrNull()?.first
+        }
+        val listed = groups.filter { g ->
             g.description.contains("within this group", ignoreCase = true) &&
-                g.description.substringAfter(':').split(',').any { item -> words(item).let { it.isNotEmpty() && words.containsAll(it) } }
-        }?.let { return it }
-        byTitle?.let { return it.first }
-        val name = "${m.displayName} ${m.key} ${m.id}"
-        fun has(s: String, w: String) = s.contains(w, ignoreCase = true)
+                g.description.substringAfter(':').split(',').any { item ->
+                    words(item).let { it.isNotEmpty() && modelWords.containsAll(it) }
+                }
+        }
+        if (listed.isNotEmpty()) return listed.singleOrNull()
+        if (titles.isNotEmpty()) return titles.singleOrNull()?.first
+
+        // The historic quota API returned one bucket per family, using these IDs.
+        // Only an explicit generic bucket ID or title is a match, never another named model.
         return when {
-            has(name, "argon") -> groups.firstOrNull { has(it.title, "argon") || it.id == "argon" }
-            has(name, "claude") || has(name, "gpt") -> groups.firstOrNull { has(it.title, "claude") || has(it.title, "gpt") || it.id == "claude_gpt" }
-            else -> groups.firstOrNull { (has(it.title, "gemini") || it.id == "gemini") && !has(it.title, "argon") }
-        } ?: groups.first()
+            "argon" in modelWords -> groups.singleOrNull { it.id.equals("argon", true) && "argon" in words(it.title) }
+            "claude" in modelWords || "gpt" in modelWords ->
+                groups.singleOrNull { it.id == "claude_gpt" && words(it.title).any { word -> word == "claude" || word == "gpt" } }
+            "gemini" in modelWords ->
+                groups.singleOrNull { (it.id == "gemini" || words(it.title) == setOf("gemini")) && words(it.title) == setOf("gemini") }
+            else -> null
+        }
     }
 
     private fun words(s: String): Set<String> =
-        s.lowercase(Locale.ROOT).split(Regex("[^a-z0-9.\\-]+")).filter { it.isNotBlank() && it != "models" && it != "and" }.toSet()
+        s.lowercase(Locale.ROOT).split(Regex("[^a-z0-9.]+")).filter {
+            it.isNotBlank() && it !in setOf("model", "models", "and", "low", "medium", "high", "xhigh", "thinking")
+        }.toSet()
 
     private fun QuotaWindowInfo.toUi(label: String) =
         QuotaWindowUi(label, remainingFraction, resetTime, countdown.ifBlank { null }, oneDecimal = true)

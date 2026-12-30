@@ -231,7 +231,6 @@ internal fun ChatComposerLiveStrips(
     viewModel: ChatViewModel,
     state: ChatComposerUiState,
     collapseLightStrips: Boolean = false,
-    serverQueuedCount: Int = 0,
     onSelectPromptSuggestion: ((String) -> Unit)? = null,
     onSwitchModel: (() -> Unit)? = null,
 ) {
@@ -335,10 +334,6 @@ internal fun ChatComposerLiveStrips(
             tone = DsStatusTone.NEUTRAL,
         )
         isPlanModeActive -> ComposerPriorityStrip.PlanMode
-        serverQueuedCount > 0 -> ComposerPriorityStrip.Banner(
-            text = stringResource(R.string.composer_scroll_pill_queued, serverQueuedCount),
-            tone = DsStatusTone.NEUTRAL,
-        )
         else -> null
     }
 

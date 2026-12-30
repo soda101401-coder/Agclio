@@ -462,6 +462,12 @@ data class McpServerState(
 private val TIER_SUFFIX = Regex("-(extra-low|low|medium|med|xhigh|extra-high|extra|max|high)$", RegexOption.IGNORE_CASE)
 private val PAREN_TIER = Regex("\\s*\\((Extra Low|Extra High|XHigh|Extra|Max|High|Medium|Low|Med|Thinking)\\)$", RegexOption.IGNORE_CASE)
 
+/** Native AGY's documented short alias. Display only: preserve model ID, key and tier. */
+fun agyModelDisplayTitle(title: String): String = title.replace(
+    Regex("^Gemini Neon(?=\\s*(?:\\(|$))", RegexOption.IGNORE_CASE),
+    "Gemini 4 Neon",
+)
+
 /** The model without its Low/Medium/High/XHigh tier: all tiers of a model share one quota, so they move together. */
 fun agyModelKey(m: AiModel): String {
     val raw = m.baseName.ifBlank { (m.key.ifBlank { m.id }).replace(TIER_SUFFIX, "") }
