@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -147,6 +148,44 @@ fun DsSheetDivider(
         modifier = modifier,
         startIndent = if (hasLeadingIcon) 58.dp else AgclioDesign.spacing.screenHorizontal,
         endIndent = AgclioDesign.spacing.screenHorizontal,
+    )
+}
+
+/**
+ * Canonical single-layer grouped card fill inside a canvas-toned [DsBottomSheet] /
+ * [DsSnapBottomSheet] (FlClash / iOS grouped-sheet hierarchy: pure-white card on light
+ * grouped canvas, elevated card on dark charcoal sheet canvas).
+ */
+@Composable
+fun dsSheetCardColor(): Color {
+    val colors = MaterialTheme.colorScheme
+    return if (com.agclio.theme.isAppInDarkTheme()) {
+        colors.surfaceContainerHigh
+    } else {
+        colors.surfaceContainerLowest
+    }
+}
+
+/**
+ * Single-layer grouped card for [DsBottomSheet] / [DsSnapBottomSheet] canvas hosts.
+ * Provides FlClash / iOS grouped-sheet contrast against [dsSheetContainerColor] with continuous
+ * card-group corners, zero border, and aligned [DsInsetDivider] separators.
+ */
+@Composable
+fun DsSheetCardGroup(
+    count: Int,
+    modifier: Modifier = Modifier,
+    dividerStartIndent: Dp = 16.dp,
+    itemKey: (Int) -> Any = { it },
+    item: @Composable (Int) -> Unit,
+) {
+    DsSettingsGroup(
+        count = count,
+        modifier = modifier,
+        containerColor = dsSheetCardColor(),
+        dividerStartIndent = dividerStartIndent,
+        itemKey = itemKey,
+        item = item,
     )
 }
 

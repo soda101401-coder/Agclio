@@ -55,6 +55,7 @@ fun <T> DsOptionRow(
     icon: ImageVector? = null,
     enabled: Boolean = true,
     selectedLabel: String? = null,
+    optionLeading: (@Composable (T) -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     var pendingSelection by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -124,6 +125,10 @@ fun <T> DsOptionRow(
                     ) else Modifier,
                 ),
             ) {
+                if (optionLeading != null) {
+                    optionLeading(selected)
+                    Spacer(Modifier.width(6.dp))
+                }
                 Text(
                     text = resolvedValue,
                     color = valueColor,
@@ -157,6 +162,7 @@ fun <T> DsOptionRow(
                 options.forEach { option ->
                     DsActionItem(
                         text = { Text(option.label) },
+                        leadingIcon = optionLeading?.let { leading -> { leading(option.value) } },
                         selected = option.value == selected,
                         enabled = option.enabled,
                         onClick = {

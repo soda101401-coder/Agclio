@@ -37,7 +37,7 @@
   - **≥6 项 / 分组 / 带副标题或需搜索的单选**（如语音音色、回滚缓冲、执行器、备份历史、模型预设、动态分页等）：统一使用 **`DsSelectionSheet`**（条目 `≥10` 时自动开启 `DsSearchField` 搜索栏）；已有锚点轻列表可复用 `DsAnchoredChoiceRow` / `DsAnchoredChoiceMenu`。
   - **严禁事项**：禁止用折叠手风琴包裹单选（如已移除的 `ChatExpandableSelectorRow`）、禁止用整页手写 `DsRadioButton` / `DsSelectionCheck` 列表或卡片内横排 `FlowRow` 预设 Chip（`DsPresetChip`）承接常规单选或预设套用、禁止将多选项拆成两排堆叠滑块。`DsSelectionCheck` 仅限多选或带多列复杂元数据的专用列表，`DsRadioButton` 仅限对话内 Agent 问答表单。
 - **浮层及普通列表单选状态**：`DsActionItem` / `DsChoiceRow` 用尾部勾选标记当前项，已选与未选行使用相同底色和文字样式；工作区（包括无工作区、云端）同样使用该规则，不额外加选中底色。终端标签切换等需要持续高亮的对象导航场景显式启用 `showSelectedFill`；分段选择器、开关、多选复选框以及按压/跟手反馈遵循各自标准。
-- **预设与快捷套用**：`DsPresetChip` 仅用于极简标签过滤；设置页与表单内的服务预设/模板套用统一收口为 `DsOptionRow`（弹出预设菜单），不在表单卡片内插一排小胶囊按钮。扩展广场分类、各 Agent 的视图或作用域切换、文件搜索范围使用紧凑分段器。共享技能与共享 MCP 的目标分配使用设置行和开关。
+- **预设与快捷套用**：`DsPresetChip` 仅用于极简标签过滤；设置页与表单内的服务预设/模板套用统一收口为 `DsOptionRow`（弹出预设菜单；带色点或图标预览的枚举可传 `optionLeading` 槽位），不在表单卡片内插一排小胶囊按钮。扩展广场分类、各 Agent 的视图或作用域切换、文件搜索范围使用紧凑分段器。共享技能与共享 MCP 的目标分配使用设置行和开关。
 - 确认弹窗取消在左、确认在右，危险用对应语义色；选中项不用「当前」字样。密码默认隐藏；数字输入选对键盘，不替代校验。
 
 ## 顶栏、列表与多选
@@ -75,7 +75,7 @@
 
 - **能就地放进页面合理位置，就不单独弹窗**：信息量极少且与当前视图直接相关的内容，优先内联展示在页面或所属区块中，不为 1 句话说明或 2 项操作硬套半屏或独立弹窗。
 - **0–1 字段 vs ≥2 字段红线**：`DsConfirmDialog` / `DsInputDialog` 仅承接确认、警示或 **≤1 个输入字段**的轻输入；只要涉及 **≥2 个字段**或混合表单控件，一律进底部 Sheet，禁止往确认框里塞表单。 单字段弹窗的输入标签与弹窗标题完全重复时，用 `showFieldLabel = false` 隐藏视觉标签，仍保留实际输入节点的无障碍标签。
-- **禁止给少量信息硬撑半屏，且 Sheet 内至多单层卡片**：`DsBottomSheet` 默认开启键盘避让并使用画布底色 `dsSheetContainerColor()`（同时向下透传 `LocalSurfaceLevel = DsSurfaceLevel.Card`）；停驻高度由公共组件按内容决定，高度必须贴合内容；长列表可用 `Modifier.dsSheetHeightCap(fraction)` 限高而不拉长短内容。信息、列表与表单类半屏遵循 FlClash / iOS「画布底 Sheet + 单层内容卡」层级，允许在 Sheet 画布内放**单层** `DsSettingsGroup`、`DsFormGroup` 或输入槽，但**严禁在分组卡内部再套第二层圆角卡片**；纯平面轻量动作/选择半屏则直接复用 `DsSheetActionRow`、`DsSheetDivider` 与 `DsSheetFooterNote`。`DsBottomSheet` / `SettingsSheet` / `DsContentSheet` 共用 `DsSnapBottomSheet` 动画；内容需要主动触发动画关闭时使用 `DsSnapBottomSheet` 的关闭回调。不再新增 `SettingsFormDialog`。
+- **禁止给少量信息硬撑半屏，且 Sheet 内至多单层卡片**：`DsBottomSheet` 默认开启键盘避让并使用画布底色 `dsSheetContainerColor()`（同时向下透传 `LocalSurfaceLevel = DsSurfaceLevel.Card`）；停驻高度由公共组件按内容决定，高度必须贴合内容；长列表可用 `Modifier.dsSheetHeightCap(fraction)` 限高而不拉长短内容。信息、列表与表单类半屏遵循 FlClash / iOS「画布底 Sheet + 单层内容卡」层级，允许在 Sheet 画布内放**单层** `DsSheetCardGroup`（内置 `dsSheetCardColor()` 与画布底拉开反差）、`DsFormGroup` 或输入槽，但**严禁在分组卡内部再套第二层圆角卡片**；纯平面轻量动作/选择半屏则直接复用 `DsSheetActionRow`、`DsSheetDivider` 与 `DsSheetFooterNote`。`DsBottomSheet` / `SettingsSheet` / `DsContentSheet` 共用 `DsSnapBottomSheet` 动画；内容需要主动触发动画关闭时使用 `DsSnapBottomSheet` 的关闭回调。不再新增 `SettingsFormDialog`。
 - **Sheet 内部翻页 vs 叠第二张卡**：同一任务的步骤钻取在卡内使用 `DsMorphingContent` 平滑切换（不叠卡）；仅当从详情卡发起独立模态编辑任务时，允许最多叠加第 2 张 Sheet（深度上限 2 层），严禁 Material3 无序套娃叠 3+ 张 Sheet。
 - 页面级半屏给 `DsBottomSheet` 传入 `title`，顶部固定显示 `DsSheetHeader`。可关闭时默认显示左侧关闭按钮，沿用整卡退场动画。已有返回、取消或标识的页面用 `leading` 接管左侧，右侧操作放 `headerActions`。正文按需直接放列表、表单、图表或日志，无需再套卡；半屏内的平面动作/选择列表统一复用 `DsSheetActionRow`、`DsSheetDivider` 与 `DsSheetFooterNote`（单点维护行高、图标槽、间距、分隔线缩进与底部说明，禁止各业务页手写重复行或嵌套小卡）。可选 `footer` 固定在正文下方。轻提示仍用 `DsBottomNoticeCard`。
 - 普通纵向正文用 `DsSheetScrollColumn`，仅在仍有隐藏内容的一侧复用 `dsEdgeMaterial`，关闭模糊时保留渐隐；手柄与固定操作区在滚动区外。分段切换的摘要与明细共用 `DsSegmentedContent`。浮层显隐与父容器布局解耦时用 `DsOverlayVisibility`。

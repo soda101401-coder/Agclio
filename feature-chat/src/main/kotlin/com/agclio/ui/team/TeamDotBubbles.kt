@@ -17,7 +17,7 @@ import com.agclio.ui.designsystem.DsBlockScanIndicator
 import com.agclio.ui.designsystem.DsTypingDotsIndicator
 import com.agclio.ui.designsystem.DsMorphingContent
 import com.agclio.ui.designsystem.DsLabeledDivider
-import com.agclio.ui.designsystem.DsSettingsGroup
+import com.agclio.ui.designsystem.DsSheetCardGroup
 import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.dsAgentStatusEnter
 import com.agclio.ui.designsystem.dsElevatedFloatingSurfaceColor
@@ -541,7 +541,7 @@ internal fun TeamDotReadReceiptSheet(
                 ),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            DsSettingsGroup(
+            DsSheetCardGroup(
                 count = members.size,
                 dividerStartIndent = 54.dp,
             ) { index ->

@@ -7,7 +7,7 @@ import com.agclio.ui.designsystem.DsFormFieldRow
 import com.agclio.ui.designsystem.DsFormGroup
 import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.DsSectionFooter
-import com.agclio.ui.designsystem.DsSettingsGroup
+import com.agclio.ui.designsystem.DsSheetCardGroup
 import com.agclio.ui.designsystem.DsSettingsRow
 import com.agclio.ui.designsystem.DsSheetScrollColumn
 import com.agclio.ui.designsystem.DsSwitch
@@ -153,7 +153,7 @@ internal fun TeamDotGroupAnnouncementSheet(
                 maxLines = 10,
                 modifier = Modifier.fillMaxWidth(),
             )
-            DsSettingsGroup(count = 1) {
+            DsSheetCardGroup(count = 1) {
                 DsSettingsRow(
                     title = stringResource(R.string.team_dot_group_announcement_notify_all),
                     icon = DsRoundedIcons.Notifications,

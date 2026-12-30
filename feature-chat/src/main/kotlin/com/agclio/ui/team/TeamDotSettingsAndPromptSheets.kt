@@ -4,9 +4,7 @@ import com.agclio.core.resources.R
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.components.AgentBrandLogo
 import com.agclio.ui.components.MarkdownContent
-import com.agclio.ui.designsystem.DsActionItem
 import com.agclio.ui.designsystem.DsAdaptiveSlidingSelector
-import com.agclio.ui.designsystem.DsAnchoredPopup
 import com.agclio.ui.designsystem.DsAnimatedSelectionCheck
 import com.agclio.ui.designsystem.DsCircleIconButton
 import com.agclio.ui.designsystem.DsDangerRow
@@ -348,78 +346,33 @@ private fun DotBubbleStylePickerRow(
 ) {
     val isDark = com.agclio.theme.isAppInDarkTheme()
     val options = listOf(
-        DotBubbleStyle.APPLE_BLUE to stringResource(R.string.team_dot_bubble_style_apple_blue),
-        DotBubbleStyle.QQ_BLUE to stringResource(R.string.team_dot_bubble_style_qq_blue),
-        DotBubbleStyle.WECHAT_GREEN to stringResource(R.string.team_dot_bubble_style_wechat_green),
-        DotBubbleStyle.MINIMAL_WHITE to stringResource(R.string.team_dot_bubble_style_minimal_white),
-        DotBubbleStyle.COOL_GRAY to stringResource(R.string.team_dot_bubble_style_cool_gray),
+        DsSegmentOption(DotBubbleStyle.APPLE_BLUE, stringResource(R.string.team_dot_bubble_style_apple_blue)),
+        DsSegmentOption(DotBubbleStyle.QQ_BLUE, stringResource(R.string.team_dot_bubble_style_qq_blue)),
+        DsSegmentOption(DotBubbleStyle.WECHAT_GREEN, stringResource(R.string.team_dot_bubble_style_wechat_green)),
+        DsSegmentOption(DotBubbleStyle.MINIMAL_WHITE, stringResource(R.string.team_dot_bubble_style_minimal_white)),
+        DsSegmentOption(DotBubbleStyle.COOL_GRAY, stringResource(R.string.team_dot_bubble_style_cool_gray)),
     )
-    var expanded by remember { mutableStateOf(false) }
-    val selectedLabel = options.firstOrNull { it.first == selected }?.second.orEmpty()
-    val selectedPalette = resolveDotBubblePalette(selected, isDark)
-
-    Box(modifier = Modifier.fillMaxWidth()) {
-        DsSettingsRow(
-            title = stringResource(R.string.team_dot_bubble_style_section),
-            icon = DsRoundedIcons.Palette,
-            trailing = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(12.dp)
-                            .clip(CircleShape)
-                            .background(selectedPalette.userBackground)
-                            .border(
-                                0.5.dp,
-                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
-                                CircleShape,
-                            ),
-                    )
-                    Text(
-                        text = selectedLabel,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                }
-            },
-            onClick = { expanded = true },
-        )
-        DsAnchoredPopup(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            fitContent = true,
-            belowAnchor = true,
-        ) {
-            options.forEach { (style, label) ->
-                val palette = resolveDotBubblePalette(style, isDark)
-                DsActionItem(
-                    text = { Text(label) },
-                    selected = style == selected,
-                    leadingIcon = {
-                        Box(
-                            modifier = Modifier
-                                .size(14.dp)
-                                .clip(CircleShape)
-                                .background(palette.userBackground)
-                                .border(
-                                    0.5.dp,
-                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
-                                    CircleShape,
-                                ),
-                        )
-                    },
-                    onClick = {
-                        expanded = false
-                        onSelect(style)
-                    },
-                )
-            }
-        }
-    }
+    DsOptionRow(
+        title = stringResource(R.string.team_dot_bubble_style_section),
+        icon = DsRoundedIcons.Palette,
+        options = options,
+        selected = selected,
+        onSelect = onSelect,
+        optionLeading = { style ->
+            val palette = resolveDotBubblePalette(style, isDark)
+            Box(
+                modifier = Modifier
+                    .size(12.dp)
+                    .clip(CircleShape)
+                    .background(palette.userBackground)
+                    .border(
+                        0.5.dp,
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
+                        CircleShape,
+                    ),
+            )
+        },
+    )
 }
 
 /**
