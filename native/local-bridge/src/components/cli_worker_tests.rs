@@ -11,7 +11,7 @@ async fn offline_deployment_preserves_external_script_without_repository_release
     fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
     let request = |existing| DeployCli {
         home: home.clone(), preparation_lock: None, termux: None, existing,
-        action: DeployAction::Import, job:None,
+        action: DeployAction::Import, store_guest_root: None, job:None,
         query: store::CliReleaseQuery {
             abi: "arm64-v8a".into(), libc: "glibc".into(), allow_glibc_loader: false, version: None,
         },
@@ -44,7 +44,7 @@ async fn deployment_selects_and_imports_without_downloading_or_changing_reposito
     let request = |version: &str| DeployCli {
         home: home.clone(),
         preparation_lock: Some(temp.path().join("preparation.lock")), termux: None, existing: None,
-        action: DeployAction::Select, job:None,
+        action: DeployAction::Select, store_guest_root: None, job:None,
         query: store::CliReleaseQuery {
             abi: "arm64-v8a".into(), libc: "glibc".into(), allow_glibc_loader: false,
             version: Some(version.into()),

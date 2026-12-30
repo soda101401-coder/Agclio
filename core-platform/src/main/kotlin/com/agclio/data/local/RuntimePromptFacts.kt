@@ -32,7 +32,7 @@ val RuntimeEnvironment.promptFacts: RuntimePromptFacts
                     "\n- Run Android host commands directly in PID 1's global mount namespace (e.g. `pm`, `am`, `settings`, `getprop`, `setprop`, `dumpsys`, `magisk`, `ksud`): `android-root PROGRAM [ARG ...]` or `android-root -c 'COMMAND'`."
                 else "") +
                 (if (com.agclio.data.adb.LinuxShizukuBridge.ready.value)
-                    "\n- Authorized Android host shell: `shizuku PROGRAM [ARG ...]` or `shizuku -c 'COMMAND'`."
+                    "\n- Authorized Android host shell: `shizuku PROGRAM [ARG ...]` or `shizuku -c 'COMMAND'`. For phone UI text use the authorized `android_type_text` tool; if tools for the selected display are unavailable, report it rather than substituting raw shell input or key events."
                 else ""),
         )
         is RuntimeEnvironment.Termux -> RuntimePromptFacts(
