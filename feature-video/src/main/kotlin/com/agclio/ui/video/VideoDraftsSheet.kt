@@ -204,26 +204,27 @@ internal fun VideoDraftsSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                DsSheetCardGroup {
-                    DsSheetActionRow(
-                        title = "上传轻工程包（推荐）",
-                        subtitle = "仅同步时间线、字幕、配音与配置",
-                        icon = DsRoundedIcons.Cloud,
-                        onClick = {
-                            pendingEncryptedUpload = target to false
-                            uploadingTarget = null
-                        },
-                    )
-                    DsHairlineDivider()
-                    DsSheetActionRow(
-                        title = "上传完整包（含原视频）",
-                        subtitle = "连同原始视频素材一并加密备份",
-                        icon = DsRoundedIcons.Upload,
-                        onClick = {
-                            pendingEncryptedUpload = target to true
-                            uploadingTarget = null
-                        },
-                    )
+                DsSheetCardGroup(count = 2) { index ->
+                    when (index) {
+                        0 -> DsSheetActionRow(
+                            title = "上传轻工程包（推荐）",
+                            subtitle = "仅同步时间线、字幕、配音与配置",
+                            icon = DsRoundedIcons.Cloud,
+                            onClick = {
+                                pendingEncryptedUpload = target to false
+                                uploadingTarget = null
+                            },
+                        )
+                        else -> DsSheetActionRow(
+                            title = "上传完整包（含原视频）",
+                            subtitle = "连同原始视频素材一并加密备份",
+                            icon = DsRoundedIcons.Upload,
+                            onClick = {
+                                pendingEncryptedUpload = target to true
+                                uploadingTarget = null
+                            },
+                        )
+                    }
                 }
             }
         }
