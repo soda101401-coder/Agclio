@@ -55,12 +55,12 @@ import com.agclio.ui.designsystem.DsPresetChip
 import com.agclio.ui.designsystem.DsRollingText
 import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.DsSolidFloatingSurface
+import com.agclio.ui.designsystem.DsPopupSourceKind
 import com.agclio.ui.designsystem.DsStatusTone
 import com.agclio.ui.designsystem.DsWorkspaceTopBar
 import com.agclio.ui.designsystem.LocalPageFooterHeight
 import com.agclio.ui.designsystem.LocalPageHeaderHeight
 import com.agclio.ui.designsystem.dsAgentStatusEnter
-import com.agclio.ui.designsystem.dsElevatedFloatingSurfaceColor
 import com.agclio.ui.designsystem.dsHighContrastFill
 import com.agclio.ui.designsystem.dsMessageSendEnter
 import com.agclio.ui.designsystem.dsObjectItemMotion
@@ -231,131 +231,127 @@ internal fun TeamDotComposerFooter(
             animationSpec = AppMotion.Springs.snappy(AgclioDesign.reducedMotion),
             label = "team_dot_plus_rotation",
         )
-        val controlBg = dsElevatedFloatingSurfaceColor()
         val attachCarry = attachmentMenuTrigger.dragSelection
-        Row(
+        DsSolidFloatingSurface(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+            shape = RoundedCornerShape(AgclioDesign.radii.composer),
         ) {
-            Box {
-                DsCircleIconButton(
-                    icon = DsRoundedIcons.Add,
-                    contentDescription = stringResource(R.string.team_dot_attach_cd),
-                    onClick = onPickAttachment,
-                    onLongClick = {
-                        if (!isAttachmentMenuOpen) {
-                            attachCarry.openedFromLongPress()
-                            onPickAttachment()
-                        }
-                    },
-                    longClickLabel = stringResource(R.string.team_dot_attach_cd),
-                    modifier = Modifier
-                        .dsPopupAnchorCarry(attachCarry)
-                        .dsReportButtonAnchor(onAttachmentAnchorChanged)
-                        .dsJellyPopupRebound(expanded = isAttachmentMenuOpen, trigger = attachmentMenuTrigger)
-                        .graphicsLayer { rotationZ = plusRotation },
-                    size = 42.dp,
-                    iconSize = 20.dp,
-                    containerColor = controlBg,
-                    separatedSurface = true,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                )
-                roomSwitcherPopup()
-            }
-            DsSolidFloatingSurface(
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(AgclioDesign.radii.composer),
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 44.dp)
+                    .padding(start = 4.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 44.dp)
-                        .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                ) {
-                    BasicTextField(
-                        value = draft,
-                        onValueChange = onDraftChange,
-                        modifier = Modifier
-                            .weight(1f)
-                            .focusRequester(replyFocusRequester)
-                            .padding(vertical = AgclioDesign.spacing.xs),
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(
-                            color = MaterialTheme.colorScheme.onSurface,
-                        ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        maxLines = 4,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
-                        decorationBox = { innerTextField ->
-                            Box(
-                                modifier = Modifier.fillMaxWidth(),
-                                contentAlignment = Alignment.CenterStart,
-                            ) {
-                                if (draft.isEmpty()) {
-                                    Text(
-                                        text = stringResource(
-                                            if (inGroup) R.string.team_dot_group_composer_placeholder
-                                            else R.string.team_dot_composer_placeholder
-                                        ),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                innerTextField()
+                Box {
+                    DsCircleIconButton(
+                        icon = DsRoundedIcons.Add,
+                        contentDescription = stringResource(R.string.team_dot_attach_cd),
+                        onClick = onPickAttachment,
+                        onLongClick = {
+                            if (!isAttachmentMenuOpen) {
+                                attachCarry.openedFromLongPress()
+                                onPickAttachment()
                             }
                         },
+                        longClickLabel = stringResource(R.string.team_dot_attach_cd),
+                        modifier = Modifier
+                            .dsPopupAnchorCarry(attachCarry)
+                            .dsReportButtonAnchor(onAttachmentAnchorChanged)
+                            .dsJellyPopupRebound(
+                                expanded = isAttachmentMenuOpen,
+                                trigger = attachmentMenuTrigger,
+                                kind = DsPopupSourceKind.BARE,
+                            )
+                            .graphicsLayer { rotationZ = plusRotation },
+                        size = AgclioDesign.sizes.touchTarget,
+                        iconSize = 20.dp,
+                        containerColor = Color.Transparent, // ui-native: inline composer action, no separate floating surface
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                     )
-                    if (inGroup && members.isNotEmpty()) {
+                    roomSwitcherPopup()
+                }
+                BasicTextField(
+                    value = draft,
+                    onValueChange = onDraftChange,
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(replyFocusRequester)
+                        .padding(vertical = AgclioDesign.spacing.xs),
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    maxLines = 4,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
+                    decorationBox = { innerTextField ->
                         Box(
-                            modifier = Modifier
-                                .size(AgclioDesign.sizes.composerActionButton)
-                                .clip(CircleShape)
-                                .clickable(
-                                    role = Role.Button,
-                                    onClickLabel = stringResource(R.string.team_dot_mention_header),
-                                ) { onDraftChange(appendAtTrigger(draft)) },
-                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.CenterStart,
                         ) {
-                            Text(
-                                text = "@",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = if (showMentionCard) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    DsMorphingContent(
-                        targetState = actionSlot,
-                        contentAlignment = Alignment.Center,
-                        label = "team_dot_composer_action",
-                    ) { slot ->
-                        when (slot) {
-                            ComposerActionSlot.SEND -> DsCircleIconButton(
-                                icon = DsRoundedIcons.ArrowUp,
-                                contentDescription = stringResource(R.string.team_dot_send_cd),
-                                onClick = onSend,
-                                size = AgclioDesign.sizes.composerActionButton,
-                                iconSize = 18.dp,
-                                containerColor = dsHighContrastFill(),
-                                contentColor = dsOnHighContrastFill(),
-                            )
-                            ComposerActionSlot.VOICE -> if (onStartVoiceCall != null) {
-                                DsCircleIconButton(
-                                    icon = DsRoundedIcons.Mic,
-                                    contentDescription = stringResource(R.string.team_dot_call_cd),
-                                    onClick = onStartVoiceCall,
-                                    size = AgclioDesign.sizes.composerActionButton,
-                                    iconSize = 18.dp,
-                                    containerColor = Color.Transparent, // ui-native: clean inline composer icon
-                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            if (draft.isEmpty()) {
+                                Text(
+                                    text = stringResource(
+                                        if (inGroup) R.string.team_dot_group_composer_placeholder
+                                        else R.string.team_dot_composer_placeholder
+                                    ),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            ComposerActionSlot.NONE -> Spacer(Modifier.size(1.dp))
+                            innerTextField()
                         }
+                    },
+                )
+                if (inGroup && members.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .size(AgclioDesign.sizes.composerActionButton)
+                            .clip(CircleShape)
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = stringResource(R.string.team_dot_mention_header),
+                            ) { onDraftChange(appendAtTrigger(draft)) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "@",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (showMentionCard) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                DsMorphingContent(
+                    targetState = actionSlot,
+                    contentAlignment = Alignment.Center,
+                    label = "team_dot_composer_action",
+                ) { slot ->
+                    when (slot) {
+                        ComposerActionSlot.SEND -> DsCircleIconButton(
+                            icon = DsRoundedIcons.ArrowUp,
+                            contentDescription = stringResource(R.string.team_dot_send_cd),
+                            onClick = onSend,
+                            size = AgclioDesign.sizes.composerActionButton,
+                            iconSize = 18.dp,
+                            containerColor = dsHighContrastFill(),
+                            contentColor = dsOnHighContrastFill(),
+                        )
+                        ComposerActionSlot.VOICE -> if (onStartVoiceCall != null) {
+                            DsCircleIconButton(
+                                icon = DsRoundedIcons.Mic,
+                                contentDescription = stringResource(R.string.team_dot_call_cd),
+                                onClick = onStartVoiceCall,
+                                size = AgclioDesign.sizes.composerActionButton,
+                                iconSize = 18.dp,
+                                containerColor = Color.Transparent, // ui-native: clean inline composer icon
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        ComposerActionSlot.NONE -> Spacer(Modifier.size(1.dp))
                     }
                 }
             }
