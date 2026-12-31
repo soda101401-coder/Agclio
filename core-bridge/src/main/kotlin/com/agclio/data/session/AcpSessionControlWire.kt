@@ -139,7 +139,7 @@ internal fun ApprovalItem.toAcpPermission(): AgentApproval? {
     return AgentApproval(
         id = requestId,
         title = title,
-        preview = (native["toolCall"] as? JsonObject)?.text("title"),
+        preview = preview?.takeIf { it.isNotBlank() } ?: (native["toolCall"] as? JsonObject)?.text("title"),
         choices = choices,
         denyId = choices.firstOrNull { it.approvalKind?.startsWith("reject_") == true }?.id,
     )

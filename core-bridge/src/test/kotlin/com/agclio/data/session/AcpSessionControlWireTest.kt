@@ -27,6 +27,27 @@ class AcpSessionControlWireTest {
     )
 
     @Test
+    fun ordinaryAcpApprovalKeepsTheRustMcpPreviewAndNativeChoices() {
+        val request = ApprovalItem(
+            requestId = "1", kind = "acp_permission", title = "MCP Tool video_session",
+            preview = "agclio-video / video_session (action: list)",
+            payload = buildJsonObject {
+                put("params", buildJsonObject {
+                    put("toolCall", buildJsonObject { put("title", "MCP Tool video_session") })
+                    put("options", buildJsonArray {
+                        add(buildJsonObject { put("optionId", "allow"); put("name", "Allow"); put("kind", "allow_once") })
+                        add(buildJsonObject { put("optionId", "deny"); put("name", "Deny"); put("kind", "reject_once") })
+                    })
+                })
+            },
+        )
+        val approval = checkNotNull(request.toAcpPermission())
+        assertEquals("agclio-video / video_session (action: list)", approval.preview)
+        assertEquals(listOf("allow", "deny"), approval.choices.map { it.id })
+        assertEquals("deny", approval.denyId)
+    }
+
+    @Test
     fun rustProjectedLegacyOptionsKeepTheActualProtocolMethod() {
         val snap=snapshot(listOf(
             ConfigOption("session/set_model","model","Model",value=JsonPrimitive("m1"),choices=listOf(choice("m1","Model 1"),choice("m2","Model 2"))),
