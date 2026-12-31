@@ -243,6 +243,8 @@ internal fun TeamDotComposerFooter(
                     onSend = onSend,
                     modifier = Modifier.padding(4.dp),
                     canSend = sendEnabled && !anyUploading,
+                    sendVisualSize = AgclioDesign.sizes.compactComposerSendButton,
+                    sendIconSize = AgclioDesign.iconSizes.md,
                 )
             } else Row(
                 modifier = Modifier
@@ -327,7 +329,8 @@ internal fun TeamDotComposerFooter(
                             contentDescription = stringResource(R.string.team_dot_send_cd),
                             onClick = onSend,
                             size = AgclioDesign.sizes.touchTarget,
-                            iconSize = 28.dp,
+                            visualSize = AgclioDesign.sizes.compactComposerSendButton,
+                            iconSize = AgclioDesign.iconSizes.md,
                             containerColor = dsHighContrastFill(),
                             contentColor = dsOnHighContrastFill(),
                         )

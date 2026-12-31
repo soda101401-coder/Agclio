@@ -129,6 +129,10 @@ data class AppComponentSizes(
     val sheetDragHandleTopInset: Dp = 6.dp,
     val sheetDragHandleBottomInset: Dp = 2.dp,
 ) {
+    /** Compact send affordance within a 56dp composer; touch target stays 48dp. */
+    val compactComposerSendButton: Dp
+        get() = 34.dp
+
     val sheetDragHandleStripHeight: Dp
         get() = sheetDragHandleTopInset + sheetDragHandleHeight + sheetDragHandleBottomInset
 }

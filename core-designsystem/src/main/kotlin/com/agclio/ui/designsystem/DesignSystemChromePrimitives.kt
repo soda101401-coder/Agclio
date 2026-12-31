@@ -62,7 +62,9 @@ fun DsCircleIconButton(
     onLongClick: (() -> Unit)? = null,
     longClickLabel: String? = null,
     separatedSurface: Boolean = false,
-    animatePress: Boolean = true
+    animatePress: Boolean = true,
+    /** Optional smaller painted circle, retaining [size] as the inline button's touch target. */
+    visualSize: Dp = size,
 ) {
     val foreground = dsReadableForeground(containerColor, contentColor, 3f)
     val glass = separatedSurface && dsMaterialHasBackdrop() && containerColor.alpha > 0f
@@ -142,6 +144,30 @@ fun DsCircleIconButton(
                     tint = foreground,
                     modifier = Modifier.size(iconSize),
                 )
+            }
+        }
+        return
+    }
+    if (!separatedSurface && visualSize < size) {
+        Box(
+            modifier = modifier.size(size).then(opacityPressMod).then(clickMod),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = surfaceColor,
+                shadowElevation = 0.dp,
+                border = border,
+                modifier = Modifier.size(visualSize).then(chromeMod),
+            ) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = contentDescription,
+                        tint = foreground,
+                        modifier = Modifier.size(iconSize),
+                    )
+                }
             }
         }
         return

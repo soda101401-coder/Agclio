@@ -21,6 +21,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.agclio.core.resources.R
 import com.agclio.theme.AgclioDesign
@@ -82,6 +83,8 @@ fun VoiceRecordingComposer(
     onSend: () -> Unit,
     modifier: Modifier = Modifier,
     canSend: Boolean = true,
+    sendVisualSize: Dp = AgclioDesign.sizes.touchTarget,
+    sendIconSize: Dp = 28.dp,
 ) {
     val latestSend by rememberUpdatedState(onSend)
     Row(
@@ -119,7 +122,8 @@ fun VoiceRecordingComposer(
                 contentDescription = stringResource(R.string.chat_input_bar_send),
                 onClick = { controls.stopAndSend { latestSend() } },
                 size = AgclioDesign.sizes.touchTarget,
-                iconSize = 28.dp,
+                visualSize = sendVisualSize,
+                iconSize = sendIconSize,
                 containerColor = dsHighContrastFill(),
                 contentColor = dsOnHighContrastFill(),
             ) else Spacer(Modifier.size(AgclioDesign.sizes.touchTarget))
