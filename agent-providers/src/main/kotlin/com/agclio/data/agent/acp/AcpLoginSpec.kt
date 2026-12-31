@@ -148,6 +148,17 @@ object AcpLoginSpec {
             else "'" + arg.replace("'", "'\\''") + "'"
         }
 
+    /** In the absence of a declared login command, keep the terminal interactive.
+     * Use the resolved CLI directory, not the whole install root, so packaged
+     * aliases are available without guessing or automatically running login. */
+    fun manualTerminalCommand(resolvedExecutable: String?): String {
+        val directory = resolvedExecutable?.takeIf { it.startsWith('/') }
+            ?.substringBeforeLast('/')?.ifEmpty { "/" } ?: return "exec sh -i"
+        // Resolve the original shell before modifying PATH: a provider's own
+        // executable directory must not be able to replace the login shell.
+        return """login_shell=${'$'}(command -v sh) || exit; export PATH=${shellQuoteCommand(listOf(directory))}:"${'$'}PATH"; exec "${'$'}login_shell" -i"""
+    }
+
     private fun stripAcpServerArgs(args: List<String>): List<String> {
         val result = mutableListOf<String>()
         var skipNext = false

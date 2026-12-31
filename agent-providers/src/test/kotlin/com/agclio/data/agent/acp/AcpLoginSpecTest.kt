@@ -71,6 +71,23 @@ class AcpLoginSpecTest {
     }
 
     @Test
+    fun manualSigninShellUsesTheResolvedInstalledCliDirectoryWithoutLaunchingIt() {
+        val provider = AcpProvider(
+            id = "fixture",
+            name = "Registry CLI",
+            command = listOf("/opt/agclio/acp/fixture/v1/node_modules/.bin/fixture-cli", "--acp"),
+        )
+        val plan = AcpLoginSpec.resolveTerminalLoginPlan(provider)
+        assertFalse(plan.automatic)
+        val shell = AcpLoginSpec.manualTerminalCommand(plan.executable)
+        assertEquals("""login_shell=${'$'}(command -v sh) || exit; export PATH=/opt/agclio/acp/fixture/v1/node_modules/.bin:"${'$'}PATH"; exec "${'$'}login_shell" -i""", shell)
+        assertFalse(shell.contains("--acp"))
+        assertFalse(shell.contains("fixture-cli"))
+        assertEquals("exec sh -i", AcpLoginSpec.manualTerminalCommand(null))
+        assertEquals("exec sh -i", AcpLoginSpec.manualTerminalCommand("relative/fixture-cli"))
+    }
+
+    @Test
     fun unrelatedPackageAndExtraCommandArgsRemainManual() {
         val p=AcpProvider(id="custom",name="Custom",command=listOf("npx","-y","@other/gemini-cli","--acp"))
         assertFalse(AcpLoginSpec.resolveTerminalLoginPlan(p).automatic)

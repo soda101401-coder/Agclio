@@ -247,10 +247,12 @@ class AcpSessionFacade private constructor(
                 AgentPersistentStorage.guestOpenCodeConfigFile(app, runtime, profile)) else emptyMap()
         val managed = plan.executable.takeIf { plan.automatic && '/' !in it }
             ?.let { RuntimeEnvironments.resolveManagedCli(runtime, it) }
-        val resolved = if(!plan.automatic) null else managed ?: runCatching {
+        // Resolution is not execution. Manual entry needs the installed CLI's
+        // actual path too, even if no native login command was declared.
+        val resolved = managed ?: runCatching {
             runtime.resolveExecutable(plan.executable, runtime.homePath, environment)
         }.getOrNull()
-        val ptyCommand = if (!plan.automatic) "exec sh -i" else if (!resolved.isNullOrBlank()) {
+        val ptyCommand = if (!plan.automatic) AcpLoginSpec.manualTerminalCommand(resolved) else if (!resolved.isNullOrBlank()) {
             RuntimeEnvironments.nativeCliPtyCommand(runtime, resolved, plan.args)
         } else {
             AcpLoginSpec.shellQuoteCommand(plan.argv)
