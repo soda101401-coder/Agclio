@@ -123,6 +123,7 @@ fun ChatHistoryDrawer(
     prepareStopConversation: ((Conversation) -> (() -> Unit)?)? = null,
     onTogglePinConversation: ((String, Boolean) -> Unit)? = null,
     currentRunConversation: Conversation? = null,
+    onSelectHistoryMessage: ((Conversation, String, String) -> Unit)? = null,
 ) {
     val owner = remember(runStates.profile, runStates.hosts) { runStates.historyDrawerOwner() }
     var drawerSheetWidthPx by remember { mutableIntStateOf(0) }
@@ -178,6 +179,7 @@ fun ChatHistoryDrawer(
     val context = LocalContext.current
     val drawerCoroutineScope = rememberCoroutineScope()
     val latestOnSelectConversation by rememberUpdatedState(onSelectConversation)
+    val latestOnSelectHistoryMessage by rememberUpdatedState(onSelectHistoryMessage)
     var pendingSelectJob by remember { mutableStateOf<Job?>(null) }
     val latestHistoryOwner by rememberUpdatedState(owner)
     val selectConversationCloseFirst: (Conversation) -> Unit = { row ->
@@ -655,11 +657,22 @@ fun ChatHistoryDrawer(
 
                     advancedQuery?.let { query ->
                         SearchChatsDialog(
+                            historyOwner = owner,
                             conversations = currentPage.scopedConversations,
                             currentConversationId = currentConversationId,
                             initialQuery = query,
-                            onSelectConversation = { id ->
-                                selectConversationCloseFirst(id)
+                            onSelectConversation = { row, messageId, searchScope ->
+                                if (messageId == null || latestOnSelectHistoryMessage == null) {
+                                    selectConversationCloseFirst(row)
+                                } else {
+                                    dismissKeyboard()
+                                    pendingSelectJob?.cancel()
+                                    pendingSelectJob = drawerCoroutineScope.launch {
+                                        drawerState.close()
+                                        if (latestHistoryOwner == owner && searchScope == com.agclio.data.history.UnifiedConversationStore.storageScope())
+                                            latestOnSelectHistoryMessage?.invoke(row, messageId, searchScope)
+                                    }
+                                }
                             },
                             onDismiss = { advancedQuery = null }
                         )

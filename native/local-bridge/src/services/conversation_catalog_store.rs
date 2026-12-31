@@ -402,18 +402,33 @@ fn sort_and_cap_rows(rows: &mut Vec<ConversationCatalogRow>) {
     }
 }
 
+/// Search consumes only a materialized catalog and its deletion receipts.
+/// Missing legacy catalogs do not force an all-transcript bootstrap on every page.
+pub(crate) fn read_existing_snapshot(home: &Path, profile: &str) -> io::Result<Option<ConversationCatalogSnapshot>> {
+    let path = resolve_catalog_path(home, profile)?;
+    match fs::read(path) {
+        Ok(bytes) => decode_snapshot(&bytes, profile).map(Some),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(err),
+    }
+}
+
+fn decode_snapshot(bytes: &[u8], profile: &str) -> io::Result<ConversationCatalogSnapshot> {
+    let mut snap: ConversationCatalogSnapshot = serde_json::from_slice(bytes)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    if snap.profile.is_empty() {
+        snap.profile = profile.to_owned();
+    }
+    if snap.profile != profile {return Err(io::Error::new(io::ErrorKind::InvalidData,"catalog profile mismatch"));}
+    for row in &mut snap.rows {row.provider=inferred_provider(row);}
+    snap.rows.retain(|row|!tombstoned(&snap.tombstones,row));
+    Ok(snap)
+}
+
 pub(super) fn read_snapshot(path: &Path, profile: &str) -> io::Result<ConversationCatalogSnapshot> {
     match fs::read(path) {
         Ok(bytes) => {
-            let mut snap: ConversationCatalogSnapshot = serde_json::from_slice(&bytes)
-                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-            if snap.profile.is_empty() {
-                snap.profile = profile.to_owned();
-            }
-            if snap.profile != profile {return Err(io::Error::new(io::ErrorKind::InvalidData,"catalog profile mismatch"));}
-            for row in &mut snap.rows {row.provider=inferred_provider(row);}
-            snap.rows.retain(|row|!tombstoned(&snap.tombstones,row));
-            Ok(snap)
+            decode_snapshot(&bytes, profile)
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             // The mirror index is the existing offline history source; bootstrap

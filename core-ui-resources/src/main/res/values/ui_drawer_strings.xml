@@ -28,7 +28,7 @@
     <string name="chat_history_drawer_delete_conversation_2">"Delete Conversation"</string>
     <string name="chat_history_drawer_search_conversations">"Search Conversations"</string>
     <string name="chat_history_drawer_total_chats_indexed">"%1$s total chats indexed"</string>
-    <string name="chat_history_drawer_search_by_title_topic_or_model">"Search by title, topic, or model..."</string>
+    <string name="chat_history_drawer_search_by_title_topic_or_model">"Search title, message or model..."</string>
     <string name="chat_history_drawer_match">"%1$s match%2$s"</string>
     <string name="chat_history_drawer_no_conversations_found">"No conversations found"</string>
     <string name="chat_history_drawer_no_chats_match_try_different_keywords_or">"No chats match \"%1$s\". Try different keywords or reset filters."</string>
@@ -72,4 +72,12 @@
     <string name="chat_history_drawer_child_completed">Completed</string>
     <string name="chat_history_drawer_child_waiting_reply">Waiting for a reply</string>
     <string name="chat_history_drawer_title_required">Enter a chat title</string>
+    <string name="chat_history_body_search_loading">"Searching messages…"</string>
+    <string name="chat_history_body_search_unavailable">"Message search is unavailable for this connection or query."</string>
+    <string name="chat_history_body_search_progress">"Messages checked: %1$d/%2$d · %3$d incomplete"</string>
+    <string name="chat_history_body_search_failed">"Message search paused after %1$d/%2$d chats."</string>
+    <string name="chat_history_body_search_stop">"Stop"</string>
+    <string name="chat_history_body_search_more">"Continue"</string>
+    <string name="chat_history_body_search_no_confirmed_match">"No confirmed matches in the available results."</string>
+    <string name="chat_history_body_search_anchor_unavailable">"The matching message is no longer available in this conversation."</string>
 </resources>

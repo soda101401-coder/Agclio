@@ -11,6 +11,7 @@
 
 mod cleanup;
 mod reference;
+mod search;
 
 use super::{mcp_memory::{SharedStoreState, persistence_scope::shared_profile}, storage::write_json_atomic};
 use axum::{
@@ -200,6 +201,7 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(
         .route("/api/conversations/list", get(list_threads))
         .route("/api/conversations/get", get(get_thread))
         .route("/api/conversations/references", get(reference::list_candidates))
+        .route("/api/conversations/search", post(search::search_messages))
         .route(
             "/api/conversations/upsert",
             post(upsert_thread).layer(DefaultBodyLimit::max(64 * 1024 * 1024)),

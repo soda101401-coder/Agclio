@@ -28,7 +28,7 @@
     <string name="chat_history_drawer_delete_conversation_2">"删除对话"</string>
     <string name="chat_history_drawer_search_conversations">"搜索对话"</string>
     <string name="chat_history_drawer_total_chats_indexed">"%1$s 已索引的聊天总数"</string>
-    <string name="chat_history_drawer_search_by_title_topic_or_model">"按标题、主题或模型搜索…"</string>
+    <string name="chat_history_drawer_search_by_title_topic_or_model">"按标题、正文或模型搜索…"</string>
     <string name="chat_history_drawer_match">"%1$s 个匹配"</string>
     <string name="chat_history_drawer_no_conversations_found">"未找到任何对话"</string>
     <string name="chat_history_drawer_no_chats_match_try_different_keywords_or">"未找到匹配“%1$s”的会话，请换个关键词或重置筛选。"</string>
@@ -72,4 +72,12 @@
     <string name="chat_history_drawer_child_completed">已完成</string>
     <string name="chat_history_drawer_child_waiting_reply">等待回复</string>
     <string name="chat_history_drawer_title_required">请输入对话标题</string>
+    <string name="chat_history_body_search_loading">"正在查找聊天正文…"</string>
+    <string name="chat_history_body_search_unavailable">"当前连接或查询暂不支持正文搜索。"</string>
+    <string name="chat_history_body_search_progress">"正文已查 %1$d/%2$d · %3$d 个不完整"</string>
+    <string name="chat_history_body_search_failed">"正文搜索中断，已查 %1$d/%2$d 个会话。"</string>
+    <string name="chat_history_body_search_stop">"停止"</string>
+    <string name="chat_history_body_search_more">"继续"</string>
+    <string name="chat_history_body_search_no_confirmed_match">"已查范围内暂无确认的匹配。"</string>
+    <string name="chat_history_body_search_anchor_unavailable">"这个匹配的消息已无法在当前会话中找到。"</string>
 </resources>

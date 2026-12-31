@@ -22,6 +22,7 @@ mod group_files;
 mod chat_routing;
 mod chat_context;
 mod dot_store;
+pub(crate) use dot_store::history_hidden_native_ids;
 mod dot_group_queue;
 mod group_native_receipt;
 mod subagent_scheduler;

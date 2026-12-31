@@ -34,7 +34,7 @@ use std::{
 mod snapshot_store;
 
 pub(crate) use snapshot_store::{
-    begin_session_list, read_reconciled_snapshot, seed_session_rows, sync_mutate_row, sync_session_row,
+    begin_session_list, read_existing_snapshot, read_reconciled_snapshot, seed_session_rows, sync_mutate_row, sync_session_row,
 };
 use snapshot_store::{mutate_in_path, resolve_catalog_path, upsert_in_path};
 #[cfg(test)]

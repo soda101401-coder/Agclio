@@ -11,6 +11,10 @@ import com.agclio.core.resources.R
 import com.agclio.domain.model.Conversation
 import com.agclio.theme.AgclioDesign
 import com.agclio.ui.designsystem.DsConfirmDialog
+import com.agclio.ui.designsystem.DsButton
+import com.agclio.ui.designsystem.DsButtonKind
+import com.agclio.ui.designsystem.DsLoadingRow
+import com.agclio.data.session.toProviderId
 import com.agclio.ui.designsystem.DsEmptyState
 import com.agclio.ui.designsystem.DsFullScreenDialog
 import com.agclio.ui.designsystem.DsIconKind
@@ -160,10 +164,11 @@ private fun HistorySearchFilterSurface(
 }
 
 @Composable
-fun SearchChatsDialog(
+internal fun SearchChatsDialog(
+    historyOwner: HistoryDrawerOwner,
     conversations: List<Conversation>,
     currentConversationId: String?,
-    onSelectConversation: (Conversation) -> Unit,
+    onSelectConversation: (Conversation, String?, String) -> Unit,
     onDismiss: () -> Unit,
     initialQuery: String = ""
 ) {
@@ -186,7 +191,7 @@ fun SearchChatsDialog(
 
     val newChatTitle = stringResource(R.string.main_ui_new_chat_title)
     val unknownTitle = stringResource(R.string.main_ui_conversation_title)
-    val results = remember(conversations, query, selectedTimeFilter, selectedWorkspaceFilter, newChatTitle, unknownTitle) {
+    val filtered = remember(conversations, selectedTimeFilter, selectedWorkspaceFilter) {
         val now = System.currentTimeMillis()
         conversations.filter { conv ->
             val matchesTime = when (selectedTimeFilter) {
@@ -205,14 +210,21 @@ fun SearchChatsDialog(
                 }
             }
 
-            val matchesQuery = if (query.isBlank()) true else {
-                conv.displayConversationTitle(newChatTitle, unknownTitle).contains(query, ignoreCase = true) ||
-                        (conv.subagentRole?.contains(query, ignoreCase = true) == true) ||
-                        (conv.summary?.contains(query, ignoreCase = true) == true) ||
-                        conv.modelId.contains(query, ignoreCase = true)
-            }
-
-            matchesTime && matchesWorkspace && matchesQuery
+            matchesTime && matchesWorkspace
+        }
+    }
+    val search = rememberHistoryMessageSearch(historyOwner, query, filtered)
+    val searchState = search.state
+    val searchProfile = searchState.scope.substringAfterLast(':')
+    val results = remember(filtered, query, searchState, newChatTitle, unknownTitle) {
+        val needle = query.trim()
+        filtered.filter { conv ->
+            needle.isBlank() ||
+                conv.displayConversationTitle(newChatTitle, unknownTitle).contains(needle, ignoreCase = true) ||
+                (conv.subagentRole?.contains(needle, ignoreCase = true) == true) ||
+                (historySearchPublicSummary(conv.summary)?.contains(needle, ignoreCase = true) == true) ||
+                conv.modelId.contains(needle, ignoreCase = true) ||
+                searchState.hit(searchProfile, conv) != null
         }
     }
 
@@ -329,6 +341,24 @@ fun SearchChatsDialog(
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                         )
+                        if (query.isNotBlank()) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                val status = when {
+                                    !searchState.supported -> stringResource(R.string.chat_history_body_search_unavailable)
+                                    searchState.failed -> stringResource(R.string.chat_history_body_search_failed, searchState.checked, searchState.total)
+                                    else -> stringResource(R.string.chat_history_body_search_progress, searchState.checked, searchState.total, searchState.incomplete)
+                                }
+                                Text(status, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f))
+                                if (searchState.running || searchState.stopped || searchState.failed) {
+                                    DsButton(
+                                        text = stringResource(if (searchState.running) R.string.chat_history_body_search_stop else R.string.chat_history_body_search_more),
+                                        kind = DsButtonKind.TEXT,
+                                        onClick = if (searchState.running) search.onStop else search.onResume,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -343,11 +373,18 @@ fun SearchChatsDialog(
                         .padding(top = headerHeight, bottom = footerHeight, start = 16.dp, end = 16.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    DsEmptyState(
-                        icon = DsIconKind.Chat.vector,
-                        title = stringResource(R.string.chat_history_drawer_no_conversations_found),
-                        subtitle = if (query.isNotBlank()) stringResource(R.string.chat_history_drawer_no_chats_match_try_different_keywords_or, query.toString()) else stringResource(R.string.chat_history_drawer_no_chats_in_this_category)
-                    )
+                    if (query.isNotBlank() && searchState.running) {
+                        DsLoadingRow(label = stringResource(R.string.chat_history_body_search_loading))
+                    } else {
+                        DsEmptyState(
+                            icon = DsIconKind.Chat.vector,
+                            title = stringResource(R.string.chat_history_drawer_no_conversations_found),
+                            subtitle = if (query.isNotBlank() && !searchState.complete)
+                                stringResource(R.string.chat_history_body_search_no_confirmed_match)
+                            else if (query.isNotBlank()) stringResource(R.string.chat_history_drawer_no_chats_match_try_different_keywords_or, query)
+                            else stringResource(R.string.chat_history_drawer_no_chats_in_this_category)
+                        )
+                    }
                 }
             } else {
                 LazyColumn(
@@ -360,12 +397,13 @@ fun SearchChatsDialog(
                     ),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                        items(results, key = { it.id }) { conv ->
+                        items(results, key = { "${it.toProviderId().wire}:${it.id}" }) { conv ->
+                            val bodyHit = searchState.hit(searchProfile, conv)
                             val isSelected = conv.id == currentConversationId
                             DsChoiceSurface(
                                 selected = isSelected,
                                 onClick = {
-                                    onSelectConversation(conv)
+                                    onSelectConversation(conv, bodyHit?.messageId, searchState.scope)
                                     onDismiss()
                                 },
                                 kind = DsChoiceSurfaceKind.PICKER,
@@ -397,7 +435,7 @@ fun SearchChatsDialog(
                                         }
                                     }
 
-                                    val convSummary = conv.summary
+                                    val convSummary = bodyHit?.snippet ?: historySearchPublicSummary(conv.summary)
                                     if (!convSummary.isNullOrBlank()) {
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Text(

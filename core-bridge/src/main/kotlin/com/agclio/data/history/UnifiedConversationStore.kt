@@ -5,6 +5,7 @@ import com.agclio.data.local.SharedHttpClient
 import com.agclio.data.preferences.AuthPreferences
 import com.agclio.data.remote.PromptExpansion
 import com.agclio.data.session.SessionKey
+import com.agclio.data.session.awaitBridgeRead
 import com.agclio.domain.model.Conversation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -49,7 +50,7 @@ object UnifiedConversationStore {
                 if (routed != null) {
                     chain.proceed(routed)
                 } else {
-                    if (req.url.encodedPath in setOf("/api/conversations/cleanup", "/api/conversations/references")) {
+                    if (req.url.encodedPath in setOf("/api/conversations/cleanup", "/api/conversations/references", "/api/conversations/search")) {
                         throw java.io.IOException("Local history service unavailable")
                     }
                     val b = req.newBuilder()
@@ -188,6 +189,54 @@ object UnifiedConversationStore {
             json.decodeFromJsonElement<List<UnifiedThreadSummary>>(response.getValue("threads"))
         }
     }
+
+    @Serializable
+    data class MessageSearchHit(val messageId: String, val snippet: String)
+
+    @Serializable
+    data class MessageSearchResult(
+        val key: SessionKey,
+        val available: Boolean,
+        val partial: Boolean,
+        val hit: MessageSearchHit? = null,
+    )
+
+    const val MESSAGE_SEARCH_PAGE = 24
+    const val MESSAGE_SEARCH_QUERY_MAX = 256
+
+    /** Only a bounded prefix of the explicit visible directory. Reads are
+     * cancellable and cannot fall through to a remote endpoint or start a CLI. */
+    suspend fun searchMessages(
+        query: String,
+        candidates: List<SessionKey>,
+        scope: String,
+    ): Result<List<MessageSearchResult>> = withContext(Dispatchers.IO) {
+        runCatching {
+            check(scope.startsWith("shared-local:") && scope == storageScope())
+            require(query.isNotBlank() && candidates.isNotEmpty() && candidates.size <= MESSAGE_SEARCH_PAGE)
+            val body = JSONObject().put("query", query).put("candidates", JSONArray().apply {
+                candidates.forEach { key -> put(JSONObject()
+                    .put("profile", key.profile)
+                    .put("provider", key.provider.wire)
+                    .put("conversationId", key.conversationId)) }
+            })
+            val req = requestBuilder("/search", scope).post(body.toString().toRequestBody(jsonType)).build()
+            val (status, text) = client.newCall(req).awaitBridgeRead()
+            if (status !in 200..299) throw HttpFailure(status, "HTTP $status")
+            val payload = json.parseToJsonElement(text).jsonObject
+            check(payload["success"]?.jsonPrimitive?.booleanOrNull == true)
+            val results = json.decodeFromJsonElement<List<MessageSearchResult>>(payload.getValue("results"))
+            check(validSearchPage(candidates, results) && scope == storageScope()) { "Invalid history search receipt" }
+            results
+        }.onFailure { if (it is CancellationException) throw it }
+    }
+
+    internal fun validSearchPage(candidates: List<SessionKey>, results: List<MessageSearchResult>): Boolean =
+        results.isNotEmpty() && results.size <= candidates.size &&
+            results.map { it.key } == candidates.take(results.size) &&
+            results.all { result ->
+                result.hit == null || result.available && result.hit.messageId.isNotBlank() && result.hit.snippet.isNotBlank()
+            }
 
     suspend fun get(
         id: String,

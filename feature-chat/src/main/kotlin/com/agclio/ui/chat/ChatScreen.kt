@@ -658,6 +658,7 @@ fun ChatScreen(
                         onClearConversationBackStack = { conversationBackStack.clear() },
                         onRemoveConversationFromBackStack = { id -> conversationBackStack.removeAll { it.equals(id, ignoreCase = true) } },
                         isVisible = isVisible,
+                        onPauseFollowTail = scrollState.onPauseFollowTail,
                     )
                 }
             ) {

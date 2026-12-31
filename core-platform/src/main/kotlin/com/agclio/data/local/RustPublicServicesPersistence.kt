@@ -296,14 +296,14 @@ internal fun RustPublicServices.sharedConversationsRoute(
     if (!isPersistenceScopeCurrent(tag.scope)) throw IOException("历史存储配置已切换，请重试。")
     val operation = request.url.encodedPath.removePrefix("/api/conversations/")
     if (AuthPreferences.isRemoteEndpoint()) {
-        if (operation == "cleanup" || operation == "references") throw IOException("此历史操作需要本地 Rust 服务。")
+        if (operation == "cleanup" || operation == "references" || operation == "search") throw IOException("此历史操作需要本地 Rust 服务。")
         return null
     }
     if (!LocalServerManager.rustHostAvailable(context))
         throw IOException("当前 Rust 持久化服务不可用，请检查本地运行服务。")
     val reads = setOf("list", "get", "references")
     val writes = setOf("upsert", "handoff", "delete", "cleanup")
-    if (!(request.method == "GET" && operation in reads || request.method == "POST" && operation in writes))
+    if (!(request.method == "GET" && operation in reads || request.method == "POST" && (operation in writes || operation == "search")))
         throw IOException("不支持此统一历史操作。")
     val profile = if (operation == "cleanup") {
         val captured = tag.scope.substringAfterLast(':')

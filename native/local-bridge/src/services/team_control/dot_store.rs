@@ -6,6 +6,9 @@
 //! retention, and crash-recovery reconciliation (`STREAMING`/`QUEUED` -> `ABORTED`).
 
 use super::{TeamControlPlane, err_json, ok_json};
+#[path = "dot_history_visibility.rs"]
+mod history_visibility;
+pub(crate) use history_visibility::history_hidden_native_ids;
 use super::dot_group_queue::{Command, GroupQueue, GroupDispatchRef, GroupNativeBinding, NativeDispatchEvidence};
 use crate::session_runtime::{driver::DriverError, types::{ProviderId, SessionKey}};
 use axum::{Json, extract::State, http::StatusCode, response::Response};

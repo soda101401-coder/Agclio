@@ -55,6 +55,7 @@ internal fun ChatHistoryDrawerHost(
     onClearConversationBackStack: () -> Unit,
     onRemoveConversationFromBackStack: (String) -> Unit,
     isVisible: Boolean,
+    onPauseFollowTail: () -> Unit,
 ) {
     val navigationBarReporter = rememberChatHistoryNavigationBarReporter(drawerState, isVisible)
     val isConversationsLoading by viewModel.isConversationsLoading.collectAsStateWithLifecycle()
@@ -109,6 +110,10 @@ internal fun ChatHistoryDrawerHost(
         saveVisibleConversationScroll(currentConv?.id, feedItems.isNotEmpty(), listState, isAtBottom)
         onClearConversationBackStack()
     }
+
+    var searchTarget by remember(viewModel) { mutableStateOf<HistoryMessageTarget?>(null) }
+    HistoryMessageAnchorEffect(viewModel, searchTarget, currentConv, listState, feedItems,
+        onPauseFollowTail, isVisible) { searchTarget = null }
 
     val runStates by viewModel.activeRunStates.collectAsStateWithLifecycle()
     val connectivity by viewModel.backendConnectivityState.collectAsStateWithLifecycle()
@@ -223,11 +228,25 @@ internal fun ChatHistoryDrawerHost(
                 onRetry = { viewModel.retryConnections() },
                 isOpen = drawerState.isOpen || drawerState.targetValue == DrawerValue.Open,
                 onSelectConversation = { row ->
+                    searchTarget = null
                     prepareHistoryNavigation()
                     viewModel.selectHistoryConversation(row)
                     scope.launch { drawerState.close() }
                 },
+                onSelectHistoryMessage = { row, messageId, historyScope ->
+                    val key = viewModel.chatSessionKeyFor(row)
+                    if (key != null && historyScope == com.agclio.data.history.UnifiedConversationStore.storageScope() &&
+                        key.profile == historyScope.substringAfterLast(':') &&
+                        viewModel.backendRegistry.rustBackendFor(row)?.currentRunHost()?.scope == historyScope &&
+                        viewModel.conversations.value.any { viewModel.chatSessionKeyFor(it) == key && !it.hideFromConversationList && !it.isCloud } &&
+                        !viewModel.dotIsolatedRegistry.isKnownDotConversation(row)) {
+                        prepareHistoryNavigation()
+                        searchTarget = HistoryMessageTarget(key, messageId, historyScope, viewModel.chatSessionKeyFor(currentConv))
+                        viewModel.selectHistoryConversation(row)
+                    }
+                },
                 onNewChat = {
+                    searchTarget = null
                     prepareHistoryNavigation()
                     viewModel.startNewChat()
                     scope.launch { drawerState.close() }
