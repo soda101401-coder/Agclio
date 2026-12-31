@@ -11,14 +11,14 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, io, path::PathBuf, sync::{Arc, RwLock}};
-use tokio::sync::{Mutex, watch};
+use tokio::sync::{Mutex, OwnedMutexGuard, watch};
 
 const LEGACY_INSTANCE: &str = "";
 
 #[derive(Default)]
 struct Instance {
     child: RwLock<Option<Codex>>,
-    operation: Mutex<()>,
+    operation: Arc<Mutex<()>>,
 }
 
 impl Instance {
@@ -42,7 +42,7 @@ impl Instance {
 }
 
 fn stale_binding() -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidInput, "Codex binding changed before stop")
+    io::Error::new(io::ErrorKind::InvalidInput, "Codex binding changed; reconnect before retrying")
 }
 
 #[derive(Clone)]
@@ -64,7 +64,8 @@ impl Host {
         if *self.shutdown.borrow() {
             return Err(io::Error::other("Bridge is stopping"));
         }
-        instances.retain(|_, instance| Arc::strong_count(instance) > 1 || instance.current().is_some());
+        instances.retain(|_, instance| Arc::strong_count(instance) > 1 ||
+            instance.current().is_some() || Arc::strong_count(&instance.operation) > 1);
         if let Some(instance) = instances.get(id) {
             return Ok(instance.clone());
         }
@@ -76,6 +77,29 @@ impl Host {
             let child = instance.current().filter(|child| child.generation() == generation)?;
             Some((instance.clone(), child))
         })
+    }
+
+    /// Control reads and writes share the existing native instance lifecycle lock.
+    /// Absence is dormant, not a new owner; a replacement generation or another
+    /// profile is always a conflict. The caller must already have verified its
+    /// saved session owner before treating dormancy as a deferred preference.
+    pub(crate) async fn lock_controls(&self, runtime: &str, generation: u64, profile: &str)
+        -> io::Result<(OwnedMutexGuard<()>, bool)>
+    {
+        let instance = self.instance(runtime)?;
+        let guard = instance.operation.clone().lock_owned().await;
+        if *self.shutdown.borrow() {
+            return Err(io::Error::other("Bridge is stopping"));
+        }
+        if self.by_generation(generation).is_some_and(|(slot,_)|!Arc::ptr_eq(&slot,&instance)) {
+            return Err(stale_binding());
+        }
+        let live = match instance.current() {
+            None => false,
+            Some(child) if child.generation() == generation && child.profile() == profile => child.is_running_fast(),
+            Some(_) => return Err(stale_binding()),
+        };
+        Ok((guard, live))
     }
 
     async fn bind(&self, id: &str, plan: LaunchPlan, restart: bool) -> io::Result<Value> {

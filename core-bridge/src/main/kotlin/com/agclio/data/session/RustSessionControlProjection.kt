@@ -120,14 +120,45 @@ internal fun SessionSnapshot.pendingCodexModel(): String? =
         (((nativeExt as? JsonObject)?.get("pendingConfig") as? JsonObject)?.get("model") as? JsonPrimitive)?.contentOrNull
     else null
 
+/** Native requirements use kebab-case; the observed sandbox policy type uses camelCase. */
+private fun codexSandboxMode(value: JsonElement?): String? {
+    val raw = ((value as? JsonObject)?.get("type") ?: value) as? JsonPrimitive
+    return when (raw?.contentOrNull) {
+        "readOnly", "read-only" -> "read-only"
+        "workspaceWrite", "workspace-write" -> "workspace-write"
+        "dangerFullAccess", "danger-full-access" -> "danger-full-access"
+        else -> raw?.contentOrNull
+    }
+}
+
 private fun SessionSnapshot.projectCodexPendingControl(option: ConfigOption): AgentControl {
     val control=option.toAgentControl()
-    if(option.id!="model" && option.id!="effort") return control
-    val pending=(nativeExt as? JsonObject)?.get("pendingConfig") as? JsonObject ?: return control
-    val value=(pending[option.id] ?: if(option.id=="effort")pending["reasoningEffort"] else null) ?: return control
-    val target=control.choices.firstOrNull { option.nativeComposerChoiceValue(it.id)==value }?.id
-        ?: (value as? JsonPrimitive)?.contentOrNull ?: return control
-    return control.copy(transition=AgentControlTransition(target,AgentControlWriteState.PreparedForNextTurn))
+    fun choice(value: JsonElement, sandbox: Boolean = false): String? =
+        control.choices.firstOrNull { row ->
+            val native = option.nativeComposerChoiceValue(row.id)
+            native == value || (sandbox && codexSandboxMode(value)?.let { it == codexSandboxMode(native) } == true)
+        }?.id
+    // Preserve confirmed native settings, including policies stored before
+    // catalog choices were canonicalized. Do not infer a selection from intent.
+    val observed = if (option.id == "sandboxMode") control.copy(
+        selectedId = choice(option.value, sandbox = true) ?: control.selectedId
+    ) else control
+    val pending=(nativeExt as? JsonObject)?.get("pendingConfig") as? JsonObject ?: return observed
+    val value = when (option.id) {
+        "model" -> pending["model"]
+        "effort" -> pending["effort"] ?: pending["reasoningEffort"]
+        "collaborationMode" -> (pending["collaborationMode"] as? JsonObject)?.get("mode")
+        "permissionProfile" -> pending["permissions"]
+        "sandboxMode" -> pending["sandboxPolicy"] ?: pending["sandboxMode"] ?: pending["sandbox"]
+        "approvalPolicy" -> pending["approvalPolicy"]
+        "serviceTier" -> pending["serviceTier"]
+        "approvalsReviewer" -> pending["approvalsReviewer"]
+        else -> null
+    } ?: return observed
+    val target = choice(value, sandbox = option.id == "sandboxMode")
+        ?: (if (option.id == "sandboxMode") codexSandboxMode(value) else (value as? JsonPrimitive)?.contentOrNull)
+        ?: return observed
+    return observed.copy(transition=AgentControlTransition(target,AgentControlWriteState.PreparedForNextTurn))
 }
 
 internal fun SessionSnapshot.projectChatControls(

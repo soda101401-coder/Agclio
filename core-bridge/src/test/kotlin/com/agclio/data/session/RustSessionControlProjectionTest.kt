@@ -205,4 +205,31 @@ class RustSessionControlProjectionTest {
         assertEquals(com.agclio.data.agent.AgentControlWriteState.PreparedForNextTurn,effort.transition?.state)
         assertEquals("new",snap.pendingCodexModel())
     }
+    @Test fun codexOfflinePlanAndNamedPermissionRetainObservedValues() {
+        val snap=runningSnapshot(ProviderId.CODEX,nativeExt=kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"pendingConfig":{"collaborationMode":{"mode":"plan"},"permissions":":workspace"}}"""
+        )).copy(configOptions=listOf(
+            ConfigOption(id="collaborationMode",category="mode",label="Mode",value=JsonPrimitive("default"),choices=listOf(JsonPrimitive("default"),JsonPrimitive("plan"))),
+            ConfigOption(id="permissionProfile",category="permission",label="Permission",value=JsonPrimitive(":read-only"),choices=listOf(JsonPrimitive(":read-only"),JsonPrimitive(":workspace")))
+        ))
+        val controls=snap.projectChatControls(AgentConnection.READY,emptyList(),"m").options
+        assertEquals("default",controls.single{it.id=="collaborationMode"}.selectedId)
+        assertEquals("plan",controls.single{it.id=="collaborationMode"}.transition?.targetId)
+        assertEquals(":read-only",controls.single{it.id=="permissionProfile"}.selectedId)
+        assertEquals(":workspace",controls.single{it.id=="permissionProfile"}.transition?.targetId)
+        controls.forEach { assertEquals(com.agclio.data.agent.AgentControlWriteState.PreparedForNextTurn,it.transition?.state) }
+    }
+
+    @Test fun codexObservedAndPendingSandboxMatchNativeKebabCaseChoices() {
+        val snap=runningSnapshot(ProviderId.CODEX,nativeExt=kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"pendingConfig":{"sandboxPolicy":{"type":"dangerFullAccess"}}}"""
+        )).copy(configOptions=listOf(
+            ConfigOption(id="sandboxMode",category="permission",label="Sandbox",value=JsonPrimitive("workspaceWrite"),choices=listOf(JsonPrimitive("read-only"),JsonPrimitive("workspace-write"),JsonPrimitive("danger-full-access")))
+        ))
+        val control=snap.projectChatControls(AgentConnection.READY,emptyList(),"m").options.single()
+        assertEquals("workspace-write",control.selectedId)
+        assertEquals("danger-full-access",control.transition?.targetId)
+        assertEquals(com.agclio.data.agent.AgentControlWriteState.PreparedForNextTurn,control.transition?.state)
+    }
+
 }

@@ -1,4 +1,5 @@
 use super::*;
+use super::super::codex_projection::merge_config_options_fenced;
 
 #[path = "codex_auth_action.rs"]
 mod auth_action;
@@ -87,31 +88,47 @@ impl CodexDriver {
         }
     }
 
-    fn stage_offline_config(&self, key: &SessionKey, normalized: &Value) -> Value {
-        let mut pending = self
-            .store
-            .snapshot(key)
-            .and_then(|s| s.native_ext.get("pendingConfig").cloned())
-            .and_then(|v| v.as_object().cloned())
-            .unwrap_or_default();
+    fn stage_offline_config(&self, key: &SessionKey, normalized: &Value, owner: Option<(&str,u64)>) -> Result<Value,DriverError> {
+        let snapshot = self.store.snapshot(key).ok_or_else(||DriverError::unavailable("Codex session is not ready"))?;
+        let before = snapshot.native_ext["pendingConfig"].clone();
+        let mut pending = before.as_object().cloned().unwrap_or_default();
         if let Some(obj) = normalized.as_object() {
+            // Native profiles and direct sandbox policies are alternative settings.
+            // An older pending profile must not be replayed over a newer sandbox choice.
+            if obj.contains_key("permissions") {
+                pending.remove("sandboxPolicy");
+                pending.remove("sandbox");
+                pending.remove("sandboxMode");
+            } else if obj.contains_key("sandboxPolicy") || obj.contains_key("sandbox") || obj.contains_key("sandboxMode") {
+                pending.remove("permissions");
+            }
             for (k, v) in obj {
-                if k == "threadId" {
-                    continue;
-                }
-                pending.insert(k.clone(), v.clone());
+                if k != "threadId" { pending.insert(k.clone(), v.clone()); }
             }
         }
         let merged = Value::Object(pending);
-        // These two controls are user intent until the native settings receipt.
-        merge_config_options(&self.store,key,extract_config_options(&merged).into_iter().filter(|o|!matches!(o.id.as_str(),"model"|"effort")).collect());
-        self.store.apply_delta(
+        // NativeExtPatched uses JSON merge-patch, so removals need explicit tombstones.
+        let mut patch = merged.as_object().cloned().unwrap_or_default();
+        for field in before.as_object().into_iter().flat_map(|o|o.keys()) {
+            if !patch.contains_key(field) { patch.insert(field.clone(), Value::Null); }
+        }
+        // Every deferred choice is only intent; keep the last observed settings.
+        self.store.apply_delta_if(
             key,
-            SessionDelta::NativeExtPatched {
-                patch: json!({ "pendingConfig": merged.clone() }),
-            },
-        );
-        merged
+            SessionDelta::NativeExtPatched { patch: json!({ "pendingConfig": patch }) },
+            |s|s.is_some_and(|s|s.native_ext["pendingConfig"]==before &&
+                owner.is_none_or(|(runtime,generation)|s.native_ext["codexOwner"]["runtimeId"].as_str()==Some(runtime)&&s.native_ext["codexOwner"]["generation"].as_u64()==Some(generation))),
+        ).ok_or_else(||DriverError::conflict("Codex session controls changed before preparation"))?;
+        Ok(merged)
+    }
+
+    async fn lock_control_binding(&self, ctx:&DriverContext)
+        -> Result<Option<(tokio::sync::OwnedMutexGuard<()>,bool)>,DriverError> {
+        let CodexSource::Hosted(host)=&self.source else{return Ok(None)};
+        let runtime=ctx.runtime_selection().ok_or_else(||DriverError::conflict("Codex control runtime is not established"))?;
+        let generation=ctx.codex_generation.ok_or_else(||DriverError::conflict("Codex control generation is not established"))?;
+        host.lock_controls(runtime,generation,&ctx.profile).await.map(Some).map_err(|err|
+            if err.kind()==std::io::ErrorKind::InvalidInput {DriverError::conflict(err.to_string())} else {DriverError::unavailable(err.to_string())})
     }
 
     async fn flush_pending_config(
@@ -232,8 +249,11 @@ impl ProviderDriver for CodexDriver {
     fn control_catalog<'a>(&'a self, ctx: &'a DriverContext, key: Option<&'a SessionKey>, cwd: Option<&'a str>) -> BoxFuture<'a, Result<crate::session_runtime::types::ProviderControlCatalog,DriverError>> {
         Box::pin(async move {
             use crate::session_runtime::types::{ConfigOption,ProviderControlCatalog};
-            let mut scoped=if let Some(key)=key{self.session_context(ctx,key,false)?}else{self.ready_provider_context(ctx,true).await?};
-            if key.is_some() && matches!(&self.source,CodexSource::Hosted(_)){scoped.codex_generation=Some(self.resolve_codex(&scoped)?.generation());}
+            let scoped=if let Some(key)=key{self.session_context(ctx,key,false)?}else{self.ready_provider_context(ctx,true).await?};
+            let binding = self.lock_control_binding(&scoped).await?;
+            if binding.as_ref().is_some_and(|(_,live)|!*live) {
+                return Err(DriverError::unavailable("Codex native controls are not currently live"));
+            }
             let (model_provider, native_cwd)=if let Some(key)=key {
                 let reply=self.rpc(&scoped,"thread/read",json!({"threadId":key.conversation_id}),Duration::from_secs(30)).await?;
                 let r=extract_rpc_result(&reply)?;
@@ -310,6 +330,7 @@ impl ProviderDriver for CodexDriver {
                 if let Some(tier_choices)=tiers_by_model.get(model_id).and_then(Value::as_array){if !tier_choices.is_empty(){bound.push(option("serviceTier","speed","Speed",Value::Null,tier_choices.clone()));}}
                 model_bound_controls.insert(model_id.to_owned(),bound);
             }
+            if binding.is_some() { self.resolve_codex(&scoped)?; }
             Ok(ProviderControlCatalog{provider:ProviderId::Codex,config_options:opts,native_ext:json!({"models":models,"modes":modes,"permissionProfiles":profiles,"serviceTiersByModel":tiers_by_model,"chatDefaults":self.chat_defaults(&scoped).ok(),"diagnostics":errors}),model_bound_controls,model_control_meta})
         })
     }
@@ -934,6 +955,8 @@ impl ProviderDriver for CodexDriver {
         Box::pin(async move {
             let scoped = self.session_context(ctx, key, false)?;
             let ctx = &scoped;
+            let binding = self.lock_control_binding(ctx).await?;
+            let owner = binding.as_ref().and_then(|_|ctx.runtime_selection().zip(ctx.codex_generation));
             let patch=if let Some(id)=patch["configId"].as_str(){
                 let value=patch.get("value").cloned().ok_or_else(||DriverError::bad_request("Configuration value is missing"))?;
                 match id {
@@ -957,6 +980,13 @@ impl ProviderDriver for CodexDriver {
             if super::team::turn_denies_team(&normalized) { self.note_team_turn_policy(ctx, key, &normalized); }
             if let Some(cwd)=normalized.get("cwd"){if cwd.as_str().is_none_or(|s|s.trim().is_empty()||s.chars().any(char::is_control)){return Err(DriverError::bad_request("Invalid Codex working directory"));}}
             normalized["threadId"] = json!(key.conversation_id);
+            if binding.as_ref().is_some_and(|(_,live)|!*live) {
+                if normalized.get("cwd").is_some() || ctx.owner_pinned() {
+                    return Err(DriverError::unavailable("Codex native session is not currently live"));
+                }
+                let pending = self.stage_offline_config(key, &normalized, owner)?;
+                return Ok(json!({"success":true,"deferred":true,"appliedWhen":"next_wake","pendingConfig":pending}));
+            }
             let reply = match self
                 .rpc(
                     ctx,
@@ -968,7 +998,7 @@ impl ProviderDriver for CodexDriver {
             {
                 Ok(r) => r,
                 Err(err) if err.status == axum::http::StatusCode::SERVICE_UNAVAILABLE && normalized.get("cwd").is_none() => {
-                    let pending = self.stage_offline_config(key, &normalized);
+                    let pending = self.stage_offline_config(key, &normalized, owner)?;
                     return Ok(json!({
                         "success": true,
                         "deferred": true,
@@ -989,7 +1019,7 @@ impl ProviderDriver for CodexDriver {
             }
             // Current Codex returns {} and publishes actual settings via the
             // native event. Older servers may include an observed threadSettings.
-            merge_config_options(&self.store, key, extract_config_options(&result["threadSettings"]));
+            merge_config_options_fenced(&self.store, key, extract_config_options(&result["threadSettings"]), owner);
             Ok(reply)
         })
     }
@@ -1290,13 +1320,50 @@ mod permission_catalog_cwd_tests {
 #[cfg(test)]
 mod offline_control_receipt_tests {
     use super::*;
+    #[tokio::test]
+    async fn sleeping_native_owner_keeps_last_observation_and_prepares_controls() {
+        let file=tempfile::NamedTempFile::new().unwrap();
+        let (_shutdown, rx)=tokio::sync::watch::channel(false);
+        let (_,host)=crate::codex_host::routes::<()>(file.path().to_owned(),rx,None).unwrap();
+        let store=SessionStore::new();
+        let key=SessionKey::validated("default",ProviderId::Codex,"sleeping-control").unwrap();
+        let driver=CodexDriver::new(CodexSource::Hosted(host),store.clone());
+        merge_config_options(&store,&key,extract_config_options(&json!({
+            "model":"model-a","effort":"low","collaborationMode":{"mode":"default"},
+            "activePermissionProfile":{"id":":read-only"},"sandboxPolicy":{"type":"readOnly"}
+        })));
+        store.apply_delta(&key,SessionDelta::NativeExtPatched{patch:json!({
+            "codexOwner":{"runtimeId":"runtime-a","generation":41}
+        })});
+        let ctx=DriverContext{profile:"default".into(),runtime_id:Some("runtime-a".into()),..Default::default()};
+        let plan=driver.set_config(&ctx,&key,json!({"configId":"collaborationMode","value":"plan"})).await.unwrap();
+        let access=driver.set_config(&ctx,&key,json!({"configId":"permissionProfile","value":":workspace"})).await.unwrap();
+        assert_eq!(plan["deferred"],true);
+        assert_eq!(access["deferred"],true);
+        let snap=store.snapshot(&key).unwrap();
+        assert_eq!(snap.config_options.iter().find(|o|o.id=="collaborationMode").unwrap().value,"default");
+        assert_eq!(snap.config_options.iter().find(|o|o.id=="permissionProfile").unwrap().value,":read-only");
+        assert_eq!(snap.native_ext["pendingConfig"]["collaborationMode"]["mode"],"plan");
+        assert_eq!(snap.native_ext["pendingConfig"]["permissions"],":workspace");
+        let foreign=DriverContext{runtime_id:Some("runtime-b".into()),..ctx.clone()};
+        assert!(driver.set_config(&foreign,&key,json!({"configId":"collaborationMode","value":"default"})).await.is_err());
+        let stale=DriverContext{codex_generation:Some(40),..ctx};
+        assert!(driver.set_config(&stale,&key,json!({"configId":"collaborationMode","value":"default"})).await.is_err());
+        assert_eq!(store.snapshot(&key).unwrap().native_ext["pendingConfig"],snap.native_ext["pendingConfig"]);
+        let sandbox=DriverContext{profile:"default".into(),runtime_id:Some("runtime-a".into()),..Default::default()};
+        driver.set_config(&sandbox,&key,json!({"configId":"sandboxMode","value":"workspace-write"})).await.unwrap();
+        let pending=store.snapshot(&key).unwrap().native_ext["pendingConfig"].clone();
+        assert!(pending.get("permissions").is_none());
+        assert_eq!(pending["sandboxPolicy"]["type"],"workspaceWrite");
+    }
+
     #[test]
     fn offline_model_and_effort_stay_pending_until_native_observed() {
         let store=SessionStore::new();
         let key=SessionKey::validated("default",ProviderId::Codex,"offline-config").unwrap();
         let driver=CodexDriver::new(CodexSource::Mock(Arc::new(|_,_|panic!("offline staging must not send RPC")),None),store.clone());
         merge_config_options(&store,&key,extract_config_options(&json!({"model":"old","effort":"medium"})));
-        let pending=driver.stage_offline_config(&key,&json!({"threadId":"offline-config","model":"new","effort":"high"}));
+        let pending=driver.stage_offline_config(&key,&json!({"threadId":"offline-config","model":"new","effort":"high"}),None).unwrap();
         let snap=store.snapshot(&key).unwrap();
         assert_eq!(snap.config_options.iter().find(|o|o.id=="model").unwrap().value,"old");
         assert_eq!(snap.config_options.iter().find(|o|o.id=="effort").unwrap().value,"medium");

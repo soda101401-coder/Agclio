@@ -62,7 +62,13 @@ internal fun composerControlStatus(transition: AgentControlTransition?, options:
         AgentControlWriteState.PreparedForNextTurn -> target?.let {
             stringResource(R.string.composer_control_next_value, it)
         } ?: stringResource(R.string.composer_applies_on_send)
-        is AgentControlWriteState.Rejected -> state.reason ?: stringResource(R.string.composer_control_rejected)
+        is AgentControlWriteState.Rejected -> when (state.reason) {
+            "Codex binding changed before stop",
+            "Codex binding changed; reconnect before retrying",
+            "Reopen the Codex session before dispatching",
+            "Codex session controls changed before preparation" -> stringResource(R.string.composer_codex_service)
+            else -> state.reason ?: stringResource(R.string.composer_control_rejected)
+        }
         AgentControlWriteState.Accepted, null -> null
     }
 }
