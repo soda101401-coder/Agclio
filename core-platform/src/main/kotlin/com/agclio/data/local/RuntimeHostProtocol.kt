@@ -119,7 +119,10 @@ data class RuntimeHostSession(
     val cols: Int = 80,
     val startedAt: Long = System.currentTimeMillis(),
     val packageAction: String? = null,
-    val packageName: String? = null
+    val packageName: String? = null,
+    val runOwned: Boolean = false,
+    val runProfile: String? = null,
+    val finishedAt: Long? = null
 ) : Serializable
 
 data class RuntimeHostSnapshot(

@@ -64,6 +64,8 @@ private class RunPanelPrefs(context: Context) {
  */
 @Composable
 fun RunScreen(isVisible: Boolean, onClose: () -> Unit, onSendToChat: () -> Unit, onInstallRuntime: (() -> Unit)? = null, designTarget: () -> com.agclio.data.webpreview.DesignTarget? = { null }, designTargetStillSelected:(com.agclio.data.webpreview.DesignTarget)->Boolean={false}) {
+    val context = LocalContext.current
+    LaunchedEffect(context, isVisible) { if (isVisible) RunManager.refresh(context) else RunManager.initialize(context) }
     val runs by RunManager.runs.collectAsStateWithLifecycle()
     // Full-screen Back belongs to the retained-route navigation host (M11).
     // results that finish while the screen is in front are seen already (no bubble for them later)
@@ -77,6 +79,8 @@ fun RunScreen(isVisible: Boolean, onClose: () -> Unit, onSendToChat: () -> Unit,
  */
 @Composable
 fun RunBubbleHost(isRunScreen: Boolean) {
+    val context = LocalContext.current
+    LaunchedEffect(context) { RunManager.initialize(context) }
     val runs by RunManager.runs.collectAsStateWithLifecycle()
     val seen by RunPanel.seen.collectAsStateWithLifecycle()
     val anyRunning = runs.any { it.status == RunStatus.RUNNING }

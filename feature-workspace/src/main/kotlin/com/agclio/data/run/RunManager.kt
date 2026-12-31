@@ -6,6 +6,16 @@ import com.termux.terminal.TerminalBuffer
 import com.agclio.data.ide.shellQuote
 import com.agclio.data.local.LocalPtySession
 import com.agclio.data.local.RustPublicServices
+import com.agclio.data.local.RunProcessHost
+import com.agclio.data.local.RuntimeHostSnapshot
+import com.agclio.data.local.RuntimeHostPhase
+import com.agclio.data.local.AgentPersistentStorage
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
 import com.agclio.data.preferences.AuthPreferences
 import com.agclio.data.preferences.SshConnectionSettings
 import com.agclio.data.webpreview.DesignTarget
@@ -20,12 +30,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-enum class RunStatus { RUNNING, SUCCEEDED, FAILED, STOPPED }
+enum class RunStatus { RUNNING, SUCCEEDED, FAILED, STOPPED, UNKNOWN }
 
 /** One command started from the Run panel or the IDE's Run button. Restarting keeps the id, with a new session. */
 data class RunEntry(
@@ -33,7 +42,7 @@ data class RunEntry(
     val name: String,
     val command: String,
     val folder: String,
-    val session: LocalPtySession,
+    val session: LocalPtySession?,
     val status: RunStatus = RunStatus.RUNNING,
     val exitCode: Int? = null,
     val startedAt: Long = System.currentTimeMillis(),
@@ -43,10 +52,17 @@ data class RunEntry(
     /** Remote runs: the tmux session on the server the command runs in. */
     val tmuxName: String? = null,
     val previewBinding: WebPreviewBinding? = null,
+    val attemptId: String = UUID.randomUUID().toString(),
+    val owner: String = "",
+    val hostTicket: RunProcessHost.Ticket? = null,
+    val executionId: String? = session?.executionId,
+    val editorWorkspaceKey: String? = null,
+    val resultSeen: Boolean = false,
 ) {
     fun previewSource(url: String): WebPreviewSource? {
         val binding = previewBinding ?: return null
-        val initialSession = session
+        val initialSession = session ?: return null
+        if (initialSession.runtime?.id != binding.target.runtimeId || initialSession.workingDirectory != binding.target.cwd || !binding.isCurrent()) return null
         return WebPreviewSource(binding, id, url) {
             RunManager.find(id)?.let { live ->
                 live.session === initialSession && live.status == RunStatus.RUNNING &&
@@ -72,6 +88,13 @@ object RunManager {
     private val _runs = MutableStateFlow<List<RunEntry>>(emptyList())
     val runs: StateFlow<List<RunEntry>> = _runs.asStateFlow()
 
+    private val all = MutableStateFlow<List<RunEntry>>(emptyList())
+    private val storeLock = Mutex()
+    private var store: RunRecords? = null
+    private var initialized: CompletableDeferred<Unit>? = null
+    private var selectedOwner: String? = null
+    private val changing = mutableSetOf<String>()
+
     private val watchers = ConcurrentHashMap<String, Job>()
     private val stopRequested = ConcurrentHashMap.newKeySet<String>()
 
@@ -81,7 +104,7 @@ object RunManager {
 
     init {
         scope.launch {
-            _runs.collect { list -> syncWakeLock(list.any { it.status == RunStatus.RUNNING }) }
+            all.collect { list -> syncWakeLock(list.any { it.hostTicket == null && it.status == RunStatus.RUNNING }) }
         }
     }
 
@@ -101,100 +124,272 @@ object RunManager {
         }
     }
 
-    fun find(id: String): RunEntry? = _runs.value.find { it.id == id }
+    /** Start loading host-owned records off Main; no command is replayed. */
+    fun initialize(context: Context) {
+        if (initialized != null) return
+        val app = context.applicationContext
+        appContext = app
+        val ready = CompletableDeferred<Unit>()
+        initialized = ready
+        scope.launch {
+            try {
+                val records = RunRecords(app)
+                all.value = withContext(Dispatchers.IO) { records.read() }
+                RunPanel.restoreSeen(all.value)
+                store = records
+                selectedOwner = runOwner(app)
+                publish()
+                ready.complete(Unit)
+                // Earlier direct supervised runs can contribute a true exit, not a live attach.
+                for (row in all.value.filter { it.hostTicket == null && it.status == RunStatus.UNKNOWN && it.executionId != null }) {
+                    val exit = RunProcessHost.previousDirectExit(app, checkNotNull(row.executionId)) ?: continue
+                    val status = when (exit.phase) {
+                        com.agclio.data.local.RuntimeExecutionPhase.CANCELLED -> RunStatus.STOPPED
+                        com.agclio.data.local.RuntimeExecutionPhase.EXITED -> if (exit.exitCode == 0) RunStatus.SUCCEEDED else RunStatus.FAILED
+                        com.agclio.data.local.RuntimeExecutionPhase.FAILED -> RunStatus.FAILED
+                        else -> continue
+                    }
+                    replace(all.value.map { if (it.id == row.id && it.attemptId == row.attemptId && it.status == RunStatus.UNKNOWN)
+                        it.copy(status = status, exitCode = exit.exitCode, resultSeen = false) else it })
+                    persistLater()
+                }
+                val auth = AuthPreferences.getInstance(app)
+                launch {
+                    combine(AgentPersistentStorage.observeActiveProfile(app), auth.observeRemoteMode(),
+                        auth.observeBridgeEndpoints(), auth.observeRemoteRequestHeaders(), auth.sshSettings) { _, _, _, _, _ -> runOwner(app) }
+                        .collect { owner ->
+                            selectedOwner = owner
+                            publish()
+                            reconcile(app, RunProcessHost.snapshots.value)
+                        }
+                }
+                launch {
+                    RunProcessHost.snapshots.collect { observed -> reconcile(app, observed) }
+                }
+                if (all.value.any { it.hostTicket != null && it.status == RunStatus.UNKNOWN }) {
+                    runCatching { RunProcessHost.connect(app) }
+                }
+            } catch (cancelled: CancellationException) { ready.cancel(); throw cancelled }
+            catch (failure: Exception) {
+                Log.w(TAG, "Run records could not be restored", failure)
+                ready.completeExceptionally(failure)
+            }
+        }
+    }
+
+    suspend fun refresh(context: Context) {
+        initialize(context)
+        try { checkNotNull(initialized).await() }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { return }
+        if (_runs.value.any { it.hostTicket != null && it.status == RunStatus.UNKNOWN })
+            runCatching { RunProcessHost.connect(context.applicationContext) }
+        reconcile(context.applicationContext, RunProcessHost.snapshots.value)
+    }
+
+    private fun publish() { _runs.value = all.value.filter { selectedOwner != null && it.owner == selectedOwner } }
+    private fun replace(rows: List<RunEntry>) { all.value = rows; publish() }
+
+    private suspend fun persist() = withContext(Dispatchers.IO) {
+        storeLock.withLock { store?.write(all.value) }
+    }
+    private fun persistLater() {
+        scope.launch { runCatching { persist() }.onFailure { Log.w(TAG, "Run record write failed", it) } }
+    }
+
+    private suspend fun reconcile(app: Context, snapshot: RuntimeHostSnapshot?) {
+        for (old in all.value.filter { it.hostTicket != null && it.status in setOf(RunStatus.RUNNING, RunStatus.UNKNOWN) }) {
+            val receipt = RunProcessHost.receipt(app, checkNotNull(old.hostTicket), snapshot)
+            val current = all.value.firstOrNull { it.id == old.id && it.attemptId == old.attemptId &&
+                it.status in setOf(RunStatus.RUNNING, RunStatus.UNKNOWN) } ?: continue
+            if (snapshot != RunProcessHost.snapshots.value) continue
+            var next = current.projectReceipt(receipt, snapshot?.generation)
+            // The UI must not attach to a stale generation or another user's scope.
+            if (next.status != RunStatus.UNKNOWN && next.session == null && next.owner == selectedOwner &&
+                next.owner == runOwner(app) && receipt != null && snapshot?.generation == next.hostTicket?.generation) {
+                next = next.copy(session = runCatching { RunProcessHost.attach(app, checkNotNull(next.hostTicket),
+                    receipt, next.folder, next.name) }.getOrNull())
+            }
+            if (next != current) {
+                replace(all.value.map { if (it.id == next.id && it.attemptId == next.attemptId) next else it })
+                persistLater()
+            }
+        }
+    }
+
+    fun find(id: String): RunEntry? = _runs.value.find { it.id == id && appContext?.let(::runOwner) == it.owner }
 
     suspend fun start(
         context: Context, name: String, command: String, folder: String, origin: String = "panel",
         designTarget: DesignTarget? = null,
+        editorWorkspaceKey: String? = null,
     ): RunEntry {
-        appContext = context.applicationContext
+        initialize(context)
+        checkNotNull(initialized).await()
+        val app = context.applicationContext
         val id = UUID.randomUUID().toString()
-        val binding = designTarget?.let(WebPreviewBinding::capture)
-        val sshSettings = readRunSshSettings(context.applicationContext)
-        val (session, tmux) = createSession(context.applicationContext, id, name, command, folder, sshSettings)
-        val owner = binding?.takeIf {
-            tmux == null && session.runtime?.id == it.target.runtimeId &&
-                session.workingDirectory == it.target.cwd && it.isCurrent()
+        changing.add(id)
+        try { return launchAttempt(app, id, name, command, folder, origin, designTarget?.let(WebPreviewBinding::capture), editorWorkspaceKey) }
+        finally { changing.remove(id) }
+    }
+
+    private suspend fun launchAttempt(
+        app: Context, id: String, name: String, command: String, folder: String, origin: String,
+        binding: WebPreviewBinding?, editorWorkspaceKey: String?,
+    ): RunEntry {
+        val owner = checkNotNull(runOwner(app)) { "Run profile unavailable" }
+        val attempt = UUID.randomUUID().toString()
+        val sshSettings = readRunSshSettings(app)
+        val profile = checkNotNull(AgentPersistentStorage.activeProfileOrNull(app)) { "Run profile unavailable" }
+        val ticket = if (sshSettings == null && RunProcessHost.supported(app)) RunProcessHost.prepare(app, attempt, profile) else null
+        check(owner == runOwner(app)) { "Run owner changed before launch" }
+        selectedOwner = owner
+        val previous = all.value.firstOrNull { it.id == id }
+        check(previous?.hostTicket == null || previous.hostTicket.runtimeId == ticket?.runtimeId) { "Run runtime changed" }
+        val entry = RunEntry(id, name, command, folder, null, RunStatus.UNKNOWN,
+            origin = origin, previewBinding = binding, attemptId = attempt, owner = owner, hostTicket = ticket, editorWorkspaceKey = editorWorkspaceKey)
+        replace(all.value.filterNot { it.id == id } + entry)
+        try {
+            // Persist exact attempt before admission. A crash never submits the command again.
+            persist()
+        } catch (failure: Exception) {
+            replace(all.value.filterNot { it.id == id && it.attemptId == attempt } + listOfNotNull(previous))
+            throw failure
         }
-        val entry = RunEntry(id = id, name = name, command = command, folder = folder, session = session,
-            origin = origin, tmuxName = tmux, previewBinding = owner)
-        _runs.update { it + entry }
-        watch(entry)
-        return entry
+        check(owner == runOwner(app)) { "Run owner changed before launch" }
+        val result = if (ticket != null) {
+            val header = "printf '\\033[1;32m▶ %s\\033[0m\\n' ${shellQuote(command)}"
+            val receipt = RunProcessHost.launch(app, ticket, folder.takeIf(String::isNotBlank), "$header\n$command")
+            val observed = entry.projectReceipt(receipt, RunProcessHost.snapshots.value?.generation)
+            observed.copy(session = all.value.firstOrNull { it.id == id && it.attemptId == attempt }?.session
+                ?: receipt?.takeIf { owner == runOwner(app) }?.let { RunProcessHost.attach(app, ticket, it, folder, name) })
+        } else {
+            val (session, tmux) = createSession(app, attempt, name, command, folder, sshSettings)
+            entry.copy(session = session, tmuxName = tmux, status = RunStatus.RUNNING, executionId = session.executionId)
+        }
+        val live = all.value.firstOrNull { it.id == id && it.attemptId == attempt }
+        if (live == null) {
+            result.session?.close()
+            return result.copy(status = RunStatus.UNKNOWN)
+        }
+        // A very fast native exit or earlier subscription can already have projected a later receipt.
+        val projected = if (live.status != RunStatus.UNKNOWN && ticket != null) live.copy(session = live.session ?: result.session)
+            else result
+        if (result.session != null && projected.session !== result.session) result.session.close()
+        replace(all.value.map { if (it.id == id && it.attemptId == attempt) projected else it })
+        if (ticket == null && projected.session != null) watch(projected)
+        persistLater()
+        return projected
     }
 
-    /** Runs the same command again in the same tab (stops the old process first if it still runs). */
+    /** Explicit restart; unknown/live old attempts are never silently duplicated. */
     suspend fun restart(context: Context, id: String) {
-        val selected = find(id) ?: return
-        val sshSettings = readRunSshSettings(context.applicationContext)
-        val old = find(id)?.takeIf { it.session === selected.session } ?: return
-        watchers.remove(id)?.cancel()
-        if (old.status == RunStatus.RUNNING) kill(old)
-        stopRequested.remove(id)
-        val (session, tmux) = createSession(context.applicationContext, id, old.name, old.command, old.folder, sshSettings)
-        val fresh = old.copy(
-            session = session, tmuxName = tmux, status = RunStatus.RUNNING, exitCode = null,
-            startedAt = System.currentTimeMillis(), finishedAt = null,
-            previewBinding = old.previewBinding?.takeIf {
-                tmux == null && session.runtime?.id == it.target.runtimeId &&
-                    session.workingDirectory == it.target.cwd && it.isCurrent()
-            },
-        )
-        _runs.update { list -> list.map { if (it.id == id) fresh else it } }
-        watch(fresh)
+        val old = find(id) ?: return
+        if (!changing.add(id)) return
+        try {
+            if (old.status == RunStatus.RUNNING || old.status == RunStatus.UNKNOWN && old.hostTicket?.generation == RunProcessHost.snapshots.value?.generation && old.hostTicket != null) {
+                if (old.hostTicket != null) {
+                    check(RunProcessHost.stop(context, old.hostTicket)) { "Previous run stop not confirmed" }
+                    reconcile(context, RunProcessHost.snapshots.value)
+                } else {
+                    if (old.status == RunStatus.UNKNOWN) return
+                    kill(old)
+                    val session = old.session ?: return
+                    if (kotlinx.coroutines.withTimeoutOrNull(15_000) { session.isExited.first { it } } != true) return
+                }
+            }
+            if (find(id)?.attemptId != old.attemptId) return
+            watchers.remove(id)?.cancel()
+            old.session?.close()
+            stopRequested.remove(old.attemptId)
+            launchAttempt(context.applicationContext, id, old.name, old.command, old.folder, old.origin, old.previewBinding, old.editorWorkspaceKey)
+        } finally { changing.remove(id) }
     }
 
-    /** Ctrl+C first (Flutter, Metro and Gradle stop cleanly on it); whatever still runs after 2.5 s is killed. */
+    /** Ctrl+C first; the host's actual terminal receipt decides final status. */
     fun stop(id: String) {
         val entry = find(id) ?: return
         if (entry.status != RunStatus.RUNNING) return
-        stopRequested.add(id)
-        runCatching { entry.session.write("\u0003") }
+        stopRequested.add(entry.attemptId)
+        runCatching { entry.session?.write("\u0003") }
         scope.launch {
             delay(2500)
-            val now = find(id)
-            if (now != null && now.session === entry.session && now.status == RunStatus.RUNNING) kill(now)
+            val now = all.value.firstOrNull { it.id == id && it.attemptId == entry.attemptId && it.status == RunStatus.RUNNING } ?: return@launch
+            if (now.hostTicket != null) {
+                appContext?.let { app ->
+                    runCatching { RunProcessHost.stop(app, now.hostTicket) }
+                    reconcile(app, RunProcessHost.snapshots.value)
+                }
+            } else if (find(id)?.attemptId == now.attemptId) kill(now)
         }
     }
 
-    /** Closes the tab: stops the process if it still runs and forgets the run. */
+    /** Forget only this tab; a hosted live run must confirm stop before being forgotten. */
     fun remove(id: String) {
         val entry = find(id) ?: return
-        watchers.remove(id)?.cancel()
-        if (entry.status == RunStatus.RUNNING) kill(entry, markStopped = false)
-        stopRequested.remove(id)
-        _runs.update { list -> list.filterNot { it.id == id } }
+        if (!changing.add(id)) return
+        scope.launch {
+            try {
+                if (entry.hostTicket != null && entry.status in setOf(RunStatus.RUNNING, RunStatus.UNKNOWN)) {
+                    val app = appContext ?: return@launch
+                    if (entry.status == RunStatus.RUNNING && !runCatching { RunProcessHost.stop(app, entry.hostTicket) }.getOrDefault(false))
+                        return@launch
+                    if (entry.status == RunStatus.UNKNOWN && RunProcessHost.snapshots.value?.generation == entry.hostTicket.generation &&
+                        !runCatching { RunProcessHost.stop(app, entry.hostTicket) }.getOrDefault(false)) return@launch
+                } else if (entry.status == RunStatus.RUNNING) {
+                    kill(entry)
+                    if (entry.tmuxName != null) return@launch // remote exit remains unknown until independently observed
+                    val session = entry.session ?: return@launch
+                    if (kotlinx.coroutines.withTimeoutOrNull(15_000) { session.isExited.first { it } } != true) return@launch
+                }
+                if (find(id)?.attemptId != entry.attemptId) return@launch
+                watchers.remove(id)?.cancel()
+                entry.session?.close()
+                stopRequested.remove(entry.attemptId)
+                replace(all.value.filterNot { it.id == id && it.attemptId == entry.attemptId })
+                persistLater()
+            } finally { changing.remove(id) }
+        }
+    }
+
+    internal fun markResultsSeen(ids: Set<String>) {
+        val next = all.value.map { row ->
+            if (!row.resultSeen && RunPanel.key(row) in ids && row.status != RunStatus.RUNNING) row.copy(resultSeen = true)
+            else row
+        }
+        if (next != all.value) { replace(next); persistLater() }
     }
 
     /** The last [maxLines] lines the run printed, for handing a failure to the chat. Call on the main thread. */
     fun recentOutput(id: String, maxLines: Int = 80): String {
         val entry = find(id) ?: return ""
         val lines = runCatching {
-            val emulator = entry.session.terminalSession.emulator ?: return@runCatching emptyList()
+            val emulator = entry.session?.terminalSession?.emulator ?: return@runCatching emptyList()
             recentRunOutputLines(emulator.screen, emulator.mColumns, emulator.mRows, maxLines)
         }.getOrDefault(emptyList())
         return lines.takeLast(maxLines).joinToString("\n")
     }
 
     private fun watch(entry: RunEntry) {
+        val session = entry.session ?: return
         watchers[entry.id] = scope.launch {
             if (entry.tmuxName != null) {
                 // The SSH side may not report the tmux session ending: also look for the exit marker on screen
-                while (!entry.session.isExited.value) {
-                    val code = markerOnScreen(entry.session)
+                while (!session.isExited.value) {
+                    val code = markerOnScreen(session)
                     if (code != null) {
                         finish(entry, code)
-                        runCatching { entry.session.close() }
-                        com.agclio.data.remote.RemoteServerManager.killTmuxSession(entry.tmuxName)
+                        runCatching { session.close() }
+                        if (find(entry.id)?.attemptId == entry.attemptId) com.agclio.data.remote.RemoteServerManager.killTmuxSession(entry.tmuxName)
                         return@launch
                     }
                     delay(1500)
                 }
-                finish(entry, markerOnScreen(entry.session))
-                com.agclio.data.remote.RemoteServerManager.killTmuxSession(entry.tmuxName)
+                finish(entry, markerOnScreen(session))
+                if (find(entry.id)?.attemptId == entry.attemptId) com.agclio.data.remote.RemoteServerManager.killTmuxSession(entry.tmuxName)
             } else {
-                entry.session.isExited.first { it }
-                val code = runCatching { entry.session.terminalSession.let { if (!it.isRunning) it.exitStatus else null } }.getOrNull()
+                session.isExited.first { it }
+                val code = runCatching { session.terminalSession.let { if (!it.isRunning) it.exitStatus else null } }.getOrNull()
                 finish(entry, code)
             }
         }
@@ -202,17 +397,17 @@ object RunManager {
 
     private fun finish(entry: RunEntry, code: Int?) {
         val status = when {
-            entry.id in stopRequested -> RunStatus.STOPPED
+            entry.attemptId in stopRequested && code != null -> RunStatus.STOPPED
             code == 0 -> RunStatus.SUCCEEDED
-            else -> RunStatus.FAILED
+            code != null -> RunStatus.FAILED
+            else -> RunStatus.UNKNOWN
         }
-        _runs.update { list ->
-            list.map {
-                if (it.id == entry.id && it.session === entry.session && it.status == RunStatus.RUNNING) {
-                    it.copy(status = status, exitCode = code, finishedAt = System.currentTimeMillis())
+        replace(all.value.map {
+                if (it.id == entry.id && it.attemptId == entry.attemptId && it.status == RunStatus.RUNNING) {
+                    it.copy(status = status, exitCode = code, resultSeen = false, finishedAt = System.currentTimeMillis().takeIf { code != null })
                 } else it
-            }
-        }
+            })
+        persistLater()
     }
 
     private fun markerOnScreen(session: LocalPtySession): Int? = runCatching {
@@ -225,14 +420,14 @@ object RunManager {
 
     private fun kill(entry: RunEntry, markStopped: Boolean = true) {
         if (entry.tmuxName != null) {
-            runCatching { entry.session.close() }
-            com.agclio.data.remote.RemoteServerManager.killTmuxSession(entry.tmuxName)
+            runCatching { entry.session?.close() }
+            if (find(entry.id)?.attemptId == entry.attemptId) com.agclio.data.remote.RemoteServerManager.killTmuxSession(entry.tmuxName)
         } else {
-            killTree(entry.session)
+            entry.session?.let(::killTree)
         }
         if (markStopped) {
-            stopRequested.add(entry.id)
-            finish(entry, null)
+            stopRequested.add(entry.attemptId)
+            if (entry.tmuxName != null) finish(entry, null)
         }
     }
 
@@ -308,7 +503,7 @@ object RunManager {
             context = context,
             forceShell = "bash",
             initialWorkingDir = dir,
-            initialCommand = "$cd$header\n$command",
+            initialCommand = "$header\n$command",
             execShellAfterCommand = false,
             showExitNotice = false
         )
@@ -352,11 +547,17 @@ object RunPanel {
     }
 
     fun markSeen() {
-        _seen.value = _seen.value + RunManager.runs.value.filter { it.status != RunStatus.RUNNING }.map(::key)
+        val shown = RunManager.runs.value.filter { it.status != RunStatus.RUNNING }.map(::key).toSet()
+        _seen.value = _seen.value + shown
+        RunManager.markResultsSeen(shown)
+    }
+
+    internal fun restoreSeen(rows: List<RunEntry>) {
+        _seen.value += rows.filter { it.resultSeen }.map(::key)
     }
 
     /** One run attempt (a restart is a new attempt with a new result). */
-    fun key(run: RunEntry) = run.id + "@" + run.startedAt
+    fun key(run: RunEntry) = run.id + "@" + run.attemptId + "@" + run.status.name
 }
 
 

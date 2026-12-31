@@ -23,7 +23,22 @@ class WebPreviewBinding private constructor(
         LocalServerManager.rustHostConnection().generation == generation &&
             RustPublicServices.localSharedBridgeScope(AgclioSessionClient.CAPABILITY) == scope
 
+    fun savedReceipt(): org.json.JSONObject = org.json.JSONObject()
+        .put("profile", target.key.profile).put("provider", target.key.provider.name)
+        .put("conversation", target.key.conversationId).put("runtime", target.runtimeId)
+        .put("cwd", target.cwd).put("epoch", target.bridgeEpoch)
+        .put("scope", scope).put("generation", generation)
+
     companion object {
+        /** Preserve provenance across a UI restart; never rebind to another Bridge generation. */
+        fun restoreReceipt(value: org.json.JSONObject): WebPreviewBinding? = runCatching {
+            val target = DesignTarget(SessionKey(value.getString("profile"),
+                com.agclio.data.session.ProviderId.valueOf(value.getString("provider")),
+                value.getString("conversation")), value.getString("runtime"), value.getString("cwd"),
+                value.getLong("epoch"))
+            WebPreviewBinding(target, value.getString("scope"), value.getString("generation"))
+        }.getOrNull()
+
         fun capture(target: DesignTarget): WebPreviewBinding? {
             val connection = LocalServerManager.rustHostConnection()
             val generation = connection.generation ?: return null

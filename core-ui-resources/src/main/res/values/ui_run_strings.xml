@@ -106,4 +106,6 @@
     <string name="run_preview_env_pause_motion">"Pause motion"</string>
     <string name="run_preview_env_clean_slate">"Clean slate"</string>
     <string name="run_preview_env_recent_routes">"Recent routes"</string>
+    <string name="run_screen_status_unknown">Run status unconfirmed</string>
+    <string name="run_screen_history_unavailable">Terminal output is unavailable for this attempt.</string>
 </resources>

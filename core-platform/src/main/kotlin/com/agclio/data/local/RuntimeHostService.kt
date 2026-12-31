@@ -267,9 +267,15 @@ class RuntimeHostService : Service() {
             val packageName = intent.getStringExtra("packageName").orEmpty()
             val packageTargetIdentity = intent.getStringExtra("packageTargetIdentity")
             val command = intent.getStringExtra("command")
-            if (!interactive) require(!command.isNullOrBlank() && command.toByteArray().size <= RuntimeHostProtocol.MAX_COMMAND && '\u0000' !in command)
+            val runOwned = intent.getBooleanExtra("runOwned", false)
+            val runProfile = intent.getStringExtra("runProfile")
+            require(!runOwned || interactive && packageAction == null && runProfile != null &&
+                runProfile == AgentPersistentStorage.normalizeProfile(runProfile))
+            if (!interactive || runOwned) require(!command.isNullOrBlank() && '\u0000' !in command &&
+                (runOwned || command.toByteArray().size <= RuntimeHostProtocol.MAX_COMMAND))
+            else require(command == null)
             val distro = intent.getStringExtra("distro")?.let(LinuxTerminalRuntime::valueOf)
-            require(!termuxPty || (interactive && command == null && distro == null && packageAction == null))
+            require(!termuxPty || (interactive && distro == null && packageAction == null))
             if (packageAction != null) {
                 require(!interactive && distro != null && command == LinuxSystemManagement.packageCommand(distro, packageAction, packageName))
                 require(packageTargetIdentity != null && packageTargetIdentity.matches(Regex("-?[0-9]+:-?[0-9]+")))
@@ -295,13 +301,13 @@ class RuntimeHostService : Service() {
                 kind = if (!interactive) RuntimeHostKind.COMMAND else
                     if (termuxPty) RuntimeHostKind.TERMUX_PTY else if (distro == null) RuntimeHostKind.ANDROID_PTY else RuntimeHostKind.LINUX_PTY,
                 rows = rows, cols = cols, packageAction = packageAction?.name,
-                packageName = packageName.takeIf { packageAction != null }), distro)
+                packageName = packageName.takeIf { packageAction != null }, runOwned = runOwned, runProfile = runProfile.takeIf { runOwned }), distro)
             if (interactive) entry.pty = RuntimeHostPty()
             jobs[id] = entry
             reconcileDns()
             publish()
             scope.launch {
-                if (interactive) executePty(entry, checkNotNull(entry.pty), distro, policy, cwd, rows, cols)
+                if (interactive) executePty(entry, checkNotNull(entry.pty), distro, policy, cwd, rows, cols, command, runProfile.takeIf { runOwned })
                 else execute(entry, checkNotNull(command), distro, policy, packageTargetIdentity)
             }
         } catch (failure: Exception) {
@@ -309,10 +315,13 @@ class RuntimeHostService : Service() {
             if (id != null && RuntimeHostProtocol.validId(id) && !claims.contains(id) &&
                 intent?.getStringExtra("generation") == generation && claims.claim(id)) {
                 jobs[id] = Entry(RuntimeHostSession(id, generation, "unknown", "unknown",
-                    android.os.Process.myPid(), RuntimeHostPhase.FAILED, detail =
+                    android.os.Process.myPid(), RuntimeHostPhase.FAILED, runOwned = intent?.getBooleanExtra("runOwned", false) == true, runProfile = intent?.getStringExtra("runProfile"), finishedAt = System.currentTimeMillis(), detail =
                         (if (promoted) failure.message.orEmpty() else
                             "Runtime foreground promotion failed (${failure.javaClass.simpleName}): " + failure.message.orEmpty()).take(512)))
                     .apply { active = false }
+                jobs[id]?.session?.takeIf { it.runOwned }?.let { record ->
+                    scope.launch { runCatching { journal.write(record) } }
+                }
             }
             publish()
             idleIfNeeded()
@@ -702,7 +711,7 @@ class RuntimeHostService : Service() {
         val activeJobs = jobs.values.filter { it.active }
         val bridgeWake = runtimeBridgeNeedsWake(bridgePhase,
             RuntimeSharedBridgeScope.selected.value?.foreground == true, bridgeIdleConfirmed)
-        val hasNonInteractiveJob = bridgeWake || activeJobs.any { it.pty == null }
+        val hasNonInteractiveJob = bridgeWake || activeJobs.any { it.pty == null || it.session.runOwned }
         val needed = foreground && (bridgeWake || activeJobs.isNotEmpty())
         wakeCoordinator.sync(needed = needed, hasNonInteractiveJob = hasNonInteractiveJob)
     }

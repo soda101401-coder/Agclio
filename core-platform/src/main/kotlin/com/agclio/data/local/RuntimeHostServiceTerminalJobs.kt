@@ -193,7 +193,7 @@ internal fun RuntimeHostService.ptyRequest(reply: Messenger, data: Bundle, opera
 }
 
 internal suspend fun RuntimeHostService.executePty(entry: Entry, pty: RuntimeHostPty, distro: LinuxTerminalRuntime?,
-    policy: LinuxExecPolicy, cwd: String?, rows: Int, cols: Int) {
+    policy: LinuxExecPolicy, cwd: String?, rows: Int, cols: Int, command: String? = null, storageProfile: String? = null) {
     var lease: LinuxEnvironmentLease.Use? = null
     var execution: RuntimeExecutionHandle? = null
     var writer: Job? = null
@@ -218,11 +218,18 @@ internal suspend fun RuntimeHostService.executePty(entry: Entry, pty: RuntimeHos
             is RuntimeEnvironment.Termux -> {
                 check(runtime.isInstalled) { "Termux environment is unavailable" }
                 val directory = cwd?.let { RuntimeEnvironments.projectPathForRuntime(this, runtime, it) }
-                runtime.ptyLaunch(directory, null, false, null, cols, rows)
+                runtime.ptyLaunch(directory, command, false, if (command != null) "bash" else null, cols, rows,
+                    storageProfile = storageProfile)
             }
-            is RuntimeEnvironment.IndependentLinux -> runtime.plan(runtime.terminalRequest(
-                cwd?.let { RuntimeEnvironments.projectPathForRuntime(this, runtime, it) } ?: runtime.homePath))
-            else -> AndroidHostRuntime.terminalLaunch(this, cwd)
+            is RuntimeEnvironment.IndependentLinux -> {
+                val directory = cwd?.let { RuntimeEnvironments.projectPathForRuntime(this, runtime, it) } ?: runtime.homePath
+                runtime.plan(command?.let { RuntimeLaunchRequest(listOf("/bin/sh", "-c", it), directory, storageProfile = storageProfile) }
+                    ?: runtime.terminalRequest(directory))
+            }
+            else -> {
+                val shell = AndroidHostRuntime.terminalLaunch(this, cwd)
+                if (command == null) shell else AndroidHostRuntime.plan(this, RuntimeLaunchRequest(listOf("/system/bin/sh", "-c", command), shell.cwd))
+            }
         }
         executor = linux?.executorSelection()?.executor?.id ?: entry.session.executor
         if (entry.stop || destroyed) { phase = RuntimeHostPhase.CANCELLED; return }
@@ -297,7 +304,7 @@ internal suspend fun RuntimeHostService.executePty(entry: Entry, pty: RuntimeHos
             if (finalId != null) lease?.finishFromRecord(this, finalId, false) else lease?.close()
         }
         val finished = entry.session.copy(phase = phase, exitCode = finalCode, detail = detail,
-            executionId = finalId, executor = executor)
+            executionId = finalId, executor = executor, finishedAt = System.currentTimeMillis())
         val saved = runCatching { journal.write(finished) }.isSuccess
         main.post {
             entry.active = false

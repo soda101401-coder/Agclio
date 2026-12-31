@@ -106,4 +106,6 @@
     <string name="run_preview_env_pause_motion">"暂停动画"</string>
     <string name="run_preview_env_clean_slate">"一键重置状态"</string>
     <string name="run_preview_env_recent_routes">"最近路由"</string>
+    <string name="run_screen_status_unknown">运行状态未确认</string>
+    <string name="run_screen_history_unavailable">本次终端输出不可恢复。</string>
 </resources>

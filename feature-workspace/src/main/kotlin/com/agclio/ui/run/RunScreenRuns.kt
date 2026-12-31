@@ -109,10 +109,11 @@ internal fun RunsView(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.widthIn(max = 160.dp)
                         )
+                        val mayBeRunning = run.status == RunStatus.RUNNING || run.status == RunStatus.UNKNOWN && run.hostTicket != null
                         DsIconButton(
                             icon = DsRoundedIcons.Close,
-                            label = if (run.status == RunStatus.RUNNING) stringResource(R.string.run_screen_stop_and_close) else stringResource(R.string.accounts_ui_close),
-                            onClick = { if (run.status == RunStatus.RUNNING) runToStopAndClose = run else RunManager.remove(run.id) },
+                            label = if (mayBeRunning) stringResource(R.string.run_screen_stop_and_close) else stringResource(R.string.accounts_ui_close),
+                            onClick = { if (mayBeRunning) runToStopAndClose = run else RunManager.remove(run.id) },
                             modifier = Modifier.size(30.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             iconSize = 15.dp
@@ -152,7 +153,7 @@ internal fun RunsView(
                         contentColor = AppColors.current.danger,
                     )
                     // Failed runs promote a dedicated full-width red banner below; avoid duplicating the Send icon here.
-                    RunStatus.FAILED -> Spacer(Modifier.width(0.dp))
+                    RunStatus.FAILED, RunStatus.UNKNOWN -> Spacer(Modifier.width(0.dp))
                     RunStatus.SUCCEEDED, RunStatus.STOPPED -> {
                         DsIconButton(
                             icon = DsRoundedIcons.Send,
@@ -224,8 +225,10 @@ internal fun RunsView(
 
         // the Terminal screen's own terminal (font size, cursor, colors, the two key rows); Enter after the end closes the tab
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            key(selected.id, selected.startedAt) {
-                com.agclio.ui.components.LocalTerminalContent(
+            key(selected.id, selected.attemptId) {
+                if (selected.session == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(stringResource(R.string.run_screen_history_unavailable), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else com.agclio.ui.components.LocalTerminalContent(
                     onClose = { RunManager.remove(selected.id) },
                     customSession = selected.session,
                     isVisible = isVisible,
@@ -266,6 +269,7 @@ private fun StatusDot(status: RunStatus, modifier: Modifier = Modifier) {
         }
         RunStatus.SUCCEEDED -> Icon(DsRoundedIcons.Success, stringResource(R.string.browser_screen_done), tint = AppColors.current.success, modifier = modifier)
         RunStatus.FAILED -> Icon(DsRoundedIcons.Error, stringResource(R.string.agent_tool_call_card_failed), tint = AppColors.current.danger, modifier = modifier)
+        RunStatus.UNKNOWN -> Icon(DsRoundedIcons.Terminal, stringResource(R.string.run_screen_status_unknown), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
         RunStatus.STOPPED -> Icon(DsRoundedIcons.Stop, stringResource(R.string.run_screen_stopped), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
     }
 }
@@ -276,7 +280,8 @@ private fun statusLine(run: RunEntry, isVisible: Boolean): String {
     if (isVisible && run.status == RunStatus.RUNNING) {
         LaunchedEffect(run.id, run.startedAt) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
     }
-    val took = duration(((run.finishedAt ?: now) - run.startedAt).coerceAtLeast(0))
+    val took = if (run.finishedAt == null && run.status != RunStatus.RUNNING) "—"
+        else duration(((run.finishedAt ?: now) - run.startedAt).coerceAtLeast(0))
     val where = shortPath(run.folder)
     return when (run.status) {
         RunStatus.RUNNING -> stringResource(R.string.run_screen_status_running, took, where)
@@ -285,6 +290,7 @@ private fun statusLine(run: RunEntry, isVisible: Boolean): String {
             stringResource(R.string.run_screen_status_failed_with_exit, took, code, where)
         } ?: stringResource(R.string.run_screen_status_failed, took, where)
         RunStatus.STOPPED -> stringResource(R.string.run_screen_status_stopped, took, where)
+        RunStatus.UNKNOWN -> stringResource(R.string.run_screen_status_unknown)
     }
 }
 
@@ -293,7 +299,7 @@ private fun statusColor(status: RunStatus): Color = when (status) {
     RunStatus.RUNNING -> DsRoundedIcons.foreground()
     RunStatus.SUCCEEDED -> AppColors.current.success
     RunStatus.FAILED -> AppColors.current.danger
-    RunStatus.STOPPED -> MaterialTheme.colorScheme.onSurfaceVariant
+    RunStatus.STOPPED, RunStatus.UNKNOWN -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
 // ---------------------------------------------------------------- bubble
@@ -310,10 +316,11 @@ internal fun RunBubble(runs: List<RunEntry>, seen: Set<String>) {
     val target = latestRunning ?: runs.lastOrNull { RunPanel.key(it) !in seen } ?: runs.lastOrNull()
     val failed = running == 0 && runs.any { it.status == RunStatus.FAILED && RunPanel.key(it) !in seen }
     val stopped = target?.status == RunStatus.STOPPED
+    val unknown = target?.status == RunStatus.UNKNOWN
     val ring = when {
         running > 0 -> DsRoundedIcons.foreground()
         failed -> AppColors.current.danger
-        stopped -> statusColor(RunStatus.STOPPED)
+        stopped || unknown -> statusColor(RunStatus.STOPPED)
         else -> AppColors.current.success
     }
 
@@ -371,6 +378,7 @@ internal fun RunBubble(runs: List<RunEntry>, seen: Set<String>) {
                         }
                         failed -> Icon(DsRoundedIcons.Close, stringResource(R.string.run_screen_a_run_failed), tint = AppColors.current.danger, modifier = Modifier.size(26.dp))
                         stopped -> StatusDot(RunStatus.STOPPED, Modifier.size(26.dp))
+                        unknown -> StatusDot(RunStatus.UNKNOWN, Modifier.size(26.dp))
                         else -> Icon(DsRoundedIcons.Check, stringResource(R.string.run_screen_runs_finished), tint = AppColors.current.success, modifier = Modifier.size(26.dp))
                     }
                 }
@@ -407,6 +415,7 @@ internal fun chatText(run: RunEntry, output: String): String {
         RunStatus.SUCCEEDED -> "finished (exit code 0)"
         RunStatus.STOPPED -> "was stopped"
         RunStatus.RUNNING -> "is still running"
+        RunStatus.UNKNOWN -> "has an unconfirmed result"
     }
     val fence = if (output.contains("```")) "````" else "```"
     return buildString {

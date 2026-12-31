@@ -16,7 +16,7 @@ import java.io.File
 internal object TermuxProcessEnvironment {
     private const val TAG = "TermuxProcessEnvironment"
 
-    fun variables(context: Context): Map<String, String> = buildMap {
+    fun variables(context: Context, storageProfile: String? = null): Map<String, String> = buildMap {
         put("PREFIX", getPrefixDir(context).absolutePath)
         put("HOME", getHomeDir(context).absolutePath)
         put("PATH", stdioPath(context))
@@ -31,8 +31,8 @@ internal object TermuxProcessEnvironment {
         put("ANDROID_ROOT", "/system")
         put("LANG", "en_US.UTF-8")
         put("LC_ALL", "en_US.UTF-8")
-        runCatching {
-            val profile = AgentPersistentStorage.activeProfile(context)
+        val profileEnvironment = runCatching {
+            val profile = storageProfile ?: AgentPersistentStorage.activeProfile(context)
             put("XDG_CONFIG_HOME", AgentPersistentStorage.hostXdgConfigDir(context, profile).absolutePath)
             put("XDG_DATA_HOME", AgentPersistentStorage.hostXdgDataDir(context, profile).absolutePath)
             put("XDG_STATE_HOME", AgentPersistentStorage.hostXdgStateDir(context, profile).absolutePath)
@@ -44,6 +44,9 @@ internal object TermuxProcessEnvironment {
             put("GH_CONFIG_DIR", AgentPersistentStorage.hostGhConfigDir(context, profile).absolutePath)
             put("GIT_CONFIG_GLOBAL", AgentPersistentStorage.hostGitConfigFile(context, profile).absolutePath)
         }
+        // Explicit run ownership must not fall back to some other profile's
+        // inherited environment after a real private-storage setup failure.
+        if (storageProfile != null) profileEnvironment.getOrThrow()
     }
 
     /** Runtime-only networking: never persist a proxy port or its credentials in profiles. */

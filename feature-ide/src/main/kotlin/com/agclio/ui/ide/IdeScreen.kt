@@ -176,8 +176,12 @@ fun IdeScreen(
         val owner = resumeOwner
         pendingIdeRun = coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
             val run = try {
+                val ownedWorkspace = if (owner != null && project != null) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    owner.key.takeIf { com.agclio.data.local.LocalEditorWorkspace.capture(context, project) == owner &&
+                        owner.ownsDirectory(context, resolvedCwd.orEmpty()) }
+                } else null
                 com.agclio.data.run.RunManager.start(
-                    context, profile.name, RunConfigManager.commandWithOptions(resolvedCmd, profile.args, profile.env), resolvedCwd.orEmpty(), origin = "ide"
+                    context, profile.name, RunConfigManager.commandWithOptions(resolvedCmd, profile.args, profile.env), resolvedCwd.orEmpty(), origin = "ide", editorWorkspaceKey = ownedWorkspace
                 )
             } catch (c: CancellationException) {
                 throw c

@@ -77,7 +77,7 @@ internal fun DesignPreviewPanel(runs:List<RunEntry>,visible:Boolean,target:()->D
         val id=flutterRun?:return@LaunchedEffect
         while(visible&&owner!=null&&stillSelected(owner)&&flutterUrl==null){
             val run=runs.firstOrNull{it.id==id}?:break
-            val output=run.session.terminalSession.emulator?.screen?.getTranscriptText().orEmpty()
+            val output=run.session?.terminalSession?.emulator?.screen?.getTranscriptText().orEmpty()
             val url=flutterPreviewUrl(output)
             if(url!=null){flutterUrl=url;WebPreviewBridge.requestOpen(url,run.previewSource(url));break}
             if(run.status!=RunStatus.RUNNING){error="Flutter preview did not emit widget_preview.started";break}

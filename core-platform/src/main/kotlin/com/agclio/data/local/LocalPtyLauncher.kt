@@ -27,11 +27,12 @@ internal fun RuntimeEnvironment.ptyLaunch(
     safeCols: Int,
     safeRows: Int,
     environmentOverrides: Map<String, String> = emptyMap(),
-    usePreferredShell: Boolean = true
+    usePreferredShell: Boolean = true,
+    storageProfile: String? = null
 ): LocalPtyLaunch = when (this) {
     is RuntimeEnvironment.Termux -> termuxPtyLaunch(
         workingDirectory, initialCommand, execShellAfterCommand, forceShell, safeCols, safeRows, environmentOverrides,
-        usePreferredShell
+        usePreferredShell, storageProfile
     )
     else -> error("A native PTY requires an on-device runtime")
 }
@@ -44,7 +45,8 @@ private fun RuntimeEnvironment.Termux.termuxPtyLaunch(
     safeCols: Int,
     safeRows: Int,
     environmentOverrides: Map<String, String>,
-    usePreferredShell: Boolean
+    usePreferredShell: Boolean,
+    storageProfile: String?
 ): LocalPtyLaunch {
     val bin = LocalEnvironmentManager.getBinDir(context)
     val home = FixedTermuxArchive.prepareTerminalHome(context.filesDir)
@@ -79,7 +81,7 @@ private fun RuntimeEnvironment.Termux.termuxPtyLaunch(
         }
     } catch (_: Exception) {}
 
-    envMap.putAll(TermuxProcessEnvironment.variables(context))
+    envMap.putAll(TermuxProcessEnvironment.variables(context, storageProfile))
     envMap.putAll(TermuxProcessEnvironment.networkEnvironment(context, envMap + environmentOverrides))
     envMap["TERMUX__USER_ID"] = "0"
     envMap["SHELL"] = shellBinary

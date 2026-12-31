@@ -321,8 +321,8 @@ object RuntimeHostClient {
         if (component == null) throw IOException("Runtime foreground service unavailable")
     }
 
-    private fun startForegroundRequest(context: Context, generation: String, fields: Intent.() -> Unit): String {
-        val id = UUID.randomUUID().toString()
+    private fun startForegroundRequest(context: Context, generation: String, id: String = UUID.randomUUID().toString(), fields: Intent.() -> Unit): String {
+        require(RuntimeHostProtocol.validId(id))
         requestForegroundStart(context, Intent(context, RuntimeHostService::class.java).apply {
             action = RuntimeHostProtocol.START
             putExtra("version", RuntimeHostProtocol.VERSION)
@@ -371,6 +371,25 @@ object RuntimeHostClient {
             putExtra("cwd", cwd)
             putExtra("rows", rows)
             putExtra("cols", cols)
+        }
+    }
+
+    /** The request ID is persisted by the Run owner before foreground admission. */
+    internal fun startRunPty(context: Context, generation: String, requestId: String,
+        distro: LinuxTerminalRuntime?, policy: LinuxExecPolicy, cwd: String?, rows: Int, cols: Int,
+        termux: Boolean, command: String, profile: String) {
+        require(command.isNotBlank() && '\u0000' !in command)
+        startForegroundRequest(context, generation, requestId) {
+            putExtra("pty", true)
+            putExtra("runOwned", true)
+            putExtra("runProfile", profile)
+            putExtra("termuxPty", termux)
+            putExtra("distro", distro?.name)
+            putExtra("policy", policy.name)
+            putExtra("cwd", cwd)
+            putExtra("rows", rows)
+            putExtra("cols", cols)
+            putExtra("command", command)
         }
     }
 

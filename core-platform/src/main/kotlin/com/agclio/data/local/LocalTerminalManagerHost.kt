@@ -63,7 +63,8 @@ internal fun LocalTerminalManager.hostedTab(
     record: RuntimeHostSession,
     restored: Boolean,
     workingDir: String? = null,
-    titleOverride: String? = null
+    titleOverride: String? = null,
+    showExitNotice: Boolean = true
 ): LocalPtySession {
     val distro = LinuxTerminalRuntime.entries.firstOrNull { it.container == record.environment }
     val (target, title) = when (record.kind) {
@@ -86,6 +87,7 @@ internal fun LocalTerminalManager.hostedTab(
         initialWorkingDir = workingDir,
         hostedSession = record,
         restoredHosted = restored,
+        showExitNotice = showExitNotice,
         initialRows = record.rows,
         initialCols = record.cols,
         initialWidthPx = lastKnownWidthPx,
@@ -101,7 +103,7 @@ internal suspend fun LocalTerminalManager.restoreHosted(app: Context): List<Runt
         try {
             val snapshot = RuntimeHostClient.connect(app)
             snapshot.sessions.filter {
-                it.generation == snapshot.generation && it.phase.active &&
+                !it.runOwned && it.generation == snapshot.generation && it.phase.active &&
                     it.kind in hostedPtyKinds && !it.executor.equals("proot", true)
             }
         } catch (cancelled: CancellationException) {

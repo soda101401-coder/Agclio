@@ -31,6 +31,8 @@ internal class RuntimeHostJournal(context: Context) {
             .put("startedAt", session.startedAt)
             .put("packageAction", session.packageAction ?: JSONObject.NULL)
             .put("packageName", session.packageName ?: JSONObject.NULL)
+            .put("runOwned", session.runOwned).put("runProfile", session.runProfile ?: JSONObject.NULL)
+            .put("finishedAt", session.finishedAt ?: JSONObject.NULL)
             .toString()
         val path = File(dir, session.requestId + ".json").toPath()
         AtomicFiles.writeTextAtomic(path, data, tempPrefix = ".record-")
@@ -73,8 +75,16 @@ internal class RuntimeHostJournal(context: Context) {
             rows = value.optInt("rows", 24), cols = value.optInt("cols", 80),
             startedAt = value.optLong("startedAt", 0),
             packageAction = value.optString("packageAction").takeUnless { value.isNull("packageAction") },
-            packageName = value.optString("packageName").takeUnless { value.isNull("packageName") })
+            packageName = value.optString("packageName").takeUnless { value.isNull("packageName") },
+            runOwned = value.optBoolean("runOwned"),
+            runProfile = value.optString("runProfile").takeUnless { value.isNull("runProfile") },
+            finishedAt = value.optLong("finishedAt").takeIf { it > 0 })
     }.getOrNull()
+
+    fun lookup(requestId: String): RuntimeHostSession? = synchronized(lock) {
+        if (!RuntimeHostProtocol.validId(requestId)) return@synchronized null
+        read(File(dir, "$requestId.json"))
+    }
 
     fun previous(generation: String): List<RuntimeHostSession> = synchronized(lock) {
         ensureDirectory()
