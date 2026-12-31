@@ -41,14 +41,15 @@
 - **`events.rs`** — Monotonic `{epoch, seq}` ring buffer (`MAX_EVENT_RING_SIZE = 1024`) + `WsHub` broadcast (`type: "team_control_event"`):
   - `query_since(epoch, after_seq, root_filter)` returns `Current`, `Replay { events }`, or `ResyncRequired { reason }`.
   - Clients reconnecting after a process restart (new `epoch`) or ring-buffer eviction immediately receive `resync_required` and fetch `/api/local/team/control/snapshot`.
-- **`mod.rs`** — `TeamControlPlane`, `TeamControlHandle`, monotonic `dirty_gen` / `saved_gen` write tracking, background 500ms supervisor (`start_supervisor(watch::Receiver<bool>)` offloading disk saves via `spawn_blocking`), graceful shutdown drain (`shutdown_flush`), non-blocking `health_snapshot_json()` (`try_lock()`), and Axum 0.8 router.
+- **`mod.rs`** — `TeamControlPlane`, `TeamControlHandle`, monotonic `dirty_gen` / `saved_gen` write tracking, non-blocking `health_snapshot_json()` (`try_lock()`), and Axum 0.8 router.
+- **`supervisor.rs`** — Event-driven native run observation and deadline-based dirty saves/wakeup flushing via `spawn_blocking`; no periodic task while the plane has no work. Dirty saves and retained full-mailbox/failed-write retries keep the 500ms bound; the existing 2s quiet / 10s maximum wakeup coalescing and graceful forced shutdown drain remain.
 - **`tests.rs`** — Unit tests covering crash recovery, corrupt quarantine, Stop-hold, capability downgrade, two-phase `resolve_dispatching` guards, 2s/10s wakeup batching & full-mailbox retention, subscription cycle rejection, loop suppression, Task DAG readiness, and `{epoch, seq}` replay/resync.
 
 ---
 
 ## 3. Lifecycle Integration in `local-bridge`
 
-1. **Startup**: Inside the loopback `host_core` gate (`main.rs`), `TeamControlPlane::new(home_dir, ws_hub)` runs `load_and_recover()` synchronously **before** printing the `Ready` JSON line, then spawns the 500ms supervisor bound to `shutdown_requested.subscribe()` and advertises capability `"team-control-v1"`.
+1. **Startup**: Inside the loopback `host_core` gate (`main.rs`), `TeamControlPlane::new(home_dir, ws_hub)` runs `load_and_recover()` synchronously **before** printing the `Ready` JSON line, then spawns the event-driven supervisor bound to `shutdown_requested.subscribe()` and advertises capability `"team-control-v1"`.
 2. **Inventory**: `/api/local/services/inventory` includes `"teamControl": plane.health_snapshot_json()` using non-blocking `try_lock()`, so inventory probes never stall behind disk I/O.
 3. **Graceful Shutdown**: On bridge teardown, `TeamControlHandle::shutdown()` joins the supervisor (5s timeout) and runs `shutdown_flush()` on `spawn_blocking` (force-flushing pending wakeup batches and atomically saving `state.json`) within the bridge's concurrent 15s shutdown `tokio::join!`.
 

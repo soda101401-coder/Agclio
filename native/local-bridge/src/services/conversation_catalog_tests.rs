@@ -493,3 +493,40 @@ fn organization_project_refs_require_native_receipt_and_survive_cross_provider_c
         assert_eq!(row.organization_project_refs, vec!["/opt/agclio/projects/Development/Alpha"]);
     }
 }
+
+#[test]
+fn identical_native_receipt_does_not_rewrite_catalog_or_advance_visible_revision() {
+    use std::os::unix::fs::MetadataExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let path = resolve_catalog_path(tmp.path(), "default").unwrap();
+    let mut native = row("same", "codex", 200);
+    native.is_running = true;
+    native.organization_project_refs = vec!["/projects/one".into()];
+    let initial = sync_session_row(tmp.path(), "default", native.clone()).unwrap();
+    let list_before = begin_session_list(tmp.path(), "default").unwrap();
+    let original_inode = std::fs::metadata(&path).unwrap().ino();
+    native.revision = 99; // raw session revision is not a visible catalog change
+    let unchanged = sync_session_row(tmp.path(), "default", native.clone()).unwrap();
+    assert_eq!(unchanged, initial, "identical native receipt must not publish a new catalog revision");
+    assert_eq!(std::fs::metadata(&path).unwrap().ino(), original_inode,
+        "no atomic replacement for a semantically unchanged row");
+    let mut stale = row("same", "codex", 300);
+    stale.title = "Stale list response".into();
+    seed_session_rows(tmp.path(), "default", vec![stale], list_before, &Default::default()).unwrap();
+    assert_eq!(read_snapshot(&path, "default").unwrap(), initial,
+        "no-op receipt must still fence in-flight native inventory");
+    native.updated_at_ms = 300;
+    native.is_running = false;
+    native.organization_project_refs.push("/projects/two".into());
+    let changed = sync_session_row(tmp.path(), "default", native).unwrap();
+    assert_eq!(changed.revision, initial.revision + 1);
+    let current = &changed.rows[0];
+    assert!(!current.is_running);
+    assert_eq!(current.updated_at_ms, 300);
+    assert_eq!(current.organization_project_refs, ["/projects/one", "/projects/two"]);
+    sync_mutate_row(tmp.path(), "default", ProviderId::Codex, "same".into(), ConversationMutation::Delete).unwrap();
+    let deleted = read_snapshot(&path, "default").unwrap();
+    let late = sync_session_row(tmp.path(), "default", row("same", "codex", 400)).unwrap();
+    assert_eq!(late, deleted);
+    assert!(late.is_deleted(ProviderId::Codex, "same"));
+}

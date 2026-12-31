@@ -27,6 +27,7 @@ import com.agclio.domain.model.MessageDeliveryFeedback
 import com.agclio.domain.model.SessionUsageSummary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -80,6 +81,7 @@ class RustAgentChatBackend(
     private val selectedRuntimeIntent: () -> String? = { null },
     private val prepareChatHost: (suspend () -> Unit)? = null,
     private val attachmentContext: android.content.Context? = null,
+    private val projectionDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : AgentChatBackend, AgentChatControlBackend, AgentMessageDeliveryBackend {
 
     internal val scope = CoroutineScope(
@@ -854,12 +856,15 @@ class RustAgentChatBackend(
                     if (isCurrentRoute(route) && catalogAttempt === attempt) {
                         catalogRoute = route
                         historyStorageRoute = route
-                        val mappedOwners = rows.asSequence()
-                            .filter { it.key.profile == route.profile && it.key.provider == provider }
-                            .mapNotNull { row -> row.canonicalMeta.runtimeId?.let { row.key.conversationId to it } }
-                            .toMap()
-                        val mappedConversations = rows.map { it.toConversation() }
-                        val mappedIds = mappedConversations.mapTo(HashSet()) { it.id }
+                        val (mappedOwners, mappedConversations, mappedIds) = withContext(projectionDispatcher) {
+                            val owners = rows.asSequence()
+                                .filter { it.key.profile == route.profile && it.key.provider == provider }
+                                .mapNotNull { row -> row.key.conversationId.let { id -> row.canonicalMeta.runtimeId?.let { id to it } } }
+                                .toMap()
+                            val conversations = rows.map { it.toConversation() }
+                            Triple(owners, conversations, conversations.mapTo(HashSet()) { it.id })
+                        }
+                        if (!isCurrentRoute(route) || catalogAttempt !== attempt) return@onSuccess
                         localCatalogRows.keys.removeAll(mappedIds)
                         val liveFocused = focus?.takeIf { isCurrentFocus(it) }?.let { owner ->
                             currentConversation.value?.takeIf {
@@ -1031,7 +1036,11 @@ class RustAgentChatBackend(
             }
                 .onSuccess { snap ->
                     if (isCurrentFocus(owner) && snap.key == owner.key) {
-                        if (stream?.snapshot?.value?.takeIf { it.key == owner.key }?.bridgeEpoch?.let { it != snap.bridgeEpoch } != true) applySnapshot(snap)
+                        applyFocusedSnapshot(owner, snap) {
+                            stream?.snapshot?.value?.takeIf { it.key == owner.key }?.bridgeEpoch
+                                ?.let { it != snap.bridgeEpoch } != true
+                        }
+                        if (!isCurrentFocus(owner)) return@onSuccess
                         if (policy.refreshCapabilitiesAfterResumeOrCreate) refreshCapabilities()
                         if (policy.attachStreamAfterResume) attachStream(owner)
                     }
@@ -2212,7 +2221,9 @@ class RustAgentChatBackend(
                         val terminal = next.collectUntilDisconnect { snap ->
                             if (snap.key == owner.key && isCurrentFocus(owner) &&
                                 streamAttempt === attempt && stream === next) {
-                                applySnapshot(snap)
+                                applyFocusedSnapshot(owner, snap) {
+                                    streamAttempt === attempt && stream === next
+                                }
                             }
                         }
                         resyncJob.cancel()
@@ -2259,18 +2270,72 @@ class RustAgentChatBackend(
         }
     }
 
-    private val transcriptProjection = SessionTranscriptProjection()
+    private var transcriptProjection = SessionTranscriptProjection()
+
+    private data class PreparedTranscript(
+        val projection: SessionTranscriptProjection,
+        val rows: List<ChatMessage>,
+    )
+
+    private fun requiresTranscriptProjection(previous: SessionSnapshot?, snap: SessionSnapshot): Boolean {
+        if (previous == null || !previous.sameInteractionScope(snap)) return true
+        // The native turn and cloud presentation are part of the transcript's rendering scope.
+        return previous.messages !== snap.messages ||
+            (provider == ProviderId.CODEX && previous.runState.activeTurnId != snap.runState.activeTurnId) ||
+            previous.hasAgyCloudPresentation() != snap.hasAgyCloudPresentation() ||
+            (policy.reprojectTranscriptOnApprovalChange && previous.pendingApprovals !== snap.pendingApprovals)
+    }
+
+    /** Reuse the existing focused collector; only pure rendering DTO work leaves the
+     * owning coroutine. Commit the result if its exact native owner and base still
+     * hold. No second transcript subscription or queued snapshot store. */
+    internal suspend fun applyFocusedSnapshot(
+        owner: Focus,
+        incoming: SessionSnapshot,
+        eligible: () -> Boolean = { true },
+    ) {
+        while (isCurrentFocus(owner) && eligible() && incoming.key == owner.key) {
+            val previous = lastSnapshot.value
+            if (previous?.key == incoming.key && previous.bridgeEpoch == incoming.bridgeEpoch &&
+                previous.revision > incoming.revision) return
+            val sameScope = previous?.sameInteractionScope(incoming) == true
+            val snap = incoming.withInteractionIdentities(_pendingApprovals.value, sameScope)
+            val prepared = if (requiresTranscriptProjection(previous, snap)) {
+                val fork = transcriptProjection.fork()
+                if (!sameScope) fork.clear()
+                PreparedTranscript(fork, withContext(projectionDispatcher) { fork.project(snap) })
+            } else null
+            if (!isCurrentFocus(owner) || !eligible()) return
+            val latest = lastSnapshot.value
+            if (latest !== previous) {
+                // HTTP resume and the focused socket can both complete. Never publish
+                // an old epoch, nor replace a newer revision after worker suspension.
+                if (latest?.key != incoming.key || latest.bridgeEpoch != incoming.bridgeEpoch) return
+                continue
+            }
+            publishSnapshot(snap, previous, prepared)
+            return
+        }
+    }
 
     internal fun applySnapshot(incoming: SessionSnapshot) {
         val previous = lastSnapshot.value
         val sameSessionEpoch = previous?.key == incoming.key && previous.bridgeEpoch == incoming.bridgeEpoch
         if (sameSessionEpoch && previous.revision > incoming.revision) return
         val sameApprovalScope = previous?.sameInteractionScope(incoming) == true
-        val isFreshScope = previous == null || !sameApprovalScope
-
-        // StateFlow retains equal values. Preserve currently published exact DTOs only
-        // for the same native owner; an equal-but-renewed card is a different request.
+        // Fresh session creation is synchronous: its receipt precedes the first send.
         val snap = incoming.withInteractionIdentities(_pendingApprovals.value, sameApprovalScope)
+        publishSnapshot(snap, previous)
+    }
+
+    private fun publishSnapshot(
+        snap: SessionSnapshot,
+        previous: SessionSnapshot?,
+        prepared: PreparedTranscript? = null,
+    ) {
+        val sameSessionEpoch = previous?.key == snap.key && previous.bridgeEpoch == snap.bridgeEpoch
+        val sameApprovalScope = previous?.sameInteractionScope(snap) == true
+        val isFreshScope = previous == null || !sameApprovalScope
         lastSnapshot.value = snap
         if (provider == ProviderId.AGY) localDelivery.reconcileAgy(snap, currentConversation.value)
         observePromotedControls(snap)
@@ -2284,16 +2349,14 @@ class RustAgentChatBackend(
 
         val approvalsChanged = isFreshScope || previous.pendingApprovals !== snap.pendingApprovals
         val compactingChanged = isFreshScope || previous.isCompacting() != snap.isCompacting()
-        // AGY's inline tool status uses the authoritative pending-approval overlay.
-        // This only reprojects the transcript on a real message/approval change.
-        val transcriptContextChanged = previous != null && (
-            provider == ProviderId.CODEX && previous.runState.activeTurnId != snap.runState.activeTurnId ||
-                previous.hasAgyCloudPresentation() != snap.hasAgyCloudPresentation()
-        )
-        if (isFreshScope || previous.messages !== snap.messages || transcriptContextChanged ||
-            (policy.reprojectTranscriptOnApprovalChange && approvalsChanged)) {
-            if (isFreshScope) transcriptProjection.clear()
-            store.messages.value = transcriptProjection.project(snap)
+        if (requiresTranscriptProjection(previous, snap)) {
+            if (prepared != null) {
+                transcriptProjection = prepared.projection
+                store.messages.value = prepared.rows
+            } else {
+                if (isFreshScope) transcriptProjection.clear()
+                store.messages.value = transcriptProjection.project(snap)
+            }
         }
         if (isFreshScope || previous.runState !== snap.runState ||
             approvalsChanged || compactingChanged || previous.nativeTerminalReceipt() != snap.nativeTerminalReceipt() ||

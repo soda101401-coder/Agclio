@@ -25,6 +25,7 @@ mod dot_store;
 mod dot_group_queue;
 mod group_native_receipt;
 mod subagent_scheduler;
+mod supervisor;
 pub mod store;
 
 use crate::services::ws_hub::WsHub;
@@ -47,10 +48,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use store::ControlStore;
-use tokio::sync::watch;
+use tokio::sync::Notify;
 use tokio::task::JoinHandle;
-
-const SUPERVISOR_TICK_MS: u64 = 500;
 
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -72,11 +71,13 @@ struct ControlInner {
     dirty_gen: u64,
     saved_gen: u64,
     ready: bool,
+    work_changed: Arc<Notify>,
 }
 
 impl ControlInner {
     fn mark_dirty(&mut self) {
         self.dirty_gen = self.dirty_gen.saturating_add(1);
+        self.work_changed.notify_one();
     }
 
     fn is_dirty(&self) -> bool {
@@ -128,6 +129,7 @@ impl TeamControlPlane {
                 dirty_gen: 0,
                 saved_gen: 0,
                 ready: false,
+                work_changed: Arc::new(Notify::new()),
             })),
             save_lock: Arc::new(Mutex::new(())),
             session_runtime: Arc::new(std::sync::RwLock::new(None)),
@@ -138,6 +140,7 @@ impl TeamControlPlane {
     pub(crate) fn workspace_lease_reader(&self)->Arc<dyn Fn(Option<&str>,&str)->bool+Send+Sync>{let inner=self.inner.clone();Arc::new(move|runtime_id,path|{let inner=inner.lock().unwrap_or_else(|e|e.into_inner());let state=&inner.state;let matches_runtime=|owner:Option<&str>|!owner.zip(runtime_id).is_some_and(|(a,b)|a!=b);let inside=|cwd:&str|std::path::Path::new(cwd).starts_with(std::path::Path::new(path));state.nodes.values().any(|n|!n.status.is_terminal()&&matches_runtime(n.native_owner.as_ref().and_then(|o|o.runtime_id.as_deref()))&&n.worktree_path.as_deref().is_some_and(inside))||state.attempts.values().any(|a|matches!(a.state.as_str(),"reserved"|"uncertain")&&matches_runtime(state.roots.get(&a.root).map(|r|r.runtime_id.as_str()))&&a.workspace_path.as_deref().is_none_or(inside))})}
     pub(crate) fn attach_session_runtime(&self, runtime: crate::session_runtime::SessionRuntime) {
         *self.session_runtime.write().unwrap_or_else(|e| e.into_inner()) = Some(runtime);
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).work_changed.notify_one();
     }
 
     pub(crate) fn session_runtime(&self) -> Option<crate::session_runtime::SessionRuntime> {
@@ -168,137 +171,6 @@ impl TeamControlPlane {
             Some(&self.ws_hub),
         );
         Ok(stats)
-    }
-
-    /// Spawn the background lifecycle supervisor loop (wakeup coalescer + periodic flush).
-    pub fn start_supervisor(&self, mut shutdown: watch::Receiver<bool>) -> TeamControlHandle {
-        let plane = self.clone();
-        let mut run_changes = self.session_runtime().map(|runtime| runtime.store().subscribe_run_changes());
-        let task = tokio::spawn(async move {
-            let mut ticker = tokio::time::interval(Duration::from_millis(SUPERVISOR_TICK_MS));
-            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            // Reconcile the initial snapshot once; subsequent native terminal receipts
-            // use the existing run observation signal, not a periodic native probe.
-            let p=plane.clone();
-            let _=tokio::task::spawn_blocking(move||nodes::reconcile_native_turns(&p)).await;
-            loop {
-                tokio::select! {
-                    changed = async {
-                        match run_changes.as_mut() {
-                            Some(receiver) => receiver.changed().await,
-                            None => std::future::pending().await,
-                        }
-                    } => {
-                        if changed.is_err() { run_changes=None; continue; }
-                        let p=plane.clone();
-                        let _=tokio::task::spawn_blocking(move||nodes::reconcile_native_turns(&p)).await;
-                    }
-                    _ = ticker.tick() => {
-                        let p=plane.clone();
-                        let fallback=run_changes.is_none();
-                        let _=tokio::task::spawn_blocking(move||{
-                            if fallback { nodes::reconcile_native_turns(&p); }
-                            p.tick_supervisor(now_ms())
-                        }).await;
-                    }
-                    changed = shutdown.changed() => {
-                        if changed.is_err() || *shutdown.borrow() { break; }
-                    }
-                }
-            }
-        });
-        TeamControlHandle {
-            plane: self.clone(),
-            supervisor: Some(task),
-        }
-    }
-
-    fn emit_flushed_wakeups(
-        inner: &mut ControlInner,
-        flushed: &[model::MailboxMessage],
-        ts: u64,
-        ws_hub: &WsHub,
-    ) {
-        for msg in flushed {
-            let root_id = inner
-                .state
-                .nodes
-                .get(&msg.recipient_session_id)
-                .map(|n| n.root_session_id.clone());
-            inner.events.emit(
-                "wakeup_batch_flushed",
-                root_id,
-                json!({
-                    "message_id": msg.message_id,
-                    "recipient_session_id": msg.recipient_session_id,
-                    "sender_session_id": msg.sender_session_id,
-                    "effective_mode": msg.effective_mode,
-                    "body": msg.body,
-                }),
-                ts,
-                Some(ws_hub),
-            );
-        }
-    }
-
-    /// Low-priority flush or retained urgent result retry. Persist before broadcasting.
-    pub fn tick_supervisor(&self, ts: u64) -> std::io::Result<usize> {
-        let _save=self.save_lock.lock().unwrap_or_else(|e|e.into_inner());
-        let mut guard=self.inner.lock().unwrap_or_else(|e|e.into_inner());
-        let inner=&mut *guard;
-        let mut flushed_count=0;
-        if !inner.state.pending_wakeups.is_empty() {
-            let before=inner.state.clone();
-            let nodes_ref=&inner.state.nodes;
-            let flushed=mailbox::drain_ready_wakeup_batches(
-                &mut inner.state.pending_wakeups,&mut inner.state.mailbox,
-                |parent_id|nodes_ref.get(parent_id).map(|n|n.capabilities.clone()),ts,false,
-            );
-            if !flushed.is_empty() {
-                self.persist_locked_mutation(inner,before,ts)?;
-                Self::emit_flushed_wakeups(inner,&flushed,ts,&self.ws_hub);
-                flushed_count=flushed.len();
-            }
-        }
-        if inner.is_dirty() {
-            inner.state.updated_at_ms=ts;
-            self.store.save(&inner.state)?;
-            inner.saved_gen=inner.dirty_gen;
-        }
-        Ok(flushed_count)
-    }
-
-    /// Final shutdown drain: force-flush pending wakeup batches and atomically persist state.
-    pub fn shutdown_flush(&self) -> std::io::Result<()> {
-        let ts = now_ms();
-        let (captured_gen, snapshot) = {
-            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            let inner = &mut *guard;
-            let nodes_ref = &inner.state.nodes;
-            let flushed = mailbox::drain_ready_wakeup_batches(
-                &mut inner.state.pending_wakeups,
-                &mut inner.state.mailbox,
-                |parent_id| nodes_ref.get(parent_id).map(|n| n.capabilities.clone()),
-                ts,
-                true,
-            );
-            if !flushed.is_empty() {
-                inner.mark_dirty();
-            }
-            inner.state.updated_at_ms = ts;
-            (inner.dirty_gen, inner.state.clone())
-        };
-        let _save_guard = self.save_lock.lock().unwrap_or_else(|e| e.into_inner());
-        let already_saved = {
-            let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            captured_gen <= guard.saved_gen
-        };
-        if !already_saved {
-            self.store.save(&snapshot)?;
-            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            guard.saved_gen = guard.saved_gen.max(captured_gen);
-        }
-        Ok(())
     }
 
     /// Non-blocking snapshot for `/api/local/services/inventory` and `/api/local/team/control/health`.

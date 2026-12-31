@@ -121,7 +121,7 @@ suspend fun RustAgentChatBackend.followAgyVoiceConversation(
             snapshot, provider, kind, original, selectedModelId.value, "", null
         )
         attachStream(focus)
-        applySnapshot(snapshot)
-        true
+        applyFocusedSnapshot(focus, snapshot)
+        isCurrentFocus(focus)
     }
 }

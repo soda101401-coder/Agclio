@@ -586,3 +586,72 @@ async fn native_terminal_receipt_is_immediately_queued_and_duplicate_observer_on
     assert_eq!(reply.status(),axum::http::StatusCode::OK);
     assert_eq!(plane.inner.lock().unwrap().state.mailbox.len(),1);
 }
+
+#[test]
+fn supervisor_deadline_only_exists_for_real_pending_work() {
+    let dir = TempDir::new().unwrap();
+    let plane = super::TeamControlPlane::new(dir.path().to_path_buf(), super::WsHub::new());
+    plane.load_and_recover().unwrap();
+    assert_eq!(plane.supervisor_delay(100), None);
+    {
+        let mut inner = plane.inner.lock().unwrap();
+        inner.mark_dirty();
+    }
+    assert_eq!(plane.supervisor_delay(100), Some(std::time::Duration::from_millis(500)));
+    plane.tick_supervisor(600).unwrap();
+    assert_eq!(plane.supervisor_delay(600), None);
+    {
+        let mut inner = plane.inner.lock().unwrap();
+        mailbox::buffer_wakeup_notice(&mut inner.state.pending_wakeups, "parent".into(), WakeupNotice {
+            child_session_id:"child".into(), child_title:"Child".into(), agent_label:"Codex".into(),
+            status:TeamNodeStatus::Running, turns:1, read_only:false, worktree_path:None,
+            checkpoint_id:None, summary:"progress".into(), completed_at_ms:1000,
+        }, 1000);
+    }
+    assert_eq!(plane.supervisor_delay(1000), Some(std::time::Duration::from_millis(WAKEUP_QUIET_WINDOW_MS)));
+    assert_eq!(plane.tick_supervisor(2000).unwrap(), 0);
+    assert_eq!(plane.supervisor_delay(2000), Some(std::time::Duration::from_millis(1000)));
+    assert_eq!(plane.tick_supervisor(3000).unwrap(), 1);
+    assert_eq!(plane.supervisor_delay(3000), None);
+}
+
+#[tokio::test]
+async fn supervisor_resumes_dirty_flush_and_recovered_due_wakeup_without_polling() {
+    let dir = TempDir::new().unwrap();
+    let store = ControlStore::new(dir.path());
+    let mut state = PersistedControlState::default();
+    mailbox::buffer_wakeup_notice(&mut state.pending_wakeups, "parent".into(), WakeupNotice {
+        child_session_id:"child".into(), child_title:"Child".into(), agent_label:"Codex".into(),
+        status:TeamNodeStatus::Running, turns:1, read_only:false, worktree_path:None,
+        checkpoint_id:None, summary:"recovered progress".into(), completed_at_ms:1000,
+    }, 1000);
+    store.save(&state).unwrap();
+    let plane = super::TeamControlPlane::new(dir.path().to_path_buf(), super::WsHub::new());
+    plane.load_and_recover().unwrap();
+    let (stop, rx) = tokio::sync::watch::channel(false);
+    let supervisor = plane.start_supervisor(rx);
+    // Wait only for the externally visible durable receipt (not implementation timing).
+    async fn wait_until(mut condition: impl FnMut() -> bool) {
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while !condition() { tokio::time::sleep(std::time::Duration::from_millis(20)).await; }
+        }).await.unwrap();
+    }
+    wait_until(|| {
+        let inner = plane.inner.lock().unwrap();
+        inner.state.pending_wakeups.is_empty() && inner.state.mailbox.len() == 1
+    }).await;
+    assert_eq!(plane.supervisor_delay(super::now_ms()), None);
+    {
+        let mut inner = plane.inner.lock().unwrap();
+        inner.state.nodes.insert("parent".into(), sample_node("parent", "parent", None, TeamNodeStatus::Idle));
+        inner.mark_dirty();
+    }
+    wait_until(|| !plane.inner.lock().unwrap().is_dirty()).await;
+    assert_eq!(plane.supervisor_delay(super::now_ms()), None);
+    stop.send_replace(true);
+    supervisor.shutdown().await.unwrap();
+    let restored = store.load_and_recover(super::now_ms()).unwrap().0;
+    assert!(restored.nodes.contains_key("parent"));
+    assert_eq!(restored.mailbox.len(), 1);
+    assert!(restored.mailbox[0].body.contains("recovered progress"));
+}

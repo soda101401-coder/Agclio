@@ -3,10 +3,16 @@ package com.agclio.data.session
 import com.agclio.data.agent.ChatSessionStore
 import com.agclio.domain.model.ChatMessage
 import com.agclio.domain.model.StructuredBlock
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlin.coroutines.CoroutineContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -186,4 +192,86 @@ class SessionTranscriptProjectionTest {
             assertEquals("Hi there", store.messages.value.last().content)
         } finally { scope.cancel() }
     }
+
+    /** Holds only the actual pure DTO worker dispatch, not the owning coroutine. */
+    private class PausableProjectionDispatcher : CoroutineDispatcher() {
+        private val work = ArrayDeque<Runnable>()
+        val pending get() = work.size
+        override fun dispatch(context: CoroutineContext, block: Runnable) { work.addLast(block) }
+        fun completeOne() = work.removeFirst().run()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun focusedHistoryWorkerDoesNotBlockOwnerOrPublishOldFocus() = runTest {
+        val worker = PausableProjectionDispatcher()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val store = ChatSessionStore()
+            val backend = RustAgentChatBackend(ProviderId.CODEX,
+                AgclioSessionClient({"http://127.0.0.1:1"}), store,
+                profileProvider = {"work"}, parentScope = scope, projectionDispatcher = worker)
+            val base = snapshot(ProviderId.CODEX, List(1200, ::toolMessage))
+            val firstA = backend.selectFocus(base.key, backend.currentRoute())
+            val first = launch { backend.applyFocusedSnapshot(firstA, base) }
+            runCurrent()
+            assertEquals(1, worker.pending)
+            assertTrue(store.messages.value.isEmpty())
+            val b = backend.selectFocus(base.key.copy(conversationId = "B"), backend.currentRoute())
+            val newB = base.copy(key = b.key, messages = listOf(SessionMessage("B", "assistant", "B")))
+            val second = launch { backend.applyFocusedSnapshot(b, newB) }
+            runCurrent()
+            assertEquals(2, worker.pending)
+            worker.completeOne()
+            runCurrent()
+            first.join()
+            assertTrue(store.messages.value.isEmpty())
+            worker.completeOne()
+            runCurrent()
+            second.join()
+            assertEquals("B", store.messages.value.single().conversationId)
+            val nextA = backend.selectFocus(base.key, backend.currentRoute())
+            assertNotSame(firstA, nextA)
+            // Old A computation cannot retarget itself onto the new A.
+            backend.applyFocusedSnapshot(firstA, base)
+            assertEquals(0, worker.pending)
+            assertTrue(store.messages.value.isEmpty())
+        } finally { scope.cancel() }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun focusedWorkerNeverReplacesOvertakingRevisionOrEpoch() = runTest {
+        val worker = PausableProjectionDispatcher()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val store = ChatSessionStore()
+            val backend = RustAgentChatBackend(ProviderId.CODEX,
+                AgclioSessionClient({"http://127.0.0.1:1"}), store,
+                profileProvider = {"work"}, parentScope = scope, projectionDispatcher = worker)
+            val base = snapshot(ProviderId.CODEX, List(20, ::toolMessage))
+            val owner = backend.selectFocus(base.key, backend.currentRoute())
+            backend.applySnapshot(base)
+            val old = base.copy(revision = 2, messages = base.messages + SessionMessage("old", "assistant", "old"))
+            val pending = launch { backend.applyFocusedSnapshot(owner, old) }
+            runCurrent()
+            assertEquals(1, worker.pending)
+            val newest = base.copy(revision = 3, messages = base.messages + SessionMessage("new", "assistant", "new"))
+            backend.applySnapshot(newest)
+            worker.completeOne()
+            runCurrent()
+            pending.join()
+            assertEquals("new", store.messages.value.last().content)
+            val previousEpoch = newest.copy(revision = 4, messages = newest.messages + SessionMessage("stale", "assistant", "stale"))
+            val stale = launch { backend.applyFocusedSnapshot(owner, previousEpoch) }
+            runCurrent()
+            assertEquals(1, worker.pending)
+            val newEpoch = newest.copy(bridgeEpoch = 3, revision = 1,
+                messages = listOf(SessionMessage("replacement", "assistant", "replacement")))
+            backend.applySnapshot(newEpoch)
+            worker.completeOne()
+            runCurrent()
+            stale.join()
+            assertEquals("replacement", store.messages.value.single().content)
+        } finally { scope.cancel() }
+    }
+
 }

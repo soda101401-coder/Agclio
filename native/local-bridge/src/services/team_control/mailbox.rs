@@ -216,6 +216,16 @@ pub fn buffer_wakeup_notice(
         });
 }
 
+/// Earliest instant the same batch is eligible for draining.
+pub(super) fn wakeup_deadline_ms(batch: &PendingWakeupBatch) -> u64 {
+    if batch.notices.iter().any(immediate_notice) {
+        0
+    } else {
+        batch.last_enqueued_ms.saturating_add(WAKEUP_QUIET_WINDOW_MS)
+            .min(batch.first_enqueued_ms.saturating_add(WAKEUP_MAX_WAIT_MS))
+    }
+}
+
 /// Drain actionable batches immediately; low-priority-only batches wait 2s quiet / 10s max.
 /// A ready batch becomes one durable mailbox message, never a direct success claim.
 pub fn drain_ready_wakeup_batches(
@@ -244,10 +254,7 @@ pub fn drain_wakeup_batches_filtered(
                     return false;
                 }
             }
-            force_all
-                || batch.notices.iter().any(immediate_notice)
-                || now_ms.saturating_sub(batch.last_enqueued_ms) >= WAKEUP_QUIET_WINDOW_MS
-                || now_ms.saturating_sub(batch.first_enqueued_ms) >= WAKEUP_MAX_WAIT_MS
+            force_all || wakeup_deadline_ms(batch) <= now_ms
         })
         .map(|(k, _)| k.clone())
         .collect();

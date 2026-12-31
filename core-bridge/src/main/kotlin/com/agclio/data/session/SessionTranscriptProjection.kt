@@ -61,6 +61,18 @@ internal class SessionTranscriptProjection(
         return nextRendered
     }
 
+    /** Immutable row lists are shared, never edited in place. A cancelled calculation
+     * cannot mutate the projector owned by the current focus. */
+    fun fork(): SessionTranscriptProjection = SessionTranscriptProjection(mapMessage).also {
+        it.key = key
+        it.epoch = epoch
+        it.runtimeId = runtimeId
+        it.cloud = cloud
+        it.approvals = approvals
+        it.rows = rows
+        it.rendered = rendered
+    }
+
     fun clear() {
         key = null
         epoch = null

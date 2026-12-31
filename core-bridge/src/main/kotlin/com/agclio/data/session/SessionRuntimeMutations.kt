@@ -68,8 +68,8 @@ internal fun RustAgentChatBackend.forkNativeConversation(
                     val next = selectFocus(forked.key, route)
                     store.currentConversation.value = forkedConversation
                     attachStream(next)
-                    applySnapshot(forked)
-                    afterSelect(forked.key.conversationId)
+                    applyFocusedSnapshot(next, forked)
+                    if (isCurrentFocus(next)) afterSelect(forked.key.conversationId)
                 }
                 refreshSessions()
             }

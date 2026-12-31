@@ -448,6 +448,25 @@ fn upsert_in_path_with_receipt(
         req.rows.iter().all(|row|tombstoned(&snapshot.tombstones,row)){
         return Ok(snapshot); // no late native publication can resurrect a deletion
     }
+    // Fast path for an unchanged native row. Its publication revision is a
+    // session cursor, not a change to persisted sidebar metadata. Keep the
+    // native inventory fence, but avoid rebuilding/sorting/writing every row.
+    // An absent catalog must still be materialized from the offline index.
+    if session_receipt && req.rows.len() == 1 && req.acknowledge_ids.is_empty()
+        && path.is_file() && snapshot.rows.len() <= MAX_CATALOG_ROWS
+    {
+        let incoming = normalize_row(req.rows[0].clone(), false, false)?;
+        let key = catalog_key(&incoming);
+        let mut matches = snapshot.rows.iter().filter(|row| row.id == key.1 && catalog_key(row) == key);
+        if let Some(existing) = matches.next() {
+            let mut merged = merge_row(existing.clone(), incoming, true);
+            merged.revision = existing.revision;
+            if merged == *existing && matches.next().is_none() {
+                advance_epoch(path);
+                return Ok(snapshot);
+            }
+        }
+    }
     let source_is_local = req
         .source
         .as_deref()

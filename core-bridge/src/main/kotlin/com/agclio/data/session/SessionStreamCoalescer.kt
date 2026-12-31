@@ -152,10 +152,10 @@ internal fun <T> Flow<T>.coalesceByWindow(
  * rejects all later frames before publishing disconnect; drain its latest
  * accepted full snapshot before the supervised collector is abandoned. */
 internal suspend fun SessionStream.collectUntilDisconnect(
-    publish: (SessionSnapshot) -> Unit,
+    publish: suspend (SessionSnapshot) -> Unit,
 ): StreamDisconnect = coroutineScope {
     var delivered: SessionSnapshot? = null
-    fun publishLatest(value: SessionSnapshot) {
+    suspend fun publishLatest(value: SessionSnapshot) {
         val previous = delivered
         if (previous?.key == value.key && previous.bridgeEpoch == value.bridgeEpoch &&
             previous.revision >= value.revision) return
@@ -169,7 +169,7 @@ internal suspend fun SessionStream.collectUntilDisconnect(
     job.cancelAndJoin()
     // A gap invalidates an incremental base, so a null snapshot must stay null.
     // No fabricated completion or cross-owner state is emitted.
-    snapshot.value?.let(::publishLatest)
+    snapshot.value?.let { publishLatest(it) }
     terminal
 }
 

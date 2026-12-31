@@ -32,7 +32,7 @@ internal fun loadColdHistory(context: Context, owner: LocalHistoryCatalogOwner):
     if (withContext(Dispatchers.IO) { currentLocalHistoryCatalogOwner(context) } != owner) return@flow
     val snapshot = ConversationCatalogBridgeClient.readCold(scope).getOrNull() ?: return@flow
     if (withContext(Dispatchers.IO) { currentLocalHistoryCatalogOwner(context) } != owner) return@flow
-    val projected = snapshot.asColdHistory(owner) ?: return@flow
+    val projected = withContext(Dispatchers.Default) { snapshot.asColdHistory(owner) } ?: return@flow
     if (projected != cached) emit(projected)
 }
 
