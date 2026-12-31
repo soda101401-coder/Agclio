@@ -15,6 +15,7 @@ dependencies {
     api(project(":core-domain"))
     implementation(project(":core-video"))
     implementation(project(":core-designsystem"))
+    implementation(project(":core-ui-components"))
     implementation(project(":core-platform"))
 
     val composeBom = platform(libs.androidx.compose.bom)
