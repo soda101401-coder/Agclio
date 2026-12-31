@@ -288,16 +288,25 @@ private fun applyEdgeToEdgeBars(
 fun ApplyDialogSystemBars(surface: Color) {
     val view = LocalView.current
     if (view.isInEditMode) return
-    SideEffect {
-        val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+    val window = (view.parent as? DialogWindowProvider)?.window ?: return
+    // DsModalDialog owns the transparent window background. Only configure fullscreen
+    // geometry once per window: setAttributes/setDimAmount dispatch native window updates
+    // even when their values are unchanged.
+    SideEffect(window) {
         window.attributes = window.attributes.apply {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
         window.setDimAmount(0f)
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        applyEdgeToEdgeBars(window, view, surface)
+        applyAgclioWindowEdgeToEdge(window)
+    }
+    val lightBars = surface.luminance() > 0.179f
+    // Theme changes may change the icon contrast, but must not relayout the WebView/window.
+    SideEffect(window, view, lightBars) {
+        val controller = WindowCompat.getInsetsController(window, view)
+        controller.isAppearanceLightStatusBars = lightBars
+        controller.isAppearanceLightNavigationBars = lightBars
     }
 }
 

@@ -46,7 +46,7 @@ fun ApplyModalWindowMotion() {
     val view = androidx.compose.ui.platform.LocalView.current
     val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
     val reduced = AgclioDesign.reducedMotion
-    SideEffect {
+    SideEffect(window, reduced) {
         window?.setWindowAnimations(
             if (reduced) 0 else com.agclio.core.designsystem.R.style.DsModalWindowMotion
         )
@@ -63,10 +63,11 @@ fun DsModalDialog(
 ) {
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismissRequest, properties = properties) {
         val view = androidx.compose.ui.platform.LocalView.current
-        SideEffect {
-            (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.setBackgroundDrawable(
-                android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
-            )
+        val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        // This is native window configuration, not part of the content's draw/update loop.
+        // A fresh ColorDrawable on every recomposition invalidates the whole DecorView.
+        SideEffect(window) {
+            window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
         }
         DsClearMaterialBackdrop {
             if (useModalWindowMotion) ApplyModalWindowMotion()
@@ -102,14 +103,6 @@ fun DsFullScreenDialog(
             dismissOnClickOutside = false
         )
     ) {
-        val view = androidx.compose.ui.platform.LocalView.current
-        SideEffect {
-            (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.apply {
-                setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
-                setDimAmount(0f)
-                clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            }
-        }
         com.agclio.theme.ApplyDialogSystemBars(systemBarSurfaceColor)
         DsPredictiveBackOverlay(
             enabled = dismissOnBackPress,
