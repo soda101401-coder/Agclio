@@ -35,6 +35,19 @@ enum DispatchAction {
     Cancel,
 }
 
+/// The host's user-memory intent belongs to the exact queued group message
+/// and room. A missing/mismatched optional intent never blocks native delivery.
+fn matching_dot_memory(memory: Option<Value>, group: Option<&super::dot_group_queue::GroupDispatchRef>) -> Option<Value> {
+    let memory=memory?;
+    if let Some(group)=group {
+        if memory["txn"].as_str()!=Some(group.message_id.as_str()) ||
+            memory.get("roomId").is_some_and(|id|id.as_str()!=Some(group.room_id.as_str())) {
+            return None;
+        }
+    }
+    Some(memory)
+}
+
 pub(super) async fn handle_dispatch(
     State(plane): State<TeamControlPlane>,
     headers: HeaderMap,
@@ -84,7 +97,7 @@ pub(super) async fn handle_dispatch(
             {
                 return err_json(StatusCode::BAD_REQUEST, "Team dispatch cannot replace its native execution");
             }
-            let (input, memory) = runtime.prepare_team_dot_memory(&ctx, &key, input, req.dot_memory).await;
+            let (input, memory) = runtime.prepare_team_dot_memory(&ctx, &key, input, matching_dot_memory(req.dot_memory, req.group_attempt.as_ref())).await;
             let result=match runtime.stage_team_attachment_input(&key,&input,&attachments,&mut params).await{
                 Ok((native_input,txn,snapshot))=>{
                     // Bind the existing reservation to the actual pinned native owner
@@ -147,6 +160,20 @@ pub(super) async fn handle_dispatch(
 mod tests {
     use super::*;
     use crate::session_runtime::{drivers::acp::AcpDriver, types::RunPhase, SessionRuntime};
+
+    #[test]
+    fn group_memory_intent_must_match_the_real_dispatch_room_and_user_message() {
+        let group=super::super::dot_group_queue::GroupDispatchRef {
+            room_id:"room-a".into(),message_id:"msg-1".into(),worker:"host".into(),
+            claim_id:"claim".into(),attempt_id:"attempt".into(),member_id:"member".into(),
+        };
+        let memory=json!({"roomId":"room-a","txn":"msg-1","namespace":"default"});
+        assert_eq!(matching_dot_memory(Some(memory.clone()),Some(&group)),Some(memory.clone()));
+        let mut wrong=memory.clone();wrong["roomId"]=json!("room-b");
+        assert!(matching_dot_memory(Some(wrong),Some(&group)).is_none());
+        let mut wrong=memory;wrong["txn"]=json!("peer-text");
+        assert!(matching_dot_memory(Some(wrong),Some(&group)).is_none());
+    }
 
     async fn request(plane: &TeamControlPlane, profile: &str, execution: Option<&str>, action: Value) -> Response {
         let mut headers = HeaderMap::new();

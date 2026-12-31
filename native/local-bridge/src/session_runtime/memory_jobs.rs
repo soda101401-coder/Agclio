@@ -154,7 +154,7 @@ fn completion(job:&Job,snap:&SessionSnapshot)->Option<Completion>{
     let pos=recent.iter().position(|m|m.id==user.id)?;
     let assistants:Vec<_>=recent[pos+1..].iter().filter(|m|m.role=="assistant").collect();
     if assistants.is_empty() || (!agy_exact&&assistants.iter().any(|m|m.turn_id.as_deref().zip(job.turn_id.as_deref()).is_some_and(|(a,b)|a!=b))){return None}
-    let project=if job.config.namespace=="dot"{String::new()}else{snap.canonical_meta.cwd.clone().or_else(||snap.native_ext["cwd"].as_str().map(str::to_owned)).unwrap_or_default()};
+    let project=if job.config.namespace=="dot" || job.personal_text.is_some(){String::new()}else{snap.canonical_meta.cwd.clone().or_else(||snap.native_ext["cwd"].as_str().map(str::to_owned)).unwrap_or_default()};
     if job.config.explicit_write {
         let blocks=assistants.iter().flat_map(|m|mcp_memory::explicit_memory_blocks(&m.text)).collect::<Vec<_>>();
         if !blocks.is_empty(){return Some(Completion::Explicit{blocks,project})}
@@ -185,6 +185,10 @@ struct DotDispatchMemory {
     runtime_id: Option<String>,
     #[serde(default)]
     execution_id: Option<String>,
+    #[serde(default)]
+    room_id: Option<String>,
+    #[serde(default)]
+    namespace: Option<String>,
     txn: String,
     user_text: String,
 }
@@ -236,18 +240,26 @@ impl SessionRuntime {
         mut input:Value,intent:Option<Value>)->(Value,DotMemoryAdmission) {
         let Some(intent)=intent.and_then(|value|serde_json::from_value::<DotDispatchMemory>(value).ok())
             else{return (input,DotMemoryAdmission::default())};
+        // Only the trusted host's real Dot turn can opt into the shared work
+        // namespace. Legacy Dot intents remain personal chat; novel is separate.
+        let namespace=intent.namespace.as_deref().unwrap_or("dot");
+        if !matches!(namespace,"dot"|"default") ||
+            intent.room_id.as_deref()==Some("dot-room-novel") ||
+            (namespace=="default" && intent.room_id.as_deref().is_none_or(str::is_empty)) {
+            return (input,DotMemoryAdmission::default())
+        }
         let Some(runtime_id)=dot_dispatch_runtime(ctx,key,&intent).map(str::to_owned) else{return(input,DotMemoryAdmission::default())};
         let Some(native_text)=team_dot_text(&input,&intent.user_text).map(str::to_owned)
             else{return(input,DotMemoryAdmission::default())};
         let (prompt,recall)=if let Some(policy)=intent.recall.as_ref(){
-            super::memory_recall::prepare_dot(self,key,ctx,&runtime_id,policy,&intent.user_text,native_text).await
+            super::memory_recall::prepare_dot(self,key,ctx,&runtime_id,namespace,policy,&intent.user_text,native_text).await
         }else{(native_text,None)};
         // Preserve the native input shape and attachments. The shared hidden
         // block is visible only to this exact model, not to the room transcript.
         let mut job=None;
         if let Some(config)=intent.config.filter(|config|
             runtime_id==config.runtime_id &&
-            config.namespace=="dot" && config.applies_to(key.provider)) {
+            config.namespace==namespace && config.applies_to(key.provider)) {
             let personal=cap(&visible(&intent.user_text),1500);
             if !personal.is_empty()&&!intent.user_text.trim().starts_with('/') {
                 let txn=format!("dot:{}",intent.txn);
@@ -783,6 +795,19 @@ mod tests {
         let mut not_user=intent.clone();not_user["userText"]=json!("This text is not in the submitted turn");
         let (public,wrong_user)=rt.prepare_team_dot_memory(&ctx,&key(),original.clone(),Some(not_user)).await;
         assert_eq!(public,original);assert!(wrong_user.recall.is_none());
+        let mut work=intent.clone();
+        work["roomId"]=json!("dot-room-video");
+        work["namespace"]=json!("default");
+        work["recall"]["namespace"]=json!("default");
+        let (work_prompt,work_admission)=rt.prepare_team_dot_memory(&ctx,&key(),original.clone(),Some(work.clone())).await;
+        let work_text=work_prompt[1]["text"].as_str().unwrap();
+        assert!(work_admission.recall.is_some());
+        assert!(work_text.contains("project-canary"));
+        assert!(!work_text.contains("private-dot-canary") && !work_text.contains("foreign-canary"));
+        let mut novel=work.clone();novel["roomId"]=json!("dot-room-novel");
+        assert!(rt.prepare_team_dot_memory(&ctx,&key(),original.clone(),Some(novel)).await.1.recall.is_none());
+        let mut no_room=work;no_room.as_object_mut().unwrap().remove("roomId");
+        assert!(rt.prepare_team_dot_memory(&ctx,&key(),original.clone(),Some(no_room)).await.1.recall.is_none());
         let (injected,failed)=rt.prepare_team_dot_memory(&ctx,&key(),original.clone(),Some(intent.clone())).await;
         assert_eq!(injected[0],original[0]);
         let text=injected[1]["text"].as_str().unwrap();

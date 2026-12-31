@@ -645,7 +645,8 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                     reasoningEffort = projected.effort,
                     pureChat = config.dotWorkProfile == DotWorkProfile.PURE_CHAT,
                     soloWork = config.dotWorkProfile == DotWorkProfile.WORK,
-                    personalMemory = DotPersonalMemoryInput(userBubbleId, text),
+                    personalMemory = convStore.threads.value.firstOrNull { it.id == threadId && it.mode == TeamDotMode.COORDINATOR }
+                        ?.memoryDomain(config.dotWorkProfile)?.let { DotPersonalMemoryInput(userBubbleId, text, threadId, it) },
                     attachments = payloadAttachments,
                     onSession = { sessionId ->
                         com.agclio.data.agent.team.DotIsolatedSessionRegistry.get(appContext).register(sessionId)

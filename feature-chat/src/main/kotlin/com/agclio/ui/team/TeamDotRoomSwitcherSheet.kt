@@ -95,7 +95,7 @@ internal fun TeamDotRoomSwitcherPopup(
     onDismiss: () -> Unit,
     onClosed: () -> Unit,
     onSelectRoom: (String) -> Unit,
-    onCreateRoom: (preset: TeamDotGroupPreset?, mode: TeamDotMode) -> Unit,
+    onCreateRoom: (preset: TeamDotGroupPreset?, mode: TeamDotMode, work: DotWorkProfile) -> Unit,
 ) {
     var showingCreateMenu by remember { mutableStateOf(false) }
     var afterClose by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -233,7 +233,7 @@ internal fun TeamDotRoomSwitcherPopup(
                             modifier = Modifier.size(18.dp),
                         )
                     },
-                    onClick = { close { onCreateRoom(TeamDotGroupPreset.VIDEO_TEAM, TeamDotMode.GROUP_CHAT) } },
+                    onClick = { close { onCreateRoom(TeamDotGroupPreset.VIDEO_TEAM, TeamDotMode.GROUP_CHAT, DotWorkProfile.WORK) } },
                 )
                 DsInsetDivider(startIndent = 54.dp)
                 DsActionItem(
@@ -262,37 +262,39 @@ internal fun TeamDotRoomSwitcherPopup(
                             modifier = Modifier.size(18.dp),
                         )
                     },
-                    onClick = { close { onCreateRoom(TeamDotGroupPreset.NOVEL_TEAM, TeamDotMode.GROUP_CHAT) } },
+                    onClick = { close { onCreateRoom(TeamDotGroupPreset.NOVEL_TEAM, TeamDotMode.GROUP_CHAT, DotWorkProfile.WORK) } },
                 )
-                DsInsetDivider(startIndent = 54.dp)
-                DsActionItem(
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = stringResource(R.string.team_dot_room_create_general),
-                                style = AgclioDesign.typography.rowTitle,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                for (work in DotWorkProfile.entries) {
+                    DsInsetDivider(startIndent = 54.dp)
+                    DsActionItem(
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = customGroupCreateTitle(work),
+                                    style = AgclioDesign.typography.rowTitle,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = customGroupCreateHint(work),
+                                    style = AgclioDesign.typography.rowSubtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = DsRoundedIcons.Agent,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
                             )
-                            Text(
-                                text = stringResource(R.string.team_dot_group_preset_general_subtitle),
-                                style = AgclioDesign.typography.rowSubtitle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = DsRoundedIcons.Agent,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    },
-                    onClick = { close { onCreateRoom(TeamDotGroupPreset.GENERAL, TeamDotMode.GROUP_CHAT) } },
-                )
+                        },
+                        onClick = { close { onCreateRoom(TeamDotGroupPreset.GENERAL, TeamDotMode.GROUP_CHAT, work) } },
+                    )
+                }
             }
         }
     }
@@ -308,7 +310,7 @@ internal fun TeamDotRoomSwitcherSheet(
     activeRoomId: String,
     onDismiss: () -> Unit,
     onSelectRoom: (String) -> Unit,
-    onCreateRoom: (preset: TeamDotGroupPreset?, mode: TeamDotMode) -> Unit,
+    onCreateRoom: (preset: TeamDotGroupPreset?, mode: TeamDotMode, work: DotWorkProfile) -> Unit,
 ) {
     val spacing = AgclioDesign.spacing
     var query by remember { mutableStateOf("") }
@@ -424,7 +426,7 @@ internal fun TeamDotRoomSwitcherSheet(
                         showChevron = true,
                         onClick = {
                             dismiss()
-                            onCreateRoom(TeamDotGroupPreset.VIDEO_TEAM, TeamDotMode.GROUP_CHAT)
+                            onCreateRoom(TeamDotGroupPreset.VIDEO_TEAM, TeamDotMode.GROUP_CHAT, DotWorkProfile.WORK)
                         },
                     )
                     DsSheetDivider(hasLeadingIcon = true)
@@ -435,25 +437,36 @@ internal fun TeamDotRoomSwitcherSheet(
                         showChevron = true,
                         onClick = {
                             dismiss()
-                            onCreateRoom(TeamDotGroupPreset.NOVEL_TEAM, TeamDotMode.GROUP_CHAT)
+                            onCreateRoom(TeamDotGroupPreset.NOVEL_TEAM, TeamDotMode.GROUP_CHAT, DotWorkProfile.WORK)
                         },
                     )
-                    DsSheetDivider(hasLeadingIcon = true)
-                    DsSheetActionRow(
-                        title = stringResource(R.string.team_dot_room_create_general),
-                        subtitle = stringResource(R.string.team_dot_group_preset_general_subtitle),
-                        icon = DsRoundedIcons.Agent,
-                        showChevron = true,
-                        onClick = {
-                            dismiss()
-                            onCreateRoom(TeamDotGroupPreset.GENERAL, TeamDotMode.GROUP_CHAT)
-                        },
-                    )
+                    for (work in DotWorkProfile.entries) {
+                        DsSheetDivider(hasLeadingIcon = true)
+                        DsSheetActionRow(
+                            title = customGroupCreateTitle(work),
+                            subtitle = customGroupCreateHint(work),
+                            icon = DsRoundedIcons.Agent,
+                            showChevron = true,
+                            onClick = {
+                                dismiss()
+                                onCreateRoom(TeamDotGroupPreset.GENERAL, TeamDotMode.GROUP_CHAT, work)
+                            },
+                        )
+                    }
                 }
             }
         }
     }
 }
+
+@Composable
+private fun customGroupCreateTitle(work: DotWorkProfile): String =
+    stringResource(R.string.team_dot_room_create_general) + " · " +
+        stringResource(if (work == DotWorkProfile.WORK) R.string.team_dot_work_profile_work else R.string.team_dot_work_profile_pure_chat)
+
+@Composable
+private fun customGroupCreateHint(work: DotWorkProfile): String =
+    stringResource(if (work == DotWorkProfile.WORK) R.string.team_dot_work_profile_work_hint else R.string.team_dot_work_profile_pure_chat_hint)
 
 @Composable
 internal fun roomDisplayTitle(room: TeamDotRoomSummary): String = when {

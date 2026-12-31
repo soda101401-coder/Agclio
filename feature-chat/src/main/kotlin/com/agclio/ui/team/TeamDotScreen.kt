@@ -469,8 +469,8 @@ private fun TeamDotRoomConversation(
                                 onDismiss = { showRoomSwitcher = false },
                                 onClosed = ::roomSwitcherClosed,
                                 onSelectRoom = controller::switchToRoom,
-                                onCreateRoom = { preset, mode ->
-                                    controller.createAndEnterRoom(preset, mode)
+                                onCreateRoom = { preset, mode, work ->
+                                    controller.createAndEnterRoom(preset, mode, customWorkProfile = work)
                                 },
                             )
                         }
@@ -558,8 +558,8 @@ private fun TeamDotRoomConversation(
                             onDismiss = { showRoomSwitcher = false },
                             onClosed = ::roomSwitcherClosed,
                             onSelectRoom = controller::switchToRoom,
-                            onCreateRoom = { preset, mode ->
-                                controller.createAndEnterRoom(preset, mode)
+                            onCreateRoom = { preset, mode, work ->
+                                controller.createAndEnterRoom(preset, mode, customWorkProfile = work)
                             },
                         )
                     }
@@ -832,8 +832,8 @@ private fun TeamDotRoomConversation(
             activeRoomId = state.activeThreadId,
             onDismiss = ::roomSwitcherClosed,
             onSelectRoom = controller::switchToRoom,
-            onCreateRoom = { preset, mode ->
-                controller.createAndEnterRoom(preset, mode)
+            onCreateRoom = { preset, mode, work ->
+                controller.createAndEnterRoom(preset, mode, customWorkProfile = work)
             },
         )
     }

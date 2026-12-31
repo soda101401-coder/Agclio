@@ -511,6 +511,8 @@ internal class GroupChatRouter(
         var attemptState = "unknown"
         var nativeSessionId: String? = null
         var nativeReceiptSettled = false
+        val memoryDomain = store.threads.value.firstOrNull { it.id == roomId && it.mode == TeamDotMode.GROUP_CHAT }
+            ?.memoryDomain(config.dotWorkProfile)
         val streamingBubble = TeamDotThreadItem.DotBubble(
             id = "group-${UUID.randomUUID()}",
             text = "",
@@ -608,9 +610,9 @@ internal class GroupChatRouter(
                             TeamDotGroupPreset.NOVEL_TEAM -> TeamWorkSurface.NOVEL
                             TeamDotGroupPreset.GENERAL -> null
                         },
-                        personalConversation = !publicDiscussion,
-                        personalMemory = if (!publicDiscussion && personalUserTurn)
-                            DotPersonalMemoryInput(user.id, user.text) else null,
+                        personalConversation = memoryDomain != null,
+                        personalMemory = memoryDomain?.takeIf { personalUserTurn }
+                            ?.let { DotPersonalMemoryInput(user.id, user.text, roomId, it) },
                         attachments = attachments,
                         allowSupplement = !peerFollowUp,
                         groupHistory = groupContext.history,

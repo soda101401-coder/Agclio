@@ -239,6 +239,7 @@ internal class TeamDotController(
         preset: TeamDotGroupPreset?,
         mode: TeamDotMode,
         customTitle: String = "",
+        customWorkProfile: DotWorkProfile = DotWorkProfile.PURE_CHAT,
     ) {
         if (activeMode() == TeamDotMode.GROUP_CHAT) group.pause()
         val resolvedPreset = preset ?: TeamDotGroupPreset.GENERAL
@@ -266,7 +267,8 @@ internal class TeamDotController(
         convStore.switchToRoom(target.id)
         switchPendingAttachmentRoom(target.id)
         if (target.mode == TeamDotMode.GROUP_CHAT) {
-            prefs.activateRoom(target.id, target.presetId, target.title, target.avatarEmoji)
+            prefs.activateRoom(target.id, target.presetId, target.title, target.avatarEmoji,
+                initialWorkProfile = customWorkProfile.takeIf { isNew && resolvedPreset == TeamDotGroupPreset.GENERAL })
             if ((isNew || prefs.config.value.groupMembers.size < TeamDotPreferences.MIN_GROUP_MEMBERS) &&
                 resolvedPreset != TeamDotGroupPreset.GENERAL
             ) {

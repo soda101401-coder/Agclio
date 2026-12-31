@@ -12,8 +12,18 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** Only the real private user input is recall/extraction material, never the generated room prompt. */
-data class DotPersonalMemoryInput(val turnId: String, val userText: String)
+enum class DotMemoryDomain(val namespace: String) {
+    CHAT(MemoryBridgeClient.DOT_NAMESPACE),
+    WORK(MemoryBridgeClient.DEFAULT_NAMESPACE),
+}
+
+/** Only the actual user's input is recall/extraction material, never a generated room prompt. */
+data class DotPersonalMemoryInput(
+    val turnId: String,
+    val userText: String,
+    val roomId: String,
+    val domain: DotMemoryDomain,
+)
 
 internal class DotPersonalMemoryTurn(
     private val input: DotPersonalMemoryInput,
@@ -38,9 +48,9 @@ internal class DotPersonalMemoryTurn(
 
         // Only policy and the real private user text cross this existing dispatch.
         // Rust retrieves and deduplicates the content at the native admission point.
-        val recall = AgentMemory.nativeRecallIntent(kind, storage, MemoryBridgeClient.DOT_NAMESPACE,
+        val recall = AgentMemory.nativeRecallIntent(kind, storage, input.domain.namespace,
             project = null, message = input.userText, append = false)
-        val config = extraction?.let { MemoryAutoExtractor.rustIntent(it, MemoryBridgeClient.DOT_NAMESPACE, kind) }
+        val config = extraction?.let { MemoryAutoExtractor.rustIntent(it, input.domain.namespace, kind) }
         if (recall == null && config == null) return send()
         val key = SessionKey(pinned.profile, provider, pinned.conversationId)
         val intent = buildJsonObject {
@@ -49,6 +59,8 @@ internal class DotPersonalMemoryTurn(
             put("runtimeId", binding.runtime.id)
             pinned.executionId?.let { put("executionId", it) }
             put("txn", input.turnId)
+            put("roomId", input.roomId)
+            put("namespace", input.domain.namespace)
             put("userText", input.userText)
         }
         val context = TeamDotMemoryDispatch(key, intent) {

@@ -80,18 +80,18 @@ pub(super) async fn prepare(
 /// Team dispatch. Its real user text, not the generated room prompt, owns recall.
 pub(super) async fn prepare_dot(
     runtime: &SessionRuntime, key: &SessionKey, ctx: &super::driver::DriverContext,
-    runtime_id: &str, value: &Value, user_text: &str, prompt: String,
+    runtime_id: &str, namespace: &str, value: &Value, user_text: &str, prompt: String,
 ) -> (String, Option<Receipt>) {
     if !ctx.team_dispatch || ctx.profile != key.profile { return (prompt,None); }
-    let Some(intent)=bind_dot_intent(value,key,user_text) else { return (prompt,None); };
+    let Some(intent)=bind_dot_intent(value,key,namespace,user_text) else { return (prompt,None); };
     // Do not suppress the initial recall of a replacement native execution.
     let transport = serde_json::json!([ctx.instance_id,ctx.codex_generation,ctx.opencode_generation,ctx.team_generation]).to_string();
     prepare_scoped(runtime,key,intent,prompt,Some((runtime_id.to_owned(),transport))).await
 }
 
-fn bind_dot_intent(value:&Value,key:&SessionKey,user_text:&str)->Option<Intent> {
+fn bind_dot_intent(value:&Value,key:&SessionKey,namespace:&str,user_text:&str)->Option<Intent> {
     let mut intent:Intent=serde_json::from_value(value.clone()).ok()?;
-    if intent.namespace!="dot" || !intent.project.is_empty() ||
+    if !matches!(namespace,"dot"|"default") || intent.namespace!=namespace || !intent.project.is_empty() ||
         intent.profile.as_ref().is_some_and(|p|p!=&key.profile) {return None}
     intent.profile=Some(key.profile.clone());
     intent.query=user_text.chars().take(4000).collect();
@@ -184,11 +184,14 @@ mod tests {
         let key=receipt("work","thread","dot","note").key;
         let v=serde_json::json!({"profile":"work","namespace":"dot","project":"","query":"room generated text",
             "limit":3,"append":true,"policyRevision":"1"});
-        let intent=bind_dot_intent(&v,&key,"actual private request").unwrap();
+        let intent=bind_dot_intent(&v,&key,"dot","actual private request").unwrap();
         assert_eq!(intent.query,"actual private request");assert!(!intent.append);
+        let mut shared_work=v.clone();shared_work["namespace"]=serde_json::json!("default");
+        assert_eq!(bind_dot_intent(&shared_work,&key,"default","actual private request").unwrap().namespace,"default");
+        assert!(bind_dot_intent(&v,&key,"default","actual private request").is_none());
         for (field,bad) in [("namespace","default"),("project","/work"),("profile","other")]{
             let mut candidate=v.clone();candidate[field]=serde_json::json!(bad);
-            assert!(bind_dot_intent(&candidate,&key,"actual private request").is_none());
+            assert!(bind_dot_intent(&candidate,&key,"dot","actual private request").is_none());
         }
     }
 

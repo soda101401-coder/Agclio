@@ -127,6 +127,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
         fallbackPresetId: String = "",
         fallbackName: String = "",
         fallbackAvatar: String = "",
+        initialWorkProfile: DotWorkProfile? = null,
     ) {
         if (roomId.isBlank()) return
         val prev = _config.value
@@ -147,7 +148,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
             },
             dotWorkProfile = when (TeamDotGroupPreset.fromId(fallbackPresetId)) {
                 TeamDotGroupPreset.VIDEO_TEAM, TeamDotGroupPreset.NOVEL_TEAM -> DotWorkProfile.WORK
-                TeamDotGroupPreset.GENERAL -> prev.dotWorkProfile
+                TeamDotGroupPreset.GENERAL -> initialGeneralRoomWorkProfile(roomId, prev.dotWorkProfile, initialWorkProfile)
             },
         )
         val next = prev.copy(
