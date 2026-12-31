@@ -121,9 +121,10 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
                 }
             }
             agyPhoneMcpEndpoint = {
-                val enabled = com.agclio.data.automation.AutomationControl.accessibilityRunning.value
+                // Transport registration describes the host, not the current
+                // accessibility grant. Its actual calls enforce Android readiness.
                 com.agclio.data.remote.AndroidLocalBridgeServer.instance.androidAutomationPreset()
-                    ?.takeIf { enabled }?.let { preset ->
+                    ?.let { preset ->
                         org.json.JSONObject().put("serverUrl", preset.url)
                             .put("headers", org.json.JSONObject(preset.headers))
                     }

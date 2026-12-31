@@ -9,7 +9,7 @@ mod phone_mcp;
 pub(crate) use phone_mcp::{PHONE_MCP_INSTRUCTIONS, PhoneGrant, PhoneTurnLease, phone_mcp_result};
 #[path = "phone_discovery.rs"]
 mod phone_discovery;
-pub(crate) use phone_discovery::{PHONE_DISCOVERY, PhoneDiscoveryRequest, phone_discovery_spec, discover_phone, phone_catalog_with_discovery, resolve_phone_discovery, BROWSER_DISCOVERY, browser_discovery_spec, resolve_browser_discovery};
+pub(crate) use phone_discovery::{PHONE_DISCOVERY, PhoneDiscoveryRequest, phone_discovery_spec, discover_phone, phone_catalog_with_discovery, resolve_phone_discovery, BROWSER_DISCOVERY, browser_discovery_spec, resolve_browser_discovery, browser_catalog_with_discovery, device_discovery_instructions, resolve_device_request};
 #[cfg(test)]
 #[path = "phone_mcp_tests.rs"]
 mod phone_mcp_tests;

@@ -1,6 +1,7 @@
 //! Stable discovery for app-owned device adapters. Actual capabilities
 //! come from the authenticated current Android connection.
 use serde_json::{Value, json};
+use super::DeviceCapability;
 pub(crate) const PHONE_DISCOVERY: &str = "agclio_phone";
 
 pub(crate) fn phone_discovery_spec() -> Value {
@@ -77,6 +78,36 @@ pub(crate) fn resolve_browser_discovery(catalog: Option<Value>, args: &Value) ->
     match &request {
         PhoneDiscoveryRequest::Call(tool, _) if catalog.as_ref()?.as_array()?.iter()
             .any(|spec| spec["name"].as_str() == Some(tool.as_str())) => Some(request),
+        _ => None,
+    }
+}
+
+/// Stable browser entry, even if the host socket has not connected yet. The
+/// actual catalog and invocation still come exclusively from the live host.
+pub(crate) fn browser_catalog_with_discovery(catalog: Option<Value>) -> Value {
+    let mut tools = catalog.and_then(|value| value.as_array().cloned()).unwrap_or_default();
+    if !tools.iter().any(|spec| spec["name"] == BROWSER_DISCOVERY) {
+        tools.push(browser_discovery_spec());
+    }
+    Value::Array(tools)
+}
+
+pub(crate) fn device_discovery_instructions(phone_ready: bool) -> String {
+    let phone = if phone_ready { super::PHONE_MCP_INSTRUCTIONS } else {
+        "Phone control: use agclio_phone discovery/call when needed. The host selects the display; never substitute shell, ADB or Shizuku input when unavailable."
+    };
+    format!("{phone}\nBrowser workflow: use agclio_browser_discover for the current browser tools, navigation, inspection and batched actions. Reuse returned snapshot refs; request handoff for login or verification. Never substitute phone control for the browser.")
+}
+
+/// Native adapters pass their verified native owner to the same host call.
+/// This is only the shared decoding of the app tool intent.
+pub(crate) fn resolve_device_request(
+    capability: DeviceCapability, catalog: impl FnOnce() -> Option<Value>, tool: &str, args: Value,
+) -> Option<PhoneDiscoveryRequest> {
+    match (capability, tool) {
+        (DeviceCapability::Phone, PHONE_DISCOVERY) => resolve_phone_discovery(catalog(), &args),
+        (DeviceCapability::Browser, BROWSER_DISCOVERY) => resolve_browser_discovery(catalog(), &args),
+        _ if args.is_object() => Some(PhoneDiscoveryRequest::Call(tool.to_owned(), args)),
         _ => None,
     }
 }

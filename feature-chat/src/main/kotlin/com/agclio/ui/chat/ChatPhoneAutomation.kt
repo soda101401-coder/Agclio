@@ -27,7 +27,6 @@ internal fun ChatViewModel.installPhoneAutomationSync() {
     val prefs = AuthPreferences.getInstance(app)
     viewModelScope.launch {
         merge(
-            AutomationControl.accessibilityRunning.map { Unit },
             enabledAgents.map { Unit },
             dshBackend.connected.map { Unit },
             openCodeBackend.state.map { Unit },
@@ -48,18 +47,17 @@ internal fun ChatViewModel.installPhoneAutomationSync() {
 
 private suspend fun ChatViewModel.reconcileLegacyPhoneAutomation(app: Application, bridge: AndroidLocalBridgeServer) {
     if (AuthPreferences.isRemoteEndpoint() || AuthPreferences.currentRemoteMode) return
-    val enabled = AutomationControl.accessibilityRunning.value
-    // Binding publishes the actual port. No fixed retries or wait-for-port polling.
-    val preset = if (enabled) {
-        bridge.start(app)
-        bridge.androidAutomationPreset() ?: return
-    } else null
+    // Registration remains valid across accessibility/lock changes; the
+    // actual tool call checks Android readiness. Listener identity alone
+    // selects the address, never an optimistic fixed port.
+    bridge.start(app)
+    val preset = bridge.androidAutomationPreset() ?: return
     val manager = SharedMcpManager(
         app, mcpManager, claudeConfig, codexBackend, openCodeBackend,
         AgentKind.entries.toSet(), dshBackend,
     )
     try {
-        if (!manager.syncPhoneAutomation(enabled, preset, enabledAgents.value)) {
+        if (!manager.syncPhoneAutomation(true, preset, enabledAgents.value)) {
             android.util.Log.w("PhoneMcp", "Native phone tool registration not confirmed")
         }
     } catch (cancelled: CancellationException) {

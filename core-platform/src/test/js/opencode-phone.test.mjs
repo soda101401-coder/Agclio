@@ -44,6 +44,26 @@ test('older or non-Android catalogue suppresses duplicate only with a real nativ
   assert.deepEqual(Object.keys(denied.tools),[legacy,custom]);
 });
 
+test('common browser discovery retains its canonical name before browser host is ready', async () => {
+  const spec={name:'agclio_browser_discover',description:'Discover browser',inputSchema:{type:'object'}};
+  const tools=new Map(), requests=[];
+  const effect={dispose:async()=>{}};
+  const ctx={
+    tool:{transform:async fn=>{fn({get:n=>tools.get(n),add:t=>tools.set(t.name,t)});return effect;},reload:async()=>{}},
+    mcp:{transform:async fn=>{fn({list:()=>[]});return effect;}},
+    session:{hook:async ()=>effect},
+    permission:{assert:async()=>{}}
+  };
+  await installPhoneTools(ctx,async request=>{
+    if(request.action==='phone-catalog')return {androidLocal:true,tools:[],browserTools:[spec]};
+    requests.push(request);return {result:{content:[{type:'text',text:'browser available'}]}};
+  });
+  assert.ok(tools.has(spec.name));
+  assert.equal(tools.has('agclio_browser_agclio_browser_discover'),false);
+  await tools.get(spec.name).execute({action:'discover'},{sessionID:'native',messageID:'message',id:'call'});
+  assert.deepEqual(requests,[{action:'browser-call',sessionId:'native',messageId:'message',callId:'call',name:spec.name,arguments:{action:'discover'}}]);
+});
+
 test('native browser uses actual ToolContext independently of phone and preserves development MCP', async () => {
   const definitions = [{name:'web_preview_screenshot', description:'browser', inputSchema:{type:'object'}}];
   const tools = new Map(), hooks = new Map(), requests = [], permissions = [];

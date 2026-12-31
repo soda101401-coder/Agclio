@@ -35,7 +35,6 @@ type OwnerGuard = Arc<dyn Fn(&SessionKey) -> bool + Send + Sync>;
 const SCOPE_HEADER: &str = "x-agclio-phone-scope";
 const MCP_PATH: &str = "/api/local/phone/mcp";
 const UNKNOWN: &str = "Device tool unavailable or outcome unconfirmed. Stop and do not replay.";
-const BROWSER_MCP_INSTRUCTIONS: &str = "Browser workflow: use the advertised browser tools to navigate, inspect and batch web actions. Reuse the returned snapshot and refs; request handoff for login, verification or user confirmation. Never substitute phone control for the browser.";
 
 #[derive(Default)]
 pub(super) struct PhoneMcpRegistry {
@@ -349,10 +348,11 @@ fn scoped_catalog(host: &HostRequests, scope: &Scope) -> Vec<(DeviceCapability, 
     let mut counts = HashMap::<String, usize>::new();
     for capability in scope.capabilities.iter().copied() {
         let live = host.device_catalog_now(capability, &scope.profile);
-        let catalog = if capability == DeviceCapability::Phone {
-            Some(super::phone_catalog_with_discovery(live))
-        } else { live };
-        if let Some(Value::Array(catalog)) = catalog {
+        let catalog = match capability {
+            DeviceCapability::Phone => super::phone_catalog_with_discovery(live),
+            DeviceCapability::Browser => super::browser_catalog_with_discovery(live),
+        };
+        if let Value::Array(catalog) = catalog {
             for item in catalog {
                 if let Some(name) = item["name"].as_str().filter(|name| !name.is_empty()) {
                     *counts.entry(name.to_owned()).or_default() += 1;
@@ -370,14 +370,9 @@ fn scoped_instructions(host: &HostRequests, scope: &Scope) -> String {
     if scope.capabilities == [DeviceCapability::Phone] {
         return PHONE_MCP_INSTRUCTIONS.to_owned();
     }
-    let mut instructions = Vec::new();
-    if host.device_catalog_now(DeviceCapability::Phone, &scope.profile).is_some() {
-        instructions.push(PHONE_MCP_INSTRUCTIONS);
-    }
-    if host.device_catalog_now(DeviceCapability::Browser, &scope.profile).is_some() {
-        instructions.push(BROWSER_MCP_INSTRUCTIONS);
-    }
-    instructions.join("\n")
+    super::device_discovery_instructions(
+        host.device_catalog_now(DeviceCapability::Phone, &scope.profile).is_some()
+    )
 }
 
 async fn call(host: &HostRequests, scope: &Scope, id: &Value, params: &Value) -> Option<Value> {
@@ -396,8 +391,8 @@ async fn call(host: &HostRequests, scope: &Scope, id: &Value, params: &Value) ->
     if scope.revoked.load(Ordering::Acquire) || !(scope.guard)(&key) {
         return None;
     }
-    let capability = scoped_catalog(host, scope).into_iter()
-        .find(|(_, spec)| spec["name"].as_str() == Some(tool))?.0;
+    let catalog = scoped_catalog(host, scope);
+    let capability = catalog.iter().find(|(_, spec)| spec["name"].as_str() == Some(tool))?.0;
     // A duplicate HTTP request must not replay a potentially completed operation.
     // Keep receipt identity only for this native turn, not as a global provider limit.
     if !(id.is_number() || id.is_string()) {
@@ -416,9 +411,15 @@ async fn call(host: &HostRequests, scope: &Scope, id: &Value, params: &Value) ->
             return None;
         }
     }
-    let request = if capability == DeviceCapability::Phone && tool == super::PHONE_DISCOVERY {
-        super::resolve_phone_discovery(host.phone_catalog_now(&scope.profile), &args)?
-    } else { super::PhoneDiscoveryRequest::Call(tool.to_owned(), args) };
+    // Exclude ambiguous catalog names from discovery as well as direct calls.
+    // A cold host retains the discovery entry, not any invented tool schema.
+    let live = || host.device_catalog_now(capability, &scope.profile).map(|_| Value::Array(
+        catalog.into_iter().filter_map(|(owner, spec)| {
+            (owner == capability && spec["name"] != super::PHONE_DISCOVERY &&
+                spec["name"] != super::BROWSER_DISCOVERY).then_some(spec)
+        }).collect()
+    ));
+    let request = super::resolve_device_request(capability, live, tool, args)?;
     let value = match request {
         super::PhoneDiscoveryRequest::Reply(reply) => reply,
         super::PhoneDiscoveryRequest::Call(tool, args) => tokio::select! {

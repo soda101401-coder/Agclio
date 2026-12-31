@@ -233,6 +233,27 @@ async fn native_device_grant_routes_browser_without_phone_and_keeps_scopes_separ
     let app = app.merge(host.phone_model_routes(addr));
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let http = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap();
+    // A native session may cache this list before either Android host connects.
+    // Both discover entries, but no invented live tool schema, must be available.
+    let cold_key = SessionKey::validated("default", ProviderId::Dsh, "cold").unwrap();
+    let cold = host.device_grant("default", ProviderId::Dsh, "runtime", "generation",
+        Arc::new(|_| true)).unwrap();
+    assert!(cold.bind(&cold_key));
+    let _turn = cold.begin_turn("cold-turn").unwrap();
+    let cold_rpc = |method, params: Value, id| http.post(cold.url()).header("x-agclio-phone-scope", cold.token())
+        .json(&json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}));
+    let cold_list:Value = cold_rpc("tools/list", json!({}), 1).send().await.unwrap().json().await.unwrap();
+    let cold_names:Vec<_> = cold_list["result"]["tools"].as_array().unwrap().iter()
+        .map(|v|v["name"].as_str().unwrap()).collect();
+    assert_eq!(cold_names, vec!["agclio_phone", "agclio_browser_discover"]);
+    let cold_initial:Value = cold_rpc("initialize",json!({}),2).send().await.unwrap().json().await.unwrap();
+    let cold_instructions = cold_initial["result"]["instructions"].as_str().unwrap();
+    assert!(cold_instructions.contains("agclio_phone"));
+    assert!(cold_instructions.contains("agclio_browser_discover"));
+    let before:Value = cold_rpc("tools/call",json!({"name":"agclio_browser_discover","arguments":{"action":"discover"}}),3)
+        .send().await.unwrap().json().await.unwrap();
+    assert_eq!(before["result"]["isError"],true);
+    assert!(before["result"]["content"][0]["text"].as_str().unwrap().contains("browser connection is not ready"));
     let token: http_test::Ticket = http.post(format!("http://{addr}/api/local/browser/ticket"))
         .header("x-agclio-host-control", &secret).json(&json!({"profile":"default"}))
         .send().await.unwrap().json().await.unwrap();
@@ -247,6 +268,12 @@ async fn native_device_grant_routes_browser_without_phone_and_keeps_scopes_separ
         }
     }).await.unwrap();
     assert!(host.phone_catalog_now("default").is_none());
+    let after:Value = cold_rpc("tools/call",json!({"name":"agclio_browser_discover","arguments":{"action":"discover","tool":"web_preview_status"}}),4)
+        .send().await.unwrap().json().await.unwrap();
+    assert_eq!(after["result"]["isError"],false);
+    let details:Value = serde_json::from_str(after["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(details["tools"][0]["name"],"web_preview_status");
+
 
     // Cover both native adapters with the same authenticated owner-bound grant, not the phone gate.
     for (provider, provider_name) in [(ProviderId::Acp, "acp"), (ProviderId::Dsh, "dsh")] {
@@ -283,7 +310,8 @@ async fn native_device_grant_routes_browser_without_phone_and_keeps_scopes_separ
             assert_eq!(request["request"]["intent"]["turnId"], "browser-turn");
             ws.send(Message::Text(json!({"id":request["id"],"content":[{"type":"text","text":"browser receipt"}]}).to_string().into())).await.unwrap();
         };
-        let (response, ()) = tokio::join!(call(5).send(), respond);
+        let discovery_call = rpc("tools/call", json!({"name":"agclio_browser_discover","arguments":{"action":"call","tool":"web_preview_status","args":{}}}), 5);
+        let (response, ()) = tokio::join!(discovery_call.send(), respond);
         assert_eq!(response.unwrap().json::<Value>().await.unwrap()["result"]["content"][0]["text"], "browser receipt");
         assert_eq!(call(5).send().await.unwrap().json::<Value>().await.unwrap()["result"]["isError"], true);
         let phone = rpc("tools/call", json!({"name":"android_screenshot","arguments":{}}), 6)
@@ -346,7 +374,7 @@ async fn native_device_grant_routes_browser_without_phone_and_keeps_scopes_separ
         .json(&json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}));
     let list: Value = rpc("tools/list", json!({}), 1).send().await.unwrap().json().await.unwrap();
     let names: Vec<_> = list["result"]["tools"].as_array().unwrap().iter().map(|v|v["name"].as_str().unwrap()).collect();
-    assert_eq!(names, vec!["android_screenshot", "android_drag", "agclio_phone", "web_preview_status"]);
+    assert_eq!(names, vec!["android_screenshot", "android_drag", "agclio_phone", "web_preview_status", "agclio_browser_discover"]);
     let ambiguous: Value = rpc("tools/call", json!({"name":"shared_collision","arguments":{}}), 2)
         .send().await.unwrap().json().await.unwrap();
     assert_eq!(ambiguous["result"]["isError"], true);

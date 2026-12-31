@@ -2,7 +2,7 @@
 //! Session-scoped Video Studio shares the native server set with SDK device tools.
 use super::{control, Host, Instance, Stream, MAX_PENDING, Value, json, watch, Duration};
 use crate::session_runtime::{
-    host_requests::{DeviceCapability, HostRequests, PHONE_MCP_INSTRUCTIONS, phone_mcp_result, PHONE_DISCOVERY, PhoneDiscoveryRequest, phone_catalog_with_discovery, resolve_phone_discovery},
+    host_requests::{DeviceCapability, HostRequests, phone_mcp_result, BROWSER_DISCOVERY, PhoneDiscoveryRequest, phone_catalog_with_discovery, browser_catalog_with_discovery, device_discovery_instructions, resolve_device_request},
     store::SessionStore,
     types::{ProviderId, SessionKey},
 };
@@ -95,17 +95,11 @@ struct Owner {
 impl Owner {
     fn device_tools(&self) -> Vec<(DeviceCapability, String, Value)> {
         device_catalog_tools(Some(phone_catalog_with_discovery(self.broker.phone_catalog_now(&self.key.profile))),
-            self.broker.device_catalog_now(DeviceCapability::Browser, &self.key.profile))
+            Some(browser_catalog_with_discovery(self.broker.device_catalog_now(DeviceCapability::Browser, &self.key.profile))))
     }
 
     fn device_instructions(&self) -> String {
-        let tools = self.device_tools();
-        let mut instructions = Vec::new();
-        if tools.iter().any(|r| r.0 == DeviceCapability::Phone) { instructions.push(PHONE_MCP_INSTRUCTIONS); }
-        if tools.iter().any(|r| r.0 == DeviceCapability::Browser) {
-            instructions.push("Browser workflow: use advertised browser tools for navigation, page inspection, batched actions and user handoff. Do not substitute phone control for browser tools.");
-        }
-        instructions.join("\n")
+        device_discovery_instructions(self.broker.phone_catalog_now(&self.key.profile).is_some())
     }
 
     fn is_current(&self) -> bool {
@@ -237,7 +231,7 @@ fn device_catalog_tools(phone: Option<Value>, browser: Option<Value>) -> Vec<(De
     for (capability, catalog) in [(DeviceCapability::Phone, phone), (DeviceCapability::Browser, browser)] {
         for mut spec in catalog_tools(catalog) {
             let raw = spec["name"].as_str().unwrap_or_default().to_owned();
-            let name = if capability == DeviceCapability::Browser { format!("agclio_browser_{raw}") } else { raw.clone() };
+            let name = if capability == DeviceCapability::Browser && raw != BROWSER_DISCOVERY { format!("agclio_browser_{raw}") } else { raw.clone() };
             *counts.entry(name.clone()).or_default() += 1;
             spec["name"] = json!(name);
             routes.push((capability, raw, spec));
@@ -323,9 +317,8 @@ impl Instance {
                 let Some((turn, mut lease)) = self.stream.lock().await.phone_activity.lease() else { return rpc_response(id,unavailable()); };
                 if *self.stop.borrow() || *lease.borrow() || owner.generation != self.generation { return rpc_response(id,unavailable()); }
                 let native_generation = owner.generation.to_string();
-                let action = if capability == DeviceCapability::Phone && raw_tool == PHONE_DISCOVERY {
-                    resolve_phone_discovery(owner.broker.phone_catalog_now(&owner.key.profile), &Value::Object(args))
-                } else { Some(PhoneDiscoveryRequest::Call(raw_tool, Value::Object(args))) };
+                let action = resolve_device_request(capability,
+                    || owner.broker.device_catalog_now(capability, &owner.key.profile), &raw_tool, Value::Object(args));
                 let result = match action {
                     Some(PhoneDiscoveryRequest::Reply(reply)) => Some(reply),
                     Some(PhoneDiscoveryRequest::Call(tool, arguments)) => tokio::select! {
@@ -373,6 +366,15 @@ mod tests {
         let list = catalog_tools(Some(json!([{"name":"android_get_status","description":"Status","inputSchema":{"type":"object"},"deferLoading":false},{"name":"bad"}])));
         assert_eq!(list,vec![json!({"name":"android_get_status","description":"Status","inputSchema":{"type":"object"}})]);
     }
+    #[test]
+    fn canonical_browser_discovery_name_does_not_get_a_second_prefix() {
+        let spec = crate::session_runtime::host_requests::browser_discovery_spec();
+        let routes = device_catalog_tools(None, Some(json!([spec])));
+        assert_eq!(routes[0].0, DeviceCapability::Browser);
+        assert_eq!(routes[0].1, "agclio_browser_discover");
+        assert_eq!(routes[0].2["name"], "agclio_browser_discover");
+    }
+
     #[test]
     fn independently_advertised_browser_tools_keep_raw_owner_route_and_phone_names() {
         let phone = json!([{"name":"android_get_status","inputSchema":{"type":"object"}}]);

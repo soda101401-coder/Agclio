@@ -102,7 +102,7 @@ export async function executeExtension(ctx,rpc,name,input,context,ids){
  }finally{signal?.removeEventListener('abort',cancel)}
 }
 export async function installPhoneTools(ctx,rpc){
- const nameOf=tool=>tool.capability==='extension'||(tool.capability==='phone'&&tool.name==='agclio_phone')?tool.name:`agclio_${tool.capability}_${tool.name}`;
+ const nameOf=tool=>tool.capability==='extension'||(tool.capability==='phone'&&tool.name==='agclio_phone')||(tool.capability==='browser'&&tool.name==='agclio_browser_discover')?tool.name:`agclio_${tool.capability}_${tool.name}`;
  const effectiveName=(server,tool)=>`${server}_${tool.replace(/[^a-zA-Z0-9_-]/g,'_')}`;
  let legacyNames=[],androidLocal=false;
  const catalog=async sessionId=>{try{
