@@ -347,83 +347,96 @@ fun FormattedInlineText(
             }
     }
     val result = syncHit ?: asyncResult
-    var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val annotated = result.annotatedString
+    val emphasisRanges = remember(annotated) {
+        if (annotated.isEmpty()) emptyList()
+        else annotated.getStringAnnotations(INLINE_EMPHASIS_TAG, 0, annotated.length)
+    }
+    val linkRanges = remember(annotated) {
+        if (annotated.isEmpty()) emptyList()
+        else annotated.getStringAnnotations(DOTTED_LINK_TAG, 0, annotated.length)
+    }
+    val hasDecorations = emphasisRanges.isNotEmpty() || linkRanges.isNotEmpty()
+    var textLayoutResult by remember(hasDecorations) { mutableStateOf<InlineDecorationLayout?>(null) }
     val emphasisColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.13f else 0.08f)
     val dottedLinkColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.52f else 0.45f)
-    ColorDetailSheetHost {
-        Text(
-            text = result.annotatedString,
-            inlineContent = result.inlineContent,
-            style = style,
-            onTextLayout = { textLayoutResult = it },
-            modifier = modifier.drawBehind {
-                val layout = textLayoutResult ?: return@drawBehind
-                val textLen = result.annotatedString.length
-                if (textLen == 0 || layout.layoutInput.text.length != textLen) return@drawBehind
+    val dashEffect = remember(density, linkRanges.isNotEmpty()) {
+        if (linkRanges.isEmpty()) null
+        else with(density) { PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 2.5.dp.toPx()), 0f) }
+    }
+    val textModifier = if (!hasDecorations) modifier else modifier.drawBehind {
+        val measured = textLayoutResult ?: return@drawBehind
+        val layout = measured.layout
+        val textLen = annotated.length
+        if (!inlineDecorationLayoutMatches(annotated, measured.source, layout.layoutInput.text)) return@drawBehind
 
-                val emphasisRanges = result.annotatedString.getStringAnnotations(INLINE_EMPHASIS_TAG, 0, textLen)
-                if (emphasisRanges.isNotEmpty()) {
-                    val padX = 2.dp.toPx()
-                    val insetY = 1.dp.toPx()
-                    val radius = CornerRadius(7.dp.toPx(), 7.dp.toPx())
-                    for (range in emphasisRanges) {
-                        val start = range.start.coerceIn(0, textLen - 1)
-                        val endExclusive = range.end.coerceIn(start + 1, textLen)
-                        val startLine = layout.getLineForOffset(start)
-                        val endLine = layout.getLineForOffset(endExclusive - 1)
-                        for (line in startLine..endLine) {
-                            val lineStart = maxOf(start, layout.getLineStart(line))
-                            val lineEndExclusive = minOf(endExclusive, layout.getLineEnd(line, visibleEnd = true))
-                            if (lineEndExclusive <= lineStart) continue
-                            val firstBox = layout.getBoundingBox(lineStart)
-                            val lastBox = layout.getBoundingBox(lineEndExclusive - 1)
-                            val left = (minOf(firstBox.left, lastBox.left) - padX).coerceAtLeast(0f)
-                            val right = maxOf(firstBox.right, lastBox.right) + padX
-                            val top = minOf(firstBox.top, lastBox.top) + insetY
-                            val bottom = maxOf(firstBox.bottom, lastBox.bottom) - insetY
-                            if (right > left && bottom > top) {
-                                drawRoundRect(
-                                    color = emphasisColor,
-                                    topLeft = Offset(left, top),
-                                    size = Size(right - left, bottom - top),
-                                    cornerRadius = radius,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                val linkRanges = result.annotatedString.getStringAnnotations(DOTTED_LINK_TAG, 0, textLen)
-                if (linkRanges.isNotEmpty()) {
-                    val strokePx = 1.3.dp.toPx()
-                    val dash = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 2.5.dp.toPx()), 0f)
-                    for (range in linkRanges) {
-                        val start = range.start.coerceIn(0, textLen - 1)
-                        val endExclusive = range.end.coerceIn(start + 1, textLen)
-                        val startLine = layout.getLineForOffset(start)
-                        val endLine = layout.getLineForOffset(endExclusive - 1)
-                        for (line in startLine..endLine) {
-                            val lineStart = maxOf(start, layout.getLineStart(line))
-                            val lineEndExclusive = minOf(endExclusive, layout.getLineEnd(line, visibleEnd = true))
-                            if (lineEndExclusive <= lineStart) continue
-                            val firstBox = layout.getBoundingBox(lineStart)
-                            val lastBox = layout.getBoundingBox(lineEndExclusive - 1)
-                            val left = minOf(firstBox.left, lastBox.left)
-                            val right = maxOf(firstBox.right, lastBox.right)
-                            val y = maxOf(firstBox.bottom, lastBox.bottom) - 1.dp.toPx()
-                            if (right > left) {
-                                drawLine(
-                                    color = dottedLinkColor,
-                                    start = Offset(left, y),
-                                    end = Offset(right, y),
-                                    strokeWidth = strokePx,
-                                    pathEffect = dash,
-                                )
-                            }
-                        }
+        if (emphasisRanges.isNotEmpty()) {
+            val padX = 2.dp.toPx()
+            val insetY = 1.dp.toPx()
+            val radius = CornerRadius(7.dp.toPx(), 7.dp.toPx())
+            for (range in emphasisRanges) {
+                val start = range.start.coerceIn(0, textLen - 1)
+                val endExclusive = range.end.coerceIn(start + 1, textLen)
+                val startLine = layout.getLineForOffset(start)
+                val endLine = layout.getLineForOffset(endExclusive - 1)
+                for (line in startLine..endLine) {
+                    val lineStart = maxOf(start, layout.getLineStart(line))
+                    val lineEndExclusive = minOf(endExclusive, layout.getLineEnd(line, visibleEnd = true))
+                    if (lineEndExclusive <= lineStart) continue
+                    val firstBox = layout.getBoundingBox(lineStart)
+                    val lastBox = layout.getBoundingBox(lineEndExclusive - 1)
+                    val left = (minOf(firstBox.left, lastBox.left) - padX).coerceAtLeast(0f)
+                    val right = maxOf(firstBox.right, lastBox.right) + padX
+                    val top = minOf(firstBox.top, lastBox.top) + insetY
+                    val bottom = maxOf(firstBox.bottom, lastBox.bottom) - insetY
+                    if (right > left && bottom > top) {
+                        drawRoundRect(
+                            color = emphasisColor,
+                            topLeft = Offset(left, top),
+                            size = Size(right - left, bottom - top),
+                            cornerRadius = radius,
+                        )
                     }
                 }
             }
+        }
+
+        if (linkRanges.isNotEmpty() && dashEffect != null) {
+            val strokePx = 1.3.dp.toPx()
+            for (range in linkRanges) {
+                val start = range.start.coerceIn(0, textLen - 1)
+                val endExclusive = range.end.coerceIn(start + 1, textLen)
+                val startLine = layout.getLineForOffset(start)
+                val endLine = layout.getLineForOffset(endExclusive - 1)
+                for (line in startLine..endLine) {
+                    val lineStart = maxOf(start, layout.getLineStart(line))
+                    val lineEndExclusive = minOf(endExclusive, layout.getLineEnd(line, visibleEnd = true))
+                    if (lineEndExclusive <= lineStart) continue
+                    val firstBox = layout.getBoundingBox(lineStart)
+                    val lastBox = layout.getBoundingBox(lineEndExclusive - 1)
+                    val left = minOf(firstBox.left, lastBox.left)
+                    val right = maxOf(firstBox.right, lastBox.right)
+                    val y = maxOf(firstBox.bottom, lastBox.bottom) - 1.dp.toPx()
+                    if (right > left) {
+                        drawLine(
+                            color = dottedLinkColor,
+                            start = Offset(left, y),
+                            end = Offset(right, y),
+                            strokeWidth = strokePx,
+                            pathEffect = dashEffect,
+                        )
+                    }
+                }
+            }
+        }
+    }
+    ColorDetailSheetHost {
+        Text(
+            text = annotated,
+            inlineContent = result.inlineContent,
+            style = style,
+            onTextLayout = { if (hasDecorations) textLayoutResult = InlineDecorationLayout(annotated, it) },
+            modifier = textModifier
         )
     }
 }
@@ -912,3 +925,13 @@ internal fun buildRichAnnotatedString(
 
     return FormattedInlineResult(builder.toAnnotatedString(), inlineContentMap)
 }
+
+
+private data class InlineDecorationLayout(val source: AnnotatedString, val layout: TextLayoutResult)
+
+// Check the exact authored text/annotations captured by onTextLayout and the
+// actual layout text. Compose may add link interaction styling to layoutInput's
+// annotated string; comparing those framework-added spans to the authored
+// annotations would suppress valid link decorations.
+internal fun inlineDecorationLayoutMatches(text: AnnotatedString, measuredSource: AnnotatedString, layoutText: AnnotatedString): Boolean =
+    text.isNotEmpty() && text == measuredSource && text.text == layoutText.text
