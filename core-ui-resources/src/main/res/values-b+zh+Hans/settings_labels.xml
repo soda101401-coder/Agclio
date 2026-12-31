@@ -139,12 +139,15 @@
     <string name="local_automations_perm_notifications_desc">仅通知状态，不展示任务内容</string>
     <string name="local_automations_perm_granted">已就绪</string>
     <string name="local_automations_perm_needed">去开启</string>
-    <string name="local_automations_new_task">新建自动任务</string>
+    <string name="local_automations_new_task">让 Dot 创建任务</string>
+    <string name="local_automations_agent_entry_detail">在 Dot 对话中描述做什么、什么时候做，由手机保存并唤醒任务。</string>
+    <string name="local_automations_agent_draft">请帮我创建定时任务：</string>
+    <string name="local_automations_agent_unavailable">Dot 定时任务需要可用的本地智能体和已安装的独立 Linux 环境。</string>
     <string name="local_automations_edit_task">编辑自动任务</string>
     <string name="local_automations_tasks_title">定时任务列表</string>
     <string name="local_automations_tasks_subtitle">逐项执行，每项最多 8 分钟。停止不会撤回已发生的操作。</string>
     <string name="local_automations_empty_title">还没有本地自动任务</string>
-    <string name="local_automations_empty_subtitle">可为 Codex、Claude、OpenCode、DSH 创建周期或每日任务。</string>
+    <string name="local_automations_empty_subtitle">直接在对话中告诉智能体要定时执行的任务。</string>
     <string name="local_automations_history_title">最近执行记录</string>
     <string name="local_automations_history_subtitle">显示最近 20 条，本机保留 100 条</string>
     <string name="local_automations_clear_history">清空</string>

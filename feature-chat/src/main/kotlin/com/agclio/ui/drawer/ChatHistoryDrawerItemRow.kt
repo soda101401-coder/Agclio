@@ -1,5 +1,7 @@
 package com.agclio.ui.drawer
 
+import com.agclio.ui.chat.conversationDisplayTitle
+
 import com.agclio.core.resources.R
 import com.agclio.ui.chat.acpBrand
 import com.agclio.domain.model.Conversation
@@ -119,6 +121,7 @@ internal fun ChatHistoryItemRow(
     onInlineDeny: ((Conversation, (Boolean) -> Unit) -> Unit)? = null,
     prepareStopConversation: ((Conversation) -> (() -> Unit)?)? = null
 ) {
+    val displayTitle = conversationDisplayTitle(conv)
     var menuExpanded by remember(conv.id) { mutableStateOf(false) }
     var menuMounted by remember(conv.id) { mutableStateOf(false) }
     var pendingMenuAction by remember(conv.id) { mutableStateOf<(() -> Unit)?>(null) }
@@ -165,7 +168,7 @@ internal fun ChatHistoryItemRow(
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = conv.title,
+                    text = displayTitle,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = if (isSelected || conv.hasUnread || isNeedsYou) FontWeight.Medium else FontWeight.Normal,
@@ -283,7 +286,7 @@ internal fun ChatHistoryItemRow(
                             try {
                                 val loader = claudeActions?.exportOpenCode ?: error(context.getString(R.string.agclio_chat_shell_native_export_unavailable))
                                 val content = loader(conv.id, sanitize).getOrThrow()
-                                val name = ConversationExportHelper.saveNativeJson(context, conv.title, content, sanitize).getOrThrow()
+                                val name = ConversationExportHelper.saveNativeJson(context, displayTitle, content, sanitize).getOrThrow()
                                 AppToastHelper.showToast(context.getString(R.string.agclio_chat_shell_native_export_saved, name), ChatToastType.SUCCESS)
                             } catch (failure: Exception) {
                                 if (failure is kotlinx.coroutines.CancellationException) throw failure
@@ -443,7 +446,7 @@ internal fun ChatHistoryItemRow(
                             ConversationShareHelper.shareConversation(
                                 context = context,
                                 conversationId = conv.id,
-                                title = conv.title,
+                                title = displayTitle,
                                 activeMessages = if (isAgentConv) claudeActions?.loadMessages?.invoke(conv.id) else null,
                                 allowAgyFallback = !isAgentConv,
                                 snackbarHostState = snackbarHostState
@@ -471,7 +474,7 @@ internal fun ChatHistoryItemRow(
                                 ConversationExportHelper.exportConversation(
                                     context = context,
                                     conversationId = conv.id,
-                                    title = conv.title,
+                                    title = displayTitle,
                                     activeMessages = if (isAgentConv) claudeActions?.loadMessages?.invoke(conv.id) else null,
                                     allowAgyFallback = !isAgentConv,
                                     format = format,

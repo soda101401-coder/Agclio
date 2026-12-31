@@ -19,12 +19,12 @@ suspend fun executeSharedMcpNative(context:Context,runtime:RuntimeEnvironment,pr
     fun reveal(record:JSONObject)=Json.decodeFromString<SharedMcpDefinition>(SharedMcpCatalogStore.revealGrantedRecords(JSONArray().put(record)).getJSONObject(0).toString()).also{it.validate()}
     val original=reveal(intent.getJSONObject("definition"));val replacement=intent.optJSONObject("replacement")?.let(::reveal)
     fun string(o:JSONObject,k:String)=o.optString(k).takeUnless{o.isNull(k)||it.isBlank()}
-    val targetPath=string(intent,"targetPath");val workspace=string(intent,"workspace");val operation=intent.getString("operation");val enabling=intent.optBoolean("enabled")
+    val targetPath=string(intent,"targetPath");val workspace=string(intent,"workspace");val operation=intent.getString("operation");val enabling=intent.optBoolean("enabled");val reconcileBuiltin=intent.optBoolean("reconcileBuiltin")
     val names=listOf(original.nativeName,original.legacyNativeName).distinct()
     fun obj(value:JsonElement?)=value as? JsonObject
     fun observation(present:Boolean,matching:Boolean,removable:Boolean,name:String?,path:String?=null,enabled:Boolean?=null,coveredNative:Boolean=false)=JSONObject().put("present",present).put("matching",matching).put("removable",removable).put("name",name?:JSONObject.NULL).put("path",path?:JSONObject.NULL).put("enabled",enabled?:JSONObject.NULL).put("coveredNative",coveredNative)
     data class Projection(val observation:JSONObject,val attach:suspend()->Unit,val detach:suspend()->Unit,val toggle:suspend()->Unit={error("Native MCP toggle unavailable")},val replace:suspend(SharedMcpDefinition)->Unit={error("Native MCP replacement unavailable")})
-    suspend fun project(def:SharedMcpDefinition):Projection{
+    suspend fun project(def:SharedMcpDefinition, afterWrite:Boolean=false):Projection{
         requireScope()
         val selection=AcpPreferences.get(context).provider(AgentKind.AGY)
         val expected=nativeMcpConfig(def,agent,if(agent==AgentKind.AGY&&!def.remote&&selection==null)runtime.processEnvironmentDefaults()else emptyMap())
@@ -68,16 +68,34 @@ suspend fun executeSharedMcpNative(context:Context,runtime:RuntimeEnvironment,pr
                     val encoded=checkNotNull(IdeApiClient.getMcpConfig(scopeCurrent))
                     val before=Json.parseToJsonElement(encoded).jsonObject
                     val entries=obj(before["mcpServers"]);val name=named(entries);val actual=name?.let{obj(entries?.get(it))}
-                    val external=if(name==null)entries?.entries?.firstOrNull{(_,value)->sameEndpoint(obj(value))} else null
+                    val browser=def.id==WEB_PREVIEW_BUILTIN_ID&&def.name==WEB_PREVIEW_MCP_NAME
+                    fun coldBrowserCovered(actual:JsonObject?)=browser&&actual==expected
+                    val external=if(name==null)entries?.entries?.firstOrNull{(key,value)->
+                        sameEndpoint(obj(value))||key==WEB_PREVIEW_MCP_NAME&&coldBrowserCovered(obj(value))} else null
                     val match=matched(actual)
+                    val service=com.agclio.data.remote.services.AgyMcpService.instance
+                    val observedName=name?:external?.key
+                    // A matching disk entry does not establish that the current Hub has loaded its tools.
+                    val live = if(reconcileBuiltin && observedName!=null && (match||covered(obj(external?.value))||coldBrowserCovered(obj(external?.value)))) {
+                        suspend fun readLive()=service.getMcpServerStates(stillCurrent=scopeCurrent).getOrThrow()
+                            .firstOrNull{it.name==observedName}
+                        var native=readLive()
+                        if(!afterWrite && (native==null||native.spec?.serverUrl!=def.url)) {
+                            check(scopeCurrent())
+                            service.refreshMcpServers(serverName=observedName,stillCurrent=scopeCurrent).getOrThrow()
+                            native=readLive()
+                        }
+                        check(scopeCurrent())
+                        native?.let{it.isEnabled&&it.spec?.serverUrl==def.url&&it.status=="MCP_SERVER_STATUS_READY"&&it.tools.isNotEmpty()}?:false
+                    }else null
                     suspend fun update(enable:Boolean){
                         requireScope()
                         com.agclio.data.remote.services.AgyMcpService.instance.editConfig(
                             if(enable)"set" else "remove",if(enable)def.nativeName else checkNotNull(name),
                             value=if(enable)JSONObject(expected.toString())else null,
-                            expectedContent=encoded,stillCurrent=scopeCurrent).getOrThrow()
+                            expectedContent=encoded,stillCurrent=scopeCurrent,requireLiveOwner=reconcileBuiltin).getOrThrow()
                     }
-                    Projection(observation(name!=null||external!=null,match,removable(actual,match),name?:external?.key,coveredNative=covered(obj(external?.value))||covered(actual)),{update(true)},{update(false)})
+                    Projection(observation(name!=null||external!=null,match,removable(actual,match),observedName,enabled=live,coveredNative=covered(obj(external?.value))||covered(actual)||coldBrowserCovered(obj(external?.value))),{update(true)},{update(false)})
                 }
             }
         }
@@ -85,5 +103,5 @@ suspend fun executeSharedMcpNative(context:Context,runtime:RuntimeEnvironment,pr
     val before=project(original);if(operation=="observe")return before.observation
     check(string(before.observation,"path")==string(intent,"expectedPath")&&string(before.observation,"name")==string(intent,"expectedName")){"Native MCP scope changed"}
     when(operation){"attach"->{check(!before.observation.optBoolean("present"));before.attach()};"detach"->{check(before.observation.optBoolean("present")&&before.observation.optBoolean("matching")&&before.observation.optBoolean("removable"));before.detach()};"toggle"->{check(before.observation.optBoolean("matching"));before.toggle()};"replace"->{check(before.observation.optBoolean("matching"));before.replace(checkNotNull(replacement))};else->error("Unknown native MCP intent")}
-    requireScope();return project(if(operation=="replace")checkNotNull(replacement)else original).observation
+    requireScope();return project(if(operation=="replace")checkNotNull(replacement)else original,afterWrite=true).observation
 }

@@ -58,7 +58,7 @@ private fun ConversationCatalogRowDto.asColdHistoryRow(): Conversation? {
         sessionId = id,
         agent = owner.toAgentKind(),
         acpProvider = acp,
-        title = title.ifBlank { providerWire },
+        title = title.ifBlank { "Conversation" },
         summary = preview.takeIf { it.isNotBlank() },
         createdAt = createdAtMs,
         updatedAt = updatedAtMs,

@@ -104,6 +104,7 @@ internal class TeamDotController(
     internal var pendingAttachmentGeneration = 0L
     internal val roomAttachmentDrafts = mutableMapOf<String, TeamDotAttachmentDraft>()
     internal val scheduleProposal = MutableStateFlow<DotScheduleProposal?>(null)
+    internal val schedulingDraftRoomId = MutableStateFlow<String?>(null)
     internal val pendingPayloads = ConcurrentHashMap<String, ChatAttachment>()
     internal val videoAttachmentMutex = kotlinx.coroutines.sync.Mutex()
     @Volatile internal var selectedVideoProject: DotVideoProjectRef? = null
@@ -245,6 +246,22 @@ internal class TeamDotController(
                 groupActions.applyGroupPreset(resolvedPreset, _uiState.value.groupModelOptions)
             }
         }
+    }
+
+    /** Settings is only a shortcut to the existing conversational scheduling path.
+     * A new room prevents a scheduling draft from replacing another conversation's input.
+     */
+    fun openSchedulingRoom(): Boolean {
+        // Reuse the existing scheduling and Solo capability contract. An
+        // unsupported runtime cannot receive a valid host scheduling proposal.
+        val agent = activeAgent()
+        if (dotScheduleContext(appContext, agent, "entry") == null || !usesIsolatedSoloRuntime(agent)) {
+            AppToastHelper.showToast(appContext.getString(R.string.local_automations_agent_unavailable), ChatToastType.ERROR)
+            return false
+        }
+        createAndEnterRoom(null, TeamDotMode.COORDINATOR, appContext.getString(R.string.settings_section_local_automations_title))
+        schedulingDraftRoomId.value = convStore.activeThreadId.value
+        return true
     }
 
     fun openOrCreateVideoRoomAndSend(prompt: String, project: VideoStudioProjectHandoff.Request? = null) {

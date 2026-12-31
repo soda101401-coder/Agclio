@@ -159,6 +159,29 @@ fn storage_error(error: io::Error) -> Response {
     mcp_error(status, message)
 }
 
+const BROWSER_NAME: &str = "web_preview_mcp";
+fn browser_transport(config:&Value)->bool {
+    let Some(url)=config["serverUrl"].as_str().and_then(|raw|url::Url::parse(raw).ok()) else{return false};
+    config.as_object().is_some_and(|o|o.len()==2)
+        &&url.scheme()=="http"&&url.host_str()==Some("127.0.0.1")&&url.port().is_some()
+        &&url.path()=="/web-preview"&&url.username().is_empty()&&url.password().is_none()
+        &&url.query().is_none()&&url.fragment().is_none()
+        &&config["headers"].as_object().is_some_and(|h|h.len()==1
+            &&h.get("X-Device-Id").and_then(Value::as_str).is_some_and(|id|id.len()>5))
+}
+fn prepare_browser(servers:&mut Value, wanted:&Value)->bool {
+    let Some(rows)=servers.as_object_mut() else{return false};
+    // The shared catalog's canonical/legacy registration remains its own owner's
+    // responsibility. Do not create a second endpoint or overwrite a foreign config.
+    if rows.iter().any(|(name,row)| name!=BROWSER_NAME&&(
+        name.eq_ignore_ascii_case(BROWSER_NAME)||name=="agclio_web_preview__f41816253014"
+        ||name=="agclio_web_preview_mcp_f41816253014"||row["serverUrl"]==wanted["serverUrl"])) {return false}
+    if let Some(existing)=rows.get(BROWSER_NAME) {
+        if existing==wanted||!browser_transport(existing)||existing["headers"]!=wanted["headers"] {return false}
+    }
+    rows.insert(BROWSER_NAME.into(),wanted.clone());true
+}
+
 async fn mcp_config(
     State(state): State<ConfigState>,
     headers: HeaderMap,
@@ -170,10 +193,18 @@ async fn mcp_config(
     }
     // Cold Hub launch reads its MCP file before the first readiness event.
     // Resolve and lock the same real volume as the native configuration editor.
-    if method == Method::POST && body.as_ref().is_some_and(|v| v.0 == json!({"prepareVideo":true})) {
-        let Some(video) = state.host.as_ref().and_then(|host| host.video()).cloned() else {
-            return mcp_error(StatusCode::SERVICE_UNAVAILABLE, "Local Video Studio unavailable");
-        };
+    if method == Method::POST && body.as_ref().is_some_and(|v| v.0.get("prepareVideo").is_some()||v.0.get("prepareBrowser").is_some()) {
+        let request=&body.as_ref().unwrap().0;
+        if !request.as_object().is_some_and(|o|o.keys().all(|k|k=="prepareVideo"||k=="prepareBrowser"))
+            ||request.get("prepareVideo").is_some_and(|v|v!=true)
+            ||request.get("prepareBrowser").is_some_and(|v|!browser_transport(v)) {
+            return mcp_error(StatusCode::BAD_REQUEST,"Invalid built-in MCP transport");
+        }
+        let browser=request.get("prepareBrowser").cloned();
+        let video=state.host.as_ref().and_then(|host| host.video()).cloned().filter(|_|request["prepareVideo"]==true);
+        if browser.is_none()&&video.is_none(){
+            return mcp_error(StatusCode::SERVICE_UNAVAILABLE,"Local Video Studio unavailable");
+        }
         let access = match ConfigAccess::resolve(state, headers).await {
             Ok(access) => access,
             Err(response) => return response,
@@ -181,11 +212,19 @@ async fn mcp_config(
         return match access.run(move |home| {
             let (path, mut config) = read_mcp_config(home)?;
             let name = crate::services::video_transport::NAME;
-            if let Some(next) = video.transport(&config["mcpServers"], crate::session_runtime::types::ProviderId::Agy) {
-                config["mcpServers"][name] = next.clone();
+            let mut changed=false;
+            if let Some(next) = video.and_then(|v|v.transport(&config["mcpServers"], crate::session_runtime::types::ProviderId::Agy)) {
+                config["mcpServers"][name] = next;
+                changed=true;
+            }
+            if let Some(wanted)=browser {
+                if config.get("mcpServers").is_none(){config["mcpServers"]=json!({});}
+                changed|=prepare_browser(&mut config["mcpServers"],&wanted);
+            }
+            if changed {
                 write_mcp_config(&path, &config)?;
-                if read_mcp_config(home)?.1["mcpServers"][name] != next {
-                    return Err(io::Error::other("AGY video MCP write unconfirmed"));
+                if read_mcp_config(home)?.1 != config {
+                    return Err(io::Error::other("AGY built-in MCP write unconfirmed"));
                 }
             }
             Ok(())
@@ -293,6 +332,20 @@ impl ConfigAccess {
 #[cfg(test)]
 mod mcp_config_tests {
     use super::*;
+
+    #[test]
+    fn browser_cold_transport_preserves_other_owners_and_rotates_only_exact_host() {
+        let browser=|port|json!({"serverUrl":format!("http://127.0.0.1:{port}/web-preview"),"headers":{"X-Device-Id":"fixture"}});
+        let mut servers=json!({"native":{"command":"other"}});
+        let first=browser(1234);let next=browser(2345);
+        assert!(browser_transport(&first));assert!(prepare_browser(&mut servers,&first));
+        assert!(!prepare_browser(&mut servers,&first));assert!(prepare_browser(&mut servers,&next));
+        assert_eq!(servers[BROWSER_NAME],next);assert_eq!(servers["native"]["command"],"other");
+        servers[BROWSER_NAME]["disabled"]=json!(true);
+        assert!(!prepare_browser(&mut servers,&first));assert_eq!(servers[BROWSER_NAME]["disabled"],true);
+        let mut shared=json!({"agclio_web_preview__f41816253014":first});
+        assert!(!prepare_browser(&mut shared,&next));assert!(shared.get(BROWSER_NAME).is_none());
+    }
 
     #[test]
     fn legacy_content_round_trip_and_corrupt_primary_are_safe() {

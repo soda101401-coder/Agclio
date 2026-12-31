@@ -281,6 +281,10 @@ impl ProviderDriver for AgyDriver {
             Ok(json!({
                 "cascadeId": key.conversation_id,
                 "clientMessageId": client_message_id,
+                // Stamp the actual native RPC target, not a subsequently
+                // rebound UI/session snapshot, for accepted-turn consumers.
+                "agyHub": target.runtime_binding.as_ref().map(|(runtime,generation)|
+                    json!({"runtimeId":runtime,"generation":generation})),
                 "response": resp,
             }))
         })

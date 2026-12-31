@@ -50,6 +50,20 @@ class TeamDotSchedulingTest {
         ))
     }
 
+    @Test
+    fun relativeTaskUsesHostClockAndKeepsRequestedConditions() {
+        val draft = checkNotNull(parseDotScheduleReply(reply(
+            """"type":"once","delay_minutes":10,"require_wifi":true,"require_charging":true,"notify_only_on_issue":true"""
+        ), context, now))
+        assertEquals(now + 600_000L, draft.task.onceAtMs)
+        assertTrue(draft.task.requireWifi)
+        assertTrue(draft.task.requireCharging)
+        assertTrue(draft.task.notifyOnlyOnIssue)
+        assertNull(parseDotScheduleReply(reply(""""type":"once","delay_minutes":0""""), context, now))
+        assertNull(parseDotScheduleReply(reply(""""type":"once","delay_minutes":10,"at":"2026-12-21T09:30""""), context, now))
+        assertNull(parseDotScheduleReply(reply(""""type":"once","delay_minutes":10,"require_wifi":"true""""), context, now))
+    }
+
     private fun reply(fields: String): String =
         "```agclio-schedule\n" +
             """{"request":"turn-id","name":"Digest","prompt":"Summarize notes",$fields}""" + "\n```"

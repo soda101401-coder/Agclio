@@ -75,6 +75,14 @@ class AndroidLocalBridgeServer private constructor() {
         else AndroidAutomationMcpPreset.forListener(listeningPort(), cachedDeviceId)
 
     @Synchronized
+    fun webPreviewMcpEndpoint(): org.json.JSONObject? {
+        val preset = androidAutomationPreset() ?: return null
+        return org.json.JSONObject()
+            .put("serverUrl", "http://127.0.0.1:${listeningPort()}/web-preview")
+            .put("headers", org.json.JSONObject(preset.headers))
+    }
+
+    @Synchronized
     fun start(context: Context, port: Int = DEFAULT_PORT) {
         if (serverJob?.isActive == true) return
         appContext = context.applicationContext

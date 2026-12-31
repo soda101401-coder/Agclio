@@ -51,10 +51,11 @@ internal data class DotScheduleContext(
         Do not use shell commands or external services to schedule it. Do not say it was saved.
         Reply with exactly one fenced JSON object starting with $SCHEDULE_FENCE and ending with $SCHEDULE_END.
         Include "request": "$nonce", "name", "prompt" (self-contained task instructions), and "type".
-        For "type": "interval" include "minutes" (at least 5, default 60 if no interval was given).
+        For "type": "interval" include "minutes" (at least 5). Ask if the recurrence timing is unclear.
         For "type": "daily" include "time" in HH:mm local time.
-        For "type": "once" include "at" as a future local ISO date and time (YYYY-MM-DDTHH:mm).
+        For "type": "once" use "delay_minutes" for a positive relative delay (minutes), or "at" as a future local ISO date and time (YYYY-MM-DDTHH:mm), not both.
         Include "run_now": true only if the user asked to also run the recurring task immediately.
+        Include "require_wifi", "require_charging", or "notify_only_on_issue" as true only when explicitly requested.
         Include "directory" only for an absolute Linux project path supplied by the user.
         Default directory: $home. Execution engine: ${engine.displayName}.
         Local clock: ${Instant.ofEpochMilli(now).atZone(zone)}.
@@ -103,9 +104,10 @@ internal fun parseDotScheduleReply(raw: String, context: DotScheduleContext, now
         require(prompt.length in 1..8_000 && !prompt.startsWith("-") && '\u0000' !in prompt)
         require(directory.startsWith("/") && directory.none(Char::isISOControl))
         val type = AutomationScheduleType.entries.single { it.id == string("type") }
-        val immediately = payload["run_now"]?.let {
+        fun flag(key: String): Boolean = payload[key]?.let {
             checkNotNull((it as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull)
         } ?: false
+        val immediately = flag("run_now")
         val minutes = if (type == AutomationScheduleType.INTERVAL) {
             val value = payload["minutes"]?.let {
                 checkNotNull((it as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull)
@@ -118,14 +120,24 @@ internal fun parseDotScheduleReply(raw: String, context: DotScheduleContext, now
         } else LocalTime.MIDNIGHT
         val onceAt = if (type == AutomationScheduleType.ONCE) {
             require(!immediately)
-            val local = LocalDateTime.parse(string("at"))
-            val offset = context.zone.rules.getValidOffsets(local).single()
-            local.toInstant(offset).toEpochMilli().also { require(it > now) }
+            val delay = payload["delay_minutes"]
+            if (delay != null) {
+                require(!payload.containsKey("at"))
+                val minutes = checkNotNull((delay as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull)
+                require(minutes > 0)
+                Math.addExact(now, Math.multiplyExact(minutes.toLong(), 60_000L))
+            } else {
+                val local = LocalDateTime.parse(string("at"))
+                val offset = context.zone.rules.getValidOffsets(local).single()
+                local.toInstant(offset).toEpochMilli().also { require(it > now) }
+            }
         } else 0L
         DotScheduleDraft(
             LocalAutomationTask(name = name, prompt = prompt, engine = context.engine, workingDir = directory,
                 scheduleType = type, intervalMinutes = minutes, dailyHour = time.hour,
-                dailyMinute = time.minute, onceAtMs = onceAt),
+                dailyMinute = time.minute, onceAtMs = onceAt,
+                requireWifi = flag("require_wifi"), requireCharging = flag("require_charging"),
+                notifyOnlyOnIssue = flag("notify_only_on_issue")),
             immediately
         )
     }.getOrNull()
@@ -193,7 +205,12 @@ internal fun TeamDotScheduleConfirmation(controller: TeamDotController, threadId
         message = stringResource(
             R.string.team_dot_schedule_confirm_body, task.name, whenText,
             task.engine.displayName, task.workingDir, task.prompt
-        ) + if (proposal.draft.runImmediately) "\n\n" + stringResource(R.string.team_dot_schedule_first_run) else "",
+        ) + listOfNotNull(
+            stringResource(R.string.team_dot_schedule_first_run).takeIf { proposal.draft.runImmediately },
+            stringResource(R.string.local_automations_opt_wifi).takeIf { task.requireWifi },
+            stringResource(R.string.local_automations_opt_charging).takeIf { task.requireCharging },
+            stringResource(R.string.local_automations_opt_quiet_desc).takeIf { task.notifyOnlyOnIssue },
+        ).joinToString("\n", prefix = "\n\n").takeIf { it.isNotBlank() }.orEmpty(),
         confirmLabel = stringResource(R.string.team_dot_schedule_confirm),
         dismissLabel = stringResource(R.string.team_dot_schedule_cancel),
         onConfirm = { controller.resolveScheduleProposal(proposal, approved = true) },

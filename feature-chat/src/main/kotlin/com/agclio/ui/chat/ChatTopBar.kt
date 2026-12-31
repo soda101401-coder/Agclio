@@ -5,6 +5,9 @@
 
 package com.agclio.ui.chat
 
+import com.agclio.data.session.meaningfulConversationTitle
+import com.agclio.data.session.displayConversationTitle
+
 
 import com.agclio.core.resources.R
 import com.agclio.data.preferences.AuthPreferences
@@ -169,19 +172,14 @@ internal fun ChatTopBar(
             val defaultChatTitle = stringResource(R.string.main_ui_antigravity_chat)
             val newChatTitle = stringResource(R.string.main_ui_new_chat_title)
             val conversationTitle = stringResource(R.string.main_ui_conversation_title)
-            val displayedChatTitle = remember(currentConv?.title, conversations, currentConv?.id, defaultChatTitle, newChatTitle, conversationTitle) {
-                val fromList = conversations.firstOrNull { it.id == currentConv?.id }
-                val listTitle = fromList?.title?.takeIf {
-                    it.isNotBlank() && it != "New Chat" && it != "Conversation"
+            val displayedChatTitle = remember(currentConv?.title, currentConv?.id, currentConv?.sessionId, currentConv?.agent, currentConv?.acpProvider, conversations, defaultChatTitle, newChatTitle, conversationTitle) {
+                val fromList = conversations.firstOrNull {
+                    it.id == currentConv?.id && it.agent == currentConv?.agent &&
+                        it.acpProvider == currentConv?.acpProvider
                 }
-                val activeTitle = currentConv?.title?.takeIf {
-                    it.isNotBlank() && it != "New Chat" && it != "Conversation"
-                }
-                listTitle ?: activeTitle ?: when (val title = currentConv?.title?.takeIf { it.isNotBlank() }) {
-                    "New Chat" -> newChatTitle
-                    "Conversation" -> conversationTitle
-                    else -> title ?: defaultChatTitle
-                }
+                fromList?.meaningfulConversationTitle() ?: currentConv?.meaningfulConversationTitle()
+                    ?: currentConv?.displayConversationTitle(newChatTitle, conversationTitle)
+                    ?: defaultChatTitle
             }
 
             val isChatStarted = messages.isNotEmpty()

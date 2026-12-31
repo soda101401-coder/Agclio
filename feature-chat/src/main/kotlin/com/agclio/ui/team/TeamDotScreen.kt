@@ -109,6 +109,14 @@ private fun TeamDotRoomConversation(
     fun ownsRoom() = controller.convStore.activeThreadId.value == state.activeThreadId
     TeamDotScheduleConfirmation(controller, state.activeThreadId)
     var draft by rememberSaveable(state.activeThreadId) { mutableStateOf("") }
+    val schedulingDraftRoomId by controller.schedulingDraftRoomId.collectAsStateWithLifecycle()
+    val scheduleDraftPrefix = stringResource(R.string.local_automations_agent_draft)
+    LaunchedEffect(schedulingDraftRoomId, state.activeThreadId) {
+        if (schedulingDraftRoomId == state.activeThreadId && ownsRoom() &&
+            controller.schedulingDraftRoomId.compareAndSet(state.activeThreadId, null) && draft.isBlank()) {
+            draft = scheduleDraftPrefix
+        }
+    }
     var replyTarget by remember(state.activeThreadId) { mutableStateOf<TeamDotReplyRef?>(null) }
     var replyFromSwipe by remember(state.activeThreadId) { mutableStateOf(false) }
     fun selectReply(target: TeamDotMessageMenuTarget, fromSwipe: Boolean = false) {

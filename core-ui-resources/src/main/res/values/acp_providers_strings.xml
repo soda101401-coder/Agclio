@@ -14,7 +14,6 @@
     <string name="agclio_acp_providers_login_unreported">Sign-in status unknown</string>
     <string name="agclio_acp_providers_update_version">Update to v%1$s</string>
     <string name="agclio_acp_providers_reinstall">Reinstall</string>
-    <string name="agclio_acp_providers_edit">Edit configuration</string>
     <string name="agclio_acp_providers_website">Open website</string>
     <string name="agclio_acp_providers_disconnect">Disconnect</string>
     <string name="agclio_acp_providers_uninstall_remove">Uninstall and remove</string>

@@ -3,8 +3,5 @@
     <string name="agclio_acp_native_tools_section">CLI 快捷工具</string>
     <string name="agclio_acp_native_tools_open_tui">打开交互终端</string>
     <string name="agclio_acp_native_tools_open_tui_subtitle">在 %2$s 运行 %1$s，不带适配器参数</string>
-    <string name="agclio_acp_native_tools_run_diagnostic">检查 CLI 版本</string>
-    <string name="agclio_acp_native_tools_run_diagnostic_subtitle">在 %2$s 运行 %1$s</string>
     <string name="agclio_acp_native_tools_session_tui">%1$s 终端</string>
-    <string name="agclio_acp_native_tools_session_diagnostic">%1$s 诊断</string>
 </resources>

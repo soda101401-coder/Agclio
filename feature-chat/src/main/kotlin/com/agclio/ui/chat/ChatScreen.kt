@@ -772,6 +772,15 @@ fun ChatScreen(
                 composerWidthPx = composerWidthPx,
                 onNavigateToIde = onNavigateToIde,
                 onNavigateToTerminal = onNavigateToTerminal,
+                onAskAgentToSchedule = {
+                    if (teamDotController.openSchedulingRoom()) {
+                        dialogs.settingsRequest = null
+                        scope.launch {
+                            if (drawerState.isOpen) drawerState.close()
+                            teamDotPagerState.animateScrollToPage(1)
+                        }
+                    }
+                },
             )
 
             acpSessionSettingsTarget?.takeIf { isVisible && !isReadOnlyChat }?.let { target ->

@@ -2,10 +2,7 @@
 <resources>
     <string name="settings_form_adb_connect_phone">Connect this phone</string>
     <string name="settings_form_adb_connect_server">Connect this phone to the server</string>
-    <string name="settings_form_adb_connect_other">Connect another device</string>
     <string name="settings_form_adb_server_port">Set this phone’s port manually</string>
-    <string name="settings_form_adb_host">IP address or hostname</string>
-    <string name="settings_form_adb_host_error">Enter a valid IP address or hostname, without the port.</string>
     <string name="settings_form_adb_connect_port">Connection port</string>
     <string name="settings_form_adb_connect_port_hint">Use the port on the Wireless debugging screen, not in the pairing prompt.</string>
     <string name="settings_form_adb_port_error">Enter a port from 1 to 65535.</string>

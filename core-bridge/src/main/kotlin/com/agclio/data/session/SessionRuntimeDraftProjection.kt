@@ -108,7 +108,7 @@ internal fun promoteSessionDraft(
     val cloudProject = if (provider == ProviderId.AGY || provider == ProviderId.CODEX) created.nativeExt.agyCloudProjectId() else null
     return Conversation(
         id = created.key.conversationId,
-        title = automaticTitleSeed(com.agclio.data.remote.PromptExpansion.cleanTitle(text)).ifEmpty { attachmentName ?: provider.wire },
+        title = automaticTitleSeed(com.agclio.data.remote.PromptExpansion.cleanTitle(text)).ifEmpty { attachmentName?.takeIf(String::isNotBlank) ?: "Conversation" },
         modelId = modelId,
         sessionId = created.key.conversationId,
         agent = kind,
@@ -147,7 +147,7 @@ internal fun newSessionDraft(
 internal fun unresolvedSessionConversation(id: String, provider: ProviderId, kind: AgentKind): Conversation =
     Conversation(
         id = id,
-        title = provider.wire,
+        title = "Conversation",
         sessionId = id,
         agent = kind,
         acpProvider = if (provider == ProviderId.ACP) "acp" else null,

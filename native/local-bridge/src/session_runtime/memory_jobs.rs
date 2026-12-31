@@ -28,9 +28,16 @@ impl Config {
         !self.runtime_id.is_empty() && self.runtime_id.len()<=160 &&
         (self.explicit_write || self.runtime_id.starts_with("app:linux:")) &&
         (self.namespace=="default" || mcp_memory::sanitize_memory_namespace(Some(&self.namespace)).as_ref()==Some(&self.namespace)) &&
-        matches!(self.agent.as_str(),"agy"|"claude"|"codex"|"opencode"|"dsh") &&
+        // Source/provenance is not a second provider registry. The native
+        // SessionKey and Android's actual writingAgents policy own eligibility.
+        !self.agent.is_empty() && self.agent.len()<=128 && self.agent.trim()==self.agent && !self.agent.chars().any(char::is_control) &&
         (1..=10).contains(&self.interval) && (self.explicit_write || !self.models.is_empty()) && self.models.len()<=8 &&
         self.models.iter().all(|s|!s.is_empty()&&s.len()<=120&&s.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'-'|b'_'|b'.')))
+    }
+    fn applies_to(&self,provider:ProviderId)->bool{
+        // ACP is a transport for the actual UI-selected agent provenance;
+        // changing it to "acp" would bypass/mismatch the user's write setting.
+        provider==ProviderId::Acp || self.agent==provider.as_str()
     }
 }
 pub(super) fn take_config(params:&mut Value)->Option<Config>{
@@ -42,6 +49,7 @@ pub(super) fn take_config(params:&mut Value)->Option<Config>{
 struct Job{
     key:SessionKey,txn:String,config:Config,stamp:Value,epoch:u64,
     baseline:Vec<String>,user_digest:String,created:i64,turn_id:Option<String>,
+    #[serde(default,skip_serializing_if="Option::is_none")] agy_generation:Option<u64>,
     #[serde(default,skip_serializing_if="Option::is_none")] personal_text:Option<String>,
     state:JobState,
 }
@@ -70,11 +78,56 @@ fn visible(text:&str)->String{
         .replace_all(text,|c:&regex::Captures<'_>|c[1].replace("&lt;","<").replace("&gt;",">").replace("&quot;","\"").replace("&amp;","&"))
         .trim().into()
 }
-fn known_turn(result:&Value)->Option<String>{
+fn known_turn(provider:ProviderId,result:&Value)->Option<String>{
+    if provider==ProviderId::Agy {
+        if let Some(id)=result["clientMessageId"].as_str().filter(|id|!id.is_empty()&&id.len()<=256) {
+            return Some(id.to_owned())
+        }
+    }
     result["turnId"].as_str().or_else(||result["result"]["turn"]["id"].as_str())
         .or_else(||result["uuid"].as_str()).filter(|s|!s.is_empty()&&s.len()<=256).map(str::to_owned)
 }
 enum Completion { Explicit{blocks:Vec<String>,project:String}, Extract{transcript:String,project:String,reply_digest:String}, NoWrite }
+fn agy_client_echo(message:&super::types::SessionMessage,id:&str)->bool {
+    message.role=="user" && (message.meta["clientMessageId"].as_str()==Some(id) ||
+        message.meta["tags"].as_array().is_some_and(|tags|tags.iter().filter_map(Value::as_str)
+            .any(|tag|tag.strip_prefix("client_msg:")==Some(id))))
+}
+
+fn agy_memory_turn<'a>(job:&Job,snap:&SessionSnapshot,new_messages:&[&'a super::types::SessionMessage])->Option<Vec<&'a super::types::SessionMessage>>{
+    let id=job.turn_id.as_deref()?;
+    let mut users=new_messages.iter().copied().filter(|m|agy_client_echo(m,id));
+    let user=users.next()?;
+    if users.next().is_some(){return None}
+    let start=user.meta["stepIndex"].as_u64()?;
+    let admitted=job.agy_generation?;
+    if snap.native_ext["agyHub"]["generation"].as_u64()!=Some(admitted) ||
+        snap.native_ext["agyHub"]["runtimeId"].as_str()!=Some(job.config.runtime_id.as_str()) {
+        return None
+    }
+    let generation=admitted.to_string();
+    let owns=|r:&Value|r["runtimeId"].as_str()==Some(job.config.runtime_id.as_str())&&
+        r["generation"].as_str()==Some(generation.as_str())&&r["turnId"].as_str()==Some(id);
+    let terminal=snap.native_ext["agyTerminalReceipts"].as_array().into_iter().flatten().find(|r|owns(r));
+    let end=if let Some(terminal)=terminal{
+        if terminal["status"]!="COMPLETED" || terminal["userStepIndex"].as_u64()!=Some(start){return None}
+        terminal["lastStepIndex"].as_u64()?
+    }else{
+        // Older native frames may not carry the fullyIdle field. Keep the
+        // prior single-new-user compatibility path only with this exact echo;
+        // never infer the result of an earlier invocation from a later one.
+        if !snap.native_ext["fullyIdle"].is_null()||snap.run_state.active_turn_id.is_some()||
+            new_messages.iter().filter(|m|m.role=="user").count()!=1{return None}
+        new_messages.iter().filter_map(|m|m.meta["stepIndex"].as_u64()).max()?
+    };
+    if end<=start{return None}
+    let mut recent=new_messages.iter().copied().filter(|m|m.meta["stepIndex"].as_u64().is_some_and(|index|index>=start&&index<=end)).collect::<Vec<_>>();
+    recent.sort_by_key(|m|m.meta["stepIndex"].as_u64().unwrap_or(0));
+    // Another user within the exact terminal range makes attribution unclear.
+    if recent.iter().filter(|m|m.role=="user").count()!=1{return None}
+    Some(recent)
+}
+
 fn completion(job:&Job,snap:&SessionSnapshot)->Option<Completion>{
     if snap.key!=job.key || snap.bridge_epoch!=job.epoch || snap.run_state.phase!=RunPhase::Idle ||
         snap.canonical_meta.runtime_id.as_deref().is_some_and(|r|r!=job.config.runtime_id) {return None}
@@ -88,17 +141,19 @@ fn completion(job:&Job,snap:&SessionSnapshot)->Option<Completion>{
         new_messages.iter().copied().filter(|m|job.turn_id.as_deref().is_some_and(|id|m.turn_id.as_deref()==Some(id))).collect()
     }else{Vec::new()};
     let exact_turn=new_messages.iter().filter(|m|m.role=="user").count()>1&&exact.iter().any(|m|m.role=="assistant")&&exact.iter().any(|m|m.role=="user"&&digest(visible(&m.text).as_bytes())==job.user_digest);
-    let recent=if exact_turn{exact}else{new_messages};
+    let agy_exact=job.key.provider==ProviderId::Agy && job.turn_id.is_some() && snap.native_ext["agyHub"].is_object();
+    let recent=if agy_exact{agy_memory_turn(job,snap,&new_messages)?}else if exact_turn{exact}else{new_messages};
     if recent.iter().any(|m|m.streaming||m.meta["aborted"]==true){return None}
     let users:Vec<_>=recent.iter().filter(|m|m.role=="user").collect();
     // Without exact native turn identity, still require a single new user
     // whose visible input matches admission, not a guessed transcript tail.
     if !exact_turn&&users.len()!=1{return None}
-    let user=*users.iter().find(|m|digest(visible(&m.text).as_bytes())==job.user_digest)?;
-    if user.turn_id.as_deref().zip(job.turn_id.as_deref()).is_some_and(|(a,b)|a!=b){return None}
+    let user=*users.iter().find(|m|(!agy_exact||agy_client_echo(m,job.turn_id.as_deref().unwrap()))&&
+        digest(visible(&m.text).as_bytes())==job.user_digest)?;
+    if !agy_exact&&user.turn_id.as_deref().zip(job.turn_id.as_deref()).is_some_and(|(a,b)|a!=b){return None}
     let pos=recent.iter().position(|m|m.id==user.id)?;
     let assistants:Vec<_>=recent[pos+1..].iter().filter(|m|m.role=="assistant").collect();
-    if assistants.is_empty() || assistants.iter().any(|m|m.turn_id.as_deref().zip(job.turn_id.as_deref()).is_some_and(|(a,b)|a!=b)){return None}
+    if assistants.is_empty() || (!agy_exact&&assistants.iter().any(|m|m.turn_id.as_deref().zip(job.turn_id.as_deref()).is_some_and(|(a,b)|a!=b))){return None}
     let project=if job.config.namespace=="dot"{String::new()}else{snap.canonical_meta.cwd.clone().or_else(||snap.native_ext["cwd"].as_str().map(str::to_owned)).unwrap_or_default()};
     if job.config.explicit_write {
         let blocks=assistants.iter().flat_map(|m|mcp_memory::explicit_memory_blocks(&m.text)).collect::<Vec<_>>();
@@ -181,18 +236,18 @@ impl SessionRuntime {
         mut input:Value,intent:Option<Value>)->(Value,DotMemoryAdmission) {
         let Some(intent)=intent.and_then(|value|serde_json::from_value::<DotDispatchMemory>(value).ok())
             else{return (input,DotMemoryAdmission::default())};
-        let Some(runtime_id)=dot_dispatch_runtime(ctx,key,&intent) else{return(input,DotMemoryAdmission::default())};
+        let Some(runtime_id)=dot_dispatch_runtime(ctx,key,&intent).map(str::to_owned) else{return(input,DotMemoryAdmission::default())};
         let Some(native_text)=team_dot_text(&input,&intent.user_text).map(str::to_owned)
             else{return(input,DotMemoryAdmission::default())};
         let (prompt,recall)=if let Some(policy)=intent.recall.as_ref(){
-            super::memory_recall::prepare_dot(self,key,ctx,runtime_id,policy,&intent.user_text,native_text).await
+            super::memory_recall::prepare_dot(self,key,ctx,&runtime_id,policy,&intent.user_text,native_text).await
         }else{(native_text,None)};
         // Preserve the native input shape and attachments. The shared hidden
         // block is visible only to this exact model, not to the room transcript.
         let mut job=None;
         if let Some(config)=intent.config.filter(|config|
-            ctx.runtime_selection()==Some(config.runtime_id.as_str()) &&
-            config.namespace=="dot" && config.agent==key.provider.as_str()) {
+            runtime_id==config.runtime_id &&
+            config.namespace=="dot" && config.applies_to(key.provider)) {
             let personal=cap(&visible(&intent.user_text),1500);
             if !personal.is_empty()&&!intent.user_text.trim().starts_with('/') {
                 let txn=format!("dot:{}",intent.txn);
@@ -239,11 +294,19 @@ impl MemoryJobs{
     }
     async fn reserve_text(&self,runtime:&SessionRuntime,key:&SessionKey,txn:&str,mut config:Config,input:&str,personal_text:Option<String>)->Option<PathBuf>{
         let broker=runtime.host_requests.as_ref()?;
-        if !broker.has_android_binding()||!config.valid(){return None}
+        if !broker.has_android_binding()||!config.valid()||!config.applies_to(key.provider){return None}
         let text=visible(input);
         if text.is_empty() || text.starts_with('/') {return None}
         let snap=runtime.store.snapshot_or_empty(key);
-        if snap.run_state.phase!=RunPhase::Idle || snap.messages.iter().any(|m|m.streaming){return None}
+        if snap.run_state.phase!=RunPhase::Idle || snap.messages.iter().any(|m| {
+            // An already installed older bridge could leave a fully-idle
+            // AGY's synthetic tool-only row streaming. Actual terminal tool
+            // receipts are not in-flight assistant content; keep rejecting
+            // any real streaming reply or unconfirmed tool.
+            m.streaming && !(key.provider==ProviderId::Agy && snap.native_ext["fullyIdle"]==true
+                && m.text.is_empty() && m.thought.as_deref().is_none_or(str::is_empty) &&
+                !m.tool_calls.is_empty() && m.tool_calls.iter().all(|t|matches!(t.status.as_str(),"SUCCESS"|"ERROR"|"CANCELED")))
+        }){return None}
         if snap.canonical_meta.runtime_id.as_deref().is_some_and(|r|r!=config.runtime_id){return None}
         // Writing a completed reply uses the admitted profile's shared store;
         // only optional OpenCode generation requires the selected executable's stamp.
@@ -255,7 +318,7 @@ impl MemoryJobs{
             }
         };
         let job=Job{key:key.clone(),txn:txn.into(),config,stamp,epoch:snap.bridge_epoch,
-            baseline:snap.messages.iter().map(|m|m.id.clone()).collect(),user_digest:digest(text.as_bytes()),created:now_ms(),turn_id:None,personal_text,state:JobState::Reserved};
+            baseline:snap.messages.iter().map(|m|m.id.clone()).collect(),user_digest:digest(text.as_bytes()),created:now_ms(),turn_id:None,agy_generation:None,personal_text,state:JobState::Reserved};
         self.insert(job)
     }
     fn insert(&self,job:Job)->Option<PathBuf>{
@@ -275,13 +338,17 @@ impl MemoryJobs{
         let Some(user)=input.as_str() else{return};let text=visible(user);
         if text.is_empty()||text.starts_with('/') {return}
         let _=self.insert(Job{key:snapshot.key.clone(),txn,config,stamp,epoch:snapshot.bridge_epoch,
-            baseline:Vec::new(),user_digest:digest(text.as_bytes()),created:now_ms(),turn_id:None,personal_text:None,state:JobState::Waiting});
+            baseline:Vec::new(),user_digest:digest(text.as_bytes()),created:now_ms(),turn_id:None,agy_generation:None,personal_text:None,state:JobState::Waiting});
     }
     pub(super) fn accept(&self,path:Option<PathBuf>,result:&Value){
         let Some(path)=path else{return};
         if let Ok(mut job)=Self::read(&path){
             if matches!(job.state,JobState::Reserved){
-                job.turn_id=known_turn(result);job.state=JobState::Waiting;let _=Self::put(&path,&job);
+                job.turn_id=known_turn(job.key.provider,result);
+                if job.key.provider==ProviderId::Agy && result["agyHub"]["runtimeId"].as_str()==Some(job.config.runtime_id.as_str()) {
+                    job.agy_generation=result["agyHub"]["generation"].as_u64();
+                }
+                job.state=JobState::Waiting;let _=Self::put(&path,&job);
             }
         }
     }
@@ -335,22 +402,26 @@ impl MemoryJobs{
         });
     }
     async fn process(&self,rt:&SessionRuntime,path:&Path)->io::Result<()>{
+        self.process_at(rt,path,now_ms()).await
+    }
+    async fn process_at(&self,rt:&SessionRuntime,path:&Path,ts:i64)->io::Result<()>{
         let mut job=Self::read(path)?;
         match job.state.clone(){
             JobState::Reserved=>return Ok(()), // native send still in progress; no generation
             JobState::Unknown|JobState::Dispatching=>return self.finish(path,&mut job,"unconfirmed",0),
             JobState::Finished{status,saved}=>return self.finish(path,&mut job,&status,saved),
             JobState::Waiting=>{
-                if now_ms().saturating_sub(job.created)>MAX_WAIT_MS{return self.finish(path,&mut job,"expired",0)}
+                if ts.saturating_sub(job.created)>MAX_WAIT_MS{return self.finish(path,&mut job,"expired",0)}
                 let Some(snap)=rt.store.memory_completion_snapshot(&job.key,job.epoch)else{
                     if rt.store.bridge_epoch()!=job.epoch{return self.finish(path,&mut job,"completion_unconfirmed",0)}
                     return Ok(())
                 };
                 if snap.run_state.phase==RunPhase::Error{return self.finish(path,&mut job,"native_failed",0)}
                 let Some(completed)=completion(&job,&snap) else{
-                    if snap.run_state.phase==RunPhase::Idle&&now_ms().saturating_sub(job.created)>45_000&&now_ms().saturating_sub(snap.updated_at_ms)>15_000{
-                        return self.finish(path,&mut job,"no_confirmed_new_reply",0)
-                    }
+                    // An accepted native prompt can still be queued or its
+                    // reply not yet projected. Idle plus elapsed time is not
+                    // a completed turn; preserve the existing bounded job
+                    // until actual reply, error, owner loss or expiration.
                     return Ok(())
                 };
                 job.state=match completed{
@@ -365,7 +436,7 @@ impl MemoryJobs{
             }
             _=>{}
         }
-        if now_ms().saturating_sub(job.created)>MAX_WAIT_MS{return self.finish(path,&mut job,"expired",0)}
+        if ts.saturating_sub(job.created)>MAX_WAIT_MS{return self.finish(path,&mut job,"expired",0)}
         if let JobState::Explicit{blocks,project}=job.state.clone(){
             // No model launch, selected-environment wait, or UI state is needed.
             // The native receipt pinned the original profile and project; the
@@ -570,6 +641,63 @@ mod tests {
         server.abort();
     }
     #[tokio::test]
+    async fn agy_explicit_memory_uses_native_client_and_terminal_range_after_followup(){
+        let (home,rt,_http,_base,server)=fixture().await;
+        let jobs=rt.memory_jobs.clone();
+        let key=SessionKey::validated("work",ProviderId::Agy,"cascade").unwrap();
+        let mut cfg=config();cfg.agent="agy".into();cfg.explicit_write=true;cfg.models.clear();
+        let mut snapshot=SessionSnapshot::empty(key.clone());
+        snapshot.canonical_meta.runtime_id=Some(cfg.runtime_id.clone());
+        snapshot.native_ext=json!({"agyHub":{"runtimeId":cfg.runtime_id,"generation":7},"fullyIdle":true});
+        // Upgrade from the older projection: an actual terminal tool was
+        // marked streaming, although the native cascade was fully idle.
+        let mut old=msg("old-tool","assistant","",true);
+        old.tool_calls.push(serde_json::from_value(json!({"id":"old","kind":"run_command","name":"echo","status":"SUCCESS","output":""})).unwrap());
+        snapshot.messages.push(old);
+        rt.store.replace_snapshot(snapshot.clone());
+        let path=jobs.reserve(&rt,&key,"agy-explicit",cfg.clone(),&json!("以后以 Rust 为主要项目")).await.unwrap();
+        jobs.accept(Some(path.clone()),&json!({"clientMessageId":"client-1","cascadeId":"cascade","agyHub":{"runtimeId":cfg.runtime_id,"generation":7}}));
+        let admitted=MemoryJobs::read(&path).unwrap();
+        assert_eq!(admitted.turn_id.as_deref(),Some("client-1"));assert_eq!(admitted.agy_generation,Some(7));
+        let mut user=msg("step:10","user","以后以 Rust 为主要项目",false);
+        user.turn_id=Some("turn:10".into());user.meta=json!({"stepIndex":10,"tags":["client_msg:client-1"]});
+        let mut answer=msg("answer","assistant","已记住。\n```agclio-memory\nfile: primary.md\nscope: global\n---\nRust 是主要项目\n```",false);
+        answer.turn_id=Some("step:11".into());answer.meta=json!({"stepIndex":11});
+        let mut next=msg("step:12","user","另一条消息",false);next.turn_id=Some("turn:12".into());next.meta=json!({"stepIndex":12,"clientMessageId":"client-2"});
+        let mut other=msg("other","assistant","另一个问题。\n```agclio-memory\nfile: foreign.md\nscope: global\n---\n不得写入\n```",false);
+        other.turn_id=Some("step:13".into());other.meta=json!({"stepIndex":13});
+        snapshot.messages.extend([user,answer,next,other]);
+        snapshot.native_ext["agyTerminalReceipts"]=json!([
+            {"turnId":"client-1","runtimeId":cfg.runtime_id,"generation":"7","status":"COMPLETED","userStepIndex":10,"lastStepIndex":11},
+            {"turnId":"client-2","runtimeId":cfg.runtime_id,"generation":"7","status":"COMPLETED","userStepIndex":12,"lastStepIndex":13}
+        ]);
+        snapshot.native_ext["teamTurnReceipt"]=json!({"turnId":"client-2","runtimeId":cfg.runtime_id,"generation":"7","status":"COMPLETED"});
+        rt.store.replace_snapshot(snapshot.clone());
+        let job=MemoryJobs::read(&path).unwrap();
+        let mut wrong=snapshot.clone();wrong.bridge_epoch=job.epoch;
+        wrong.native_ext["agyTerminalReceipts"][0]["generation"]=json!("8");
+        assert!(completion(&job,&wrong).is_none());
+        wrong.native_ext["agyHub"]["generation"]=json!(8);
+        assert!(completion(&job,&wrong).is_none()); // both receipt and current differ from admitted
+        wrong.native_ext["agyHub"]["generation"]=json!(7);
+        wrong.native_ext["agyTerminalReceipts"][0]["generation"]=json!("7");
+        let mut changed_text=wrong.clone();
+        changed_text.messages.iter_mut().find(|m|m.id=="step:10").unwrap().text="unrelated user input".into();
+        assert!(completion(&job,&changed_text).is_none());
+        wrong.native_ext["agyTerminalReceipts"][0]["status"]=json!("CANCELLED");
+        assert!(completion(&job,&wrong).is_none());
+        jobs.process(&rt,&path).await.unwrap();
+        assert!(matches!(MemoryJobs::read(&jobs.receipt_path(&key,"agy-explicit").unwrap()).unwrap().state,JobState::Finished{saved:1,..}));
+        let notes=mcp_memory::extract_inventory(home.path(),"work","default").unwrap().1;
+        assert_eq!(notes.len(),1);assert_eq!(notes[0]["text"],"Rust 是主要项目");
+        assert!(mcp_memory::extract_inventory(home.path(),"work","dot").unwrap().1.is_empty());
+        // Other actual streaming text remains a reason to defer writing.
+        let mut live=rt.store.snapshot(&key).unwrap();live.messages.push(msg("live","assistant","streaming",true));rt.store.replace_snapshot(live);
+        assert!(jobs.reserve(&rt,&key,"not-a-new-completed-turn",cfg,&json!("another message")).await.is_none());
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn stale_profile_and_unknown_dispatch_never_fall_through(){
         let (_home,rt,http,base,server)=fixture().await;let jobs=rt.memory_jobs.clone();
         let path=jobs.reserve(&rt,&key(),"switch",config(),&json!("A synthetic durable preference for test")).await.unwrap();
@@ -692,3 +820,7 @@ mod tests {
         server.abort();
     }
 }
+
+#[cfg(test)]
+#[path = "memory_admission_tests.rs"]
+mod admission_regressions;

@@ -48,29 +48,29 @@ private enum class AutomationEditorPage { FORM, ENGINE, TARGET }
 
 @Composable
 internal fun LocalAutomationEditorDialog(
-    initial: LocalAutomationTask?,
+    initial: LocalAutomationTask,
     reschedule: Boolean,
     onDismiss: () -> Unit,
     onSave: (LocalAutomationTask) -> Unit,
 ) {
-    if (reschedule && initial != null) {
+    if (reschedule) {
         LocalAutomationRescheduleDialog(initial, onDismiss, onSave)
         return
     }
 
-    var name by remember(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
-    var prompt by remember(initial?.id) { mutableStateOf(initial?.prompt.orEmpty()) }
-    var engine by remember(initial?.id) { mutableStateOf(initial?.engine ?: AutomationEngine.CODEX) }
-    var nativeTarget by remember(initial?.id) { mutableStateOf(initial?.nativeTarget.orEmpty()) }
+    var name by remember(initial.id) { mutableStateOf(initial.name) }
+    var prompt by remember(initial.id) { mutableStateOf(initial.prompt) }
+    var engine by remember(initial.id) { mutableStateOf(initial.engine) }
+    var nativeTarget by remember(initial.id) { mutableStateOf(initial.nativeTarget) }
     val nativeTargets = rememberAutomationTargets(engine, shown = true)
-    var scheduleType by remember(initial?.id) { mutableStateOf(initial?.scheduleType ?: AutomationScheduleType.INTERVAL) }
-    var intervalText by remember(initial?.id) { mutableStateOf((initial?.intervalMinutes ?: 60).toString()) }
-    val dailyTime = remember(initial?.id) { DailyAutomationTime(initial?.dailyHour ?: 9, initial?.dailyMinute ?: 0) }
-    var workingDir by remember(initial?.id) { mutableStateOf(initial?.workingDir.orEmpty()) }
-    var requireWifi by remember(initial?.id) { mutableStateOf(initial?.requireWifi ?: false) }
-    var requireCharging by remember(initial?.id) { mutableStateOf(initial?.requireCharging ?: false) }
-    var notifyOnlyOnIssue by remember(initial?.id) { mutableStateOf(initial?.notifyOnlyOnIssue ?: false) }
-    var page by remember(initial?.id) { mutableStateOf(AutomationEditorPage.FORM) }
+    var scheduleType by remember(initial.id) { mutableStateOf(initial.scheduleType) }
+    var intervalText by remember(initial.id) { mutableStateOf((initial.intervalMinutes).toString()) }
+    val dailyTime = remember(initial.id) { DailyAutomationTime(initial.dailyHour, initial.dailyMinute) }
+    var workingDir by remember(initial.id) { mutableStateOf(initial.workingDir) }
+    var requireWifi by remember(initial.id) { mutableStateOf(initial.requireWifi) }
+    var requireCharging by remember(initial.id) { mutableStateOf(initial.requireCharging) }
+    var notifyOnlyOnIssue by remember(initial.id) { mutableStateOf(initial.notifyOnlyOnIssue) }
+    var page by remember(initial.id) { mutableStateOf(AutomationEditorPage.FORM) }
 
     val engineOptions = remember { AutomationEngine.entries.filterNot { it == AutomationEngine.INSPECTION } }
     val scheduleOptions = listOf(
@@ -97,11 +97,11 @@ internal fun LocalAutomationEditorDialog(
         val mins = interval?.coerceAtLeast(LocalAutomationTask.MIN_INTERVAL_MINUTES) ?: 60
         val now = System.currentTimeMillis()
         val onceAt = if (scheduleType != AutomationScheduleType.ONCE) 0L
-            else if (initial != null && initial.scheduleType == scheduleType &&
+            else if (initial.scheduleType == scheduleType &&
                 initial.intervalMinutes == mins && initial.onceAtMs > now) initial.onceAtMs
             else now + mins * 60_000L
         onSave(
-            (initial ?: LocalAutomationTask(name = "", prompt = "")).copy(
+            initial.copy(
                 name = name.trim().ifBlank { engine.displayName },
                 prompt = prompt.trim(),
                 engine = engine,
@@ -113,7 +113,7 @@ internal fun LocalAutomationEditorDialog(
                 dailyHour = dailyTime.hour.coerceIn(0, 23),
                 dailyMinute = dailyTime.minute.coerceIn(0, 59),
                 onceAtMs = onceAt,
-                enabled = initial?.enabled ?: true,
+                enabled = initial.enabled,
                 requireWifi = requireWifi,
                 requireCharging = requireCharging,
                 notifyOnlyOnIssue = notifyOnlyOnIssue
@@ -127,8 +127,7 @@ internal fun LocalAutomationEditorDialog(
             when (page) {
                 AutomationEditorPage.ENGINE -> R.string.local_automations_field_engine
                 AutomationEditorPage.TARGET -> R.string.local_automation_choose_native
-                AutomationEditorPage.FORM -> if (initial == null) R.string.local_automations_new_task
-                    else R.string.local_automations_edit_task
+                AutomationEditorPage.FORM -> R.string.local_automations_edit_task
             }
         ),
         onDismiss = onDismiss,

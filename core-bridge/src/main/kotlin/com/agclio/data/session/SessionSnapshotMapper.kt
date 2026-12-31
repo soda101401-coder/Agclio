@@ -403,7 +403,7 @@ fun SessionSummary.toConversation(): Conversation {
     val isAcp = key.provider == ProviderId.ACP
     return Conversation(
         id = key.conversationId,
-        title = title.ifBlank { key.provider.wire },
+        title = title.ifBlank { "Conversation" },
         sessionId = key.conversationId,
         workingDirectory = if (cloudProject != null) null else cwd,
         workspaceUri = if (cloudProject != null || ext?.bool("cloud") == true) "" else

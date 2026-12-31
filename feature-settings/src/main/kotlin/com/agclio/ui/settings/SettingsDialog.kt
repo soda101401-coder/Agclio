@@ -102,6 +102,7 @@ fun SettingsDialog(
     /** Opens on this DeepSeek DSH page (e.g. Account & login or Engine). */
     initialDshPage: com.agclio.ui.dsh.DshSettingsPage? = null,
     onOpenLocalTerminal: () -> Unit = {},
+    onAskAgentToSchedule: () -> Unit,
     /** Opens a project cloned from Settings → GitHub (the dialog closes itself). */
     onOpenProject: (ProjectItem) -> Unit = {},
     onDismiss: () -> Unit,
@@ -661,7 +662,8 @@ fun SettingsDialog(
 
                         SettingsSection.LOCAL_AUTOMATIONS -> LocalAutomationsScreen(
                             cardBg = cardBg,
-                            codex = codex.takeIf { providerReady(com.agclio.domain.model.AgentKind.CODEX) }
+                            codex = codex.takeIf { providerReady(com.agclio.domain.model.AgentKind.CODEX) },
+                            onAskAgent = onAskAgentToSchedule,
                         )
 
                         SettingsSection.TOKEN_STATS -> TokenStatsScreen(

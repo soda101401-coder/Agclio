@@ -30,8 +30,11 @@ class AgyMcpService {
         )
     }
 
-    suspend fun getMcpServerStates(hubUrl: String = AuthPreferences.currentHubUrl): Result<List<McpServerState>> =
-        agyMcpAction(hubUrl, "GetMcpServerStates").mapCatching(::decodeAgyMcpStates)
+    suspend fun getMcpServerStates(
+        hubUrl: String = AuthPreferences.currentHubUrl,
+        stillCurrent: () -> Boolean = { true },
+    ): Result<List<McpServerState>> =
+        agyMcpAction(hubUrl, "GetMcpServerStates", stillCurrent).mapCatching(::decodeAgyMcpStates)
 
     private fun mapJsonStates(states: JSONArray?): List<McpServerState> =
         states.mapObjects { it }.mapNotNull { state ->

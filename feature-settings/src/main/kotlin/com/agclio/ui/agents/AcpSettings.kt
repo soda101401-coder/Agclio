@@ -3,7 +3,6 @@ package com.agclio.ui.agents
 import android.app.Application
 import com.agclio.core.resources.R
 import com.agclio.data.agent.acp.AcpAgentInstaller
-import com.agclio.data.agent.acp.AcpCatalogEntry
 import com.agclio.data.agent.acp.AcpSessionFacade
 import com.agclio.data.agent.acp.AcpInstallState
 import com.agclio.data.agent.acp.AcpPreferences
@@ -16,9 +15,7 @@ import com.agclio.data.local.SharedTool
 import com.agclio.data.local.SharedTools
 import com.agclio.domain.model.AgentKind
 import com.agclio.theme.AgclioDesign
-import com.agclio.theme.QuotaGreen
 import com.agclio.ui.designsystem.DsConfirmDialog
-import com.agclio.ui.designsystem.DsHairlineDivider
 import com.agclio.ui.designsystem.DsHintBanner
 import com.agclio.ui.designsystem.DsOptionRow
 import com.agclio.ui.designsystem.DsRoundedIcons
@@ -27,9 +24,7 @@ import com.agclio.ui.designsystem.DsSettingsGroup
 import com.agclio.ui.designsystem.DsSettingsRow
 import com.agclio.ui.designsystem.DsStatusTone
 import com.agclio.ui.settings.ComponentTransferProgress
-import com.agclio.ui.settings.SettingsSectionFooter
 import com.agclio.ui.settings.SettingsSwitch
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,8 +34,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,7 +46,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
@@ -207,15 +199,12 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     }
     val executables = observedExecutables.takeIf { it.first == executableOwner }?.second
     val runtimeReady = currentRuntime.isInstalled && currentRuntime.supportsStdio
-    val hasNode = executables?.let { "npm" in it && "npx" in it } == true
-    val hasUv = executables?.let { "uv" in it || "uvx" in it } == true
+    val hasNode = executables?.let { "npm" in it && "npx" in it }
+    val hasUv = executables?.let { "uv" in it || "uvx" in it }
     val isMusl = currentRuntime.capabilities.libc == RuntimeLibc.MUSL
-    val runtimeLabel = RuntimeEnvironments.independentDistro(currentRuntime)?.title
-        ?: currentRuntime.id.substringAfterLast(':')
 
     var detailProviderId by remember(installSelection) { mutableStateOf<String?>(null) }
-    var editing by remember(installSelection) { mutableStateOf<AcpProvider?>(null) }
-    var editingExpandAdvanced by remember(installSelection) { mutableStateOf(false) }
+    var environmentProviderId by remember(installSelection) { mutableStateOf<String?>(null) }
     var accountProviderId by remember(installSelection) { mutableStateOf<String?>(null) }
     var deleting by remember(installSelection) { mutableStateOf<AcpProvider?>(null) }
     var discovered by remember(installSelection) { mutableStateOf(emptyList<AcpProvider>()) }
@@ -282,7 +271,6 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
         DsHintBanner(text = stringResource(R.string.agclio_acp_overview_install_linux), tone = DsStatusTone.WARNING)
     }
 
-    val addProviderLabel = stringResource(R.string.agclio_acp_overview_add)
     val nodeName = "Node.js"
     val uvName = "uv"
     val nodeLabel = if (nodeToolState?.running == true) nodeName
@@ -292,14 +280,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     val nodeDetail = stringResource(R.string.agclio_acp_overview_node_detail)
     val uvDetail = stringResource(R.string.agclio_acp_overview_uv_detail)
     val topActions = buildList {
-        add(
-            AcpRowAction(
-                title = addProviderLabel,
-                icon = DsRoundedIcons.Add,
-                onClick = { editing = AcpProvider(AcpPreferences.newId(), "", emptyList()) },
-            )
-        )
-        if (runtimeReady && executables != null && !hasNode && SharedTools.supported(context)) {
+        if (runtimeReady && hasNode == false && SharedTools.supported(context)) {
             val nodeBusy = nodeToolState?.running == true
             add(
                 AcpRowAction(
@@ -322,7 +303,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                 )
             )
         }
-        if (runtimeReady && executables != null && !hasUv && SharedTools.supported(context)) {
+        if (runtimeReady && hasUv == false && SharedTools.supported(context)) {
             val uvBusy = uvToolState?.running == true
             add(
                 AcpRowAction(
@@ -346,71 +327,26 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             )
         }
     }
-    var showDiagnostics by remember { mutableStateOf(false) }
-    val libcLabel = if (isMusl) "musl" else "glibc"
-    val totalTopCount = topActions.size + if (runtimeReady) 1 else 0
-    DsSettingsGroup(totalTopCount, dividerStartIndent = 54.dp) { idx ->
-        if (idx < topActions.size) {
-            val action = topActions[idx]
-            Column(Modifier.fillMaxWidth()) {
-                DsSettingsRow(
-                    title = action.title,
-                    subtitle = action.subtitle,
-                    icon = action.icon,
-                    destructive = action.destructive,
-                    showChevron = action.showChevron,
-                    enabled = action.enabled,
-                    onClick = action.onClick,
-                )
-                action.progress?.let { progressBar ->
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = AgclioDesign.spacing.lg)
-                            .padding(bottom = AgclioDesign.spacing.md)
-                    ) {
-                        progressBar()
-                    }
-                }
-            }
-        } else {
-            Column(Modifier.fillMaxWidth()) {
-                DsSettingsRow(
-                    title = stringResource(R.string.agclio_diagnostics),
-                    icon = DsRoundedIcons.About,
-                    expanded = showDiagnostics,
-                    onClick = { showDiagnostics = !showDiagnostics },
-                )
-                DsExpandableContent(expanded = showDiagnostics) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
-                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                    ) {
-                        Text(
-                            text = "$runtimeLabel · $libcLabel",
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (executables != null) {
-                            Text(
-                                text = listOf(
-                                    stringResource(if (hasNode) R.string.agclio_acp_overview_node_ready else R.string.agclio_acp_overview_node_missing),
-                                    stringResource(if (hasUv) R.string.agclio_acp_overview_uv_ready else R.string.agclio_acp_overview_uv_missing),
-                                ).joinToString(" · "),
-                                style = AgclioDesign.typography.rowSubtitle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (isMusl) {
-                            Text(
-                                text = stringResource(R.string.agclio_acp_overview_alpine_guide),
-                                style = AgclioDesign.typography.rowSubtitle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
+    DsSettingsGroup(topActions.size, dividerStartIndent = 54.dp) { idx ->
+        val action = topActions[idx]
+        Column(Modifier.fillMaxWidth()) {
+            DsSettingsRow(
+                title = action.title,
+                subtitle = action.subtitle,
+                icon = action.icon,
+                destructive = action.destructive,
+                showChevron = action.showChevron,
+                enabled = action.enabled,
+                onClick = action.onClick,
+            )
+            action.progress?.let { progressBar ->
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AgclioDesign.spacing.lg)
+                        .padding(bottom = AgclioDesign.spacing.md)
+                ) {
+                    progressBar()
                 }
             }
         }
@@ -429,7 +365,6 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             backend = backend,
             onOpenDetail = { detailProviderId = it.id },
             onOpenAccount = { accountProviderId = it.id },
-            onEdit = { editing = it },
             onDelete = { deleting = it },
         )
     }
@@ -464,7 +399,6 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             backend = backend,
             onBack = { detailProviderId = null },
             onOpenAccount = { accountProviderId = it.id },
-            onEdit = { editing = it },
             onDelete = { deleting = it },
         )
     }
@@ -476,8 +410,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             onDismiss = { accountProviderId = null },
             onConfigureEnv = {
                 accountProviderId = null
-                editingExpandAdvanced = true
-                editing = target
+                environmentProviderId = target.id
             },
         )
     }
@@ -493,19 +426,15 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
         )
     }
 
-    editing?.let { custom ->
-        AcpEditProviderDialog(
-            custom = custom,
-            expandAdvanced = editingExpandAdvanced,
+    providers.firstOrNull { it.id == environmentProviderId }?.let { target ->
+        AcpAccountEnvironmentDialog(
+            provider = target,
             onSave = { updated ->
                 backend.saveRegistryProvider(updated) {
-                    if (editing?.id == updated.id) { editing = null; editingExpandAdvanced = false }
+                    if (environmentProviderId == updated.id) environmentProviderId = null
                 }
             },
-            onDismiss = {
-                editing = null
-                editingExpandAdvanced = false
-            },
+            onDismiss = { environmentProviderId = null },
         )
     }
 }
@@ -570,67 +499,4 @@ fun AgyAcpPermissionControl() {
         onDismiss = { confirmEnable = false },
         onConfirm = { confirmEnable = false; apply(true) }
     )
-}
-
-
-internal fun formatAcpCommandLine(command: List<String>): String =
-    command.joinToString(" ") { arg ->
-        val slash = '\\'
-        val doubleQuote = '"'
-        val singleQuote = '\''
-        if (arg.isEmpty() || arg.any { it.isWhitespace() || it == doubleQuote || it == singleQuote || it == slash }) {
-            buildString {
-                append(doubleQuote)
-                arg.forEach { ch ->
-                    if (ch == slash || ch == doubleQuote) append(slash)
-                    append(ch)
-                }
-                append(doubleQuote)
-            }
-        } else arg
-    }
-
-internal fun parseAcpCommandLine(input: String): List<String>? {
-    val result = mutableListOf<String>()
-    val current = StringBuilder()
-    val slash = '\\'
-    val doubleQuote = '"'
-    val singleQuote = '\''
-    var quote: Char? = null
-    var escape = false
-    var tokenStarted = false
-    fun finishToken() {
-        if (tokenStarted) {
-            result += current.toString()
-            current.setLength(0)
-            tokenStarted = false
-        }
-    }
-    for (ch in input) {
-        when {
-            escape -> {
-                current.append(ch)
-                escape = false
-            }
-            ch == slash && quote != singleQuote -> {
-                escape = true
-                tokenStarted = true
-            }
-            quote != null -> {
-                if (ch == quote) quote = null else current.append(ch)
-            }
-            ch == doubleQuote || ch == singleQuote -> {
-                quote = ch
-                tokenStarted = true
-            }
-            ch.isWhitespace() -> finishToken()
-            else -> {
-                current.append(ch)
-                tokenStarted = true
-            }
-        }
-    }
-    if (quote != null || escape) return null
-    finishToken()
-    return result
 }

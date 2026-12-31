@@ -1,6 +1,7 @@
 package com.agclio
 
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.merge
 import android.app.Application
 import kotlinx.coroutines.launch
@@ -109,6 +110,16 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory, androidx.work.
                 memory.extractMode, memory.opencodeModel, memory.opencodeFallback).map { flow -> flow.map { Unit } }.merge()
             executeSessionHostCapability = { ctx, req -> AndroidCliHost.execute(ctx.applicationContext as Application, req) }
             serveVideoExportJobs = com.agclio.core.video.VideoExportHost::serve
+            browserMcpEndpoint = {
+                val bridge = com.agclio.data.remote.AndroidLocalBridgeServer.instance
+                bridge.start(this@AgclioApplication)
+                bridge.webPreviewMcpEndpoint() ?: kotlinx.coroutines.runBlocking {
+                    kotlinx.coroutines.withTimeoutOrNull(1500L) {
+                        bridge.listeningPortState.first { it != null }
+                        bridge.webPreviewMcpEndpoint()
+                    }
+                }
+            }
             browserToolCatalog = com.agclio.data.webpreview.WebPreviewMcp::nativeTools
             executeBrowserTool = com.agclio.ui.components.NativeBrowserSessions::execute
             retireBrowserHost = com.agclio.ui.components.NativeBrowserSessions::retireBridge

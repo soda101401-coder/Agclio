@@ -83,8 +83,8 @@ internal fun AcpOfficialCatalogSection(
     registryAvailable: Boolean,
     onRefresh: () -> Unit,
     isMusl: Boolean,
-    hasNode: Boolean,
-    hasUv: Boolean,
+    hasNode: Boolean?,
+    hasUv: Boolean?,
     onOpenAccount: (AcpProvider) -> Unit,
     onDelete: (AcpProvider) -> Unit,
 ) {
@@ -196,8 +196,8 @@ internal fun AcpOfficialCatalogSection(
                     val requirement = when {
                         !entry.supportedOnArm64 -> stringResource(R.string.agclio_acp_catalog_arm64_unavailable)
                         needsGlibcOnly -> stringResource(R.string.agclio_acp_catalog_glibc)
-                        !entry.hasDownloadableBinary && entry.npx != null && !hasNode -> stringResource(R.string.agclio_acp_catalog_node)
-                        !entry.hasDownloadableBinary && entry.uvx != null && !hasUv -> stringResource(R.string.agclio_acp_catalog_uv)
+                        !entry.hasDownloadableBinary && entry.npx != null && hasNode == false -> stringResource(R.string.agclio_acp_catalog_node)
+                        !entry.hasDownloadableBinary && entry.uvx != null && hasUv == false -> stringResource(R.string.agclio_acp_catalog_uv)
                         else -> null
                     }
                     val metaLine = when {

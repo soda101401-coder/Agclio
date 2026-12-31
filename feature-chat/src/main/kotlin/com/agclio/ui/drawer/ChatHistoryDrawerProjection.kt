@@ -1,5 +1,9 @@
 package com.agclio.ui.drawer
 
+import com.agclio.data.session.displayConversationTitle
+import androidx.compose.ui.res.stringResource
+import com.agclio.core.resources.R
+
 import com.agclio.data.agent.acp.AcpProvider
 import com.agclio.data.session.ProviderId
 import com.agclio.data.session.SessionRunDirectory
@@ -89,12 +93,14 @@ internal fun buildHistoryDrawerPage(
     currentConversationId: String?,
     groupOrder: List<String>,
     chatOrder: Map<String, List<String>>,
+    newChatTitle: String = "New Chat",
+    unknownTitle: String = "Conversation",
 ): HistoryDrawerPage {
     val visible = visibleConversations.filterNot { it.hideFromConversationList }
     val scopedConversations = if (agentFilter == null) visible else visible.filter(agentFilter::matches)
     val filtered = if (searchQuery.isBlank()) scopedConversations else {
         scopedConversations.filter {
-            it.title.contains(searchQuery, ignoreCase = true) ||
+            it.displayConversationTitle(newChatTitle, unknownTitle).contains(searchQuery, ignoreCase = true) ||
                 (it.subagentRole?.contains(searchQuery, ignoreCase = true) == true)
         }
     }
@@ -265,10 +271,12 @@ internal fun buildHistoryDrawerRenderPage(
     openCodeChildWaits: Map<String, AgentRunPhase>,
     groupOrder: List<String>,
     chatOrder: Map<String, List<String>>,
+    newChatTitle: String = "New Chat",
+    unknownTitle: String = "Conversation",
 ): HistoryDrawerRenderPage {
     val page = buildHistoryDrawerPage(
         catalog.visible, agentFilter, route.query, catalog.pinnedIds, route.projects,
-        currentConversationId, groupOrder, chatOrder,
+        currentConversationId, groupOrder, chatOrder, newChatTitle, unknownTitle,
     )
     val sections = if (!route.projects && !route.archived && route.query.isBlank()) {
         val raw = buildAgentViewSections(
@@ -307,12 +315,14 @@ internal fun rememberHistoryDrawerPage(
     isHubOnline: Boolean,
     openCodeChildWaits: Map<String, AgentRunPhase>,
 ): HistoryDrawerRenderPage? {
+    val newChatTitle = stringResource(R.string.main_ui_new_chat_title)
+    val unknownTitle = stringResource(R.string.main_ui_conversation_title)
     var page by remember(route) { mutableStateOf<HistoryDrawerRenderPage?>(null) }
     // Ordering is scoped to a presentation and resets at actual closure/search or route changes.
     val order = remember(route, drawerVisible) { arrayOf<HistoryDrawerPage?>(page?.page.takeIf { drawerVisible }) }
     LaunchedEffect(
         route, catalog, agentFilter, currentConversationId, currentRunConversation,
-        runStates, connectedAcpIds, unavailableNativeAgents, isHubOnline, openCodeChildWaits,
+        runStates, connectedAcpIds, unavailableNativeAgents, isHubOnline, openCodeChildWaits, newChatTitle, unknownTitle,
     ) {
         if (catalog == null) return@LaunchedEffect
         val previous = order[0]
@@ -322,6 +332,7 @@ internal fun rememberHistoryDrawerPage(
                 runStates, connectedAcpIds, unavailableNativeAgents, isHubOnline, openCodeChildWaits,
                 previous?.grouped?.keys?.toList().orEmpty(),
                 previous?.grouped?.mapValues { (_, chats) -> chats.map { it.id } }.orEmpty(),
+                newChatTitle, unknownTitle,
             )
         }
         // Effect cancellation discards a late result from the former route/input.

@@ -559,7 +559,10 @@ pub(super) fn project_agy_team_receipt(store:&SessionStore,key:&SessionKey,frame
             let _=store.apply_delta_if(key,SessionDelta::NativeExtPatched{patch:json!({"agyTeamLastStep":marker})},|current|current.is_some_and(|s|owns(s)&&s.native_ext["trajectoryId"].as_str()==Some(trajectory)));
         }
     }
-    if cascade_status_name(&update["status"])!=Some("CASCADE_RUN_STATUS_IDLE") || update["fullyIdle"]!=true{return;}
+    if update["fullyIdle"]!=true{return;}
+    let status_idle=cascade_status_name(&update["status"])==Some("CASCADE_RUN_STATUS_IDLE")
+        || (update["status"].is_null()&&store.inspect_snapshot(key,|s|s.run_state.status_text.as_deref()==Some("CASCADE_RUN_STATUS_IDLE"))==Some(true));
+    if !status_idle{return;}
     let Some(snapshot)=store.snapshot(key).filter(&owns)else{return};
     if !snapshot.pending_approvals.is_empty(){return;}
     let marker=&snapshot.native_ext["agyTeamLastStep"];
@@ -571,7 +574,16 @@ pub(super) fn project_agy_team_receipt(store:&SessionStore,key:&SessionKey,frame
     let user_idx=user.meta["stepIndex"].as_u64().unwrap_or(last);
     let summary=snapshot.messages.iter().filter(|m|m.role=="assistant"&&!m.streaming&&m.meta["stepIndex"].as_u64().is_some_and(|i|i>user_idx&&i<=last)).max_by_key(|m|m.meta["stepIndex"].as_u64()).map(|m|m.text.chars().take(4000).collect::<String>());
     let generation_text=generation.to_string();let receipt=json!({"turnId":turn,"status":terminal,"summary":summary,"runtimeId":runtime,"generation":generation_text});
-    let _=store.apply_delta_if(key,SessionDelta::NativeExtPatched{patch:json!({"teamTurnReceipt":receipt})},|current|current.is_some_and(|s|owns(s)&&s.revision==snapshot.revision&&(s.native_ext["teamTurnReceipt"]["turnId"].as_str()!=Some(turn)||s.native_ext["teamTurnReceipt"]["runtimeId"].as_str()!=Some(runtime)||s.native_ext["teamTurnReceipt"]["generation"].as_str()!=Some(generation_text.as_str()))));
+    // AGY's trajectory survives multiple native invocations and its message
+    // turn IDs are projection-only step IDs. Retain the small, confirmed
+    // native terminal ranges alongside the latest Team receipt, so a fast
+    // later invocation cannot erase the original memory job's authority.
+    let mut ranges = snapshot.native_ext["agyTerminalReceipts"].as_array().cloned().unwrap_or_default();
+    ranges.retain(|r| r["runtimeId"].as_str()==Some(runtime) && r["generation"].as_str()==Some(generation_text.as_str()) && r["turnId"].as_str()!=Some(turn));
+    ranges.push(json!({"turnId":turn,"status":terminal,"runtimeId":runtime,"generation":generation_text,
+        "userStepIndex":user_idx,"lastStepIndex":last}));
+    if ranges.len()>128 { ranges.drain(..ranges.len()-128); }
+    let _=store.apply_delta_if(key,SessionDelta::NativeExtPatched{patch:json!({"teamTurnReceipt":receipt,"agyTerminalReceipts":ranges})},|current|current.is_some_and(|s|owns(s)&&s.revision==snapshot.revision&&(s.native_ext["teamTurnReceipt"]["turnId"].as_str()!=Some(turn)||s.native_ext["teamTurnReceipt"]["runtimeId"].as_str()!=Some(runtime)||s.native_ext["teamTurnReceipt"]["generation"].as_str()!=Some(generation_text.as_str()))));
 }
 
 fn project_agent_state_update(
@@ -694,7 +706,12 @@ fn project_agent_state_update(
     }).map(|(_, error)| error);
     let observed_error = native_error_text(&update["mainTrajectoryUpdate"]["lastStepError"])
         .map(str::to_owned).or(tail_error);
-    if let Some(status_str) = cascade_status_name(&update["status"]) {
+    let native_status=cascade_status_name(&update["status"]).or_else(|| {
+        // Protobuf updates may publish fullyIdle separately from status.
+        (update["fullyIdle"]==true && store.inspect_snapshot(key,|s|s.run_state.status_text.as_deref()==Some("CASCADE_RUN_STATUS_IDLE"))==Some(true))
+            .then_some("CASCADE_RUN_STATUS_IDLE")
+    });
+    if let Some(status_str) = native_status {
         let err_msg = observed_error.or_else(|| {
                 // A status-only native idle is liveness, not a new successful reply.
                 if status_str == "CASCADE_RUN_STATUS_IDLE" && latest_user == previous_user
@@ -707,12 +724,20 @@ fn project_agent_state_update(
         } else {
             parse_run_phase(Some(status_str), has_waiting)
         };
+        // A trajectory ID is a long-lived cascade identifier, not proof of
+        // an active turn. Let the existing terminal projection seal all
+        // completed tool/thought rows; otherwise they remain "streaming"
+        // forever and reject the next native memory admission. Explicit
+        // fullyIdle=false is not a terminal completion.
+        let terminal = status_str == "CASCADE_RUN_STATUS_IDLE"
+            && matches!(phase, RunPhase::Idle | RunPhase::Error)
+            && store.inspect_snapshot(key,|s|s.native_ext["fullyIdle"].as_bool())!=Some(Some(false));
         store.apply_delta(
             key,
             SessionDelta::RunStateChanged {
                 run_state: RunState {
                     phase,
-                    active_turn_id: (!trajectory_id.is_empty()).then(|| trajectory_id.to_owned()),
+                    active_turn_id: (!terminal && !trajectory_id.is_empty()).then(|| trajectory_id.to_owned()),
                     status_text: Some(status_str.to_owned()),
                     error: err_msg,
                 },
@@ -906,4 +931,33 @@ fn native_planner_error_is_not_a_successful_idle() {
     assert_eq!(next.run_state.phase,RunPhase::Idle);
     assert!(next.run_state.error.is_none());
     assert!(next.messages.iter().any(|m|m.text=="real reply"));
+}
+
+#[cfg(test)]
+#[test]
+fn agy_terminal_seals_tool_rows_but_partial_idle_does_not() {
+    let store=SessionStore::new();
+    let key=SessionKey::validated("default", ProviderId::Agy, "cascade").unwrap();
+    store.replace_snapshot(SessionSnapshot::empty(key.clone()));
+    let mut frame=json!({"update":{"conversationId":"cascade","trajectoryId":"trajectory",
+        "status":"CASCADE_RUN_STATUS_IDLE","fullyIdle":false,
+        "mainTrajectoryUpdate":{"stepsUpdate":{"totalLength":3,"indices":[0,1,2],"steps":[
+            {"userInput":{"clientMessageId":"native","items":[{"text":"question"}]},"status":"CORTEX_STEP_STATUS_DONE"},
+            {"type":"CORTEX_STEP_TYPE_RUN_COMMAND","runCommand":{"commandLine":"echo fixture"},"status":"CORTEX_STEP_STATUS_DONE"},
+            {"plannerResponse":{"response":"done"},"status":"CORTEX_STEP_STATUS_DONE"}
+        ]}}}});
+    project_agy_event_inner(&store,&key,&frame);
+    let partial=store.snapshot(&key).unwrap();
+    assert_eq!(partial.run_state.active_turn_id.as_deref(),Some("trajectory"));
+    assert!(partial.messages.iter().any(|m|!m.tool_calls.is_empty()&&m.streaming));
+    // Status-only replay cannot erase the explicit native false; the
+    // separate fullyIdle=true update closes the actual invocation.
+    project_agy_event_inner(&store,&key,&json!({"update":{"conversationId":"cascade","trajectoryId":"trajectory","status":"CASCADE_RUN_STATUS_IDLE"}}));
+    assert!(store.snapshot(&key).unwrap().messages.iter().any(|m|!m.tool_calls.is_empty()&&m.streaming));
+    project_agy_event_inner(&store,&key,&json!({"update":{"conversationId":"cascade","trajectoryId":"trajectory","fullyIdle":true}}));
+    let done=store.snapshot(&key).unwrap();
+    assert_eq!(done.run_state.phase,RunPhase::Idle);
+    assert!(done.run_state.active_turn_id.is_none());
+    assert!(done.messages.iter().all(|m|!m.streaming));
+    assert_eq!(done.native_ext["trajectoryId"],"trajectory");
 }

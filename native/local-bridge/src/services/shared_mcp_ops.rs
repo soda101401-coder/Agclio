@@ -147,7 +147,7 @@ async fn observe(state:&Catalog,req:&NativeAssignment,def:&Value,operation:&str,
     return Ok(observed)
  }
  let broker=state.broker.as_ref().ok_or((StatusCode::SERVICE_UNAVAILABLE,"Native shared MCP host unavailable"))?;
- let result=broker.request(HostRequest{provider:req.provider,profile:req.profile.clone(),runtime_id:Some(req.runtime_id.clone()),conversation_id:None,kind:"sharedMcpNative".into(),intent:json!({"operation":operation,"definition":def,"workspace":req.workspace,"expectedName":previous.and_then(|v|v.name.as_deref()),"expectedPath":previous.and_then(|v|v.path.as_deref()),"enabled":req.enabled,"replacement":req.replacement,"targetPath":req.target_path})}).await.map_err(|e|(e.status,"Native shared MCP operation unconfirmed"))?;
+ let result=broker.request(HostRequest{provider:req.provider,profile:req.profile.clone(),runtime_id:Some(req.runtime_id.clone()),conversation_id:None,kind:"sharedMcpNative".into(),intent:json!({"operation":operation,"definition":def,"workspace":req.workspace,"expectedName":previous.and_then(|v|v.name.as_deref()),"expectedPath":previous.and_then(|v|v.path.as_deref()),"enabled":req.enabled,"replacement":req.replacement,"targetPath":req.target_path,"reconcileBuiltin":req.builtin_global&&req.operation=="assign"&&req.enabled})}).await.map_err(|e|(e.status,"Native shared MCP operation unconfirmed"))?;
  serde_json::from_value(result["observation"].clone()).map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"Native shared MCP readback unavailable"))
 }
 async fn replace_native(state:&Catalog,req:&NativeAssignment,catalog:&mut Value,index:usize,revision:&str,def:&Value)->Result<Value,Failure>{
@@ -180,7 +180,8 @@ async fn apply_native_assignment(state:&Catalog,req:&NativeAssignment,catalog:&m
     let key=assignment_key(req,&before).ok_or(CONFLICT)?;
     let tracked=granted(&def,&key);
     if req.builtin_global&&req.operation=="assign"&&req.enabled&&!tracked&&before.covered_native&&before.present
-        &&before.enabled!=Some(false)&&builtin::workflow_identity(&def){
+        &&before.enabled!=Some(false)&&(builtin::workflow_identity(&def)
+            ||req.provider==ProviderId::Agy&&builtin::system_identity(&def)&&before.name.as_deref()==Some("web_preview_mcp")){
         // Existing canonical native attachment belongs to its original owner.
         // It covers this capability but is deliberately not a catalog grant.
         return Ok(json!({"success":true,"state":"NATIVE_PRESENT","enabled":before.enabled,"nativeScope":false,"revision":revision}));

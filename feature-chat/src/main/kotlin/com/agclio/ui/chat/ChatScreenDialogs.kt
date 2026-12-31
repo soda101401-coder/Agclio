@@ -297,6 +297,7 @@ internal fun BoxScope.ChatScreenDialogsHost(
     composerWidthPx: Int,
     onNavigateToIde: () -> Unit,
     onNavigateToTerminal: () -> Unit,
+    onAskAgentToSchedule: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val externalSheetDeps = remember(viewModel) { viewModel.externalSheetDeps() }
@@ -366,6 +367,7 @@ internal fun BoxScope.ChatScreenDialogsHost(
         viewModel = viewModel,
         statuses = statuses,
         onNavigateToTerminal = onNavigateToTerminal,
+        onAskAgentToSchedule = onAskAgentToSchedule,
         onDismiss = { dialogs.settingsRequest = null },
     )
     ChatClaudeDialogsHost(

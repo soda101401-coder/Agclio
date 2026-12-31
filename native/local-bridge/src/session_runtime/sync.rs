@@ -103,7 +103,7 @@ impl SessionSync {
             ConversationCatalogRow {
                 id: s.key.conversation_id.clone(),
                 provider: Some(provider),
-                title: clean_history_title(&s.title),
+                title: catalog_title(&s.title, &s.key.conversation_id, &s.native_ext),
                 primary_agent: provider.as_str().to_owned(),
                 acp_provider: native_str("acpProvider"),
                 workspace_uri: workspace_identity(&s.cwd.clone().or_else(||native_str("cwd")).or_else(||native_str("workspaceUri")).unwrap_or_default(), &s.native_ext),
@@ -380,7 +380,16 @@ pub(crate) fn history_display_text(role: &str, text: &str, streaming: bool) -> O
     (!content.is_empty()).then(|| content.to_owned())
 }
 
+fn is_realtime_title(title:&str)->bool {title.trim_start().starts_with("<realtime_delegation")}
+
 pub(crate) fn clean_history_title(title: &str) -> String {
+    if is_realtime_title(title) {
+        let head=title.split("<transcript_delta>").next().unwrap_or("");
+        let Some((_,input))=head.split_once("<input>") else{return String::new()};
+        let Some((input,_))=input.split_once("</input>") else{return String::new()};
+        return input.replace("&lt;","<").replace("&gt;",">").replace("&quot;","\"")
+            .replace("&apos;","'").replace("&amp;","&").trim().to_owned();
+    }
     if !title.contains("<antigem-expansion") && !title.contains("<attached-files>") {
         return title.to_owned();
     }
@@ -435,17 +444,25 @@ pub(crate) fn native_title_description(raw: &str) -> Option<String> {
     ))
 }
 
+fn catalog_title(raw:&str,id:&str,ext:&serde_json::Value)->String {
+    // Native AGY annotations are explicit titles, not automatic prompt excerpts.
+    if ext["titleSource"]=="annotation" {return raw.trim().to_owned();}
+    if raw.trim()==id || ext["titleSource"]=="placeholder" {return String::new();}
+    let visible=clean_history_title(raw);
+    if is_realtime_title(raw) {automatic_title_seed(&visible)}
+    else {visible.trim().to_owned()}
+}
+
 pub(crate) fn extract_title(snapshot: &SessionSnapshot) -> String {
     if let Some(title) = snapshot.native_ext.get("title").and_then(|v| v.as_str()) {
-        let clean = clean_history_title(title);
-        if !clean.trim().is_empty() { return clean.trim().to_owned(); }
+        let title=catalog_title(title,&snapshot.key.conversation_id,&snapshot.native_ext);
+        if !title.is_empty() {return title;}
     }
-    if let Some(first_user) = snapshot.messages.iter().filter(|m| m.role.eq_ignore_ascii_case("user"))
-        .find_map(|m| history_display_text(&m.role, &m.text, m.streaming))
-    {
-        return automatic_title_seed(&clean_history_title(&first_user));
-    }
-    snapshot.key.conversation_id.clone()
+    snapshot.messages.iter().filter(|m| m.role.eq_ignore_ascii_case("user"))
+        .filter_map(|m| history_display_text(&m.role, &m.text, m.streaming))
+        .map(|text| automatic_title_seed(&clean_history_title(&text)))
+        .find(|title| !title.is_empty())
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -453,6 +470,25 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::fs;
+
+    #[test]
+    fn realtime_voice_titles_use_only_complete_input_and_never_an_id() {
+        let raw="<realtime_delegation>\n  <input>修复历史标题 &amp; 缓存</input>\n  <transcript_delta>private internal text</transcript_delta>\n</realtime_delegation>";
+        assert_eq!(clean_history_title(raw),"修复历史标题 & 缓存");
+        assert_eq!(clean_history_title("<realtime_delegation>"),"");
+        assert_eq!(catalog_title("ses_123","ses_123",&serde_json::Value::Null),"");
+        assert_eq!(catalog_title("Conversation","cascade",&json!({"titleSource":"placeholder"})),"");
+        assert_eq!(catalog_title("Conversation","cascade",&json!({"titleSource":"annotation"})),"Conversation");
+        let key=SessionKey::validated("work",ProviderId::Opencode,"ses_123").unwrap();
+        let mut snapshot=SessionSnapshot::empty(key);
+        assert_eq!(extract_title(&snapshot),"");
+        snapshot.native_ext=json!({"title":"ses_123"});
+        snapshot.messages=serde_json::from_value(json!([
+            {"id":"bad","role":"user","text":"<realtime_delegation>"},
+            {"id":"good","role":"user","text":raw}
+        ])).unwrap();
+        assert_eq!(extract_title(&snapshot),automatic_title_seed("修复历史标题 & 缓存"));
+    }
 
     #[test]
     fn automatic_seeds_are_short_and_keep_technical_terms() {

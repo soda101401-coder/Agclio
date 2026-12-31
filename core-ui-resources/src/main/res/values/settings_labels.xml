@@ -139,12 +139,15 @@
     <string name="local_automations_perm_notifications_desc">Notify without showing task content</string>
     <string name="local_automations_perm_granted">Ready</string>
     <string name="local_automations_perm_needed">Set up</string>
-    <string name="local_automations_new_task">New automation</string>
+    <string name="local_automations_new_task">Ask Dot to create a task</string>
+    <string name="local_automations_agent_entry_detail">Describe what to do and when in Dot chat. Your phone saves and wakes the task.</string>
+    <string name="local_automations_agent_draft">Schedule a local task:</string>
+    <string name="local_automations_agent_unavailable">Dot scheduling needs a supported local Agent and installed Linux environment.</string>
     <string name="local_automations_edit_task">Edit automation</string>
     <string name="local_automations_tasks_title">Scheduled tasks</string>
     <string name="local_automations_tasks_subtitle">Runs one at a time, up to 8 min each. Stopping cannot undo external changes.</string>
     <string name="local_automations_empty_title">No local automations yet</string>
-    <string name="local_automations_empty_subtitle">Create a recurring or daily prompt for Codex, Claude, OpenCode or DSH.</string>
+    <string name="local_automations_empty_subtitle">Ask the Agent in chat to schedule a one-time or recurring task.</string>
     <string name="local_automations_history_title">Recent runs</string>
     <string name="local_automations_history_subtitle">Latest 20 shown · 100 kept on device</string>
     <string name="local_automations_clear_history">Clear</string>

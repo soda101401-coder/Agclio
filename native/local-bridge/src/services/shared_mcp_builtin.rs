@@ -8,7 +8,7 @@ pub(super) const BROWSER_ID: &str = "f418162530144069bc0b5933a3247ea2";
 pub(super) fn reserved_id(id:&str)->bool{
     matches!(id,BROWSER_ID|VIDEO_BUILTIN_ID|NOVEL_BUILTIN_ID)
 }
-fn system_identity(def:&Value)->bool{
+pub(super) fn system_identity(def:&Value)->bool{
     let id=def["id"].as_str().unwrap_or_default();
     let name=def["name"].as_str().unwrap_or_default();
     builtin_endpoint(def)&&(id==BROWSER_ID&&name=="web_preview_mcp"||workflow_builtin_name(id,name).is_some())

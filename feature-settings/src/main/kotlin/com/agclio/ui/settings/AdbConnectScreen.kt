@@ -31,7 +31,7 @@ import com.agclio.ui.designsystem.DsSpacedColumn
 import com.agclio.ui.designsystem.DsStatusPill
 import com.agclio.ui.designsystem.DsStatusTone
 import com.agclio.ui.designsystem.DsSwitch
-import com.agclio.ui.designsystem.DsTextField
+import com.agclio.ui.designsystem.DsInputDialog
 import com.agclio.ui.designsystem.DsTopBar
 import com.agclio.ui.designsystem.DsTopBarExpandButton
 import com.agclio.ui.designsystem.DsTopBarExpandCard
@@ -100,11 +100,11 @@ fun AdbConnectScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
     var page by remember { mutableStateOf<AdbConnectPage?>(null) }
     val auth = remember(context) { AuthPreferences.getInstance(context) }
     val remoteMode by remember(auth) { auth.observeRemoteMode() }.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentRemoteMode)
-    var showConnectCard by remember(remoteMode) { mutableStateOf(false) }
+    var showServerPortDialog by remember(remoteMode) { mutableStateOf(false) }
     var showManualPairingCard by remember { mutableStateOf(false) }
 
     LaunchedEffect(connected != null) {
-        if (connected != null) showConnectCard = false
+        if (connected != null) showServerPortDialog = false
     }
 
     DsSettingsSubPage {
@@ -152,35 +152,8 @@ fun AdbConnectScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
             ) { page = AdbConnectPage.PAIRING },
         ), cardBg)
 
-        // Connection actions stay focused on active status; manual IP/port inputs expand from the section '+' button.
-        val manualConnectTitle = stringResource(
-            if (remoteMode) R.string.settings_form_adb_server_port else R.string.settings_form_adb_connect_other
-        )
         DsSpacedColumn(verticalSpacing = AgclioDesign.spacing.sm) {
-            DsSectionHeader(
-                title = stringResource(R.string.agy_cloud_ui_connect),
-                trailingAction = {
-                    DsTopBarExpandButton(
-                        expanded = showConnectCard,
-                        onToggle = { showConnectCard = !showConnectCard },
-                        contentDescription = manualConnectTitle,
-                        enabled = installed && state.busy == null
-                    )
-                }
-            )
-            DsTopBarExpandCard(
-                expanded = showConnectCard,
-                title = manualConnectTitle,
-                autoScrollToTop = false
-            ) {
-                AdbManualConnectForm(
-                    manualHost = state.host.takeUnless { it == AdbConnectManager.DEFAULT_HOST }.orEmpty(),
-                    serverMode = remoteMode,
-                    busy = state.busy != null,
-                    expanded = showConnectCard,
-                    onCollapse = { showConnectCard = false }
-                )
-            }
+            DsSectionHeader(title = stringResource(R.string.agy_cloud_ui_connect))
             StepCard(
                 null,
                 if (connected != null) stringResource(R.string.connection_status_connected) else null,
@@ -210,6 +183,38 @@ fun AdbConnectScreen(cardBg: Color, onOpenServers: () -> Unit = {}) {
                     )
                 }
             }
+            // A remote server may require this phone's Wireless debugging port
+            // when automatic discovery fails. Local connections remain automatic.
+            if (remoteMode) {
+                DsSettingsGroup(1, containerColor = cardBg) {
+                    DsSettingsRow(
+                        title = stringResource(R.string.settings_form_adb_server_port),
+                        enabled = installed && state.busy == null,
+                        onClick = { showServerPortDialog = true },
+                    )
+                }
+            }
+        }
+        if (remoteMode && showServerPortDialog) {
+            val portError = stringResource(R.string.settings_form_adb_port_error)
+            DsInputDialog(
+                title = stringResource(R.string.settings_form_adb_server_port),
+                initialValue = "",
+                confirmLabel = stringResource(R.string.agy_cloud_ui_connect),
+                dismissLabel = stringResource(R.string.accounts_ui_cancel),
+                label = stringResource(R.string.settings_form_adb_connect_port),
+                supportingText = stringResource(R.string.settings_form_adb_connect_port_hint),
+                digitsOnly = true,
+                maxLength = 5,
+                validator = { input -> if (AdbConnectManager.parsePort(input) == null) portError else null },
+                onConfirm = { input ->
+                    AdbConnectManager.parsePort(input)?.let { port ->
+                        AdbConnectManager.connect(port)
+                        showServerPortDialog = false
+                    }
+                },
+                onDismiss = { showServerPortDialog = false },
+            )
         }
         DsSettingsGroup(1, containerColor = cardBg) {
             DsSettingsRow(
@@ -475,69 +480,6 @@ private fun PairingStatus(pairing: Pairing) {
         Pairing.Paired -> com.agclio.ui.designsystem.DsStatusPill(label = stringResource(R.string.adb_connect_ui_pairing_completed), tone = DsStatusTone.SUCCESS)
         is Pairing.Failed -> DsHintBanner(text = pairing.message, icon = DsRoundedIcons.Error, tone = DsStatusTone.DANGER)
     }
-}
-
-@Composable
-private fun AdbManualConnectForm(
-    manualHost: String,
-    serverMode: Boolean,
-    busy: Boolean,
-    expanded: Boolean,
-    onCollapse: () -> Unit
-) {
-    var host by remember(manualHost) { mutableStateOf(manualHost) }
-    var port by remember { mutableStateOf("") }
-    var attempted by remember { mutableStateOf(false) }
-    LaunchedEffect(expanded) {
-        if (!expanded) attempted = false
-    }
-    val hostValid = serverMode || AdbConnectManager.validManualHost(host)
-    val validPort = AdbConnectManager.parsePort(port)
-    val submit = {
-        attempted = true
-        if (!busy && hostValid && validPort != null) {
-            AdbConnectManager.connectManually(host, validPort)
-            port = ""
-            attempted = false
-            onCollapse()
-        }
-    }
-    if (!serverMode) {
-        DsTextField(
-            value = host,
-            onValueChange = { host = it.trim() },
-            label = stringResource(R.string.settings_form_adb_host),
-            placeholder = "192.168.1.20",
-            supportingText = stringResource(R.string.settings_form_adb_host_error).takeIf { attempted && !hostValid },
-            isError = attempted && !hostValid,
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
-    DsFormGroup {
-        DsFormFieldRow(
-            label = stringResource(R.string.settings_form_adb_connect_port),
-            value = port,
-            onValueChange = { port = it.filter { c -> c in '0'..'9' }.take(5) },
-            supportingText = stringResource(
-                if (attempted && validPort == null) R.string.settings_form_adb_port_error
-                else R.string.settings_form_adb_connect_port_hint
-            ),
-            isError = attempted && validPort == null,
-            showDivider = false,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { submit() })
-        )
-    }
-    DsActionPair(
-        secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-        primaryLabel = stringResource(R.string.agy_cloud_ui_connect),
-        onSecondary = onCollapse,
-        onPrimary = submit,
-        primaryEnabled = !busy,
-        modifier = Modifier.fillMaxWidth()
-    )
 }
 
 @Composable

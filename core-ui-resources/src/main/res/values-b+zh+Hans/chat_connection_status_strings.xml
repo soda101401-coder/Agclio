@@ -36,13 +36,13 @@
     <string name="agclio_chat_connection_login_settings">登录 / 设置</string>
     <string name="agclio_chat_connection_acp_missing">未找到 ACP 服务</string>
     <string name="agclio_chat_connection_open_acp_settings">打开 ACP 管理与一键安装</string>
-    <string name="agclio_chat_connection_open_acp_settings_details">前往「自定义 ACP」检测 Node.js / uv、重新安装或配置账号与环境变量。</string>
+    <string name="agclio_chat_connection_open_acp_settings_details">前往「ACP」检测 Node.js / uv、重新安装或配置账号与环境变量。</string>
     <string name="agclio_chat_connection_recheck_connect">重新检测并连接</string>
     <string name="agclio_chat_connection_retry_after_install">安装完成后点击立即重试连接 ACP 服务。</string>
     <string name="agclio_chat_connection_provider_auth_required">%1$s 需要登录或配置密钥</string>
     <string name="agclio_chat_connection_provider_connect_failed">%1$s 连接失败</string>
     <string name="agclio_chat_connection_provider_missing">未找到 %1$s</string>
-    <string name="agclio_chat_connection_provider_missing_details">当前 Linux 环境未检测到 %1$s，可在「自定义 ACP」一键安装或检查运行环境后再连接</string>
+    <string name="agclio_chat_connection_provider_missing_details">当前 Linux 环境未检测到 %1$s，可在「ACP」一键安装或检查运行环境后再连接</string>
     <string name="agclio_setup_open_install">去安装</string>
     <string name="agclio_setup_install_detail">安装 %1$s 后，返回这里继续。</string>
     <string name="agclio_setup_original_runtime">请切回这段对话原来的运行环境，再继续设置。</string>

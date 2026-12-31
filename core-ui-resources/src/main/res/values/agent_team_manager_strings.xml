@@ -38,8 +38,8 @@
     <string name="agent_team_editor_provider_label">Agent provider</string>
     <string name="agent_team_editor_provider_sheet_title">Select Agent Provider</string>
     <string name="agent_team_editor_provider_builtin_section">Built-in Engines</string>
-    <string name="agent_team_editor_provider_custom_acp_section">Custom ACP Providers</string>
-    <string name="agent_team_editor_provider_disabled_hint">Custom ACP provider "%1$s" is currently disabled or removed. Re-enable it in ACP settings or choose another provider.</string>
+    <string name="agent_team_editor_provider_custom_acp_section">ACP Providers</string>
+    <string name="agent_team_editor_provider_disabled_hint">ACP provider "%1$s" is currently disabled or removed. Re-enable it in ACP settings or choose another provider.</string>
     <string name="agent_team_editor_model_picker_label">Choose model</string>
     <string name="agent_team_editor_model_sheet_title">Select Model</string>
     <string name="agent_team_editor_model_default_title">Provider default</string>

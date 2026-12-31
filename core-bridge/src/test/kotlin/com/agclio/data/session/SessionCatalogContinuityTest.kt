@@ -47,6 +47,30 @@ class SessionCatalogContinuityTest {
     }
 
     @Test
+    fun missingTitlesUseCommonPresentationFallbackWithoutReplacingNativeProvider() {
+        val key = SessionKey("default", ProviderId.OPENCODE, "ses-native")
+        val snapshot = SessionSnapshot(key = key)
+        val promoted = promoteSessionDraft(snapshot, ProviderId.OPENCODE, AgentKind.OPENCODE,
+            null, "model-native", "", " ")
+        assertEquals("Conversation", promoted.title)
+        assertEquals(AgentKind.OPENCODE, promoted.agent)
+        assertEquals("model-native", promoted.modelId)
+        assertEquals(key.conversationId, promoted.id)
+
+        val unresolved = unresolvedSessionConversation(key.conversationId, ProviderId.OPENCODE, AgentKind.OPENCODE)
+        assertEquals("Conversation", unresolved.title)
+        assertEquals(ProviderId.OPENCODE, unresolved.toProviderId())
+        val blankSummary = SessionSummary(key = key, title = "", cwd = null, updatedAtMs = 1L,
+            phase = RunPhase.IDLE, pendingApprovalCount = 0).toConversation()
+        assertEquals("Conversation", blankSummary.title)
+        assertEquals(key.conversationId, blankSummary.id)
+        assertEquals(ProviderId.OPENCODE, blankSummary.toProviderId())
+        val nativeNamed = SessionSummary(key = key, title = "OpenCode", cwd = null, updatedAtMs = 1L,
+            phase = RunPhase.IDLE, pendingApprovalCount = 0).toConversation()
+        assertEquals("OpenCode", nativeNamed.title) // Real title, not a fabricated fallback.
+    }
+
+    @Test
     fun upsertCatalogConversationSurvivesDetachAfterAgentSwitch() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {

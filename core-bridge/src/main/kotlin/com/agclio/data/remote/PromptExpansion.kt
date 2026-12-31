@@ -22,7 +22,16 @@ object PromptExpansion {
 
     private val ATTACHED_FILES = Regex("<attached-files>[\\s\\S]*?</attached-files>")
 
+    /** Realtime voice CLI's private envelope contains the actual input and a separate
+     * transcript delta. Only the former is safe to use as a title seed. */
+    fun isRealtimeTitle(title: String): Boolean = title.trimStart().startsWith("<realtime_delegation")
+
     fun cleanTitle(title: String): String {
+        if (isRealtimeTitle(title)) {
+            val input = title.substringBefore("<transcript_delta>").substringAfter("<input>", "")
+            if (!input.contains("</input>")) return ""
+            return unescape(input.substringBefore("</input>")).trim()
+        }
         if (!title.contains("<$TAG") && !title.contains("<attached-files>")) return title
         return collapse(title)
             .replace(ATTACHED_FILES, "")
@@ -40,5 +49,5 @@ object PromptExpansion {
     fun baseSlashItems(): List<SlashCommandItem> = CustomSlashCommands.slashItems()
 
     private fun escape(value: String) = value.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;")
-    private fun unescape(value: String) = value.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&")
+    private fun unescape(value: String) = value.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
 }

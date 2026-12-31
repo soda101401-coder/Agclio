@@ -54,6 +54,7 @@ internal fun ChatSettingsOverlay(
     viewModel: ChatViewModel,
     statuses: ChatAgentStatuses,
     onNavigateToTerminal: () -> Unit,
+    onAskAgentToSchedule: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val overlayContext = LocalContext.current
@@ -124,6 +125,7 @@ internal fun ChatSettingsOverlay(
             initialCodexPage = active.codexPage,
             initialDshPage = active.dshPage,
             onOpenLocalTerminal = onNavigateToTerminal,
+            onAskAgentToSchedule = onAskAgentToSchedule,
             onOpenProject = { project ->
                 viewModel.selectChatWorkspace(project)
             },

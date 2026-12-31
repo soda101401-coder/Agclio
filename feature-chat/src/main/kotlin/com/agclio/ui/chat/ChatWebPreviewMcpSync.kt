@@ -37,6 +37,11 @@ internal fun ChatViewModel.installWebPreviewMcpSync() {
             openCodeBackend.state.map { it == OpenCodeState.READY }.distinctUntilChanged().map { Unit },
             agyBackend.systemConnectionState.map { it.canSend }.distinctUntilChanged().map { Unit },
             claudeAccount.state.map { it == ClaudeStatus.READY }.distinctUntilChanged().map { Unit },
+            LocalServerManager.agyHubPreviewStatus.map { listOf(it.phase,it.hostGeneration,it.generation,it.accountRevision) }
+                .distinctUntilChanged().map { Unit },
+            mcpManager.mcpServers.map { rows ->
+                rows.map { row -> listOf(row.name, row.status, row.isEnabled, row.tools.size) }
+            }.distinctUntilChanged().map { Unit },
             runtimeSelection.map { Unit },
             endpointChanges.map { Unit },
             localHistoryOwner.map { Unit },
@@ -58,7 +63,9 @@ internal fun ChatViewModel.installWebPreviewMcpSync() {
             }
             val manager = SharedMcpManager(app, mcpManager, claudeConfig, codexBackend,
                 openCodeBackend, enabled, dshBackend)
-            val owner = manager.readOwner().copy(enabledAgents = emptySet())
+            val baseOwner = manager.readOwner().copy(enabledAgents = emptySet())
+            val agyEpoch = LocalServerManager.agyHubPreviewStatus.value.let { Triple(it.hostGeneration,it.generation,it.accountRevision) }
+            val owner = if (AgentKind.AGY in ready) baseOwner.copy(scope = baseOwner.scope + "\u0000" + agyEpoch) else baseOwner
             // Video and novel live on the Rust listener. Its identity changes even
             // when Android's independent preview server keeps the same port.
             val host = LocalServerManager.rustHostConnection()
@@ -66,16 +73,11 @@ internal fun ChatViewModel.installWebPreviewMcpSync() {
             val workflowTargets = ready + enabled.filter { it == AgentKind.OPENCODE }
             val nextWorkflow = if (shared) Triple(owner.copy(enabledAgents = ready), workflowTargets, host.generation) else null
             if (nextWorkflow != workflowKey) {
-                workflowKey = nextWorkflow
+                workflowKey = null
                 if (nextWorkflow != null) {
-                    reconcileOnEvent {
-                        if (!manager.syncVideoMcp(app, workflowTargets))
-                            android.util.Log.w("WorkflowMcp", "Video MCP registration not confirmed")
-                    }
-                    reconcileOnEvent {
-                        if (!manager.syncNovelMemoryMcp(app, workflowTargets))
-                            android.util.Log.w("WorkflowMcp", "Novel Memory MCP registration not confirmed")
-                    }
+                    val video = reconcileOnEvent { manager.syncVideoMcp(app, workflowTargets) }
+                    val novel = reconcileOnEvent { manager.syncNovelMemoryMcp(app, workflowTargets) }
+                    if (video && novel) workflowKey = nextWorkflow
                 }
             }
 
@@ -87,41 +89,39 @@ internal fun ChatViewModel.installWebPreviewMcpSync() {
                     RustPublicServices.hasActiveCapability("novel-memory-v1")
             }?.let { it to host.generation }
             if (nextDshWorkflow != dshWorkflowKey) {
-                dshWorkflowKey = nextDshWorkflow
+                dshWorkflowKey = null
                 if (nextDshWorkflow != null) {
-                    reconcileOnEvent { dshBackend.ensureVideoMcpAttached().getOrThrow() }
-                    reconcileOnEvent { dshBackend.ensureNovelMemoryMcpAttached().getOrThrow() }
+                    val video = reconcileOnEvent { dshBackend.ensureVideoMcpAttached().getOrThrow(); true }
+                    val novel = reconcileOnEvent { dshBackend.ensureNovelMemoryMcpAttached().getOrThrow(); true }
+                    if (video && novel) dshWorkflowKey = nextDshWorkflow
                 }
             }
 
             val port = bridge.listeningPort()
-            if (port == null && shared) reconcileOnEvent { bridge.start(app) }
+            if (port == null && shared) reconcileOnEvent { bridge.start(app); true }
             val nextBrowser = port?.takeIf { shared }?.let { Triple(owner, ready, it) }
             if (nextBrowser != browserKey) {
-                browserKey = nextBrowser
-                if (nextBrowser != null) reconcileOnEvent {
-                    if (!manager.syncWebPreviewMcp(app, ready)) {
-                        android.util.Log.w("WebPreviewMcp", "Built-in browser MCP registration not confirmed for one or more targets")
-                    }
-                }
+                browserKey = null
+                if (nextBrowser != null && reconcileOnEvent { manager.syncWebPreviewMcp(app, ready) }) browserKey = nextBrowser
             }
             val nextDshBrowser = port?.let { value -> dsh?.let { it to value } }
             if (nextDshBrowser != dshBrowserKey) {
-                dshBrowserKey = nextDshBrowser
-                if (nextDshBrowser != null) reconcileOnEvent { dshBackend.ensureWebPreviewMcpAttached() }
+                dshBrowserKey = null
+                if (nextDshBrowser != null && reconcileOnEvent { dshBackend.ensureWebPreviewMcpAttached().getOrThrow(); true }) dshBrowserKey = nextDshBrowser
             }
         }
     }
 
 }
 
-private suspend fun reconcileOnEvent(block: suspend () -> Unit) {
-    try {
-        block()
+private suspend fun reconcileOnEvent(block: suspend () -> Boolean): Boolean {
+    return try {
+        block().also { if (!it) android.util.Log.w("BuiltInMcp", "Native registration not confirmed") }
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
-        // One failed definition never replays other native writes. A new owner,
-        // endpoint or readiness event can request its next real observation.
+        // No successful-key cache for failed registration: retry on the next real event.
+        android.util.Log.w("BuiltInMcp", "Native registration failed")
+        false
     }
 }

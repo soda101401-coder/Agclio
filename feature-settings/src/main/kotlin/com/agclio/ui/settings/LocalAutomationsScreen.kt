@@ -34,7 +34,6 @@ import com.agclio.ui.designsystem.DsSheetScrollColumn
 import com.agclio.ui.designsystem.DsStatusPill
 import com.agclio.ui.designsystem.DsStatusTone
 import com.agclio.ui.designsystem.DsSwitch
-import com.agclio.ui.designsystem.DsTopBarIconButton
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -73,7 +72,7 @@ import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexSessionFacade?) {
+internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexSessionFacade?, onAskAgent: () -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val failed by LocalAutomationScheduler.error.collectAsStateWithLifecycle()
@@ -101,7 +100,7 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexSessionFacade?) {
     }
     val allPermsGranted = missingPermIndices.isEmpty()
 
-    fun openEditor(task: LocalAutomationTask? = null, reschedule: Boolean = false) {
+    fun openEditor(task: LocalAutomationTask, reschedule: Boolean = false) {
         editingTask = task
         rescheduling = reschedule
         showEditor = true
@@ -120,14 +119,6 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexSessionFacade?) {
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    SettingsTopBarActions {
-        DsTopBarIconButton(
-            icon = DsRoundedIcons.Add,
-            contentDescription = stringResource(R.string.local_automations_new_task),
-            onClick = { openEditor() }
-        )
     }
 
     SettingsPageBody {
@@ -153,13 +144,19 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexSessionFacade?) {
             title = stringResource(R.string.local_automations_tasks_title),
             footer = stringResource(R.string.local_automations_tasks_subtitle)
         ) {
+            DsSettingsGroup(1, containerColor = cardBg) {
+                DsSettingsRow(
+                    title = stringResource(R.string.local_automations_new_task),
+                    subtitle = stringResource(R.string.local_automations_agent_entry_detail),
+                    icon = DsRoundedIcons.Agent,
+                    onClick = onAskAgent,
+                )
+            }
             if (tasks.isEmpty()) {
                 DsEmptyState(
                     icon = DsRoundedIcons.Clock,
                     title = stringResource(R.string.local_automations_empty_title),
                     subtitle = stringResource(R.string.local_automations_empty_subtitle),
-                    actionLabel = stringResource(R.string.local_automations_new_task),
-                    onAction = { openEditor() }
                 )
             } else {
                 DsSettingsGroup(count = tasks.size, containerColor = cardBg, itemKey = { tasks[it].id }) { index ->
@@ -285,9 +282,9 @@ internal fun LocalAutomationsScreen(cardBg: Color, codex: CodexSessionFacade?) {
         )
     }
 
-    if (showEditor) {
+    editingTask?.takeIf { showEditor }?.let { taskToEdit ->
         LocalAutomationEditorDialog(
-            initial = editingTask,
+            initial = taskToEdit,
             reschedule = rescheduling,
             onDismiss = { showEditor = false },
             onSave = { task ->

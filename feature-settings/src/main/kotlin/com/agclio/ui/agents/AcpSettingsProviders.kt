@@ -22,8 +22,6 @@ import com.agclio.ui.components.BrandLogoTone
 import com.agclio.ui.components.label
 import com.agclio.ui.designsystem.DsActionItem
 import com.agclio.ui.designsystem.DsAnchoredPopup
-import com.agclio.ui.designsystem.DsButton
-import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsGroupedCard
 import com.agclio.ui.designsystem.DsHairlineDivider
 import com.agclio.ui.designsystem.DsHintBanner
@@ -35,7 +33,6 @@ import com.agclio.ui.designsystem.DsSegmentOption
 import com.agclio.ui.designsystem.DsStatusTone
 import com.agclio.ui.designsystem.DsSwitch
 import com.agclio.ui.settings.SettingsContentCard
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,7 +44,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -59,7 +55,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.pluralStringResource
@@ -189,7 +184,6 @@ internal fun AcpInstalledProvidersSection(
     backend: AcpSessionFacade,
     onOpenDetail: (AcpProvider) -> Unit,
     onOpenAccount: (AcpProvider) -> Unit,
-    onEdit: (AcpProvider) -> Unit,
     onDelete: (AcpProvider) -> Unit,
 ) {
     val context = LocalContext.current
@@ -273,11 +267,6 @@ internal fun AcpInstalledProvidersSection(
                                         }
                                     )
                                 }
-                                DsActionItem(
-                                    text = { Text(stringResource(R.string.agclio_acp_providers_edit)) },
-                                    leadingIcon = { Icon(DsRoundedIcons.Edit, null) },
-                                    onClick = { providerMenuOpen = false; onEdit(provider) }
-                                )
                                 catalogEntry?.website?.let { url ->
                                     DsActionItem(
                                         text = { Text(stringResource(R.string.agclio_acp_providers_website)) },

@@ -29,15 +29,12 @@ import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.DsSettingsGroup
 import com.agclio.ui.designsystem.DsSettingsRow
 import com.agclio.ui.designsystem.DsStatusTone
-import com.agclio.ui.designsystem.DsTextField
-import com.agclio.ui.designsystem.dsGroupedCardColor
-import com.agclio.ui.designsystem.dsTextFieldColors
+import com.agclio.ui.designsystem.DsInputDialog
 import com.agclio.ui.settings.SettingsSheet
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
@@ -51,8 +48,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -61,7 +56,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -70,9 +64,6 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
 import com.agclio.ui.designsystem.DsExpandableContent
 import com.agclio.ui.designsystem.DsSpacedColumn
 
@@ -94,90 +85,39 @@ internal fun AcpDeleteProviderDialog(
     )
 }
 
+/** Account settings are independent of the installed registry launch definition.
+ * Do not edit provider IDs, launch commands, paths, or MCP registration here.
+ */
+internal fun acpAccountEnvironmentUpdate(provider: AcpProvider, input: String): AcpProvider? {
+    val lines = input.lineSequence().filter(String::isNotBlank).toList()
+    if (!lines.all { '=' in it && it.substringBefore('=').matches(Regex("[A-Za-z_][A-Za-z0-9_]*")) }) return null
+    val overrides = lines.associate { it.substringBefore('=') to it.substringAfter('=') }
+    return provider.copy(
+        environment = overrides,
+        usesAgyAccount = provider.usesAgyAccount && overrides == provider.environment,
+    )
+}
+
 @Composable
-internal fun AcpEditProviderDialog(
-    custom: AcpProvider,
-    expandAdvanced: Boolean,
+internal fun AcpAccountEnvironmentDialog(
+    provider: AcpProvider,
     onSave: (AcpProvider) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var name by remember(custom.id) { mutableStateOf(custom.name) }
-    var commandLine by remember(custom.id) { mutableStateOf(formatAcpCommandLine(custom.command)) }
-    var directory by remember(custom.id) { mutableStateOf(custom.directory) }
-    var environment by remember(custom.id) { mutableStateOf(custom.environment.entries.joinToString("\n") { "${it.key}=${it.value}" }) }
-    var mcp by remember(custom.id) { mutableStateOf(custom.mcpServers.takeIf { it.isNotEmpty() }?.toString().orEmpty()) }
-    var showAdvanced by remember(custom.id, expandAdvanced) {
-        mutableStateOf(expandAdvanced || custom.directory.isNotBlank() || custom.environment.isNotEmpty() || custom.mcpServers.isNotEmpty())
-    }
-    val parsedCommand = remember(commandLine) { parseAcpCommandLine(commandLine) }
-    val servers = if (mcp.isBlank()) JsonArray(emptyList()) else runCatching { Json.parseToJsonElement(mcp) as? JsonArray }.getOrNull()
-    val lines = environment.lineSequence().filter(String::isNotBlank).toList()
-    val valid = servers != null && servers.all { it is JsonObject } && name.isNotBlank() && !parsedCommand.isNullOrEmpty() && parsedCommand.first().isNotBlank() &&
-        (directory.isBlank() || directory.startsWith("/")) &&
-        lines.all { it.substringBefore('=').matches(Regex("[A-Za-z_][A-Za-z0-9_]*")) && '=' in it }
-    val saveProvider = {
-        val command = parsedCommand
-        if (command != null) {
-            val overrides = lines.associate { it.substringBefore('=') to it.substringAfter('=') }
-            onSave(
-                custom.copy(
-                    name = name.trim(),
-                    command = command,
-                    directory = directory.trim(),
-                    environment = overrides,
-                    usesAgyAccount = custom.usesAgyAccount && command == custom.command && overrides == custom.environment,
-                    mcpServers = servers ?: JsonArray(emptyList()),
-                )
-            )
-        }
-    }
-    SettingsSheet(
-        title = stringResource(R.string.agclio_acp_dialog_custom_provider),
+    val invalidFormat = stringResource(R.string.agclio_acp_dialog_env_format)
+    DsInputDialog(
+        title = stringResource(R.string.agclio_acp_dialog_api_environment),
+        initialValue = provider.environment.entries.joinToString("\n") { "${it.key}=${it.value}" },
+        confirmLabel = stringResource(R.string.agclio_acp_dialog_save),
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
         onDismiss = onDismiss,
-        onConfirm = saveProvider,
-        confirmEnabled = valid,
-        confirmContentDescription = stringResource(R.string.agclio_acp_dialog_save),
-        scrollContent = true,
-    ) {
-        DsSpacedColumn(
-            verticalSpacing = 8.dp,
-        ) {
-            DsTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = stringResource(R.string.agclio_acp_dialog_name),
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = "Gemini CLI",
-                colors = dsTextFieldColors(dsGroupedCardColor())
-            )
-            DsTextField(
-                value = commandLine,
-                onValueChange = { commandLine = it },
-                label = stringResource(R.string.agclio_acp_dialog_command),
-                isError = parsedCommand == null,
-                supportingText = if (parsedCommand == null) stringResource(R.string.acp_invalid_command_format) else null,
-                singleLine = false,
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = "gemini --acp",
-                colors = dsTextFieldColors(dsGroupedCardColor())
-            )
-            DsSettingsGroup(1) {
-                DsSettingsRow(
-                    title = stringResource(R.string.agclio_acp_dialog_advanced),
-                    icon = DsRoundedIcons.Settings,
-                    expanded = showAdvanced,
-                    onClick = { showAdvanced = !showAdvanced }
-                )
-            }
-            DsExpandableContent(expanded = showAdvanced) {
-                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                    DsTextField(value = directory, onValueChange = { directory = it }, label = stringResource(R.string.agclio_acp_dialog_working_directory), modifier = Modifier.fillMaxWidth(), placeholder = "/sdcard/Projects", colors = dsTextFieldColors(dsGroupedCardColor()))
-                    DsTextField(value = environment, onValueChange = { environment = it }, label = stringResource(R.string.agclio_acp_dialog_environment), singleLine = false, modifier = Modifier.fillMaxWidth(), placeholder = "NAME=value", supportingText = stringResource(R.string.agclio_acp_dialog_env_format), colors = dsTextFieldColors(dsGroupedCardColor()))
-                    DsTextField(value = mcp, onValueChange = { mcp = it }, label = stringResource(R.string.agclio_acp_dialog_mcp), singleLine = false, modifier = Modifier.fillMaxWidth(), placeholder = "[{\"name\":\"fs\",\"command\":\"...\"}]", supportingText = stringResource(R.string.agclio_acp_dialog_mcp_format), colors = dsTextFieldColors(dsGroupedCardColor()))
-                }
-            }
-        }
-    }
+        onConfirm = { input -> acpAccountEnvironmentUpdate(provider, input)?.let(onSave) },
+        validator = { input -> if (acpAccountEnvironmentUpdate(provider, input) == null) invalidFormat else null },
+        placeholder = "NAME=value",
+        supportingText = invalidFormat,
+        singleLine = false,
+        label = stringResource(R.string.agclio_acp_dialog_environment),
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

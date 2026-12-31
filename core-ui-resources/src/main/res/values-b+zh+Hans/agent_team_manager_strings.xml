@@ -38,8 +38,8 @@
     <string name="agent_team_editor_provider_label">执行智能体</string>
     <string name="agent_team_editor_provider_sheet_title">选择执行智能体</string>
     <string name="agent_team_editor_provider_builtin_section">内置引擎</string>
-    <string name="agent_team_editor_provider_custom_acp_section">自定义 ACP 提供方</string>
-    <string name="agent_team_editor_provider_disabled_hint">自定义 ACP 提供方“%1$s”当前已停用或已移除，请在 ACP 设置中重新启用或切换其他执行智能体。</string>
+    <string name="agent_team_editor_provider_custom_acp_section">ACP 提供方</string>
+    <string name="agent_team_editor_provider_disabled_hint">ACP 提供方“%1$s”当前已停用或已移除，请在 ACP 设置中重新启用或切换其他执行智能体。</string>
     <string name="agent_team_editor_model_picker_label">选择模型</string>
     <string name="agent_team_editor_model_sheet_title">选择模型</string>
     <string name="agent_team_editor_model_default_title">智能体默认模型</string>

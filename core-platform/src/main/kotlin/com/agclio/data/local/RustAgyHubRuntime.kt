@@ -367,16 +367,27 @@ internal object RustAgyHubRuntime {
         try {
             // Both a cold start and recovery must see the current listener
             // before the Hub reads the MCP file for this launch profile.
-            if ("video-studio-v1" in session.capabilities) {
+            val browser = try {
+                RuntimeBridgeHooks.browserMcpEndpoint?.invoke()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                android.util.Log.w("AgyHub", "Browser MCP listener unavailable before launch")
+                null
+            }
+            val prepare = JSONObject()
+            if ("video-studio-v1" in session.capabilities) prepare.put("prepareVideo", true)
+            browser?.let { prepare.put("prepareBrowser", it) }
+            if (prepare.length() > 0) {
                 try {
-                    session.call("/api/mcp/config", JSONObject().put("prepareVideo", true), 3, mapOf(
+                    session.call("/api/mcp/config", prepare, 3, mapOf(
                         "x-agclio-agy-mcp-runtime" to plan.environment.id,
                         "x-agclio-persistence-environment" to plan.profile,
                     ))
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    android.util.Log.w("AgyHub", "Video MCP configuration not confirmed before launch")
+                    android.util.Log.w("AgyHub", "Built-in MCP configuration not confirmed before launch")
                 }
             }
             ticket.arm()

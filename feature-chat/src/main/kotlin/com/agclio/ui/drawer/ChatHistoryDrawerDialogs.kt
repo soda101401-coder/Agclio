@@ -1,5 +1,8 @@
 package com.agclio.ui.drawer
 
+import com.agclio.ui.chat.conversationDisplayTitle
+import com.agclio.data.session.displayConversationTitle
+
 import com.agclio.ui.designsystem.DsChoiceSurfaceKind
 
 import com.agclio.ui.designsystem.DsChoiceSurface
@@ -107,7 +110,7 @@ internal fun ChatHistoryDrawerDialogs(
             onDismiss = onDismissDeleteConversation,
             message = stringResource(
                 R.string.chat_history_drawer_are_you_sure_you_want_to_delete,
-                (targetConv.title.ifBlank { stringResource(R.string.main_ui_this_conversation) }).toString()
+                conversationDisplayTitle(targetConv)
             ),
             destructive = true
         )
@@ -181,7 +184,9 @@ fun SearchChatsDialog(
         list
     }
 
-    val results = remember(conversations, query, selectedTimeFilter, selectedWorkspaceFilter) {
+    val newChatTitle = stringResource(R.string.main_ui_new_chat_title)
+    val unknownTitle = stringResource(R.string.main_ui_conversation_title)
+    val results = remember(conversations, query, selectedTimeFilter, selectedWorkspaceFilter, newChatTitle, unknownTitle) {
         val now = System.currentTimeMillis()
         conversations.filter { conv ->
             val matchesTime = when (selectedTimeFilter) {
@@ -201,7 +206,7 @@ fun SearchChatsDialog(
             }
 
             val matchesQuery = if (query.isBlank()) true else {
-                conv.title.contains(query, ignoreCase = true) ||
+                conv.displayConversationTitle(newChatTitle, unknownTitle).contains(query, ignoreCase = true) ||
                         (conv.subagentRole?.contains(query, ignoreCase = true) == true) ||
                         (conv.summary?.contains(query, ignoreCase = true) == true) ||
                         conv.modelId.contains(query, ignoreCase = true)
@@ -373,7 +378,7 @@ fun SearchChatsDialog(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = conv.title,
+                                            text = conversationDisplayTitle(conv),
                                             fontSize = 13.5.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,

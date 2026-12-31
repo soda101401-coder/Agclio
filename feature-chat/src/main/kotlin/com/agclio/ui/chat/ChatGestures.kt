@@ -225,7 +225,7 @@ internal fun RecentConversationPopup(
                             key(conversation.id) {
                                 Box(Modifier.fillMaxWidth().height(rowHeight), contentAlignment = Alignment.Center) {
                                     DsGestureMenuActionItem(
-                                        title = conversation.title,
+                                        title = conversationDisplayTitle(conversation),
                                         highlighted = sliding && index == hovered,
                                         current = conversation.id == currentId,
                                         leadingIcon = {

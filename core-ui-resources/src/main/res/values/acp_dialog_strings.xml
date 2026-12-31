@@ -4,15 +4,8 @@
     <string name="agclio_acp_dialog_remove_title">Remove %1$s?</string>
     <string name="agclio_acp_dialog_uninstall_detail">Deletes local install files and settings. You can reinstall the agent later.</string>
     <string name="agclio_acp_dialog_remove_detail">Existing chats keep their original provider settings.</string>
-    <string name="agclio_acp_dialog_custom_provider">Custom ACP agent</string>
     <string name="agclio_acp_dialog_save">Save</string>
-    <string name="agclio_acp_dialog_name">Name</string>
-    <string name="agclio_acp_dialog_command">Launch command</string>
-    <string name="agclio_acp_dialog_advanced">Advanced</string>
-    <string name="agclio_acp_dialog_working_directory">Work directory (optional)</string>
     <string name="agclio_acp_dialog_environment">Environment variables</string>
-    <string name="agclio_acp_dialog_mcp">MCP servers (optional)</string>
-    <string name="agclio_acp_dialog_mcp_format">Enter a JSON array.</string>
     <string name="agclio_acp_dialog_checking">Checking sign-in…</string>
     <string name="agclio_acp_dialog_connect_failed">Could not connect to %1$s.</string>
     <string name="agclio_acp_dialog_terminal_start">Opening terminal…</string>

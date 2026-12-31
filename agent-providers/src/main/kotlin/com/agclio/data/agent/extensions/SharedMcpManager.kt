@@ -10,6 +10,7 @@ import com.agclio.data.agent.dsh.DshChatBackend
 import com.agclio.data.agent.opencode.OpenCodeSessionFacade
 import com.agclio.data.daemon.IdeApiClient
 import com.agclio.data.local.RuntimeEnvironments
+import com.agclio.data.local.LocalServerManager
 import com.agclio.data.local.RustPublicServices
 import com.agclio.data.local.sharedBridgeScope
 import com.agclio.data.local.AgentPersistentStorage
@@ -267,13 +268,18 @@ class SharedMcpManager(context:Context,private val agy:AgyMcpManager,private val
             }
             add(SharedMcpTarget("acp"))
         }
+        val agyEpoch = if (AgentKind.AGY in readyAgents && owner.agyAcp == null) {
+            LocalServerManager.agyHubPreviewStatus.value.let { Triple(it.hostGeneration,it.generation,it.accountRevision) }
+        } else null
         val ownerEpoch = java.security.MessageDigest.getInstance("SHA-256")
-            .digest((owner.scope + '\u0000' + owner.agyAcp.orEmpty()).toByteArray(Charsets.UTF_8))
+            .digest((owner.scope + '\u0000' + owner.agyAcp.orEmpty() + '\u0000' + agyEpoch).toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 0xff) }
         val result = SharedMcpCatalogStore.manage(app, snapshot, profile, runtimeId,
             "reconcileBuiltin", id, targetsJson(targets),
             definition?.let { org.json.JSONObject(json.encodeToString(it)) }, ownerEpoch = ownerEpoch)
-        check(readOwner() == owner) { "Built-in MCP scope changed" }
+        check(readOwner() == owner && (agyEpoch == null || LocalServerManager.agyHubPreviewStatus.value.let {
+            Triple(it.hostGeneration,it.generation,it.accountRevision) == agyEpoch
+        })) { "Built-in MCP scope changed" }
         decodeBatch(result).results.all { it.enabled != false && it.state in setOf("ASSIGNED","NEXT_SESSION","NATIVE_PRESENT") }
     }}
 

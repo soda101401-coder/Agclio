@@ -1,5 +1,7 @@
 package com.agclio.ui.drawer
 
+import com.agclio.ui.chat.conversationDisplayTitle
+
 import androidx.activity.compose.BackHandler
 
 import com.agclio.core.resources.R
@@ -138,7 +140,7 @@ internal fun HistorySubagentSheet(
     DsBottomSheet(
         onDismiss = onDismiss,
         title = stringResource(R.string.chat_history_drawer_subagents_count, children.size),
-        subtitle = currentParent?.title,
+        subtitle = currentParent?.let { conversationDisplayTitle(it) },
         leading = if (resolved.size > 1) {
             {
                 DsIconButton(
@@ -230,7 +232,7 @@ private fun HistorySubagentSummary(
     }
 
     DsSheetActionRow(
-        title = child.subagentRole?.takeIf(String::isNotBlank) ?: child.title,
+        title = child.subagentRole?.takeIf(String::isNotBlank) ?: conversationDisplayTitle(child),
         subtitle = subtitle,
         onClick = onClick,
         showChevron = showChevron,

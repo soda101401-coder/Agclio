@@ -1,5 +1,8 @@
 package com.agclio.ui.drawer
 
+import com.agclio.ui.chat.conversationDisplayTitle
+import com.agclio.data.session.meaningfulConversationTitle
+
 import com.agclio.core.resources.R
 import com.agclio.data.agent.acp.AcpProvider
 import com.agclio.domain.model.AgentKind
@@ -169,9 +172,9 @@ internal fun ChatHistoryV5StatusTier(
                     }
                     Text(
                         text = if (single != null) {
-                            single.conversation.title.ifBlank {
-                                single.conversation.subagentRole.orEmpty().ifBlank { single.conversation.id }
-                            }
+                            single.conversation.meaningfulConversationTitle()
+                                ?: single.conversation.subagentRole?.takeIf(String::isNotBlank)
+                                ?: conversationDisplayTitle(single.conversation)
                         } else {
                             summaryText
                         },
@@ -222,7 +225,7 @@ internal fun ChatHistoryV5StatusTier(
                                 text = {
                                     Column {
                                         Text(
-                                            text = conv.title.ifBlank { conv.id },
+                                            text = conversationDisplayTitle(conv),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -246,13 +249,14 @@ internal fun ChatHistoryV5StatusTier(
                                 },
                             )
                             if (!conv.readOnly && prepareStopConversation != null && (target.kind == DrawerRunKind.WORKING || conv.isRunning)) {
+                                val displayTitle = conversationDisplayTitle(conv)
                                 DsActionItem(
-                                    text = { Text(stringResource(R.string.drawer_workbench_stop_named, conv.title.ifBlank { conv.id })) },
+                                    text = { Text(stringResource(R.string.drawer_workbench_stop_named, displayTitle)) },
                                     destructive = true,
                                     onClick = {
                                         val dispatch = prepareStopConversation(conv)
                                         popupExpanded = false
-                                        if (dispatch != null) stopRequest = conv.title.ifBlank { conv.id } to dispatch
+                                        if (dispatch != null) stopRequest = displayTitle to dispatch
                                     },
                                 )
                             }
@@ -300,7 +304,7 @@ internal fun ChatHistoryV5StatusTier(
                             modifier = Modifier.size(12.dp),
                         )
                         Text(
-                            text = conv.title.ifBlank { conv.id },
+                            text = conversationDisplayTitle(conv),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Medium,
                             color = colors.onSurface,

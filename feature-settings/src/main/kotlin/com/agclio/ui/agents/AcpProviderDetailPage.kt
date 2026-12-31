@@ -12,10 +12,7 @@ import com.agclio.data.local.LocalTerminalManager
 import com.agclio.data.local.RuntimeEnvironment
 import com.agclio.navigation.AppRoute
 import com.agclio.navigation.LocalAppNavigator
-import com.agclio.theme.AgclioDesign
-import com.agclio.theme.QuotaGreen
 import com.agclio.ui.components.AcpAgentIcon
-import com.agclio.ui.designsystem.DsHairlineDivider
 import com.agclio.ui.designsystem.DsHintBanner
 import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.DsSectionHeader
@@ -25,35 +22,17 @@ import com.agclio.ui.designsystem.DsStatusTone
 import com.agclio.ui.designsystem.DsSwitch
 import com.agclio.ui.settings.SettingsContentCard
 import com.agclio.ui.settings.SettingsSubPage
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 
 private data class AcpDetailRowItem(
     val title: String,
@@ -75,7 +54,6 @@ internal fun AcpProviderDetailPage(
     backend: AcpSessionFacade,
     onBack: () -> Unit,
     onOpenAccount: (AcpProvider) -> Unit,
-    onEdit: (AcpProvider) -> Unit,
     onDelete: (AcpProvider) -> Unit,
 ) {
     val context = LocalContext.current
@@ -91,7 +69,6 @@ internal fun AcpProviderDetailPage(
         catalogEntry.version.isNotBlank() &&
         !provider.version.isNullOrBlank() &&
         catalogEntry.version != provider.version
-    var showDiagnostics by remember(provider.id) { mutableStateOf(false) }
 
     val configuredAuthKeys = remember(provider.id, provider.environment) {
         AcpLoginSpec.configuredAuthEnvKeys(provider)
@@ -101,23 +78,12 @@ internal fun AcpProviderDetailPage(
     } else {
         stringResource(R.string.agclio_acp_providers_login_unreported)
     }
-    val installLabel = stringResource(if (provider.managedInstallDir != null) R.string.agclio_acp_providers_managed else R.string.agclio_acp_catalog_local_cli)
     val activeSessions = runningSessions.takeIf { it > 0 }?.let {
         pluralStringResource(R.plurals.agclio_acp_providers_active_sessions, it, it)
     }
-    val versionSummary = buildList {
-        when {
-            hasUpdate && catalogEntry != null -> add("v${provider.version} → v${catalogEntry.version}")
-            !provider.version.isNullOrBlank() -> add("v${provider.version}")
-        }
-        add(installLabel)
-    }.joinToString(" · ")
-
-    val capabilitySummary = formatAcpCapabilitiesSummary(null)
     val nativeInteractiveCmd = remember(provider.id, provider.registryId, provider.command) {
         acpNativeInteractiveCommand(provider)
     }
-    val nativeDiagnosticCmd = nativeInteractiveCmd + " --version"
     val showNativeCliTools = nativeInteractiveCmd.isNotBlank() &&
         !com.agclio.data.preferences.AuthPreferences.currentRemoteMode
     val activeWorkdir = currentRuntime.projectsPath.takeIf { it.startsWith("/") } ?: currentRuntime.homePath
@@ -220,18 +186,7 @@ internal fun AcpProviderDetailPage(
                         )
                     },
                 ),
-                AcpDetailRowItem(
-                    title = stringResource(R.string.agclio_acp_native_tools_run_diagnostic),
-                    subtitle = stringResource(R.string.agclio_acp_native_tools_run_diagnostic_subtitle, nativeDiagnosticCmd, activeWorkdir),
-                    icon = DsRoundedIcons.Command,
-                    enabled = !busy && nativeDiagnosticCmd.isNotBlank(),
-                    onClick = {
-                        launchNativeTerminal(
-                            command = nativeDiagnosticCmd,
-                            title = context.getString(R.string.agclio_acp_native_tools_session_diagnostic, provider.name),
-                        )
-                    },
-                ),
+
             )
             DsSettingsGroup(nativeToolRows.size, dividerStartIndent = 54.dp) { idx ->
                 val row = nativeToolRows[idx]
@@ -246,16 +201,7 @@ internal fun AcpProviderDetailPage(
             }
         }
 
-        DsSectionHeader(stringResource(R.string.agclio_acp_detail_config))
-
         val configRows = buildList {
-            add(
-                AcpDetailRowItem(
-                    title = stringResource(R.string.agclio_acp_providers_edit),
-                    icon = DsRoundedIcons.Edit,
-                    onClick = { onEdit(provider) },
-                )
-            )
             if (catalogEntry != null && catalogEntry.supportedOnArm64) {
                 add(
                     AcpDetailRowItem(
@@ -277,6 +223,7 @@ internal fun AcpProviderDetailPage(
                 )
             }
         }
+        if (configRows.isNotEmpty()) DsSectionHeader(stringResource(R.string.agclio_acp_detail_config))
         DsSettingsGroup(configRows.size, dividerStartIndent = 54.dp) { idx ->
             val row = configRows[idx]
             DsSettingsRow(
@@ -287,43 +234,6 @@ internal fun AcpProviderDetailPage(
                 enabled = row.enabled,
                 onClick = row.onClick,
             )
-        }
-
-        DsSettingsGroup(1) {
-            Column(Modifier.fillMaxWidth()) {
-                DsSettingsRow(
-                    title = stringResource(R.string.agclio_diagnostics),
-                    icon = DsRoundedIcons.About,
-                    expanded = showDiagnostics,
-                    onClick = { showDiagnostics = !showDiagnostics },
-                )
-                com.agclio.ui.designsystem.DsExpandableContent(expanded = showDiagnostics) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
-                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                    ) {
-                        Text(
-                            text = versionSummary,
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = stringResource(R.string.agclio_acp_detail_runtime_auth, currentRuntime.id.substringAfterLast(':'), authSummary),
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (capabilitySummary != null) {
-                            Text(
-                                text = stringResource(R.string.agclio_acp_detail_capabilities, capabilitySummary),
-                                style = AgclioDesign.typography.rowSubtitle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
         }
 
         DsSectionHeader(stringResource(R.string.agclio_acp_detail_manage))
@@ -350,25 +260,4 @@ private fun acpNativeInteractiveCommand(provider: AcpProvider): String {
         "vibe-acp" -> "vibe"
         else -> name
     }
-}
-
-@Composable
-private fun formatAcpCapabilitiesSummary(initialization: JsonObject?): String? {
-    val caps = initialization?.get("agentCapabilities") as? JsonObject ?: return null
-    val sessionCaps = caps["sessionCapabilities"] as? JsonObject
-    val promptCaps = caps["promptCapabilities"] as? JsonObject
-    val mcpCaps = caps["mcpCapabilities"] as? JsonObject
-    fun flag(obj: JsonObject?, key: String): Boolean =
-        (obj?.get(key) as? JsonPrimitive)?.booleanOrNull == true
-    val tags = buildList {
-        if (flag(caps, "loadSession") || sessionCaps?.get("resume") is JsonObject) add(stringResource(R.string.agclio_acp_detail_resume))
-        if (sessionCaps?.get("fork") is JsonObject) add(stringResource(R.string.agclio_acp_detail_fork))
-        if (sessionCaps?.get("list") is JsonObject) add(stringResource(R.string.agclio_acp_detail_history))
-        if (flag(promptCaps, "image")) add(stringResource(R.string.agclio_acp_detail_images))
-        if (flag(promptCaps, "audio")) add(stringResource(R.string.agclio_acp_detail_audio))
-        if (flag(promptCaps, "embeddedContext")) add(stringResource(R.string.agclio_acp_detail_embedded))
-        if (flag(mcpCaps, "http")) add("HTTP MCP")
-        if (flag(mcpCaps, "sse")) add("SSE MCP")
-    }
-    return tags.takeIf { it.isNotEmpty() }?.joinToString(" · ")
 }

@@ -1,7 +1,7 @@
 //! Local Codex device tools. Native server requests own phone and browser actions.
 use super::{Codex, Duration, Value, json, timeout};
 use crate::session_runtime::{
-    host_requests::{DeviceCapability, HostRequest, HostRequests, PHONE_DISCOVERY as DISCOVERY, phone_discovery_spec, resolve_phone_discovery, PhoneDiscoveryRequest},
+    host_requests::{DeviceCapability, HostRequest, HostRequests, PHONE_DISCOVERY as DISCOVERY, phone_discovery_spec, resolve_phone_discovery, PhoneDiscoveryRequest, BROWSER_DISCOVERY, browser_discovery_spec, resolve_browser_discovery},
     store::SessionStore,
     types::{ProviderId, SessionKey},
 };
@@ -118,10 +118,13 @@ impl Codex {
     /// The browser catalog is observed independently of Android accessibility.
     pub(crate) fn register_browser_tools(&self, params: &mut Value) -> HashSet<String> {
         let Some(host) = self.phone.get() else { return HashSet::new() };
+        // The browser socket can connect after native thread/start. Register the
+        // one stable discovery schema now, and keep pre-existing direct registrations
+        // only when their actual catalog is available.
+        let mut owned = append_tools(params, json!([browser_discovery_spec()]));
         let Some(Value::Array(mut catalog)) = host.broker.device_catalog_now(DeviceCapability::Browser, self.profile()) else {
-            return HashSet::new();
+            return owned;
         };
-        let mut owned = HashSet::new();
         for spec in &mut catalog {
             if let Some(name) = spec["name"].as_str().filter(|v| !v.is_empty()) {
                 let alias = format!("{BROWSER_PREFIX}{name}");
@@ -247,7 +250,16 @@ impl Codex {
             }
         } else {
             let (capability, name) = self.device_route(thread, tool)?;
-            Some((capability, name.to_owned()))
+            if capability == DeviceCapability::Browser && tool == BROWSER_DISCOVERY {
+                let host = self.phone.get()?;
+                match resolve_browser_discovery(host.broker.device_catalog_now(DeviceCapability::Browser, self.profile()), &args)? {
+                    PhoneDiscoveryRequest::Reply(reply) => { discovery_result = Some(reply); None }
+                    PhoneDiscoveryRequest::Call(tool, input) => {
+                        args = input;
+                        Some((DeviceCapability::Browser, tool))
+                    }
+                }
+            } else { Some((capability, name.to_owned())) }
         };
         let result = if let Some((capability, tool)) = routed {
             let generation = match capability {
@@ -447,6 +459,36 @@ mod tests {
             req.headers_mut().insert(format!("x-agclio-{kind}-ticket").parse::<tokio_tungstenite::tungstenite::http::HeaderName>().unwrap(), grant["ticket"].as_str().unwrap().parse().unwrap());
             req
         };
+        let mut codex = super::super::subscription_tests::test_codex();
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("sessions")).unwrap();
+        let binding = std::sync::Arc::get_mut(&mut codex.binding).unwrap();
+        binding.execution_id = Some("local".into());
+        binding.rollout = Some(crate::codex_turn_meta::RolloutPaths {guest: "/codex".into(), host:dir.path().to_owned()});
+        let store = SessionStore::new();
+        codex.attach_phone_host("runtime", &host, &store);
+        let mut cold_start = json!({});
+        let cold_tools = codex.register_browser_tools(&mut cold_start);
+        assert_eq!(cold_tools, HashSet::from([BROWSER_DISCOVERY.to_owned()]));
+        assert_eq!(cold_start["dynamicTools"].as_array().unwrap().len(), 1);
+        let cold_key = SessionKey::validated("default", ProviderId::Codex, "cold").unwrap();
+        let mut cold = crate::session_runtime::types::SessionSnapshot::empty(cold_key);
+        cold.native_ext = json!({"codexOwner":{"runtimeId":"runtime","generation":codex.generation()},
+            "thread":{"id":"cold","path":"/codex/sessions/cold.jsonl"}});
+        store.replace_snapshot(cold);
+        {
+            let mut session = codex.inner.lock().await;
+            session.subscribed.insert("cold".into());
+            session.turns.event("turn/started", &json!({"threadId":"cold","turn":{"id":"live"}}));
+        }
+        codex.remember_browser_tools("cold", cold_tools);
+        let discovery = |thread: &str, turn: &str, arguments: Value| json!({
+            "threadId":thread,"turnId":turn,"tool":BROWSER_DISCOVERY,"arguments":arguments});
+        let discover = || json!({"action":"discover"});
+        let unavailable = codex.run_phone_call(&discovery("cold","live",discover())).await.unwrap();
+        assert_eq!(unavailable["success"], false);
+        assert!(codex.run_phone_call(&discovery("cold","old",discover())).await.is_none());
+        assert!(codex.run_phone_call(&discovery("foreign","live",discover())).await.is_none());
         assert!(client_async(socket_request("phone"), TcpStream::connect(addr).await.unwrap()).await.is_err());
         let (mut ws, _) = client_async(socket_request("browser"), TcpStream::connect(addr).await.unwrap()).await.unwrap();
         assert!(client_async(socket_request("browser"), TcpStream::connect(addr).await.unwrap()).await.is_err());
@@ -458,19 +500,13 @@ mod tests {
         }).await.unwrap();
         assert!(host.phone_catalog_now("default").is_none());
 
-        let mut codex = super::super::subscription_tests::test_codex();
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("sessions")).unwrap();
-        let binding = std::sync::Arc::get_mut(&mut codex.binding).unwrap();
-        binding.execution_id = Some("local".into());
-        binding.rollout = Some(crate::codex_turn_meta::RolloutPaths {guest: "/codex".into(), host:dir.path().to_owned()});
-        let store = SessionStore::new();
-        codex.attach_phone_host("runtime", &host, &store);
         let mut start = json!({});
         let installed = codex.register_browser_tools(&mut start);
         assert!(installed.contains("agclio_browser_web_preview_screenshot"));
         let mut conflict = json!({"dynamicTools":[{"name":"agclio_browser_web_preview_screenshot"}]});
-        assert!(codex.register_browser_tools(&mut conflict).is_empty());
+        assert_eq!(codex.register_browser_tools(&mut conflict),HashSet::from([BROWSER_DISCOVERY.to_owned()]));
+        let mut own_conflict = json!({"dynamicTools":[{"name":BROWSER_DISCOVERY}]});
+        assert!(!codex.register_browser_tools(&mut own_conflict).contains(BROWSER_DISCOVERY));
         for thread in ["a", "b"] {
             let key = SessionKey::validated("default", ProviderId::Codex, thread).unwrap();
             let mut snapshot = crate::session_runtime::types::SessionSnapshot::empty(key);
@@ -553,6 +589,39 @@ mod tests {
         assert!(codex.run_phone_call(&a).await.is_none());
         codex.retire_browser_tools("a");
         assert!(codex.device_route("a", "agclio_browser_web_preview_screenshot").is_none());
+
+        // The late browser catalog has arrived, but the cold thread's native
+        // tool table is unchanged. It discovers names without full schemas.
+        assert!(codex.run_phone_call(&request("cold","live")).await.is_none());
+        let listed = codex.run_phone_call(&discovery("cold","live",discover())).await.unwrap();
+        assert_eq!(listed["success"], true);
+        let info: Value = serde_json::from_str(listed["contentItems"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(info["tools"][0]["name"],"web_preview_screenshot");
+        assert!(info["tools"][0].get("inputSchema").is_none());
+        let exact = codex.run_phone_call(&discovery("cold","live",json!({"action":"discover","tool":"web_preview_screenshot"}))).await.unwrap();
+        let info: Value = serde_json::from_str(exact["contentItems"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(info["tools"][0]["inputSchema"]["type"],"object");
+        let action = |tool:&str| discovery("cold","live",json!({"action":"call","tool":tool,"args":{"conversationId":"b"}}));
+        assert!(codex.run_phone_call(&action("android_type_text")).await.is_none());
+        // Restore from actual old native rollout only: no fabricated registration.
+        codex.retire_browser_tools("cold");
+        assert!(codex.run_phone_call(&discovery("cold","live",discover())).await.is_none());
+        std::fs::write(dir.path().join("sessions/cold.jsonl"),json!({"type":"session_meta","payload":{"id":"cold","dynamic_tools":cold_start["dynamicTools"]}}).to_string()).unwrap();
+        let respond = async {
+            let frame = ws.next().await.unwrap().unwrap();
+            let command: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+            assert_eq!(command["request"]["kind"],"androidBrowser");
+            assert_eq!(command["request"]["provider"],"codex");
+            assert_eq!(command["request"]["conversationId"],"cold");
+            assert_eq!(command["request"]["profile"],"default");
+            assert_eq!(command["request"]["intent"]["generation"],codex.generation().to_string());
+            assert_eq!(command["request"]["intent"]["turnId"],"live");
+            assert_eq!(command["request"]["intent"]["tool"],"web_preview_screenshot");
+            ws.send(Message::Text(json!({"id":command["id"],"content":[{"type":"text","text":"cold browser receipt"}]}).to_string().into())).await.unwrap();
+        };
+        let frame=action("web_preview_screenshot");
+        let result=timeout(Duration::from_secs(3),async{tokio::join!(codex.run_phone_call(&frame),respond).0}).await.unwrap().unwrap();
+        assert_eq!(result["contentItems"][0]["text"],"cold browser receipt");
         server.abort();
     }
 

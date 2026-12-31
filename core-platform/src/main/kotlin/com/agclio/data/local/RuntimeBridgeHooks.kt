@@ -26,6 +26,8 @@ object RuntimeBridgeHooks {
     )
     /** Explicit renderer lease supplied by Rust's verified Dev preview route. */
     data class BrowserDevLease(val id: String, val revision: Long)
+    // Real bound Android listener; absent until the host has a usable authenticated endpoint.
+    @Volatile var browserMcpEndpoint: (() -> org.json.JSONObject?)? = null
     @Volatile var browserToolCatalog: (suspend (Context) -> org.json.JSONArray)? = null
     @Volatile var executeBrowserTool: (suspend (BrowserSessionOwner, String, String, org.json.JSONObject, BrowserDevLease?) -> org.json.JSONObject)? = null
     @Volatile var retireBrowserHost: (suspend (String) -> Unit)? = null
