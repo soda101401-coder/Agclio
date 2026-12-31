@@ -185,15 +185,14 @@ impl AcpDriver {
         };
         let Some(pending) = self
             .store
-            .snapshot(key)
-            .and_then(|snap| snap.native_ext.get("pendingConfig").cloned())
-            .and_then(|v| v.as_object().cloned())
+            .inspect_snapshot(key, |snap| snap.native_ext.get("pendingConfig").and_then(Value::as_object).cloned())
+            .flatten()
             .filter(|m| !m.is_empty())
         else {
             return;
         };
-        let confirmed=|id:&str,value:&Value| self.store.snapshot(key).is_some_and(|snapshot|
-            acp_catalog(&snapshot).config_options.iter().any(|o|o.id==id&&o.value==*value));
+        let confirmed=|id:&str,value:&Value| self.store.inspect_snapshot(key,|snapshot|
+            acp_catalog(snapshot).config_options.iter().any(|o|o.id==id&&o.value==*value)).unwrap_or(false);
         let mut all_ok = true;
         if let Some(mode_id) = pending.get("modeId").and_then(Value::as_str).filter(|s| !s.is_empty() && !confirmed("session/set_mode",&json!(s))) {
             match host
@@ -216,13 +215,13 @@ impl AcpDriver {
                 Err(_) => all_ok = false,
             }
         }
-        if let Some(model_id) = pending.get("modelId").and_then(Value::as_str).filter(|s| !s.is_empty() && !self.store.snapshot(key).is_some_and(|snapshot|acp_catalog(&snapshot).config_options.iter().any(|option|option.category=="model"&&option.value==json!(s)))) {
-            let model_config_id = self.store.snapshot(key).and_then(|snap| {
+        if let Some(model_id) = pending.get("modelId").and_then(Value::as_str).filter(|s| !s.is_empty() && !self.store.inspect_snapshot(key,|snapshot|acp_catalog(snapshot).config_options.iter().any(|option|option.category=="model"&&option.value==json!(s))).unwrap_or(false)) {
+            let model_config_id = self.store.inspect_snapshot(key, |snap| {
                 snap.config_options
                     .iter()
                     .find(|opt| opt.category == "model" || opt.id == "model")
                     .map(|opt| opt.id.clone())
-            });
+            }).flatten();
             let resp = if let Some(config_id) = model_config_id {
                 let val = AcpConfigValue::String(model_id.to_owned());
                 let frame = encode_set_config_option(1, &key.conversation_id, &config_id, &val);
@@ -249,11 +248,11 @@ impl AcpDriver {
             match resp {
                 Ok((_, res)) => {
                     self.apply_session_setup_response(key, &res);
-                    if !self.store.snapshot(key).is_some_and(|snapshot|snapshot.config_options.iter().any(|option|option.category=="model")){
+                    if !self.store.inspect_snapshot(key,|snapshot|snapshot.config_options.iter().any(|option|option.category=="model")).unwrap_or(false){
                         let native_model=res["models"]["currentModelId"].as_str().unwrap_or(model_id);
                         self.store.apply_delta(key,SessionDelta::NativeExtPatched{patch:json!({"models":{"currentModelId":native_model}})});
                     }
-                    if !self.store.snapshot(key).is_some_and(|snapshot|acp_catalog(&snapshot).config_options.iter().any(|option|option.category=="model"&&option.value==json!(model_id))) {all_ok=false;}
+                    if !self.store.inspect_snapshot(key,|snapshot|acp_catalog(snapshot).config_options.iter().any(|option|option.category=="model"&&option.value==json!(model_id))).unwrap_or(false) {all_ok=false;}
                 }
                 Err(_) => all_ok = false,
             }
@@ -695,12 +694,14 @@ impl ProviderDriver for AcpDriver {
     ) -> BoxFuture<'a, Result<SessionSnapshot, DriverError>> {
         Box::pin(async move {
             let ensure = params["ensureConnected"] == true;
-            let saved = self.store.snapshot(key);
-            let ext = saved.as_ref().map(|snap| &snap.native_ext);
+            let (runtime,provider,workspace,saved_execution) = self.store.inspect_snapshot(key, |snap| {
+                let read = |field: &str| snap.native_ext[field].as_str().map(str::to_owned);
+                (read("runtimeId"), read("acpProvider"), read("cwd"), read("executionId"))
+            }).unwrap_or_default();
             let expected_exec = params["executionId"].as_str().or(ctx.instance_id.as_deref());
-            let saved_runtime = ext.and_then(|e| e["runtimeId"].as_str());
-            let saved_provider = ext.and_then(|e| e["acpProvider"].as_str());
-            let saved_cwd = ext.and_then(|e| e["cwd"].as_str());
+            let saved_runtime = runtime.as_deref();
+            let saved_provider = provider.as_deref();
+            let saved_cwd = workspace.as_deref();
             if saved_runtime.zip(params["runtimeId"].as_str().or(ctx.runtime_id.as_deref())).is_some_and(|(owner, requested)| owner != requested)
                 || saved_cwd.zip(params["cwd"].as_str()).is_some_and(|(owner, requested)| owner != requested) {
                 return Err(DriverError::conflict("ACP session owner changed"));
@@ -718,7 +719,7 @@ impl ProviderDriver for AcpDriver {
             // A session/update can establish a route while session/load is still
             // pending or has failed. Reuse only acknowledged setup on this exact owner.
             let confirmed_exec = self.host.as_ref().and_then(|host| host.confirmed_session_execution(&ctx.profile, &key.conversation_id))
-                .filter(|execution| ext.and_then(|e| e["executionId"].as_str()) == Some(execution.as_str()))
+                .filter(|execution| saved_execution.as_deref() == Some(execution.as_str()))
                 .filter(|execution| requested_exec.is_none_or(|requested| requested == execution));
             let setup_mutation = ["mcpServers", "scopedTeamMcpServer", "_meta", "metadata", "configOptions"]
                 .iter().any(|field| params.get(*field).is_some()) || params["full"] == true;
@@ -739,15 +740,15 @@ impl ProviderDriver for AcpDriver {
                 });
             }
             let cwd = params["cwd"].as_str().filter(|s| !s.is_empty())
-                .or_else(|| ext.and_then(|e| e["cwd"].as_str()).filter(|s| !s.is_empty()))
+                .or_else(|| saved_cwd.filter(|s| !s.is_empty()))
                 .unwrap_or("/");
             if ensure || saved_runtime.is_some() {
                 if let Some(execution) = requested_exec {
-                    let provider_id = ext.and_then(|e| e["acpProvider"].as_str())
+                    let provider_id = saved_provider
                         .ok_or_else(|| DriverError::unavailable("ACP session has no saved provider"))?;
-                    let runtime_id = ext.and_then(|e| e["runtimeId"].as_str())
+                    let runtime_id = saved_runtime
                         .ok_or_else(|| DriverError::unavailable("ACP session has no saved runtime"))?;
-                    if ext.and_then(|e| e["cwd"].as_str()) != Some(cwd) {
+                    if saved_cwd != Some(cwd) {
                         return Err(DriverError::conflict("ACP session workspace changed"));
                     }
                     self.require_host()?.verify_native_owner(&ctx.profile, runtime_id, provider_id, cwd, execution)
@@ -759,7 +760,7 @@ impl ProviderDriver for AcpDriver {
             let mut resumed_live = false;
             if let Some(host) = self.host.as_ref().filter(|h| h.has_live_channel(&ctx.profile)) {
                 let exec_hint = requested_exec;
-                let (mut mcp_servers, host_mcp)=self.shared_mcp_servers(ctx,&params,ext.and_then(|e| e["acpProvider"].as_str()),ext.and_then(|e| e["runtimeId"].as_str()),Some(&key.conversation_id),exec_hint).await?;
+                let (mut mcp_servers, host_mcp)=self.shared_mcp_servers(ctx,&params,saved_provider,saved_runtime,Some(&key.conversation_id),exec_hint).await?;
                 let phone = self.prepare_phone_setup(ctx, saved_runtime, Some(&key.conversation_id), exec_hint, &mut mcp_servers);
                 let (can_load, can_resume) = host.channel_restore_modes(&ctx.profile, Some(&key.conversation_id), exec_hint);
                 // ACP v1 resume is explicitly advertised and never replays history.
@@ -796,9 +797,9 @@ impl ProviderDriver for AcpDriver {
             if ensure && !resumed_live {
                 return Err(DriverError::unavailable("ACP session was not resumed"));
             }
-            let current_empty = self.store.snapshot(key).is_none_or(|s| s.messages.is_empty());
+            let current_empty = self.store.inspect_snapshot(key, |s| s.messages.is_empty()).unwrap_or(true);
             let loaded_hist = if current_empty { self.hydrate_from_history(key) } else { false };
-            if !resumed_live && !loaded_hist && self.store.snapshot(key).is_none() {
+            if !resumed_live && !loaded_hist && self.store.inspect_snapshot(key, |_| ()).is_none() {
                 return Err(DriverError::unavailable("No live ACP channel or local history for session"));
             }
             let mut snap = self.store.snapshot_or_empty(key);

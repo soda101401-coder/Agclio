@@ -51,10 +51,20 @@ impl ClaudeDriver {
     async fn ready_local_session(&self, ctx:&DriverContext,key:&SessionKey,params:&Value)->Result<(),DriverError>{
         if ctx.owner_pinned() || !ctx.has_host_requests() || !matches!(&self.source,ClaudeSource::Local{..}){return Ok(());}
         if ctx.profile!=key.profile{return Err(DriverError::conflict("Claude storage profile changed"));}
-        let snap=self.store.snapshot(key).ok_or_else(||DriverError::conflict("Open the Claude session before sending"))?;
-        let owner=snap.canonical_meta.runtime_id.as_deref();
-        let pending=snap.native_ext["hostPreparePending"].as_bool()==Some(true);
-        let intent=snap.native_ext["runtimeIntent"].as_str().filter(|id|!id.is_empty());
+        // Own only the launch fields from the same snapshot revision before awaiting the host.
+        let (owner,pending,intent,options)=self.store.inspect_snapshot(key,|snap|{
+            let owner=snap.canonical_meta.runtime_id.clone();
+            let pending=snap.native_ext["hostPreparePending"].as_bool()==Some(true);
+            let intent=snap.native_ext["runtimeIntent"].as_str().filter(|id|!id.is_empty()).map(str::to_owned);
+            let mut options=Map::new();
+            let choose=|names:&[&str]| names.iter().find_map(|name|params.get(name).filter(|v|!v.is_null())).or_else(||names.iter().find_map(|name|snap.native_ext.get(name).filter(|v|!v.is_null()))).cloned();
+            for (field,names) in [("cwd",&["cwd"][..]),("model",&["model"][..]),("effort",&["effort"][..]),("thinking",&["thinking"][..]),("permissionMode",&["permissionMode","permission_mode"][..]),("system_prompt",&["systemPrompt","system_prompt"][..]),("setting_sources",&["settingSources","setting_sources"][..]),("disallowed_tools",&["disallowedTools","disallowed_tools"][..]),("disable_slash_commands",&["disableSlashCommands","disable_slash_commands"][..])]{
+                if let Some(value)=choose(names){options.insert(field.to_owned(),value);}
+            }
+            (owner,pending,intent,options)
+        }).ok_or_else(||DriverError::conflict("Open the Claude session before sending"))?;
+        let owner=owner.as_deref();
+        let intent=intent.as_deref();
         if owner.or(intent).zip(ctx.runtime_id.as_deref()).is_some_and(|(a,b)|a!=b){return Err(DriverError::conflict("Claude session belongs to another runtime"));}
         let runtime=owner.or(intent).or(ctx.runtime_id.as_deref()).map(str::to_owned);
         if let Some((actual,generation))=self.host().live_session_identity(&key.conversation_id).await{
@@ -66,11 +76,6 @@ impl ClaudeDriver {
             return Ok(());
         }
         if !pending && runtime.is_none(){return Err(DriverError::conflict("Claude historical runtime is not established"));}
-        let mut options=Map::new();
-        let choose=|names:&[&str]| names.iter().find_map(|name|params.get(name).filter(|v|!v.is_null())).or_else(||names.iter().find_map(|name|snap.native_ext.get(name).filter(|v|!v.is_null()))).cloned();
-        for (field,names) in [("cwd",&["cwd"][..]),("model",&["model"][..]),("effort",&["effort"][..]),("thinking",&["thinking"][..]),("permissionMode",&["permissionMode","permission_mode"][..]),("system_prompt",&["systemPrompt","system_prompt"][..]),("setting_sources",&["settingSources","setting_sources"][..]),("disallowed_tools",&["disallowedTools","disallowed_tools"][..]),("disable_slash_commands",&["disableSlashCommands","disable_slash_commands"][..])]{
-            if let Some(value)=choose(names){options.insert(field.to_owned(),value);}
-        }
         if !pending && options.get("cwd").and_then(Value::as_str).is_none_or(str::is_empty){return Err(DriverError::bad_request("Claude resume requires its working directory"));}
         let receipt=ctx.request_host(crate::session_runtime::host_requests::HostRequest{provider:ProviderId::Claude,profile:key.profile.clone(),runtime_id:runtime.clone(),conversation_id:Some(key.conversation_id.clone()),kind:"prepare".into(),intent:json!({"operation":"send","existing":!pending,"options":options})}).await?;
         let actual_runtime=receipt["runtimeId"].as_str().filter(|id|!id.is_empty()).ok_or_else(||DriverError::unavailable("Claude host runtime missing"))?;

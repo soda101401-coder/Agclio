@@ -81,9 +81,8 @@ impl OpenCodeDriver {
         let mut cfg = self.stored_config(key).unwrap_or_default();
         let mut pending = self
             .store
-            .snapshot(key)
-            .and_then(|s| s.native_ext.get("pendingConfig").cloned())
-            .and_then(|v| v.as_object().cloned())
+            .inspect_snapshot(key, |s| s.native_ext.get("pendingConfig").and_then(Value::as_object).cloned())
+            .flatten()
             .unwrap_or_default();
         let mut handled_session_field = false;
 
@@ -210,8 +209,8 @@ impl OpenCodeDriver {
         &self, key: &SessionKey, base: &str, auth: &OpenCodeAuth, client: &Client,
         override_pending: Option<Value>,
     ) {
-        let pending = override_pending.or_else(|| self.store.snapshot(key)
-            .and_then(|s| s.native_ext.get("pendingConfig").cloned()));
+        let pending = override_pending.or_else(|| self.store.inspect_snapshot(key, |s|
+            s.native_ext.get("pendingConfig").cloned()).flatten());
         let Some(obj) = pending.and_then(|v|v.as_object().cloned()).filter(|m|!m.is_empty()) else { return; };
         let Ok(mut cfg) = self.read_observed_config(key,base,auth,client).await else { return; };
         let Ok((_, mut all_ok)) = self.apply_native_config(key,base,auth,client,&obj,&mut cfg,true).await else { return; };

@@ -335,7 +335,7 @@ let mut opts=vec![option("model","model","Model",json!(selected),choices),option
                 .or_else(|| params["cwd"].as_str());
             let (tail, body) = Self::native_input(&base, &password, &client, dir, body).await?;
             let url = append_directory_query(&format!("{base}/session/{}/{tail}", encode_seg(&key.conversation_id)), dir);
-            let before = self.store.snapshot(key).map(|snapshot| snapshot.revision);
+            let before = self.store.inspect_snapshot(key, |snapshot| snapshot.revision);
             let limit = Duration::from_millis(timeout_ms.unwrap_or(60_000).clamp(1, 600_000));
             let (status, response) = Self::request_json_with_delivery(
                 &client, Method::POST, url, &password, Some(&body), limit, true,
@@ -364,7 +364,7 @@ let mut opts=vec![option("model","model","Model",json!(selected),choices),option
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             let (base, password, client) = self.upstream(ctx, Some(key))?;
-            let turn = self.store.snapshot(key).map(|snap| (snap.revision, snap.run_state.active_turn_id));
+            let turn = self.store.inspect_snapshot(key, |snap| (snap.revision, snap.run_state.active_turn_id.clone()));
             if let (Some(state),Some(owner))=(&self.native_team,self.owners.lock().unwrap().get(key).cloned()){
                 if let Some(runtime)=owner.runtime_id.as_deref(){state.cancel_provider_phone(key,runtime,&owner.generation);}
             }

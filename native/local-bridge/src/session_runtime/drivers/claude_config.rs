@@ -5,9 +5,8 @@ impl ClaudeDriver {
     pub(super) fn stage_offline_config(&self, key: &SessionKey, requests: &[Value]) -> Value {
         let mut pending = self
             .store
-            .snapshot(key)
-            .and_then(|s| s.native_ext.get("pendingConfig").cloned())
-            .and_then(|v| v.as_object().cloned())
+            .inspect_snapshot(key, |s| s.native_ext.get("pendingConfig").and_then(Value::as_object).cloned())
+            .flatten()
             .unwrap_or_default();
         let mut cleared_rejections = Map::new();
         for req in requests {
@@ -19,7 +18,7 @@ impl ClaudeDriver {
                         // Native effort changes without Ultracode disable its request;
                         // preserve the semantic order of independent staged controls.
                         if let Some(level)=incoming.get("effortLevel").filter(|_| !incoming.contains_key("ultracode")) {
-                            let prior=merged.get("effortLevel").cloned().or_else(|| self.store.snapshot(key).and_then(|s|s.config_options.into_iter().find(|o|o.id=="effort").map(|o|o.value)));
+                            let prior=merged.get("effortLevel").cloned().or_else(|| self.store.inspect_snapshot(key,|s|s.config_options.iter().find(|o|o.id=="effort").map(|o|o.value.clone())).flatten());
                             if prior.as_ref()!=Some(level) { merged.remove("ultracode"); }
                         }
                         merged.extend(incoming.clone());
@@ -41,12 +40,12 @@ impl ClaudeDriver {
     }
 
     pub(super) async fn flush_pending_config(&self, key: &SessionKey, generation: Option<u64>) {
-        let Some(pending) = self.store.snapshot(key)
-            .and_then(|s| s.native_ext.get("pendingConfig").and_then(Value::as_object).cloned())
+        let Some(pending) = self.store.inspect_snapshot(key, |s| s.native_ext.get("pendingConfig").and_then(Value::as_object).cloned())
+            .flatten()
             .filter(|m| !m.is_empty()) else { return; };
         for (sub, req) in pending {
-            let previous_mode = self.store.snapshot(key).and_then(|s|s.config_options.into_iter()
-                .find(|o|o.id=="permission_mode")).and_then(|o|o.value.as_str().map(str::to_owned));
+            let previous_mode = self.store.inspect_snapshot(key, |s| s.config_options.iter()
+                .find(|o|o.id=="permission_mode").and_then(|o|o.value.as_str().map(str::to_owned))).flatten();
             let Ok(receipt) = self.host().session_control_at(
                 &key.conversation_id, generation, req.clone(), Duration::from_secs(15)
             ).await else { continue; };
@@ -81,7 +80,7 @@ impl ClaudeDriver {
             return confirmed["settings"].get("ultracode").is_none();
         }
         (req["subtype"]=="set_model" || req["settings"].get("effortLevel").is_some()) &&
-            self.store.snapshot(key).is_some_and(|s|s.native_ext["claudeUltracode"]["available"].is_boolean())
+            self.store.inspect_snapshot(key,|s|s.native_ext["claudeUltracode"]["available"].is_boolean()).unwrap_or(false)
     }
 
     pub(super) async fn observe_ultracode(&self,key:&SessionKey,generation:Option<u64>) {
@@ -105,7 +104,7 @@ impl ClaudeDriver {
                 if let Some(target)=request["settings"].get(field) {
                     let unobserved=confirmed["settings"].get(field).is_none();
                     deferred |= unobserved;
-                    let already_observed=!target.is_null() && self.store.snapshot(key).is_some_and(|s|s.config_options.iter().any(|o|o.id==id&&o.value==*target));
+                    let already_observed=!target.is_null() && self.store.inspect_snapshot(key,|s|s.config_options.iter().any(|o|o.id==id&&o.value==*target)).unwrap_or(false);
                     accepted.insert(field.to_owned(),if unobserved && !already_observed {target.clone()} else {Value::Null});
                 }
             }
