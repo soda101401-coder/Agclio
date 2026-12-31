@@ -65,6 +65,7 @@ internal fun LocalTerminalViewHost(
     onFontSizeChanged: (Int) -> Unit,
     showKeyboardOnOpen: Boolean,
     onClose: () -> Unit,
+    prepareSelectionDraft: (() -> ((String) -> Boolean)?)?,
     modifier: Modifier = Modifier
 ) {
     var terminalTextSize by terminalTextSizeState
@@ -77,6 +78,36 @@ internal fun LocalTerminalViewHost(
     val currentDensity by rememberUpdatedState(density)
     val currentOnFontSizeChanged by rememberUpdatedState(onFontSizeChanged)
     val currentOnClose by rememberUpdatedState(onClose)
+    val currentDraftPreparation by rememberUpdatedState(prepareSelectionDraft)
+    val draftProvider = remember {
+        java.util.function.Supplier<TerminalView.DraftSelectionAction?> {
+            val selectionView = currentTerminalViewState.value ?: return@Supplier null
+            val selected = currentActiveSession
+            val cwd = selected.workingDirectory
+            val execution = selected.executionId
+            val selectedId = LocalTerminalManager.activeSessionId.value
+            val appendDraft = currentDraftPreparation?.invoke() ?: return@Supplier null
+            if (selected.id != selectedId || selectionView.currentSession !== selected.terminalSession) return@Supplier null
+            object : TerminalView.DraftSelectionAction {
+                override fun append(text: String): Boolean =
+                    currentDraftPreparation != null &&
+                        currentTerminalViewState.value === selectionView &&
+                        currentActiveSession === selected &&
+                        LocalTerminalManager.activeSessionId.value == selectedId &&
+                        LocalTerminalManager.sessions.value.any { it === selected } &&
+                        selectionView.currentSession === selected.terminalSession &&
+                        selected.workingDirectory == cwd && selected.executionId == execution &&
+                        text.isNotBlank() && appendDraft(text)
+
+                override fun rejected(tooLarge: Boolean) {
+                    AppToastHelper.showToast(selectionView.context.getString(
+                        if (tooLarge) R.string.terminal_selection_draft_too_large
+                        else R.string.terminal_selection_draft_unavailable
+                    ), ChatToastType.INFO)
+                }
+            }
+        }
+    }
 
     val inputListener = remember {
         object : TerminalView.TerminalInputListener {
@@ -274,6 +305,7 @@ internal fun LocalTerminalViewHost(
             update = { tv ->
                 tv.setTopPadding(if (customSession != null) 0 else statusBarHeightPx)
                 tv.setTextSize(terminalTextSize)
+                tv.setDraftSelectionProvider(draftProvider.takeIf { prepareSelectionDraft != null })
                 if (tv.currentSession !== activeSession.terminalSession) {
                     tv.setTerminalSizeListener(null)
                     tv.attachSession(activeSession.terminalSession, activeSession.externalEmulator)
@@ -283,6 +315,7 @@ internal fun LocalTerminalViewHost(
                 currentTerminalView = tv
             },
             onRelease = { tv ->
+                tv.setDraftSelectionProvider(null)
                 tv.setTerminalInputListener(null)
                 tv.setTerminalSizeListener(null)
                 if (currentTerminalView === tv) currentTerminalView = null

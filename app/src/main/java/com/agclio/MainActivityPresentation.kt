@@ -180,6 +180,7 @@ internal fun RetainedTerminalRouteHost(
     isPreview: Boolean,
     isBackDestination: Boolean,
     installRuntime: (() -> Unit)?,
+    prepareSelectionDraft: (() -> ((String) -> Boolean)?)?,
     onClose: () -> Unit,
 ) {
     val keepForNavigation = isTerminalVisible || isPreview ||
@@ -194,6 +195,7 @@ internal fun RetainedTerminalRouteHost(
             com.agclio.ui.components.LocalTerminalContent(
                 onInstallRuntime = installRuntime,
                 isVisible = isTerminalVisible,
+                prepareSelectionDraft = prepareSelectionDraft,
                 onClose = onClose
             )
         }

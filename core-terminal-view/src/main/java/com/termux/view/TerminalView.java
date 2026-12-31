@@ -61,6 +61,27 @@ public final class TerminalView extends View {
 
     private TextSelectionCursorController mTextSelectionCursorController;
 
+    /** Optional local editor action offered only by a terminal entered from that editor. */
+    public interface DraftSelectionAction {
+        boolean append(String text);
+        void rejected(boolean tooLarge);
+    }
+    private java.util.function.Supplier<DraftSelectionAction> mDraftSelectionProvider;
+    private long mDraftSelectionEpoch;
+
+    public void setDraftSelectionProvider(java.util.function.Supplier<DraftSelectionAction> provider) {
+        if (mDraftSelectionProvider != provider) {
+            mDraftSelectionProvider = provider;
+            mDraftSelectionEpoch++;
+        }
+    }
+
+    public DraftSelectionAction captureDraftSelectionAction() {
+        return mDraftSelectionProvider == null ? null : mDraftSelectionProvider.get();
+    }
+
+    public long getDraftSelectionEpoch() { return mDraftSelectionEpoch; }
+
     private Handler mTerminalCursorBlinkerHandler;
     private TerminalCursorBlinkerRunnable mTerminalCursorBlinkerRunnable;
     private int mTerminalCursorBlinkerRate;
@@ -426,6 +447,7 @@ public final class TerminalView extends View {
     /** A service-owned emulator has no JNI PTY in this process. */
     public boolean attachSession(TerminalSession session, boolean external) {
         if (session == mTermSession && external == mExternalSession) return false;
+        mDraftSelectionEpoch++;
         mExternalSession = external;
         mTopRow = 0;
 
@@ -1741,6 +1763,7 @@ public final class TerminalView extends View {
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        mDraftSelectionEpoch++;
 
         removeCallbacks(mInvalidateRunnable);
         mInvalidateScheduled = false;

@@ -260,10 +260,14 @@ class MainActivity : ComponentActivity() {
             var activeMode by rememberSaveable { mutableStateOf(initialViewMode) }
             var previousViewMode by rememberSaveable { mutableStateOf(AppViewMode.CHAT) }
             val currentViewMode = activeMode
+            val terminalDraftBinding = remember { com.agclio.ui.chat.ChatTerminalDraftBinding() }
+            var terminalDraftAction by remember { mutableStateOf<((String) -> Boolean)?>(null) }
 
             fun navigateToRoute(route: AppRoute) {
                 val target = route.toViewModeOrNull() ?: return
                 if (activeMode != target) {
+                    terminalDraftAction = if (activeMode == AppViewMode.CHAT && target == AppViewMode.TERMINAL)
+                        terminalDraftBinding.capture() else null
                     previousViewMode = activeMode
                     activeMode = target
                 }
@@ -271,6 +275,7 @@ class MainActivity : ComponentActivity() {
 
             fun goBack(): Boolean {
                 if (activeMode == AppViewMode.CHAT) return false
+                terminalDraftAction = null
                 activeMode = previousViewMode.takeUnless {
                     it == activeMode
                 } ?: AppViewMode.CHAT
@@ -484,6 +489,7 @@ class MainActivity : ComponentActivity() {
                                                 CompositionLocalProvider(LocalMaterialPageActive provides (isChatVisible || previewMode == AppViewMode.CHAT)) {
                                                     ChatScreen(
                                                         viewModel = chatViewModel,
+                                                        terminalDraftBinding = terminalDraftBinding,
                                                         openRuntimeSettings = openRuntimeSettings,
                                                         onRuntimeSettingsOpened = { openRuntimeSettings = false },
                                                         isVisible = isChatVisible,
@@ -561,6 +567,14 @@ class MainActivity : ComponentActivity() {
                                                 isPreview = previewMode == AppViewMode.TERMINAL,
                                                 isBackDestination = backDestination == AppViewMode.TERMINAL,
                                                 installRuntime = installRuntime,
+                                                prepareSelectionDraft = {
+                                                    val captured = terminalDraftAction
+                                                    if (activeMode != AppViewMode.TERMINAL || captured == null) null
+                                                    else { text ->
+                                                        if (activeMode != AppViewMode.TERMINAL || terminalDraftAction !== captured || !captured(text)) false
+                                                        else { navigateToRoute(AppRoute.Chat); true }
+                                                    }
+                                                },
                                                 onClose = {
                                                     if (activeMode == AppViewMode.TERMINAL) goBack()
                                                 }

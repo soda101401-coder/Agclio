@@ -52,6 +52,7 @@ fun ChatScreen(
     isTopBarVisible: Boolean = isVisible,
     openRuntimeSettings: Boolean = false,
     onRuntimeSettingsOpened: () -> Unit = {},
+    terminalDraftBinding: ChatTerminalDraftBinding? = null,
 ) {
     val context = LocalContext.current
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -194,7 +195,10 @@ fun ChatScreen(
     }
     val messages by viewModel.displayMessages.collectAsStateWithLifecycle()
 
-    val draftState = rememberChatDraftState(viewModel, currentConv?.id)
+    val teamDotPagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+    val draftState = rememberChatDraftState(viewModel, currentConv?.id, terminalDraftBinding) {
+        teamDotPagerState.currentPage == 0 && teamDotPagerState.targetPage == 0
+    }
     val composerQuote = rememberChatQuoteInsertion(draftState, currentConv?.id, isReadOnlyChat)
     ReceiveDiffReviewDraft(viewModel, currentConv?.id, isReadOnlyChat, draftState)
     val attachmentActions = rememberChatAttachmentActions(viewModel)
@@ -309,7 +313,6 @@ fun ChatScreen(
         { commands.handleCodexCommand(com.agclio.data.agent.codex.CodexSessionFacade.AppCommand.BACKGROUND_TERMINALS) }
     } else openAgyBackgroundTerminals
 
-    val teamDotPagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     val lifecycleState by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     val materialPageActive = com.agclio.ui.designsystem.LocalMaterialPageActive.current ?: isVisible
     val modelAnchorOwnerActive = isVisible && materialPageActive && !isReadOnlyChat &&

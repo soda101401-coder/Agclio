@@ -59,6 +59,8 @@ internal class ChatDraftState(
 internal fun rememberChatDraftState(
     viewModel: ChatViewModel,
     conversationId: String?,
+    terminalDraftBinding: ChatTerminalDraftBinding? = null,
+    developmentEditorSelected: () -> Boolean = { false },
 ): ChatDraftState {
     val lifecycleOwner = LocalLifecycleOwner.current
     var activeConversationKey by remember { mutableStateOf(conversationId ?: "new") }
@@ -115,6 +117,28 @@ internal fun rememberChatDraftState(
             lifecycleOwner.lifecycle.removeObserver(observer)
             viewModel.setDraft(activeConversationKey, TextFieldValue(inputState.text.toString(), inputState.selection), activeStorageScope)
         }
+    }
+    val currentDevelopmentEditorSelected by rememberUpdatedState(developmentEditorSelected)
+    DisposableEffect(terminalDraftBinding, inputState) {
+        val release = terminalDraftBinding?.bind capture@{
+            val key = activeConversationKey
+            val storage = activeStorageScope
+            fun target() = viewModel.screenshotDraftTarget().forTerminalDraft()
+            val destination = target()
+            // Only the currently mounted writable editor can own the handoff.
+            if (!currentDevelopmentEditorSelected() || !destination.writable || (destination.focus.first ?: "new") != key ||
+                viewModel.composerDraftScope(key) != storage) return@capture null
+            val action: (String) -> Boolean = append@{ selection ->
+                if (!currentDevelopmentEditorSelected() || activeConversationKey != key || activeStorageScope != storage ||
+                    viewModel.composerDraftScope(key) != storage || target() != destination) return@append false
+                val combined = appendTerminalSelection(inputState.text.toString(), selection) ?: return@append false
+                inputState.setTextAndPlaceCursorAtEnd(combined)
+                viewModel.setDraft(key, TextFieldValue(combined, inputState.selection), storage)
+                true
+            }
+            action
+        }
+        onDispose { release?.invoke() }
     }
     val runHandoff by com.agclio.data.run.RunPanel.chatHandoff.collectAsStateWithLifecycle()
     LaunchedEffect(runHandoff) {

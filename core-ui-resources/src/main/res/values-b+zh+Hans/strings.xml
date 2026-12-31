@@ -2,6 +2,9 @@
 <resources>
     <string name="accessibility_service_name">Agclio Android 自动化</string>
     <string name="accessibility_service_description">允许连接到 Agclio Android 自动化 MCP 的 AI 智能体读取屏幕、截图、点按、滑动、输入文字和打开此设备上的应用。只有当智能体调用相应工具时，服务才会执行操作。</string>
+    <string name="terminal_selection_add_to_draft">添加到聊天草稿</string>
+    <string name="terminal_selection_draft_too_large">每次最多选择 8,000 个字符。</string>
+    <string name="terminal_selection_draft_unavailable">选区或对话已变化，请重新选择。</string>
     <string name="copy_text">复制</string>
     <string name="paste_text">粘贴</string>
     <string name="text_selection_more">更多</string>

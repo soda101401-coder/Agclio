@@ -2,6 +2,9 @@
     <string name="app_name" translatable="false">Agclio</string>
     <string name="accessibility_service_name">Agclio Android Automation</string>
     <string name="accessibility_service_description">Lets the AI agents you connect to Agclio\'s Android Automation MCP read the screen, take screenshots, tap, swipe, type and open apps on this phone. It only acts when an agent calls one of those tools.</string>
+    <string name="terminal_selection_add_to_draft">Add to chat draft</string>
+    <string name="terminal_selection_draft_too_large">Select up to 8,000 characters.</string>
+    <string name="terminal_selection_draft_unavailable">Selection or chat changed. Select text again.</string>
     <string name="copy_text">Copy</string>
     <string name="paste_text">Paste</string>
     <string name="text_selection_more">More</string>

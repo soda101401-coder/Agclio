@@ -45,6 +45,7 @@ public class TextSelectionCursorController implements CursorController {
     public final int ACTION_SELECT_ALL = 3;
     public final int ACTION_SHARE = 4;
     public final int ACTION_MORE = 5;
+    public final int ACTION_ADD_DRAFT = 6;
 
     public TextSelectionCursorController(TerminalView terminalView) {
         this.terminalView = terminalView;
@@ -233,6 +234,9 @@ public class TextSelectionCursorController implements CursorController {
     }
 
     public void setActionModeCallBacks() {
+        final TerminalView.DraftSelectionAction draftAction = terminalView.captureDraftSelectionAction();
+        final long draftEpoch = terminalView.getDraftSelectionEpoch();
+        final Object selectedEmulator = terminalView.mEmulator;
         final ActionMode.Callback callback = new ActionMode.Callback() {
             @Override
             public boolean onCreateActionMode(ActionMode mode, Menu menu) {
@@ -243,6 +247,10 @@ public class TextSelectionCursorController implements CursorController {
                 menu.add(Menu.NONE, ACTION_PASTE, Menu.NONE, R.string.paste_text).setEnabled(clipboard != null && clipboard.hasPrimaryClip()).setShowAsAction(show);
                 menu.add(Menu.NONE, ACTION_SELECT_ALL, Menu.NONE, R.string.select_all).setShowAsAction(show);
                 menu.add(Menu.NONE, ACTION_SHARE, Menu.NONE, R.string.share_text).setShowAsAction(show);
+                if (draftAction != null) {
+                    // ui-native: reuse the PTY's actual selection ActionMode.
+                    menu.add(Menu.NONE, ACTION_ADD_DRAFT, Menu.NONE, R.string.terminal_selection_add_to_draft).setShowAsAction(show);
+                }
                 menu.add(Menu.NONE, ACTION_MORE, Menu.NONE, R.string.text_selection_more);
                 return true;
             }
@@ -275,6 +283,26 @@ public class TextSelectionCursorController implements CursorController {
                         String textToShare = getSelectedText();
                         terminalView.stopTextSelectionMode();
                         shareSelectedText(textToShare);
+                        break;
+                    case ACTION_ADD_DRAFT:
+                        if (draftAction == null) break;
+                        if (draftEpoch != terminalView.getDraftSelectionEpoch()
+                                || selectedEmulator == null || selectedEmulator != terminalView.mEmulator) {
+                            draftAction.rejected(false);
+                            break;
+                        }
+                        if (!TerminalDraftSelection.fits(mSelX1, mSelY1, mSelX2, mSelY2, terminalView.mEmulator.mColumns)) {
+                            draftAction.rejected(true);
+                            break;
+                        }
+                        String draftText = getSelectedText();
+                        if (draftText == null || draftText.length() > TerminalDraftSelection.MAX_CHARACTERS) {
+                            draftAction.rejected(true);
+                        } else if (draftAction.append(draftText)) {
+                            terminalView.stopTextSelectionMode();
+                        } else {
+                            draftAction.rejected(false);
+                        }
                         break;
                     case ACTION_MORE:
                         mStoredSelectedText = getSelectedText();

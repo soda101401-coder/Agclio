@@ -91,6 +91,7 @@ fun LocalTerminalContent(
     /** Apply IME animation target padding directly; disable when hosted inside a parent that already applies IME insets (e.g. IdeScreen). */
     applyImePadding: Boolean = true,
     onInstallRuntime: (() -> Unit)? = null,
+    prepareSelectionDraft: (() -> ((String) -> Boolean)?)? = null,
 ) = com.agclio.theme.DarkWorkspaceTheme {
     val context = LocalContext.current
 
@@ -444,6 +445,7 @@ fun LocalTerminalContent(
                 onFontSizeChanged = terminalDisplay::setFontSize,
                 showKeyboardOnOpen = showKeyboardOnOpen,
                 onClose = onClose,
+                prepareSelectionDraft = prepareSelectionDraft.takeIf { isVisible },
                 modifier = Modifier.weight(1f)
             )
 
