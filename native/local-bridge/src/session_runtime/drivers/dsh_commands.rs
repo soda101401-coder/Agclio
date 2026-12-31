@@ -71,7 +71,7 @@ impl ProviderDriver for DshDriver {
             supports_fork: true,
             supports_compact: true,
             supports_revert: false,
-            supports_steer: false,
+            supports_steer: true,
             supports_queue: true,
             supports_slash_commands: false,
             supports_mcp: false,
@@ -385,7 +385,7 @@ let mut options=vec![option("model","model","Model",json!(current_id),model_choi
                 }
             }
             let request_id = params["requestId"].as_str().map(str::to_owned).unwrap_or_else(|| next_id("req"));
-            let mode = params["mode"].as_str().unwrap_or("queue");
+            let mode = interaction::prompt_mode(&params);
             let child = subagents::is_native_child(&self.store, key);
             let (method, args) = interaction::prompt(&key.conversation_id, child, &request_id, mode, content,
                 params["clientTimeZone"].as_str().filter(|s| !s.is_empty()));

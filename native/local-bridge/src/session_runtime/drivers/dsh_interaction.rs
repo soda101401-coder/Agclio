@@ -1,5 +1,11 @@
 use serde_json::{json, Value};
 
+pub(super) fn prompt_mode(params: &Value) -> &str {
+    params["mode"].as_str().unwrap_or_else(|| {
+        if params["deliveryMode"].as_str() == Some("steer") { "steer" } else { "queue" }
+    })
+}
+
 pub(super) fn prompt(session: &str, child: bool, request_id: &str, mode: &str, content: Vec<Value>, zone: Option<&str>) -> (&'static str, Value) {
     let mut request = if child { json!({"requestId":request_id,"childSessionId":session,"delivery":mode,"content":content}) } else { json!({"requestId":request_id,"sessionId":session,"mode":mode,"content":content}) };
     if let Some(zone)=zone { request["clientTimeZone"]=json!(zone); }
@@ -20,6 +26,16 @@ pub(super) fn prompt_admitted(child:bool,reply:&Value)->bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn composer_steering_uses_native_mode_and_preserves_explicit_team_choice() {
+        assert_eq!(prompt_mode(&json!({"deliveryMode":"steer"})), "steer");
+        assert_eq!(prompt_mode(&json!({"deliveryMode":"followUp"})), "queue");
+        assert_eq!(prompt_mode(&json!({})), "queue");
+        assert_eq!(prompt_mode(&json!({"deliveryMode":"steer","mode":"queue"})), "queue");
+        assert_eq!(prompt_mode(&json!({"deliveryMode":"followUp","mode":"steer"})), "steer");
+        let (_, wire) = prompt("native", false, "r", prompt_mode(&json!({"deliveryMode":"steer"})), vec![], None);
+        assert_eq!(wire["request"]["mode"], "steer");
+    }
     #[test]
     fn child_follow_and_user_controls_use_native_identity() {
         assert_eq!(follow_address("c",Some(("p","continuable"))),json!({"kind":"subagent","parentSessionId":"p","childSessionId":"c","mode":"continuable"}));
