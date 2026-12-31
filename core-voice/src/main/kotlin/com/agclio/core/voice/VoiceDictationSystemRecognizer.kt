@@ -6,8 +6,6 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Looper
 import android.speech.RecognitionListener
-import android.speech.RecognitionSupport
-import android.speech.RecognitionSupportCallback
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import kotlinx.coroutines.flow.update
@@ -40,10 +38,20 @@ private fun VoiceDictationController.buildRecognitionListener(
 ): RecognitionListener = object : RecognitionListener {
     override fun onReadyForSpeech(params: Bundle?) = onReady()
     override fun onBeginningOfSpeech() = onReady()
-    override fun onBufferReceived(buffer: ByteArray?) = Unit
+    override fun onBufferReceived(buffer: ByteArray?) {
+        if (isCurrent() && buffer != null && buffer.isNotEmpty()) {
+            stopGate.observedAudio()
+            onReady()
+        }
+    }
     override fun onEvent(eventType: Int, params: Bundle?) = Unit
 
     override fun onRmsChanged(rmsdB: Float) {
+        if (!isCurrent()) return
+        // Some Android recognition engines send live audio levels before onReadyForSpeech.
+        // That is real capture evidence, not a reason to tear down and restart at 8 seconds.
+        stopGate.observedAudio()
+        onReady()
         if (!isCurrent()) return
         val normalized = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
         _amplitudeFlow.value = normalized
@@ -205,12 +213,15 @@ internal fun VoiceDictationController.startSystemRecognizer(config: DictationReq
                 finishStoppedSystemRecognition(config, stopGate)
                 return
             }
+            if (!stopGate.canReplaceBeforeCapture()) {
+                finishSystemError(reason)
+                return
+            }
             releaseSystemRecognizer()
             // Ordinary Android recognition may stream microphone audio to a server.
-            // Only a user's AUTO selection permits the existing standard fallback.
-            if (config.permitsStandardSystemFallback) {
-                if (stopGate.prepareReplacement()) startStandardSystemRecognizer(config, stopGate)
-                else finishStoppedSystemRecognition(config, stopGate)
+            // Only AUTO permits the existing fallback, and never after recording began.
+            if (config.permitsStandardSystemFallback && stopGate.prepareReplacement()) {
+                startStandardSystemRecognizer(config, stopGate)
             } else if (stopGate.stopWasRequested()) {
                 finishStoppedSystemRecognition(config, stopGate)
             } else {
@@ -218,6 +229,10 @@ internal fun VoiceDictationController.startSystemRecognizer(config: DictationReq
             }
         }
         val recognizer = runCatching { createOfflineSpeechRecognizer(appContext) }.getOrElse {
+            if (it is SecurityException) {
+                finishSystemError(if (zh()) "需要麦克风权限。" else "Microphone permission is required.")
+                return@post
+            }
             val reason = if (zh()) "无法创建 Android 离线语音识别服务。"
                 else "Unable to create the Android offline speech recognizer."
             fallbackToStandardOrError(
@@ -227,35 +242,15 @@ internal fun VoiceDictationController.startSystemRecognizer(config: DictationReq
         }
         speechRecognizer = recognizer
         val intent = offlineSpeechIntent(language)
-        var preparing = true
         fun isCurrent() = ownsSystemAttempt(config, stopGate) && speechRecognizer === recognizer
         fun stopReadyRecognizer() = stopRecognizerOrError(recognizer)
         stopSystemListening = {
             if (isCurrent() && stopGate.requestStop()) stopReadyRecognizer()
         }
         fun onReady() {
-            if (isCurrent() && stopGate.ready()) stopReadyRecognizer()
-        }
-        fun beginListening() {
-            if (!preparing || !isCurrent()) return
-            preparing = false
-            clearSpeechPreparationTimeout()
-            if (stopGate.stopWasRequested()) {
-                finishStoppedSystemRecognition(config, stopGate)
-                return
-            }
-            if (appContext.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                finishSystemError(if (zh()) "需要麦克风权限。" else "Microphone permission is required.")
-                return
-            }
-            runCatching { stopGate.startListening { recognizer.startListening(intent) } }.onSuccess { started ->
-                if (!started) finishStoppedSystemRecognition(config, stopGate)
-            }.onFailure {
-                fallbackToStandardOrError(
-                    it.message?.takeIf { message -> message.isNotBlank() }
-                        ?: if (zh()) "无法启动离线语音识别。" else "Unable to start offline speech recognition."
-                )
-            }
+            if (!isCurrent()) return
+            clearSpeechReadinessTimeout()
+            if (stopGate.ready()) stopReadyRecognizer()
         }
 
         recognizer.setRecognitionListener(
@@ -264,110 +259,67 @@ internal fun VoiceDictationController.startSystemRecognizer(config: DictationReq
                 stopGate = stopGate,
                 onReady = ::onReady,
                 onErrorCode = { error ->
-                    if (preparing) {
-                        if (stopGate.stopWasRequested()) {
-                            finishStoppedSystemRecognition(config, stopGate)
-                        } else if (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
-                            error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
-                            error == SpeechRecognizer.ERROR_CLIENT ||
-                            error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED
-                        ) {
-                            preparing = false
-                            fallbackToStandardOrError(mapRecognizerError(error))
-                        } else {
-                            finishSystemError(mapRecognizerError(error))
-                        }
-                    } else {
-                        val fallbackText = _state.value.partialText.trim()
-                        val finalCallback = onFinalCallback
-                        cleanupRecognizer()
-                        if (error == SpeechRecognizer.ERROR_NO_MATCH && fallbackText.isNotEmpty()) {
+                    val fallbackText = _state.value.partialText.trim()
+                    val finalCallback = onFinalCallback
+                    when {
+                        error == SpeechRecognizer.ERROR_NO_MATCH && fallbackText.isNotEmpty() -> {
+                            cleanupRecognizer()
                             _state.value = DictationState(isRecording = false, partialText = fallbackText)
                             finalCallback?.invoke(fallbackText)
-                        } else if (stopGate.stopWasRequested()) {
-                            _amplitudeFlow.value = 0f
-                            _state.value = DictationState(isRecording = false, partialText = fallbackText)
-                        } else {
-                            reportError(mapRecognizerError(error))
                         }
+                        stopGate.stopWasRequested() -> finishStoppedSystemRecognition(config, stopGate)
+                        stopGate.canReplaceBeforeCapture() &&
+                            (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
+                                error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
+                                error == SpeechRecognizer.ERROR_CLIENT ||
+                                error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED) ->
+                            fallbackToStandardOrError(mapRecognizerError(error))
+                        else -> finishSystemError(mapRecognizerError(error))
                     }
-                }
+                },
             )
         )
 
-        val timeout = Runnable {
-            if (preparing && isCurrent()) {
-                preparing = false
-                fallbackToStandardOrError(
-                    if (zh()) "等待 Android 离线语音服务准备超时。"
-                    else "Preparing the Android offline speech recognizer timed out."
+        // The microphone intent is the real capability request. Support/download inventory stays
+        // in Settings, never blocks a microphone click, and is not cached as authorization.
+        // This timeout watches actual start readiness, not a preflight service query.
+        val watchdog = Runnable {
+            if (isCurrent() && stopGate.awaitingReadiness()) {
+                if (stopGate.stopWasRequested()) finishStoppedSystemRecognition(config, stopGate)
+                else finishSystemError(
+                    if (zh()) "Android 离线语音识别启动超时。"
+                    else "Android offline speech recognition did not start."
                 )
             }
         }
-        speechPreparationTimeout = timeout
-        mainHandler.postDelayed(timeout, OFFLINE_SPEECH_SUPPORT_TIMEOUT_MS)
-        runCatching {
-            recognizer.checkRecognitionSupport(intent, appContext.mainExecutor, object : RecognitionSupportCallback {
-                override fun onSupportResult(result: RecognitionSupport) {
-                    if (!preparing || !isCurrent()) return
-                    when (offlineSpeechStatus(language, result)) {
-                        SpeechPackPhase.AVAILABLE -> {
-                            preparing = false
-                            fallbackToStandardOrError(mapRecognizerError(SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE))
-                        }
-                        SpeechPackPhase.SCHEDULED -> {
-                            preparing = false
-                            fallbackToStandardOrError(
-                                if (zh()) "离线语音语言包尚未下载完成。"
-                                else "The offline speech language pack has not finished downloading."
-                            )
-                        }
-                        SpeechPackPhase.UNSUPPORTED -> {
-                            preparing = false
-                            fallbackToStandardOrError(mapRecognizerError(SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED))
-                        }
-                        else -> beginListening()
-                    }
-                }
-
-                override fun onError(error: Int) {
-                    if (!preparing || !isCurrent()) return
-                    if (stopGate.stopWasRequested()) {
-                        finishStoppedSystemRecognition(config, stopGate)
-                        return
-                    }
-                    // Older offline engines may not expose an inventory, but the service is bound.
-                    if (error == SpeechRecognizer.ERROR_CANNOT_CHECK_SUPPORT) {
-                        beginListening()
-                    } else if (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
-                        error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
-                        error == SpeechRecognizer.ERROR_CLIENT ||
-                        error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED
-                    ) {
-                        preparing = false
-                        fallbackToStandardOrError(mapRecognizerError(error))
-                    } else {
-                        finishSystemError(mapRecognizerError(error))
-                    }
-                }
-            })
+        if (appContext.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            finishSystemError(if (zh()) "需要麦克风权限。" else "Microphone permission is required.")
+            return@post
+        }
+        speechReadinessTimeout = watchdog
+        mainHandler.postDelayed(watchdog, OFFLINE_SPEECH_SUPPORT_TIMEOUT_MS)
+        runCatching { stopGate.startListening { recognizer.startListening(intent) } }.onSuccess { started ->
+            if (!started) finishStoppedSystemRecognition(config, stopGate)
         }.onFailure {
-            preparing = false
-            fallbackToStandardOrError(
-                it.message?.takeIf { message -> message.isNotBlank() }
-                    ?: if (zh()) "无法查询离线语音语言支持。" else "Unable to check offline speech language support."
-            )
+            if (it is SecurityException) {
+                finishSystemError(if (zh()) "需要麦克风权限。" else "Microphone permission is required.")
+            } else {
+                fallbackToStandardOrError(
+                    it.message?.takeIf { message -> message.isNotBlank() }
+                        ?: if (zh()) "无法启动离线语音识别。" else "Unable to start offline speech recognition."
+                )
+            }
         }
     }
 }
 
-private fun VoiceDictationController.clearSpeechPreparationTimeout() {
-    speechPreparationTimeout?.let(mainHandler::removeCallbacks)
-    speechPreparationTimeout = null
+private fun VoiceDictationController.clearSpeechReadinessTimeout() {
+    speechReadinessTimeout?.let(mainHandler::removeCallbacks)
+    speechReadinessTimeout = null
 }
 
 internal fun VoiceDictationController.releaseSystemRecognizer() {
-    clearSpeechPreparationTimeout()
+    clearSpeechReadinessTimeout()
     stopSystemListening = null
     val owner = speechRecognizer
     speechRecognizer = null

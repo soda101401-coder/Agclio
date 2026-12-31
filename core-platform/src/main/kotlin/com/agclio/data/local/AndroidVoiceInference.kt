@@ -285,7 +285,13 @@ object AndroidVoiceInference {
         sttReleaseJob?.cancel()
         sttReleaseJob = cleanup.launch {
             delay(MODEL_IDLE_RELEASE_MS)
-            sttMutex.withLock { releaseSttLocked() }
+            val timer = currentCoroutineContext()[Job]
+            sttMutex.withLock {
+                if (sttReleaseJob === timer) {
+                    releaseSttLocked()
+                    sttReleaseJob = null
+                }
+            }
         }
     }
 
@@ -338,7 +344,13 @@ object AndroidVoiceInference {
         releaseJob?.cancel()
         releaseJob = cleanup.launch {
             delay(MODEL_IDLE_RELEASE_MS)
-            ttsMutex.withLock { releaseTtsLocked() }
+            val timer = currentCoroutineContext()[Job]
+            ttsMutex.withLock {
+                if (releaseJob === timer) {
+                    releaseTtsLocked()
+                    releaseJob = null
+                }
+            }
         }
     }
 
@@ -810,23 +822,6 @@ object AndroidVoiceInference {
             result[i] = input[lo] + (input[hi] - input[lo]) * frac
         }
         return result
-    }
-
-    fun releaseAfterUse() {
-        cleanup.launch {
-            ttsMutex.withLock {
-                releaseJob?.cancel()
-                releaseTtsLocked()
-            }
-            sttMutex.withLock {
-                sttReleaseJob?.cancel()
-                releaseSttLocked()
-            }
-            synchronized(denoiseLock) {
-                denoiseReleaseJob?.cancel()
-                releaseDenoiserLocked()
-            }
-        }
     }
 
     private fun releaseTtsLocked() {

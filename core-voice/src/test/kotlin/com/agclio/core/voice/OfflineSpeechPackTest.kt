@@ -86,6 +86,49 @@ class OfflineSpeechPackTest {
         assertEquals(2, starts)
     }
 
+    @Test fun offlineDispatchDoesNotNeedSupportPreflightAndReplacesAtMostOnce() {
+        val gate = OfflineSpeechStopGate()
+        var calls = 0
+        assertEquals(true, gate.startListening { calls++ })
+        assertEquals(true, gate.awaitingReadiness())
+        assertEquals(true, gate.canReplaceBeforeCapture())
+        assertEquals(true, gate.prepareReplacement())
+        assertEquals(false, gate.awaitingReadiness())
+        assertEquals(true, gate.startListening { calls++ })
+        assertEquals(false, gate.prepareReplacement())
+        assertEquals(2, calls)
+    }
+
+    @Test fun readinessOrActualAudioForbidsFallbackBeforeOrAfterStop() {
+        val ready = OfflineSpeechStopGate()
+        ready.startListening { }
+        ready.ready()
+        assertEquals(false, ready.canReplaceBeforeCapture())
+        assertEquals(false, ready.prepareReplacement())
+        assertEquals(false, ready.awaitingReadiness())
+
+        val captured = OfflineSpeechStopGate()
+        captured.startListening { }
+        captured.observedAudio()
+        assertEquals(false, captured.canReplaceBeforeCapture())
+        assertEquals(false, captured.prepareReplacement())
+        captured.recordStop()
+        assertEquals(false, captured.prepareReplacement())
+        assertEquals(true, captured.ready())
+        assertEquals(false, captured.ready())
+    }
+
+    @Test fun expiredStartupOrStoppedNativeAttemptDoesNotCreateReplacement() {
+        val gate = OfflineSpeechStopGate()
+        assertEquals(true, gate.startListening { })
+        gate.recordStop()
+        assertEquals(true, gate.awaitingReadiness())
+        assertEquals(false, gate.prepareReplacement())
+        gate.ended()
+        assertEquals(false, gate.awaitingReadiness())
+        assertEquals(false, gate.prepareReplacement())
+    }
+
     @Test fun standardFallbackDependsOnRequestedAutoNotGenericFallbackFlag() {
         val manual = DictationRequestConfig(SttProviderKind.SYSTEM_OFFLINE, "", "",
             VoiceCredentialSlot.DICTATION_STT, "en-US", "", false)

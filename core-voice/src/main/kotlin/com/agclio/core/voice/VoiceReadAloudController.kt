@@ -339,7 +339,8 @@ class VoiceReadAloudController(
         stopSystemTts()
         releaseActiveTrack()
         releaseActiveAudioLease()
-        AndroidVoiceInference.releaseAfterUse()
+        // This controller owns its playback job, track and focus, not the app-wide model
+        // instances. Their existing idle timers release them after the last actual use.
         _state.value = ReadAloudState(speakingMessageId = null, isSpeaking = false, error = null)
     }
 

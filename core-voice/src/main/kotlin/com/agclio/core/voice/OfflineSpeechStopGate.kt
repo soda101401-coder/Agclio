@@ -7,6 +7,8 @@ internal class OfflineSpeechStopGate {
     private var stopRequested = false
     private var ended = false
     private var listeningStarted = false
+    private var audioObserved = false
+    private var replacementUsed = false
 
     /** The caller records Stop before posting to Android's main looper. */
     @Synchronized fun recordStop() { stopRequested = true }
@@ -23,13 +25,20 @@ internal class OfflineSpeechStopGate {
         return true
     }
 
-    /** Reset the service-specific state, never the user's stop intent. */
+    /** A native failure before any capture may use the existing AUTO fallback once.
+     * A timeout or an attempt that already recorded cannot silently restart elsewhere. */
+    @Synchronized fun canReplaceBeforeCapture(): Boolean =
+        !stopRequested && !ended && !ready && !audioObserved && !replacementUsed
+
     @Synchronized fun prepareReplacement(): Boolean {
-        if (stopRequested || ended) return false
-        ready = false
+        if (!canReplaceBeforeCapture()) return false
+        replacementUsed = true
         listeningStarted = false
         return true
     }
+
+    @Synchronized fun observedAudio() { if (listeningStarted) audioObserved = true }
+    @Synchronized fun awaitingReadiness(): Boolean = listeningStarted && !ready && !ended
 
     @Synchronized fun requestStop(): Boolean {
         stopRequested = true

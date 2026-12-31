@@ -76,7 +76,7 @@ class VoiceDictationController(
     internal var speechRecognizer: SpeechRecognizer? = null
     @Volatile internal var systemStopGate: OfflineSpeechStopGate? = null
     internal var stopSystemListening: (() -> Unit)? = null
-    internal var speechPreparationTimeout: Runnable? = null
+    internal var speechReadinessTimeout: Runnable? = null
     private var audioEngine: DuplexAudioEngine? = null
     private var pcmBuffer: ByteArrayOutputStream? = null
     private var agyFrames: Channel<ByteArray>? = null
