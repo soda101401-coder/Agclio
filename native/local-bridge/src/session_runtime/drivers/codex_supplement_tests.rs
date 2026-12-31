@@ -54,7 +54,7 @@ async fn native_supplements_keep_turn_identity_and_queue_while_waiting() {
 
 #[tokio::test]
 async fn replay_native_codex_supplement_answer_and_stale_terminal() {
-    use super::super::codex_projection::project_codex_bridge_frame;
+    use crate::session_runtime::drivers::codex_projection::project_codex_bridge_frame;
     let rows: Vec<Value> = include_str!("../../../fixtures/session_runtime_v2/native_transcripts/codex_supplement.ndjson")
         .lines().map(|line| serde_json::from_str(line).unwrap()).collect();
     let reply = rows.iter().find(|row| row["label"] == "steer_ack").unwrap()["reply"].clone();
