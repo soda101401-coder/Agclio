@@ -216,6 +216,46 @@ mod http_test {
 
 
 #[tokio::test]
+async fn native_acp_discovery_entries_request_eager_loading_before_hosts_connect() {
+    use super::*;
+    use axum::Router;
+    use serde_json::json;
+    use std::{sync::Arc, time::Duration};
+    use tokio::net::TcpListener;
+
+    let host = HostRequests::new_android("a".repeat(64), "owner".into()).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let app: Router = host.phone_model_routes(listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let http = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap();
+    // ACP may list tools during session/new, before the native session and
+    // Android host links have been bound. Its cached catalog must retain the
+    // small discovery schema, not promise that either OS capability is ready.
+    let grant = host.device_grant("default", ProviderId::Acp, "runtime", "execution",
+        Arc::new(|_| true)).unwrap();
+    let rpc = |method, params: Value, id| http.post(grant.url())
+        .header("x-agclio-phone-scope", grant.token())
+        .json(&json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}));
+    let cold: Value = rpc("tools/list", json!({}), 1).send().await.unwrap().json().await.unwrap();
+    assert_eq!(cold["result"]["tools"].as_array().unwrap().len(), 2);
+    for (index, name) in ["agclio_phone", "agclio_browser_discover"].into_iter().enumerate() {
+        assert_eq!(cold["result"]["tools"][index]["name"], name);
+        assert_eq!(cold["result"]["tools"][index]["_meta"]["antigravity/alwaysLoad"], true);
+    }
+    let call = json!({"name":"agclio_phone","arguments":{"action":"discover"}});
+    // A metadata hint must not grant authority or manufacture a live tool.
+    let before: Value = rpc("tools/call", call.clone(), 2).send().await.unwrap().json().await.unwrap();
+    assert_eq!(before["result"]["isError"], true);
+    let key = SessionKey::validated("default", ProviderId::Acp, "session").unwrap();
+    assert!(grant.bind(&key));
+    let _turn = grant.begin_turn("turn").unwrap();
+    let after: Value = rpc("tools/call", call, 3).send().await.unwrap().json().await.unwrap();
+    assert_eq!(after["result"]["isError"], true);
+    assert!(after["result"]["content"][0]["text"].as_str().unwrap().contains("not ready"));
+    server.abort();
+}
+
+#[tokio::test]
 async fn native_device_grant_routes_browser_without_phone_and_keeps_scopes_separate() {
     use super::*;
     use axum::Router;
@@ -375,6 +415,11 @@ async fn native_device_grant_routes_browser_without_phone_and_keeps_scopes_separ
     let list: Value = rpc("tools/list", json!({}), 1).send().await.unwrap().json().await.unwrap();
     let names: Vec<_> = list["result"]["tools"].as_array().unwrap().iter().map(|v|v["name"].as_str().unwrap()).collect();
     assert_eq!(names, vec!["android_screenshot", "android_drag", "agclio_phone", "web_preview_status", "agclio_browser_discover"]);
+    for tool in list["result"]["tools"].as_array().unwrap() {
+        let discovery = matches!(tool["name"].as_str(), Some("agclio_phone" | "agclio_browser_discover"));
+        assert_eq!(tool["_meta"]["antigravity/alwaysLoad"].as_bool(), discovery.then_some(true),
+            "only the small app-owned discovery entries should request eager loading");
+    }
     let ambiguous: Value = rpc("tools/call", json!({"name":"shared_collision","arguments":{}}), 2)
         .send().await.unwrap().json().await.unwrap();
     assert_eq!(ambiguous["result"]["isError"], true);

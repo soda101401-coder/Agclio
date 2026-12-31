@@ -495,7 +495,16 @@ async fn rpc(
         }
         "ping" => result(id, json!({})),
         "tools/list" => {
-            let tools: Vec<Value> = scoped_catalog(&host, &scope).into_iter().map(|(_, spec)| spec).collect();
+            let tools: Vec<Value> = scoped_catalog(&host, &scope).into_iter().map(|(_, mut spec)| {
+                // AGY ACP >= 1.5.26 loads client-provided MCP tools lazily by default.
+                // Keep only our existing small discovery entry points directly visible
+                // using the upstream per-tool hint. Live tool schemas remain lazy;
+                // this does not change the host readiness or scoped turn authority.
+                if matches!(spec["name"].as_str(), Some(super::PHONE_DISCOVERY | super::BROWSER_DISCOVERY)) {
+                    spec["_meta"]["antigravity/alwaysLoad"] = json!(true);
+                }
+                spec
+            }).collect();
             result(id, json!({"tools":tools}))
         }
         "tools/call" => {
