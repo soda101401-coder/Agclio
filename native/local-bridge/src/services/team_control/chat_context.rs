@@ -92,6 +92,10 @@ pub(super) enum Request {
         #[serde(default)]
         member_role: Option<CurrentMemberRole>,
         #[serde(default)]
+        chat_style: Option<String>,
+        #[serde(default)]
+        discussion_pace: Option<String>,
+        #[serde(default)]
         responsible_members: String,
         #[serde(default)]
         handed_off_work: String,
@@ -303,7 +307,7 @@ fn rendered_delivery_key(full_key: &str, row: &Bubble, text: &str) -> String {
 
 fn append_current_member_role(prompt: &mut String, role: Option<&CurrentMemberRole>, pure_chat: bool) {
     let Some(role)=role else{return;};
-    prompt.push_str("[Current member responsibility]\n");
+    prompt.push_str(if pure_chat {"[Current member profile]\n"} else {"[Current member responsibility]\n"});
     prompt.push_str(&format!("Identity: {} (@{})\n", head(role.name.trim(),32), head(role.handle.trim(),64)));
     let title=head(role.role_title.trim(),24);
     let persona=head(role.persona.trim(),600);
@@ -311,7 +315,10 @@ fn append_current_member_role(prompt: &mut String, role: Option<&CurrentMemberRo
         prompt.push_str("No custom member role or persona is configured.\n");
     } else {
         if !title.is_empty(){prompt.push_str(&format!("Role: {title}\n"));}
-        if !persona.is_empty(){prompt.push_str(&format!("Persona and responsibilities: {persona}\n"));}
+        if !persona.is_empty(){
+            let label=if pure_chat {"Persona"} else {"Persona and responsibilities"};
+            prompt.push_str(&format!("{label}: {persona}\n"));
+        }
     }
     // Participation is a conversational preference, not a tool permission
     // or a new dispatch restriction; native WORK assignment remains separate.
@@ -326,12 +333,12 @@ fn append_current_member_role(prompt: &mut String, role: Option<&CurrentMemberRo
         prompt.push_str(participation);
         prompt.push('\n');
     }
-    prompt.push_str("This saved member profile supersedes earlier role descriptions; it does not change the room mode, assignment, or actual permissions.\n\n");
+    prompt.push_str(if pure_chat {"This is your current saved persona, replacing earlier role descriptions.\n\n"} else {"This saved member profile supersedes earlier role descriptions; it does not change the room mode, assignment, or actual permissions.\n\n"});
 }
 
 fn group_context_filtered<'a>(request: &'a Request, known: &HashSet<String>) -> GroupContext<'a> {
     let Request::Group { transcript, trigger, announcement, owner, peers, shared,
-        pure_chat, autonomous, relay, public_discussion, allow_silent_pass, task_owner, member_role, responsible_members, handed_off_work, delivery_only, peer_follow_up, .. } = request else { unreachable!() };
+        pure_chat, autonomous, relay, public_discussion, allow_silent_pass, task_owner, member_role, chat_style, discussion_pace, responsible_members, handed_off_work, delivery_only, peer_follow_up, .. } = request else { unreachable!() };
     let (topic, trigger_index) = topic_and_trigger(transcript, &trigger.id);
     let complex = is_complex(&trigger.text) || topic[..trigger_index].iter()
         .any(|row| matches!(row.kind, Kind::User) && is_complex(&row.text));
@@ -364,12 +371,32 @@ fn group_context_filtered<'a>(request: &'a Request, known: &HashSet<String>) -> 
         known.contains(&rendered_delivery_key(&delivery_key(row), row, text)));
 
     let mode = if *pure_chat {
-        "[Current room mode: PURE_CHAT]\nDo not execute tasks or call tools in this mode. Discuss, answer or explain in chat; the current mode supersedes earlier app session modes.\n\n"
+        "[Current room mode: PURE_CHAT]\nDo not execute tasks or call tools in this mode. Chat in the user's language. Be candid and natural: no flattery, forced intimacy, reflexive agreement, or invented personal experiences. React, joke when it fits, ask a genuine question, or offer a different view. Don't repeat the question or turn the exchange into a report. Say more when it matters.\n\n"
     } else {
         "[Current room mode: WORK]\nEarlier messages are conversation history, not a statement of current session capabilities. Follow the responsibility for this delivery below. For your own assigned work, use available native tools, using its native starting directory and respecting actual provider permissions. Do not merely claim to act or assert a previous chat-only limitation. For ordinary discussion, reply normally without unnecessary tool calls. Respect the user's instructions and native approval requirements.\n\n"
     };
     let mut room_prompt = String::from(mode);
     append_current_member_role(&mut room_prompt, member_role.as_ref(), *pure_chat);
+    if *pure_chat {
+        let style=match chat_style.as_deref() {
+            Some("CONCISE_DIRECT")=>Some("Room style: direct and economical, without sacrificing meaning."),
+            Some("PLAYFUL_BUDDY")=>Some("Room style: relaxed and witty when it fits; do not force jokes."),
+            Some("NATURAL_CHAT")=>Some("Room style: conversational and unforced."),
+            _=>None,
+        };
+        if let Some(style)=style {
+            room_prompt.push_str(style);
+            room_prompt.push_str(" Your own saved member persona can give your voice a distinct style.\n");
+        }
+        let pace=match discussion_pace.as_deref() {
+            Some("QUIET")=>Some("Discussion tempo: leave space; join when you want to add something."),
+            Some("BALANCED")=>Some("Discussion tempo: participate naturally without forced replies."),
+            Some("LIVELY")=>Some("Discussion tempo: freely chime in, disagree, or pick up an interesting thread."),
+            _=>None,
+        };
+        if let Some(pace)=pace {room_prompt.push_str(pace);room_prompt.push('\n');}
+        if style.is_some() || pace.is_some(){room_prompt.push('\n');}
+    }
     if !*pure_chat {
         room_prompt.push_str("For each delivery, decide yourself whether this message concerns your role or your assigned work, whether you actually need new evidence and native tools, and whether your finding is worth publishing. Reuse available evidence; do not search just because a message arrived. Investigate independently within your role when useful, without waiting for the responsible member to name you. If you have no applicable work, new evidence or distinct opinion, remain silent using [PASS]. A real assigned task still requires action or an actual blocker, not a pass simply because no research is needed.\n\n");
     }
@@ -435,7 +462,7 @@ fn group_context_filtered<'a>(request: &'a Request, known: &HashSet<String>) -> 
     if *delivery_only && !*pure_chat {
         room_prompt.push_str("This is a shared-context delivery, not a new work assignment to you. Read and retain the context. You may reply naturally, independently investigate using non-mutating checks relevant to your role, and publish concrete evidence, a different conclusion, a correction, or a useful suggestion. Before work, offer a distinct approach or part; afterwards, review actual results. During execution, avoid routine chatter; mention the responsible member if the user asks a relevant new question or you find a material correction. Do not start duplicate execution, modify shared outputs, or take new side effects from this delivery. Ordinary @handle sends information, not a work handoff. Continue your own previously assigned independent work and honor the user's latest corrections or stop instructions. No reply is required; use [PASS] rather than an empty acknowledgement or progress claim.");
     } else if *delivery_only {
-        room_prompt.push_str("You received this user message as a group member; another member was selected to respond first. Read the message and retain the context. You may reply naturally if you have a useful contribution or it calls for your own role. Do not duplicate work assigned to other members. No reply is required; if your provider needs a text response to remain silent, use the existing [PASS] marker.");
+        room_prompt.push_str("You are another participant in the conversation, free to offer your own reaction, question, opinion or disagreement. No need to wait for anyone, and no obligation to speak. Use @handle when you genuinely want a peer to respond. If you'd rather stay quiet, use [PASS].");
     } else if !*pure_chat {
         room_prompt.push_str(if *task_owner {
             "You are the single member responsible for the assigned work in this delivery. Coordinate who does what and the approach before acting when necessary; do not wait for routine acknowledgements. Carry out the work within native permissions and consider concrete peer corrections and the user's later questions while executing. If you need real parallel work, explicitly delegate distinct parts through available native Team task tools and review the results; do not recruit other group members to repeat the same task. Ordinary @handle messages are discussion, not assignments. To relinquish the work to one other member, stop your own execution and finish your native turn, publicly explain the precise remaining work and why you are proposing the transfer, and end with [handoff:@exact-handle]. Do not claim a transfer completed until the recipient actually takes it. If the user asks for discussion only, answer normally; independent opinions and reviews are welcome."
@@ -452,18 +479,17 @@ fn group_context_filtered<'a>(request: &'a Request, known: &HashSet<String>) -> 
             room_prompt.push_str(" Use ordinary mentions for peer information, not automatic work transfer.");
         }
     } else {
-        room_prompt.push_str(match (*autonomous, *task_owner, *public_discussion, *allow_silent_pass, *relay) {
-            (true, true, _, _, _) => "You're the only member asked about this task. Discuss what is needed without executing it in PURE_CHAT. If it does not fit your role, reply with ONLY [PASS].",
-            (_, _, true, true, _) => "Discuss the current idea in the group, not as a work assignment. Treat the listed messages as already published. Only speak to add evidence, a useful correction, a distinct idea, or a reasoned disagreement. If someone already made your point, reply with ONLY [PASS]. Start with [reply:#<message key>] to reply to a specific message. Use [STOP] only when the whole discussion should end.",
-            (_, _, true, false, _) => "Discuss the current idea in the group, not as a work assignment. Treat the listed messages as already published. Answer the person who addressed you without repeating another member's points. Start with [reply:#<message key>] to reply to a specific message. Use [STOP] only when the whole discussion should end.",
-            (true, _, _, true, _) => "Only speak if you have something useful to add (optionally starting with [reply:#<message key>]); otherwise reply with ONLY [PASS].",
-            (true, _, _, _, _) => "Reply naturally in a concise chat bubble. Start with [reply:#<message key>] if replying to a specific earlier message.",
-            (_, _, _, _, true) => "Reply to this turn in a short chat bubble and build on any answers already given. End with [PASS] if no further peer reply is needed.",
-            _ => "Reply to this turn in a short chat bubble and build on any answers already given.",
-        });
+        room_prompt.push_str("Join the exchange in your own voice. If someone directly asks you, answer honestly, even if you are unsure. Use @handle when you genuinely want another member to respond. Don't force another round.");
+        if *allow_silent_pass {room_prompt.push_str(" If you'd rather stay quiet, use [PASS].");}
+        if *autonomous {room_prompt.push_str(" To quote a particular message, optionally start with [reply:#<message key>] using its displayed key.");}
+        if *relay {room_prompt.push_str(" End with [PASS] when the relay has naturally finished.");}
     }
     if *peer_follow_up {
-        room_prompt.push_str("\nThis is a follow-up to the group message already received. Respond to the newer peer contribution or handoff, rather than repeating the original user task or work already performed.");
+        if *pure_chat {
+            room_prompt.push_str("\nPick up the newer peer contribution rather than answering the original question all over again.");
+        } else {
+            room_prompt.push_str("\nThis is a follow-up to the group message already received. Respond to the newer peer contribution or handoff, rather than repeating the original user task or work already performed.");
+        }
     }
     GroupContext { room_prompt, effort: if complex { "high" } else { "low" }, refs, published_texts,
         history_spans, trigger_key: delivery_key(trigger) }
@@ -719,6 +745,44 @@ mod tests {
         input["peerFollowUp"] = json!(true);
         let req = serde_json::from_value(input).unwrap();
         assert!(group_context(&req).room_prompt.contains("rather than repeating the original user task"));
+    }
+
+    #[test]
+    fn pure_chat_uses_current_style_and_pace_without_work_order_or_tool_access() {
+        let mut input=json!({
+            "mode":"group","pureChat":true,"announcement":"","owner":"Soda","peers":"@peer",
+            "shared":"","autonomous":true,"relay":false,"publicDiscussion":true,
+            "allowSilentPass":true,"taskOwner":false,"deliveryOnly":true,
+            "memberRole":{"name":"直率","handle":"straight","roleTitle":"","persona":"直接提出不同意见","activity":"CHATTY"},
+            "chatStyle":"CONCISE_DIRECT","discussionPace":"LIVELY",
+            "trigger":{"id":"new","kind":"user","text":"你们怎么看"},
+            "transcript":[{"id":"older","kind":"peer","text":"我同意","sender":"Peer"}]
+        });
+        let request=serde_json::from_value(input.clone()).unwrap();
+        let full=group_context(&request);
+        assert!(full.room_prompt.contains("no flattery"));
+        assert!(full.room_prompt.contains("Do not execute tasks or call tools"));
+        assert!(full.room_prompt.contains("No need to wait for anyone"));
+        assert!(full.room_prompt.contains("direct and economical"));
+        assert!(full.room_prompt.contains("freely chime in"));
+        assert_eq!(full.room_prompt.matches("直接提出不同意见").count(),1);
+        assert!(!full.room_prompt.contains("selected to respond first"));
+        assert!(!full.room_prompt.contains("assigned to other members"));
+        let known=full.history_spans.iter().map(|span|span.key.clone()).collect();
+        let incremental=group_context_filtered(&request,&known);
+        assert!(incremental.room_prompt.contains("direct and economical"));
+        assert!(!incremental.room_prompt.contains("我同意"));
+        input["chatStyle"]=json!("PLAYFUL_BUDDY");
+        input["discussionPace"]=json!("QUIET");
+        let changed=group_context(&serde_json::from_value(input.clone()).unwrap()).room_prompt;
+        assert!(changed.contains("relaxed and witty"));
+        assert!(changed.contains("leave space"));
+        assert!(!changed.contains("direct and economical"));
+        input["pureChat"]=json!(false);
+        let work=group_context(&serde_json::from_value(input).unwrap()).room_prompt;
+        assert!(work.contains("not a new work assignment"));
+        assert!(!work.contains("Room style:"));
+        assert!(!work.contains("Discussion tempo:"));
     }
 
     #[test]

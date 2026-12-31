@@ -51,7 +51,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 @Composable
-private fun TeamDotDiscussionPaceSetting() {
+private fun TeamDotDiscussionPaceSetting(roomId: String) {
     val prefs = TeamDotPreferences.get(LocalContext.current)
     val paceFlow = remember(prefs) { prefs.config.map { it.autonomousChatPace }.distinctUntilChanged() }
     val pace by paceFlow.collectAsStateWithLifecycle(initialValue = prefs.config.value.autonomousChatPace)
@@ -64,7 +64,11 @@ private fun TeamDotDiscussionPaceSetting() {
                 DsSegmentOption(AutonomousChatPace.LIVELY, stringResource(R.string.team_dot_discussion_pace_lively)),
             ),
             selected = pace,
-            onSelect = { next -> prefs.update { it.copy(autonomousChatPace = next) } },
+            onSelect = { next -> prefs.update { current ->
+                if (current.activeRoomProfileId == roomId ||
+                    current.activeRoomProfileId.isBlank() && roomId == TeamDotConversationStore.GROUP_STREAM_ID)
+                    current.copy(autonomousChatPace = next) else current
+            } },
         )
     }
     DsSectionFooter(text = stringResource(R.string.team_dot_discussion_pace_hint))
@@ -336,7 +340,7 @@ internal fun TeamDotGroupInfoSheet(
                         }
 
                         if (state.groupRoutingPolicy == GroupRoutingPolicy.AUTONOMOUS && state.dotWorkProfile == DotWorkProfile.PURE_CHAT) {
-                            TeamDotDiscussionPaceSetting()
+                            TeamDotDiscussionPaceSetting(state.activeThreadId)
                         }
                         }
                         }

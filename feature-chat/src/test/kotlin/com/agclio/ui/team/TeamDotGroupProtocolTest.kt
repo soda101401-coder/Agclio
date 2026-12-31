@@ -46,6 +46,19 @@ class TeamDotGroupProtocolTest {
     }
 
     @Test
+    fun pureChatHeaderDoesNotBorrowSoloDotIdentityOrForceProgressReport() {
+        val member = GroupMemberConfig("member", com.agclio.domain.model.AgentKind.CODEX, "m", "Straight", "straight")
+        val config = TeamDotConfig(dotWorkProfile = DotWorkProfile.PURE_CHAT)
+        val initial = buildDotGroupSystemHeader(config, member, "", GroupRoutingPolicy.AUTONOMOUS, false)
+        assertFalse(initial.contains("You are Dot"))
+        assertFalse(initial.contains("Never duplicate work"))
+        assertFalse(initial.contains("ONLY [PASS]"))
+        val custom = buildDotGroupSystemHeader(config.copy(dotBuiltInTemplate = "用户要求自然直接"),
+            member, "", GroupRoutingPolicy.AUTONOMOUS, false)
+        assertTrue(custom.contains("用户要求自然直接"))
+    }
+
+    @Test
     fun workGroupDoesNotInheritPureChatPersona() {
         val member = GroupMemberConfig("member", com.agclio.domain.model.AgentKind.CODEX, "model", "Sol", "sol")
         val config = TeamDotConfig()

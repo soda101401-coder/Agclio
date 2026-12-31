@@ -44,6 +44,8 @@ internal object RustTeamDotContext {
         responsibleMembers: String = "",
         handedOffWork: String = "",
         confirmedContext: DotGroupConfirmedContext? = null,
+        chatStyle: DotChatStyle? = null,
+        discussionPace: AutonomousChatPace? = null,
     ): Group? = withContext(Dispatchers.Default) {
         val videoProfile = videoRoomId?.let { com.agclio.data.local.AgentPersistentStorage.activeProfile(context) }
         val raw = RustPublicServices.projectTeamDotContext(context, JSONObject()
@@ -61,6 +63,8 @@ internal object RustTeamDotContext {
             .put("publicDiscussion", publicDiscussion)
             .put("allowSilentPass", allowSilentPass)
             .put("taskOwner", taskOwner)
+            .put("chatStyle", chatStyle?.name)
+            .put("discussionPace", discussionPace?.name)
             .put("memberRole", JSONObject()
                 .put("name", member.displayName)
                 .put("handle", member.mentionHandle)

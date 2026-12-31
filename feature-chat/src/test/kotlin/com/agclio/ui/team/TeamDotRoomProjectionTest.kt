@@ -8,6 +8,17 @@ class TeamDotRoomProjectionTest {
     private fun group(id: String, title: String) =
         TeamDotThreadMeta(id, title, 0L, 0L, mode = TeamDotMode.GROUP_CHAT)
 
+    @Test fun discussionPaceBelongsToRoomAndLegacyGlobalValueIsPreserved() {
+        val a = TeamDotConfig(activeRoomProfileId = "a", autonomousChatPace = AutonomousChatPace.LIVELY,
+            roomProfiles = mapOf("b" to TeamDotRoomProfile(autonomousChatPace = AutonomousChatPace.QUIET)))
+        assertEquals(AutonomousChatPace.LIVELY, a.forRoomProjection(group("a", "A")).autonomousChatPace)
+        assertEquals(AutonomousChatPace.QUIET, a.forRoomProjection(group("b", "B")).autonomousChatPace)
+        assertEquals(AutonomousChatPace.BALANCED, a.forRoomProjection(group("fresh", "Fresh")).autonomousChatPace)
+        val legacy = savedDiscussionPace(org.json.JSONObject().put("autonomousChatPace", "LIVELY"), AutonomousChatPace.BALANCED)
+        assertEquals(AutonomousChatPace.LIVELY, savedDiscussionPace(org.json.JSONObject(), legacy))
+        assertEquals(AutonomousChatPace.QUIET, savedDiscussionPace(org.json.JSONObject().put("autonomousChatPace", "QUIET"), legacy))
+    }
+
     @Test fun nextRoomNeverBorrowsPreviousGroupProfileBeforeActivation() {
         val a = TeamDotConfig(activeRoomProfileId = "a", groupName = "Team A",
             groupAnnouncement = "A announcement",

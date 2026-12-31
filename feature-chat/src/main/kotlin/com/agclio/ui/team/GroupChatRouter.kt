@@ -466,6 +466,8 @@ internal class GroupChatRouter(
             responsibleMembers = responsibleMembers,
             handedOffWork = handedOffWork,
             confirmedContext = runtime.dotGroup.confirmedContext(roomId, member.memberId),
+            chatStyle = config.dotChatStyle.takeIf { config.dotWorkProfile == DotWorkProfile.PURE_CHAT && config.dotBuiltInEnabled },
+            discussionPace = config.autonomousChatPace.takeIf { config.dotWorkProfile == DotWorkProfile.PURE_CHAT && policy == GroupRoutingPolicy.AUTONOMOUS },
             handles = if (publicDiscussion) config.groupMembers.associate { it.memberId to it.mentionHandle } else emptyMap(),
         ) ?: return null
         val header = buildDotGroupSystemHeader(config, member, peerList, policy, projection.effort == "high")
@@ -745,7 +747,8 @@ internal class GroupChatRouter(
                             suppressFiller = config.dotWorkProfile == DotWorkProfile.PURE_CHAT && policy == GroupRoutingPolicy.AUTONOMOUS,
                             workHandoff = config.dotWorkProfile == DotWorkProfile.WORK,
                         )
-                        val repeatsPublishedText = policy == GroupRoutingPolicy.AUTONOMOUS && publicDiscussion && allowSilentPass &&
+                        // Identical short reactions from different chat participants are not duplicate native messages.
+                        val repeatsPublishedText = config.dotWorkProfile == DotWorkProfile.WORK && policy == GroupRoutingPolicy.AUTONOMOUS && publicDiscussion && allowSilentPass &&
                             parsed.visibleText in groupContext.publishedTexts
                         if ((parsed.silent || repeatsPublishedText) && latestTools.isEmpty()) {
                             nativeMessages.discardFinal()

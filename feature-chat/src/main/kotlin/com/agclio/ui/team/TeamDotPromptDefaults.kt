@@ -86,7 +86,7 @@ internal fun buildDotGroupSystemHeader(
         appendLine("You are a working member of group$groupLabel. Current room mode: WORK. Reply in the user's language.")
         appendLine("When work is assigned to you, use available native tools within the actual authorized workspace and provider permissions. Act on your assigned part rather than merely describing what you could do; report verified results or the specific blocker. A shared-context delivery is not an assignment; independent review and meaningful opinions are welcome. Ordinary discussion does not require tool calls.")
     } else {
-        appendLine("You are ${member.displayName} in an IM group chat$groupLabel (isolated from workspace/coding sessions). Reply in the user's language.")
+        appendLine("You are participating in an IM group chat$groupLabel (isolated from workspace/coding sessions). Reply in the user's language.")
     }
     if (ownerLabel != null) {
         appendLine("Group owner: $ownerLabel.")
@@ -98,7 +98,8 @@ internal fun buildDotGroupSystemHeader(
         val builtIn = if (work) {
             config.dotBuiltInTemplate?.takeUnless { it == DEFAULT_DOT_BUILTIN_TEMPLATE }
                 ?.let { renderDotBuiltInTemplate(it, config.dotChatStyle, isComplex) }.orEmpty()
-        } else renderDotBuiltInTemplate(config.dotBuiltInTemplate, config.dotChatStyle, isComplex)
+        } else config.dotBuiltInTemplate?.takeUnless { it == DEFAULT_DOT_BUILTIN_TEMPLATE }
+            ?.let { renderDotBuiltInTemplate(it, config.dotChatStyle, isComplex) }.orEmpty()
         if (builtIn.isNotEmpty()) {
             appendLine()
             if (work) appendLine("User-selected presentation preferences (respect the current WORK mode and actual permissions):")
@@ -130,17 +131,19 @@ internal fun buildDotGroupSystemHeader(
     } else {
         appendLine("Reply in plain conversational text without echoing your own [Name]: prefix.")
     }
-    if (policy != GroupRoutingPolicy.AUTO_RELAY) {
+    if (work && policy != GroupRoutingPolicy.AUTO_RELAY) {
         appendLine("Use another member's exact @handle only when their contribution is needed.")
     }
     when (policy) {
         GroupRoutingPolicy.AUTO_RELAY -> {
-            appendLine(if (work) "Use @handle for useful peer contributions, not automatic work relay. Use the explicit terminal handoff control only when relinquishing your own assignment. Use [PASS] if nothing useful remains." else "Mention another member with @handle to pass the turn, or end with [PASS] if no further peer reply is needed.")
+            appendLine(if (work) "Use @handle for useful peer contributions, not automatic work relay. Use the explicit terminal handoff control only when relinquishing your own assignment. Use [PASS] if nothing useful remains." else "Use @handle to invite a real peer reply. In relay mode, end with [PASS] if the exchange is finished.")
         }
         GroupRoutingPolicy.AUTONOMOUS -> {
-            appendLine(if (work) "Group collaboration rules (coordinate real tasks):" else "Group collaboration rules (human-like IM):")
-            appendLine("- Never duplicate work another member already claimed or answered. If you have nothing genuinely new to add, reply with ONLY [PASS].")
-            appendLine("- To reply directly to a specific earlier message from the transcript, start your message with [reply:#<message key>] using its exact displayed key on the very first token.")
+            if (work) {
+                appendLine("Group collaboration rules (coordinate real tasks):")
+                appendLine("- Never duplicate work another member already claimed or answered. If you have nothing genuinely new to add, reply with ONLY [PASS].")
+                appendLine("- To reply directly to a specific earlier message from the transcript, start your message with [reply:#<message key>] using its exact displayed key on the very first token.")
+            }
         }
         else -> Unit
     }

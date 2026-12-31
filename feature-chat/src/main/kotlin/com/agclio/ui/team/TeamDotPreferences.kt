@@ -26,6 +26,7 @@ internal data class TeamDotRoomProfile(
     val groupFiles: List<TeamDotGroupFile> = emptyList(),
     val groupMembers: List<GroupMemberConfig> = emptyList(),
     val groupRoutingPolicy: GroupRoutingPolicy = GroupRoutingPolicy.ROUND_ROBIN,
+    val autonomousChatPace: AutonomousChatPace = AutonomousChatPace.BALANCED,
     val workAdministrator: GroupAdministratorRef? = null,
     val dotWorkProfile: DotWorkProfile = DotWorkProfile.PURE_CHAT,
 )
@@ -80,9 +81,13 @@ internal fun TeamDotConfig.forRoomProjection(thread: TeamDotThreadMeta?): TeamDo
         groupAnnouncement = room.groupAnnouncement, groupAnnouncementUpdatedAtMs = room.groupAnnouncementUpdatedAtMs,
         pinnedMessages = room.pinnedMessages, groupFiles = room.groupFiles, groupMembers = room.groupMembers,
         groupRoutingPolicy = room.groupRoutingPolicy, dotWorkProfile = room.dotWorkProfile,
+        autonomousChatPace = room.autonomousChatPace,
         workAdministrator = room.workAdministrator.validFor(room.groupMembers),
     )
 }
+
+internal fun savedDiscussionPace(value: JSONObject, fallback: AutonomousChatPace): AutonomousChatPace =
+    AutonomousChatPace.entries.firstOrNull { it.name == value.optString("autonomousChatPace") } ?: fallback
 
 internal class TeamDotPreferences private constructor(appContext: Context) {
     private val dir = File(appContext.filesDir, "team_dot")
@@ -115,6 +120,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
         groupFiles = cfg.groupFiles,
         groupMembers = cfg.groupMembers,
         groupRoutingPolicy = cfg.groupRoutingPolicy,
+        autonomousChatPace = cfg.autonomousChatPace,
         workAdministrator = cfg.workAdministrator.validFor(cfg.groupMembers),
         dotWorkProfile = cfg.dotWorkProfile,
     )
@@ -168,6 +174,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
             groupFiles = target.groupFiles,
             groupMembers = target.groupMembers,
             groupRoutingPolicy = target.groupRoutingPolicy,
+            autonomousChatPace = target.autonomousChatPace,
             workAdministrator = target.workAdministrator.validFor(target.groupMembers),
             dotWorkProfile = target.dotWorkProfile,
         )
@@ -433,6 +440,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
 
     internal fun loadFromDisk(obj: JSONObject?): TeamDotConfig {
         if (obj == null) return TeamDotConfig()
+        val legacyPace = savedDiscussionPace(obj, AutonomousChatPace.BALANCED)
         fun parseMembers(arr: JSONArray?, presetId: String): List<GroupMemberConfig> = buildList {
             if (arr == null) return@buildList
             for (i in 0 until minOf(arr.length(), MAX_GROUP_MEMBERS)) {
@@ -478,6 +486,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                     groupAnnouncementUpdatedAtMs = pObj.optLong("groupAnnouncementUpdatedAtMs", 0L),
                     groupMembers = parseMembers(pObj.optJSONArray("groupMembers"), pObj.optString("groupPresetId", "").trim()),
                     workAdministrator = decodeGroupAdministrator(pObj),
+                    autonomousChatPace = savedDiscussionPace(pObj, legacyPace),
                     groupRoutingPolicy = pObj.optString("groupRoutingPolicy", "").let { raw ->
                         runCatching { GroupRoutingPolicy.valueOf(raw) }.getOrDefault(GroupRoutingPolicy.ROUND_ROBIN)
                     },
@@ -528,9 +537,8 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                     runCatching { GroupRoutingPolicy.valueOf(raw) }.getOrDefault(GroupRoutingPolicy.ROUND_ROBIN)
                 },
                 maxRelayRounds = obj.optInt("maxRelayRounds", 3).coerceIn(3, 5),
-                autonomousChatPace = AutonomousChatPace.entries.firstOrNull {
-                    it.name == obj.optString("autonomousChatPace")
-                } ?: AutonomousChatPace.BALANCED,
+                autonomousChatPace = parsedRoomProfiles[obj.optString("activeRoomProfileId").trim()]?.autonomousChatPace
+                    ?: legacyPace,
                 dotWorkProfile = obj.optString("dotWorkProfile", "").let { raw ->
                     runCatching { DotWorkProfile.valueOf(raw) }.getOrDefault(DotWorkProfile.PURE_CHAT)
                 },
@@ -592,6 +600,7 @@ internal class TeamDotPreferences private constructor(appContext: Context) {
                                 if (rp.groupAnnouncement.isNotBlank()) put("groupAnnouncement", rp.groupAnnouncement.take(MAX_GROUP_ANNOUNCEMENT_CHARS))
                                 if (rp.groupAnnouncementUpdatedAtMs > 0L) put("groupAnnouncementUpdatedAtMs", rp.groupAnnouncementUpdatedAtMs)
                                 put("groupRoutingPolicy", rp.groupRoutingPolicy.name)
+                                put("autonomousChatPace", rp.autonomousChatPace.name)
                                 rp.workAdministrator.validFor(rp.groupMembers)?.let { put("workAdministrator", it.toJson()) }
                                 put("dotWorkProfile", rp.dotWorkProfile.name)
                                 put("groupMembers", encodeMembersArray(rp.groupMembers))
