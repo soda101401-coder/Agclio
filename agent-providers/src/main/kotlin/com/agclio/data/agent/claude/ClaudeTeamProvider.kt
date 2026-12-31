@@ -3,6 +3,10 @@ package com.agclio.data.agent.claude
 import com.agclio.data.agent.AgentPreferences
 import com.agclio.data.agent.acp.AcpPreferences
 import com.agclio.data.agent.team.DotTurnObserver
+import com.agclio.data.agent.team.DotNativeAssistantUpdates
+import com.agclio.data.agent.team.DotNativeAssistantObservations
+import com.agclio.data.agent.team.claudePublicAssistantRows
+import kotlinx.coroutines.currentCoroutineContext
 import com.agclio.data.agent.team.NativeTeamChild
 import com.agclio.data.agent.team.TeamNativeOwner
 import com.agclio.data.agent.team.NativeTeamOutcome
@@ -358,6 +362,9 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
                 val before = initial.messages.associate { it.id to it.text }
                 val baselineTurnId = (receiptOf(initial)?.get("turnId") as? JsonPrimitive)?.contentOrNull
                 var lastAssistantText = ""
+                var lastFallback = ""
+                val nativeUpdates = currentCoroutineContext()[DotNativeAssistantUpdates]
+                val nativeObservations = DotNativeAssistantObservations()
                 feed.observe(begin = enqueue?.let { once ->
                     suspend { if (once()) null else failure("Failed to send prompt to Claude child.") }
                 }) consume@ { frame ->
@@ -375,13 +382,21 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
                     val turnId = (receipt?.get("turnId") as? JsonPrimitive)?.contentOrNull
                     val terminal = receipt != null && !turnId.isNullOrBlank() && turnId != baselineTurnId
                     frame.project(terminal)
-                    val changedText = snapshot.messages
-                        .filter { it.role == "assistant" && before[it.id] != it.text }
-                        .joinToString("\n") { it.text }
-                        .trim()
-                    if (changedText.isNotBlank() && changedText != lastAssistantText) {
-                        lastAssistantText = changedText
-                        onText(changedText)
+                    if (nativeUpdates != null) {
+                        val rows = claudePublicAssistantRows(snapshot, before)
+                        val projected = nativeObservations.project(snapshot, rows, terminal, rows.joinToString("\n") { it.text })
+                        projected.changes.forEach { nativeUpdates.publish(it) }
+                        projected.fallback?.let { if (it != lastFallback) { lastFallback = it; onText(it) } }
+                        if (projected.summary.isNotBlank()) lastAssistantText = projected.summary
+                    } else {
+                        val changedText = snapshot.messages
+                            .filter { it.role == "assistant" && before[it.id] != it.text }
+                            .joinToString("\n") { it.text }
+                            .trim()
+                        if (changedText.isNotBlank() && changedText != lastAssistantText) {
+                            lastAssistantText = changedText
+                            onText(changedText)
+                        }
                     }
                     when (snapshot.runState.phase) {
                         RunPhase.RUNNING -> update(TeamSessionStatus.RUNNING)
@@ -397,8 +412,8 @@ internal class ClaudeTeamProvider(private val app: Application, private val curr
                     if (terminal) {
                         lastObserved = snapshot
                         val receiptStatus = (receipt["status"] as? JsonPrimitive)?.contentOrNull
-                        val summary = (receipt["summary"] as? JsonPrimitive)?.contentOrNull
-                            ?.takeIf { it.isNotBlank() }
+                        val summary = lastAssistantText.takeIf { nativeUpdates != null && it.isNotBlank() }
+                            ?: (receipt["summary"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
                             ?: lastAssistantText.ifBlank { snapshot.runState.error.orEmpty() }
                         val status = when {
                             canceled -> TeamSessionStatus.CANCELLED

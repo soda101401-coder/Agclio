@@ -133,7 +133,11 @@ internal class DotNativeAssistantObservations {
         val updates = changes(snapshot, reliable.map { item ->
             DotNativeAssistantMessage(snapshot.key.conversationId, item.turnId ?: turnId.orEmpty(), item.id,
                 item.text, item.streaming, item.id == final?.id, snapshot.key.profile, snapshot.key.provider.wire,
-                publicIntermediate = snapshot.key.provider.wire == "agy" && (item.meta as? JsonObject)?.get("notifyUser") == JsonPrimitive(true))
+                publicIntermediate = when (snapshot.key.provider.wire) {
+                    "agy" -> (item.meta as? JsonObject)?.get("notifyUser") == JsonPrimitive(true)
+                    "claude" -> (item.meta as? JsonObject)?.get("claudePublicIntermediate") == JsonPrimitive(true)
+                    else -> false
+                })
         }, withdrawAttempts = snapshot.key.provider.wire == "dsh")
         val fallback = if (reliable.isEmpty() && published.isEmpty()) legacyText
             else candidates.filter { it.id !in reliableIds }.joinToString(separator) { it.text }
@@ -151,11 +155,23 @@ internal fun reliableNativeAssistant(provider: String, message: SessionMessage):
         "acp" -> message.turnId != null && message.id != "acp-live" && message.id != "acp-live-${message.turnId}"
         "agy" -> meta?.get("notifyUser") == JsonPrimitive(true) && message.stepIndex() != null
         "opencode" -> meta.text("nativeMessageId") == message.id
+        "claude" -> meta?.get("claudeNativeAssistant") == JsonPrimitive(true) &&
+            meta.text("nativeMessageId") == message.id
         "dsh" -> message.turnId != null && message.id.startsWith("dsh-reply-${message.turnId}-") &&
             (meta.text("dshAttempt") != null || meta.text("type") in setOf("assistant/message", "message/assistant"))
         else -> false
     }
 }
+
+/** Native Claude SDK emits the complete assistant envelope during a multi-tool
+ * turn. Stream frame UUIDs and subagent content are not public message IDs. */
+internal fun claudePublicAssistantRows(snapshot: SessionSnapshot, before: Map<String, String>): List<SessionMessage> =
+    snapshot.messages.filter { row ->
+        val meta = row.meta as? JsonObject
+        row.role == "assistant" && !row.streaming && meta?.get("claudeNativeAssistant") == JsonPrimitive(true) &&
+            meta.text("parentToolUseId") == null && meta.text("parent_tool_use_id") == null &&
+            (row.id !in before || (!reliableNativeAssistant("claude", row) && before[row.id] != row.text))
+    }.map { row -> row.copy(turnId = (row.meta as? JsonObject).text("nativeTurnId")) }
 
 private fun agyObservedRows(snapshot: SessionSnapshot, baseline: SessionSnapshot, turnId: String?, terminal: Boolean): List<SessionMessage> {
     val messages = snapshot.messages

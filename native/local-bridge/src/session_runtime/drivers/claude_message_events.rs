@@ -237,6 +237,21 @@ pub(super) fn project_assistant_message(store: &ClaudeEventStore<'_>, key: &Sess
     }
     let mut meta = Value::Null;
     attach_parent_meta(&mut meta, parent_id);
+    // Only the native full assistant envelope proves a public message boundary.
+    // The stream_event UUID denotes a transport frame, not a public message.
+    if parent_id.is_none() {
+        let obj = ensure_meta_object(&mut meta);
+        obj.insert("claudeNativeAssistant".to_owned(), json!(true));
+        if let Some(native_id) = msg["id"].as_str().filter(|id| !id.is_empty()) {
+            obj.insert("nativeMessageId".to_owned(), json!(native_id));
+        }
+        if let Some(turn) = existing_snapshot.as_ref().and_then(|snap| snap.run_state.active_turn_id.as_deref()) {
+            obj.insert("nativeTurnId".to_owned(), json!(turn));
+        }
+        if msg["stop_reason"] == "tool_use" || !tools.is_empty() {
+            obj.insert("claudePublicIntermediate".to_owned(), json!(true));
+        }
+    }
     let attachments=extract_native_attachments(store,key,&msg["content"]);
     if !attachments.is_empty(){ensure_meta_object(&mut meta).insert("attachments".to_owned(),json!(attachments));}
     if let Some(model) = msg["model"].as_str().filter(|s| !s.is_empty() && *s != "<synthetic>") {

@@ -426,3 +426,24 @@ fn native_priority_lifecycle_owns_current_running_prompt() {
     project_claude_stream_event(&store,&key,&json!({"type":"result","is_error":false,"user_message_uuids":["new"]}));
     assert_eq!(store.snapshot(&key).unwrap().run_state.phase, RunPhase::Idle);
 }
+
+
+#[test]
+fn only_native_root_assistant_envelopes_establish_public_message_boundaries() {
+    let store=SessionStore::new();
+    let key=SessionKey::validated("default",ProviderId::Claude,"public").unwrap();
+    store.apply_delta(&key,SessionDelta::RunStateChanged{run_state:RunState{phase:RunPhase::Running,active_turn_id:Some("turn".into()),..Default::default()}});
+    project_claude_stream_event(&store,&key,&json!({"type":"stream_event","uuid":"transport-frame","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"token"}}}));
+    for (id, parent, stop) in [("a",Value::Null,"tool_use"),("b",Value::Null,"end_turn"),("child",json!("tool"),"tool_use")] {
+        project_claude_stream_event(&store,&key,&json!({"type":"assistant","parent_tool_use_id":parent,"message":{"id":id,"stop_reason":stop,"content":[{"type":"text","text":id}]}}));
+    }
+    let snap=store.snapshot(&key).unwrap();
+    let row=|id:&str|snap.messages.iter().find(|m|m.id==id).unwrap();
+    assert!(row("transport-frame").meta["nativeMessageId"].is_null());
+    assert!(row("child").meta["claudeNativeAssistant"].is_null());
+    assert_eq!(row("a").meta["nativeMessageId"],"a");
+    assert_eq!(row("a").meta["nativeTurnId"],"turn");
+    assert_eq!(row("a").meta["claudePublicIntermediate"],true);
+    assert_eq!(row("b").meta["nativeMessageId"],"b");
+    assert!(row("b").meta["claudePublicIntermediate"].is_null());
+}

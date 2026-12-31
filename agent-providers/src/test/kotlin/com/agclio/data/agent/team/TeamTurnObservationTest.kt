@@ -11,6 +11,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TeamTurnObservationTest {
@@ -170,6 +171,38 @@ class TeamTurnObservationTest {
         assertEquals(false, op.changes.single().publicIntermediate)
         assertEquals("part text", op.fallback)
         assertEquals("native", op.summary)
+    }
+
+    @Test fun claudeNativeMessagesSplitSameTurnButTransportFramesAndChildrenDoNot() {
+        val obs = DotNativeAssistantObservations()
+        fun native(id: String, text: String, intermediate: Boolean = false) =
+            SessionMessage(id = id, role = "assistant", text = text, meta = buildJsonObject {
+                put("claudeNativeAssistant", true); put("nativeMessageId", id); put("nativeTurnId", "turn")
+                if (intermediate) put("claudePublicIntermediate", true)
+            })
+        val old = native("old", "old answer")
+        val a = native("a", "checking files", true)
+        val b = native("b", "I saw your correction", true)
+        val c = native("c", "finished")
+        val token = SessionMessage(id = "stream-event-uuid", role = "assistant", text = "partial token", streaming = true)
+        val child = native("child", "private child", true).copy(meta = buildJsonObject {
+            put("claudeNativeAssistant", true); put("nativeMessageId", "child"); put("parentToolUseId", "tool")
+        })
+        fun project(revision: Long, terminal: Boolean, vararg extra: SessionMessage): DotNativeTextProjection {
+            val snap = snapshot(ProviderId.CLAUDE, listOf(old, token, child) + extra).copy(revision = revision)
+            val rows = claudePublicAssistantRows(snap, mapOf("old" to old.text))
+            return obs.project(snap, rows, terminal, rows.joinToString("\n") { it.text })
+        }
+        assertEquals(listOf("a"), project(1, false, a).changes.map { it.itemId })
+        val second = project(2, false, a, b)
+        assertEquals(listOf("b"), second.changes.map { it.itemId })
+        assertTrue(second.changes.single().publicIntermediate)
+        assertEquals("", second.fallback)
+        val finished = project(3, true, a, b, c)
+        assertEquals(listOf("c"), finished.changes.map { it.itemId })
+        assertTrue(finished.changes.single().terminalReply)
+        assertEquals("finished", finished.summary)
+        assertEquals(emptyList<DotNativeAssistantMessage>(), project(3, true, a, b, c).changes)
     }
 
     @Test fun dshOnlyWithdrawsAbandonedLiveAttemptAndKeepsCommittedIdentity() {
