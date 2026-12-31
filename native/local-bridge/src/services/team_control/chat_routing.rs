@@ -149,15 +149,21 @@ pub(super) struct WaveReply {
 
 impl WaveProgress {
     pub(super) fn begin(request: Request, pace: Pace, active_work_owner: Option<&str>) -> Option<(Self,Value)> {
-        let Request::Wave{members,max_relay_rounds,pure_chat,..}=&request else{return None};
+        let Request::Wave{members,max_relay_rounds,pure_chat,policy,..}=&request else{return None};
         let planned=plan_with_owner(&request,active_work_owner);
         let shape=planned.shape;
         let max_rounds=planned.max_rounds.unwrap_or(1).max(1) as u32;
         // All policies may have an explicit peer handoff. Only relay may
         // automatically continue within its existing user-configured cap.
         let may_continue=(!*pure_chat||shape!=Shape::Relay||max_rounds>1)&&!planned.targets.is_empty();
+        let cap=(*max_relay_rounds).clamp(3,5) as usize;
+        // Pace affects only additional explicit peer follow-ups in Autonomous
+        // casual chat; every initial recipient still gets the user's message.
+        let peer_budget=if *pure_chat && *policy==Policy::Autonomous {
+            match pace {Pace::Quiet=>1,Pace::Balanced=>2,Pace::Lively=>cap}
+        } else {cap};
         let progress=Self{members:members.clone(),shape,pace,step:0,max_rounds,
-            peer_budget:(*max_relay_rounds).clamp(3,5) as usize,
+            peer_budget,
             speaker:planned.targets.first().map(|s|(*s).to_owned()),
             responders:planned.targets.iter().map(|s|(*s).to_owned()).collect(),
             current_members:planned.deliveries.iter().map(|s|(*s).to_owned()).collect(),
@@ -183,8 +189,9 @@ impl WaveProgress {
     /// Work assignments and useful public observations are distinct. Only a
     /// native-confirmed assigned member may hand off a new portion of the work.
     pub(super) fn can_contribute(&self, member: &str) -> bool {
-        if self.work_mode { self.current_members.iter().any(|id| id == member) }
-        else { self.is_responder(member) }
+        // A real published native reply from any delivered member may address
+        // its peers. Assignment eligibility remains separate and WORK-only.
+        self.current_members.iter().any(|id| id == member)
     }
     pub(super) fn work_owner(&self) -> Option<&str> {
         if self.work_mode && self.responders.len()==1 {self.responders.first().map(String::as_str)} else {None}
@@ -245,12 +252,20 @@ impl WaveProgress {
             let request=Request::Relay{members:self.members.clone(),text:reply.text.clone(),speaker:speaker.to_owned()};
             next=plan(&request).targets.into_iter().filter(|target|!already_delivered(&reply.member_id,target,&reply.text)).map(str::to_owned).collect();
         }
+        if !self.work_mode {
+            // This is a budget for additional native calls, not for first-wave
+            // opinions. No general fan-out is added; an explicit @ (or the
+            // user's selected relay policy) is still required for continuation.
+            next.truncate(self.peer_budget);
+            self.peer_budget=self.peer_budget.saturating_sub(next.len());
+        }
         if next.is_empty(){return None}
         self.step+=1;
         self.current_members=next.clone();
         self.speaker=next.first().cloned();
         self.responders=if self.work_mode {handoff.iter().map(|(_,target,_)|target.clone()).collect()} else {next.clone()};
-        self.may_continue=(self.work_mode||self.shape==Shape::Relay)&&self.step+1<self.max_rounds;
+        self.may_continue=if self.work_mode {self.step+1<self.max_rounds}
+            else {self.peer_budget>0&&(self.shape!=Shape::Relay||self.step+1<self.max_rounds)};
         let mut batch=self.batch(&self.responders,true);
         if let Some((source,target,text))=handoff {
             batch["handoff"]=json!({"from":source,"to":target,"text":text});
@@ -603,6 +618,46 @@ mod tests {
             assert_eq!(selected["deliveries"].as_array().unwrap().len(),5);
         }
         assert_eq!(choose(wave("你好！","AUTONOMOUS"))["targets"].as_array().unwrap().len(),4);
+    }
+
+    #[test]
+    fn pure_chat_peer_reply_is_allowed_from_a_verified_non_primary_delivery() {
+        let make = || WaveProgress::begin(serde_json::from_value(wave("@mod what do you think?", "AUTONOMOUS")).unwrap(), Pace::Balanced, None).unwrap();
+        let (mut progress, initial) = make();
+        assert_eq!(initial["targets"], json!(["mod"]));
+        let mut reply=WaveReply { member_id:"active".into(), attempt_id:initial["attempts"]["active"].as_str().unwrap().into(),
+            text:"@third I disagree for a different reason".into(), stop:false, silent:false, handoff_to:None };
+        let next=progress.advance(&[&reply],false,|_,_,_|false).unwrap();
+        assert_eq!(next["deliveries"],json!(["third"]));
+        assert_eq!(next["targets"],json!(["third"]));
+        let (mut progress,_) = make();
+        assert!(progress.advance(&[&reply],true,|_,_,_|false).is_none());
+        let (mut progress,_) = make();
+        assert!(progress.advance(&[&reply],false,|_,_,_|true).is_none());
+        let (mut progress,_) = make();
+        reply.attempt_id="foreign".into();
+        assert!(progress.advance(&[&reply],false,|_,_,_|false).is_none());
+    }
+
+    #[test]
+    fn pure_chat_pace_bounds_only_peer_followups_not_initial_deliveries() {
+        for (pace, limit) in [(Pace::Quiet,1),(Pace::Balanced,2),(Pace::Lively,5)] {
+            let (mut progress, initial)=WaveProgress::begin(serde_json::from_value(wave("@mod what do you think?", "AUTONOMOUS")).unwrap(),pace,None).unwrap();
+            assert_eq!(initial["deliveries"].as_array().unwrap().len(),5);
+            let reply=WaveReply { member_id:"mod".into(), attempt_id:initial["attempts"]["mod"].as_str().unwrap().into(),
+                text:"@active @third @fourth @静默 different views?".into(),stop:false,silent:false,handoff_to:None };
+            let next=progress.advance(&[&reply],false,|_,_,_|false).unwrap();
+            assert_eq!(next["deliveries"].as_array().unwrap().len(),limit.min(4));
+            if limit <= 4 { assert!(!progress.may_continue); }
+        }
+    }
+
+    #[test]
+    fn natural_chat_without_explicit_peer_address_never_auto_fans_out() {
+        let (mut progress, initial)=WaveProgress::begin(serde_json::from_value(wave("any thoughts?", "AUTONOMOUS")).unwrap(),Pace::Lively,None).unwrap();
+        let reply=WaveReply {member_id:"active".into(),attempt_id:initial["attempts"]["active"].as_str().unwrap().into(),
+            text:"I see that differently".into(),stop:false,silent:false,handoff_to:None};
+        assert!(progress.advance(&[&reply],false,|_,_,_|false).is_none());
     }
 
     #[test]
