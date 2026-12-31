@@ -24,12 +24,14 @@ import com.agclio.ui.designsystem.DsSectionHeader
 import com.agclio.ui.designsystem.DsSegmentOption
 import com.agclio.ui.designsystem.DsSlider
 import com.agclio.ui.designsystem.DsTextField
+import com.agclio.ui.designsystem.dsRadialGridEnter
 import com.agclio.ui.designsystem.dsReadableForeground
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -220,34 +222,43 @@ private fun AccentPalette(
     onAddCustomClick: () -> Unit
 ) {
     val touchSize = AgclioDesign.sizes.touchTarget
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-    ) {
-        AccentSwatch(
-            color = defaultColor,
-            label = defaultLabel,
-            isSelected = selectedSeed == null,
-            onClick = { onSelectSeed(null) }
-        )
-        presets.forEach { argb ->
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val spacing = AgclioDesign.spacing.xs
+        val columns = ((maxWidth + spacing) / (touchSize + spacing)).toInt().coerceAtLeast(1)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+        ) {
+            val totalSwatches = presets.size + 2
             AccentSwatch(
-                color = Color(argb),
-                label = formatAccentHex(argb),
-                isSelected = selectedSeed == argb,
-                onClick = { onSelectSeed(argb) },
-                onLongClick = if (argb !in DefaultAccentSeedPresets) {
-                    { onRemovePreset(argb) }
-                } else null
+                color = defaultColor,
+                label = defaultLabel,
+                isSelected = selectedSeed == null,
+                onClick = { onSelectSeed(null) },
+                modifier = Modifier.dsRadialGridEnter(index = 0, columns = columns, totalCount = totalSwatches),
+            )
+            presets.forEachIndexed { idx, argb ->
+                AccentSwatch(
+                    color = Color(argb),
+                    label = formatAccentHex(argb),
+                    isSelected = selectedSeed == argb,
+                    onClick = { onSelectSeed(argb) },
+                    onLongClick = if (argb !in DefaultAccentSeedPresets) {
+                        { onRemovePreset(argb) }
+                    } else null,
+                    modifier = Modifier.dsRadialGridEnter(index = idx + 1, columns = columns, totalCount = totalSwatches),
+                )
+            }
+            DsIconButton(
+                icon = DsRoundedIcons.Add,
+                label = stringResource(R.string.prism_accent_custom_btn),
+                onClick = onAddCustomClick,
+                modifier = Modifier
+                    .size(touchSize)
+                    .dsRadialGridEnter(index = presets.size + 1, columns = columns, totalCount = totalSwatches),
             )
         }
-        DsIconButton(
-            icon = DsRoundedIcons.Add,
-            label = stringResource(R.string.prism_accent_custom_btn),
-            onClick = onAddCustomClick,
-            modifier = Modifier.size(touchSize)
-        )
     }
 }
 
@@ -257,7 +268,8 @@ private fun AccentSwatch(
     label: String,
     isSelected: Boolean,
     onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null
+    onLongClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     val ringColor = dsReadableForeground(
         MaterialTheme.colorScheme.surface,
@@ -265,7 +277,7 @@ private fun AccentSwatch(
         minimum = 3f
     )
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(AgclioDesign.sizes.touchTarget)
             .clip(CircleShape)
             .semantics {

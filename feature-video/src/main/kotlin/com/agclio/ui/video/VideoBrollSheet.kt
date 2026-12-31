@@ -63,6 +63,7 @@ import com.agclio.ui.designsystem.DsSnapBottomSheet
 import com.agclio.ui.designsystem.DsSquircleShape
 import com.agclio.ui.designsystem.DsTopBarIconButton
 import com.agclio.ui.designsystem.dsGroupedCardColor
+import com.agclio.ui.designsystem.dsRadialGridEnter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -244,20 +245,29 @@ internal fun VideoBrollSheet(
                         )
                     } else {
                         val rows = items.chunked(2)
+                        val brollWaveKey = items.firstOrNull()?.assetId
                         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                            rows.forEach { rowItems ->
+                            rows.forEachIndexed { rowIdx, rowItems ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                                 ) {
-                                    rowItems.forEach { item ->
+                                    rowItems.forEachIndexed { colIdx, item ->
+                                        val flatIndex = rowIdx * 2 + colIdx
                                         BrollGridCard(
                                             item = item,
                                             enabled = !isInserting,
                                             onClick = {
                                                 onInsertBroll(item, placementMode == BrollPlacementMode.PIP_OVERLAY)
                                             },
-                                            modifier = Modifier.weight(1f),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .dsRadialGridEnter(
+                                                    index = flatIndex,
+                                                    columns = 2,
+                                                    totalCount = items.size,
+                                                    waveKey = brollWaveKey,
+                                                ),
                                         )
                                     }
                                     if (rowItems.size == 1) {

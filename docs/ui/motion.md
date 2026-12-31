@@ -29,7 +29,7 @@
 | M01 | 按压 | 三层按压体系（零重组、禁 Material 水波纹）：① **列表/设置行与全局默认**：`DsPressIndication`（`LocalIndication`）与 `Modifier.dsRowPressHighlight`（`DsPressFeedback.kt`），0ms 瞬时圆角中性高亮（默认 `radii.sm`，深白 `0.08` / 浅黑 `0.055`）、`170ms` 淡出，零缩放；② **纯字/纯图标操作**：`Modifier.dsOpacityPressFeedback`，0ms 压暗至 `TEXT_ICON_ALPHA = 0.36f` 并平滑恢复，零底色零缩放；③ **独立按钮/卡片/悬浮胶囊**：`DsTactileStretch`（`rememberDsTactileState` / `dsTactilePointer` / `dsTactileShell` / `dsTactileContent`）提供橡皮筋位移、面积保持拉伸、内容视差与触点柔光；单层控件用 `Modifier.pressScaleFeedback`（`CONTROL_SCALE = 0.985f`）；液态玻璃层按压收敛为纯高光与实时折射（`DsGlassInteraction` / `liquidGlassPress`）。`JELLY` 独立浮层与确认卡用 `dsElasticPress`。菜单滑选与长按预览用 `dsPressHighlightFill()`；触点柔光仅用黑白透明渐变，不取强调色；减少动效停用位移和缩放。 |
 | M02 | 选中与取消 | `selectionEnter/Exit`、`selectionSwap`、`dsAnimatedSelectionFill`；背景和勾选共用选中状态。 |
 | M03 | 展开与折叠 | 行内折叠用 `DsExpandableContent` 与 `AppMotion.disclosureRotation`（严禁用于折叠单选，边界见 [公共控件](components.md#基础控件-v1)）；顶栏「+」展开大卡片用 `DsTopBarExpandButton` + `DsTopBarExpandCard`（`topBarExpandCardEnter/Exit`、`Modifier.dsCollapsibleGap`、`LocalDsScrollToTop` 回顶；`BOUNCY`/`JELLY` 档托管双轴果冻图层与 `Modifier.dsCollapseRebound` 回弹）；侧边栏项目文件夹仅对「对话数 ≥ 2 且当前折叠」在底部露 1–2 层 `6dp` 薄边，展开时最近 3 条对话交错弹簧散开。 |
-| M04 | 胶囊与容器内容切换 | `capsuleContent`、`morphSwap` 与 `DsMorphingContent` / `DsSegmentedContent` / `DsNestedPopupContent`（无回弹 `SizeTransform` 同步变形与切换）；`searchBarSwitch`；`tickerSlide` 与 `DsRollingText`（公共前后缀静止、仅变更中段纵向滚动，支持 `alternateText` 宽锁与减少动效静态回退）。 |
+| M04 | 胶囊与容器内容切换 | `capsuleContent`、`morphSwap` / `scaleMorphSwap` 与 `DsMorphingContent` / `DsSegmentedContent`（支持 `SLIDE_MORPH` 与 `SCALE_MORPH` 两档无回弹 `SizeTransform` 同步变形切换）、`DsNestedPopupContent`、`Modifier.dsRadialGridEnter`（中心向外径向网格入场）；`searchBarSwitch`；`tickerSlide` 与 `DsRollingText`（公共前后缀静止、仅变更中段纵向滚动，支持 `alternateText` 宽锁与减少动效静态回退）。 |
 | M05 | 锚点菜单 | `DsAnchoredPopup` / `DsFluidPopupOverlayHost` / `DsAnchoredPopupMotion` / `DsAnchoredChoiceRow`；同窗共享 VSync 与 `LayerBackdrop`，按 `PopupMotionStyle` 驱动双轴错相缩放（`popoverScaleX/Y`、`popoverAlpha`、`popoverClosedScale`）或 `JELLY` 单容器变形；触发胶囊经 `dsCollapseRebound` / `dsJellyPopupRebound` 回弹；同一真实触发控件（包括 Dot 顶栏、输入区、聊天气泡及文件卡片）的锚点贯穿打开至退出落点，不在关闭时改为弹窗自身中心；仅本来无物理触发源的浮层可采用自身中心锚点。子页在 `onClosed` 后复位；三点菜单绑定 `DsPopupTriggerState` / `dsFluidPopupTrigger`，需另开面板的动作在 `onClosed` 后执行。 |
 | M06 | 紧凑浮层与底部面板 | `DsCompactPopoverMotion` / `DsFloatingPopover`（`popoverReveal` + `compactPopoverScaleX/Y`）；底部面板走 `AppMotion.Sheet`（`enterSpec`/`exitSpec`/`settleSpec`/`scrimAlpha`/`upwardOverdrag`），关闭回调一次，保留锚点与 IME。 |
 | M07 | 模态确认与内容弹窗 | `DsConfirmDialog` / `DsModalDialog`（`modalEnter/Exit` + `Springs.modalEnter`，按钮色变走 `AppMotion.Optical.colorTransition`）；保留原生窗口生命周期。 |
@@ -84,6 +84,17 @@ M17–M20 尺寸与周期见 [反馈与加载](feedback.md#反馈加载折叠与
 
 - 常驻全屏页、设置根页与全屏聊天历史共享 `rememberAppPredictiveBackProgress`；前景随手势横移并绕中心等比缩放（`1→0.965`），历史按抽屉起始侧退出。手势复用 `AppMotion.PageBackCurve`，松手速度由 `PageBackMotion` 映射；提交退场走 `AppMotion.Springs.predictiveBackCommit`（`IOS_PARALLAX` 走 `Ios27Motion.dragBackReleaseSpring`），取消走 `AppMotion.Springs.predictiveBackCancel`，系统确认后仅退出一次。
 - 设置子页由 Navigation 3 决定确认和复位；普通侧栏与 IDE 侧栏保留原生交互；减少动效时禁用预测缩放和位移。只测量参与预览的页面，绘制状态放 `draw`/`graphicsLayer` 内读取避免逐帧重组。
+
+### 焦层分层入场、主信息区形态切卡与中心径向展开（M04 扩展规范）
+
+用于全屏焦层打开、核心信息区切卡/步骤流转，以及贴纸/空镜/头像/色板等高密度视觉矩阵，**不改动任何着色器、模糊或 `DsLiquidGlass` 材质渲染**：
+
+- **全屏焦层分层入场（A 类，公共参数已定义、具体页面尚未接入）**：底层原页面保持静止（不缩放、不位移）；暗场/纯净背景原地快淡入（`AppMotion.Durations.FOCUS_OPTICAL_ENTER = 115ms`）；前景顶栏、主体卡片、底栏从最终位下方短距起跳，光学显影在前 `115ms` 完成，空间落位由临界阻尼物理弹簧 `AppMotion.Springs.focusLayerFloat`（`DampingRatioNoBouncy, stiffness = 220f`）无回弹缓停；关闭采用不对称干脆退场（`AppMotion.Durations.FOCUS_EXIT_DURATION = 165ms`）。
+- **主信息区轻盈形态切卡（B2，`DsMorphSwapStyle.SCALE_MORPH`）**：复用 `DsMorphingContent` / `DsSegmentedContent` + `AppMotion.Transitions.scaleMorphSwap`。入场以 `FOCUS_OPTICAL_ENTER` 光学淡入叠加 `AppMotion.Springs.centerContentMorph`（`0.92f→1f` 临界阻尼缩放）与 `AppMotion.Springs.centerContentOffset` 短距上浮（`+height/18`，限幅 `12..42px`），退出走 `STAGE_EXIT_FADE` + `0.96f` 轻缩，退场内容保留视觉但不再接收用户交互，并保持单次 `SizeTransform(clip = true)`。适用于引导页步骤切换、视频工作室文稿/分镜切换、草稿本地/云端切换、统计看板维度切换、一次性配对码显隐等低中频核心信息区。
+- **中心向外径向展开（B1，`Modifier.dsRadialGridEnter`）**：按网格单元到中心点的欧氏距离计算错峰延迟（每环 `RADIAL_RING_STEP_MS = 42ms`，硬上限 `RADIAL_MAX_STAGGER_MS = 180ms`），由 `AppMotion.Springs.radialCellReveal` 驱动并在 `graphicsLayer` Lambda 内读取 `alpha` 与 `0.62f→1f` 缩放（零重组、不阻塞点击）；单次入场最多对开头 16 个单元启用，头像懒网格仅对初始入场窗口内实际挂载的单元启用，已启动的单元不强行截断；色板依据真实容器宽度计算列数，`AgclioDesign.reducedMotion` 开启时立即静态直出。适用于视频贴纸/空镜网格、DOT 头像网格、外观强调色板、浏览器多标签概览与热力图矩阵。
+- **严格禁止落点红线**：
+  1. 严禁包裹任何 `AndroidView(WebView)`（如 `MermaidFullscreenDialog`、`RunScreen` / `DesignPreviewPanel` 的 Web/Flutter 预览、`VideoTrendBrowserSheet` 浏览器分支）、原生代码编辑器（`CodeEditorView`）、嵌入式终端（`LocalTerminalContent`）及视频实时解码预览画布/封面实时 `previewBitmap`。
+  2. 严禁用于高频聊天消息流气泡、`/` 斜杠指令逐字过滤、普通设置多级推入（`AppPageNavDisplay`）、滑块实时拖拽行，以及 `AppearanceMaterialSection` 材质切换区。
 
 ### 6. 热路径与验收
 

@@ -34,7 +34,9 @@ import com.agclio.ui.designsystem.DsSheetCardGroup
 import com.agclio.ui.designsystem.DsIconButton
 import com.agclio.ui.designsystem.DsInputDialog
 import com.agclio.ui.designsystem.DsRoundedIcons
+import com.agclio.ui.designsystem.DsMorphSwapStyle
 import com.agclio.ui.designsystem.DsSegmentOption
+import com.agclio.ui.designsystem.DsSegmentedContent
 import com.agclio.ui.designsystem.DsSettingsRow
 import com.agclio.ui.designsystem.DsSlidingSelector
 import com.agclio.ui.designsystem.DsSlidingSelectorSize
@@ -116,31 +118,39 @@ internal fun VideoDraftsSheet(
                 )
             }
 
-            if (activeTab == DraftsSheetTab.LOCAL) {
-                LocalDraftsList(
-                    sessions = sessions,
-                    activePlanId = activePlanId,
-                    isBusy = isBusy || isCloudSyncing,
-                    onOpenSession = {
-                        onOpenSession(it)
-                        onDismiss()
-                    },
-                    onUploadClick = { uploadingTarget = it },
-                    onRenameClick = { renamingTarget = it },
-                    onDeleteClick = { deletingTarget = it },
-                )
-            } else {
-                CloudDraftsList(
-                    cloudTarget = cloudTarget,
-                    remoteDrafts = remoteDrafts,
-                    isCloudSyncing = isCloudSyncing,
-                    onRefresh = onRefreshCloud,
-                    onRestore = { item ->
-                        if (item.encrypted) pendingEncryptedRestore = item
-                        else onRestoreFromCloud(item, charArrayOf())
-                    },
-                    onDelete = { deletingRemoteTarget = it },
-                )
+            DsSegmentedContent(
+                selected = activeTab,
+                indexOf = { it.ordinal },
+                style = DsMorphSwapStyle.SCALE_MORPH,
+                modifier = Modifier.fillMaxWidth(),
+                label = "video_drafts_sheet_tab",
+            ) { tab ->
+                if (tab == DraftsSheetTab.LOCAL) {
+                    LocalDraftsList(
+                        sessions = sessions,
+                        activePlanId = activePlanId,
+                        isBusy = isBusy || isCloudSyncing,
+                        onOpenSession = {
+                            onOpenSession(it)
+                            onDismiss()
+                        },
+                        onUploadClick = { uploadingTarget = it },
+                        onRenameClick = { renamingTarget = it },
+                        onDeleteClick = { deletingTarget = it },
+                    )
+                } else {
+                    CloudDraftsList(
+                        cloudTarget = cloudTarget,
+                        remoteDrafts = remoteDrafts,
+                        isCloudSyncing = isCloudSyncing,
+                        onRefresh = onRefreshCloud,
+                        onRestore = { item ->
+                            if (item.encrypted) pendingEncryptedRestore = item
+                            else onRestoreFromCloud(item, charArrayOf())
+                        },
+                        onDelete = { deletingRemoteTarget = it },
+                    )
+                }
             }
         }
     }

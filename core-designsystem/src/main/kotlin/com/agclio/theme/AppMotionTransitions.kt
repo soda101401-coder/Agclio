@@ -547,4 +547,60 @@ object AppMotionTransitions {
             sizeTransform = sizeTransform,
         )
     }
+
+    /**
+     * Center-focused content morph transition (Animation B2):
+     * Fast optical fade-in ([AppMotion.Durations.FOCUS_OPTICAL_ENTER]) paired with critically
+     * damped physical scale (`0.92f -> 1f`) + short upward float (`+height/18 -> 0`), and
+     * asymmetric snappy exit.
+     *
+     * Never wrap `AndroidView(WebView)`, live video preview stages, native editors, or terminals.
+     */
+    fun scaleMorphSwap(
+        reducedMotion: Boolean = false,
+    ): ContentTransform {
+        val sizeTransform = SizeTransform(clip = true) { _, _ ->
+            if (reducedMotion) snap()
+            else spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = 680f,
+                visibilityThreshold = androidx.compose.ui.unit.IntSize(1, 1),
+            )
+        }
+        if (reducedMotion) {
+            return ContentTransform(
+                targetContentEnter = EnterTransition.None,
+                initialContentExit = ExitTransition.None,
+                sizeTransform = sizeTransform,
+            )
+        }
+        val enter = fadeIn(
+            tween(
+                durationMillis = AppMotion.Durations.FOCUS_OPTICAL_ENTER,
+                easing = AppMotion.Easings.EmphasizedDecelerate,
+            )
+        ) + scaleIn(
+            initialScale = 0.92f,
+            animationSpec = AppMotion.Springs.centerContentMorph(reducedMotion = false),
+        ) + slideInVertically(
+            animationSpec = AppMotion.Springs.centerContentOffset(reducedMotion = false),
+        ) { (it / 18).coerceIn(12, 42) }
+        val exit = fadeOut(
+            tween(
+                durationMillis = AppMotion.Durations.STAGE_EXIT_FADE,
+                easing = AppMotion.Easings.EmphasizedAccelerate,
+            )
+        ) + scaleOut(
+            targetScale = 0.96f,
+            animationSpec = tween(
+                durationMillis = AppMotion.Durations.STAGE_EXIT_FADE,
+                easing = AppMotion.Easings.EmphasizedAccelerate,
+            ),
+        )
+        return ContentTransform(
+            targetContentEnter = enter,
+            initialContentExit = exit,
+            sizeTransform = sizeTransform,
+        )
+    }
 }

@@ -52,7 +52,9 @@ import com.agclio.core.video.CaptionPreset
 import com.agclio.core.video.CropFitMode
 import com.agclio.core.video.ShotEntryStatus
 import com.agclio.core.video.TokenKind
+import com.agclio.ui.designsystem.DsMorphSwapStyle
 import com.agclio.ui.designsystem.DsSegmentOption
+import com.agclio.ui.designsystem.DsSegmentedContent
 import com.agclio.ui.designsystem.DsSlidingSelector
 import com.agclio.ui.designsystem.DsSlidingSelectorSize
 import com.agclio.core.video.VideoBridgeClient
@@ -346,46 +348,56 @@ fun VideoStudioScreen(
                         size = DsSlidingSelectorSize.Slim,
                     )
 
-                    when (state.workspaceTab) {
-                        VideoStudioWorkspaceTab.TRANSCRIPT -> {
-                            VideoTranscriptPanel(
-                                plan = activePlan,
-                                filter = state.transcriptFilter,
-                                currentSourceMs = state.currentSourceMs,
-                                audioSkippedReason = state.audioSkippedReason,
-                                quotedTokenIds = state.quotedTokenIds,
-                                anchoredTokenIds = anchoredTokenIds,
-                                onFilterChange = controller::setTranscriptFilter,
-                                onTokenSeek = { seekRequestMs = VideoSeekRequest.Source(it) },
-                                onToggleTokenCut = controller::toggleTokenCut,
-                                onToggleQuoteToken = controller::toggleQuoteToken,
-                                onClearQuotedTokens = controller::clearQuotedTokens,
-                                onAskAiWithQuotes = { controller.openSheet(VideoStudioSheet.AI_EDIT) },
-                                onReplaceTerm = controller::replaceTranscriptTerm,
-                                onRestoreFillers = controller::restoreAllFillers,
-                                onResetEdits = controller::resetEdits,
-                                onOpenAsrConfig = { controller.openSheet(VideoStudioSheet.ASR_CONFIG) },
-                                modifier = Modifier.weight(0.54f),
-                            )
-                        }
-                        VideoStudioWorkspaceTab.STORYBOARD -> {
-                            VideoStoryboardPanel(
-                                shotSheet = state.shotSheet,
-                                shotCards = state.shotCards,
-                                contactSheetCount = state.contactSheetCount,
-                                isApplying = state.isApplyingPatch,
-                                isIndexingShots = state.isIndexingShots,
-                                onIndexAssetPool = { controller.indexAssetPool() },
-                                onApproveEntry = { id -> controller.updateShotEntryStatus(id, ShotEntryStatus.APPROVED) },
-                                onSkipEntry = { id -> controller.updateShotEntryStatus(id, ShotEntryStatus.SKIPPED) },
-                                onReplaceEntry = controller::openShotPickerForEntry,
-                                onSeekOutputMs = { outMs ->
-                                    seekRequestMs = VideoSeekRequest.Output(outMs)
-                                },
-                                onCompileSheet = controller::compileShotSheet,
-                                onAskAiForStoryboard = { controller.openSheet(VideoStudioSheet.AI_EDIT) },
-                                modifier = Modifier.weight(0.54f),
-                            )
+                    DsSegmentedContent(
+                        selected = state.workspaceTab,
+                        indexOf = { it.ordinal },
+                        style = DsMorphSwapStyle.SCALE_MORPH,
+                        modifier = Modifier
+                            .weight(0.54f)
+                            .fillMaxWidth(),
+                        label = "video_studio_workspace_tab",
+                    ) { tab ->
+                        when (tab) {
+                            VideoStudioWorkspaceTab.TRANSCRIPT -> {
+                                VideoTranscriptPanel(
+                                    plan = activePlan,
+                                    filter = state.transcriptFilter,
+                                    currentSourceMs = state.currentSourceMs,
+                                    audioSkippedReason = state.audioSkippedReason,
+                                    quotedTokenIds = state.quotedTokenIds,
+                                    anchoredTokenIds = anchoredTokenIds,
+                                    onFilterChange = controller::setTranscriptFilter,
+                                    onTokenSeek = { seekRequestMs = VideoSeekRequest.Source(it) },
+                                    onToggleTokenCut = controller::toggleTokenCut,
+                                    onToggleQuoteToken = controller::toggleQuoteToken,
+                                    onClearQuotedTokens = controller::clearQuotedTokens,
+                                    onAskAiWithQuotes = { controller.openSheet(VideoStudioSheet.AI_EDIT) },
+                                    onReplaceTerm = controller::replaceTranscriptTerm,
+                                    onRestoreFillers = controller::restoreAllFillers,
+                                    onResetEdits = controller::resetEdits,
+                                    onOpenAsrConfig = { controller.openSheet(VideoStudioSheet.ASR_CONFIG) },
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                            VideoStudioWorkspaceTab.STORYBOARD -> {
+                                VideoStoryboardPanel(
+                                    shotSheet = state.shotSheet,
+                                    shotCards = state.shotCards,
+                                    contactSheetCount = state.contactSheetCount,
+                                    isApplying = state.isApplyingPatch,
+                                    isIndexingShots = state.isIndexingShots,
+                                    onIndexAssetPool = { controller.indexAssetPool() },
+                                    onApproveEntry = { id -> controller.updateShotEntryStatus(id, ShotEntryStatus.APPROVED) },
+                                    onSkipEntry = { id -> controller.updateShotEntryStatus(id, ShotEntryStatus.SKIPPED) },
+                                    onReplaceEntry = controller::openShotPickerForEntry,
+                                    onSeekOutputMs = { outMs ->
+                                        seekRequestMs = VideoSeekRequest.Output(outMs)
+                                    },
+                                    onCompileSheet = controller::compileShotSheet,
+                                    onAskAiForStoryboard = { controller.openSheet(VideoStudioSheet.AI_EDIT) },
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                         }
                     }
                 }

@@ -23,6 +23,8 @@ import com.agclio.ui.designsystem.DsButton
 import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsButtonSize
 import com.agclio.ui.designsystem.DsChoiceRow
+import com.agclio.ui.designsystem.DsMorphSwapStyle
+import com.agclio.ui.designsystem.DsMorphingContent
 import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.DsSheetScrollColumn
 import com.agclio.ui.designsystem.DsTopBarIconButton
@@ -278,7 +280,14 @@ fun OnboardingFlowScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
-                when (step) {
+                DsMorphingContent(
+                    targetState = step,
+                    style = DsMorphSwapStyle.SCALE_MORPH,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "onboarding_step_content",
+                ) { currentStep ->
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                    when (currentStep) {
                     1 -> {
                         OnboardingStep1Runtime(
                             mode = mode,
@@ -374,6 +383,8 @@ fun OnboardingFlowScreen(
                             onApplyAgents(next)
                         },
                     )
+                    }
+                    }
                 }
                 Spacer(Modifier.height(16.dp))
             }

@@ -133,6 +133,10 @@ object AppMotion {
         const val STAGE_ENTER_FADE = 135
         const val STAGE_ENTER_SLIDE = 165
         const val STAGE_EXIT_SLIDE = 85
+        const val FOCUS_OPTICAL_ENTER = 115
+        const val FOCUS_EXIT_DURATION = 165
+        const val RADIAL_RING_STEP_MS = 42
+        const val RADIAL_MAX_STAGGER_MS = 180
         const val INSTANT = 0
         const val MICRO = 110
         const val PRESS_HIGHLIGHT_IN = 0
@@ -447,6 +451,30 @@ object AppMotion {
 
         fun disclosureFloat(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
             spatialDisclosure(reducedMotion = reducedMotion)
+
+        /** 全屏焦层前景长尾浮升弹簧（临界阻尼无回弹，约 550ms 柔和落位）。 */
+        fun focusLayerFloat(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+            if (reducedMotion) snap()
+            else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 220f, visibilityThreshold = 0.001f)
+
+        /** 主信息区轻盈形态缩放/重绘弹簧（动画 B2，临界阻尼无回弹）。 */
+        fun centerContentMorph(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+            if (reducedMotion) snap()
+            else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 340f, visibilityThreshold = 0.001f)
+
+        /** 主信息区轻盈形态位移弹簧（动画 B2，短距上浮落位）。 */
+        fun centerContentOffset(reducedMotion: Boolean = false): FiniteAnimationSpec<IntOffset> =
+            if (reducedMotion) snap()
+            else spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = 340f,
+                visibilityThreshold = IntOffset.VisibilityThreshold,
+            )
+
+        /** 网格/色板中心径向展开弹簧（动画 B1，临界阻尼无回弹，不阻塞点击）。 */
+        fun radialCellReveal(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+            if (reducedMotion) snap()
+            else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 440f, visibilityThreshold = 0.001f)
 
         /** 顶栏玻璃「+」展开按钮旋转弹簧（45° 轻微回弹）。 */
         fun topBarExpandRotate(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =

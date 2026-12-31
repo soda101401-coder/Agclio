@@ -112,26 +112,35 @@ internal fun CodexRemoteControlPage(backend: CodexSessionFacade) {
             ) {
             SettingsContentCard {
                 Text(stringResource(R.string.codex_remote_control_pair_device), style = AgclioDesign.typography.rowTitle)
-                pairing?.let { active ->
-                    if (active.expiresAt > now) {
-                        SelectionContainer { Text(active.manualCode, style = MaterialTheme.typography.titleLarge) }
-                        Text(stringResource(R.string.codex_remote_control_seconds_left, (active.expiresAt - now).coerceAtLeast(0)), style = AgclioDesign.typography.rowSubtitle)
-                        DsButton(text = stringResource(R.string.codex_remote_control_check_pairing), kind = DsButtonKind.SECONDARY, modifier = Modifier.fillMaxWidth(), enabled = !busy,
-                            onClick = { operation {
-                                backend.nativeRemotePairingClaimed(active).onSuccess { claimed ->
-                                    if (claimed) {
-                                        pairing = null
-                                        refresh()
-                                        if (notice == null) {
-                                            noticeTone = DsStatusTone.SUCCESS
-                                            notice = resources.getString(R.string.codex_remote_control_paired)
+                val activePairing = pairing?.takeIf { it.expiresAt > now }
+                DsMorphingContent(
+                    targetState = activePairing,
+                    style = DsMorphSwapStyle.SCALE_MORPH,
+                    contentKey = { it?.manualCode },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "codex_remote_pairing_code",
+                ) { active ->
+                    if (active != null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
+                            SelectionContainer { Text(active.manualCode, style = MaterialTheme.typography.titleLarge) }
+                            Text(stringResource(R.string.codex_remote_control_seconds_left, (active.expiresAt - now).coerceAtLeast(0)), style = AgclioDesign.typography.rowSubtitle)
+                            DsButton(text = stringResource(R.string.codex_remote_control_check_pairing), kind = DsButtonKind.SECONDARY, modifier = Modifier.fillMaxWidth(), enabled = !busy,
+                                onClick = { operation {
+                                    backend.nativeRemotePairingClaimed(active).onSuccess { claimed ->
+                                        if (claimed) {
+                                            pairing = null
+                                            refresh()
+                                            if (notice == null) {
+                                                noticeTone = DsStatusTone.SUCCESS
+                                                notice = resources.getString(R.string.codex_remote_control_paired)
+                                            }
+                                        } else {
+                                            noticeTone = DsStatusTone.NEUTRAL
+                                            notice = resources.getString(R.string.codex_remote_control_pairing_pending)
                                         }
-                                    } else {
-                                        noticeTone = DsStatusTone.NEUTRAL
-                                        notice = resources.getString(R.string.codex_remote_control_pairing_pending)
-                                    }
-                                }.onFailure { notice = resources.getString(R.string.codex_remote_control_check_pairing_failed) }
-                            } })
+                                    }.onFailure { notice = resources.getString(R.string.codex_remote_control_check_pairing_failed) }
+                                } })
+                        }
                     }
                 }
                 DsButton(text = stringResource(R.string.codex_remote_control_generate_code), kind = DsButtonKind.PRIMARY, enabled = !busy && pairing == null,

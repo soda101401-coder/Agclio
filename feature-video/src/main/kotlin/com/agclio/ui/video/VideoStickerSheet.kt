@@ -49,6 +49,7 @@ import com.agclio.ui.designsystem.DsSlidingSelector
 import com.agclio.ui.designsystem.DsSlidingSelectorSize
 import com.agclio.ui.designsystem.DsSnapBottomSheet
 import com.agclio.ui.designsystem.dsGroupedCardColor
+import com.agclio.ui.designsystem.dsRadialGridEnter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -116,17 +117,26 @@ internal fun VideoStickerSheet(
             )
 
             // 4-column visual sticker grid with lazy on-demand PNG preview & cache badge
-            filtered.chunked(4).forEach { rowItems ->
+            val totalCount = filtered.size
+            filtered.chunked(4).forEachIndexed { rowIdx, rowItems ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
                 ) {
-                    rowItems.forEach { entry ->
+                    rowItems.forEachIndexed { colIdx, entry ->
+                        val flatIndex = rowIdx * 4 + colIdx
                         StickerGridCell(
                             entry = entry,
                             enabled = !isApplying,
                             onClick = { onAddCatalogSticker(entry) },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .dsRadialGridEnter(
+                                    index = flatIndex,
+                                    columns = 4,
+                                    totalCount = totalCount,
+                                    waveKey = selectedCategory,
+                                ),
                         )
                     }
                     repeat(4 - rowItems.size) {

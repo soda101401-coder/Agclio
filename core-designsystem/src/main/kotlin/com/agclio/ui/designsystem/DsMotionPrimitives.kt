@@ -512,6 +512,7 @@ fun <T> DsMorphingContent(
     targetState: T,
     modifier: Modifier = Modifier,
     direction: (from: T, to: T) -> Int = { _, _ -> 0 },
+    style: DsMorphSwapStyle = DsMorphSwapStyle.SLIDE_MORPH,
     contentKey: (T) -> Any? = { it },
     contentAlignment: Alignment = Alignment.TopStart,
     label: String = "ds_morphing_content",
@@ -522,16 +523,28 @@ fun <T> DsMorphingContent(
         targetState = targetState,
         modifier = modifier.graphicsLayer { clip = false },
         transitionSpec = {
-            AppMotion.Transitions.morphSwap(
-                direction = direction(initialState, targetState),
-                reducedMotion = reducedMotion,
-            )
+            when (style) {
+                DsMorphSwapStyle.SLIDE_MORPH -> AppMotion.Transitions.morphSwap(
+                    direction = direction(initialState, targetState),
+                    reducedMotion = reducedMotion,
+                )
+                DsMorphSwapStyle.SCALE_MORPH -> AppMotion.Transitions.scaleMorphSwap(
+                    reducedMotion = reducedMotion,
+                )
+            }
         },
         contentAlignment = contentAlignment,
         label = label,
         contentKey = contentKey,
-        content = content,
-    )
+    ) { state ->
+        if (style == DsMorphSwapStyle.SCALE_MORPH) {
+            DsMorphContentInteraction(
+                active = contentKey(state) == contentKey(targetState),
+            ) { content(state) }
+        } else {
+            content(state)
+        }
+    }
 }
 
 /**
@@ -544,6 +557,7 @@ fun <T> DsSegmentedContent(
     selected: T,
     indexOf: (T) -> Int,
     modifier: Modifier = Modifier,
+    style: DsMorphSwapStyle = DsMorphSwapStyle.SLIDE_MORPH,
     contentKey: (T) -> Any? = { it },
     contentAlignment: Alignment = Alignment.TopStart,
     label: String = "ds_segmented_content",
@@ -553,6 +567,7 @@ fun <T> DsSegmentedContent(
         targetState = selected,
         modifier = modifier,
         direction = { from, to -> indexOf(to).compareTo(indexOf(from)) },
+        style = style,
         contentKey = contentKey,
         contentAlignment = contentAlignment,
         label = label,

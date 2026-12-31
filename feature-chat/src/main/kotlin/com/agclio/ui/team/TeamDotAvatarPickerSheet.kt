@@ -25,7 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import com.agclio.core.resources.R
 import com.agclio.domain.model.AgentKind
 import com.agclio.theme.AgclioDesign
+import com.agclio.theme.AppMotion
 import com.agclio.ui.components.AppToastHelper
 import com.agclio.ui.designsystem.DsAdaptiveSlidingSelector
 import com.agclio.ui.designsystem.DsBottomSheet
@@ -81,6 +83,7 @@ import com.agclio.ui.designsystem.DsSheetHeader
 import com.agclio.ui.designsystem.DsSheetScrollColumn
 import com.agclio.ui.designsystem.DsTextField
 import com.agclio.ui.designsystem.DsTopBarIconButton
+import com.agclio.ui.designsystem.dsRadialGridEnter
 import com.agclio.ui.designsystem.dsSheetHeightCap
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -496,6 +499,11 @@ internal fun TeamDotAvatarPickerSheet(
                                     }
                                 }
 
+                                var gridWaveSettled by remember(activeTab, selectedCategory, filteredEntries.isEmpty()) { mutableStateOf(false) }
+                                LaunchedEffect(activeTab, selectedCategory, filteredEntries.isEmpty()) {
+                                    delay((AppMotion.Durations.RADIAL_MAX_STAGGER_MS + 260).toLong())
+                                    gridWaveSettled = true
+                                }
                                 LazyVerticalGrid(
                                     columns = GridCells.Fixed(4),
                                     state = gridState,
@@ -505,10 +513,13 @@ internal fun TeamDotAvatarPickerSheet(
                                     horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
                                     verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
                                 ) {
-                                    items(
+                                    itemsIndexed(
                                         items = filteredEntries,
-                                        key = { "${animated}_${it.codepoint}" },
-                                    ) { entry ->
+                                        key = { _, it -> "${animated}_${it.codepoint}" },
+                                    ) { index, entry ->
+                                        val animateCell = remember(activeTab, selectedCategory, entry.codepoint) {
+                                            index < 16 && !gridWaveSettled
+                                        }
                                         val token = if (animated) {
                                             DotAvatarSpec.notoAnimatedToken(entry.codepoint)
                                         } else {
@@ -519,6 +530,13 @@ internal fun TeamDotAvatarPickerSheet(
                                         Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
+                                                .dsRadialGridEnter(
+                                                    index = index,
+                                                    columns = 4,
+                                                    totalCount = filteredEntries.size.coerceAtMost(16),
+                                                    waveKey = activeTab to selectedCategory,
+                                                    enabled = animateCell,
+                                                )
                                                 .clip(tileShape)
                                                 .background(
                                                     if (selected) MaterialTheme.colorScheme.primaryContainer
