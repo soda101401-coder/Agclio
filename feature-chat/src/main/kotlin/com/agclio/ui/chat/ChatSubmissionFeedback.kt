@@ -10,6 +10,12 @@ import com.agclio.data.session.ProviderId
 import com.agclio.data.session.RustAgentChatBackend
 import com.agclio.ui.chat.ChatViewModel.SendOrigin
 
+/** ACP has no standard queue; preserve only its explicitly advertised steering extension.
+ * The composer selects steer from the scoped live native controls, not a provider default.
+ */
+internal fun nativeComposerDeliveryMode(isAcp: Boolean, requested: String?): String? =
+    requested.takeUnless { isAcp && it != "steer" }
+
 internal fun ChatViewModel.composerSendFeedbackBackend(origin: SendOrigin): RustAgentChatBackend? =
     when {
         origin.acpProvider != null -> backendRegistry.rustBackend(ProviderId.ACP)

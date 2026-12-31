@@ -51,6 +51,10 @@ class RustSessionControlProjectionTest {
             .projectChatControls(AgentConnection.READY, emptyList(), "", openCodeCaps)
         assertFalse(openCodeRunning.canSteer)
         assertTrue(openCodeRunning.canSend)
+        val openCodeWithSteering = runningSnapshot(ProviderId.OPENCODE)
+            .projectChatControls(AgentConnection.READY, emptyList(), "", openCodeCaps.copy(supportsSteer = true, supportsQueue = true))
+        assertTrue(openCodeWithSteering.canSteer)
+        assertTrue(openCodeWithSteering.canQueue)
     }
 
     @Test

@@ -684,6 +684,8 @@ async fn interruption_projects_only_confirmed_native_stop() {
 #[tokio::test]
 async fn followup_and_steer_reach_the_native_prompt_command_skill_and_compaction() {
     let (driver, recorded) = spawn_mock_opencode().await;
+    assert!(driver.capabilities().supports_steer);
+    assert!(driver.capabilities().supports_queue);
     let ctx = DriverContext {
         profile: "default".to_owned(),
         opencode_generation: Some("gen-1".to_owned()),

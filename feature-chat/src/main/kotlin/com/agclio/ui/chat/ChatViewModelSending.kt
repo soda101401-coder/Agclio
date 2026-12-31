@@ -424,7 +424,7 @@ internal fun ChatViewModel.sendNow(
     ): Boolean = turnBackend.sendMessageWithAttachments(
         content = prompt,
         attachments = batchAttachments,
-        deliveryMode = deliveryMode.takeUnless { origin.acpProvider != null },
+        deliveryMode = nativeComposerDeliveryMode(origin.acpProvider != null, deliveryMode),
         expectedTurnId = if (origin.agent == AgentKind.CODEX && origin.acpProvider == null && deliveryMode == "steer")
             origin.nativeTurnId.orEmpty() else null,
         nativeSlashName = nativeName,

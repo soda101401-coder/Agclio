@@ -1010,6 +1010,42 @@ async fn accepting_team_steering_does_not_finish_the_original_acp_turn() {
 }
 
 #[tokio::test]
+async fn advertised_acp_composer_steering_uses_native_extension_and_keeps_turn() {
+    let store = SessionStore::new();
+    let (_tx, rx) = watch::channel(false);
+    let host = acp_host::Host::new(PathBuf::from("runtime-core"), rx);
+    host.attach_session_store(store.clone());
+    let mut caps = crate::session_runtime::provider_capabilities::acp();
+    caps.supports_steer = true;
+    let mut wire = host.attach_test_native_channel("steering-owner", "work", Some("session"), caps);
+    assert_eq!(host.native_steering("work", "steering-owner"), Some(true));
+    let driver = AcpDriver::with_host(host.clone(), store.clone());
+    let ctx = DriverContext { profile: "work".into(), instance_id: Some("steering-owner".into()), ..Default::default() };
+    let key = SessionKey::validated("work", ProviderId::Acp, "session").unwrap();
+    store.apply_delta(&key, SessionDelta::RunStateChanged {
+        run_state: RunState { phase: RunPhase::Running, active_turn_id: Some("original-turn".into()), ..Default::default() },
+    });
+    let before = store.snapshot(&key).unwrap();
+    let (reply, ()) = tokio::join!(
+        driver.submit_turn(&ctx, &key, json!("Use the updated requirement"), Vec::new(), json!({"deliveryMode":"steer"}), Some(1000)),
+        async {
+            let raw = tokio::time::timeout(Duration::from_secs(1), wire.recv()).await.unwrap().unwrap();
+            let req: Value = serde_json::from_str(&raw).unwrap();
+            assert_eq!(req["method"], "_session/steering");
+            assert_eq!(req["params"]["sessionId"], "session");
+            assert_eq!(req["params"]["_meta"]["steering"]["idleBehavior"], "promptRequired");
+            host.inject_stdout_for_test("steering-owner", "work", &json!({
+                "jsonrpc":"2.0", "id":req["id"], "result": {}
+            }).to_string());
+        }
+    );
+    assert_eq!(reply.unwrap(), json!({}));
+    let after = store.snapshot(&key).unwrap();
+    assert_eq!(after.revision, before.revision);
+    assert_eq!(after.run_state.active_turn_id.as_deref(), Some("original-turn"));
+}
+
+#[tokio::test]
 async fn http_submission_acknowledges_the_write_while_the_native_prompt_is_still_running() {
     let (_shutdown, receiver) = tokio::sync::watch::channel(false);
     let host = acp_host::Host::new("/unused".into(), receiver);

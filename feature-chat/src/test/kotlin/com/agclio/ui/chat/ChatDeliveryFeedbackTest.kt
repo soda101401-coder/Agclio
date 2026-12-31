@@ -15,6 +15,14 @@ import org.junit.Assert.assertSame
 import org.junit.Test
 
 class ChatDeliveryFeedbackTest {
+    @Test fun acpRetainsExplicitNativeSteeringWithoutInventingQueueSupport() {
+        assertEquals("steer", nativeComposerDeliveryMode(true, "steer"))
+        assertEquals(null, nativeComposerDeliveryMode(true, "followUp"))
+        assertEquals(null, nativeComposerDeliveryMode(true, null))
+        assertEquals("steer", nativeComposerDeliveryMode(false, "steer"))
+        assertEquals("followUp", nativeComposerDeliveryMode(false, "followUp"))
+    }
+
     private fun message(id: String, at: Long) =
         ChatMessage(id = id, conversationId = "session", role = MessageRole.USER, content = id, createdAt = at)
 
