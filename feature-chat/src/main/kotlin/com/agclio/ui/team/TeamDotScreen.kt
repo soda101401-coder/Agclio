@@ -80,11 +80,25 @@ internal fun TeamDotConversation(
 ) {
     val state by controller.chromeStateFlow.collectAsStateWithLifecycle()
     val roomStates = rememberSaveableStateHolder()
+    var savedRoomKeys by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    val existingRoomIds = state.rooms.map { it.id }
+    LaunchedEffect(existingRoomIds, state.activeThreadId) {
+        val retained = dotRetainedRoomStateKeys(savedRoomKeys, existingRoomIds.toSet(), state.activeThreadId)
+        (savedRoomKeys - retained.toSet()).forEach(roomStates::removeState)
+        savedRoomKeys = ArrayList(retained)
+    }
     roomStates.SaveableStateProvider(state.activeThreadId) {
         TeamDotRoomConversation(state, controller, onBackToChat, onStartVoiceCall,
             onOpenVideoStudio, modifier, isBrowserSurfaceVisible, dictation)
     }
 }
+
+/** Keep only visited rooms still present in the authoritative room projection.
+ * An empty/loading projection cannot prove deletion.
+ */
+internal fun dotRetainedRoomStateKeys(saved: List<String>, existing: Set<String>, active: String): List<String> =
+    if (active.isBlank() || active !in existing) saved
+    else (saved.filter { it in existing } + active).distinct()
 
 /** A room owns its transient page/overlay instances; only its draft and scroll
  * are saveable across a switch. An outgoing room cannot reuse the next room's UI. */
@@ -170,6 +184,10 @@ private fun TeamDotRoomConversation(
         if (!activeRoomVisible) latestDictation?.cancel?.invoke(dictationDestination)
     }
 
+    // Keep the existing Hub-page holder at the room owner, not the outgoing
+    // animated Hub content. Closing/reopening Hub restores list/filter for
+    // this room; deleting the room removes the enclosing saved state.
+    val hubPageState = rememberSaveableStateHolder()
     var hubReturnPage by remember { mutableStateOf(TeamDotScreenPage.CHAT) }
     var receiptSheetMessageId by remember { mutableStateOf<String?>(null) }
     var showQuickAnnouncementEditor by remember { mutableStateOf(false) }
@@ -688,6 +706,7 @@ private fun TeamDotRoomConversation(
 
     TeamDotScreenPage.HUB -> TeamDotHubSheet(
         state = state,
+        pageState = hubPageState,
         isActive = page == activePage,
         initialPage = hubInitialPage,
         onTogglePinnedModel = controller::togglePinnedModel,
