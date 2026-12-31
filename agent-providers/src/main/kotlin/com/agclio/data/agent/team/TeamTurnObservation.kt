@@ -179,7 +179,11 @@ private fun agyObservedRows(snapshot: SessionSnapshot, baseline: SessionSnapshot
     val user = messages.lastOrNull { it.role == "user" &&
         (if (turnId != null) it.clientMessageId() == turnId else it.id !in old) } ?: return emptyList()
     val start = user.stepIndex() ?: return emptyList()
-    val end = messages.filter { it.role == "user" }.mapNotNull { it.stepIndex() }
+    val end = messages.filter { row ->
+        row.role == "user" && (row.meta as? JsonObject)?.get("tags").let { tags ->
+            (tags as? JsonArray)?.none { it == JsonPrimitive("agclio:steer") } != false
+        }
+    }.mapNotNull { it.stepIndex() }
         .filter { it > start }.minOrNull() ?: Long.MAX_VALUE
     return messages.filter { it.role == "assistant" && (!terminal || !it.streaming) &&
         (it.stepIndex()?.let { index -> index > start && index < end } == true) }.sortedBy { it.stepIndex() }

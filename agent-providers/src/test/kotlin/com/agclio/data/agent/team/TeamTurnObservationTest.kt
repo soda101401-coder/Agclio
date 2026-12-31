@@ -8,6 +8,7 @@ import com.agclio.data.session.SessionKey
 import com.agclio.data.session.SessionMessage
 import com.agclio.data.session.SessionSnapshot
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -48,6 +49,19 @@ class TeamTurnObservationTest {
         assertEquals("turn-1" to TeamSessionStatus.COMPLETED, owner.nativeTeamReceipt(terminal))
         assertEquals("prefix\n\n$longReply", teamObservedText(terminal,baseline,"turn-1",true))
         assertEquals("turn-1" to TeamSessionStatus.CANCELLED, owner.nativeTeamReceipt(snapshot(ProviderId.AGY,rows,"turn-1",status="CANCELLED")))
+    }
+
+    @Test fun agyNativeSteerDoesNotCutOffFurtherPublicRepliesInSameTurn() {
+        fun msg(index: Int, role: String, text: String, id: String? = null, steer: Boolean = false) =
+            SessionMessage(id = "step:$index", role = role, text = text, meta = buildJsonObject {
+                put("stepIndex", index); id?.let { put("clientMessageId", it) }
+                if (steer) put("tags", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive("agclio:steer")) })
+            })
+        val baseline = snapshot(ProviderId.AGY, emptyList())
+        val rows = listOf(msg(0,"user","start","root"),msg(1,"assistant","working"),
+            msg(2,"user","change direction","steer",true),msg(3,"assistant","understood"),
+            msg(4,"user","new task","next"),msg(5,"assistant","must not leak"))
+        assertEquals("working\n\nunderstood", teamObservedText(snapshot(ProviderId.AGY,rows),baseline,"root",true))
     }
 
     @Test fun codexFinalAnswerIsExactAndCommentaryDoesNotBecomeFinalReply() {

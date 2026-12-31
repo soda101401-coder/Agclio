@@ -565,6 +565,42 @@ pub(crate) fn project_agy_event_inner(
     None
 }
 
+fn agy_user_client_id(user: &SessionMessage) -> Option<&str> {
+    user.meta["clientMessageId"].as_str().filter(|id| !id.is_empty()).or_else(|| {
+        user.meta["tags"].as_array()?.iter().filter_map(Value::as_str)
+            .find_map(|tag| tag.strip_prefix("client_msg:").filter(|id| !id.is_empty()))
+    })
+}
+
+fn agy_user_is_steer(user: &SessionMessage) -> bool {
+    user.meta["tags"].as_array().is_some_and(|tags| tags.iter().any(|tag| tag == super::interactions::STEERING_TAG))
+}
+
+// A confirmed idle ends the current native invocation. Its explicitly tagged
+// steering echoes share the invocation only until a previous confirmed receipt
+// or an unidentifiable user step is encountered. Ordinary users start new turns.
+fn agy_receipt_users<'a>(snapshot: &'a SessionSnapshot, last: u64, runtime: &str, generation: &str) -> Vec<&'a SessionMessage> {
+    let mut users = snapshot.messages.iter().filter(|m| m.role == "user"
+        && m.meta["stepIndex"].as_u64().is_some_and(|i| i <= last)).collect::<Vec<_>>();
+    users.sort_by_key(|message| message.meta["stepIndex"].as_u64());
+    let Some(latest) = users.pop() else { return vec![]; };
+    let Some(latest_id) = agy_user_client_id(latest) else { return vec![]; };
+    let sealed = |id: &str| snapshot.native_ext["agyTerminalReceipts"].as_array().is_some_and(|ranges| ranges.iter().any(|receipt|
+        receipt["runtimeId"] == runtime && receipt["generation"] == generation && receipt["turnId"] == id));
+    // Replayed fullyIdle frames cannot convert an already confirmed grouped
+    // receipt into a new standalone steering receipt.
+    if sealed(latest_id) { return vec![]; }
+    let mut group = vec![latest];
+    while agy_user_is_steer(group.last().unwrap()) {
+        let Some(previous) = users.pop() else { break; };
+        let Some(id) = agy_user_client_id(previous) else { break; };
+        if sealed(id) { break; }
+        group.push(previous);
+    }
+    group.reverse();
+    group
+}
+
 // A native cascade can coalesce input and sparse step updates. Never equate its
 // trajectory ID (long-lived) or generic idle with a particular completed Team turn.
 pub(super) fn project_agy_team_receipt(store:&SessionStore,key:&SessionKey,frame:&Value,runtime:&str,generation:u64){
@@ -595,19 +631,28 @@ pub(super) fn project_agy_team_receipt(store:&SessionStore,key:&SessionKey,frame
     if marker["trajectoryId"].as_str()!=Some(trajectory)||marker["totalLength"].as_u64()!=total||marker["runtimeId"].as_str()!=Some(runtime)||marker["generation"].as_u64()!=Some(generation){return;}
     let Some(last)=marker["stepIndex"].as_u64()else{return};
     let terminal=if update["mainTrajectoryUpdate"]["lastStepError"].is_object(){"FAILED"}else{match super::tool_projection::map_step_status(&marker["stepStatus"]){"SUCCESS"=>"COMPLETED","ERROR"=>"FAILED","CANCELED"=>"CANCELLED",_=>return}};
-    let Some(user)=snapshot.messages.iter().filter(|m|m.role=="user"&&m.meta["stepIndex"].as_u64().is_some_and(|i|i<=last)).max_by_key(|m|m.meta["stepIndex"].as_u64())else{return};
-    let Some(turn)=user.meta["clientMessageId"].as_str().filter(|id|!id.is_empty()).or_else(||user.meta["tags"].as_array()?.iter().filter_map(Value::as_str).find_map(|tag|tag.strip_prefix("client_msg:").filter(|id|!id.is_empty())))else{return};
+    let generation_text=generation.to_string();
+    let users=agy_receipt_users(&snapshot,last,runtime,&generation_text);
+    let Some(user)=users.first()else{return};
+    let Some(turn)=agy_user_client_id(user)else{return};
     let user_idx=user.meta["stepIndex"].as_u64().unwrap_or(last);
     let summary=snapshot.messages.iter().filter(|m|m.role=="assistant"&&!m.streaming&&m.meta["stepIndex"].as_u64().is_some_and(|i|i>user_idx&&i<=last)).max_by_key(|m|m.meta["stepIndex"].as_u64()).map(|m|m.text.chars().take(4000).collect::<String>());
-    let generation_text=generation.to_string();let receipt=json!({"turnId":turn,"status":terminal,"summary":summary,"runtimeId":runtime,"generation":generation_text});
+    let receipt=json!({"turnId":turn,"status":terminal,"summary":summary,"runtimeId":runtime,"generation":generation_text});
     // AGY's trajectory survives multiple native invocations and its message
     // turn IDs are projection-only step IDs. Retain the small, confirmed
     // native terminal ranges alongside the latest Team receipt, so a fast
     // later invocation cannot erase the original memory job's authority.
     let mut ranges = snapshot.native_ext["agyTerminalReceipts"].as_array().cloned().unwrap_or_default();
-    ranges.retain(|r| r["runtimeId"].as_str()==Some(runtime) && r["generation"].as_str()==Some(generation_text.as_str()) && r["turnId"].as_str()!=Some(turn));
-    ranges.push(json!({"turnId":turn,"status":terminal,"runtimeId":runtime,"generation":generation_text,
-        "userStepIndex":user_idx,"lastStepIndex":last}));
+    ranges.retain(|r| r["runtimeId"].as_str()==Some(runtime) && r["generation"].as_str()==Some(generation_text.as_str()) &&
+        !users.iter().any(|user| agy_user_client_id(user)==r["turnId"].as_str()));
+    // Preserve the native receipt for each accepted supplement as well as
+    // the original team turn. Memory extraction retains its own ambiguity check.
+    for user in users {
+        if let (Some(id),Some(start))=(agy_user_client_id(user),user.meta["stepIndex"].as_u64()) {
+            ranges.push(json!({"turnId":id,"status":terminal,"runtimeId":runtime,"generation":generation_text,
+                "userStepIndex":start,"lastStepIndex":last}));
+        }
+    }
     if ranges.len()>128 { ranges.drain(..ranges.len()-128); }
     let _=store.apply_delta_if(key,SessionDelta::NativeExtPatched{patch:json!({"teamTurnReceipt":receipt,"agyTerminalReceipts":ranges})},|current|current.is_some_and(|s|owns(s)&&s.revision==snapshot.revision&&(s.native_ext["teamTurnReceipt"]["turnId"].as_str()!=Some(turn)||s.native_ext["teamTurnReceipt"]["runtimeId"].as_str()!=Some(runtime)||s.native_ext["teamTurnReceipt"]["generation"].as_str()!=Some(generation_text.as_str()))));
 }
@@ -1014,4 +1059,55 @@ fn agy_history_replay_keeps_final_planner_step_receipt() {
     let final_row = resumed.messages.iter().find(|m|m.id=="final").expect("retained native receipt owner");
     assert_eq!(final_row.text, "second");
     assert_eq!(final_row.meta["turnUsage"]["quotaDeltaLabel"],"7d -1.2%");
+}
+
+
+#[cfg(test)]
+#[test]
+fn agy_team_terminal_groups_native_steers_without_crossing_a_closed_or_normal_user() {
+    let key=SessionKey::validated("default",ProviderId::Agy,"cascade").unwrap();
+    let user=|id:&str,index:u64,steer:bool|serde_json::from_value::<SessionMessage>(json!({
+        "id":format!("step:{index}"),"role":"user","text":id,
+        "meta":{"stepIndex":index,"clientMessageId":id,"tags":if steer {json!([super::interactions::STEERING_TAG])}else{json!([])}}})).unwrap();
+    let mut snap=SessionSnapshot::empty(key);
+    snap.messages=vec![user("old",0,false),user("root",4,false),user("steer",9,true),user("other-steer",15,true)];
+    let ids=|snap:&SessionSnapshot|agy_receipt_users(snap,16,"runtime","7").iter().filter_map(|row|agy_user_client_id(row).map(str::to_owned)).collect::<Vec<_>>();
+    assert_eq!(ids(&snap),vec!["root","steer","other-steer"]);
+    snap.native_ext=json!({"agyTerminalReceipts":[{"runtimeId":"runtime","generation":"7","turnId":"root","lastStepIndex":8}]});
+    assert_eq!(ids(&snap),vec!["steer","other-steer"]);
+    snap.native_ext["agyTerminalReceipts"].as_array_mut().unwrap().push(json!({"runtimeId":"runtime","generation":"7","turnId":"other-steer","lastStepIndex":16}));
+    assert!(ids(&snap).is_empty());
+    snap.messages.push(user("normal",16,false));
+    assert_eq!(ids(&snap),vec!["normal"]);
+}
+
+
+#[cfg(test)]
+#[test]
+fn agy_fully_idle_receipt_keeps_root_and_supplement_memory_identity_on_replay() {
+    let store=SessionStore::new();
+    let key=SessionKey::validated("default",ProviderId::Agy,"cascade").unwrap();
+    let mut snapshot=SessionSnapshot::empty(key.clone());
+    snapshot.native_ext=json!({"agyHub":{"runtimeId":"runtime","generation":7},"trajectoryId":"trajectory","stepCount":17});
+    snapshot.messages=[
+        json!({"id":"step:4","role":"user","text":"start","meta":{"stepIndex":4,"clientMessageId":"root"}}),
+        json!({"id":"step:9","role":"user","text":"change","meta":{"stepIndex":9,"clientMessageId":"steer","tags":[super::interactions::STEERING_TAG]}}),
+        json!({"id":"step:16","role":"assistant","text":"answer","meta":{"stepIndex":16}})
+    ].into_iter().map(|value|serde_json::from_value::<SessionMessage>(value).unwrap()).collect();
+    store.replace_snapshot(snapshot);
+    let frame=json!({"conversationId":"cascade","trajectoryId":"trajectory","fullyIdle":true,
+        "status":"CASCADE_RUN_STATUS_IDLE","mainTrajectoryUpdate":{"stepsUpdate":{"totalLength":17,"indices":[16],"steps":[{"status":"CORTEX_STEP_STATUS_DONE"}]}}});
+    project_agy_team_receipt(&store,&key,&frame,"runtime",7);
+    let got=store.snapshot(&key).unwrap();
+    assert_eq!(got.native_ext["teamTurnReceipt"]["turnId"],"root");
+    assert_eq!(got.native_ext["teamTurnReceipt"]["summary"],"answer");
+    let ranges=got.native_ext["agyTerminalReceipts"].as_array().unwrap();
+    assert_eq!(ranges.len(),2);
+    assert_eq!(ranges[0]["turnId"],"root");
+    assert_eq!(ranges[1]["turnId"],"steer");
+    assert_eq!(ranges[1]["userStepIndex"],9);
+    project_agy_team_receipt(&store,&key,&frame,"runtime",7);
+    let replay=store.snapshot(&key).unwrap();
+    assert_eq!(replay.native_ext["teamTurnReceipt"]["turnId"],"root");
+    assert_eq!(replay.native_ext["agyTerminalReceipts"],got.native_ext["agyTerminalReceipts"]);
 }
