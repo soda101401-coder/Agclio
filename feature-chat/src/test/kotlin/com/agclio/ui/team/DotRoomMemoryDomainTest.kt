@@ -17,6 +17,15 @@ class DotRoomMemoryDomainTest {
         assertEquals(DotWorkProfile.WORK, initialGeneralRoomWorkProfile("dot-stream-group", DotWorkProfile.WORK))
     }
 
+    @Test fun the_existing_settings_entry_uses_the_same_domain_as_native_turns() {
+        for (id in listOf("dot-room-custom", "dot-room-video", "dot-room-novel", "dot-stream-solo")) {
+            for (work in DotWorkProfile.entries) {
+                val state = TeamDotUiState(activeThreadId = id, dotWorkProfile = work)
+                assertEquals(room(id).memoryDomain(work), state.currentMemoryDomain())
+            }
+        }
+    }
+
     @Test fun builtInVideoSharesWorkAndNovelNeverJoinsEitherMemoryDomain() {
         for (work in DotWorkProfile.entries) {
             assertEquals(DotMemoryDomain.WORK, room("dot-room-video").memoryDomain(work))

@@ -17,7 +17,6 @@ import com.agclio.ui.designsystem.DsActionGroup
 import com.agclio.ui.designsystem.DsPagePushContent
 import com.agclio.ui.designsystem.DsTopBar
 import com.agclio.ui.designsystem.DsTopBarIconButton
-import com.agclio.data.memory.MemoryBridgeClient
 import com.agclio.ui.settings.AgentMemoryScreen
 import com.agclio.ui.designsystem.DsButtonKind
 import com.agclio.ui.designsystem.DsButtonSize
@@ -186,13 +185,27 @@ internal fun TeamDotHubSheet(
                     )
                     DotHubPage.MEMORY -> Column(modifier = Modifier.fillMaxSize()) {
                         DsTopBar(
-                            title = stringResource(R.string.team_dot_memory_title),
+                            title = stringResource(R.string.settings_section_agent_memory_title),
                             navigationIcon = DsRoundedIcons.Back,
                             navigationDescription = stringResource(R.string.team_dot_back_cd),
                             onNavigateBack = navigateBack,
                         )
                         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                            AgentMemoryScreen(namespace = MemoryBridgeClient.DOT_NAMESPACE)
+                            val domain = state.currentMemoryDomain()
+                            if (domain != null) {
+                                AgentMemoryScreen(namespace = domain.namespace)
+                            } else {
+                                // Novel's existing specialist tools own their structured canon.
+                                // There is no generic editable memory list for that store.
+                                DsEmptyState(
+                                    icon = DsRoundedIcons.Memory,
+                                    title = stringResource(R.string.shared_mcp_builtin_novel_memory_title),
+                                    subtitle = stringResource(R.string.team_dot_room_novel_subtitle),
+                                    actionLabel = stringResource(R.string.team_dot_back_cd),
+                                    onAction = onDismiss,
+                                    modifier = Modifier.align(Alignment.Center),
+                                )
+                            }
                         }
                     }
                     DotHubPage.SETTINGS -> DotSettingsPage(

@@ -184,8 +184,12 @@ internal fun DotPersonaPage(
         DsSettingsGroup(count = memoryRowCount, dividerStartIndent = 54.dp) { index ->
             when (index) {
                 0 -> DsSettingsRow(
-                    title = stringResource(R.string.team_dot_memory_title),
-                    subtitle = stringResource(R.string.team_dot_memory_subtitle),
+                    title = stringResource(R.string.settings_section_agent_memory_title),
+                    subtitle = stringResource(when (state.currentMemoryDomain()) {
+                        com.agclio.data.agent.team.DotMemoryDomain.CHAT -> R.string.team_dot_memory_subtitle
+                        com.agclio.data.agent.team.DotMemoryDomain.WORK -> R.string.settings_section_agent_memory_subtitle
+                        null -> R.string.shared_mcp_builtin_novel_memory_subtitle
+                    }),
                     icon = DsRoundedIcons.Memory,
                     showChevron = true,
                     onClick = onOpenDotMemory,
