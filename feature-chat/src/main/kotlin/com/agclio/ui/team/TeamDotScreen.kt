@@ -11,9 +11,7 @@ import com.agclio.data.files.FileOpener
 import com.agclio.data.local.RuntimeEnvironments
 import com.agclio.ui.components.FullScreenImageDialog
 import com.agclio.theme.rememberDsPopupTriggerState
-import com.agclio.ui.chat.ChatComposerExecutionPlanSlot
 import com.agclio.ui.chat.HudPull
-import com.agclio.ui.chat.hasLiveComposerExecutionStatus
 import com.agclio.ui.components.AttachmentSelectorBottomSheet
 import androidx.compose.ui.unit.IntRect
 import android.content.pm.PackageManager
@@ -39,7 +37,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -52,7 +49,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
@@ -420,6 +416,23 @@ private fun TeamDotRoomConversation(
         overlayHeaderBackdrop = LocalMaterialPageActive.current ?: isBrowserSurfaceVisible,
         overlayHeaderPreferCanvasFadeInLight = true,
         header = {
+            val resources = LocalContext.current.resources
+            val groupExecutions by controller.group.executions.collectAsStateWithLifecycle()
+            val activeExec = remember(groupExecutions, state.activeThreadId) {
+                resolveActiveDotExecution(groupExecutions, state.activeThreadId, resources)
+            }
+            val videoLiveEntries by com.agclio.core.video.VideoLivePreviewBridge.entries.collectAsStateWithLifecycle()
+            val isVideoRoom = inGroup && TeamDotGroupPreset.fromId(state.groupPresetId) == TeamDotGroupPreset.VIDEO_TEAM
+            val activeVideoLive = if (isVideoRoom) {
+                controller.currentVideoProject(state.activeThreadId)?.let { videoLiveEntries[it.planId] }
+            } else null
+            val headerLiveStatusOverride: String? = when {
+                activeExec?.waitingApproval == true -> activeExec.label
+                activeVideoLive?.running == true -> stringResource(videoPhaseLabelRes(activeVideoLive.phase))
+                activeExec != null -> activeExec.label
+                else -> null
+            }
+
             Column(modifier = Modifier.fillMaxWidth()) {
                 TeamDotTopHeader(
                     state = state,
@@ -463,6 +476,7 @@ private fun TeamDotRoomConversation(
                             )
                         }
                     },
+                    liveStatusOverride = headerLiveStatusOverride,
                 )
                 if (inGroup) {
                     TeamDotGroupBanners(
@@ -475,58 +489,11 @@ private fun TeamDotRoomConversation(
             }
         },
         footer = {
-            val fallbackPlanTitle = stringResource(R.string.team_dot_execution_plan_title)
-            val executionProjection = remember(
-                state.tasks,
-                state.teamExecutionRows,
-                state.groupName,
-                state.activeThreadId,
-                state.rootSessionId,
-                fallbackPlanTitle,
-            ) {
-                projectTeamDotExecutionStatus(state, fallbackPlanTitle)
-            }
             Column(modifier = Modifier.fillMaxWidth()) {
-                if (inGroup) {
-                    TeamDotGroupReadingStripHost(
-                        controller = controller,
-                        members = members,
-                        roomId = state.activeThreadId,
-                    )
-                }
-                TeamDotGroupNativeRequests(controller, state.activeThreadId)
                 com.agclio.ui.components.OwnedAgentBrowserInlinePreviewHost(
                     visible = isBrowserSurfaceVisible && activePage == TeamDotScreenPage.CHAT,
                     ownerMatches = { owner -> controller.viewModel.teamRuntime.dotGroup.ownsBrowserSession(state.activeThreadId, owner) },
                 )
-                if (executionProjection.subagents.isNotEmpty() || hasLiveComposerExecutionStatus(executionProjection.plan, executionProjection.subagents)) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(
-                                horizontal = AgclioDesign.spacing.screenHorizontal,
-                                vertical = AgclioDesign.spacing.xxs,
-                            ),
-                        contentAlignment = Alignment.CenterEnd,
-                    ) {
-                        ChatComposerExecutionPlanSlot(
-                            convId = state.activeThreadId.ifBlank { state.rootSessionId },
-                            latestPlan = executionProjection.plan,
-                            subagents = executionProjection.subagents,
-                            autoExpandOnAttention = state.waitingApprovalNodes.isNotEmpty(),
-                            retainTeamResults = executionProjection.subagents.isNotEmpty(),
-                            onOpenChild = { childId ->
-                                controller.viewModel.selectConversation(childId)
-                                onBackToChat()
-                            },
-                            onStopChild = { childId ->
-                                (state.activeNodes + state.waitingApprovalNodes).firstOrNull {
-                                    it.nativeOwner?.conversationId == childId
-                                }?.let(controller::cancelNode)
-                            },
-                        )
-                    }
-                }
                 TeamDotComposerFooter(
                 draft = draft,
                 onDraftChange = { draft = it },

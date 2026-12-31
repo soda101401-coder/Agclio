@@ -91,6 +91,7 @@ internal fun TeamDotTopHeader(
     roomSwitcherTrigger: DsPopupTriggerState,
     roomSwitcherExpanded: Boolean,
     roomSwitcherPopup: (@Composable () -> Unit)? = null,
+    liveStatusOverride: String? = null,
 ) {
     val reducedMotion = AgclioDesign.reducedMotion
     val haptic = LocalHapticFeedback.current
@@ -284,7 +285,8 @@ internal fun TeamDotTopHeader(
                     label = "dot_capsule_mode_content",
                 ) { targetMode ->
                     val isGroup = targetMode != TeamDotMode.COORDINATOR
-                    val liveStatusLabel = resolveDotHeaderLiveStatus(state = state, isGroup = isGroup)
+                    val liveStatusLabel = liveStatusOverride?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: resolveDotHeaderLiveStatus(state = state, isGroup = isGroup)
                     val isWorking = liveStatusLabel != null
                     val capsuleLabel = liveStatusLabel ?: if (isGroup) groupHeaderLabel else soloHeaderLabel
 

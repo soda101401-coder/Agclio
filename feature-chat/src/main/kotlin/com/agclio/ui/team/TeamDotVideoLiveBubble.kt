@@ -218,7 +218,7 @@ private fun TeamDotVideoLiveBubble(
     }
 }
 
-private fun videoPhaseLabelRes(phase: VideoLivePhase): Int = when (phase) {
+internal fun videoPhaseLabelRes(phase: VideoLivePhase): Int = when (phase) {
     VideoLivePhase.INSPECTING -> R.string.team_dot_video_phase_inspecting
     VideoLivePhase.TRANSCRIBING -> R.string.team_dot_video_phase_transcribing
     VideoLivePhase.VOICEOVER -> R.string.team_dot_video_phase_voiceover

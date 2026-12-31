@@ -343,5 +343,7 @@
     <string name="team_dot_video_phase_reviewing">正在复核画面</string>
     <string name="team_dot_video_phase_exporting">正在导出成片</string>
     <string name="team_dot_video_phase_ready">交给你预览</string>
+    <string name="team_dot_approval_deny">先不了</string>
+    <string name="team_dot_receipt_all_unread_count">%1$d 人未读</string>
     <string name="team_dot_import_cancelled_room_changed">已切换房间，本次未完成的附件导入已取消，请重新选择文件。</string>
 </resources>

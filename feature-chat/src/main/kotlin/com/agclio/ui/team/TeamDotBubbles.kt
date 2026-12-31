@@ -15,17 +15,14 @@ import androidx.compose.foundation.layout.height
 import com.agclio.ui.designsystem.DsSheetHeader
 import com.agclio.ui.designsystem.DsSheetScrollColumn
 import com.agclio.ui.designsystem.DsSectionFooter
-import com.agclio.ui.designsystem.DsBlockScanIndicator
 import com.agclio.ui.designsystem.DsTypingDotsIndicator
 import com.agclio.ui.designsystem.DsMorphingContent
 import com.agclio.ui.designsystem.DsLabeledDivider
 import com.agclio.ui.designsystem.DsSheetCardGroup
 import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.dsAgentStatusEnter
-import com.agclio.ui.designsystem.dsElevatedFloatingSurfaceColor
 import com.agclio.ui.designsystem.dsMessageSendEnter
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -55,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -263,6 +261,7 @@ internal fun TeamDotLeftBubble(
     onOpenOutputFile: (TeamDotOutputFile) -> Unit,
     onSaveOutputFile: (TeamDotOutputFile) -> Unit,
     onShareOutputFile: (TeamDotOutputFile) -> Unit,
+    activeToolIcon: ImageVector? = null,
     modifier: Modifier = Modifier,
 ) {
     val reducedMotion = AgclioDesign.reducedMotion
@@ -370,10 +369,27 @@ internal fun TeamDotLeftBubble(
                     label = "team_dot_bubble_body",
                 ) { typing ->
                     if (typing) {
-                        Box(
+                        Row(
                             modifier = Modifier.defaultMinSize(minWidth = 40.dp),
-                            contentAlignment = Alignment.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
+                            if (activeToolIcon != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(RoundedCornerShape(AgclioDesign.radii.xs))
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = activeToolIcon,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                }
+                            }
                             DsTypingDotsIndicator(
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
@@ -426,61 +442,13 @@ internal fun TeamDotTopicDividerRow(modifier: Modifier = Modifier) {
 
 
 @Composable
-internal fun TeamDotGroupReadingStrip(
-    readingMembers: List<GroupMemberConfig>,
-    modifier: Modifier = Modifier,
-) {
-    if (readingMembers.isEmpty()) return
-    val isDark = isAppInDarkTheme()
-    val baseNames = readingMembers.take(2).joinToString("、") { it.displayName }
-    val names = if (readingMembers.size > 2) {
-        stringResource(R.string.team_dot_reading_and_more, baseNames, readingMembers.size)
-    } else baseNames
-    Row(
-        modifier = modifier
-            .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = 4.dp)
-            .clip(RoundedCornerShape(AgclioDesign.radii.pill))
-            .background(dsElevatedFloatingSurfaceColor())
-            .border(
-                BorderStroke(
-                    AgclioDesign.borders.hairline,
-                    MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.28f else 0.18f),
-                ),
-                RoundedCornerShape(AgclioDesign.radii.pill),
-            )
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
-    ) {
-        DsBlockScanIndicator(
-            color = MaterialTheme.colorScheme.primary,
-            blockCount = 4,
-            blockWidth = 4.dp,
-            blockHeight = 5.dp,
-            blockSpacing = 2.dp,
-            lift = 1.5.dp,
-            cornerRadius = 1.5.dp,
-            cycleMillis = 1050,
-        )
-        Text(
-            text = stringResource(R.string.team_dot_reading_message, names),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
 internal fun TeamDotUserReadReceiptPill(
     members: List<GroupMemberConfig>,
     receipts: Map<String, GroupReadStatus>,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (members.isEmpty() || receipts.isEmpty()) return
-    val isDark = isAppInDarkTheme()
+    if (members.isEmpty()) return
     val reading = members.filter { receipts[it.memberId] == GroupReadStatus.READING }
     val readMembers = members.filter {
         val st = receipts[it.memberId]
@@ -503,62 +471,28 @@ internal fun TeamDotUserReadReceiptPill(
             val passedPart = if (passedCount > 0) stringResource(R.string.team_dot_receipt_passed_suffix, passedCount) else ""
             readPart + unreadPart + passedPart
         }
+        unreadCount > 1 -> stringResource(R.string.team_dot_receipt_all_unread_count, unreadCount)
+        unreadCount == 1 -> stringResource(R.string.team_dot_receipt_status_unread)
         else -> return
     }
 
     Box(
-        modifier = modifier.fillMaxWidth().padding(top = 4.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 3.dp, end = 4.dp),
         contentAlignment = Alignment.CenterEnd,
     ) {
-        Row(
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier
-                .clip(RoundedCornerShape(AgclioDesign.radii.pill))
-                .background(dsElevatedFloatingSurfaceColor().copy(alpha = if (isDark) 0.84f else 0.92f))
-                .border(
-                    BorderStroke(
-                        AgclioDesign.borders.hairline,
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.14f else 0.10f),
-                    ),
-                    RoundedCornerShape(AgclioDesign.radii.pill),
-                )
+                .clip(RoundedCornerShape(AgclioDesign.radii.xs))
                 .clickable(onClick = onClick)
-                .padding(horizontal = 8.dp, vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            if (reading.isNotEmpty()) {
-                DsBlockScanIndicator(
-                    color = MaterialTheme.colorScheme.primary,
-                    blockCount = 3,
-                    blockWidth = 3.5.dp,
-                    blockHeight = 4.5.dp,
-                    blockSpacing = 2.dp,
-                    lift = 1.dp,
-                    cornerRadius = 1.dp,
-                    cycleMillis = 950,
-                )
-            } else if (readMembers.isNotEmpty()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy((-5).dp),
-                ) {
-                    readMembers.take(4).forEach { m ->
-                        TeamDotAvatarBadge(
-                            avatarText = m.avatarEmoji,
-                            agentKind = m.agentKind,
-                            size = 15.dp,
-                        )
-                    }
-                }
-            }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+        )
     }
 }
 

@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import com.agclio.domain.model.AgentKind
+import com.agclio.domain.model.ExecutionState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -63,30 +64,16 @@ private fun TeamDotImeBottomFollower(
 }
 
 @Composable
-internal fun TeamDotGroupReadingStripHost(
-    controller: TeamDotController,
-    members: List<GroupMemberConfig>,
-    roomId: String,
-) {
-    val presence by controller.groupPresenceFlow.collectAsStateWithLifecycle()
-    if (presence.roomId == roomId && presence.readingMemberIds.isNotEmpty()) {
-        val readingMembers = remember(members, presence.readingMemberIds) {
-            members.filter { it.memberId in presence.readingMemberIds }
-        }
-        TeamDotGroupReadingStrip(readingMembers = readingMembers)
-    }
-}
-
-@Composable
 private fun TeamDotReadReceiptPillHost(
     controller: TeamDotController,
     messageId: String,
     members: List<GroupMemberConfig>,
+    hasLaterReply: Boolean,
     onClick: () -> Unit,
 ) {
     val presence by controller.groupPresenceFlow.collectAsStateWithLifecycle()
     val msgReceipts = presence.receipts[messageId].orEmpty()
-    if (msgReceipts.isNotEmpty()) {
+    if (members.isNotEmpty() && (msgReceipts.isNotEmpty() || !hasLaterReply)) {
         TeamDotUserReadReceiptPill(
             members = members,
             receipts = msgReceipts,
@@ -191,10 +178,23 @@ internal fun TeamDotTimelineHost(
             initialValue = controller.timelineMessagesFlow.value.messagesFor(activeThreadId).orEmpty(),
         )
     }
+    val groupExecutions by controller.group.executions.collectAsStateWithLifecycle()
+    val hasPendingNativeRequests = remember(groupExecutions, activeThreadId) {
+        groupExecutions.values.any { it.roomId == activeThreadId && it.state.requests.isNotEmpty() }
+    }
+    val lastUserBubbleIndex = remember(timeline) {
+        timeline.indexOfLast { it is TeamDotThreadItem.UserBubble }
+    }
+    val lastUserBubbleId = timeline.getOrNull(lastUserBubbleIndex)?.id
+    val lastUserHasLaterReply = remember(timeline, lastUserBubbleIndex) {
+        lastUserBubbleIndex >= 0 && timeline.drop(lastUserBubbleIndex + 1).any { it is TeamDotThreadItem.DotBubble }
+    }
     val activeVideoProject = if (isVideoRoom && onTakeOverVideoStudio != null) {
         controller.currentVideoProject(activeThreadId)
     } else null
-    val visibleItemCount = timeline.size + if (activeVideoProject != null) 1 else 0
+    val visibleItemCount = timeline.size +
+        (if (hasPendingNativeRequests) 1 else 0) +
+        (if (activeVideoProject != null) 1 else 0)
     var isUserDragging by remember { mutableStateOf(false) }
     var shouldAutoScroll by rememberSaveable(activeThreadId) { mutableStateOf(!listState.canScrollForward) }
     val isAtBottom by remember {
@@ -251,7 +251,7 @@ internal fun TeamDotTimelineHost(
         }
     }
 
-    if (timeline.isEmpty()) {
+    if (timeline.isEmpty() && !hasPendingNativeRequests) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -326,11 +326,12 @@ internal fun TeamDotTimelineHost(
                                     onLongPress = { text, anchor -> onOpenContext(target(text).copy(anchor = anchor)) },
                                     onOpenAttachment = onOpenAttachment,
                                 )
-                                if (inGroup) {
+                                if (inGroup && item.id == lastUserBubbleId) {
                                     TeamDotReadReceiptPillHost(
                                         controller = controller,
                                         messageId = item.id,
                                         members = members,
+                                        hasLaterReply = lastUserHasLaterReply,
                                         onClick = { onOpenReceiptSheet(item.id) },
                                     )
                                 }
@@ -354,8 +355,16 @@ internal fun TeamDotTimelineHost(
                                 !remember(item.text) { hasTeamDotHorizontalContent(item.text) },
                             onReply = { onSelectReply(target(it), true) },
                         ) {
+                            val activeToolIcon = if (
+                                item.text.isBlank() &&
+                                (item.groupStatus == GroupBubbleStatus.STREAMING || item.groupStatus == GroupBubbleStatus.QUEUED)
+                            ) {
+                                val nativeTools = groupExecutions[item.id]?.state?.tools ?: item.executionTools
+                                visibleDotExecutionTools(nativeTools)
+                                    .lastOrNull { ExecutionState.fromLegacyStatus(it.status).isActive }
+                                    ?.let(::resolveDotToolIcon)
+                            } else null
                             Column {
-                                if (inGroup) TeamDotGroupExecutionSteps(controller, item)
                                 TeamDotLeftBubble(
                                     item = item,
                                     bubbleStyle = bubbleStyle,
@@ -382,6 +391,7 @@ internal fun TeamDotTimelineHost(
                                     onOpenOutputFile = onOpenOutputFile,
                                     onSaveOutputFile = onSaveOutputFile,
                                     onShareOutputFile = onShareOutputFile,
+                                    activeToolIcon = activeToolIcon,
                                     modifier = itemModifier,
                                 )
                             }
@@ -393,6 +403,15 @@ internal fun TeamDotTimelineHost(
                     is TeamDotThreadItem.SystemNotice -> TeamDotSystemNoticeRow(
                         item = item,
                         modifier = itemModifier,
+                    )
+                }
+            }
+            if (hasPendingNativeRequests) {
+                item(key = "dot_group_native_requests") {
+                    TeamDotGroupNativeRequests(
+                        controller = controller,
+                        roomId = activeThreadId,
+                        modifier = dsObjectItemMotion().padding(top = 10.dp),
                     )
                 }
             }

@@ -1,31 +1,57 @@
 package com.agclio.ui.team
 
 import android.content.res.Resources
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.agclio.core.resources.R
 import com.agclio.data.agent.team.DotGroupExecutionUpdate
 import com.agclio.data.agent.team.DotGroupNativeRequest
 import com.agclio.data.session.ToolRecord
 import com.agclio.domain.model.ExecutionState
 import com.agclio.theme.AgclioDesign
-import com.agclio.ui.agents.AgentApprovalPanel
+import com.agclio.ui.agents.ApprovalItem
 import com.agclio.ui.chat.UnifiedChatRequest
 import com.agclio.ui.chat.UnifiedChatRequestContent
 import com.agclio.ui.chat.UnifiedChatRequestMapper
 import com.agclio.ui.chat.UnifiedChatRequestPayloads
 import com.agclio.ui.chat.toApprovalItem
-import com.agclio.ui.components.AgentExecutionGroup
 import com.agclio.ui.components.AppToastHelper
 import com.agclio.ui.components.ChatToastType
 import com.agclio.ui.components.SecretMasking
-import com.agclio.ui.components.executionStateLabel
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.agclio.ui.designsystem.DsRoundedIcons
+import com.agclio.ui.designsystem.DsSquircleShape
+import com.agclio.ui.designsystem.dsGroupedCardColor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
@@ -36,6 +62,12 @@ internal data class GroupExecutionPublication(
     val roomId: String,
     val member: GroupMemberConfig,
     val state: DotGroupExecutionUpdate,
+)
+
+internal data class DotActiveExecutionSummary(
+    val label: String,
+    val icon: ImageVector?,
+    val waitingApproval: Boolean,
 )
 
 // The Dot transcript stores only a display summary; native command, result and approval ownership
@@ -55,8 +87,57 @@ internal fun decodeDotExecutionTools(raw: JSONArray?): List<ToolRecord> =
         ToolRecord(id, row.optString("kind"), row.optString("name"), row.optString("status"))
     }
 
+internal fun resolveDotToolIcon(tool: ToolRecord): ImageVector {
+    val norm = tool.name.ifBlank { tool.kind }.trim().lowercase()
+    return when {
+        isDotTerminalTool(tool) || norm.contains("bash") || norm.contains("shell") || norm.contains("terminal") ->
+            DsRoundedIcons.Terminal
+        norm.contains("video_") || norm.contains("listen_audio") || norm.contains("transcribe") || norm.contains("voiceover") ->
+            DsRoundedIcons.Video
+        norm.contains("search") || norm.contains("grep") || norm.contains("find") || norm.contains("list") ->
+            DsRoundedIcons.Search
+        norm.contains("edit") || norm.contains("write") || norm.contains("patch") ->
+            DsRoundedIcons.Edit
+        norm.contains("file") || norm.contains("dir") || norm.contains("read") ->
+            DsRoundedIcons.Folder
+        norm.contains("code") || norm.contains("git") ->
+            DsRoundedIcons.Code
+        else -> DsRoundedIcons.Mcp
+    }
+}
+
+internal fun resolveActiveDotExecution(
+    publications: Map<String, GroupExecutionPublication>,
+    roomId: String,
+    resources: Resources,
+): DotActiveExecutionSummary? {
+    val roomPubs = publications.values.filter { it.roomId == roomId }
+    if (roomPubs.isEmpty()) return null
+    if (roomPubs.any { it.state.requests.isNotEmpty() }) {
+        return DotActiveExecutionSummary(
+            label = resources.getString(R.string.team_dot_header_status_approval),
+            icon = DsRoundedIcons.Security,
+            waitingApproval = true,
+        )
+    }
+    val activeTool = roomPubs.asReversed().firstNotNullOfOrNull { pub ->
+        visibleDotExecutionTools(pub.state.tools).lastOrNull {
+            ExecutionState.fromLegacyStatus(it.status).isActive
+        }
+    } ?: return null
+    return DotActiveExecutionSummary(
+        label = formatDotToolDisplayName(activeTool, resources),
+        icon = resolveDotToolIcon(activeTool),
+        waitingApproval = false,
+    )
+}
+
 @Composable
-internal fun TeamDotGroupNativeRequests(controller: TeamDotController, roomId: String) {
+internal fun TeamDotGroupNativeRequests(
+    controller: TeamDotController,
+    roomId: String,
+    modifier: Modifier = Modifier,
+) {
     val publications by controller.group.executions.collectAsStateWithLifecycle()
     val publication = publications.entries.firstOrNull {
         it.value.roomId == roomId && it.value.state.requests.isNotEmpty()
@@ -89,35 +170,156 @@ internal fun TeamDotGroupNativeRequests(controller: TeamDotController, roomId: S
             }
             return true
         }
-        Text(
-            text = member.displayName,
-            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal),
-            style = AgclioDesign.typography.rowSubtitle,
-        )
         val approvals = requests.filterIsInstance<UnifiedChatRequest.Approval>()
         if (approvals.isNotEmpty()) {
-            AgentApprovalPanel(
-                items = approvals.map { req ->
-                    req.approval.toApprovalItem(member.agentKind, resources, req.raw.kind) { _, choice ->
-                        if (choice != null) submit(req, result = UnifiedChatRequestPayloads.approvalResult(choice))
-                        else submit(req, error = UnifiedChatRequestPayloads.approvalCancelError())
-                    }
-                },
-                submissionPending = { it in submitting },
+            val approvalItems = approvals.map { req ->
+                req.approval.toApprovalItem(member.agentKind, resources, req.raw.kind) { _, choice ->
+                    if (choice != null) submit(req, result = UnifiedChatRequestPayloads.approvalResult(choice))
+                    else submit(req, error = UnifiedChatRequestPayloads.approvalCancelError())
+                }
+            }
+            val firstApproval = approvalItems.firstOrNull() ?: return@key
+            TeamDotApprovalBubble(
+                senderName = member.displayName,
+                item = firstApproval,
+                isSubmitting = firstApproval.key in submitting,
+                modifier = modifier,
             )
         } else {
-            UnifiedChatRequestContent(
-                requests = requests,
-                submittingIds = submitting,
-                onRespondQuestion = { req, responses ->
-                    if (responses == null) submit(req, error = UnifiedChatRequestPayloads.questionCancelError())
-                    else submit(req, result = UnifiedChatRequestPayloads.questionResult(req.questionnaire, responses))
-                },
-                onRespondElicitation = { req, action, content ->
-                    if (req is UnifiedChatRequest.Unsupported) submit(req, error = UnifiedChatRequestPayloads.questionCancelError())
-                    else submit(req, result = UnifiedChatRequestPayloads.elicitationResult(action, content))
-                },
+            Column(modifier = modifier.fillMaxWidth()) {
+                Text(
+                    text = member.displayName,
+                    modifier = Modifier.padding(bottom = AgclioDesign.spacing.xxs),
+                    style = AgclioDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                UnifiedChatRequestContent(
+                    requests = requests,
+                    submittingIds = submitting,
+                    onRespondQuestion = { req, responses ->
+                        if (responses == null) submit(req, error = UnifiedChatRequestPayloads.questionCancelError())
+                        else submit(req, result = UnifiedChatRequestPayloads.questionResult(req.questionnaire, responses))
+                    },
+                    onRespondElicitation = { req, action, content ->
+                        if (req is UnifiedChatRequest.Unsupported) submit(req, error = UnifiedChatRequestPayloads.questionCancelError())
+                        else submit(req, result = UnifiedChatRequestPayloads.elicitationResult(action, content))
+                    },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Fused single-bubble permission approval for DOT: plain chat bubble surface
+ * (no alert border or dialog chrome) with two solid pill buttons embedded inside.
+ */
+@Composable
+private fun TeamDotApprovalBubble(
+    senderName: String,
+    item: ApprovalItem,
+    isSubmitting: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val spacing = AgclioDesign.spacing
+    val bubbleShape = DsSquircleShape(AgclioDesign.radii.lg)
+    val denyLabel = item.denyLabel?.takeIf { it.isNotBlank() }
+        ?: stringResource(R.string.team_dot_approval_deny)
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.Start,
+    ) {
+        if (senderName.isNotBlank()) {
+            Text(
+                text = senderName,
+                style = MaterialTheme.typography.labelSmall,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = spacing.sm, bottom = spacing.xxs),
             )
+        }
+        Column(
+            modifier = Modifier
+                .widthIn(max = 296.dp)
+                .fillMaxWidth(0.84f)
+                .clip(bubbleShape)
+                .background(dsGroupedCardColor())
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = item.title,
+                    style = teamDotMessageTextStyle(),
+                    color = scheme.onSurface,
+                )
+                val detail = item.preview?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: item.target?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: item.subtitle?.trim()?.takeIf { it.isNotEmpty() }
+                if (detail != null) {
+                    Text(
+                        text = detail,
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(if (isSubmitting) 0.55f else 1f),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(36.dp)
+                        .clip(CircleShape)
+                        .background(scheme.primary)
+                        .clickable(
+                            enabled = !isSubmitting,
+                            role = Role.Button,
+                            onClickLabel = item.primary.label,
+                            onClick = item.primary.onClick,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = item.primary.label,
+                        style = AgclioDesign.typography.rowTitle.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.onPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(36.dp)
+                        .clip(CircleShape)
+                        .background(scheme.surfaceContainerHighest)
+                        .clickable(
+                            enabled = !isSubmitting,
+                            role = Role.Button,
+                            onClickLabel = denyLabel,
+                            onClick = { item.onDeny(null) },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = denyLabel,
+                        style = AgclioDesign.typography.rowTitle.copy(fontWeight = FontWeight.Medium),
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
 }
@@ -149,44 +351,3 @@ internal fun formatDotToolDisplayName(tool: ToolRecord, resources: Resources): S
     }
 }
 
-@Composable
-internal fun TeamDotGroupExecutionSteps(controller: TeamDotController, item: TeamDotThreadItem.DotBubble) {
-    if (item.groupMemberId == null) return
-    val publications by controller.group.executions.collectAsStateWithLifecycle()
-    val nativeTools = publications[item.id]?.state?.tools ?: item.executionTools
-    val tools = remember(nativeTools) { visibleDotExecutionTools(nativeTools) }
-    if (tools.isEmpty()) return
-    val resources = LocalContext.current.resources
-    val phases = tools.map { ExecutionState.fromLegacyStatus(it.status) }
-    var expanded by remember(item.stableKey) { mutableStateOf(false) }
-    val activeTool = tools.lastOrNull { ExecutionState.fromLegacyStatus(it.status).isActive }
-    val groupTitle = activeTool?.let { formatDotToolDisplayName(it, resources) }
-        ?: executionStateLabel(ExecutionState.worstOf(phases))
-    AgentExecutionGroup(
-        title = groupTitle,
-        summary = tools.size.toString(),
-        expanded = expanded,
-        onToggle = { expanded = !expanded },
-        active = phases.any { it.isActive } && item.groupStatus == GroupBubbleStatus.STREAMING,
-        compact = true,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        tools.forEachIndexed { index, tool ->
-            key(tool.id) {
-                Column {
-                    Text(
-                        text = formatDotToolDisplayName(tool, resources) +
-                            " · " + executionStateLabel(phases[index]),
-                        style = AgclioDesign.typography.rowSubtitle,
-                    )
-                    tool.command?.takeIf { !isDotTerminalTool(tool) && it.isNotBlank() }?.let { command ->
-                        Text(SecretMasking.mask(command).maskedText, style = AgclioDesign.typography.rowSubtitle)
-                    }
-                    tool.output.takeIf { it.isNotBlank() }?.let { output ->
-                        Text(SecretMasking.mask(output).maskedText, style = AgclioDesign.typography.rowSubtitle)
-                    }
-                }
-            }
-        }
-    }
-}

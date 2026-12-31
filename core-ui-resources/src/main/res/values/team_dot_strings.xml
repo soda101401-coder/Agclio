@@ -343,5 +343,7 @@
     <string name="team_dot_video_phase_reviewing">Reviewing composition</string>
     <string name="team_dot_video_phase_exporting">Exporting video</string>
     <string name="team_dot_video_phase_ready">Ready to preview</string>
+    <string name="team_dot_approval_deny">Not now</string>
+    <string name="team_dot_receipt_all_unread_count">%1$d unread</string>
     <string name="team_dot_import_cancelled_room_changed">Import cancelled because you switched rooms. Select the file again.</string>
 </resources>
