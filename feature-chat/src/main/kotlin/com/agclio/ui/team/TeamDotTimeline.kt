@@ -22,6 +22,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.mutableStateOf
@@ -179,7 +181,14 @@ internal fun TeamDotTimelineHost(
             initialValue = controller.timelineMessagesFlow.value.messagesFor(activeThreadId).orEmpty(),
         )
     }
-    val groupExecutions by controller.group.executions.collectAsStateWithLifecycle()
+    val scopedGroupExecutionsFlow = remember(controller, activeThreadId) {
+        controller.group.executions.forDotExecutionRoom(activeThreadId)
+    }
+    val groupExecutions by key(activeThreadId) {
+        scopedGroupExecutionsFlow.collectAsStateWithLifecycle(
+            initialValue = controller.group.executions.value.filterValues { it.roomId == activeThreadId },
+        )
+    }
     val hasPendingNativeRequests = remember(groupExecutions, activeThreadId) {
         groupExecutions.values.any { it.roomId == activeThreadId && it.state.requests.isNotEmpty() }
     }
@@ -292,6 +301,14 @@ internal fun TeamDotTimelineHost(
             itemsIndexed(
                 items = timeline,
                 key = { _, it -> (it as? TeamDotThreadItem.DotBubble)?.stableKey ?: it.id },
+                contentType = { _, it ->
+                    when (it) {
+                        is TeamDotThreadItem.UserBubble -> "user"
+                        is TeamDotThreadItem.DotBubble -> "dot"
+                        is TeamDotThreadItem.TopicDivider -> "divider"
+                        is TeamDotThreadItem.SystemNotice -> "system"
+                    }
+                },
             ) { index, item ->
                 val prev = timeline.getOrNull(index - 1)
                 val next = timeline.getOrNull(index + 1)
@@ -358,14 +375,15 @@ internal fun TeamDotTimelineHost(
                                 !remember(item.text) { hasTeamDotHorizontalContent(item.text) },
                             onReply = { onSelectReply(target(it), true) },
                         ) {
-                            val activeToolIcon = if (
-                                item.text.isBlank() &&
+                            val isPendingToolBubble = item.text.isBlank() &&
                                 (item.groupStatus == GroupBubbleStatus.STREAMING || item.groupStatus == GroupBubbleStatus.QUEUED)
-                            ) {
+                            val activeToolIcon = if (isPendingToolBubble) {
                                 val nativeTools = groupExecutions[item.id]?.state?.tools ?: item.executionTools
-                                visibleDotExecutionTools(nativeTools)
-                                    .lastOrNull { ExecutionState.fromLegacyStatus(it.status).isActive }
-                                    ?.let(::resolveDotToolIcon)
+                                remember(nativeTools) {
+                                    visibleDotExecutionTools(nativeTools)
+                                        .lastOrNull { ExecutionState.fromLegacyStatus(it.status).isActive }
+                                        ?.let(::resolveDotToolIcon)
+                                }
                             } else null
                             Column {
                                 TeamDotLeftBubble(
@@ -431,3 +449,7 @@ internal fun TeamDotTimelineHost(
         }
     }
 }
+
+
+internal fun Flow<Map<String, GroupExecutionPublication>>.forDotExecutionRoom(roomId: String): Flow<Map<String, GroupExecutionPublication>> =
+    map { all -> all.filterValues { it.roomId == roomId } }.distinctUntilChanged()
