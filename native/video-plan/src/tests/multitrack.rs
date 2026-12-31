@@ -657,3 +657,28 @@ fn reference_bed_and_cell_crop_follow_the_versioned_layout() {
     assert!(single.kept_segments[0].crop_rect.unwrap().top >= 0.16);
     assert_eq!(plan.canvas_layout, crate::framing::CanvasLayout::RepeatVertical);
 }
+
+#[test]
+fn framing_patch_preserves_other_shots_and_tracks_motion_only_when_needed() {
+    let mut request = EditRequest::default();
+    request.apply_patch(serde_json::from_value(serde_json::json!({
+        "canvasLayout":"repeat_vertical",
+        "framing":[{"assetId":"other","startMs":0,"endMs":1000},
+                   {"assetId":"primary","startMs":0,"endMs":10000}]
+    })).unwrap());
+    request.apply_patch(serde_json::from_value(serde_json::json!({
+        "mergeFraming":[{"assetId":"primary","startMs":0,"endMs":10000,
+            "subjectSamples":[
+                {"timeMs":0,"subject":{"left":0.3,"right":0.6,"top":0.05,"bottom":0.25}},
+                {"timeMs":2000,"subject":{"left":0.3,"right":0.6,"top":0.7,"bottom":0.9}}
+            ]}]
+    })).unwrap());
+    assert_eq!(request.framing.len(),2);
+    assert_eq!(request.framing[0].asset_id,"other");
+    let plan = build_plan("pan", 1, &sample_probe(), &Transcript::default(), &request);
+    assert!(!plan.kept_segments[0].keyframes.is_empty());
+    request.framing[1].avoid_rects.push(CropRect{bottom:0.16,..Default::default()});
+    let safe = build_plan("pan", 2, &sample_probe(), &Transcript::default(), &request);
+    assert!(safe.kept_segments[0].keyframes.is_empty());
+    assert!(safe.kept_segments[0].crop_rect.unwrap().top >= 0.16);
+}

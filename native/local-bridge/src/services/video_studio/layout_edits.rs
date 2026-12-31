@@ -26,7 +26,12 @@ pub(super) async fn commit_patches(
                 "Active video version missing",
             )
         })?;
-        for patch in range_edits::resolve_patches(patches, active)? {
+        for mut patch in range_edits::resolve_patches(patches, active)? {
+            for id in &patch.framing_shot_ids {
+                let card = record.shot_cards.iter().find(|c| &c.shot_id == id)
+                    .ok_or_else(||edit_error(StatusCode::BAD_REQUEST,format!("Unknown shotId {id}")))?;
+                patch.merge_framing.push(card.into());
+            }
             for id in patch.merge_token_corrections.keys()
                 .chain(patch.token_corrections.iter().flat_map(|m| m.keys()))
                 .chain(patch.caption_break_before.iter().flatten()) {

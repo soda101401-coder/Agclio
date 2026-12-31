@@ -16,6 +16,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.Size
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.MultipleInputVideoGraph
+import androidx.media3.transformer.Composition
 import androidx.media3.transformer.CompositionPlayer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -43,81 +44,27 @@ internal object CompositionFrames {
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 14f; color = Color.WHITE }
             val frames = JSONArray()
             val multi = plan.pipTracks.any { p -> plan.assets.any { it.assetId == p.assetId && it.kind == AssetKind.VIDEO } }
-            val composition = Media3VideoEngine.buildPreviewComposition(source, plan, context, uris)
-            withContext(Dispatchers.Main.immediate) {
-                val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3)
-                val player = try {
-                    CompositionPlayer.Builder(context).apply {
-                        if (multi) setVideoGraphFactory(MultipleInputVideoGraph.Factory())
-                    }.build()
-                } catch (failure: Throwable) {
-                    reader.close()
-                    throw failure
+            // A new surface and paused playback graph per distinct position isolate late buffers.
+            for ((time, samples) in spec.samples.groupBy { it.requestedOutputMs }) {
+                val composition = Media3VideoEngine.buildPreviewComposition(source, plan, context, uris)
+                val frame = withContext(Dispatchers.Main.immediate) {
+                    capture(context, composition, time, width, height, multi)
                 }
-                val handler = Handler(Looper.getMainLooper())
-                var pending = CompletableDeferred<Unit>()
                 try {
-                    player.addListener(object : Player.Listener {
-                        override fun onPlayerError(error: PlaybackException) {
-                            pending.completeExceptionally(error)
-                        }
-                    })
-                    reader.setOnImageAvailableListener({ pending.complete(Unit) }, handler)
-                    player.setVideoSurface(reader.surface, Size(width, height))
-                    var previous: Long? = null
-                    var bitmap: Bitmap? = null
-                    try {
-                        for (sample in spec.samples.sortedBy { it.requestedOutputMs }) {
-                            val time = sample.requestedOutputMs
-                            if (previous != time) {
-                                pending = CompletableDeferred()
-                                if (previous == null) {
-                                    player.setComposition(composition, time)
-                                    player.prepare()
-                                } else {
-                                    player.seekTo(time)
-                                }
-                                withTimeout(10_000L) { pending.await() }
-                                bitmap?.recycle()
-                                bitmap = checkNotNull(reader.acquireLatestImage()).use { image ->
-                                    val plane = image.planes.single()
-                                    check(plane.pixelStride == 4)
-                                    val src = plane.buffer
-                                    val packed = if (plane.rowStride == width * 4) src else {
-                                        val bytes = java.nio.ByteBuffer.allocateDirect(width * height * 4)
-                                        repeat(height) { row ->
-                                            val offset = row * plane.rowStride
-                                            src.limit(offset + width * 4)
-                                            src.position(offset)
-                                            bytes.put(src)
-                                        }
-                                        bytes.rewind()
-                                        bytes
-                                    }
-                                    Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
-                                        copyPixelsFromBuffer(packed)
-                                    }
-                                }
-                                previous = time
-                            }
-                            val frame = checkNotNull(bitmap)
-                            val x = sample.index % cols * width
-                            val y = sample.index / cols * (height + 40)
-                            canvas.drawBitmap(frame, x.toFloat(), y.toFloat(), null)
-                            canvas.drawText("#${sample.index + 1}   ${time}ms", x + 6f, y + height + 24f, paint)
-                            val edges = withContext(Dispatchers.Default) { borderRatios(frame) }
-                            if (spec.sampling == "guided") drawGuides(canvas, x, y, width, height, plan.canvasLayout)
-                            frames.put(sample.index, JSONObject().put("index", sample.index)
-                                .put("requestedOutputMs", time).put("requestedSourceMs", sample.requestedSourceMs)
-                                .put("actualSourceMs", JSONObject.NULL).put("actualOutputMs", JSONObject.NULL)
-                                .put("borderBlackRatio", edges)
-                                .put("x", x).put("y", y).put("width", width).put("height", height))
-                        }
-                    } finally { bitmap?.recycle() }
-                } finally {
-                    reader.setOnImageAvailableListener(null, null)
-                    try { player.release() } finally { reader.close() }
-                }
+                    val edges = borderRatios(frame)
+                    for (sample in samples) {
+                        val x = sample.index % cols * width
+                        val y = sample.index / cols * (height + 40)
+                        canvas.drawBitmap(frame, x.toFloat(), y.toFloat(), null)
+                        canvas.drawText("#${sample.index + 1}   ${time}ms", x + 6f, y + height + 24f, paint)
+                        if (spec.sampling == "guided") drawGuides(canvas, x, y, width, height, plan)
+                        frames.put(sample.index, JSONObject().put("index", sample.index)
+                            .put("requestedOutputMs", time).put("requestedSourceMs", sample.requestedSourceMs)
+                            .put("actualSourceMs", JSONObject.NULL).put("actualOutputMs", JSONObject.NULL)
+                            .put("borderBlackRatio", edges)
+                            .put("x", x).put("y", y).put("width", width).put("height", height))
+                    }
+                } finally { frame.recycle() }
             }
             return JSONObject().put("planId", spec.planId).put("version", spec.version)
                 .put("mimeType", "image/jpeg").put("sampling", spec.sampling)
@@ -126,14 +73,88 @@ internal object CompositionFrames {
         } finally { sheet.recycle() }
     }
 
-    private fun drawGuides(canvas: Canvas, x: Int, y: Int, w: Int, h: Int, layout: CanvasLayout) {
+    private suspend fun capture(
+        context: Context, composition: Composition, time: Long, width: Int, height: Int, multi: Boolean,
+    ): Bitmap = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3).use { reader ->
+        val player = CompositionPlayer.Builder(context).apply {
+            if (multi) setVideoGraphFactory(MultipleInputVideoGraph.Factory())
+        }.build()
+        var captured: android.media.Image? = null
+        val ready = CompletableDeferred<Unit>()
+        val available = CompletableDeferred<Unit>()
+        try {
+            player.volume = 0f
+            player.playWhenReady = false
+            player.addListener(object : Player.Listener {
+                override fun onPlaybackStateChanged(state: Int) {
+                    if (state == Player.STATE_READY) ready.complete(Unit)
+                }
+                override fun onPlayerError(error: PlaybackException) {
+                    ready.completeExceptionally(error)
+                    available.completeExceptionally(error)
+                }
+            })
+            reader.setOnImageAvailableListener({ queue ->
+                val next = try {
+                    queue.acquireLatestImage()
+                } catch (failure: IllegalStateException) {
+                    ready.completeExceptionally(failure)
+                    available.completeExceptionally(failure)
+                    null
+                } ?: return@setOnImageAvailableListener
+                captured?.close()
+                captured = next
+                available.complete(Unit)
+            }, Handler(Looper.getMainLooper()))
+            player.setVideoSurface(reader.surface, Size(width, height))
+            player.setComposition(composition, time)
+            player.prepare()
+            withTimeout(10_000L) {
+                ready.await()
+                available.await()
+            }
+            val current = captured ?: error("合成预览在 ${time}ms 未取得图像")
+            captured = null
+            current.use { image ->
+                val plane = image.planes.single()
+                check(plane.pixelStride == 4)
+                val src = plane.buffer
+                val packed = if (plane.rowStride == width * 4) src else {
+                    val bytes = java.nio.ByteBuffer.allocateDirect(width * height * 4)
+                    repeat(height) { row ->
+                        val offset = row * plane.rowStride
+                        src.limit(offset + width * 4)
+                        src.position(offset)
+                        bytes.put(src)
+                    }
+                    bytes.rewind()
+                    bytes
+                }
+                Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
+                    copyPixelsFromBuffer(packed)
+                }
+            }
+        } finally {
+            reader.setOnImageAvailableListener(null, null)
+            captured?.close()
+            player.release()
+        }
+    }
+
+    private fun drawGuides(canvas: Canvas, x: Int, y: Int, w: Int, h: Int, plan: EditPlan) {
         val p = Paint().apply { color = 0x9980ffff.toInt(); style = Paint.Style.STROKE; strokeWidth = 1f }
         canvas.save()
         canvas.translate(x.toFloat(), y.toFloat())
         canvas.drawRect(0.5f, 0.5f, w - 0.5f, h - 0.5f, p)
         val inset = w * if (w > h) 0.15f else 0.10f
         canvas.drawRect(inset, 0f, w - inset, if (w > h) h * 0.94f else h.toFloat(), p)
-        when (layout) {
+        val safe = plan.safeZone
+        p.color = 0x99ffca60.toInt()
+        canvas.drawRect(w * safe.left, h * safe.top, w * (1f - safe.right), h * (1f - safe.bottom), p)
+        when (plan.canvasLayout) {
+            CanvasLayout.CENTER_BAND -> for (fraction in listOf(0.25f, 0.75f)) {
+                canvas.drawLine(0f, h * fraction, w.toFloat(), h * fraction, p)
+            }
             CanvasLayout.REPEAT_VERTICAL -> canvas.drawLine(0f, h / 2f, w.toFloat(), h / 2f, p)
             CanvasLayout.REPEAT_HORIZONTAL -> canvas.drawLine(w / 2f, 0f, w / 2f, h.toFloat(), p)
             else -> Unit
@@ -144,6 +165,8 @@ internal object CompositionFrames {
 
 internal fun sheetCell(w: Int, h: Int): Pair<Int, Int> {
     if (w <= 0 || h <= 0) return 320 to 184
+    // Exact even dimensions avoid introducing letterbox pixels on common aspect ratios.
+    if (w.toLong() * 9 == h.toLong() * 16) return 384 to 216
     val scale = minOf(400f / w, 480f / h)
     fun even(n: Int) = ((n * scale + 1f).toInt() / 2 * 2).coerceAtLeast(2)
     return even(w) to even(h)

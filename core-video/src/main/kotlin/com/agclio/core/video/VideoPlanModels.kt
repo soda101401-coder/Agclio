@@ -654,6 +654,8 @@ data class EditPatch(
     val clearCaptionTranslations: Boolean = false,
     val showBilingualCaptions: Boolean? = null,
     val framing: List<ShotFraming>? = null,
+    val mergeFraming: List<ShotFraming> = emptyList(),
+    val framingShotIds: List<String> = emptyList(),
     val canvasLayout: CanvasLayout? = null,
     val referenceAudio: Boolean? = null,
 )
@@ -759,6 +761,7 @@ data class EditPlan(
     val captionStyle: CaptionStyleConfig? = null,
     val showBilingualCaptions: Boolean = true,
     val canvasLayout: CanvasLayout = CanvasLayout.SINGLE,
+    val referenceAudio: Boolean = false,
 )
 
 @Serializable

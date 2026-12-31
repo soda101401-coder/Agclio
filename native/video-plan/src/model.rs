@@ -723,6 +723,8 @@ pub struct EditPlan {
     /// Global video layout applied before rendering text overlays.
     #[serde(default)]
     pub canvas_layout: crate::framing::CanvasLayout,
+    #[serde(default)]
+    pub reference_audio: bool,
     #[serde(default, skip_serializing_if = "is_default_short_form_preset")]
     pub short_form_preset: ShortFormPreset,
     /// Picture-in-Picture overlay tracks composited over Track 0.

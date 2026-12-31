@@ -25,7 +25,7 @@ async fn host_claims_fixed_version_once_and_reports_actual_file() {
     assert!(claim_core(&state,ClaimBody{worker_id:"other".into(),job_id:Some(job.job_id.clone()),kind:JobKind::Export}).await.unwrap().is_none());
     assert!(finish_core(&state,&job.job_id,FinishBody{worker_id:"other".into(),status:JobStatus::Completed,artifact:None,voiceover:None,transcribe:None,error:None,visual:None}).await.is_err());
     assert!(finish_core(&state,&job.job_id,FinishBody{worker_id:"owner".into(),status:JobStatus::Completed,artifact:None,voiceover:None,transcribe:None,error:None,visual:None}).await.is_err());
-    let artifact=Artifact{file_uri:"content://agclio/video/actual.mp4".into(),size_bytes:100,duration_ms:1000,srt_uri:None,quality:None,qa:None};
+    let artifact=Artifact{file_uri:"content://agclio/video/actual.mp4".into(),size_bytes:100,duration_ms:1000,srt_uri:None,quality:None,qa:Some(ArtifactQa{passed:true,display_width:720,display_height:1280,..Default::default()})};
     let done=finish_core(&state,&job.job_id,FinishBody{worker_id:"owner".into(),status:JobStatus::Completed,voiceover:None,transcribe:None,artifact:Some(artifact.clone()),error:None,visual:None}).await.unwrap();
     assert_eq!(done.status,JobStatus::Completed);
     assert_eq!(state.host_work.active_count(),0);
@@ -47,6 +47,8 @@ async fn host_claims_fixed_version_once_and_reports_actual_file() {
     }).await.unwrap();
     assert_eq!(frames.export_uri.as_deref(),Some(artifact.file_uri.as_str()));
     assert_eq!(frames.view.version,1);
+    let output=&frames.plan.as_ref().unwrap().assets[0].probe;
+    assert_eq!((output.width,output.height,output.rotation_degrees),(720,1280,0));
     let visual=VisualReceipt{plan_id:"p".into(),version:1,mime_type:"image/jpeg".into(),
         image_data:FIXTURE_JPEG.into(),width:8,height:8,sampling:Sampling::Nearest,
         frames:vec![FrameInfo{border_black_ratio:None,index:0,requested_output_ms:500,requested_source_ms:500,

@@ -494,9 +494,11 @@ object VideoShotIndexer {
         handTracker?.reset()
         var extractor: FrameExtractor? = null
         try {
-            val opened = withContext(Dispatchers.Main.immediate) {
+            suspend fun openExtractor(seek: SeekParameters) = withContext(Dispatchers.Main.immediate) {
+                extractor?.close()
+                extractor = null
                 FrameExtractor.Builder(context.applicationContext, MediaItem.fromUri(Uri.parse(uriStr)))
-                    .setSeekParameters(SeekParameters.DEFAULT)
+                    .setSeekParameters(seek)
                     .setEffects(
                         listOf(
                             Presentation.createForWidthAndHeight(
@@ -511,13 +513,15 @@ object VideoShotIndexer {
             }
 
             // Pass 1: streaming scan — analyze and recycle each frame immediately (O(1) bitmap heap).
+            val coarse = openExtractor(SeekParameters.CLOSEST_SYNC)
             for (t in scanTimes) {
                 currentCoroutineContext().ensureActive()
                 val frame = withContext(Dispatchers.Main.immediate) {
-                    opened.getFrame(t).await()
+                    coarse.getFrame(t).await()
                 }
                 val bmp = frame.bitmap
                 try {
+                    if (metrics.lastOrNull()?.timeMs == frame.presentationTimeMs) continue
                     val stats = analyzeFrameBitmap(bmp)
                     val handSignal = runCatching { handTracker?.detectHandMotion(bmp, frame.presentationTimeMs) }.getOrNull()
                     metrics.add(
@@ -543,16 +547,17 @@ object VideoShotIndexer {
             for (seg in segmented) {
                 if (seg.shotKind == ShotKind.DISCARD || !seg.keepForExport) continue
                 if (seg.shotKind == ShotKind.ACTION) {
-                    neededIndices.add(seg.startIndex.coerceIn(0, scanTimes.lastIndex))
-                    neededIndices.add(seg.peakIndex.coerceIn(0, scanTimes.lastIndex))
-                    neededIndices.add(seg.endIndex.coerceIn(0, scanTimes.lastIndex))
+                    neededIndices.add(seg.startIndex.coerceIn(0, metrics.lastIndex))
+                    neededIndices.add(seg.peakIndex.coerceIn(0, metrics.lastIndex))
+                    neededIndices.add(seg.endIndex.coerceIn(0, metrics.lastIndex))
                 }
-                neededIndices.add(seg.representativeIndex.coerceIn(0, scanTimes.lastIndex))
+                neededIndices.add(seg.representativeIndex.coerceIn(0, metrics.lastIndex))
             }
+            val precise = openExtractor(SeekParameters.DEFAULT)
             for (idx in neededIndices.sorted()) {
                 currentCoroutineContext().ensureActive()
                 val frame = withContext(Dispatchers.Main.immediate) {
-                    opened.getFrame(scanTimes[idx]).await()
+                    precise.getFrame(metrics[idx].timeMs).await()
                 }
                 measured[idx] = frame.presentationTimeMs
                 selectedBitmaps[idx] = frame.bitmap
@@ -571,7 +576,7 @@ object VideoShotIndexer {
                 }
                 val shotId = "${assetId}_${prefix.lowercase(Locale.US)}${String.format(Locale.US, "%02d", shots.size + 1)}"
                 val repBmp = if (includeInSheet) {
-                    selectedBitmaps[seg.representativeIndex.coerceIn(0, scanTimes.lastIndex)]
+                    selectedBitmaps[seg.representativeIndex.coerceIn(0, metrics.lastIndex)]
                 } else {
                     null
                 }
@@ -620,7 +625,7 @@ object VideoShotIndexer {
                 segments = segmented,
                 framesByIndex = selectedBitmaps,
                 measured = measured,
-                lastSampleIndex = scanTimes.lastIndex,
+                lastSampleIndex = metrics.lastIndex,
                 cellW = cellW,
                 cellH = cellH,
             )

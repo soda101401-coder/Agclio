@@ -220,9 +220,9 @@ object Media3VideoEngine {
         require(plan.keptSegments.isNotEmpty()) { "EditPlan has no kept segments to export." }
 
         val (outW, outH) = resolveOutputDimensions(plan.probe, plan.aspectRatio, resolution)
-        val cellW = if (plan.canvasLayout == CanvasLayout.REPEAT_HORIZONTAL) outW / 2 else outW
+        val cellW = if (plan.canvasLayout == CanvasLayout.REPEAT_HORIZONTAL) (outW / 4 * 2).coerceAtLeast(2) else outW
         val cellH = when (plan.canvasLayout) {
-            CanvasLayout.REPEAT_VERTICAL, CanvasLayout.CENTER_BAND -> outH / 2
+            CanvasLayout.REPEAT_VERTICAL, CanvasLayout.CENTER_BAND -> (outH / 4 * 2).coerceAtLeast(2)
             else -> outH
         }
         val assetsById = plan.assets.associateBy { it.assetId }

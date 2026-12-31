@@ -213,6 +213,14 @@ pub(super) async fn read(
                 .take(12)
                 .collect()
         };
+        if times.is_empty() {
+            return mcp_tool_text(
+                id,
+                "No composition frames in this range or page. Check samplePage and output times."
+                    .into(),
+                true,
+            );
+        }
         let sampling = if req.qa_guides {
             timeline::Sampling::Guided
         } else {

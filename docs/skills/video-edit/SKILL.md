@@ -31,7 +31,8 @@ description: Edit short-form vertical videos (talking-head, feed ads, script-to-
 
 ## 动作构图与合成快验
 
-- 看起、峰、止三帧，用原片显示方向的左上角归一化坐标标记 `subjectBox` 和 `avoidRects`。顶部 16% 硬字幕可写为 `[{"left":0,"top":0,"right":1,"bottom":0.16}]`。动态动作补充 `subjectSamples=[{timeMs,subject}]`，时间为素材绝对毫秒。人工重新标注时可用空数组清除旧采样和禁区。用 `shotId` 编排并编译，手动指定的裁切优先。
+- 看起、峰、止三帧，用原片显示方向的左上角归一化坐标标记 `subjectBox` 和 `avoidRects`。顶部 16% 硬字幕可写为 `[{"left":0,"top":0,"right":1,"bottom":0.16}]`。动态动作补充 `subjectSamples=[{timeMs,subject}]`，时间为素材绝对毫秒。重新指定主体框时旧采样自动清除，需保留运动轨迹时同时提供采样。用空数组清除禁区。用 `shotId` 编排并编译，手动指定的裁切优先。
+- 单镜修正可用 `video_plan(mergeFraming=[...])`，按素材 ID 和原片起止毫秒替换该镜的完整标注。已更新镜头卡时用 `video_plan(framingShotIds=["..."])` 读取指定卡片的最新标注，保留已完成的剪辑。`framing` 用于全量替换。
 - 用 `video_plan(canvasLayout="repeat_vertical")` 上下同屏。左右同屏用 `repeat_horizontal`，中间半高留白用 `center_band`，恢复单画面用 `single`。排版未锁定时上下同屏搭配 `layoutPreset="split"`。检查 `stats.warnings` 的构图冲突，换镜或调整必保区。
 - 用 `video_inspect(version=..., compositePreview=true, samplePreset="smart_qa")` 查真实合成画面。按 `nextSamplePage` 续读，切点用 `cut_edges`，逐镜中点用 `segment_midpoints`，动作峰值用 `action_peaks`。也可传 1–12 个输出毫秒点。需要边界线时传 `qaGuides=true`。四边近黑像素比例仅作提示，预览定位时间不代表实测源帧时间。
 

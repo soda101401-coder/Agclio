@@ -626,6 +626,7 @@ pub fn build_plan_with_assets(
         voice_denoise_strength: req.voice_denoise_strength.clamp(0.0, 1.0),
         overlays,
         canvas_layout: req.canvas_layout,
+        reference_audio: req.reference_audio,
         short_form_preset: req.short_form_preset,
         pip_tracks,
         caption_font_id: req.caption_font_id.clone(),

@@ -147,6 +147,10 @@ pub struct EditPatch {
     pub reference_audio: Option<bool>,
     #[serde(default)]
     pub framing: Option<Vec<crate::framing::Framing>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub merge_framing: Vec<crate::framing::Framing>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub framing_shot_ids: Vec<String>,
     #[serde(default)]
     pub style: Option<EditStyle>,
     #[serde(default)]
@@ -284,6 +288,10 @@ impl EditRequest {
         if let Some(value) = patch.reference_audio { self.reference_audio = value; }
         if let Some(layout) = patch.canvas_layout { self.canvas_layout = layout; }
         if let Some(framing) = patch.framing { self.framing = framing; }
+        for item in patch.merge_framing {
+            self.framing.retain(|f| f.asset_id != item.asset_id || f.start_ms != item.start_ms || f.end_ms != item.end_ms);
+            self.framing.push(item);
+        }
         if let Some(preset) = patch.short_form_preset {
             self.short_form_preset = preset;
             match preset {

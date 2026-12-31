@@ -262,6 +262,11 @@ pub(super) async fn review_export(
     let mut output = MediaAsset::primary(&plan.probe);
     output.asset_id = id.clone();
     output.probe.duration_ms = dur;
+    if let Some(qa) = artifact.qa.as_ref().filter(|q| q.display_width > 0 && q.display_height > 0) {
+        output.probe.width = qa.display_width;
+        output.probe.height = qa.display_height;
+        output.probe.rotation_degrees = 0;
+    }
     output.probe.content_uri = Some(artifact.file_uri.clone());
     plan.assets.insert(0,output);
     let times = times.unwrap_or_else(|| {

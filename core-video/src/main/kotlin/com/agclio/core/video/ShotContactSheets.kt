@@ -145,7 +145,9 @@ internal object ShotContactSheets {
         }
         if (pages.isEmpty()) return emptyList()
 
-        val sheetW = cellW * GRID_COLS
+        val gutter = 26
+        val stride = cellW + 2 * gutter
+        val sheetW = stride * GRID_COLS
         val rowHeight = cellH + 34
         val sheetH = rowHeight * GRID_ROWS
         val nowMs = System.currentTimeMillis()
@@ -175,7 +177,7 @@ internal object ShotContactSheets {
                 for (item in plannedCells) {
                     val col = item.slotIndex % GRID_COLS
                     val row = item.slotIndex / GRID_COLS
-                    val left = col * cellW
+                    val left = col * stride + gutter
                     val top = row * rowHeight
                     val dest = Rect(left, top, left + cellW, top + cellH)
                     if (!item.bitmap.isRecycled) {
@@ -187,13 +189,20 @@ internal object ShotContactSheets {
                     badgeText.textSize = minOf(17f, cellW / (item.caption.length * 0.72f + 1f))
                     canvas.drawText(item.caption, left + 6f, top + cellH + 23f, badgeText)
                     for (tick in 1..4) {
+                        val y = top + cellH * tick / 5f
+                        badgeText.textSize = 11f
+                        val label = "0.${tick * 2}"
+                        canvas.drawText(label, left - 24f, y + 4f, badgeText)
+                        canvas.drawText(label, left + cellW + 5f, y + 4f, badgeText)
+                        canvas.drawLine(left - 4f, y, left.toFloat(), y, badgeText)
+                        canvas.drawLine((left + cellW).toFloat(), y, left + cellW + 4f, y, badgeText)
                         val x = left + cellW * tick / 5f
                         canvas.drawLine(x, (top + cellH).toFloat(), x, top + cellH + 4f, badgeText)
                     }
                 }
 
                 for (c in 1 until GRID_COLS) {
-                    val x = (c * cellW).toFloat()
+                    val x = (c * stride).toFloat()
                     canvas.drawLine(x, 0f, x, sheetH.toFloat(), dividerPaint)
                 }
                 for (r in 1 until GRID_ROWS) {

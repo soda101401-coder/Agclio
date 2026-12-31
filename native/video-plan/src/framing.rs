@@ -50,6 +50,8 @@ fn valid(r: CropRect) -> bool {
         && r.top < r.bottom
 }
 
+const EPS: f32 = 1e-4;
+
 // For a fixed scale the closest feasible origin lies at the ideal center or a constraint edge.
 fn window(subject: Option<CropRect>, avoid: &[CropRect], ratio: f32) -> Option<CropRect> {
     if subject.is_some_and(|b| !valid(b)) || avoid.iter().any(|b| !valid(*b)) {
@@ -72,9 +74,11 @@ fn window(subject: Option<CropRect>, avoid: &[CropRect], ratio: f32) -> Option<C
             x1 = x1.min(b.left);
             y1 = y1.min(b.top);
         }
-        if x0 > x1 || y0 > y1 {
+        if x0 > x1 + EPS || y0 > y1 + EPS {
             break;
         }
+        x0 = x0.min(x1);
+        y0 = y0.min(y1);
         let x = ((center.left + center.right - w) * 0.5).clamp(x0, x1);
         let y = ((center.top + center.bottom - h) * 0.5).clamp(y0, y1);
         let mut xs = vec![x];
@@ -90,10 +94,12 @@ fn window(subject: Option<CropRect>, avoid: &[CropRect], ratio: f32) -> Option<C
                 }
                 let right = left + w;
                 let bottom = top + h;
-                if avoid
-                    .iter()
-                    .any(|b| left < b.right && right > b.left && top < b.bottom && bottom > b.top)
-                {
+                if avoid.iter().any(|b| {
+                    left < b.right - EPS
+                        && right > b.left + EPS
+                        && top < b.bottom - EPS
+                        && bottom > b.top + EPS
+                }) {
                     continue;
                 }
                 let d = (left - x).powi(2) + (top - y).powi(2);
@@ -178,23 +184,103 @@ pub(crate) fn apply(
             continue;
         }
         let p = &asset.probe;
-        seg.crop_rect = window(
-            subject,
-            &f.avoid_rects,
-            aspect * p.height.max(1) as f32 / p.width.max(1) as f32,
-        );
-        if seg.crop_rect.is_none() {
-            warnings.push(format!(
-                "Segment {}: review subject and exclusion zones; no safe crop found",
-                seg.index
-            ));
+        let source_ratio = p.width.max(1) as f32 / p.height.max(1) as f32;
+        let ratio = aspect / source_ratio;
+        seg.crop_rect = window(subject, &f.avoid_rects, ratio);
+        if seg.crop_rect.is_some() {
+            continue;
         }
+
+        // Follow motion only when the complete pan stays clear of exclusions.
+        if seg.keyframes.is_empty() && seg.crop_fit_mode == CropFitMode::Fill {
+            let samples: Vec<_> = f
+                .subject_samples
+                .iter()
+                .filter(|s| {
+                    (seg.src_start_ms..seg.src_end_ms).contains(&s.time_ms) && s.subject.is_some()
+                })
+                .map(|s| SubjectSample {
+                    time_ms: seg
+                        .output_at_source(s.time_ms)
+                        .saturating_sub(seg.out_start_ms),
+                    ..*s
+                })
+                .collect();
+            if samples.len() > 1 {
+                let result = crate::shots::compute_window_reframe(
+                    source_ratio,
+                    aspect,
+                    &samples,
+                    Default::default(),
+                );
+                let base = result.crop_rect;
+                let mut swept = base;
+                for k in &result.keyframes {
+                    let dx = -k.translate_x * (base.right - base.left);
+                    let dy = -k.translate_y * (base.bottom - base.top);
+                    swept.left = swept.left.min(base.left + dx);
+                    swept.right = swept.right.max(base.right + dx);
+                    swept.top = swept.top.min(base.top + dy);
+                    swept.bottom = swept.bottom.max(base.bottom + dy);
+                }
+                if !result.keyframes.is_empty()
+                    && f.avoid_rects.iter().all(|b| {
+                        valid(*b)
+                            && (swept.left >= b.right - EPS
+                                || swept.right <= b.left + EPS
+                                || swept.top >= b.bottom - EPS
+                                || swept.bottom <= b.top + EPS)
+                    })
+                {
+                    seg.crop_rect = Some(base);
+                    seg.keyframes = result.keyframes;
+                    warnings.push(format!(
+                        "Segment {}: review tracking; motion exceeds one fixed window",
+                        seg.index
+                    ));
+                    continue;
+                }
+            }
+        }
+        if let Some(b) = subject.filter(|r| valid(*r)) {
+            let x = (b.left + b.right) * 0.5;
+            let y = (b.top + b.bottom) * 0.5;
+            let focus = CropRect {
+                left: (x - EPS).max(0.),
+                right: (x + EPS).min(1.),
+                top: (y - EPS).max(0.),
+                bottom: (y + EPS).min(1.),
+            };
+            seg.crop_rect = window(Some(focus), &f.avoid_rects, ratio)
+                .or_else(|| window(None, &f.avoid_rects, ratio));
+        }
+        warnings.push(format!(
+            "Segment {}: review framing; subject and exclusions cannot both fit",
+            seg.index
+        ));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn exact_half_height_tolerates_rounding_at_exclusion_edge() {
+        for (top, bottom) in [(0.16, 0.66), (0.35, 0.85)] {
+            let subject = CropRect {
+                top,
+                bottom,
+                ..Default::default()
+            };
+            let title = CropRect {
+                bottom: top,
+                ..Default::default()
+            };
+            let r = window(Some(subject), &[title], 2.).unwrap();
+            assert!((r.top - top).abs() < EPS && (r.bottom - bottom).abs() < EPS);
+        }
+    }
+
     #[test]
     fn half_screen_keeps_back_and_avoids_title() {
         let subject = CropRect {
