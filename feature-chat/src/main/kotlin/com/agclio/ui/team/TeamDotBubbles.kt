@@ -158,6 +158,9 @@ internal fun TeamDotUserBubble(
     onEnterFinished: () -> Unit,
     onLongPress: (String, Offset) -> Unit,
     onOpenAttachment: (TeamDotAttachment) -> Unit,
+    inGroup: Boolean = false,
+    reactionCoordinator: TeamDotReactionFlightCoordinator? = null,
+    onToggleReaction: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val isDark = isAppInDarkTheme()
@@ -191,6 +194,21 @@ internal fun TeamDotUserBubble(
             )
         }
         if (item.text.isNotBlank() || item.fromVoice) {
+            TeamDotReactionBadgeHost(
+                messageId = item.id,
+                isUser = true,
+                reactions = item.reactions,
+                inGroup = inGroup,
+                coordinator = reactionCoordinator,
+                onTapCornerRemoveSingle = onToggleReaction,
+                onTapOpenReactions = {
+                    if (item.text.isNotBlank()) {
+                        bubbleCoordinates?.gestureScreenBounds()?.center?.let { anchor ->
+                            onLongPress(item.text, anchor)
+                        }
+                    }
+                },
+            ) {
             Box(
                 modifier = Modifier
                     .widthIn(max = 296.dp)
@@ -239,6 +257,7 @@ internal fun TeamDotUserBubble(
                     )
                 }
             }
+            }
         }
     }
 }
@@ -264,6 +283,9 @@ internal fun TeamDotLeftBubble(
     onReplyOutputFile: ((TeamDotOutputFile) -> Unit)? = null,
     activeToolIcon: ImageVector? = null,
     activeToolNotoCodepoint: String? = null,
+    inGroup: Boolean = false,
+    reactionCoordinator: TeamDotReactionFlightCoordinator? = null,
+    onToggleReaction: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val reducedMotion = AgclioDesign.reducedMotion
@@ -322,6 +344,21 @@ internal fun TeamDotLeftBubble(
                 modifier = Modifier.padding(bottom = 2.dp),
             )
         }
+        TeamDotReactionBadgeHost(
+            messageId = item.id,
+            isUser = false,
+            reactions = item.reactions,
+            inGroup = inGroup,
+            coordinator = reactionCoordinator,
+            onTapCornerRemoveSingle = onToggleReaction,
+            onTapOpenReactions = {
+                if (!isTypingOnly && displayText.isNotBlank()) {
+                    bubbleCoordinates?.gestureScreenBounds()?.center?.let { anchor ->
+                        onLongPress(displayText, anchor)
+                    }
+                }
+            },
+        ) {
         Box(
             modifier = Modifier
                 .defaultMinSize(minWidth = 72.dp, minHeight = 41.dp)
@@ -429,6 +466,7 @@ internal fun TeamDotLeftBubble(
                     }
                 }
             }
+        }
         }
         val canScanOutputs = !isLiveStreaming && !isFailed && !isTypingOnly && !item.isCallSummary && displayText.isNotBlank()
         var outputFiles by remember(item.stableKey, displayText, canScanOutputs) {

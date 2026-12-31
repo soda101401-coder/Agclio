@@ -70,6 +70,7 @@ enum HistoryOperation {
     Import { value: Value },
     Index { value: Value, previous: Value },
     Upsert { item: Value },
+    SetReactions { id: String, reactions: Vec<Value> },
     Remove { id: String },
     Clear,
     EnqueueGroup { item: Value, visible: bool },
@@ -193,10 +194,20 @@ fn apply_history_change(value: &mut Value, operation: HistoryOperation, index: b
                     // Legacy offline rows may precede the canonical tail.
                     rows.sort_by_key(|row| row["ts"].as_i64().unwrap_or(0));
                 }
-                HistoryOperation::Upsert { item } => {
+                HistoryOperation::Upsert { mut item } => {
                     let id = item["id"].as_str().ok_or_else(|| io::Error::other("Dot item missing id"))?;
-                    if let Some(row) = rows.iter_mut().find(|row| row["id"].as_str() == Some(id)) { *row = item; }
-                    else { rows.push(item); }
+                    if let Some(row) = rows.iter_mut().find(|row| row["id"].as_str() == Some(id)) {
+                        if let Some(reactions) = row.get("reactions") { item["reactions"] = reactions.clone(); }
+                        *row = item;
+                    } else { rows.push(item); }
+                }
+                HistoryOperation::SetReactions { id, reactions } => {
+                    // A removed/evicted message is never recreated by a late reaction.
+                    if let Some(row) = rows.iter_mut().find(|row| row["id"].as_str() == Some(id.as_str())) {
+                        let valid = row["type"] == "user" || (row["type"] == "dot" && row["failed"] != true &&
+                            row["groupStatus"].as_str().unwrap_or("COMPLETED") == "COMPLETED");
+                        if valid { row["reactions"] = Value::Array(reactions); }
+                    }
                 }
                 HistoryOperation::Remove { id } => rows.retain(|row| row["id"].as_str() != Some(id.as_str())),
                 HistoryOperation::Clear => rows.clear(),
@@ -796,6 +807,31 @@ mod tests {
         .unwrap();
         assert_eq!(loaded["messages"].as_array().unwrap().len(), 0);
     }
+    #[test]
+    fn reaction_receipts_only_mutate_existing_message_in_its_room() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("room.json");
+        let other = dir.path().join("other.json");
+        let message = json!({"id":"same","type":"dot","text":"before","nativeFuture":{"keep":true}});
+        replace_document(&path, json!([message.clone()])).unwrap();
+        replace_document(&other, json!([message.clone()])).unwrap();
+        let reactions = vec![json!({"emoji":"👍","count":1,"mine":true})];
+        let set = || JournalChange { seq:1, operation:HistoryOperation::SetReactions { id:"same".into(), reactions:reactions.clone() } };
+        let receipt = sync_document(&path, false, "app".into(), vec![set()]).unwrap();
+        assert_eq!(receipt["value"][0]["reactions"], json!(reactions));
+        assert_eq!(receipt["value"][0]["nativeFuture"], message["nativeFuture"]);
+        assert_eq!(read_document(&other, json!([])).unwrap().value, json!([message]));
+        assert_eq!(sync_document(&path, false, "app".into(), vec![set()]).unwrap(), receipt);
+        let clear = JournalChange { seq:2, operation:HistoryOperation::SetReactions { id:"same".into(), reactions:vec![] } };
+        sync_document(&path, false, "app".into(), vec![clear]).unwrap();
+        let replay = JournalChange { seq:1, operation:HistoryOperation::Upsert { item:json!({"id":"same","type":"dot","text":"final","reactions":reactions}) } };
+        assert_eq!(sync_document(&path, false, "provider-replay".into(), vec![replay]).unwrap()["value"][0]["reactions"], json!([]));
+        sync_document(&path, false, "app".into(), vec![JournalChange { seq:3, operation:HistoryOperation::Remove{id:"same".into()} }]).unwrap();
+        let late = JournalChange { seq:4, operation:HistoryOperation::SetReactions {id:"same".into(), reactions:vec![json!({"emoji":"🌱","count":1,"mine":true})]} };
+        assert_eq!(sync_document(&path,false,"app".into(),vec![late]).unwrap()["value"],json!([]));
+        assert_eq!(read_document(&path, json!([])).unwrap().value, json!([]));
+    }
+
     #[test]
     fn history_reconnect_preserves_offline_and_canonical_rows_and_retry() {
         let dir = tempfile::tempdir().unwrap();

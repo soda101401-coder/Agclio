@@ -138,8 +138,10 @@ internal object RustTeamDotContext {
         Solo(raw.optString("history"), effort, raw.optBoolean("complex"), receipt)
     }
 
-    /** There is no route from internal agent transcripts, failed or streaming rows into this wire. */
-    private fun toWire(
+    /** Only public message text/identity; no host-only reactions, internal agent
+     * transcripts, or failed/streaming rows may enter the model context wire.
+     */
+    internal fun toWire(
         timeline: List<TeamDotThreadItem>, group: Boolean, handles: Map<String, String> = emptyMap(),
         voiceCallId: String? = null, videoRoomId: String? = null, videoProfile: String? = null,
     ): JSONArray = JSONArray().apply {

@@ -338,18 +338,39 @@ internal class TeamDotConversationStore private constructor(private val appConte
         val isActive = threadId == _activeThreadId.value
         val current = if (isActive) readActiveMessagesLocked() else messagesOfThreadLocked(threadId)
         val idx = current.indexOfFirst { it.id == item.id }
+        // Native message publication is not the local actor's reaction source.
+        val merged = if (idx >= 0 && item.messageReactions() != null)
+            current[idx].messageReactions()?.let(item::withMessageReactions) ?: item else item
         val updated = if (idx >= 0) {
-            current.toMutableList().also { it[idx] = item }
+            current.toMutableList().also { it[idx] = merged }
         } else {
-            (current + item).takeLast(MAX_PERSISTED_MESSAGES)
+            (current + merged).takeLast(MAX_PERSISTED_MESSAGES)
         }
         setMutatedMessagesLocked(threadId, updated)
         if (isActive) setActiveMessagesLocked(updated)
         if (persist) {
             updateThreadSummaryLocked(threadId, item)
-            saveMessagesLocked(threadId, updated, DotHistoryIntent.Upsert(item))
+            saveMessagesLocked(threadId, updated, DotHistoryIntent.Upsert(merged))
             saveIndexLocked()
         }
+    }
+
+    fun toggleMessageReaction(threadId: String, messageId: String, emoji: String): Boolean = synchronized(lock) {
+        val id = threadId.takeIf { tid -> _threads.value.any { it.id == tid } } ?: return@synchronized false
+        val isActive = id == _activeThreadId.value
+        val current = if (isActive) readActiveMessagesLocked() else messagesOfThreadLocked(id)
+        val idx = current.indexOfFirst { it.id == messageId }
+        if (idx < 0) return@synchronized false
+        val existing = current[idx].takeIf { it.canReact() } ?: return@synchronized false
+        val prior = existing.messageReactions() ?: return@synchronized false
+        val reactions = toggleTeamDotReaction(prior, emoji)
+        if (reactions == prior) return@synchronized false
+        val updatedItem = existing.withMessageReactions(reactions)
+        val updated = current.toMutableList().also { it[idx] = updatedItem }
+        setMutatedMessagesLocked(id, updated)
+        if (isActive) setActiveMessagesLocked(updated)
+        saveMessagesLocked(id, updated, DotHistoryIntent.SetReactions(messageId, reactions))
+        true
     }
 
     fun removeMessage(threadId: String, itemId: String, persist: Boolean = false) = synchronized(lock) {

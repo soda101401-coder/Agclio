@@ -172,6 +172,8 @@ internal fun TeamDotTimelineHost(
     activeVideoProject: DotVideoProjectRef? = null,
     videoLive: com.agclio.core.video.VideoLivePreviewState? = null,
     onTakeOverVideoStudio: ((DotVideoProjectRef, Boolean) -> Unit)? = null,
+    reactionCoordinator: TeamDotReactionFlightCoordinator? = null,
+    onToggleReaction: ((String, String) -> Unit)? = null,
 ) {
     val scopedTimeline = remember(controller, activeThreadId) {
         controller.timelineMessagesFlow.mapNotNull { it.messagesFor(activeThreadId) }.distinctUntilChanged()
@@ -330,6 +332,7 @@ internal fun TeamDotTimelineHost(
                             text = text,
                             isUser = true,
                             timestampMs = item.timestampMs,
+                            reactionEligible = item.canReact(),
                         )
                         TeamDotSwipeReply(
                             text = item.text,
@@ -346,6 +349,9 @@ internal fun TeamDotTimelineHost(
                                     onEnterFinished = { animatedIds.add(stableKey) },
                                     onLongPress = { text, anchor -> onOpenContext(target(text).copy(anchor = anchor)) },
                                     onOpenAttachment = onOpenAttachment,
+                                    inGroup = inGroup,
+                                    reactionCoordinator = reactionCoordinator,
+                                    onToggleReaction = onToggleReaction?.let { toggle -> { emoji -> toggle(item.id, emoji) } },
                                 )
                                 if (inGroup && item.id == lastUserBubbleId) {
                                     TeamDotReadReceiptPillHost(
@@ -368,6 +374,7 @@ internal fun TeamDotTimelineHost(
                             groupMemberId = item.groupMemberId,
                             senderAgent = item.senderAgent ?: coordinatorAgent,
                             timestampMs = item.timestampMs,
+                            reactionEligible = item.canReact(),
                         )
                         TeamDotSwipeReply(
                             text = item.text,
@@ -425,6 +432,9 @@ internal fun TeamDotTimelineHost(
                                     },
                                     activeToolIcon = activeToolIcon,
                                     activeToolNotoCodepoint = activeToolNotoCodepoint,
+                                    inGroup = inGroup,
+                                    reactionCoordinator = reactionCoordinator,
+                                    onToggleReaction = onToggleReaction?.let { toggle -> { emoji -> toggle(item.id, emoji) } },
                                     modifier = itemModifier,
                                 )
                             }

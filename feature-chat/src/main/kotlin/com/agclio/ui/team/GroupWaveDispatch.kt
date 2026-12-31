@@ -55,7 +55,7 @@ internal data class GroupWavePayload(
         profileId == AgentPersistentStorage.activeProfile(context)
 
     fun encode(context: Context): JSONObject = JSONObject()
-        .put("user", encodeDotHistoryItem(user))
+        .put("user", encodeDotDispatchItem(user))
         .put("config", TeamDotPreferences.get(context).encodeConfig(config))
         .put("attachments", Json.encodeToString(attachments))
         .put("resourceIds", JSONArray(attachments.map { it.rustResourceId ?: JSONObject.NULL }))
@@ -65,7 +65,7 @@ internal data class GroupWavePayload(
     companion object {
         fun decode(context: Context, store: TeamDotConversationStore, raw: JSONObject): GroupWavePayload? = runCatching {
             val user = store.parseMessagesJson(JSONArray().put(raw.getJSONObject("user")).toString())
-                .single() as TeamDotThreadItem.UserBubble
+                .single().let { (it as TeamDotThreadItem.UserBubble).copy(reactions = emptyList()) }
             val config = TeamDotPreferences.get(context).loadFromDisk(raw.getJSONObject("config"))
             val ids = raw.optJSONArray("resourceIds")
             val attachments = Json.decodeFromString<List<ChatAttachment>>(raw.getString("attachments"))
@@ -144,7 +144,7 @@ internal class GroupDispatchClaim(
     data class PeerReservations(val attempts: Map<String, String>, val deliveryKey: String)
     suspend fun reservePeer(sourceAttempt: String, bubble: TeamDotThreadItem.DotBubble, activeTargets: Set<String>): PeerReservations? {
         val response = op("reserve_peer", JSONObject().put("source_attempt_id", sourceAttempt)
-            .put("message", encodeDotHistoryItem(bubble.copy(executionTools = emptyList())))
+            .put("message", encodeDotDispatchItem(bubble.copy(executionTools = emptyList())))
             .put("active_targets", org.json.JSONArray(activeTargets.toList()))) ?: return null
         val attempts = response.optJSONObject("peerAttempts") ?: return null
         val targets = attempts.keys().asSequence().mapNotNull { member ->

@@ -49,7 +49,7 @@ internal class DotHistoryJournal {
         for (intent in changes) {
             val change = JSONObject(intent.toString()).put("seq", next++)
             pending.put(change)
-            value = project(value, change)
+            value = projectDotHistoryChange(value, change)
         }
         write(file, Entry(entry.writer, next, value, pending))
     }
@@ -63,7 +63,7 @@ internal class DotHistoryJournal {
         for (change in entry.changes.objects()) {
             if (change.getLong("seq") > accepted) {
                 remaining.put(change)
-                value = project(value, change)
+                value = projectDotHistoryChange(value, change)
             }
         }
         write(file, Entry(writer, maxOf(entry.next, accepted + 1), value, remaining))
@@ -74,7 +74,7 @@ internal class DotHistoryJournal {
     fun acceptRoomDeletion(file: File, canonical: JSONObject) {
         val entry = read(file, true)
         var value: Any = canonical
-        for (change in entry.changes.objects()) value = project(value, change)
+        for (change in entry.changes.objects()) value = projectDotHistoryChange(value, change)
         write(file, entry.copy(value = value))
     }
 
@@ -118,7 +118,7 @@ internal class DotHistoryJournal {
 }
 
 /** Replays pending UI intent only over the last confirmed projection; never dispatches a CLI. */
-private fun project(value: Any, change: JSONObject): Any {
+internal fun projectDotHistoryChange(value: Any, change: JSONObject): Any {
     val kind = change.getString("kind")
     if (kind == "index" || (kind == "import" && change.get("value") is JSONObject)) {
         val incoming = change.getJSONObject("value")
@@ -159,9 +159,22 @@ private fun project(value: Any, change: JSONObject): Any {
         }
         "upsert", "enqueue_group" -> {
             if (kind == "enqueue_group" && !change.optBoolean("visible")) return value
-            val item = change.getJSONObject("item")
+            val item = JSONObject(change.getJSONObject("item").toString())
             val at = rows.indexOfFirst { it.optString("id") == item.optString("id") }
-            if (at < 0) rows += item else rows[at] = item
+            if (at < 0) rows += item else {
+                // A later native/UI message upsert cannot roll back the local reaction.
+                val prior = rows[at]
+                if (prior.has("reactions")) item.put("reactions", prior.get("reactions"))
+                rows[at] = item
+            }
+        }
+        "set_reactions" -> {
+            val row = rows.firstOrNull { it.optString("id") == change.getString("id") }
+            if (row != null && (row.optString("type") == "user" ||
+                    row.optString("type") == "dot" && !row.optBoolean("failed") &&
+                    row.optString("groupStatus", "COMPLETED") == "COMPLETED")) {
+                rows[rows.indexOf(row)] = JSONObject(row.toString()).put("reactions", change.getJSONArray("reactions"))
+            }
         }
         "remove" -> rows.removeAll { it.optString("id") == change.getString("id") }
         "clear" -> rows.clear()
@@ -192,6 +205,10 @@ internal sealed interface DotHistoryIntent {
     data object CancelGroup : DotHistoryIntent {
         override fun json() = JSONObject().put("kind", "cancel_group")
     }
+    data class SetReactions(val id: String, val reactions: List<TeamDotReaction>) : DotHistoryIntent {
+        override fun json() = JSONObject().put("kind", "set_reactions").put("id", id)
+            .put("reactions", encodeDotReactions(reactions))
+    }
     data class Remove(val id: String) : DotHistoryIntent {
         override fun json() = JSONObject().put("kind", "remove").put("id", id)
     }
@@ -199,6 +216,10 @@ internal sealed interface DotHistoryIntent {
         override fun json() = JSONObject().put("kind", "clear")
     }
 }
+
+/** Public delivery payloads share the message codec, never host-only reactions. */
+internal fun encodeDotDispatchItem(item: TeamDotThreadItem): JSONObject =
+    encodeDotHistoryItem(item.withMessageReactions(emptyList()))
 
 internal fun encodeDotHistoryItem(item: TeamDotThreadItem): JSONObject {
     val obj = JSONObject()
@@ -235,6 +256,7 @@ internal fun encodeDotHistoryItem(item: TeamDotThreadItem): JSONObject {
                     }
                 })
             }
+            if (item.reactions.isNotEmpty()) obj.put("reactions", encodeDotReactions(item.reactions))
         }
         is TeamDotThreadItem.DotBubble -> {
             obj.put("type", "dot")
@@ -262,6 +284,7 @@ internal fun encodeDotHistoryItem(item: TeamDotThreadItem): JSONObject {
                     r.senderAgent?.let { put("senderAgent", it.name) }
                 })
             }
+            if (item.reactions.isNotEmpty()) obj.put("reactions", encodeDotReactions(item.reactions))
         }
         is TeamDotThreadItem.TopicDivider -> {
             obj.put("type", "topic_divider")
@@ -277,4 +300,14 @@ internal fun encodeDotHistoryItem(item: TeamDotThreadItem): JSONObject {
         }
     }
     return obj
+}
+
+private fun encodeDotReactions(reactions: List<TeamDotReaction>): JSONArray = JSONArray().apply {
+    reactions.forEach { r ->
+        put(JSONObject().apply {
+            put("emoji", r.emoji)
+            put("count", r.count.coerceAtLeast(1))
+            put("mine", r.mine)
+        })
+    }
 }

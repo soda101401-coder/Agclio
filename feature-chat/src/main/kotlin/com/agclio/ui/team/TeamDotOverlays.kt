@@ -25,7 +25,12 @@ import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.DsSolidFloatingSurface
 import com.agclio.ui.designsystem.DsSquircleShape
 import com.agclio.ui.designsystem.dsElevatedFloatingSurfaceColor
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.clickable
@@ -92,6 +97,7 @@ internal data class TeamDotMessageMenuTarget(
     val anchor: Offset? = null,
     val timestampMs: Long = 0L,
     val outputFile: TeamDotOutputFile? = null,
+    val reactionEligible: Boolean = false,
 )
 
 internal fun buildReplySnippet(raw: String, maxChars: Int = 80): String {
@@ -326,12 +332,14 @@ internal fun TeamDotMessageContextOverlay(
     onDismiss: () -> Unit,
     isPinned: Boolean = false,
     onTogglePin: ((TeamDotMessageMenuTarget) -> Unit)? = null,
+    onSelectReaction: ((TeamDotMessageMenuTarget, String, Offset, Float) -> Unit)? = null,
 ) {
     val expanded = target != null
     var activeTarget by remember { mutableStateOf<TeamDotMessageMenuTarget?>(null) }
     var activeIsPinned by remember { mutableStateOf(isPinned) }
     var mounted by remember { mutableStateOf(false) }
     var afterClose by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var reactionGridExpanded by remember { mutableStateOf(false) }
     fun close(action: () -> Unit) {
         if (expanded && afterClose == null) {
             afterClose = action
@@ -348,6 +356,7 @@ internal fun TeamDotMessageContextOverlay(
         if (target != null) {
             activeTarget = target
             activeIsPinned = isPinned
+            reactionGridExpanded = false
             if (!mounted) {
                 progressX.snapTo(if (reduced) 1f else 0f)
                 progressY.snapTo(if (reduced) 1f else 0f)
@@ -385,6 +394,7 @@ internal fun TeamDotMessageContextOverlay(
             }
             mounted = false
             activeTarget = null
+            reactionGridExpanded = false
             val action = afterClose
             afterClose = null
             action?.invoke()
@@ -435,6 +445,26 @@ internal fun TeamDotMessageContextOverlay(
                 horizontalAlignment = bubbleAlign,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                if (onSelectReaction != null && shown.reactionEligible) {
+                    TeamDotAnchoredContextPart(
+                        anchor, px, py, cardAlpha, reduced,
+                        TransformOrigin(pivotX, 1f),
+                        closedScaleX = 0.72f,
+                        closedScaleY = 0.68f,
+                    ) {
+                        TeamDotReactionPickerBar(
+                            isUser = shown.isUser,
+                            expanded = reactionGridExpanded,
+                            onExpandedChange = { reactionGridExpanded = it },
+                            onSelectEmoji = { emoji, startWindowOffset, chargeLevel ->
+                                if (expanded && afterClose == null) {
+                                    onSelectReaction(shown, emoji, startWindowOffset, chargeLevel)
+                                    onDismiss()
+                                }
+                            },
+                        )
+                    }
+                }
                 if (!shown.isUser && shown.groupMemberId != null && shown.senderName.isNotBlank()) {
                     TeamDotAnchoredContextPart(anchor, px, py, cardAlpha, reduced, TransformOrigin(pivotX, 0.5f)) {
                         Row(
@@ -493,6 +523,13 @@ internal fun TeamDotMessageContextOverlay(
                 }
 
                 // Floating rounded action menu card (shared DsFloatingPopover + dual-axis droplet spring)
+                AnimatedVisibility(
+                    visible = !reactionGridExpanded,
+                    enter = fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reduced)) +
+                        expandVertically(AppMotion.Springs.snappy(reduced)),
+                    exit = fadeOut(AppMotion.standardTween(AppMotion.Durations.MICRO, reduced)) +
+                        shrinkVertically(AppMotion.Springs.snappy(reduced)),
+                ) {
                 TeamDotAnchoredContextPart(anchor, px, py, cardAlpha, reduced,
                     TransformOrigin(pivotX, 0f), closedScaleX = 0.86f, closedScaleY = 0.84f) {
                     DsFloatingPopover(
@@ -528,6 +565,7 @@ internal fun TeamDotMessageContextOverlay(
                             )
                         }
                     }
+                }
                 }
             }
         }

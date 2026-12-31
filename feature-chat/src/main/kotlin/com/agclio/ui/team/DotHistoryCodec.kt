@@ -105,6 +105,7 @@ internal fun parseMessagesArray(arr: JSONArray): List<TeamDotThreadItem> =
                         fromVoice = obj.optBoolean("fromVoice", false),
                         replyTo = replyRef,
                         attachments = attachments,
+                        reactions = decodeDotReactions(obj.optJSONArray("reactions")),
                     )
                 }
                 "dot" -> {
@@ -147,6 +148,7 @@ internal fun parseMessagesArray(arr: JSONArray): List<TeamDotThreadItem> =
                                 },
                             )
                         },
+                        reactions = decodeDotReactions(obj.optJSONArray("reactions")),
                     )
                 }
                 "topic_divider" -> out += TeamDotThreadItem.TopicDivider(
@@ -170,6 +172,25 @@ internal fun parseMessagesArray(arr: JSONArray): List<TeamDotThreadItem> =
         }
         out
     }.getOrDefault(emptyList())
+
+internal fun decodeDotReactions(arr: JSONArray?): List<TeamDotReaction> {
+    if (arr == null) return emptyList()
+    val rows = linkedMapOf<String, TeamDotReaction>()
+    var localActor = false
+    for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        val emoji = o.optString("emoji").trim()
+        val count = o.optInt("count", 0)
+        if (emoji.isEmpty() || count <= 0 || emoji in rows) continue
+        val claimedMine = o.optBoolean("mine", false)
+        val mine = claimedMine && !localActor
+        val actorCount = if (claimedMine && !mine) count - 1 else count
+        if (actorCount <= 0) continue
+        rows[emoji] = TeamDotReaction(emoji, actorCount, mine)
+        if (mine) localActor = true
+    }
+    return rows.values.toList()
+}
 
 internal data class DotHistoryIndexSnapshot(
     val activeThreadId: String,

@@ -169,6 +169,8 @@
     <string name="team_dot_mentioned_badge">Mentioned</string>
     <string name="team_dot_action_reply">Reply</string>
     <string name="team_dot_reply_source_unavailable">The original message is no longer available. Choose a message to reply to again.</string>
+    <string name="team_dot_reactions_expand_cd">Expand reactions</string>
+    <string name="team_dot_reactions_collapse_cd">Collapse reactions</string>
     <string name="team_dot_action_copy">Copy</string>
     <string name="team_dot_action_select_text">Select text</string>
     <string name="team_dot_you">You</string>

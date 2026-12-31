@@ -53,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -117,7 +118,7 @@ private fun TeamDotRoomConversation(
         replyFromSwipe = fromSwipe
         focusedReplyTarget = selected
     }
-    var contextTarget by remember { mutableStateOf<TeamDotMessageMenuTarget?>(null) }
+    var contextTarget by remember(state.activeThreadId) { mutableStateOf<TeamDotMessageMenuTarget?>(null) }
     var selectTextContent by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val reducedMotion = AgclioDesign.reducedMotion
@@ -424,6 +425,8 @@ private fun TeamDotRoomConversation(
         }
     }
     val backBadgeCount = state.waitingApprovalNodes.size + state.activeNodes.size
+    val reactionCoordinator = remember(state.activeThreadId) { TeamDotReactionFlightCoordinator() }
+    val density = LocalDensity.current.density
 
     Box(modifier = modifier.fillMaxSize()) {
     AnimatedContent(
@@ -625,6 +628,10 @@ private fun TeamDotRoomConversation(
                     openStudio()
                 }
             },
+            reactionCoordinator = reactionCoordinator,
+            onToggleReaction = { messageId, emoji ->
+                if (ownsRoom() && activeRoomVisible) controller.toggleMessageReaction(state.activeThreadId, messageId, emoji)
+            },
         )
     }
 
@@ -743,6 +750,7 @@ private fun TeamDotRoomConversation(
         onSend = ::sendDraft,
         onDismiss = ::clearReplyState,
     )
+    TeamDotReactionFlightOverlay(coordinator = reactionCoordinator)
     }
 
     TeamDotMessageContextOverlay(
@@ -772,6 +780,34 @@ private fun TeamDotRoomConversation(
                 contextTarget = null
             }
         } else null,
+        onSelectReaction = { target, emoji, startWindowOffset, chargeLevel ->
+            if (ownsRoom() && activeRoomVisible && contextTarget?.messageId == target.messageId) {
+                val existingItem = controller.timelineMessagesFlow.value
+                    .messagesFor(state.activeThreadId)
+                    ?.firstOrNull { it.id == target.messageId }
+                val existingReactions = when (existingItem) {
+                    is TeamDotThreadItem.UserBubble -> existingItem.reactions
+                    is TeamDotThreadItem.DotBubble -> existingItem.reactions
+                    else -> emptyList()
+                }
+                val isRemoving = existingReactions.any { it.emoji == emoji && it.mine }
+                // Persist the user's choice at selection, not when an
+                // animation eventually lands or the room is still visible.
+                if (controller.toggleMessageReaction(state.activeThreadId, target.messageId, emoji) && !isRemoving) {
+                    reactionCoordinator.launchFlight(
+                        messageId = target.messageId,
+                        emoji = emoji,
+                        startWindowOffset = startWindowOffset,
+                        fallbackEndWindowOffset = target.anchor ?: startWindowOffset,
+                        chargeLevel = chargeLevel,
+                        density = density,
+                        reducedMotion = reducedMotion,
+                        isNewBadge = existingReactions.isEmpty(),
+                    )
+                }
+            }
+            contextTarget = null
+        },
     )
 
     receiptSheetMessageId?.let { targetMsgId ->

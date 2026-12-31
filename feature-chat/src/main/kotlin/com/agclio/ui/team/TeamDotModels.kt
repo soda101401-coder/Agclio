@@ -103,6 +103,52 @@ internal data class DotVideoAssetRef(
 )
 
 @Immutable
+internal data class TeamDotReaction(
+    val emoji: String,
+    val count: Int = 1,
+    val mine: Boolean = true,
+)
+
+/** The local user is one actor per message: a different selection replaces
+ * their previous reaction; selecting it again removes only their contribution.
+ * Other actor counts, if present in a stored record, remain untouched.
+ */
+internal fun toggleTeamDotReaction(current: List<TeamDotReaction>, emoji: String): List<TeamDotReaction> {
+    val selected = emoji.trim()
+    if (selected.isEmpty()) return current
+    val removeOnly = current.any { it.emoji == selected && it.mine }
+    val next = current.mapNotNull { existing ->
+        if (!existing.mine) existing
+        else if (existing.count <= 1) null
+        else existing.copy(count = existing.count - 1, mine = false)
+    }.toMutableList()
+    if (!removeOnly) {
+        val index = next.indexOfFirst { it.emoji == selected }
+        if (index < 0) next += TeamDotReaction(selected)
+        else next[index] = next[index].let { it.copy(count = (it.count.toLong() + 1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), mine = true) }
+    }
+    return next
+}
+
+internal fun TeamDotThreadItem.messageReactions(): List<TeamDotReaction>? = when (this) {
+    is TeamDotThreadItem.UserBubble -> reactions
+    is TeamDotThreadItem.DotBubble -> reactions
+    else -> null
+}
+
+internal fun TeamDotThreadItem.withMessageReactions(reactions: List<TeamDotReaction>): TeamDotThreadItem = when (this) {
+    is TeamDotThreadItem.UserBubble -> copy(reactions = reactions)
+    is TeamDotThreadItem.DotBubble -> copy(reactions = reactions)
+    else -> this
+}
+
+internal fun TeamDotThreadItem.canReact(): Boolean = when (this) {
+    is TeamDotThreadItem.UserBubble -> true
+    is TeamDotThreadItem.DotBubble -> !failed && groupStatus == GroupBubbleStatus.COMPLETED
+    else -> false
+}
+
+@Immutable
 internal data class TeamDotReplyRef(
     val messageId: String,
     val senderName: String,
@@ -146,6 +192,7 @@ internal sealed interface TeamDotThreadItem {
         val fromVoice: Boolean = false,
         val replyTo: TeamDotReplyRef? = null,
         val attachments: List<TeamDotAttachment> = emptyList(),
+        val reactions: List<TeamDotReaction> = emptyList(),
     ) : TeamDotThreadItem
 
     @Immutable
@@ -168,6 +215,7 @@ internal sealed interface TeamDotThreadItem {
         val executionTools: List<com.agclio.data.session.ToolRecord> = emptyList(),
         // Opaque Rust context state, attached only to a confirmed native Solo completion.
         val soloContextReceipt: String? = null,
+        val reactions: List<TeamDotReaction> = emptyList(),
     ) : TeamDotThreadItem
 
     @Immutable
