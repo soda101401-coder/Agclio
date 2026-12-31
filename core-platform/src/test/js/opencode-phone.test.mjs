@@ -279,3 +279,51 @@ test('late confirmed Android owner reconciles once; non-Android inventory remain
   assert.deepEqual(remote.rows(),[...remote.legacy,...remote.custom]);
   assert.deepEqual(await remote.visible(),[...remote.legacy,...remote.custom].map(n=>n+'_android_get_status'));
 });
+
+test('transient native catalog read failure never hides already registered local discovery tools or exposes stale direct tools', async () => {
+  const phone={name:'agclio_phone',description:'Discover phone',inputSchema:{type:'object'}};
+  const direct={name:'android_get_status',description:'Status',inputSchema:{type:'object'}};
+  const browser={name:'agclio_browser_discover',description:'Discover browser',inputSchema:{type:'object'}};
+  const tools=new Map(), hooks=new Map(), requests=[];
+  const effect={dispose:async()=>{}};
+  let fail=false, authorized=true, deniedReceipt=false;
+  const ctx={
+    tool:{transform:async fn=>{fn({get:n=>tools.get(n),add:t=>tools.set(t.name,t)});return effect;},reload:async()=>{}},
+    mcp:{transform:async fn=>{fn({list:()=>[],remove:()=>{}});return effect;}},
+    session:{hook:async (kind,fn)=>{hooks.set(kind,fn);return effect;}},
+    permission:{assert:async()=>{}}
+  };
+  await installPhoneTools(ctx,async req=>{
+    if(req.action==='phone-catalog'){
+      if(deniedReceipt)throw Object.assign(new Error('native owner denied'),{status:403});
+      if(fail)throw new Error('native catalog transport interrupted');
+      return {androidLocal:true,tools:authorized?[phone,direct]:[],browserTools:authorized?[browser]:[]};
+    }
+    requests.push(req);
+    if(!authorized || fail)throw new Error('device owner unavailable');
+    return {result:{content:[{type:'text',text:'actual device discovery'}]}};
+  });
+  const event=()=>({sessionID:'native-A',tools:Object.fromEntries([...tools.keys(), 'user_custom'].map(name=>[name,{}]))});
+  const initial=event(); await hooks.get('context')(initial);
+  assert.deepEqual(Object.keys(initial.tools),['agclio_phone','agclio_phone_android_get_status','agclio_browser_discover','user_custom']);
+
+  fail=true;
+  const interrupted=event(); await hooks.get('context')(interrupted);
+  assert.deepEqual(Object.keys(interrupted.tools),['agclio_phone','agclio_browser_discover','user_custom']);
+  await assert.rejects(tools.get('agclio_phone').execute({action:'discover'},{sessionID:'native-A',messageID:'message-1',id:'discover-1'}),/device owner unavailable/);
+  assert.equal(requests.at(-1).sessionId,'native-A');
+  assert.equal(requests.at(-1).name,'agclio_phone');
+
+  fail=false;
+  const restored=event(); await hooks.get('context')(restored);
+  assert.deepEqual(Object.keys(restored.tools),Object.keys(initial.tools));
+
+  // A confirmed owner denial or real empty inventory is not a transport failure.
+  deniedReceipt=true;
+  const forb=event(); await hooks.get('context')(forb);
+  assert.deepEqual(Object.keys(forb.tools),['user_custom']);
+  deniedReceipt=false;
+  authorized=false;
+  const denied=event(); await hooks.get('context')(denied);
+  assert.deepEqual(Object.keys(denied.tools),['user_custom']);
+});

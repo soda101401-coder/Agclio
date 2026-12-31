@@ -102,6 +102,7 @@ export async function executeExtension(ctx,rpc,name,input,context,ids){
  }finally{signal?.removeEventListener('abort',cancel)}
 }
 export async function installPhoneTools(ctx,rpc){
+ const discoveryName=name=>name==='agclio_phone'||name==='agclio_browser_discover';
  const nameOf=tool=>tool.capability==='extension'||(tool.capability==='phone'&&tool.name==='agclio_phone')||(tool.capability==='browser'&&tool.name==='agclio_browser_discover')?tool.name:`agclio_${tool.capability}_${tool.name}`;
  const effectiveName=(server,tool)=>`${server}_${tool.replace(/[^a-zA-Z0-9_-]/g,'_')}`;
  let legacyNames=[],androidLocal=false;
@@ -111,8 +112,8 @@ export async function installPhoneTools(ctx,rpc){
   if(result.androidLocal===true)androidLocal=true;
   const actual=(rows,capability)=>Array.isArray(rows)?rows.filter(t=>typeof t.name==='string'&&typeof t.description==='string'&&t.inputSchema&&typeof t.inputSchema==='object').map(t=>({...t,capability})):[];
   return [...actual(result.tools,'phone'),...actual(result.browserTools,'browser'),...actual(result.extensionTools,'extension')];
- }catch{return []}};
- let definitions=await catalog(), signature=JSON.stringify(definitions), refresh=Promise.resolve();
+ }catch(error){return error?.status===401||error?.status===403?[]:null}};
+ let definitions=(await catalog())??[], signature=JSON.stringify(definitions), refresh=Promise.resolve();
  let registered=new Set();
  const transform=await ctx.tool.transform(editor=>{
   const owned=new Set();
@@ -153,7 +154,7 @@ export async function installPhoneTools(ctx,rpc){
     if(androidLocal&&!legacyAndroidApplied&&legacyObserver){
      await ctx.mcp.reload();legacyAndroidApplied=true;
     }
-    if(!next.length)return;
+    if(!next?.length)return;
     const nextSignature=JSON.stringify(next);if(nextSignature===signature)return;
     definitions=next;
     await ctx.tool.reload();signature=nextSignature;
@@ -162,6 +163,13 @@ export async function installPhoneTools(ctx,rpc){
   });
   contextHook=await ctx.session.hook('context',async event=>{
    const current=await catalog(event.sessionID);
+   if(current===null){
+    // A failed inventory read is not an empty native catalog. Keep only the
+    // actual, already registered discovery tools of this Android-owned process.
+    // They still validate every ToolContext and permission/owner at invocation.
+    for(const name of registered)if(!androidLocal||!discoveryName(name))delete event.tools[name];
+    return;
+   }
    const allowed=new Set(current.map(nameOf));
    for(const name of registered)if(!allowed.has(name))delete event.tools[name];
    // The Android transform removed the exact MCP registration itself. Never use
@@ -181,7 +189,7 @@ export async function installPhoneTools(ctx,rpc){
 }
 export default {id:'agclio.native.team',async setup(ctx){
  const channel=await getStartup();if(!channel)return;
- const rpc=async(body,signal)=>{const response=await fetch(channel.url,{method:'POST',headers:{'Content-Type':'application/json','x-agclio-provider-host':channel.token},body:JSON.stringify(body),redirect:'error',signal});if(!response.ok)throw new Error('Native team bridge unavailable');return response.status===202?{}:response.json()};
+ const rpc=async(body,signal)=>{const response=await fetch(channel.url,{method:'POST',headers:{'Content-Type':'application/json','x-agclio-provider-host':channel.token},body:JSON.stringify(body),redirect:'error',signal});if(!response.ok)throw Object.assign(new Error('Native team bridge unavailable'),{status:response.status});return response.status===202?{}:response.json()};
  const disposers=[];
  try{const dispose=await installTeamTools(ctx,rpc);if(dispose)disposers.push(dispose)}catch{}
  try{const dispose=await installPhoneTools(ctx,rpc);if(dispose)disposers.push(dispose)}catch{}
