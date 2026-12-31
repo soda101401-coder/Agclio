@@ -211,6 +211,7 @@ internal fun InteractiveUiFullscreenDialog(
     allowLocalFileAccess: Boolean,
     reloadKey: Int,
     isDark: Boolean,
+    missingMessage: String?,
     onDownloadHtml: () -> Unit,
     onCopyCode: () -> Unit,
     onRestartApp: () -> Unit,
@@ -219,6 +220,7 @@ internal fun InteractiveUiFullscreenDialog(
     onDismiss: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
+    val hasDocument = html.isNotBlank()
     var showCode by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
     var runtimeError by remember(html, reloadKey) { mutableStateOf<String?>(null) }
@@ -252,7 +254,8 @@ internal fun InteractiveUiFullscreenDialog(
                                     DsTopBarCapsuleAction(
                                         icon = DsRoundedIcons.Download,
                                         contentDescription = downloadDesc,
-                                        onClick = onDownloadHtml
+                                        onClick = onDownloadHtml,
+                                        enabled = hasDocument
                                     ),
                                     DsTopBarCapsuleAction(
                                         icon = DsRoundedIcons.Refresh,
@@ -288,6 +291,7 @@ internal fun InteractiveUiFullscreenDialog(
                                             modifier = Modifier.size(18.dp)
                                         )
                                     },
+                                    enabled = hasDocument,
                                     onClick = {
                                         menuExpanded = false
                                         showCode = !showCode
@@ -302,12 +306,13 @@ internal fun InteractiveUiFullscreenDialog(
                                             modifier = Modifier.size(18.dp)
                                         )
                                     },
+                                    enabled = hasDocument,
                                     onClick = {
                                         menuExpanded = false
                                         onCopyCode()
                                     }
                                 )
-                                if (!showCode && prepareScreenshotAttachment != null && !capturingScreenshot) {
+                                if (hasDocument && !showCode && prepareScreenshotAttachment != null && !capturingScreenshot) {
                                     DsActionItem(
                                         text = { Text(stringResource(R.string.interactive_ui_view_attach_screenshot)) },
                                         leadingIcon = {
@@ -360,7 +365,24 @@ internal fun InteractiveUiFullscreenDialog(
                 )
             }
         ) {
-            if (showCode) {
+            if (!hasDocument) {
+                // Keep the fullscreen native window throughout a writer's truncate/replace
+                // interval. Only replace the body, and never render/export the old revision.
+                Box(
+                    modifier = Modifier.fillMaxSize().padding(AgclioDesign.spacing.md),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (missingMessage != null) {
+                        Text(
+                            text = missingMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    } else {
+                        DsLoadingRow(label = stringResource(R.string.interactive_ui_view_loading_page))
+                    }
+                }
+            } else if (showCode) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -513,7 +535,15 @@ internal fun InteractiveWebCanvas(
         }
 
         if (fill && !pageVisible) {
-            Box(Modifier.align(Alignment.Center).padding(AgclioDesign.spacing.md)) {
+            // A reused WebView can draw its previous navigation until commit-visible.
+            // Keep it attached for rendering, but cover those stale pixels with the
+            // same page surface and loading row until the current document is visible.
+            Box(
+                modifier = Modifier.matchParentSize()
+                    .background(scheme.background)
+                    .padding(AgclioDesign.spacing.md),
+                contentAlignment = Alignment.Center,
+            ) {
                 DsLoadingRow(label = stringResource(
                     if (slowLoad) R.string.interactive_ui_view_slow_load
                     else R.string.interactive_ui_view_loading_page

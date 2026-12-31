@@ -64,4 +64,60 @@ class PreviewFileSourceTest {
             assertTrue(c.html.contains(c.lease))
         } finally { source.close() }
     }
+    @Test fun fullscreenKeepsItsOwnerAcrossActualTruncateMissingAndAtomicReplace() = runBlocking {
+        val directory = kotlin.io.path.createTempDirectory().toFile()
+        val file = File(directory, "report-preview.html")
+        val source = PreviewFileSource()
+        suspend fun readRevision(revision: String, open: Boolean = true): InteractiveUiPresentation {
+            val raw = source.read(file, revision)
+            val document = raw?.takeIf { it.isNotBlank() }?.let {
+                source.prepare(it, false, "https://localhost", revision)
+            }
+            return interactiveUiPresentation(open, document, missing = raw == null)
+        }
+        try {
+            file.writeText("<html><title>Initial report</title><body>1</body></html>")
+            val initial = readRevision("initial")
+            assertTrue(initial.showFullscreen)
+            assertEquals(InteractiveUiBodyState.CANVAS, initial.bodyState)
+            val initialDocument = checkNotNull(initial.document)
+
+            java.io.RandomAccessFile(file, "rw").use { it.setLength(0) }
+            val truncated = readRevision("truncated")
+            assertTrue(truncated.showFullscreen)
+            assertEquals(InteractiveUiBodyState.LOADING, truncated.bodyState)
+            assertNull(truncated.document)
+
+            file.writeText("<html><title>Updated report</title><body>2</body></html>")
+            val rewritten = readRevision("rewritten")
+            assertTrue(rewritten.showFullscreen)
+            assertEquals(InteractiveUiBodyState.CANVAS, rewritten.bodyState)
+            val rewrittenDocument = checkNotNull(rewritten.document)
+            assertNotEquals(initialDocument.lease, rewrittenDocument.lease)
+            assertTrue(rewrittenDocument.raw.contains("Updated report"))
+
+            val parked = File(directory, "old-preview.html")
+            java.nio.file.Files.move(file.toPath(), parked.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+            val missing = readRevision("missing")
+            assertTrue(missing.showFullscreen)
+            assertEquals(InteractiveUiBodyState.MISSING, missing.bodyState)
+            assertNull(missing.document)
+            assertFalse(readRevision("missing", open = false).showFullscreen)
+            // A stale completed preparation must not be displayed as the missing file.
+            assertNull(interactiveUiPresentation(true, rewrittenDocument, missing = true).document)
+
+            val temp = File(directory, "new-preview.tmp").apply {
+                writeText("<html><title>Final report</title><body>3</body></html>")
+            }
+            java.nio.file.Files.move(temp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+            val final = readRevision("replacement")
+            assertTrue(final.showFullscreen)
+            assertEquals(InteractiveUiBodyState.CANVAS, final.bodyState)
+            val finalDocument = checkNotNull(final.document)
+            assertTrue(finalDocument.raw.contains("Final report"))
+            assertNotEquals(rewrittenDocument.lease, finalDocument.lease)
+            assertFalse(readRevision("replacement", open = false).showFullscreen)
+        } finally { source.close(); directory.deleteRecursively() }
+    }
+
 }

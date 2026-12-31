@@ -36,10 +36,34 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class InteractiveUiBodyState {
+internal enum class InteractiveUiBodyState {
     MISSING,
     LOADING,
     CANVAS
+}
+
+/** A revision may go temporarily unavailable without ending the user's open preview. */
+internal data class InteractiveUiPresentation(
+    val bodyState: InteractiveUiBodyState,
+    val showFullscreen: Boolean,
+    val document: PreparedPreviewDocument?
+)
+
+internal fun interactiveUiPresentation(
+    fullscreenRequested: Boolean,
+    prepared: PreparedPreviewDocument?,
+    missing: Boolean,
+): InteractiveUiPresentation {
+    val document = prepared?.takeUnless { missing || it.raw.isBlank() || it.html.isBlank() }
+    return InteractiveUiPresentation(
+        bodyState = when {
+            missing -> InteractiveUiBodyState.MISSING
+            document == null -> InteractiveUiBodyState.LOADING
+            else -> InteractiveUiBodyState.CANVAS
+        },
+        showFullscreen = fullscreenRequested,
+        document = document,
+    )
 }
 
 data class InteractiveUiMenuAction(
@@ -131,14 +155,11 @@ fun InteractiveUiView(
         val force = requestedReload != reloadKey
         requestedReload = reloadKey
         val loaded = source.read(watchedFile, revision, force)
-        if (loaded == null) {
-            watchedHtml = null
-            fileMissing = true
-            ready = null
-        } else {
-            fileMissing = false
-            watchedHtml = loaded
-        }
+        watchedHtml = loaded
+        fileMissing = loaded == null
+        // Truncate-and-write may expose an empty file between real filesystem revisions.
+        // Don't publish a previous document as current during that interval.
+        if (loaded.isNullOrBlank()) ready = null
         loadedFileRevision = revision
         loadedManualRevision = reloadKey
         runtimeError = null
@@ -165,11 +186,22 @@ fun InteractiveUiView(
         }
         ready = document to displayTitle
     }
-    // A same-owner refresh keeps the actual displayed document until its new projection is prepared.
-    val displayedRawHtml = ready?.first?.raw ?: effectiveRawHtml
-    val resolvedTitle = ready?.second ?: spec.title
-    val documentLease = ready?.first?.lease.orEmpty()
-    val inlineHtml = ready?.first?.html.orEmpty()
+    // A same-owner refresh keeps the actual displayed document until its new projection
+    // is prepared, but missing/empty revisions explicitly invalidate that document.
+    val presentation = interactiveUiPresentation(
+        fullscreenRequested = isFullscreen,
+        prepared = ready?.first?.takeUnless { effectiveRawHtml.isBlank() },
+        missing = (fileMissing && watchedFile != null) ||
+            (ready == null && spec.filePath != null && path == null),
+    )
+    val missingMessage = if (presentation.bodyState == InteractiveUiBodyState.MISSING) {
+        if (watchedFile == null) stringResource(R.string.interactive_ui_view_unbound_workspace)
+        else stringResource(R.string.interactive_ui_view_waiting_local_file, watchedFile.name)
+    } else null
+    val displayedRawHtml = presentation.document?.raw.orEmpty()
+    val resolvedTitle = if (presentation.document != null) ready?.second ?: spec.title else spec.title
+    val documentLease = presentation.document?.lease.orEmpty()
+    val inlineHtml = presentation.document?.html.orEmpty()
     val previewSession = remember(context, previewCache, previewSlot, watchedFile, spec.filePath) {
         InteractiveWebPreviewSession(context, previewCache, previewSlot)
     }
@@ -206,33 +238,12 @@ fun InteractiveUiView(
     val cardShape = RoundedCornerShape(cardRadius)
     Column(modifier = modifier.fillMaxWidth()) {
         Box(modifier = Modifier.fillMaxWidth().clip(cardShape)) {
-            val bodyState = when {
-                fileMissing && watchedFile != null -> InteractiveUiBodyState.MISSING
-                inlineHtml.isBlank() && spec.filePath != null && path == null -> InteractiveUiBodyState.MISSING
-                inlineHtml.isBlank() -> InteractiveUiBodyState.LOADING
-                else -> InteractiveUiBodyState.CANVAS
-            }
+            val bodyState = presentation.bodyState
             // Keep AndroidView(WebView) out of AnimatedContent/SizeTransform to avoid detached LayoutNode placement crashes in LazyColumn/fullscreen handoff.
-            when (bodyState) {
-                InteractiveUiBodyState.MISSING -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(scheme.surfaceContainerLow)
-                            .padding(AgclioDesign.spacing.md)
-                    ) {
-                        Text(
-                            text = if (watchedFile == null) stringResource(R.string.interactive_ui_view_unbound_workspace)
-                            else stringResource(R.string.interactive_ui_view_waiting_local_file, watchedFile.name),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant
-                        )
-                    }
-                }
-                InteractiveUiBodyState.LOADING -> {
-                    InteractivePreviewLoadingShell(Modifier, previewCache, previewSlot, window.visible)
-                }
-                InteractiveUiBodyState.CANVAS -> {
+            // Keep the inactive inline placeholder at its measured height while fullscreen
+            // is open. Otherwise a temporary missing revision could move its lazy-list anchor.
+            when {
+                bodyState == InteractiveUiBodyState.CANVAS || isFullscreen -> {
                     InteractiveWebCanvas(
                         session = previewSession,
                         html = inlineHtml,
@@ -246,6 +257,23 @@ fun InteractiveUiView(
                         cornerRadius = cardRadius,
                         onError = { runtimeError = it }
                     )
+                }
+                bodyState == InteractiveUiBodyState.MISSING -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(scheme.surfaceContainerLow)
+                            .padding(AgclioDesign.spacing.md)
+                    ) {
+                        Text(
+                            text = missingMessage.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant
+                        )
+                    }
+                }
+                else -> {
+                    InteractivePreviewLoadingShell(Modifier, previewCache, previewSlot, window.visible)
                 }
             }
 
@@ -267,7 +295,8 @@ fun InteractiveUiView(
         }
     }
 
-    if (isFullscreen && inlineHtml.isNotBlank()) {
+    // A writer's temporary missing/empty revision changes the body, never the window owner.
+    if (presentation.showFullscreen) {
         InteractiveUiFullscreenDialog(
             session = previewSession,
             title = resolvedTitle,
@@ -278,6 +307,7 @@ fun InteractiveUiView(
             allowLocalFileAccess = allowLocalFileAccess,
             reloadKey = documentLease.hashCode(),
             isDark = isDark,
+            missingMessage = missingMessage,
             onDownloadHtml = onDownloadHtml,
             onCopyCode = {
                 copyPlainTextToClipboard(context, resolvedTitle, displayedRawHtml, context.getString(R.string.interactive_ui_view_copied_code), ChatToastType.INFO)
