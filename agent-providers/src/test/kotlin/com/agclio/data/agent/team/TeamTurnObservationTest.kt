@@ -68,6 +68,35 @@ class TeamTurnObservationTest {
         assertEquals("turn-1" to TeamSessionStatus.FAILED,owner.nativeTeamReceipt(snapshot(ProviderId.CODEX,rows,"turn-1",status="FAILED")))
     }
 
+    @Test fun acpLiveTextAndExactTerminalDoNotDependOnTheOriginalHttpResponse() {
+        val owner = TeamNativeOwner("p", "acp", "thread", "runtime", executionId = "execution")
+        val first = SessionMessage(id = "first", role = "assistant", text = "I heard you.", turnId = "native-turn", streaming = true)
+        val later = SessionMessage(id = "second", role = "assistant", text = longReply, turnId = "native-turn", streaming = false)
+        val unrelated = SessionMessage(id = "other", role = "assistant", text = "previous", turnId = "old")
+        fun snapshot(active: Boolean, receiptExecution: String = "execution", failure: Boolean = false): SessionSnapshot =
+            SessionSnapshot(key = SessionKey("p", ProviderId.ACP, "thread"), bridgeEpoch = 2, revision = 10,
+                runState = if (active) RunState(RunPhase.RUNNING, activeTurnId = "native-turn") else RunState(RunPhase.IDLE),
+                messages = listOf(unrelated, first.copy(streaming = active), later),
+                nativeExt = buildJsonObject {
+                    put("runtimeId", "runtime"); put("executionId", "execution")
+                    if (failure) put("lastPromptFailure", buildJsonObject {
+                        put("turnId","native-turn"); put("executionId", receiptExecution); put("message", "disconnected")
+                    }) else put("teamTurnReceipt", buildJsonObject {
+                        put("turnId","native-turn"); put("runtimeId","runtime"); put("executionId", receiptExecution); put("status","COMPLETED")
+                    })
+                })
+        val active = snapshot(true)
+        assertEquals("I heard you.\n$longReply", teamObservedText(active, active.copy(messages=emptyList()), "native-turn", false))
+        assertNull(owner.nativeTeamReceipt(active))
+        assertNull(owner.nativeTeamReceipt(snapshot(false, receiptExecution = "wrong")))
+        val finished = snapshot(false)
+        assertEquals("native-turn" to TeamSessionStatus.COMPLETED, owner.nativeTeamReceipt(finished))
+        assertEquals("I heard you.\n$longReply", teamObservedText(finished, active.copy(messages=emptyList()), "native-turn", true))
+        assertNull(owner.acpUnconfirmedOutcome(snapshot(true, failure = true), "native-turn"))
+        assertNull(owner.acpUnconfirmedOutcome(snapshot(false, "wrong", failure = true), "native-turn"))
+        assertEquals("disconnected", owner.acpUnconfirmedOutcome(snapshot(false, failure = true), "native-turn"))
+    }
+
     @Test fun realRequestKindsAndNativeWaitingFlagRemainVisible() {
         val agy = snapshot(ProviderId.AGY,emptyList()).copy(runState=RunState(RunPhase.WAITING_APPROVAL),
             pendingApprovals=listOf(ApprovalItem(requestId="step:2",kind="ask_question",title="Question")))

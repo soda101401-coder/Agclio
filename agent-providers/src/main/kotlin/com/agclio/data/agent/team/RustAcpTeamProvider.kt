@@ -6,22 +6,16 @@ import com.agclio.data.agent.extensions.teamMcpAcpEntry
 import com.agclio.data.local.RustLocalBridge
 import com.agclio.data.session.AgclioSessionClient
 import com.agclio.data.session.AgclioV2ServicesClient
-import com.agclio.data.session.RunPhase
 import com.agclio.data.session.SessionAttachment
 import com.agclio.data.session.SessionKey
-import com.agclio.data.session.SessionSnapshot
 import com.agclio.data.session.TeamDispatchClient
 import com.agclio.data.session.toSessionAttachment
 import com.agclio.domain.model.AgentKind
 import com.agclio.domain.model.ChatAttachment
 import android.app.Application
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -123,10 +117,11 @@ internal class RustAcpTeamProvider(
             wire.selectModel(created, request.profile.modelId)
             if (request.autonomousDotWork) wire.selectDotWorkPermissions(created.key)
             if(scopedTeam != null)wire.attachScopedTeam(created.key,checkNotNull(request.teamMcpEndpoint))
+            val owner = TeamNativeOwner(binding.profile, "acp", created.key.conversationId, lease.runtimeId, executionId = lease.executionId)
             val child = AcpTeamChild(
                 app, wire, created.key, closed, live, {try{if(scopedTeam != null)wire.releaseScopedTeam(created.key)}finally{lease.release()}},
-                TeamNativeOwner(binding.profile, "acp",created.key.conversationId,lease.runtimeId,executionId=lease.executionId),
-                capabilities.copy(supportsSteer = lease.supportsSteering, supportsMultiHop = scopedTeam != null),
+                owner, capabilities.copy(supportsSteer = lease.supportsSteering, supportsMultiHop = scopedTeam != null),
+                TeamTurnObservation(client, owner, live),
             )
             keep = true
             return child
@@ -145,7 +140,9 @@ private class AcpTeamChild(
     private val release: suspend () -> Unit,
     override val nativeOwner:TeamNativeOwner,
     override val nativeCapabilities: TeamProviderCapabilities,
-) : NativeTeamChild {
+    private val observation: TeamTurnObservation,
+) : NativeTeamChild, DotTurnObserver {
+    override val turnFeed: TeamTurnFeed get() = observation.feed
     override val id: String get() = key.conversationId
     private val active = AtomicBoolean()
 
@@ -174,43 +171,16 @@ private class AcpTeamChild(
             return@coroutineScope NativeTeamOutcome(TeamSessionStatus.UNCONFIRMED)
         }
         try {
-            val initial = wire.snapshot(key)
-            val alreadyShown = initial.messages.mapTo(hashSetOf()) { it.id }
-            fun textOf(snapshot: SessionSnapshot) =
-                snapshot.messages.filter { it.role == "assistant" && it.id !in alreadyShown }
-                    .joinToString("\n") { it.text }
-
-            wire.open(key).use { stream ->
-                val observation = launch(start = CoroutineStart.UNDISPATCHED) {
-                    stream.snapshot.filterNotNull().collect { observed ->
-                        if (observed.bridgeEpoch != initial.bridgeEpoch || !wire.belongsTo(observed, key)) return@collect
-                        when (observed.runState.phase) {
-                            RunPhase.RUNNING -> update(TeamSessionStatus.RUNNING)
-                            RunPhase.WAITING_APPROVAL -> update(TeamSessionStatus.WAITING_APPROVAL)
-                            else -> Unit
-                        }
-                        textOf(observed).takeIf(String::isNotBlank)?.let { onText(it) }
-                    }
+            observation.observe(update, onText, begin = {
+                val receipt = wire.send(key, prompt, attachments, steer = false, resourceKeys = resourceKeys) as? JsonObject
+                    ?: error("ACP prompt write was not confirmed")
+                val turn = receipt.scalar("turnId")?.takeIf(String::isNotBlank)
+                    ?: error("ACP prompt returned no exact turn receipt")
+                check(receipt["written"] == JsonPrimitive(true) || receipt.scalar("stopReason") != null) {
+                    "ACP prompt write was not confirmed"
                 }
-                try {
-                    val receipt = wire.send(key, prompt, attachments, steer = false, resourceKeys = resourceKeys)
-                    when ((receipt as? JsonObject)?.scalar("stopReason")) {
-                        "end_turn" -> {
-                            val final = wire.snapshot(key)
-                            if (final.bridgeEpoch != initial.bridgeEpoch) {
-                                NativeTeamOutcome(TeamSessionStatus.UNCONFIRMED)
-                            } else {
-                                NativeTeamOutcome(TeamSessionStatus.COMPLETED, textOf(final))
-                            }
-                        }
-                        "cancelled" -> NativeTeamOutcome(TeamSessionStatus.CANCELLED)
-                        "max_tokens", "max_turn_requests", "refusal" -> NativeTeamOutcome(TeamSessionStatus.FAILED)
-                        else -> NativeTeamOutcome(TeamSessionStatus.UNCONFIRMED)
-                    }
-                } finally {
-                    observation.cancelAndJoin()
-                }
-            }
+                turn
+            })
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

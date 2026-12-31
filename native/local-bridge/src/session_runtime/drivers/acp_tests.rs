@@ -998,7 +998,7 @@ async fn accepting_team_steering_does_not_finish_the_original_acp_turn() {
             assert_eq!(req["method"], "_session/steering");
             assert_eq!(req["params"]["sessionId"], "actual-team-child");
             host.inject_stdout_for_test("team-live", "work", &json!({
-                "jsonrpc":"2.0", "id":req["id"], "result": {}
+                "jsonrpc":"2.0", "id":req["id"], "result": {"outcome":"injected"}
             }).to_string());
         }
     );
@@ -1035,14 +1035,49 @@ async fn advertised_acp_composer_steering_uses_native_extension_and_keeps_turn()
             assert_eq!(req["params"]["sessionId"], "session");
             assert_eq!(req["params"]["_meta"]["steering"]["idleBehavior"], "promptRequired");
             host.inject_stdout_for_test("steering-owner", "work", &json!({
-                "jsonrpc":"2.0", "id":req["id"], "result": {}
+                "jsonrpc":"2.0", "id":req["id"], "result": {"outcome":"injected"}
             }).to_string());
         }
     );
-    assert_eq!(reply.unwrap(), json!({}));
+    assert_eq!(reply.unwrap(), json!({"outcome":"injected"}));
     let after = store.snapshot(&key).unwrap();
     assert_eq!(after.revision, before.revision);
     assert_eq!(after.run_state.active_turn_id.as_deref(), Some("original-turn"));
+}
+
+#[tokio::test]
+async fn acp_extension_prompt_required_never_claims_supplement_delivery_or_replays() {
+    let store = SessionStore::new();
+    let (_tx, rx) = watch::channel(false);
+    let host = acp_host::Host::new(PathBuf::from("runtime-core"), rx);
+    host.attach_session_store(store.clone());
+    let mut caps = crate::session_runtime::provider_capabilities::acp();
+    caps.supports_steer = true;
+    let mut wire = host.attach_test_native_channel("steering-owner", "work", Some("session"), caps);
+    let driver = AcpDriver::with_host(host.clone(), store.clone());
+    let ctx = DriverContext { profile: "work".into(), instance_id: Some("steering-owner".into()), ..Default::default() };
+    let key = SessionKey::validated("work", ProviderId::Acp, "session").unwrap();
+    store.apply_delta(&key, SessionDelta::RunStateChanged { run_state: RunState {
+        phase: RunPhase::Running, active_turn_id: Some("original-turn".into()), ..Default::default()
+    }});
+    let before = store.snapshot(&key).unwrap();
+    for (result, outcome) in [
+        (json!({"outcome":"promptRequired","reason":"noRunningTurn"}), Some("notDispatched")),
+        (json!({"outcome":"unknown"}), None),
+        (json!({"outcome":"startedNewTurn"}), None),
+    ] {
+        let (reply, ()) = tokio::join!(
+            driver.submit_turn(&ctx, &key, json!("new user prompt"), vec![],json!({"deliveryMode":"steer"}),Some(1000)),
+            async {
+                let req:Value=serde_json::from_str(&wire.recv().await.unwrap()).unwrap();
+                assert_eq!(req["method"],"_session/steering");
+                host.inject_stdout_for_test("steering-owner","work",&json!({"jsonrpc":"2.0","id":req["id"],"result":result}).to_string());
+            }
+        );
+        assert_eq!(reply.unwrap_err().outcome,outcome);
+        assert!(wire.try_recv().is_err());
+        assert_eq!(store.snapshot(&key).unwrap().revision,before.revision);
+    }
 }
 
 #[tokio::test]

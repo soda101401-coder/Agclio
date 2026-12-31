@@ -24,8 +24,14 @@ private fun SessionMessage.clientMessageId(): String? {
 internal fun TeamNativeOwner.nativeTeamReceipt(snapshot: SessionSnapshot): Pair<String, TeamSessionStatus>? {
     if (!dotSnapshotBelongs(snapshot)) return null
     val receipt = (snapshot.nativeExt as? JsonObject)?.get("teamTurnReceipt") as? JsonObject ?: return null
-    if (receipt.text("runtimeId") != runtimeId || receipt.text("generation") != generation) return null
+    if (receipt.text("runtimeId") != runtimeId) return null
+    if (provider == "acp") {
+        if (executionId == null || receipt.text("executionId") != executionId) return null
+    } else if (receipt.text("generation") != generation) return null
     val id = receipt.text("turnId")?.takeIf(String::isNotBlank) ?: return null
+    // ACP publishes its native receipt before sealing the streaming messages.
+    // Consume it after the original turn is settled, not between those deltas.
+    if (provider == "acp" && snapshot.runState.activeTurnId == id) return null
     val status = when (receipt.text("status")) {
         "COMPLETED" -> TeamSessionStatus.COMPLETED
         "FAILED" -> TeamSessionStatus.FAILED
@@ -33,6 +39,22 @@ internal fun TeamNativeOwner.nativeTeamReceipt(snapshot: SessionSnapshot): Pair<
         else -> return null
     }
     return id to status
+}
+
+/** Exact ACP driver failure is not a native completion. */
+internal fun TeamNativeOwner.acpUnconfirmedOutcome(snapshot: SessionSnapshot, expected: String): String? {
+    if (provider != "acp" || !dotSnapshotBelongs(snapshot) || snapshot.runState.activeTurnId == expected) return null
+    val ext = snapshot.nativeExt as? JsonObject
+    val failure = ext?.get("lastPromptFailure") as? JsonObject
+    val nativeResult = ext?.get("lastPromptResult") as? JsonObject
+    val exactFailure = failure.text("turnId") == expected && failure.text("executionId") == executionId
+    val unknownStop = nativeResult.text("turnId") == expected &&
+        nativeResult.text("stopReason") !in setOf("end_turn", "cancelled", "max_tokens", "max_turn_requests", "refusal")
+    return when {
+        exactFailure -> failure.text("message") ?: ""
+        unknownStop -> ""
+        else -> null
+    }
 }
 
 internal fun teamObservedText(snapshot: SessionSnapshot, baseline: SessionSnapshot, turnId: String?, terminal: Boolean): String {
@@ -58,6 +80,11 @@ internal fun teamObservedText(snapshot: SessionSnapshot, baseline: SessionSnapsh
                 ?: candidates.lastOrNull { (it.meta as? JsonObject)?.get("replyFinal") == JsonPrimitive(true) }
                 ?: candidates.lastOrNull { (it.meta as? JsonObject).text("phase") != "commentary" }
             if (terminal) final?.text.orEmpty() else candidates.joinToString("\n\n") { it.text }
+        }
+        "acp" -> {
+            val active = turnId ?: snapshot.runState.activeTurnId ?: return ""
+            messages.filter { it.role == "assistant" && it.turnId == active && it.text.isNotBlank() &&
+                (!terminal || !it.streaming) }.joinToString("\n") { it.text }
         }
         else -> ""
     }
@@ -127,6 +154,13 @@ internal class TeamTurnObservation(
                         return@consume TeamTurnFeed.Decision.Settled(
                             NativeTeamOutcome(receipt.second, text.ifBlank { snapshot.runState.error.orEmpty() }),
                         )
+                    }
+                    val unconfirmed = expected?.let { owner.acpUnconfirmedOutcome(snapshot, it) }
+                    if (unconfirmed != null) {
+                        frame.project(terminal = true)
+                        lastObserved = snapshot
+                        return@consume TeamTurnFeed.Decision.Settled(NativeTeamOutcome(
+                            TeamSessionStatus.UNCONFIRMED, lastText.ifBlank { unconfirmed }))
                     }
                     teamObservedPhase(snapshot)?.let { update(it) }
                 }

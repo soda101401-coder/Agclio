@@ -28,13 +28,19 @@ pub(super) fn bind(ctx:&DriverContext,key:&SessionKey,snapshot:&SessionSnapshot)
 pub(super) fn evidence(provider:ProviderId,result:&Value)->NativeDispatchEvidence {
     let valid_id=|v:&Value|v.as_str().filter(|v|!v.is_empty()).map(str::to_owned);
     let (state,expected_turn)=match provider {
-        // Native prompt RPC returns the terminal stop reason.
-        ProviderId::Acp=>(match result["stopReason"].as_str(){
-            Some("end_turn")=>AttemptState::Completed,
-            Some("cancelled")=>AttemptState::Cancelled,
-            Some("max_tokens"|"max_turn_requests"|"refusal")=>AttemptState::Failed,
-            _=>AttemptState::Unknown
-        },None),
+        // ACP accepts the prompt wire write; the exact native turn receipt
+        // later supplies completion, including long-running prompts.
+        ProviderId::Acp=>{
+            let turn=valid_id(&result["turnId"]);
+            let state=match result["stopReason"].as_str(){
+                Some("end_turn")=>AttemptState::Completed,
+                Some("cancelled")=>AttemptState::Cancelled,
+                Some("max_tokens"|"max_turn_requests"|"refusal")=>AttemptState::Failed,
+                _ if result["written"]==true && turn.is_some()=>AttemptState::Dispatched,
+                _=>AttemptState::Unknown
+            };
+            (state,turn)
+        },
         ProviderId::Codex=>{
             let turn=valid_id(&result["result"]["turn"]["id"]);
             (if turn.is_some()||result["accepted"]==true{AttemptState::Accepted}else{AttemptState::Dispatched},turn)
@@ -127,6 +133,10 @@ mod tests {
         assert_eq!(evidence(ProviderId::Claude,&json!({"written":true,"uuid":"prompt"})).state,AttemptState::Dispatched);
         assert_eq!(evidence(ProviderId::Dsh,&json!({"result":{"accepted":true}})).state,AttemptState::Accepted);
         assert_eq!(evidence(ProviderId::Acp,&json!({"stopReason":"end_turn"})).state,AttemptState::Completed);
+        let dispatched=evidence(ProviderId::Acp,&json!({"written":true,"turnId":"active"}));
+        assert_eq!(dispatched.state,AttemptState::Dispatched);
+        assert_eq!(dispatched.expected_turn.as_deref(),Some("active"));
+        assert_eq!(evidence(ProviderId::Acp,&json!({"written":true})).state,AttemptState::Unknown);
         assert_eq!(evidence(ProviderId::Acp,&json!({"stopReason":"refusal"})).state,AttemptState::Failed);
         assert_eq!(evidence(ProviderId::Acp,&json!({})).state,AttemptState::Unknown);
     }

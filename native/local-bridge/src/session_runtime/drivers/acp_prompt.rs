@@ -63,7 +63,16 @@ impl AcpDriver {
             biased;
             Ok(()) = &mut receipt => Ok(if prompt_steering { json!({"written": true,"turnId":turn_id,"steering":true}) }
                 else { json!({"written": true,"turnId":turn_id}) }),
-            result = &mut turn => result.map_err(|err| DriverError::internal(err.to_string()))?,
+            result = &mut turn => {
+                let mut result = result.map_err(|err| DriverError::internal(err.to_string()))??;
+                // An immediate prompt response may win the writer notification.
+                // Keep its exact host turn correlation, without claiming a native result.
+                if !steering {
+                    if !result.is_object() { result = json!({"nativeReply":result}); }
+                    result["turnId"] = json!(turn_id);
+                }
+                Ok(result)
+            },
         }
     }
 
@@ -95,6 +104,16 @@ impl AcpDriver {
         self.store.apply_delta_if(key, SessionDelta::NativeExtPatched {
             patch: json!({"acpSteerReceipts":patch}),
         }, |snap| snap.is_some_and(|s| s.native_ext["executionId"].as_str()==Some(execution)));
+    }
+
+    fn record_primary_unconfirmed(&self, key: &SessionKey, execution: Option<&str>, turn: &str, message: &str) {
+        let actual = self.store.inspect_snapshot(key, |s| s.native_ext["executionId"].as_str().map(str::to_owned)).flatten();
+        let Some(actual) = actual.filter(|actual| execution.is_none_or(|execution| actual == execution)) else { return };
+        self.store.apply_delta_if(key, SessionDelta::NativeExtPatched {
+            patch: json!({"lastPromptFailure":{"executionId":actual,"turnId":turn,"message":message}}),
+        }, |snap| snap.is_some_and(|s| s.native_ext["executionId"].as_str()==Some(actual.as_str()) &&
+            (s.run_state.active_turn_id.as_deref()==Some(turn) ||
+                s.run_state.active_turn_id.is_none() && s.run_state.phase==RunPhase::Error)));
     }
 
     pub(super) async fn run_prompt(
@@ -150,18 +169,17 @@ impl AcpDriver {
                 "prompt": blocks,
                 "_meta": { "steering": { "idleBehavior": "promptRequired" } }
             });
-            return host
-                .rpc_request(
-                    &ctx.profile,
-                    Some(&key.conversation_id),
-                    exec_hint,
-                    "_session/steering",
-                    body,
-                    dur,
-                )
-                .await
-                .map(|(_, result)| result)
-                .map_err(Self::map_io_err);
+            let (_, result) = host.rpc_request(
+                &ctx.profile, Some(&key.conversation_id), exec_hint, "_session/steering", body, dur,
+            ).await.map_err(Self::map_io_err)?;
+            // Official steering extension distinguishes injection from no running
+            // prompt. Never turn promptRequired into successful delivery/replay.
+            return match result["outcome"].as_str() {
+                Some("injected") => Ok(result),
+                Some("promptRequired") => Err(DriverError::conflict(
+                    "ACP steering was not consumed because the native turn already ended; send as a new prompt")),
+                _ => Err(DriverError::internal("ACP native steering delivery is unconfirmed")),
+            };
         }
 
         let turn_id = admitted_id.unwrap_or_else(||format!("acp-prompt-{}", NEXT_TURN.fetch_add(1, Ordering::Relaxed)));
@@ -205,6 +223,9 @@ impl AcpDriver {
             Ok((execution, result)) => {
                 host.finish_usage_turn(&ctx.profile, &key.conversation_id, Some(&execution), &turn_id);
                 self.note_adopted_draft_written(key);
+                if result["stopReason"].as_str().filter(|reason| !reason.is_empty()).is_none() {
+                    self.record_primary_unconfirmed(key, Some(&execution), &turn_id, "ACP prompt response has no stopReason");
+                }
                 host.publish_turn_state(
                     &self.store,
                     key,
@@ -217,6 +238,7 @@ impl AcpDriver {
             }
             Err(error) => {
                 host.finish_usage_turn(&ctx.profile, &key.conversation_id, exec_hint, &turn_id);
+                self.record_primary_unconfirmed(key, exec_hint, &turn_id, &error.to_string());
                 host.publish_turn_state(
                     &self.store,
                     key,
