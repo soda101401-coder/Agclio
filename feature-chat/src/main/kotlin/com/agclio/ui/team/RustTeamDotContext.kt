@@ -2,6 +2,8 @@ package com.agclio.ui.team
 
 import com.agclio.data.agent.team.DotGroupHistory
 import com.agclio.data.agent.team.DotGroupHistorySpan
+import com.agclio.data.agent.team.DotGroupConfirmedContext
+import com.agclio.data.agent.team.DotGroupIncrementalHistory
 import com.agclio.data.local.RustPublicServices
 import com.agclio.data.local.projectTeamDotContext
 import android.content.Context
@@ -38,6 +40,7 @@ internal object RustTeamDotContext {
         handles: Map<String, String>,
         deliveryOnly: Boolean = false,
         peerFollowUp: Boolean = false,
+        confirmedContext: DotGroupConfirmedContext? = null,
     ): Group? = withContext(Dispatchers.Default) {
         val videoProfile = videoRoomId?.let { com.agclio.data.local.AgentPersistentStorage.activeProfile(context) }
         val raw = RustPublicServices.projectTeamDotContext(context, JSONObject()
@@ -56,39 +59,53 @@ internal object RustTeamDotContext {
             .put("allowSilentPass", allowSilentPass)
             .put("taskOwner", taskOwner)
             .put("deliveryOnly", deliveryOnly)
-            .put("peerFollowUp", peerFollowUp)) ?: return@withContext null
+            .put("peerFollowUp", peerFollowUp)
+            .put("confirmedHistoryKeys", JSONArray(confirmedContext?.keys.orEmpty().toList()))) ?: return@withContext null
         val prompt = raw.optString("roomPrompt").takeIf { it.isNotBlank() } ?: return@withContext null
+        val incremental = raw.optJSONObject("incremental")
+        val variants = listOfNotNull(raw, incremental)
         val references = buildMap {
-            val refs = raw.optJSONArray("refs")
             val originals = transcript.associateBy { it.id }
-            for (i in 0 until (refs?.length() ?: 0)) {
-                val item = refs?.optJSONObject(i) ?: continue
-                val id = item.optString("messageId")
-                val original = originals[id] ?: continue
-                val peer = original as? TeamDotThreadItem.DotBubble
-                val key = item.optString("key").takeIf { it.isNotBlank() } ?: continue
-                val ref = TeamDotReplyRef(id, item.optString("sender"), item.optString("snippet"),
-                    groupMemberId = peer?.groupMemberId, senderAgent = peer?.senderAgent)
-                put(key, ref)
-                put("#$key", ref)
+            for (variant in variants) {
+                val refs = variant.optJSONArray("refs")
+                for (i in 0 until (refs?.length() ?: 0)) {
+                    val item = refs?.optJSONObject(i) ?: continue
+                    val id = item.optString("messageId")
+                    val original = originals[id] ?: continue
+                    val peer = original as? TeamDotThreadItem.DotBubble
+                    val key = item.optString("key").takeIf { it.isNotBlank() } ?: continue
+                    val ref = TeamDotReplyRef(id, item.optString("sender"), item.optString("snippet"),
+                        groupMemberId = peer?.groupMemberId, senderAgent = peer?.senderAgent)
+                    put(key, ref)
+                    put("#$key", ref)
+                }
             }
         }
         val published = buildSet {
-            val list = raw.optJSONArray("publishedTexts")
-            for (i in 0 until (list?.length() ?: 0)) {
-                list?.optString(i)?.let { add(it) }
+            for (variant in variants) {
+                val list = variant.optJSONArray("publishedTexts")
+                for (i in 0 until (list?.length() ?: 0)) {
+                    list?.optString(i)?.let { add(it) }
+                }
             }
         }
-        val spans = raw.optJSONArray("historySpans")
-        val history = spans?.let { array ->
+        fun parseHistory(variant: JSONObject): DotGroupHistory? {
+            val variantPrompt = variant.optString("roomPrompt").takeIf { it.isNotBlank() } ?: return null
+            val array = variant.optJSONArray("historySpans") ?: return null
             val items = (0 until array.length()).mapNotNull { index ->
                 array.optJSONObject(index)?.let { span ->
                     DotGroupHistorySpan(span.optString("key"), span.optInt("start", -1), span.optInt("end", -1),
                         span.optString("fullKey", span.optString("key")))
                 }
             }
-            DotGroupHistory(prompt, items, raw.optString("triggerKey"))
+            return DotGroupHistory(variantPrompt, items, variant.optString("triggerKey"))
                 .takeIf { items.size == array.length() && it.valid() }
+        }
+        val history = parseHistory(raw)?.let { full ->
+            val additional = incremental?.let(::parseHistory)
+            if (confirmedContext != null && additional != null && additional.triggerKey == full.triggerKey)
+                full.copy(incremental = DotGroupIncrementalHistory(confirmedContext, additional))
+            else full
         }
         Group(prompt, raw.optString("effort"), references, published, history)
     }

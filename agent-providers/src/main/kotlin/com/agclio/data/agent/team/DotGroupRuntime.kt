@@ -283,6 +283,15 @@ class DotGroupRuntime internal constructor(
         } else slot.supplementLock.withLock { dispatch() }
     }
 
+    /** Only an exact current room/member owner may contribute confirmed projection keys.
+     * The dispatch revalidates this snapshot under the member slot and falls back to the
+     * original full bounded prompt if the native owner or receipt set changed.
+     */
+    fun confirmedContext(roomId: String, memberId: String): DotGroupConfirmedContext? {
+        val session = members[MemberKey(roomId, memberId)]?.session ?: return null
+        return session.contextDelivery.confirmed(session.child.nativeOwner)
+    }
+
     /** Only a verified Rust peer-delivery receipt advances the public history cursor. */
     fun confirmPeerContext(roomId: String, memberId: String, owner: TeamNativeOwner, key: String) {
         val session = members[MemberKey(roomId, memberId)]?.session ?: return
@@ -372,9 +381,12 @@ class DotGroupRuntime internal constructor(
                     return@withMemberTurn DotGroupTurnResult.Failed(cached?.child?.id,
                         "The current team is still working or its state is unconfirmed. Try the new settings after it finishes.")
                 }
-                if (sameConfig && cached != null && (cached.turnCount >= MAX_TURNS ||
-                        cached.estimatedChars + roomPrompt.length > MAX_CONTEXT_CHARS)) {
-                    closeSession(slot, automatic = true)
+                if (sameConfig && cached != null) {
+                    val prepared = cached.contextDelivery.prepare(groupHistory, roomPrompt, cached.child.nativeOwner)
+                    if (cached.turnCount >= MAX_TURNS ||
+                        prepared.exceedsContextBudget(cached.estimatedChars, pureChat, MAX_CONTEXT_CHARS)) {
+                        closeSession(slot, automatic = true)
+                    }
                 }
                 val existing = slot.session
                 // Reuse the confirmed native cwd throughout an existing session. The shared

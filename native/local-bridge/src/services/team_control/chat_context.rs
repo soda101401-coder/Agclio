@@ -5,7 +5,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use std::sync::LazyLock;
+use std::{collections::HashSet, sync::LazyLock};
 
 const GROUP_BUDGET: usize = 8_000;
 const LINE_LIMIT: usize = 2_000;
@@ -78,6 +78,8 @@ pub(super) enum Request {
         delivery_only: bool,
         #[serde(default)]
         peer_follow_up: bool,
+        #[serde(default)]
+        confirmed_history_keys: HashSet<String>,
     },
     Solo {
         transcript: Vec<Bubble>,
@@ -157,7 +159,16 @@ struct SoloContext<'a> {
 
 pub(super) async fn handle(State(plane): State<super::TeamControlPlane>, Json(request): Json<Request>) -> Response {
     match &request {
-        Request::Group { .. } => super::ok_json(json!({ "context": group_context(&request) })),
+        Request::Group { confirmed_history_keys, .. } => {
+            let mut context = json!(group_context(&request));
+            // Return the full bounded context for a new/rotated owner and the
+            // incremental sibling for the exact already-confirmed native owner.
+            // Both share one Rust projection request, no extra bridge round trip.
+            if !confirmed_history_keys.is_empty() {
+                context["incremental"] = json!(group_context_filtered(&request, confirmed_history_keys));
+            }
+            super::ok_json(json!({ "context": context }))
+        },
         Request::Solo { root_ids, .. } => {
             let active = {
                 let inner = plane.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -229,6 +240,7 @@ fn select_history<'a>(
     budget: usize,
     prefix: impl Fn(&Bubble) -> String,
     quote_join: &str,
+    already_delivered: impl Fn(&Bubble, &str) -> bool,
 ) -> Vec<(usize, &'a Bubble, String, String)> {
     let first_user = rows.iter().position(|(_, row)| matches!(row.kind, Kind::User));
     let last_user = rows.iter().rposition(|(_, row)| matches!(row.kind, Kind::User));
@@ -249,6 +261,9 @@ fn select_history<'a>(
         let overhead = units(&prefix) + 1; // newline
         let Some(available) = remaining.checked_sub(overhead).filter(|limit| *limit > 0) else { continue; };
         let fitted = if units(&text) > available { format!("…{}", tail(&text, available - 1)) } else { text };
+        // A previously delivered budget-limited excerpt does not consume
+        // this turn's budget. A larger/different excerpt remains new evidence.
+        if already_delivered(row, &fitted) { continue; }
         remaining -= overhead + units(&fitted);
         selected.push((position, row, prefix, fitted));
     }
@@ -257,8 +272,17 @@ fn select_history<'a>(
 }
 
 fn group_context(request: &Request) -> GroupContext<'_> {
+    group_context_filtered(request, &HashSet::new())
+}
+
+fn rendered_delivery_key(full_key: &str, row: &Bubble, text: &str) -> String {
+    if text == quoted(row, "\n", &row.text).trim() { full_key.to_owned() }
+    else { format!("{full_key}:{:x}", Sha256::digest(text.as_bytes())) }
+}
+
+fn group_context_filtered<'a>(request: &'a Request, known: &HashSet<String>) -> GroupContext<'a> {
     let Request::Group { transcript, trigger, announcement, owner, peers, shared,
-        pure_chat, autonomous, relay, public_discussion, allow_silent_pass, task_owner, delivery_only, peer_follow_up } = request else { unreachable!() };
+        pure_chat, autonomous, relay, public_discussion, allow_silent_pass, task_owner, delivery_only, peer_follow_up, .. } = request else { unreachable!() };
     let (topic, trigger_index) = topic_and_trigger(transcript, &trigger.id);
     let complex = is_complex(&trigger.text) || topic[..trigger_index].iter()
         .any(|row| matches!(row.kind, Kind::User) && is_complex(&row.text));
@@ -267,6 +291,12 @@ fn group_context(request: &Request) -> GroupContext<'_> {
         Kind::User => *index < trigger_index && (!row.text.trim().is_empty() || row.has_attachments),
         Kind::Peer => !row.text.trim().is_empty(),
         _ => false,
+    }).filter(|(_, row)| {
+        if known.is_empty() { return true; }
+        let full = delivery_key(row);
+        if known.contains(&full) { return false; }
+        let clipped = clip(&quoted(row, "\n", &row.text));
+        !known.contains(&rendered_delivery_key(&full, row, &clipped))
     }).collect();
     let sender_for = |row: &Bubble| match row.kind {
         Kind::User => owner.to_owned(),
@@ -281,7 +311,8 @@ fn group_context(request: &Request) -> GroupContext<'_> {
         } else {
             format!("[{sender}] ")
         }
-    }, "\n");
+    }, "\n", |row, text| !known.is_empty() &&
+        known.contains(&rendered_delivery_key(&delivery_key(row), row, text)));
 
     let mode = if *pure_chat {
         "[Current room mode: PURE_CHAT]\nDo not execute tasks or call tools in this mode. Discuss, answer or explain in chat; the current mode supersedes earlier app session modes.\n\n"
@@ -329,11 +360,9 @@ fn group_context(request: &Request) -> GroupContext<'_> {
         }
         room_prompt.push_str(&format!("{prefix}{text}\n"));
         let full_key = delivery_key(row);
-        let complete = quoted(row, "\n", &row.text);
         // A budget-limited excerpt is only evidence that those characters were sent.
         // A later, larger excerpt (or the complete row) must not be suppressed.
-        let key = if text == complete.trim() { full_key.clone() }
-            else { format!("{full_key}:{:x}", Sha256::digest(text.as_bytes())) };
+        let key = rendered_delivery_key(&full_key, row, &text);
         history_spans.push(HistorySpan {
             key, full_key, start, end: units(&room_prompt),
         });
@@ -397,7 +426,7 @@ fn solo_context(request: &Request, has_active_children: bool) -> SoloContext<'_>
         .collect();
     let recent = select_history(rows, SOLO_BUDGET, |row| {
         if matches!(row.kind, Kind::User) { "User: ".to_owned() } else { "Dot: ".to_owned() }
-    }, " ");
+    }, " ", |_, _| false);
     let mut history = String::new();
     if !recent.is_empty() { history.push_str("\nRecent conversation in this Dot thread:\n"); }
     for (_, _, prefix, text) in recent {
@@ -415,6 +444,76 @@ fn solo_context(request: &Request, has_active_children: bool) -> SoloContext<'_>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn confirmed_rows_release_budget_for_older_unseen_peer_without_changing_new_owner() {
+        let mut rows = Vec::new();
+        let long = |id: &str| format!("{id} {}", "测试🌱".repeat(440));
+        rows.push(json!({"id":"first","kind":"user","text":long("first")}));
+        rows.push(json!({"id":"missed-peer","kind":"peer","sender":"Peer","text":"Important older unseen peer result"}));
+        for id in ["u1","u2","u3","u4"] {
+            rows.push(json!({"id":id,"kind":"user","text":long(id)}));
+        }
+        rows.push(json!({"id":"last-peer","kind":"peer","sender":"Peer","text":long("last peer")}));
+        let mut value = json!({"mode":"group","announcement":"","owner":"Soda","peers":"@p","shared":"",
+            "autonomous":true,"relay":false,"publicDiscussion":true,"allowSilentPass":true,"taskOwner":false,
+            "trigger":{"id":"now","kind":"user","text":"Continue"},"transcript":rows});
+        let request: Request = serde_json::from_value(value.clone()).unwrap();
+        let first = group_context(&request);
+        assert!(!first.room_prompt.contains("Important older unseen peer result"));
+        let seen = first.history_spans.iter().map(|span| span.key.clone())
+            .chain(std::iter::once(first.trigger_key.clone())).collect::<HashSet<_>>();
+        value["trigger"] = json!({"id":"next","kind":"user","text":"Next correction"});
+        let request: Request = serde_json::from_value(value).unwrap();
+        let full = group_context(&request);
+        let delta = group_context_filtered(&request, &seen);
+        assert!(!full.room_prompt.contains("Important older unseen peer result"));
+        assert!(delta.room_prompt.contains("Important older unseen peer result"));
+        assert!(delta.room_prompt.contains("Next correction"));
+        assert!(delta.refs.iter().any(|row| row.message_id == "missed-peer"));
+        assert!(delta.published_texts.contains(&"Important older unseen peer result"));
+        assert!(delta.history_spans.iter().all(|span| !seen.contains(&span.key) && !seen.contains(&span.full_key)));
+        assert!(delta.history_spans.iter().map(|span| span.end - span.start).sum::<usize>() <= GROUP_BUDGET);
+        let chars = delta.room_prompt.encode_utf16().collect::<Vec<_>>();
+        assert!(delta.history_spans.iter().all(|span| String::from_utf16(&chars[span.start..span.end]).is_ok()));
+        // Other formerly omitted long rows are also real unseen evidence;
+        // they may legitimately force rotation. If those were confirmed on
+        // previous turns, the isolated missed peer fits the original boundary.
+        let Request::Group { transcript, .. } = &request else { unreachable!() };
+        let mut all_long_confirmed = seen.clone();
+        for row in transcript.iter().filter(|row| row.id != "missed-peer") {
+            let clipped = clip(&quoted(row, "\n", &row.text));
+            all_long_confirmed.insert(rendered_delivery_key(&delivery_key(row), row, &clipped));
+        }
+        let only_peer = group_context_filtered(&request, &all_long_confirmed);
+        assert!(only_peer.room_prompt.contains("Important older unseen peer result"));
+        assert!(117_000 + units(&full.room_prompt) > 120_000);
+        assert!(117_000 + units(&only_peer.room_prompt) < 120_000);
+        println!("full={} new incremental={} one missed peer={}", units(&full.room_prompt), units(&delta.room_prompt), units(&only_peer.room_prompt));
+    }
+
+    #[test]
+    fn complete_or_exact_clip_receipt_only_suppresses_covered_evidence() {
+        let raw = json!({
+            "mode":"group","announcement":"","owner":"Soda","peers":"","shared":"",
+            "autonomous":true,"relay":false,"publicDiscussion":true,"allowSilentPass":true,"taskOwner":false,
+            "trigger":{"id":"now","kind":"user","text":"Continue"},
+            "transcript":[{"id":"long","kind":"peer","sender":"Peer","text":"🌱".repeat(1500)},
+                {"id":"new","kind":"user","text":"Recent correction"}]
+        });
+        let req: Request = serde_json::from_value(raw).unwrap();
+        let original = group_context(&req);
+        let clipped = &original.history_spans[0];
+        assert_ne!(clipped.key, clipped.full_key);
+        let seen = HashSet::from([clipped.key.clone()]);
+        let delta = group_context_filtered(&req, &seen);
+        assert_eq!(delta.history_spans.len(), 1);
+        assert!(delta.room_prompt.contains("Recent correction"));
+        let seen = HashSet::from([format!("{}:different-smaller-excerpt", clipped.full_key)]);
+        assert_eq!(group_context_filtered(&req, &seen).history_spans[0].key, clipped.key);
+        let seen = HashSet::from([clipped.full_key.clone()]);
+        assert_eq!(group_context_filtered(&req, &seen).history_spans.len(), 1);
+    }
 
     #[test]
     fn group_uses_current_announcement_and_only_prior_user_or_public_member_replies() {

@@ -54,6 +54,40 @@ class DotGroupContextDeliveryTest {
         assertTrue("tail" !in delivery.prepare(partial, partial.prompt, owner).prompt)
     }
 
+    @Test fun onlyConfirmedOwnerGetsPrebudgetIncrementalSibling() {
+        val delivery = DotGroupContextDelivery()
+        val first = history("old" to "large old content", trigger = "first")
+        delivery.completed(delivery.prepare(first, first.prompt, owner), owner)
+        val receipt = requireNotNull(delivery.confirmed(owner))
+        assertEquals(setOf("old", "first"), receipt.keys)
+        val full = history("old" to "large old content", trigger = "next")
+        val incremental = history("olderMissed" to "unseen peer evidence 🌱", trigger = "next")
+        val both = full.copy(incremental = DotGroupIncrementalHistory(receipt, incremental))
+        assertEquals(incremental.prompt, delivery.prepare(both, both.prompt, owner).prompt)
+        assertEquals(setOf("olderMissed", "next"), delivery.prepare(both, both.prompt, owner).keys)
+        assertEquals(full.prompt, delivery.prepare(both, both.prompt, owner.copy(generation = "2")).prompt)
+        assertEquals(full.prompt, DotGroupContextDelivery().prepare(both, both.prompt, owner).prompt)
+        assertEquals(null, delivery.confirmed(owner.copy(profile = "other")))
+        // A receipt evicted by the existing bounded ledger cannot justify omissions.
+        delivery.completed(DotGroupContextDelivery.Payload("", (1..513).map { "other-$it" }.toSet(), owner), owner)
+        assertEquals(full.prompt, delivery.prepare(both, both.prompt, owner).prompt)
+    }
+
+    @Test fun rotationUsesTheRealIncrementalWorkWrappedPrompt() {
+        val delivery = DotGroupContextDelivery()
+        val first = history("old" to "旧🌱".repeat(2000), trigger = "first")
+        delivery.completed(delivery.prepare(first, first.prompt, owner), owner)
+        val full = first.copy(triggerKey = "next")
+        val incremental = history("peer" to "Unexpected new evidence", trigger = "next")
+        val both = full.copy(incremental = DotGroupIncrementalHistory(requireNotNull(delivery.confirmed(owner)), incremental))
+        val actual = delivery.prepare(both, full.prompt, owner)
+        assertTrue(full.prompt.length + 117_000 > 120_000)
+        assertTrue(!actual.exceedsContextBudget(117_000, pureChat = false, budget = 120_000))
+        val wrappedLength = dotWorkConversationPrompt(actual.prompt, pureChat = false).length
+        assertTrue(actual.exceedsContextBudget(120_001 - wrappedLength, pureChat = false, budget = 120_000))
+        assertTrue(!actual.exceedsContextBudget(120_000 - wrappedLength, pureChat = false, budget = 120_000))
+    }
+
     @Test fun changedContentAndMalformedProjectionNeverDropText() {
         val delivery = DotGroupContextDelivery()
         val first = history("id:old" to "old", trigger = "user1")

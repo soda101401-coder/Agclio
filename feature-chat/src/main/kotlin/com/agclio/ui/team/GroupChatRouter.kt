@@ -444,6 +444,7 @@ internal class GroupChatRouter(
             taskOwner = isTaskOwner,
             deliveryOnly = deliveryOnly,
             peerFollowUp = peerFollowUp,
+            confirmedContext = runtime.dotGroup.confirmedContext(roomId, member.memberId),
             handles = if (publicDiscussion) config.groupMembers.associate { it.memberId to it.mentionHandle } else emptyMap(),
         ) ?: return null
         val header = buildDotGroupSystemHeader(config, member, peerList, policy, projection.effort == "high")
