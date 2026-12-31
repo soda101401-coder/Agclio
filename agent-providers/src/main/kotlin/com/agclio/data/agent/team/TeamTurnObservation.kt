@@ -5,6 +5,9 @@ import com.agclio.data.session.RunPhase
 import com.agclio.data.session.SessionMessage
 import com.agclio.data.session.SessionSnapshot
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -57,6 +60,58 @@ internal fun TeamNativeOwner.acpUnconfirmedOutcome(snapshot: SessionSnapshot, ex
     }
 }
 
+/** A visible native assistant item, not tool output or a synthetic turn summary. */
+data class DotNativeAssistantMessage(
+    val sessionId: String,
+    val turnId: String,
+    val itemId: String,
+    val text: String,
+    val streaming: Boolean,
+    val terminalReply: Boolean,
+    val profile: String,
+    val provider: String,
+)
+
+internal class DotNativeAssistantUpdates(val publish: suspend (DotNativeAssistantMessage) -> Unit) :
+    AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<DotNativeAssistantUpdates>
+}
+
+private fun codexVisibleItems(snapshot: SessionSnapshot, turnId: String, terminal: Boolean) =
+    snapshot.messages.filter { it.role == "assistant" && it.turnId == turnId && it.text.isNotBlank() &&
+        (!terminal || !it.streaming) && (it.meta as? JsonObject).text("itemType") != "plan" }
+
+private fun codexFinalItem(candidates: List<SessionMessage>) =
+    candidates.lastOrNull { (it.meta as? JsonObject).text("phase") == "final_answer" }
+        ?: candidates.lastOrNull { (it.meta as? JsonObject)?.get("replyFinal") == JsonPrimitive(true) }
+        ?: candidates.lastOrNull { (it.meta as? JsonObject).text("phase") != "commentary" }
+
+/** Only providers with a proven native item boundary adopt this lane. */
+internal fun nativeAssistantItems(snapshot: SessionSnapshot, turnId: String?, terminal: Boolean): List<DotNativeAssistantMessage> {
+    if (snapshot.key.provider.wire != "codex" || turnId == null) return emptyList()
+    val candidates = codexVisibleItems(snapshot, turnId, terminal).filter {
+        val meta = it.meta as? JsonObject
+        meta.text("itemType") == "agentMessage" || meta.text("phase") in setOf("commentary", "partial_answer", "final_answer")
+    }
+    val final = if (terminal) codexFinalItem(candidates)?.id else null
+    return candidates.map { DotNativeAssistantMessage(snapshot.key.conversationId, turnId, it.id,
+        it.text, it.streaming, it.id == final, snapshot.key.profile, snapshot.key.provider.wire) }
+}
+
+/** Identity/revision based publication, including replay after reconnect. */
+internal class DotNativeAssistantObservations {
+    private var lastRevision = Long.MIN_VALUE
+    private val published = mutableMapOf<List<String>, DotNativeAssistantMessage>()
+    fun changes(snapshot: SessionSnapshot, turnId: String?, terminal: Boolean): List<DotNativeAssistantMessage> {
+        if (snapshot.revision < lastRevision) return emptyList()
+        lastRevision = snapshot.revision
+        return nativeAssistantItems(snapshot, turnId, terminal).filter { item ->
+            val key = listOf(item.profile,item.provider,item.sessionId,item.turnId,item.itemId)
+            published.put(key,item) != item
+        }
+    }
+}
+
 internal fun teamObservedText(snapshot: SessionSnapshot, baseline: SessionSnapshot, turnId: String?, terminal: Boolean): String {
     val messages = snapshot.messages
     return when (snapshot.key.provider.wire) {
@@ -74,12 +129,8 @@ internal fun teamObservedText(snapshot: SessionSnapshot, baseline: SessionSnapsh
         }
         "codex" -> {
             val active = turnId ?: snapshot.runState.activeTurnId ?: return ""
-            val candidates = messages.filter { it.role == "assistant" && it.turnId == active && it.text.isNotBlank() &&
-                (!terminal || !it.streaming) }
-            val final = candidates.lastOrNull { (it.meta as? JsonObject).text("phase") == "final_answer" }
-                ?: candidates.lastOrNull { (it.meta as? JsonObject)?.get("replyFinal") == JsonPrimitive(true) }
-                ?: candidates.lastOrNull { (it.meta as? JsonObject).text("phase") != "commentary" }
-            if (terminal) final?.text.orEmpty() else candidates.joinToString("\n\n") { it.text }
+            val candidates = codexVisibleItems(snapshot, active, terminal)
+            if (terminal) codexFinalItem(candidates)?.text.orEmpty() else candidates.joinToString("\n\n") { it.text }
         }
         "acp" -> {
             val active = turnId ?: snapshot.runState.activeTurnId ?: return ""
@@ -130,6 +181,8 @@ internal class TeamTurnObservation(
             val previous = owner.nativeTeamReceipt(baseline)?.first
             var expected: String? = null
             var lastText = ""
+            val nativeUpdates = currentCoroutineContext()[DotNativeAssistantUpdates]?.takeIf { owner.provider == "codex" }
+            val nativeObservations = DotNativeAssistantObservations()
             feed.observe(begin = begin?.let { start ->
                 suspend {
                     expected = start()
@@ -144,8 +197,15 @@ internal class TeamTurnObservation(
                         id != previous && (expected == null || id == expected)
                     }
                     frame.project(terminal = receipt != null)
-                    val text = teamObservedText(snapshot, baseline, receipt?.first ?: expected, receipt != null)
-                    if (text.isNotBlank() && text != lastText && (!terminalTextOnly || receipt != null)) {
+                    val receiptTurn = receipt?.first ?: expected
+                    val turn = receiptTurn ?: snapshot.runState.activeTurnId
+                        ?.takeUnless { it == baseline.runState.activeTurnId }
+                    val text = if (nativeUpdates != null && turn == null) ""
+                        else teamObservedText(snapshot, baseline, receiptTurn, receipt != null)
+                    if (nativeUpdates != null) {
+                        nativeObservations.changes(snapshot, turn, receipt != null).forEach { nativeUpdates.publish(it) }
+                        if (text.isNotBlank()) lastText = text
+                    } else if (text.isNotBlank() && text != lastText && (!terminalTextOnly || receipt != null)) {
                         lastText = text
                         onText(text)
                     }

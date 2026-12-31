@@ -597,6 +597,10 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
             mentionHandle = "",
         )
         var lastVisibleReply = ""
+        val nativeMessages = DotNativeMessagePublication(threadId, member.memberId,
+            TeamDotThreadItem.DotBubble(id = pendingId, text = "", timestampMs = now + 1L),
+            put = { bubble, persist -> convStore.upsertMessage(threadId, bubble, persist) },
+            remove = { id -> convStore.removeMessage(threadId, id, persist = true) })
         fun ownsTurn() = soloJob === turnJob && pendingCoordinatorBubbleId == pendingId &&
             (voiceCall == null || voiceCallOwner === voiceCall)
         try {
@@ -666,6 +670,15 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                             }
                         }
                     },
+                    onNativeAssistant = if (config.dotWorkProfile == DotWorkProfile.WORK && voiceCall == null) { item ->
+                        if (ownsTurn()) {
+                            val visible = TeamDotGroupProtocol.sanitizeStreamingText(cleanDotReplyText(item.text, streaming = item.streaming))
+                            if (visible.isNotBlank()) coordinatorTyping.value = false
+                            nativeMessages.observe(item, visible.takeUnless {
+                                scheduling != null && isDotScheduleReply(item.text, streaming = item.streaming)
+                            }.orEmpty())
+                        }
+                    } else null,
                     onExecution = if (config.dotWorkProfile == DotWorkProfile.WORK) { state ->
                         if (ownsTurn()) {
                             group.publishExecution(pendingId, GroupExecutionPublication(threadId, member, state))
@@ -691,9 +704,9 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                         }
                     } else cleanDotReplyText(result.text)
                     if (finalText.isNotEmpty()) {
-                        convStore.upsertMessage(
-                            threadId,
-                            TeamDotThreadItem.DotBubble(
+                        // Schedule controls retain the existing pending ID used by their proposal.
+                        if (scheduling != null && isDotScheduleReply(result.text)) nativeMessages.discardFinal()
+                        val finalBubble = nativeMessages.finalize(TeamDotThreadItem.DotBubble(
                                 id = pendingId,
                                 text = finalText,
                                 timestampMs = System.currentTimeMillis(),
@@ -704,9 +717,9 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                                 soloContextReceipt = projected?.receipt?.put("nativeSessionId", result.sessionId)
                                     ?.put("completedAtMs", System.currentTimeMillis())
                                     ?.apply { voiceCall?.id?.let { put("voiceCallId", it) } }?.toString(),
-                            ),
-                            persist = !awaitingScheduleConfirmation,
-                        )
+                            ))
+                        if (finalBubble.id != pendingId) convStore.removeMessage(threadId, pendingId, persist = true)
+                        convStore.upsertMessage(threadId, finalBubble, persist = !awaitingScheduleConfirmation)
                         onVoiceStreamingText?.invoke(finalText, false)
                     } else {
                         convStore.upsertMessage(
@@ -753,6 +766,7 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
             convStore.removeMessage(threadId, pendingId, persist = false)
             throw cancelled
         } finally {
+            nativeMessages.preserveInterrupted()
             group.clearExecution(pendingId)
             // An interrupted native turn can finish cleanup after its replacement has started.
             if (soloJob === coroutineContext[Job]) {

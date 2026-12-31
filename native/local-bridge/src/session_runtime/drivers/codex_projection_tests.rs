@@ -723,3 +723,23 @@ fn native_codex_history_reopen_uses_turn_time_not_read_time() {
     assert_eq!(snap.native_ext["createdAtMs"],1600000000000i64);
     assert_eq!(snap.native_ext["updatedAtMs"],1600000002000i64);
 }
+
+#[test]
+fn delta_first_keeps_agent_message_and_plan_identity_distinct() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Codex, "native-delta-kind").unwrap();
+    let notify = |method: &str, mut params: Value| {
+        params["threadId"] = json!("native-delta-kind");
+        project_codex_bridge_frame(&store, "default", &json!({"type":"bridge_line","payload":{"method":method,"params":params}}));
+    };
+    notify("turn/started", json!({"turn":{"id":"t"}}));
+    notify("item/agentMessage/delta", json!({"turnId":"t","itemId":"a","delta":"visible"}));
+    notify("item/plan/delta", json!({"turnId":"t","itemId":"p","delta":"plan"}));
+    notify("item/agentMessage/delta", json!({"turnId":"t","delta":"no native id"}));
+    let snap = store.snapshot(&key).unwrap();
+    assert_eq!(snap.messages.len(), 2);
+    assert_eq!(snap.messages[0].meta["itemType"], "agentMessage");
+    assert_eq!(snap.messages[0].text, "visible");
+    assert_eq!(snap.messages[1].meta["itemType"], "plan");
+    assert_eq!(snap.messages[1].text, "plan");
+}

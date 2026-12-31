@@ -277,6 +277,7 @@ class DotGroupRuntime internal constructor(
         onTeamRoot:suspend(String)->Unit={},
         onExecution: (suspend (DotGroupExecutionUpdate) -> Unit)? = null,
         onReplyObserved: suspend (String) -> Unit = {},
+        onNativeAssistant: (suspend (DotNativeAssistantMessage) -> Unit)? = null,
         allowSupplement: Boolean = false,
     ): DotGroupTurnResult = withContext(Dispatchers.IO) {
         if (!supports(kind)) {
@@ -318,6 +319,9 @@ class DotGroupRuntime internal constructor(
             suspend fun publishReply(text: String) {
                 if (ownsSlot()) onReplyObserved(text)
             }
+            suspend fun <T> withNativeAssistant(run: suspend () -> T): T =
+                if (pureChat || onNativeAssistant == null) run()
+                else withContext(DotNativeAssistantUpdates { item -> if (ownsSlot()) onNativeAssistant(item) }) { run() }
             if (!ownsSlot()) return@withMemberTurn DotGroupTurnResult.Aborted(null)
             var sessionId: String? = null
             LocalAgentLifecycleSignal.commitModelSelection()
@@ -371,13 +375,13 @@ class DotGroupRuntime internal constructor(
                     // Delivery and observation are separate provider operations. Once delivery is
                     // attempted, a missing receipt or result cannot authorize another launch.
                     slot.active = session
-                    outcome = session.child.observeDotExecution(::ownsSlot, onExecution) {
+                    outcome = withNativeAssistant { session.child.observeDotExecution(::ownsSlot, onExecution) {
                         sendPersonal(session.child) {
                             // The slot serializes user turns. A provider without a native queue
                             // must receive a fresh prompt on its current session, not fake QUEUE.
                             session.child.runSerializedDotTurn(prompt, nativeAttachments, provider.capabilities, ::publishReply)
                         }
-                    }
+                    } }
                 } else {
                     // ACP preparation resolves the exact selected registry provider on Rust.
                     // Do not enumerate other providers or substitute a cached model/identity.
@@ -413,12 +417,12 @@ class DotGroupRuntime internal constructor(
                     onSession(child.id)
                     if(nativeRoot)child.nativeOwner?.let{team.scopedRootFor(it)}?.let{onTeamRoot(it)}
                     slot.active = session
-                    outcome = child.observeDotExecution(::ownsSlot, onExecution) {
+                    outcome = withNativeAssistant { child.observeDotExecution(::ownsSlot, onExecution) {
                         sendPersonal(child) {
                             if (nativeAttachments.isEmpty()) child.run(prompt, update = {}, onText = ::publishReply)
                             else child.runWithAttachments(prompt, nativeAttachments, update = {}, onText = ::publishReply)
                         }
-                    }
+                    } }
                 }
                 val result = if (outcome == null) {
                     DotGroupTurnResult.Failed(sessionId, "The member turn could not be confirmed")

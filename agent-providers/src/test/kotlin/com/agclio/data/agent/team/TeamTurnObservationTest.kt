@@ -108,5 +108,30 @@ class TeamTurnObservationTest {
             runState=RunState(RunPhase.WAITING_APPROVAL,statusText="waitingOnUserInput"),pendingApprovals=emptyList())))
         assertNull(teamObservedPhase(codex.copy(runState=RunState(RunPhase.IDLE),pendingApprovals=emptyList())))
     }
+    @Test fun codexNativeItemsKeepIdentityAcrossChunksInterjectionAndReconnect() {
+        fun item(id: String, turn: String, text: String, phase: String, streaming: Boolean = false) = SessionMessage(
+            id = id, role = "assistant", turnId = turn, text = text, streaming = streaming,
+            meta = buildJsonObject { put("phase", phase) })
+        val old = item("old", "previous", "old", "final_answer")
+        val a = item("a", "t", "checking", "commentary", true)
+        val b = item("b", "t", "checking", "commentary") // Different native item, same text.
+        val final = item("c", "t", "done", "final_answer")
+        val user = SessionMessage(id = "interjection", role = "user", text = "progress?", turnId = "t")
+        val tool = SessionMessage(id = "tool", role = "tool", text = "internal shell log", turnId = "t")
+        val plan = SessionMessage(id = "plan", role = "assistant", text = "internal plan", turnId = "t",
+            meta = buildJsonObject { put("itemType", "plan") })
+        fun frame(rev: Long, vararg rows: SessionMessage) = snapshot(ProviderId.CODEX, rows.toList()).copy(revision = rev)
+        val observed = DotNativeAssistantObservations()
+        assertEquals(listOf("a"), observed.changes(frame(10, old, a), "t", false).map { it.itemId })
+        assertEquals(emptyList<DotNativeAssistantMessage>(), observed.changes(frame(10, old, a), "t", false))
+        val completedA = a.copy(streaming = false)
+        assertEquals(listOf("a", "b"), observed.changes(frame(11, old, completedA, user, tool, plan, b), "t", false).map { it.itemId })
+        assertEquals(emptyList<DotNativeAssistantMessage>(), observed.changes(frame(10, old, a), "t", false))
+        assertEquals(listOf("c"), observed.changes(frame(12, old, completedA, user, tool, plan, b, final), "t", false).map { it.itemId })
+        val settled = observed.changes(frame(13, old, completedA, user, tool, plan, b, final), "t", true).single()
+        assertEquals("c", settled.itemId)
+        assertEquals(true, settled.terminalReply)
+        assertEquals(emptyList<DotNativeAssistantMessage>(), observed.changes(frame(13, old, completedA, user, tool, plan, b, final), "t", true))
+    }
 }
 

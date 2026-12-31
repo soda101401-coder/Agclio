@@ -517,6 +517,9 @@ internal class GroupChatRouter(
             senderName = member.displayName,
             groupStatus = GroupBubbleStatus.STREAMING,
         )
+        val nativeMessages = DotNativeMessagePublication(roomId, "${member.memberId}:${member.membershipId}", streamingBubble,
+            put = { bubble, persist -> store.upsertMessage(roomId, bubble, persist) },
+            remove = { id -> store.removeMessage(roomId, id, persist = true) })
         var bubbleInserted = false
         if (!allowSilentPass && !deferBubbleInsert) {
             store.upsertMessage(roomId, streamingBubble, persist = true)
@@ -554,7 +557,14 @@ internal class GroupChatRouter(
                 replyTo = replyTo,
                 executionTools = latestTools,
             )
-            if (!bubbleInserted) {
+            val nativeFinal = if (status == GroupBubbleStatus.COMPLETED) nativeMessages.finalize(finalBubble) else finalBubble
+            if (nativeFinal.id != streamingBubble.id) {
+                // The actual final item keeps its arrival position and identity. The
+                // earlier placeholder was only the execution/request presentation.
+                if (bubbleInserted) store.removeMessage(roomId, streamingBubble.id, persist = true)
+                store.upsertMessage(roomId, nativeFinal, persist = true)
+                bubbleInserted = false
+            } else if (!bubbleInserted) {
                 store.upsertMessage(roomId, finalBubble, persist = true)
                 bubbleInserted = true
             } else {
@@ -606,6 +616,15 @@ internal class GroupChatRouter(
                                 }
                             }
                         },
+                        onNativeAssistant = if (config.dotWorkProfile == DotWorkProfile.WORK) { item ->
+                            val visible = TeamDotGroupProtocol.sanitizeStreamingText(
+                                stripSelfPrefix(cleanDotReplyText(item.text, streaming = item.streaming), member.displayName),
+                            )
+                            synchronized(publicationLock) {
+                                if (visible.isNotBlank()) observeNativeReply()
+                                nativeMessages.observe(item, visible)
+                            }
+                        } else null,
                         onExecution = if (config.dotWorkProfile == DotWorkProfile.WORK) { state ->
                             synchronized(publicationLock) {
                                 latestTools = state.tools
@@ -670,6 +689,7 @@ internal class GroupChatRouter(
                         val repeatsPublishedText = policy == GroupRoutingPolicy.AUTONOMOUS && publicDiscussion && allowSilentPass &&
                             parsed.visibleText in groupContext.publishedTexts
                         if ((parsed.silent || repeatsPublishedText) && latestTools.isEmpty()) {
+                            nativeMessages.discardFinal()
                             if (bubbleInserted) {
                                 store.removeMessage(roomId, streamingBubble.id, persist = true)
                             }
@@ -722,6 +742,7 @@ internal class GroupChatRouter(
         } finally {
             if (!nativeReceiptSettled) withContext(NonCancellable) { claim.settle(attempt, attemptState, nativeSessionId) }
             synchronized(publicationLock) {
+                nativeMessages.preserveInterrupted()
                 if (!receiptSettled) markMemberReceipt(user.id, member.memberId,
                     if (observedReply) GroupReadStatus.READ else priorReceipt)
             }

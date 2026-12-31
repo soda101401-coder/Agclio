@@ -232,12 +232,17 @@ fn project_codex_bridge_frame_fenced(store: &SessionStore, profile: &str, frame:
             let Some(delta) = params["delta"].as_str() else {
                 return;
             };
-            let message_id = params["itemId"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .unwrap_or("assistant-live")
-                .to_owned();
+            let Some(message_id) = params["itemId"].as_str().filter(|s| !s.is_empty()).map(str::to_owned) else { return; };
             let turn_id = params["turnId"].as_str().map(str::to_owned);
+            // Reconnect may first observe delta, not item/started. Preserve item kind.
+            if store.inspect_snapshot(&key, |s| s.messages.iter().any(|m| m.id == message_id)) != Some(true) {
+                let kind = if method == "item/agentMessage/delta" { "agentMessage" } else { "plan" };
+                if let Some(mut message) = parse_codex_text_item_with_store(Some(store), Some(&key),
+                    &json!({"id":message_id,"type":kind,"text":""}), turn_id.as_deref()) {
+                    message.streaming = true;
+                    apply(&key, SessionDelta::MessageUpsert { message });
+                }
+            }
             apply(
                 &key,
                 SessionDelta::MessageAppend {
@@ -264,7 +269,7 @@ fn project_codex_bridge_frame_fenced(store: &SessionStore, profile: &str, frame:
             }
             // Preserve the native phase from item/started; text deltas do not
             // carry it. Partial answers, like commentary, may precede more tools.
-            if item["type"] == "agentMessage" && item["phase"].is_string() {
+            if matches!(item["type"].as_str(), Some("agentMessage" | "plan")) {
                 if let Some(mut message) = parse_codex_text_item_with_store(
                     Some(store), Some(&key), item, params["turnId"].as_str(),
                 ) {
