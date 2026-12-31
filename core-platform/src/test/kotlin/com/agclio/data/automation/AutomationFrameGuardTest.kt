@@ -154,4 +154,31 @@ class AutomationFrameGuardTest {
         assertNull(editorReplacement("前😀后", "x", replaceExisting = false, selStart = 2, selEnd = 2, noNodeText = false))
         assertEquals("前x后", editorReplacement("前😀后", "x", replaceExisting = false, selStart = 1, selEnd = 3, noNodeText = false))
     }
+
+    @Test fun toolCatalogExposesDragAndFrameGuardInstructions() {
+        val tools = AndroidAutomation.phoneTools()
+        val byName = (0 until tools.length()).associate { i ->
+            val obj = tools.getJSONObject(i)
+            obj.getString("name") to obj
+        }
+        val drag = byName.getValue("android_drag")
+        val dragProps = drag.getJSONObject("inputSchema").getJSONObject("properties")
+        val phaseEnum = dragProps.getJSONObject("phase").getJSONArray("enum")
+        val phases = (0 until phaseEnum.length()).map { phaseEnum.getString(it) }
+        assertEquals(listOf("down", "move", "up", "cancel"), phases)
+        assertTrue(dragProps.has("gesture_id"))
+        assertTrue(dragProps.has("frame_id"))
+        assertTrue(dragProps.has("image_coordinates"))
+        assertFalse(dragProps.has("include_final_snapshot"))
+
+        assertTrue(AndroidAutomation.INSTRUCTIONS.contains("frame_id"))
+        assertTrue(AndroidAutomation.INSTRUCTIONS.contains("image_coordinates=true"))
+        assertTrue(byName.getValue("android_get_ui_tree").getString("description").contains("android_drag"))
+        val compatibilityTools = AndroidAutomation.tools()
+        assertTrue((0 until compatibilityTools.length()).any { compatibilityTools.getJSONObject(it).getString("name") == "android_drag" })
+        assertEquals(
+            "[screen_control_paused] paused",
+            refusalMessage(PhoneRefusal.SCREEN_CONTROL_PAUSED, "paused"),
+        )
+    }
 }

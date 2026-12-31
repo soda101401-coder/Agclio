@@ -119,6 +119,15 @@ internal object AutomationTools {
             "image_coordinates" to prop("boolean", "When true with frame_id, treat coordinates as screenshot image pixels and auto-scale to display pixels"),
             "duration_ms" to prop("integer", "How long the swipe takes (default 300; longer = slower drag)")
         ))
+        put(tool("android_drag", "Continuous multi-step pointer drag (down -> move -> up, or cancel) keeping one finger held across calls for drag-and-drop, map panning, or fine sliders (main display mode).",
+            listOf("phase"),
+            "phase" to prop("string", "Drag phase", listOf("down", "move", "up", "cancel")),
+            "gesture_id" to prop("integer", "Gesture id returned by down; required for move/up/cancel. Omit on down to auto-allocate."),
+            "x" to prop("number", "Screen x in pixels (or image x when image_coordinates=true); required for down/move/up"),
+            "y" to prop("number", "Screen y in pixels (or image y when image_coordinates=true); required for down/move/up"),
+            "frame_id" to prop("string", "Optional frame id from android_screenshot to verify the screen has not changed"),
+            "image_coordinates" to prop("boolean", "When true with frame_id, treat x/y as screenshot image pixels and auto-scale to display pixels")
+        ))
         put(tool("android_global_action", "Send back on the selected display, or run main-screen navigation (home, recents, notifications, quick_settings, power_dialog, lock_screen, split_screen). Returns the updated compact snapshot by default.",
             listOf("action"),
             "action" to prop("string", "Action", listOf("back", "home", "recents", "notifications", "quick_settings", "power_dialog", "lock_screen", "split_screen"))

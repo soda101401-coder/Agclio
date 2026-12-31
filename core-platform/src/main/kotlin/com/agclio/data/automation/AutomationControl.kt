@@ -74,6 +74,7 @@ object AutomationControl {
 
     private fun clear(context: Context, next: Status) {
         generation++
+        AutomationAccessibilityService.instance?.gestureEngine?.cancel()
         AndroidAutomation.forgetElements()
         expire?.cancel()
         mutable.value = next
@@ -87,7 +88,9 @@ object AutomationControl {
         return calls.withLock {
             fun checkActive() {
                 check(epoch == generation && mutable.value.state == State.READY &&
-                    AutomationAccessibilityService.instance === svc && admitted?.invoke() != false) { "Automation paused, stopped or changed. Wait for the user." }
+                    AutomationAccessibilityService.instance === svc && admitted?.invoke() != false) {
+                    refusalMessage(PhoneRefusal.SCREEN_CONTROL_PAUSED, "Automation paused, stopped or changed. Wait for the user.")
+                }
             }
             checkActive()
             val title = AutomationNotice.title(svc, tool)

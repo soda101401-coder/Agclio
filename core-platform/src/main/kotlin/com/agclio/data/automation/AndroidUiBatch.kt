@@ -30,7 +30,7 @@ internal class AndroidUiBatch(
     private fun checkAccess() {
         if (admitted?.invoke() == false || AutomationAccessibilityService.instance !== service ||
             AutomationControl.foregroundReadGeneration(service) != epoch) {
-            throw GuiBatchStop("Control changed or phone locked. Do not retry.")
+            throw GuiBatchStop(refusalMessage(PhoneRefusal.SCREEN_CONTROL_PAUSED, "Control changed or phone locked. Do not retry."))
         }
     }
 
@@ -52,7 +52,7 @@ internal class AndroidUiBatch(
         root.windowId == window && root.packageName?.toString() == pkg && root == origin
 
     private fun checkedRoot(prefetch: Int = 0) = activeRoot(prefetch).also {
-        if (!sameScreen(it)) throw GuiBatchStop("Window changed. Request a new snapshot.")
+        if (!sameScreen(it)) throw GuiBatchStop(refusalMessage(PhoneRefusal.SCREEN_CHANGED_LOOK_AGAIN, "Window changed. Request a new snapshot."))
     }
 
     private fun target(id: String): AccessibilityNodeInfo {
@@ -64,7 +64,7 @@ internal class AndroidUiBatch(
         val line = compactRow(n, Rect().also { n.getBoundsInScreen(it) }, label ?: n.text?.toString()?.trim().orEmpty(),
             n.contentDescription?.toString()?.trim().orEmpty(), n.hintText?.toString()?.trim().orEmpty(),
             n.viewIdResourceName?.substringAfter(":id/").orEmpty(), false)
-        if (!snapshot.matches(id, line)) throw GuiBatchStop("Target changed. Request a new snapshot.")
+        if (!snapshot.matches(id, line)) throw GuiBatchStop(refusalMessage(PhoneRefusal.STALE_ELEMENT, "Target changed. Request a new snapshot."))
         return n
     }
 

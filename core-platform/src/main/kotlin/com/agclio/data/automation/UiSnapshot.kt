@@ -10,6 +10,7 @@ internal class UiSnapshot private constructor(
     private val fingerprints: Map<String, String>,
     private val truncated: Boolean,
     val includeBounds: Boolean,
+    val foldLabels: Boolean,
 ) {
     companion object {
         private const val CHURN_THRESHOLD = 0.65
@@ -25,6 +26,7 @@ internal class UiSnapshot private constructor(
             rows: Map<String, String>,
             truncated: Boolean,
             includeBounds: Boolean = false,
+            foldLabels: Boolean = !includeBounds,
         ): UiSnapshot {
             val digest = MessageDigest.getInstance("SHA-256")
             return UiSnapshot(
@@ -33,6 +35,7 @@ internal class UiSnapshot private constructor(
                 rows.mapValues { digest.hash(it.value) },
                 truncated,
                 includeBounds,
+                foldLabels,
             )
         }
     }

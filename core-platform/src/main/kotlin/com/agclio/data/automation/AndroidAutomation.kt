@@ -33,11 +33,11 @@ object AndroidAutomation {
 
     const val INSTRUCTIONS = "Phone control workflow:\n" +
         "- Start: open a known app/link directly via android_launch_app or android_open_intent (required first when the secondary display is empty); otherwise call android_get_ui_tree(compact=true).\n" +
-        "- Read: use android_screenshot for visual details, android_get_status for display mode and screen state, android_list_apps to find package names.\n" +
-        "- Act: chain same-screen steps with android_batch; use single actions for navigation and back via android_global_action(action=\"back\") or android_press_key(key=\"BACK\").\n" +
-        "- Continue: every action returns the updated compact snapshot and fresh element ids; use those ids and snapshot token directly for the next step or batch.\n" +
+        "- Read: use android_screenshot for visual details (pass its frame_id with image_coordinates=true for pixel taps/swipes/drags, or frame_id on android_scroll), android_get_status for display mode and screen state, android_list_apps to find package names.\n" +
+        "- Act: chain same-screen steps with android_batch; use single actions for navigation, android_drag for continuous multi-step drags on the main display, and back via android_global_action(action=\"back\") or android_press_key(key=\"BACK\").\n" +
+        "- Continue: reuse the latest compact snapshot and fresh element ids for the next step or batch. For a continuous drag, pass the gesture_id from down to move, up or cancel.\n" +
         "- Memory: saved app notes appear automatically on launch; use android_app_note(action=\"save\") only for reusable navigation paths, direct intents, or recurring quirks.\n" +
-        "- Finish: for a final text check, pass expected_text with include_final_snapshot=false. On pause, stop, refusal or timeout, report progress to the user."
+        "- Finish: for a final text check, pass expected_text with include_final_snapshot=false. On [screen_changed_look_again], [stale_element], [duplicate_scroll_on_frame] or [human_touch_interrupt], re-read the screen before retrying; on pause or stop, report progress to the user."
 
     private const val ADB_NEEDED = "Enable Shizuku in Android Automation or connect ADB."
     private val elements = ConcurrentHashMap<String, AccessibilityNodeInfo>()
@@ -131,9 +131,11 @@ object AndroidAutomation {
 
     // ---------------- results ----------------
 
-    private fun text(message: String) = JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", message)))
-    private fun error(message: String) = text(message).put("isError", true)
-    private fun staleElement(id: String) = error("Element $id isn't in the latest UI tree (the screen changed). Call android_get_ui_tree again.")
+    internal fun text(message: String) = JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", message)))
+    internal fun error(message: String) = text(message).put("isError", true)
+    private fun staleElement(id: String) = error(
+        refusalMessage(PhoneRefusal.STALE_ELEMENT, "Element $id isn't in the latest UI tree (the screen changed). Call android_get_ui_tree again.")
+    )
 
     internal fun prepareBatch(svc: AutomationAccessibilityService, args: JSONObject, epoch: Long, admitted: (() -> Boolean)?): AndroidUiBatch {
         val snapshot = previousSnapshot ?: throw GuiBatchStop("Read a compact snapshot first.")
@@ -175,6 +177,8 @@ object AndroidAutomation {
                     waitFor(svc, args, checkActive)
                 } else if (name == "android_screenshot") {
                     phoneScreenshot(context, svc, args, binaryImage)
+                } else if (name == "android_drag") {
+                    runAutomationDrag(context, svc, args, checkActive)
                 } else dispatch(context, svc, name, args)
                 if (!foregroundAdmitted() || currentAutomaticRead?.invoke() == false || (epoch != null &&
                     (AutomationControl.foregroundReadGeneration(svc) != epoch || AutomationAccessibilityService.instance !== svc))) {
@@ -307,6 +311,8 @@ object AndroidAutomation {
             put("screenshots", if (canTakeScreenshots()) "yes" else if (adb != null) "via ADB" else "no (needs Android 11+, Shizuku or ADB)")
             put("adb", adb?.serial ?: "not connected")
             put("shizuku", AutomationShell.ready())
+            put("window_generation", svc.currentWindowGeneration())
+            put("active_drag", svc.gestureEngine.hasActiveTouch())
             put("approval", "AUTO")
         }.toString(2))
     }
@@ -562,7 +568,7 @@ object AndroidAutomation {
         val result = if (shortRows != null) {
             val root = roots.single().second
             val scope = UiSnapshot.scope(root.windowId, root.packageName?.toString().orEmpty(), filter, max, bounds)
-            val snapshot = UiSnapshot.capture(scope, shortRows, truncated, includeBounds = bounds)
+            val snapshot = UiSnapshot.capture(scope, shortRows, truncated, includeBounds = bounds, foldLabels = filter == null && !bounds)
             previousSnapshot = snapshot
             snapshot.render(shortRows, previous, args.optString("since_snapshot"))
         } else {
@@ -593,7 +599,7 @@ object AndroidAutomation {
     private suspend fun tapAt(svc: AutomationAccessibilityService, x: Float, y: Float, long: Boolean): GestureOutcome =
         svc.gestureEngine.tapAwait(x, y, longPress = long)
 
-    private fun gestureFailure(outcome: GestureOutcome, actionLabel: String): JSONObject =
+    internal fun gestureFailure(outcome: GestureOutcome, actionLabel: String): JSONObject =
         when (outcome) {
             GestureOutcome.INTERRUPTED -> error(refusalMessage(
                 PhoneRefusal.HUMAN_TOUCH_INTERRUPT,
@@ -602,32 +608,38 @@ object AndroidAutomation {
             else -> error("$actionLabel was not dispatched (screen may be off/locked or another gesture is active).")
         }
 
+    private fun verifyElementSnapshot(id: String, node: AccessibilityNodeInfo): JSONObject? {
+        val snap = previousSnapshot ?: return null
+        if (!snap.hasId(id)) return null
+        val rawText = if (node.isPassword) "" else node.text?.toString()?.trim().orEmpty()
+        val desc = if (node.isPassword) "" else node.contentDescription?.toString()?.trim().orEmpty()
+        val hint = if (!node.isPassword && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) node.hintText?.toString()?.trim().orEmpty() else ""
+        val folded = if (snap.foldLabels && canLabelFromChild(node)) buttonLabel(node, node.getChild(0, 0)) else null
+        val line = compactRow(
+            node,
+            Rect().also { node.getBoundsInScreen(it) },
+            folded ?: rawText,
+            desc,
+            hint,
+            node.viewIdResourceName?.substringAfter(":id/").orEmpty(),
+            snap.includeBounds,
+        )
+        if (!snap.matches(id, line)) {
+            return error(refusalMessage(
+                PhoneRefusal.STALE_ELEMENT,
+                "$id changed since the last snapshot. Read android_get_ui_tree(compact=true) for fresh ids.",
+            ))
+        }
+        return null
+    }
+
     private suspend fun tap(context: Context, svc: AutomationAccessibilityService, args: JSONObject): JSONObject {
         val long = args.optBoolean("long_press")
         val (id, node) = element(svc, args)
         val what: String
         if (id != null) {
             node ?: return staleElement(id)
-            previousSnapshot?.let { snap ->
-                if (snap.hasId(id)) {
-                    val label = if (canLabelFromChild(node)) buttonLabel(node, node.getChild(0, 0)) else null
-                    val line = compactRow(
-                        node,
-                        Rect().also { node.getBoundsInScreen(it) },
-                        label ?: node.text?.toString()?.trim().orEmpty(),
-                        node.contentDescription?.toString()?.trim().orEmpty(),
-                        node.hintText?.toString()?.trim().orEmpty(),
-                        node.viewIdResourceName?.substringAfter(":id/").orEmpty(),
-                        snap.includeBounds,
-                    )
-                    if (!snap.matches(id, line)) {
-                        return error(refusalMessage(
-                            PhoneRefusal.STALE_ELEMENT,
-                            "$id changed since the last snapshot. Read android_get_ui_tree(compact=true) for fresh ids.",
-                        ))
-                    }
-                }
-            }
+            verifyElementSnapshot(id, node)?.let { return it }
             val r = Rect().also { node.getBoundsInScreen(it) }
             val action = if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
             val target = generateSequence(node) { it.parent }.firstOrNull { if (long) it.isLongClickable else it.isClickable }
@@ -663,7 +675,10 @@ object AndroidAutomation {
 
     private suspend fun typeText(svc: AutomationAccessibilityService, args: JSONObject): JSONObject {
         val (id, node) = element(svc, args)
-        if (id != null && node == null) return staleElement(id)
+        if (id != null) {
+            node ?: return staleElement(id)
+            verifyElementSnapshot(id, node)?.let { return it }
+        }
         val input = args.getString("text")
         val append = args.optBoolean("append")
         val submit = args.optBoolean("submit")
@@ -692,6 +707,7 @@ object AndroidAutomation {
         val (id, node) = element(svc, args)
         if (id != null) {
             node ?: return staleElement(id)
+            verifyElementSnapshot(id, node)?.let { return it }
             val scrollable = generateSequence(node) { it.parent }.firstOrNull { it.isScrollable }
                 ?: return error("$id isn't inside anything scrollable. Omit element_id to swipe instead.")
             val ok = scrollable.scrollNode(direction) { AndroidUiTreeRead.ownsElement(svc, scrollable) }

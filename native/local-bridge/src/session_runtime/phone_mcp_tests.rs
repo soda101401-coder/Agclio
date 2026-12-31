@@ -331,7 +331,7 @@ async fn native_device_grant_routes_browser_without_phone_and_keeps_scopes_separ
     let mut req = format!("ws://{addr}/api/local/phone/ws").into_client_request().unwrap();
     req.headers_mut().insert("x-agclio-phone-ticket", token.ticket.parse().unwrap());
     let (mut phone_ws, _) = client_async(req, TcpStream::connect(addr).await.unwrap()).await.unwrap();
-    phone_ws.send(Message::Text(r#"[{"name":"android_screenshot","inputSchema":{"type":"object"}},{"name":"shared_collision","inputSchema":{"type":"object"}}]"#.into())).await.unwrap();
+    phone_ws.send(Message::Text(r#"[{"name":"android_screenshot","inputSchema":{"type":"object"}},{"name":"android_drag","inputSchema":{"type":"object","properties":{"phase":{"enum":["down","move","up","cancel"]}}}},{"name":"shared_collision","inputSchema":{"type":"object"}}]"#.into())).await.unwrap();
     tokio::time::timeout(Duration::from_secs(2), host.phone_catalog("default")).await.unwrap().unwrap();
     let late: Value = http.post(phone.url()).header("x-agclio-phone-scope", phone.token())
         .json(&json!({"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"agclio_phone","arguments":{"action":"discover","tool":"android_screenshot"}}}))
@@ -346,7 +346,7 @@ async fn native_device_grant_routes_browser_without_phone_and_keeps_scopes_separ
         .json(&json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}));
     let list: Value = rpc("tools/list", json!({}), 1).send().await.unwrap().json().await.unwrap();
     let names: Vec<_> = list["result"]["tools"].as_array().unwrap().iter().map(|v|v["name"].as_str().unwrap()).collect();
-    assert_eq!(names, vec!["android_screenshot", "agclio_phone", "web_preview_status"]);
+    assert_eq!(names, vec!["android_screenshot", "android_drag", "agclio_phone", "web_preview_status"]);
     let ambiguous: Value = rpc("tools/call", json!({"name":"shared_collision","arguments":{}}), 2)
         .send().await.unwrap().json().await.unwrap();
     assert_eq!(ambiguous["result"]["isError"], true);
@@ -358,6 +358,27 @@ async fn native_device_grant_routes_browser_without_phone_and_keeps_scopes_separ
     };
     let (phone_receipt, ()) = tokio::join!(rpc("tools/call", json!({"name":"agclio_phone","arguments":{"action":"call","tool":"android_screenshot","args":{}}}), 3).send(), respond);
     assert_eq!(phone_receipt.unwrap().json::<Value>().await.unwrap()["result"]["content"][0]["text"], "phone receipt");
+
+    let discover: Value = rpc("tools/call", json!({"name":"agclio_phone","arguments":{"action":"discover","tool":"android_drag"}}), 4)
+        .send().await.unwrap().json().await.unwrap();
+    let description: Value = serde_json::from_str(discover["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(description["tools"][0]["inputSchema"]["properties"]["phase"]["enum"], json!(["down","move","up","cancel"]));
+    for (index, phase) in ["down", "move", "up", "cancel"].into_iter().enumerate() {
+        let args = if phase == "down" { json!({"phase":phase,"x":40,"y":80,"frame_id":"f1","image_coordinates":true}) }
+            else if phase == "cancel" { json!({"phase":phase,"gesture_id":7}) }
+            else { json!({"phase":phase,"gesture_id":7,"x":60,"y":90}) };
+        let respond = async {
+            let request: Value = serde_json::from_str(phone_ws.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+            assert_eq!(request["request"]["conversationId"], "mixed");
+            assert_eq!(request["request"]["intent"]["turnId"], "mixed-turn");
+            assert_eq!(request["request"]["intent"]["tool"], "android_drag");
+            assert_eq!(request["request"]["intent"]["args"], args);
+            phone_ws.send(Message::Text(json!({"id":request["id"],"content":[{"type":"text","text":"drag receipt"}]}).to_string().into())).await.unwrap();
+        };
+        let scoped = rpc("tools/call", json!({"name":"agclio_phone","arguments":{"action":"call","tool":"android_drag","args":args}}), 5 + index);
+        let (receipt, ()) = tokio::join!(scoped.send(), respond);
+        assert_eq!(receipt.unwrap().json::<Value>().await.unwrap()["result"]["content"][0]["text"], "drag receipt");
+    }
     server.abort();
 }
 

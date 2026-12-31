@@ -18,7 +18,7 @@ internal object AutomationNotice {
     fun title(c: Context, tool: String) = c.getString(when (tool) {
         "android_batch" -> R.string.phone_notice_batch
         "android_tap" -> R.string.phone_notice_tap
-        "android_swipe", "android_scroll" -> R.string.phone_notice_scroll
+        "android_swipe", "android_scroll", "android_drag" -> R.string.phone_notice_scroll
         "android_type_text" -> R.string.phone_notice_type
         "android_screenshot", "android_get_ui_tree" -> R.string.phone_notice_read
         "android_launch_app", "android_open_intent" -> R.string.phone_notice_open

@@ -25,11 +25,11 @@ use tokio::sync::watch;
 pub(crate) const PHONE_MCP_INSTRUCTIONS: &str = "Phone control workflow:\n\
 - Discover: if the Android tools are not listed, use the advertised agclio_phone discovery/call tool or native tool search. The host selects the display. Use the UI tools for screen reading and actions; never substitute Shizuku, ADB or shell commands.\n\
 - Start: open a known app/link directly via android_launch_app or android_open_intent (required first when the secondary display is empty); otherwise call android_get_ui_tree(compact=true).\n\
-- Read: use android_screenshot for visual details, android_get_status for display mode and screen state, android_list_apps to find package names.\n\
-- Act: chain same-screen steps with android_batch; use single actions for navigation and back via android_global_action(action=\"back\") or android_press_key(key=\"BACK\").\n\
-- Continue: every action returns the updated compact snapshot and fresh element ids; use those ids and snapshot token directly for the next step or batch.\n\
+- Read: use android_screenshot for visual details (pass its frame_id with image_coordinates=true for pixel taps/swipes/drags, or frame_id on android_scroll), android_get_status for display mode and screen state, android_list_apps to find package names.\n\
+- Act: chain same-screen steps with android_batch; use single actions for navigation, android_drag for continuous multi-step drags on the main display, and back via android_global_action(action=\"back\") or android_press_key(key=\"BACK\").\n\
+- Continue: reuse the latest compact snapshot and fresh element ids for the next step or batch. For a continuous drag, pass the gesture_id from down to move, up or cancel.\n\
 - Memory: saved app notes appear automatically on launch; use android_app_note(action=\"save\") only for reusable navigation paths, direct intents, or recurring quirks.\n\
-- Finish: for a final text check, pass expected_text with include_final_snapshot=false. On pause, stop, refusal or timeout, report progress to the user.";
+- Finish: for a final text check, pass expected_text with include_final_snapshot=false. On [screen_changed_look_again], [stale_element], [duplicate_scroll_on_frame] or [human_touch_interrupt], re-read the screen before retrying. On pause, stop or unconfirmed outcome, report progress without replaying.";
 
 type OwnerGuard = Arc<dyn Fn(&SessionKey) -> bool + Send + Sync>;
 const SCOPE_HEADER: &str = "x-agclio-phone-scope";

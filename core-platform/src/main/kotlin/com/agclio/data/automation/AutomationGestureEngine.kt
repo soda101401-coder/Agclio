@@ -32,9 +32,11 @@ class AutomationGestureEngine(
     private val holdLimitMs: Long = DEFAULT_HOLD_LIMIT_MS,
 ) {
     private val main = Handler(Looper.getMainLooper())
-    private var held: ActiveTouch? = null
+    @Volatile private var held: ActiveTouch? = null
     private var lastGestureId: Long = 0L
     private val cancelEpoch = AtomicLong(0L)
+
+    internal fun allocateGestureId(): Long = lastGestureId + 1L
 
     private inner class ActiveTouch(val id: Long, var x: Float, var y: Float) {
         var stroke: StrokeDescription = StrokeDescription(pointPath(x, y), 0, 16, true)
@@ -57,10 +59,15 @@ class AutomationGestureEngine(
             if (held === this) held = null
         }
 
-        fun release(done: (Boolean) -> Unit) {
+        fun release(toX: Float = x, toY: Float = y, done: (Boolean) -> Unit) {
             clear()
-            // Continue only the original pointer; never retry a failed release as a new tap.
-            dispatchStroke(stroke.continueStroke(pointPath(x, y), 0, 1, false), done)
+            // Continue only the original pointer from its last endpoint; never teleport or retry as a new tap.
+            val moved = toX != x || toY != y
+            val path = if (moved) pointPath(x, y).apply { lineTo(toX, toY) } else pointPath(x, y)
+            val duration = if (moved) 32L else 1L
+            x = toX
+            y = toY
+            dispatchStroke(stroke.continueStroke(path, 0, duration, false), done)
         }
     }
 
@@ -70,23 +77,12 @@ class AutomationGestureEngine(
 
     fun hasActiveTouch(): Boolean = held != null
 
-    fun cancel(gestureId: Long? = null) {
-        if (gestureId == null) {
-            cancelEpoch.incrementAndGet()
-        }
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            main.post { cancelOnMain(gestureId) }
-            return
-        }
-        cancelOnMain(gestureId)
+    fun cancel() {
+        cancelEpoch.incrementAndGet()
+        runOnMain { held?.let(::cancelTouch) }
     }
 
-    private fun cancelOnMain(gestureId: Long?) {
-        if (gestureId != null) {
-            if (gestureId < lastGestureId) return
-            lastGestureId = gestureId
-        }
-        val touch = held ?: return
+    private fun cancelTouch(touch: ActiveTouch) {
         if (touch.cancelled) return
         touch.cancelled = true
         main.removeCallbacks(touch.expiry)
@@ -200,73 +196,106 @@ class AutomationGestureEngine(
         }
     }
 
-    fun dragPhase(
+    private fun dragPhaseWithOutcome(
         gestureId: Long,
         phase: String,
         x: Float,
         y: Float,
-        done: (Boolean) -> Unit,
+        done: (GestureOutcome) -> Unit,
     ) {
         runOnMain {
             if (phase == "cancel") {
-                cancel(gestureId.takeIf { it > 0L })
-                done(true)
+                val touch = held
+                if (touch?.id != gestureId || touch.pending || touch.cancelled) {
+                    done(GestureOutcome.REJECTED)
+                } else {
+                    val epoch = cancelEpoch.get()
+                    touch.release { released ->
+                        done(when {
+                            cancelEpoch.get() != epoch -> GestureOutcome.INTERRUPTED
+                            released -> GestureOutcome.COMPLETED
+                            else -> GestureOutcome.REJECTED
+                        })
+                    }
+                }
                 return@runOnMain
             }
             val bounds = screenBounds()
             if (!bounds.contains(x.toInt(), y.toInt())) {
-                done(false)
+                done(GestureOutcome.REJECTED)
                 return@runOnMain
             }
             val touch = held
             if (touch != null && (touch.pending || touch.cancelled || gestureId != touch.id ||
                     gestureId <= 0L || (phase != "move" && phase != "up"))
             ) {
-                done(false)
+                done(GestureOutcome.REJECTED)
                 return@runOnMain
             }
-            if (phase == "down" && gestureId <= lastGestureId) {
-                done(false)
+            if (phase == "down" && (gestureId <= lastGestureId || gestureId > MAX_GESTURE_ID)) {
+                done(GestureOutcome.REJECTED)
                 return@runOnMain
             }
-            overlay?.showPointer(x, y, pulse = phase == "down")
+            val epoch = cancelEpoch.get()
+            fun finish(ok: Boolean) {
+                done(
+                    when {
+                        cancelEpoch.get() != epoch -> GestureOutcome.INTERRUPTED
+                        ok -> GestureOutcome.COMPLETED
+                        else -> GestureOutcome.REJECTED
+                    }
+                )
+            }
             when (phase) {
                 "down" -> {
                     lastGestureId = gestureId
+                    overlay?.showPointer(x, y, pulse = true)
                     val next = ActiveTouch(gestureId, x, y)
                     held = next
                     main.postDelayed(next.expiry, holdLimitMs)
-                    next.send(done)
+                    next.send(::finish)
                 }
                 "move" -> {
                     if (touch == null) {
-                        done(false)
+                        done(GestureOutcome.REJECTED)
                         return@runOnMain
                     }
+                    overlay?.showPointer(x, y, pulse = false)
                     // Android rejects zero-length continuation strokes; keep the existing pointer.
                     if (x == touch.x && y == touch.y) {
-                        done(true)
+                        done(GestureOutcome.COMPLETED)
                         return@runOnMain
                     }
                     val path = pointPath(touch.x, touch.y).apply { lineTo(x, y) }
                     touch.stroke = touch.stroke.continueStroke(path, 0, 32, true)
                     touch.x = x
                     touch.y = y
-                    touch.send(done)
+                    touch.send(::finish)
                 }
                 "up" -> {
                     if (touch != null) {
-                        if (x != touch.x || y != touch.y) {
-                            touch.x = x
-                            touch.y = y
-                        }
-                        touch.release(done)
+                        overlay?.showPointer(x, y, pulse = false)
+                        touch.release(toX = x, toY = y, done = ::finish)
                     } else {
-                        done(false)
+                        done(GestureOutcome.REJECTED)
                     }
                 }
-                else -> done(false)
+                else -> done(GestureOutcome.REJECTED)
             }
+        }
+    }
+
+    suspend fun dragPhaseAwait(
+        gestureId: Long,
+        phase: String,
+        x: Float,
+        y: Float,
+    ): GestureOutcome = suspendCancellableCoroutine { cont ->
+        cont.invokeOnCancellation {
+            runOnMain { held?.takeIf { it.id == gestureId }?.let(::cancelTouch) }
+        }
+        if (cont.isActive) dragPhaseWithOutcome(gestureId, phase, x, y) { outcome ->
+            if (cont.isActive) cont.resume(outcome)
         }
     }
 
@@ -293,6 +322,7 @@ class AutomationGestureEngine(
 
     companion object {
         private const val TAG = "AutomationGestureEngine"
+        private const val MAX_GESTURE_ID = 9_007_199_254_740_991L
         const val DEFAULT_HOLD_LIMIT_MS = 12_000L
     }
 }
