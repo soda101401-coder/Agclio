@@ -72,7 +72,71 @@ pub(super) async fn video_mcp(
     }
 }
 
+fn classify_mcp_activity(tool_name: &str, args: &Value) -> Option<&'static str> {
+    match tool_name {
+        "media_listen" => Some("transcribing"),
+        "video_session" => match args.get("action").and_then(Value::as_str).unwrap_or("list") {
+            "listen_audio" | "transcribe_media" => Some("transcribing"),
+            "synthesize_voiceover" => Some("voiceover"),
+            "add_asset" | "undo" | "redo" | "select_version" => Some("planning"),
+            _ => None,
+        },
+        "video_inspect" => {
+            let composite = args.get("compositePreview").and_then(Value::as_bool) == Some(true)
+                || matches!(
+                    args.get("sampling").and_then(Value::as_str),
+                    Some("composition" | "guided")
+                );
+            Some(if composite { "reviewing" } else { "inspecting" })
+        }
+        "video_plan" => Some("planning"),
+        "video_export" => {
+            if args.get("action").and_then(Value::as_str) == Some("cancel") {
+                None
+            } else {
+                Some("exporting")
+            }
+        }
+        "video_storyboard" => match args.get("action").and_then(Value::as_str).unwrap_or("") {
+            "get_edit_brief" => Some("inspecting"),
+            "apply_recipe" | "save_recipe" => Some("template"),
+            "upsert_shots" | "set_sheet" | "compile_sheet" => Some("planning"),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 pub(super) async fn handle_mcp_tool(
+    state: &VideoStudioState,
+    id: Value,
+    tool_name: &str,
+    args: Value,
+) -> Response {
+    let activity_phase = classify_mcp_activity(tool_name, &args);
+    let activity_plan_id = if activity_phase.is_some() {
+        resolve_target_plan_id(state, &args).await.ok()
+    } else {
+        None
+    };
+    if let (Some(plan_id), Some(phase)) = (activity_plan_id.as_deref(), activity_phase) {
+        announce_activity(state, plan_id, phase, true, None, None);
+    }
+    let response = handle_mcp_tool_inner(state, id, tool_name, args).await;
+    if let Some(plan_id) = activity_plan_id.as_deref() {
+        let (version, output_duration_ms) = match load_or_get_session(state, plan_id).await {
+            Ok(Some(rec)) => {
+                let dur = rec.plan(rec.active_version).map(|p| p.stats.output_duration_ms);
+                (Some(rec.active_version), dur)
+            }
+            _ => (None, None),
+        };
+        announce_activity(state, plan_id, "ready", false, version, output_duration_ms);
+    }
+    response
+}
+
+async fn handle_mcp_tool_inner(
     state: &VideoStudioState,
     id: Value,
     tool_name: &str,

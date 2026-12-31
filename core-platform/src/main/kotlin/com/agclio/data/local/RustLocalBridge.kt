@@ -292,6 +292,11 @@ object RustLocalBridge {
                 call("/api/video/jobs/$jobId/finish", receipt, 15, hostControlHeaders())
             }
 
+        suspend fun getVideoSessionPlan(planId: String): JSONObject? =
+            kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) {
+                call("/api/video/sessions/$planId", timeoutSeconds = 10).optJSONObject("plan")
+            }
+
         internal fun publishHostActivity(body:JSONObject):Boolean = call("/api/local/session-host/activity",body,8,hostControlHeaders()).optBoolean("success")
 
         internal fun nextSessionHostRequest(): JSONObject? = call("/api/local/session-host/next", JSONObject(), 25, hostControlHeaders()).optJSONObject("item")

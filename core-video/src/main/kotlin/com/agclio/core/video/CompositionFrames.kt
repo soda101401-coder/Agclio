@@ -90,6 +90,32 @@ internal object CompositionFrames {
         } finally { sheet.recycle() }
     }
 
+    /** Lightweight single-frame composite preview for DOT live bubble when a plan updates without a frames job. */
+    suspend fun capturePreviewFrame(
+        context: Context,
+        plan: EditPlan,
+    ): Triple<ByteArray, Int, Int>? = withContext(Dispatchers.Default) {
+        if (plan.stats.outputDurationMs <= 0L) return@withContext null
+        val source = VideoSourceAccess.authorized(context, plan.probe.contentUri)
+        val uris = VideoPlanSources.resolve(context, plan, source)
+        val (w, h) = Media3VideoEngine.resolveOutputDimensions(
+            plan.probe, plan.aspectRatio, Media3VideoEngine.ExportResolution.P720,
+        )
+        val (width, height) = sheetCell(w, h)
+        val multi = plan.pipTracks.any { p -> plan.assets.any { it.assetId == p.assetId && it.kind == AssetKind.VIDEO } }
+        val sampleMs = (plan.stats.outputDurationMs / 3L)
+            .coerceIn(0L, (plan.stats.outputDurationMs - 1L).coerceAtLeast(0L))
+        val composition = Media3VideoEngine.buildPreviewComposition(source, plan, context, uris)
+        val bitmap = withContext(Dispatchers.Main.immediate) {
+            captureSingle(context, composition, sampleMs, width, height, multi)
+        }
+        try {
+            Triple(VideoFrameReader.jpegUnderBudget(bitmap), bitmap.width, bitmap.height)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     private suspend fun captureBatch(
         context: Context,
         composition: Composition,

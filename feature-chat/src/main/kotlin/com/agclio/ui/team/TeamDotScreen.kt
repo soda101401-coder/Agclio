@@ -464,17 +464,6 @@ private fun TeamDotRoomConversation(
                         }
                     },
                 )
-                if (inGroup &&
-                    TeamDotGroupPreset.fromId(state.groupPresetId) == TeamDotGroupPreset.VIDEO_TEAM &&
-                    onOpenVideoStudio != null
-                ) {
-                    TeamDotVideoContextBar(onOpenVideoStudio = {
-                        controller.currentVideoProject()?.let {
-                            com.agclio.core.video.VideoStudioProjectHandoff.open(it.planId, it.profile)
-                        }
-                        onOpenVideoStudio()
-                    })
-                }
                 if (inGroup) {
                     TeamDotGroupBanners(
                         announcement = state.groupAnnouncement,
@@ -650,6 +639,17 @@ private fun TeamDotRoomConversation(
             onOpenOutputFile = openOutputFile,
             onSaveOutputFile = saveOutputFile,
             onShareOutputFile = shareOutputFile,
+            isVideoRoom = inGroup && TeamDotGroupPreset.fromId(state.groupPresetId) == TeamDotGroupPreset.VIDEO_TEAM,
+            onTakeOverVideoStudio = onOpenVideoStudio?.let { openStudio ->
+                { project, wasRunning ->
+                    if (wasRunning) {
+                        state.activeNodes.forEach(controller::cancelNode)
+                        com.agclio.core.video.VideoLivePreviewBridge.markLocalIdle(project.planId)
+                    }
+                    com.agclio.core.video.VideoStudioProjectHandoff.open(project.planId, project.profile)
+                    openStudio()
+                }
+            },
         )
     }
 

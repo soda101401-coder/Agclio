@@ -2,12 +2,14 @@ package com.agclio.core.video
 
 import android.content.Context
 import android.net.Uri
+import android.util.Base64
 import android.util.Log
 import androidx.core.content.FileProvider
 import com.agclio.data.local.RustLocalBridge
 import com.agclio.data.local.videoJobEvents
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -122,6 +124,8 @@ object VideoExportHost {
         val voiceover = Lane("voiceover")
         val transcribe = Lane("transcribe")
         val lanes = listOf(export, frames, voiceover, transcribe)
+        val appContext = context.applicationContext
+        val fallbackPreviewJobs = ConcurrentHashMap<String, Job>()
         val events = launch {
             try {
                 while (host.isAlive) {
@@ -142,6 +146,56 @@ object VideoExportHost {
                                 "video.frames.requested" -> frames.wake.trySend(Unit)
                                 "video.voiceover.requested" -> voiceover.wake.trySend(Unit)
                                 "video.transcribe.requested" -> transcribe.wake.trySend(Unit)
+                                "video.activity.updated" -> {
+                                    val payload = event.optJSONObject("payload") ?: return@collect
+                                    val planId = payload.optString("planId")
+                                    if (planId.isNotBlank()) {
+                                        VideoLivePreviewBridge.onActivityUpdated(
+                                            planId = planId,
+                                            phaseWire = payload.optString("phase").takeIf { it.isNotBlank() },
+                                            running = payload.optBoolean("running", false),
+                                            version = payload.optInt("version", 0).takeIf { it > 0 },
+                                            outputDurationMs = if (payload.has("outputDurationMs")) {
+                                                payload.optLong("outputDurationMs", -1L).takeIf { it >= 0L }
+                                            } else null,
+                                            tsMs = payload.optLong("tsMs", System.currentTimeMillis()),
+                                        )
+                                    }
+                                }
+                                "video.plan.updated" -> {
+                                    val payload = event.optJSONObject("payload") ?: return@collect
+                                    val planId = payload.optString("planId")
+                                    val version = payload.optInt("version", 0)
+                                    val outputDurationMs = payload.optJSONObject("stats")?.optLong("outputDurationMs", 0L) ?: 0L
+                                    val aspectRatio = payload.optString("aspectRatio").takeIf { it.isNotBlank() }
+                                    if (planId.isNotBlank()) {
+                                        VideoLivePreviewBridge.onPlanUpdated(
+                                            planId = planId,
+                                            version = version,
+                                            outputDurationMs = outputDurationMs,
+                                            aspectRatio = aspectRatio,
+                                        )
+                                        // 500ms debounced fallback: only render a lightweight single frame if
+                                        // no frames job already published a visual preview for this version.
+                                        fallbackPreviewJobs.remove(planId)?.cancel()
+                                        fallbackPreviewJobs[planId] = launch {
+                                            delay(500L)
+                                            if (VideoLivePreviewBridge.hasFrameForVersion(planId, version)) return@launch
+                                            try {
+                                                val planJson = host.getVideoSessionPlan(planId) ?: return@launch
+                                                val plan = VideoBridgeClient.json.decodeFromString<EditPlan>(planJson.toString())
+                                                if (VideoLivePreviewBridge.hasFrameForVersion(planId, plan.version)) return@launch
+                                                CompositionFrames.capturePreviewFrame(appContext, plan)?.let { (jpeg, w, h) ->
+                                                    VideoLivePreviewBridge.onFrameCaptured(planId, plan.version, jpeg, w, h)
+                                                }
+                                            } catch (cancelled: CancellationException) {
+                                                throw cancelled
+                                            } catch (failure: Exception) {
+                                                Log.d(TAG, "Fallback live preview skipped for $planId", failure)
+                                            }
+                                        }
+                                    }
+                                }
                                 "video.export.cancelled", "video.frames.cancelled", "video.voiceover.cancelled", "video.transcribe.cancelled" -> {
                                     val lane = when (event.optString("type")) {
                                         "video.frames.cancelled" -> frames
@@ -164,6 +218,8 @@ object VideoExportHost {
                     if (host.isAlive) delay(500L) // reconnect after disconnect, never poll jobs
                 }
             } finally {
+                fallbackPreviewJobs.values.forEach { it.cancel() }
+                fallbackPreviewJobs.clear()
                 lanes.forEach(Lane::close)
             }
         }
@@ -222,7 +278,9 @@ object VideoExportHost {
                             }
                             else -> {
                                 val spec = VideoBridgeClient.json.decodeFromString<ClaimedFrameJob>(claimed.toString()).validate()
-                                Outcome(visual = VideoFrameReader.read(context, spec))
+                                val visual = VideoFrameReader.read(context, spec)
+                                publishVisualPreview(spec.planId, spec.version, visual)
+                                Outcome(visual = visual)
                             }
                         }
                     }
@@ -261,6 +319,20 @@ object VideoExportHost {
                 finish(host, id, result, artifact)
             }
         }
+    }
+
+    private fun publishVisualPreview(planId: String, version: Int, visual: JSONObject) {
+        val b64 = visual.optString("imageData")
+        if (b64.isBlank()) return
+        val bytes = runCatching { Base64.decode(b64, Base64.DEFAULT) }.getOrNull() ?: return
+        if (bytes.isEmpty()) return
+        VideoLivePreviewBridge.onFrameCaptured(
+            planId = planId,
+            version = version,
+            jpegBytes = bytes,
+            width = visual.optInt("width", 0),
+            height = visual.optInt("height", 0),
+        )
     }
 
     private suspend fun finish(host: RustLocalBridge.Session, id: String, result: JSONObject, artifact: Artifact?) {

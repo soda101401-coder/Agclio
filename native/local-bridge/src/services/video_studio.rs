@@ -499,6 +499,29 @@ fn announce_edit(state: &VideoStudioState, plan: &EditPlan) {
     }));
 }
 
+fn announce_activity(
+    state: &VideoStudioState,
+    plan_id: &str,
+    phase: &str,
+    running: bool,
+    version: Option<u32>,
+    output_duration_ms: Option<u64>,
+) {
+    let mut payload = json!({
+        "planId": plan_id,
+        "phase": phase,
+        "running": running,
+        "tsMs": chrono::Utc::now().timestamp_millis(),
+    });
+    if let Some(v) = version {
+        payload["version"] = json!(v);
+    }
+    if let Some(dur) = output_duration_ms {
+        payload["outputDurationMs"] = json!(dur);
+    }
+    state.ws_hub.broadcast_v1("default", "video.activity.updated", &payload);
+}
+
 /// A request owns its per-project transaction until the persisted commit is published.
 /// Dropping the HTTP caller cannot release the writer while its blocking disk write is still running.
 async fn transact<T: Send + 'static>(

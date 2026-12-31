@@ -180,6 +180,8 @@ internal fun TeamDotTimelineHost(
     onOpenOutputFile: (TeamDotOutputFile) -> Unit,
     onSaveOutputFile: (TeamDotOutputFile) -> Unit,
     onShareOutputFile: (TeamDotOutputFile) -> Unit,
+    isVideoRoom: Boolean = false,
+    onTakeOverVideoStudio: ((DotVideoProjectRef, Boolean) -> Unit)? = null,
 ) {
     val scopedTimeline = remember(controller, activeThreadId) {
         controller.timelineMessagesFlow.mapNotNull { it.messagesFor(activeThreadId) }.distinctUntilChanged()
@@ -189,7 +191,10 @@ internal fun TeamDotTimelineHost(
             initialValue = controller.timelineMessagesFlow.value.messagesFor(activeThreadId).orEmpty(),
         )
     }
-    val visibleItemCount = timeline.size
+    val activeVideoProject = if (isVideoRoom && onTakeOverVideoStudio != null) {
+        controller.currentVideoProject(activeThreadId)
+    } else null
+    val visibleItemCount = timeline.size + if (activeVideoProject != null) 1 else 0
     var isUserDragging by remember { mutableStateOf(false) }
     var shouldAutoScroll by rememberSaveable(activeThreadId) { mutableStateOf(!listState.canScrollForward) }
     val isAtBottom by remember {
@@ -242,7 +247,7 @@ internal fun TeamDotTimelineHost(
         ?.stableKey
     LaunchedEffect(activeThreadId, visibleItemCount, lastCompletedReplyId) {
         if (lastCompletedReplyId != null && timeline.isNotEmpty() && shouldAutoScroll && !isUserDragging && !listState.isScrollInProgress) {
-            listState.scrollToItem(timeline.lastIndex, scrollOffset = Int.MAX_VALUE / 2)
+            listState.scrollToItem((visibleItemCount - 1).coerceAtLeast(0), scrollOffset = Int.MAX_VALUE / 2)
         }
     }
 
@@ -388,6 +393,15 @@ internal fun TeamDotTimelineHost(
                     is TeamDotThreadItem.SystemNotice -> TeamDotSystemNoticeRow(
                         item = item,
                         modifier = itemModifier,
+                    )
+                }
+            }
+            if (activeVideoProject != null && onTakeOverVideoStudio != null) {
+                item(key = "dot_video_live_preview_${activeVideoProject.planId}") {
+                    TeamDotVideoLiveBubbleHost(
+                        project = activeVideoProject,
+                        onTakeOver = onTakeOverVideoStudio,
+                        modifier = dsObjectItemMotion().padding(top = 10.dp),
                     )
                 }
             }

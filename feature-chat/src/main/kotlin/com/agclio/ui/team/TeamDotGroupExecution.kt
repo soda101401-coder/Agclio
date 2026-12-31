@@ -139,6 +139,8 @@ internal fun formatDotToolDisplayName(tool: ToolRecord, resources: Resources): S
             resources.getString(R.string.team_dot_tool_video_bgm)
         norm.contains("list_sfx") || (norm.contains("video_session") && cmd.contains("list_sfx")) ->
             resources.getString(R.string.team_dot_tool_video_sfx)
+        norm.contains("video_storyboard") -> resources.getString(R.string.team_dot_tool_video_storyboard)
+        norm.contains("video_export") -> resources.getString(R.string.team_dot_tool_video_export)
         norm.contains("video_plan") -> resources.getString(R.string.team_dot_tool_video_plan)
         norm.contains("video_transcript") -> resources.getString(R.string.team_dot_tool_video_transcript)
         norm.contains("video_trends") -> resources.getString(R.string.team_dot_tool_video_trends)

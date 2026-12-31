@@ -5,9 +5,6 @@ import com.agclio.theme.AgclioDesign
 import com.agclio.theme.DsPopupTriggerState
 import com.agclio.ui.designsystem.DsActionItem
 import com.agclio.ui.designsystem.DsAnchoredPopup
-import com.agclio.ui.designsystem.DsButton
-import com.agclio.ui.designsystem.DsButtonKind
-import com.agclio.ui.designsystem.DsButtonSize
 import com.agclio.ui.designsystem.DsHairlineDivider
 import com.agclio.ui.designsystem.DsInsetDivider
 import com.agclio.ui.designsystem.DsMorphingContent
@@ -21,10 +18,7 @@ import com.agclio.ui.designsystem.DsSheetHeader
 import com.agclio.ui.designsystem.DsSnapBottomSheet
 import com.agclio.ui.designsystem.DsSquircleShape
 import com.agclio.ui.designsystem.DsTopBarIconButton
-import com.agclio.ui.designsystem.dsElevatedFloatingSurfaceColor
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import com.agclio.ui.designsystem.dsBorder
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -484,66 +478,3 @@ private fun roomDisplaySubtitle(room: TeamDotRoomSummary): String {
     }
 }
 
-/**
- * Compact context strip shown under the Dot top bar in Video Editing rooms,
- * providing one-tap jump back to Video Studio live preview.
- */
-@Composable
-internal fun TeamDotVideoContextBar(
-    onOpenVideoStudio: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val spacing = AgclioDesign.spacing
-    val shape = DsSquircleShape(AgclioDesign.radii.md)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = spacing.screenHorizontal, vertical = spacing.xxs)
-            .clip(shape)
-            .background(dsElevatedFloatingSurfaceColor())
-            .dsBorder(
-                BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)),
-                shape,
-            )
-            .padding(horizontal = spacing.sm, vertical = spacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(30.dp)
-                .clip(DsSquircleShape(AgclioDesign.radii.sm))
-                .background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = DsRoundedIcons.Video,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(16.dp),
-            )
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(R.string.team_dot_video_context_title),
-                style = AgclioDesign.typography.rowTitle,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = stringResource(R.string.team_dot_video_context_subtitle),
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        DsButton(
-            text = stringResource(R.string.team_dot_video_open_studio),
-            kind = DsButtonKind.SECONDARY,
-            size = DsButtonSize.COMPACT,
-            onClick = onOpenVideoStudio,
-        )
-    }
-}

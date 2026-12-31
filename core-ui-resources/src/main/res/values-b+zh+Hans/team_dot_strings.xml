@@ -331,5 +331,17 @@
     <string name="team_dot_tool_video_transcript">读取字幕稿</string>
     <string name="team_dot_tool_video_trends">查看热门趋势</string>
     <string name="team_dot_tool_video_session">读取剪辑草稿</string>
+    <string name="team_dot_tool_video_storyboard">编排分镜与模板</string>
+    <string name="team_dot_tool_video_export">导出成片</string>
+    <string name="team_dot_video_bubble_subtitle">导演的剪辑台</string>
+    <string name="team_dot_video_takeover">接管</string>
+    <string name="team_dot_video_phase_inspecting">正在审片看画面</string>
+    <string name="team_dot_video_phase_transcribing">正在听口播切台词</string>
+    <string name="team_dot_video_phase_voiceover">正在合成配音</string>
+    <string name="team_dot_video_phase_template">正在套用模板</string>
+    <string name="team_dot_video_phase_planning">正在排镜头</string>
+    <string name="team_dot_video_phase_reviewing">正在复核画面</string>
+    <string name="team_dot_video_phase_exporting">正在导出成片</string>
+    <string name="team_dot_video_phase_ready">交给你预览</string>
     <string name="team_dot_import_cancelled_room_changed">已切换房间，本次未完成的附件导入已取消，请重新选择文件。</string>
 </resources>

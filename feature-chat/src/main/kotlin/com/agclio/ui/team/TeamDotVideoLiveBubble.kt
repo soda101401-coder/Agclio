@@ -1,0 +1,230 @@
+package com.agclio.ui.team
+
+import android.graphics.BitmapFactory
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.agclio.core.resources.R
+import com.agclio.core.video.VideoLivePhase
+import com.agclio.core.video.VideoLivePreviewBridge
+import com.agclio.core.video.VideoLivePreviewState
+import com.agclio.theme.AgclioDesign
+import com.agclio.theme.AppMotion
+import com.agclio.theme.isAppInDarkTheme
+import com.agclio.ui.components.agentLabelShimmer
+import com.agclio.ui.designsystem.DsRoundedIcons
+import com.agclio.ui.designsystem.DsSquircleShape
+import com.agclio.ui.designsystem.dsBorder
+import com.agclio.ui.designsystem.dsGroupedCardColor
+
+/**
+ * Light-info in-stream live video preview bubble for DOT Video Editing rooms.
+ * Strictly 3 elements: 2-line minimal header (vector icon + shimmer status label + subtitle),
+ * 100% clean live frame viewport, and a single solid pill takeover CTA.
+ */
+@Composable
+internal fun TeamDotVideoLiveBubbleHost(
+    project: DotVideoProjectRef,
+    onTakeOver: (DotVideoProjectRef, Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val entries by VideoLivePreviewBridge.entries.collectAsStateWithLifecycle()
+    val liveState = entries[project.planId]
+    TeamDotVideoLiveBubble(
+        state = liveState,
+        onTakeOver = { onTakeOver(project, liveState?.running == true) },
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun TeamDotVideoLiveBubble(
+    state: VideoLivePreviewState?,
+    onTakeOver: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val spacing = AgclioDesign.spacing
+    val isDark = isAppInDarkTheme()
+    val reduced = AgclioDesign.reducedMotion
+
+    val isRunning = state?.running == true
+    val phase = if (isRunning) state?.phase ?: VideoLivePhase.PLANNING else VideoLivePhase.READY
+    val headerTitle = stringResource(videoPhaseLabelRes(phase))
+    val bubbleShape = DsSquircleShape(AgclioDesign.radii.lg)
+    val frameShape = DsSquircleShape(AgclioDesign.radii.md)
+
+    val previewBitmap = remember(state?.frameSeq) {
+        state?.previewJpegBytes?.let { bytes ->
+            runCatching {
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+            }.getOrNull()
+        }
+    }
+
+    val ctaBg = if (isDark) scheme.surfaceContainerHighest else scheme.inverseSurface
+    val ctaFg = if (isDark) scheme.onSurface else scheme.inverseOnSurface
+
+    Box(
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 304.dp)
+                .fillMaxWidth(0.86f)
+                .clip(bubbleShape)
+                .background(dsGroupedCardColor())
+                .dsBorder(
+                    BorderStroke(AgclioDesign.borders.hairline, scheme.onSurface.copy(alpha = 0.08f)),
+                    bubbleShape,
+                )
+                .padding(bottom = spacing.sm),
+        ) {
+            // 1. Minimal 2-line header: vector icon (no breathing dot) + shimmer action label + short subtitle.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = spacing.md, vertical = spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+            ) {
+                Icon(
+                    imageVector = DsRoundedIcons.Video,
+                    contentDescription = null,
+                    tint = scheme.onSurface,
+                    modifier = Modifier.size(20.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = headerTitle,
+                        style = AgclioDesign.typography.rowTitle.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.agentLabelShimmer(
+                            active = isRunning,
+                            color = scheme.onSurface,
+                        ),
+                    )
+                    Text(
+                        text = stringResource(R.string.team_dot_video_bubble_subtitle),
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            // 2. 100% clean live frame + 3. Single solid pill takeover CTA.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = spacing.sm)
+                    .height(184.dp)
+                    .clip(frameShape)
+                    .background(scheme.surfaceContainerLow)
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = stringResource(R.string.team_dot_video_takeover),
+                        onClick = onTakeOver,
+                    ),
+            ) {
+                Crossfade(
+                    targetState = previewBitmap,
+                    animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reduced),
+                    label = "dot_video_live_frame",
+                    modifier = Modifier.fillMaxSize(),
+                ) { bitmap ->
+                    if (bitmap != null) {
+                        Image(
+                            bitmap = bitmap,
+                            contentDescription = headerTitle,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(scheme.surfaceContainerLow),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = DsRoundedIcons.Video,
+                                contentDescription = null,
+                                tint = scheme.onSurfaceVariant.copy(alpha = 0.28f),
+                                modifier = Modifier.size(32.dp),
+                            )
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = spacing.sm, vertical = spacing.sm)
+                        .height(40.dp)
+                        .clip(CircleShape)
+                        .background(ctaBg)
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = stringResource(R.string.team_dot_video_takeover),
+                            onClick = onTakeOver,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.team_dot_video_takeover),
+                        style = AgclioDesign.typography.rowTitle.copy(fontWeight = FontWeight.Medium),
+                        color = ctaFg,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun videoPhaseLabelRes(phase: VideoLivePhase): Int = when (phase) {
+    VideoLivePhase.INSPECTING -> R.string.team_dot_video_phase_inspecting
+    VideoLivePhase.TRANSCRIBING -> R.string.team_dot_video_phase_transcribing
+    VideoLivePhase.VOICEOVER -> R.string.team_dot_video_phase_voiceover
+    VideoLivePhase.TEMPLATE -> R.string.team_dot_video_phase_template
+    VideoLivePhase.PLANNING -> R.string.team_dot_video_phase_planning
+    VideoLivePhase.REVIEWING -> R.string.team_dot_video_phase_reviewing
+    VideoLivePhase.EXPORTING -> R.string.team_dot_video_phase_exporting
+    VideoLivePhase.READY -> R.string.team_dot_video_phase_ready
+}

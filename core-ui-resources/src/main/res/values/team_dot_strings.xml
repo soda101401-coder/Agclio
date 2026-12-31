@@ -331,5 +331,17 @@
     <string name="team_dot_tool_video_transcript">Reading transcript</string>
     <string name="team_dot_tool_video_trends">Checking trends</string>
     <string name="team_dot_tool_video_session">Reading video draft</string>
+    <string name="team_dot_tool_video_storyboard">Arranging storyboard</string>
+    <string name="team_dot_tool_video_export">Exporting video</string>
+    <string name="team_dot_video_bubble_subtitle">Director’s edit bench</string>
+    <string name="team_dot_video_takeover">Take over</string>
+    <string name="team_dot_video_phase_inspecting">Inspecting footage</string>
+    <string name="team_dot_video_phase_transcribing">Transcribing speech</string>
+    <string name="team_dot_video_phase_voiceover">Synthesizing voiceover</string>
+    <string name="team_dot_video_phase_template">Applying template</string>
+    <string name="team_dot_video_phase_planning">Editing timeline</string>
+    <string name="team_dot_video_phase_reviewing">Reviewing composition</string>
+    <string name="team_dot_video_phase_exporting">Exporting video</string>
+    <string name="team_dot_video_phase_ready">Ready to preview</string>
     <string name="team_dot_import_cancelled_room_changed">Import cancelled because you switched rooms. Select the file again.</string>
 </resources>

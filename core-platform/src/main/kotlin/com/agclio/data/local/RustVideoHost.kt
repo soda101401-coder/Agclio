@@ -21,7 +21,8 @@ fun RustLocalBridge.Session.videoJobEvents() = callbackFlow {
                 "video.export.requested", "video.export.cancelled",
                 "video.frames.requested", "video.frames.cancelled",
                 "video.voiceover.requested", "video.voiceover.cancelled",
-                "video.transcribe.requested", "video.transcribe.cancelled" ->
+                "video.transcribe.requested", "video.transcribe.cancelled",
+                "video.activity.updated", "video.plan.updated" ->
                     if (!trySend(event).isSuccess) close(IllegalStateException("Video event consumer unavailable"))
             }
         }
