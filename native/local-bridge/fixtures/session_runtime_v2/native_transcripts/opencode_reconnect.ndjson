@@ -1,0 +1,11 @@
+{"label":"started","frame":{"type":"session.execution.started","data":{"sessionID":"fixture-session"},"id":"fixture-execution"}}
+{"label":"text_before_disconnect","frame":{"type":"session.text.delta","data":{"sessionID":"fixture-session","assistantMessageID":"reply","delta":"Checking "}}}
+{"label":"permission","frame":{"type":"permission.asked","data":{"sessionID":"fixture-session","id":"p1","action":"shell","metadata":{"command":"printf sample"}}}}
+{"label":"question","frame":{"type":"question.asked","data":{"sessionID":"fixture-session","id":"q1","question":"Continue?"}}}
+{"label":"queued","frame":{"type":"session.inbox.enqueued","data":{"sessionID":"fixture-session","inboxID":"queue1","item":{"type":"user","delivery":"queue","payload":{"text":"Include heading"}}}}}
+{"label":"denied","frame":{"type":"permission.replied","data":{"sessionID":"fixture-session","requestID":"p1","reply":"reject"}}}
+{"label":"question_rejected","frame":{"type":"question.rejected","data":{"sessionID":"fixture-session","requestID":"q1"}}}
+{"label":"delivered","frame":{"type":"session.inbox.delivered","data":{"sessionID":"fixture-session","inboxID":"queue1"}}}
+{"label":"text_after_disconnect","frame":{"type":"session.text.delta","data":{"sessionID":"fixture-session","assistantMessageID":"reply","delta":"done."}}}
+{"label":"failed","frame":{"type":"session.execution.failed","data":{"sessionID":"fixture-session","error":{"message":"Permission denied"}}}}
+{"label":"legacy_idle","frame":{"type":"session.idle","data":{"sessionID":"fixture-session"}}}

@@ -543,3 +543,16 @@ async fn team_resource_admission_keeps_exact_direct_owner_and_rollback() {
     assert_eq!(resources::list_native(Some(&home_dir),&key,Some(&snapshot)).await.unwrap(),receipt);
     assert!(runtime.stage_team_attachment_input(&key,&input,&[],&mut json!({"hostResourceKeys":"invalid"})).await.is_err());
 }
+
+#[cfg(test)]
+#[test]
+fn replay_native_shaped_admission_receipts_without_claiming_terminal() {
+    for line in include_str!("../../fixtures/session_runtime_v2/native_transcripts/admission_receipts.ndjson").lines() {
+        let row: Value = serde_json::from_str(line).unwrap();
+        let ack = row["ack"].clone();
+        assert_eq!(has_native_admission_receipt(&ack), row["nativeAdmission"].as_bool().unwrap(),
+            "{}", row["label"]);
+        let fresh = SubmittedTurn::Fresh { ack, resources_pending: false, receipt_durable: false };
+        assert!(!fresh.is_durably_accepted(), "an admission receipt is not a durable journal commit");
+    }
+}

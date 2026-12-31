@@ -1,0 +1,5 @@
+{"label":"codex_steer","ack":{"success":true,"result":{"turnId":"fixture-turn","text":"synthetic body"}},"nativeAdmission":true}
+{"label":"codex_queue","ack":{"accepted":true,"queued":true,"queuedSubmissionId":"fixture-queued"},"nativeAdmission":true}
+{"label":"missing_native_id","ack":{"success":true,"result":{}},"nativeAdmission":false}
+{"label":"rejected_native_write","ack":{"success":true,"written":false,"result":{"turnId":"fixture-old"}},"nativeAdmission":false}
+{"label":"acp_transport_only","ack":{"written":true,"accepted":true},"nativeAdmission":false}

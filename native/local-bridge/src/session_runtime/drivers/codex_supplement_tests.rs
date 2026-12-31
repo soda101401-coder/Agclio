@@ -51,3 +51,57 @@ async fn native_supplements_keep_turn_identity_and_queue_while_waiting() {
     assert_eq!(rows.iter().map(|(method,_)|method.as_str()).collect::<Vec<_>>(),
         vec!["turn/steer","thread/queue/add","thread/queue/add","turn/start"]);
 }
+
+#[tokio::test]
+async fn replay_native_codex_supplement_answer_and_stale_terminal() {
+    use super::super::codex_projection::project_codex_bridge_frame;
+    let rows: Vec<Value> = include_str!("../../../fixtures/session_runtime_v2/native_transcripts/codex_supplement.ndjson")
+        .lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+    let reply = rows.iter().find(|row| row["label"] == "steer_ack").unwrap()["reply"].clone();
+    let handler: MockRpcFn = Arc::new(move |method, params| {
+        assert_eq!(method, "turn/steer");
+        assert_eq!(params["threadId"], "fixture-thread");
+        assert_eq!(params["expectedTurnId"], "fixture-turn");
+        assert_eq!(params["clientUserMessageId"], "fixture-client");
+        reply.clone()
+    });
+    let store = SessionStore::new();
+    let driver = CodexDriver::new(CodexSource::Mock(handler, None), store.clone());
+    let key = SessionKey::validated("work", ProviderId::Codex, "fixture-thread").unwrap();
+    let ctx = DriverContext { profile: "work".into(), ..Default::default() };
+
+    for row in rows {
+        let label = row["label"].as_str().unwrap();
+        if label == "steer_ack" {
+            let ack = driver.send_turn(&ctx, &key, json!("Also check headings"), vec![],
+                json!({"deliveryMode":"steer","expectedTurnId":"fixture-turn","clientUserMessageId":"fixture-client"}), None).await.unwrap();
+            assert_eq!(ack["result"]["turnId"], "fixture-turn");
+        } else {
+            project_codex_bridge_frame(&store, "work", &row["frame"]);
+        }
+        let snap = store.snapshot(&key).unwrap();
+        let expected = match label {
+            "blocking_permission" | "old_completion" => RunPhase::WaitingApproval,
+            "terminal" => RunPhase::Idle,
+            _ => RunPhase::Running,
+        };
+        assert_eq!(snap.run_state.phase, expected, "{label}");
+        assert_eq!(snap.run_state.active_turn_id.as_deref(),
+            if label == "terminal" { None } else { Some("fixture-turn") }, "{label}");
+        let exact_echo = snap.messages.iter().find(|m| m.id == "supplement");
+        if matches!(label, "started" | "original_echo" | "steer_ack") {
+            assert!(exact_echo.is_none(), "Transport ACK is not transcript echo: {label}");
+        } else {
+            let m = exact_echo.expect("native supplement echo must survive later events");
+            assert_eq!(m.meta["clientMessageId"], "fixture-client");
+            assert_eq!(m.turn_id.as_deref(), Some("fixture-turn"));
+        }
+        let pending: Vec<_> = snap.pending_approvals.iter().map(|a| a.request_id.as_str()).collect();
+        match label {
+            "nonblocking_question" | "permission_resolved" => assert_eq!(pending, vec!["question"]),
+            "blocking_permission" | "old_completion" => assert_eq!(pending, vec!["question", "permission"]),
+            _ => assert!(pending.is_empty(), "{label}"),
+        }
+    }
+    assert!(store.snapshot(&SessionKey::validated("personal", ProviderId::Codex, "fixture-thread").unwrap()).is_none());
+}

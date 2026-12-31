@@ -309,3 +309,65 @@ fn dot_native_message_marker_distinguishes_opencode_message_and_part_ids() {
     assert!(snap.messages.iter().find(|m|m.id=="opencode-live").unwrap().meta["nativeMessageId"].is_null());
     assert!(snap.messages.iter().find(|m|m.id=="part-only").unwrap().meta["nativeMessageId"].is_null());
 }
+
+#[test]
+fn replay_native_opencode_denial_inbox_and_reconnect() {
+    use crate::session_runtime::store::ReplayResult;
+    let store = SessionStore::new();
+    let key = SessionKey::validated("work", ProviderId::Opencode, "fixture-session").unwrap();
+    let mut disconnected = None;
+    for row in include_str!("../../../fixtures/session_runtime_v2/native_transcripts/opencode_reconnect.ndjson")
+        .lines().map(|line| serde_json::from_str::<Value>(line).unwrap()) {
+        let label = row["label"].as_str().unwrap();
+        project_opencode_sse_event(&store, "work", &row["frame"]);
+        let snap = store.snapshot(&key).unwrap();
+        let phase = match label {
+            "permission" | "question" | "queued" | "denied" => RunPhase::WaitingApproval,
+            "failed" | "legacy_idle" => RunPhase::Error,
+            _ => RunPhase::Running,
+        };
+        assert_eq!(snap.run_state.phase, phase, "{label}");
+        let pending: Vec<_> = snap.pending_approvals.iter().map(|a| a.request_id.as_str()).collect();
+        match label {
+            "permission" => assert_eq!(pending, vec!["p1"]),
+            "question" | "queued" => assert_eq!(pending, vec!["p1", "q1"]),
+            "denied" => assert_eq!(pending, vec!["q1"]),
+            _ => assert!(pending.is_empty(), "{label}"),
+        }
+        if label == "queued" {
+            assert_eq!(snap.native_ext["inbox"]["queue1"]["delivery"], "queue");
+            disconnected = Some((snap.bridge_epoch, snap.revision));
+        }
+        if matches!(label, "denied" | "question_rejected") {
+            assert_eq!(snap.native_ext["inbox"]["queue1"]["delivery"], "queue",
+                "approval response must not consume an unrelated supplement");
+        }
+        if matches!(label, "delivered" | "text_after_disconnect" | "failed" | "legacy_idle") {
+            assert!(snap.native_ext["inbox"].get("queue1").is_none());
+        }
+        if label == "legacy_idle" {
+            assert_eq!(snap.run_state.error.as_deref(), Some("Permission denied"));
+            assert_eq!(snap.messages.iter().find(|m| m.id == "reply").unwrap().text, "Checking done.");
+        }
+    }
+    let (epoch, revision) = disconnected.unwrap();
+    let final_snap = store.snapshot(&key).unwrap();
+    let (_rx, replay) = store.subscribe_with_epoch(&key, Some(revision), Some(epoch));
+    match replay {
+        ReplayResult::Events(rows) => {
+            let revisions: Vec<u64> = rows.iter().map(|ev| ev.revision).collect();
+            assert_eq!(revisions, ((revision + 1)..=final_snap.revision).collect::<Vec<_>>());
+            assert!(rows.iter().all(|event| event.key == key && event.bridge_epoch == epoch));
+        }
+        _ => panic!("retained same-epoch cursor must receive incremental frames"),
+    }
+    let (_rx, replay) = store.subscribe_with_epoch(&key, Some(revision), Some(epoch.wrapping_add(1)));
+    match replay {
+        ReplayResult::FullSnapshot(snap) => {
+            assert_eq!(snap.revision, final_snap.revision);
+            assert_eq!(snap.run_state.phase, RunPhase::Error);
+            assert!(snap.pending_approvals.is_empty());
+        }
+        _ => panic!("wrong-epoch cursor must not receive stale deltas"),
+    }
+}
