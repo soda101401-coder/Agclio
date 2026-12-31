@@ -222,7 +222,13 @@ private fun readComposerPanel(
     val modelControlsReady = resolveComposerAvailability(state, effectiveControls, routedOwner).controlsReady
     val source = composerControlSource(effectiveControls, routedOwner, modelControlsReady, isAgyAcp, nativeOptionsBackend != null)
     val sections = when (source) {
-        ComposerControlSource.UNAVAILABLE, ComposerControlSource.AGY_ACP_DRAFT -> ComposerCardSections()
+        ComposerControlSource.UNAVAILABLE -> ComposerCardSections(
+            quotaSections = if (isAgyAcp) chatControlQuota?.groupQuotaSections(System.currentTimeMillis()).orEmpty()
+                else emptyList(),
+        )
+        ComposerControlSource.AGY_ACP_DRAFT -> ComposerCardSections(
+            quotaSections = chatControlQuota?.groupQuotaSections(System.currentTimeMillis()).orEmpty(),
+        )
         ComposerControlSource.ROUTED -> {
             val controls = checkNotNull(effectiveControls)
             if (nativeOptionsBackend != null) {
@@ -262,7 +268,7 @@ private fun readComposerPanel(
     val quotas = sections.quotaSections.ifEmpty {
         if (sections.quotaWindows.isEmpty()) emptyList() else listOf("" to sections.quotaWindows)
     }
-    val status = chatControlQuota.takeIf { nativeOptionsBackend == null && source == ComposerControlSource.ROUTED }
+    val status = chatControlQuota.takeIf { isAgyAcp || nativeOptionsBackend == null && source == ComposerControlSource.ROUTED }
     val windows = remember(quotas, status?.observedAtMs, status?.nativeBuckets) {
         panelQuotas(quotas, status, System.currentTimeMillis())
     }
@@ -287,6 +293,12 @@ private data class ComposerCardSections(
     val controlGroups: List<ComposerOptionGroup> = emptyList(),
 )
 
+private fun AgentQuotaStatus.groupQuotaSections(now: Long): List<Pair<String, List<QuotaWindowUi>>> =
+    displayGroups(now).map { group -> group.label to group.windows.map { window ->
+        QuotaWindowUi(window.label, window.remaining, window.resetIso, oneDecimal = true,
+            accountDeltaUsedPercent = window.accountDeltaUsedPercent)
+    } }
+
 @Composable
 private fun routedComposerSections(
     viewModel: ChatViewModel,
@@ -306,12 +318,7 @@ private fun routedComposerSections(
                 quotaNow = System.currentTimeMillis()
             }
         }
-        chatControlQuota.displayGroups(quotaNow).map { group ->
-            group.label to group.windows.map { window ->
-                QuotaWindowUi(window.label, window.remaining, window.resetIso, oneDecimal = true,
-                    accountDeltaUsedPercent = window.accountDeltaUsedPercent)
-            }
-        }
+        chatControlQuota.groupQuotaSections(quotaNow)
     }
     val context = LocalContext.current
     val provider = state.currentConv?.acpProvider

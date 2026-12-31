@@ -252,6 +252,10 @@ internal fun ChatViewModel.observeChatControlQuotaImpl(
     primaryAgent: AgentKind?,
 ): Flow<com.agclio.data.agent.AgentQuotaStatus?> {
     val conversation = store.currentConversation.value?.takeIf { it.id == conversationId }
+    val agyAcp = conversation?.acpProvider == "agy" || (conversation == null && primaryAgent == AgentKind.AGY &&
+        !AuthPreferences.currentRemoteMode && !AuthPreferences.isRemoteEndpoint() &&
+        com.agclio.data.agent.acp.AcpPreferences.get(getApplication<Application>()).selection(AgentKind.AGY) == "acp")
+    if (agyAcp) return observeAgyAcpGroupQuota(conversationId)
     val controlFlow = conversation?.let { backendRegistry.controlBackend(it)?.quotas(it.id) } ?: flowOf(null)
     val provider = primaryAgent?.toProviderId() ?: conversation?.toProviderId()
     if (provider == ProviderId.CLAUDE && focusedClaudeId(conversation) != null) {

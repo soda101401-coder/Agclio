@@ -207,11 +207,12 @@ internal fun rememberComposerPanel(
     val draft = backend.draftControlOwner(chat?.id)
     val owner = if (session == null || chat == null || state.isReadOnlyChat) null else {
         val runtime = draft?.runtimeId ?: backend.sessionRuntimeId(chat.id)
+        val quotaProvider = if (chat.acpProvider == "agy" && !chat.isCloud) com.agclio.data.session.ProviderId.AGY else session.provider
         val auth = listOfNotNull(
-            RustBridgeControlStore.currentAuthRow(catalog, session.provider, session.profile, runtime),
+            RustBridgeControlStore.currentAuthRow(catalog, quotaProvider, session.profile, runtime),
             state.rustAuthStatus,
         ).firstOrNull {
-            it.provider == session.provider && it.runtimeId == runtime &&
+            it.provider == quotaProvider && it.runtimeId == runtime &&
                 it.profile.removePrefix("shared:") == session.profile.removePrefix("shared:")
         }
         val ext = auth?.nativeExt as? JsonObject
