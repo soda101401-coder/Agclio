@@ -70,6 +70,7 @@ class DotGroupRuntime internal constructor(
         var lastActiveMs: Long = System.currentTimeMillis(),
         var turnCount: Int = 0,
         var estimatedChars: Int = 0,
+        val contextDelivery: DotGroupContextDelivery = DotGroupContextDelivery(),
     )
 
     private val members = ConcurrentHashMap<MemberKey, MemberSlot>()
@@ -217,6 +218,7 @@ class DotGroupRuntime internal constructor(
     suspend fun supplementActiveMember(
         roomId: String, memberId: String, text: String,
         attachments: List<ChatAttachment> = emptyList(),
+        groupHistory: DotGroupHistory? = null,
     ): DotGroupTurnResult? = withContext(Dispatchers.IO) {
         val key = MemberKey(roomId, memberId)
         val slot = members[key] ?: return@withContext null
@@ -247,8 +249,9 @@ class DotGroupRuntime internal constructor(
                 val media = com.agclio.data.files.AttachedFiles.nativeMediaForSend(app, attachments)
                 if (slot.active !== active || active.child.nativeOwner != owner ||
                     com.agclio.data.local.RustPublicServices.localTeamHosts.value !== host) return@withLock null
+                val prompt = active.contextDelivery.prepare(groupHistory, text, owner).prompt
                 if (active.child.prioritizeUserMessage(
-                    "[Latest user instruction — address this before continuing prior work]\n$text", media,
+                    "[Latest user instruction — address this before continuing prior work]\n$prompt", media,
                     expectedTurnId = snapshot.runState.activeTurnId?.takeIf(String::isNotBlank),
                 ))
                     DotGroupTurnResult.SupplementAccepted(active.child.id)
@@ -282,6 +285,7 @@ class DotGroupRuntime internal constructor(
         onReplyObserved: suspend (String) -> Unit = {},
         onNativeAssistant: (suspend (DotNativeAssistantMessage) -> Unit)? = null,
         allowSupplement: Boolean = false,
+        groupHistory: DotGroupHistory? = null,
     ): DotGroupTurnResult = withContext(Dispatchers.IO) {
         if (!supports(kind)) {
             return@withContext DotGroupTurnResult.Failed(null, "${kind.name} is unavailable for Dot group chat")
@@ -315,7 +319,7 @@ class DotGroupRuntime internal constructor(
         }
         evictSessions(System.currentTimeMillis(), runtime.id, profileId)
         val effort = nativeTeamReasoningEffort(reasoningEffort)
-        if (allowSupplement) supplementActiveMember(roomId, memberId, roomPrompt, attachments)?.let { return@withContext it }
+        if (allowSupplement) supplementActiveMember(roomId, memberId, roomPrompt, attachments, groupHistory)?.let { return@withContext it }
 
         withMemberTurn(key) { slot ->
             fun ownsSlot() = members[key] === slot && !slot.retireWhenIdle && routeLive()
@@ -332,7 +336,7 @@ class DotGroupRuntime internal constructor(
             try {
                 val cached = slot.session
                 val sameConfig = cached != null && cached.runtimeId == runtime.id && cached.profileId == profileId &&
-                    cached.modelId == modelId && cached.acpProviderId == acpProviderId &&
+                    cached.kind == kind && cached.modelId == modelId && cached.acpProviderId == acpProviderId &&
                     cached.effort == effort && cached.pureChat == pureChat &&
                     cached.nativeRoot == nativeRoot &&
                     cached.personalConversation == personalConversation && cached.workSurface == activeWorkSurface
@@ -367,11 +371,13 @@ class DotGroupRuntime internal constructor(
                 val session: MemberSession
                 val promptSize: Int
                 val outcome: NativeTeamOutcome?
+                val deliveredContext: DotGroupContextDelivery.Payload
                 if (existing != null) {
                     session = existing
                     sessionId = session.child.id
                     DotIsolatedSessionRegistry.get(app).register(session.child.id)
-                    val prompt = dotWorkConversationPrompt(roomPrompt, pureChat)
+                    deliveredContext = session.contextDelivery.prepare(groupHistory, roomPrompt, session.child.nativeOwner)
+                    val prompt = dotWorkConversationPrompt(deliveredContext.prompt, pureChat)
                     promptSize = prompt.length
                     onSession(session.child.id)
                     if(session.nativeRoot)session.child.nativeOwner?.let{team.scopedRootFor(it)}?.let{onTeamRoot(it)}
@@ -415,6 +421,7 @@ class DotGroupRuntime internal constructor(
                     DotIsolatedSessionRegistry.get(app).register(child.id)
                     session = MemberSession(child, kind, runtime.id, profileId, modelId, acpProviderId, effort, pureChat, cwd, nativeRoot, personalConversation, activeWorkSurface)
                     slot.session = session
+                    deliveredContext = session.contextDelivery.prepare(groupHistory, roomPrompt, child.nativeOwner)
                     if (!ownsSlot()) return@withMemberTurn DotGroupTurnResult.Aborted(child.id)
                     promptSize = prompt.length
                     onSession(child.id)
@@ -433,6 +440,7 @@ class DotGroupRuntime internal constructor(
                     mapDotOutcome(session.child.id, outcome, ownsSlot())
                 }
                 if (result is DotGroupTurnResult.Completed) {
+                    session.contextDelivery.completed(deliveredContext, session.child.nativeOwner)
                     session.lastActiveMs = System.currentTimeMillis()
                     session.turnCount += 1
                     session.estimatedChars += promptSize + result.text.length

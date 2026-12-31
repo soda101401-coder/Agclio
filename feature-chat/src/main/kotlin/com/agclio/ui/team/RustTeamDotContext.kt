@@ -1,5 +1,7 @@
 package com.agclio.ui.team
 
+import com.agclio.data.agent.team.DotGroupHistory
+import com.agclio.data.agent.team.DotGroupHistorySpan
 import com.agclio.data.local.RustPublicServices
 import com.agclio.data.local.projectTeamDotContext
 import android.content.Context
@@ -14,6 +16,7 @@ internal object RustTeamDotContext {
         val effort: String,
         val references: Map<String, TeamDotReplyRef>,
         val published: Set<String>,
+        val history: DotGroupHistory?,
     )
 
     data class Solo(val history: String, val effort: String, val complex: Boolean, val receipt: JSONObject)
@@ -76,7 +79,18 @@ internal object RustTeamDotContext {
                 list?.optString(i)?.let { add(it) }
             }
         }
-        Group(prompt, raw.optString("effort"), references, published)
+        val spans = raw.optJSONArray("historySpans")
+        val history = spans?.let { array ->
+            val items = (0 until array.length()).mapNotNull { index ->
+                array.optJSONObject(index)?.let { span ->
+                    DotGroupHistorySpan(span.optString("key"), span.optInt("start", -1), span.optInt("end", -1),
+                        span.optString("fullKey", span.optString("key")))
+                }
+            }
+            DotGroupHistory(prompt, items, raw.optString("triggerKey"))
+                .takeIf { items.size == array.length() && it.valid() }
+        }
+        Group(prompt, raw.optString("effort"), references, published, history)
     }
 
     suspend fun solo(

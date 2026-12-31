@@ -145,7 +145,7 @@ internal fun buildDotGroupSystemHeader(
         GroupRoutingPolicy.AUTONOMOUS -> {
             appendLine(if (work) "Group collaboration rules (coordinate real tasks):" else "Group collaboration rules (human-like IM):")
             appendLine("- Never duplicate work another member already claimed or answered. If you have nothing genuinely new to add, reply with ONLY [PASS].")
-            appendLine("- To reply directly to a specific earlier message from the transcript ([#m1], [#m2], ...), start your message with [reply:#mX] on the very first token.")
+            appendLine("- To reply directly to a specific earlier message from the transcript, start your message with [reply:#<message key>] using its exact displayed key on the very first token.")
         }
         else -> Unit
     }

@@ -4,12 +4,11 @@ use axum::{Json, extract::State, response::Response};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use std::sync::LazyLock;
 
-const GROUP_ITEMS: usize = 8;
 const GROUP_BUDGET: usize = 8_000;
 const LINE_LIMIT: usize = 2_000;
-const SOLO_ITEMS: usize = 12;
 const SOLO_BUDGET: usize = 4_000;
 static COMPLEX: LazyLock<Regex> = LazyLock::new(|| Regex::new(
     r"(?i)(```|\.(kt|java|rs|ts|tsx|js|py|go|cpp|gradle|toml|yaml|yml|json)\b|\b(refactor|architect|architecture|debug|compile|build|crash|exception|stacktrace|migration|benchmark|optimize|implement|patch|diff)\b|重构|架构|排查|调试|编译|构建|报错|崩溃|异常|迁移|优化|实现|改代码|写代码|修\s*bug)"
@@ -111,6 +110,30 @@ struct GroupContext<'a> {
     effort: &'static str,
     refs: Vec<Reference<'a>>,
     published_texts: Vec<&'a str>,
+    history_spans: Vec<HistorySpan>,
+    trigger_key: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HistorySpan {
+    key: String,
+    full_key: String,
+    start: usize,
+    end: usize,
+}
+
+// Stable over the display label/index of a row, but a changed message or quote is new evidence.
+fn reference_key(id: &str) -> String {
+    // References survive history-window changes and omitted already-delivered rows.
+    // Never reuse an ordinal for a different message in an ongoing native context.
+    format!("m{}", &format!("{:x}", Sha256::digest(id.as_bytes()))[..22])
+}
+
+fn delivery_key(row: &Bubble) -> String {
+    let quote = row.quote.as_ref().map(|q| (&q.sender, &q.snippet));
+    let content = json!([row.id, row.text, row.sender, row.handle, quote]);
+    format!("{:x}", Sha256::digest(content.to_string().as_bytes()))
 }
 
 #[derive(Serialize)]
@@ -188,6 +211,41 @@ fn clip(text: &str) -> String {
     format!("{start}\n[...{omitted} chars omitted...]\n{end}")
 }
 
+// The public room has many more agent bubbles than user messages. Reserve the first
+// user request, newest prior user correction and newest peer outcome before filling
+// from the remaining user messages, then peer evidence. Preserve chronological order.
+fn select_history<'a>(
+    rows: Vec<(usize, &'a Bubble)>,
+    budget: usize,
+    prefix: impl Fn(&Bubble) -> String,
+    quote_join: &str,
+) -> Vec<(usize, &'a Bubble, String, String)> {
+    let first_user = rows.iter().position(|(_, row)| matches!(row.kind, Kind::User));
+    let last_user = rows.iter().rposition(|(_, row)| matches!(row.kind, Kind::User));
+    let last_peer = rows.iter().rposition(|(_, row)| matches!(row.kind, Kind::Peer));
+    let mut priority = [first_user, last_user, last_peer].into_iter().flatten().collect::<Vec<_>>();
+    priority.extend((0..rows.len()).rev().filter(|&i| matches!(rows[i].1.kind, Kind::User)));
+    priority.extend((0..rows.len()).rev().filter(|&i| matches!(rows[i].1.kind, Kind::Peer)));
+    let mut visited = std::collections::HashSet::new();
+    let mut selected = Vec::new();
+    let mut remaining = budget;
+    for index in priority {
+        if remaining < 3 { break; }
+        if !visited.insert(index) { continue; }
+        let (position, row) = rows[index];
+        let text = clip(&quoted(row, quote_join, &row.text));
+        if text.is_empty() { continue; }
+        let prefix = prefix(row);
+        let overhead = units(&prefix) + 1; // newline
+        let Some(available) = remaining.checked_sub(overhead).filter(|limit| *limit > 0) else { continue; };
+        let fitted = if units(&text) > available { format!("…{}", tail(&text, available - 1)) } else { text };
+        remaining -= overhead + units(&fitted);
+        selected.push((position, row, prefix, fitted));
+    }
+    selected.sort_by_key(|(position, ..)| *position);
+    selected
+}
+
 fn group_context(request: &Request) -> GroupContext<'_> {
     let Request::Group { transcript, trigger, announcement, owner, peers, shared,
         pure_chat, autonomous, relay, public_discussion, allow_silent_pass, task_owner, delivery_only, peer_follow_up } = request else { unreachable!() };
@@ -195,27 +253,25 @@ fn group_context(request: &Request) -> GroupContext<'_> {
     let complex = is_complex(&trigger.text) || topic[..trigger_index].iter()
         .any(|row| matches!(row.kind, Kind::User) && is_complex(&row.text));
     let owner = if owner.trim().is_empty() { "User" } else { owner.trim() };
-    let recent: Vec<_> = topic.iter().enumerate().rev().filter_map(|(index, row)| match row.kind {
-        Kind::User if index < trigger_index && (!row.text.trim().is_empty() || row.has_attachments) => Some(row),
-        Kind::Peer if !row.text.trim().is_empty() => Some(row),
-        _ => None,
-    }).take(GROUP_ITEMS).collect();
-
-    let mut transcript_lines = Vec::new();
-    let mut remaining = GROUP_BUDGET;
-    for row in &recent {
-        let sender = match row.kind {
-            Kind::User => owner,
-            _ => row.sender.as_deref().filter(|sender| !sender.trim().is_empty()).unwrap_or("Dot"),
-        };
-        let text = clip(&quoted(row, "\n", &row.text));
-        if text.is_empty() { continue; }
-        let overhead = units(sender) + 12;
-        let Some(available) = remaining.checked_sub(overhead).filter(|limit| *limit > 0) else { break };
-        let fitted = if units(&text) > available { format!("…{}", tail(&text, available - 1)) } else { text };
-        remaining -= overhead + units(&fitted);
-        transcript_lines.push((row, sender, fitted));
-    }
+    let rows = topic.iter().enumerate().filter(|(index, row)| match row.kind {
+        Kind::User => *index < trigger_index && (!row.text.trim().is_empty() || row.has_attachments),
+        Kind::Peer => !row.text.trim().is_empty(),
+        _ => false,
+    }).collect();
+    let sender_for = |row: &Bubble| match row.kind {
+        Kind::User => owner.to_owned(),
+        _ => row.sender.as_deref().filter(|sender| !sender.trim().is_empty()).unwrap_or("Dot").to_owned(),
+    };
+    let transcript_lines = select_history(rows, GROUP_BUDGET, |row| {
+        let sender = sender_for(row);
+        if *autonomous {
+            let label = row.handle.as_deref().filter(|handle| *public_discussion && !handle.trim().is_empty())
+                .map_or_else(|| sender.clone(), |handle| format!("{sender} @{handle}"));
+            format!("[#{}][{label}] ", reference_key(&row.id))
+        } else {
+            format!("[{sender}] ")
+        }
+    }, "\n");
 
     let mode = if *pure_chat {
         "[Current room mode: PURE_CHAT]\nDo not execute tasks or call tools in this mode. Discuss, answer or explain in chat; the current mode supersedes earlier app session modes.\n\n"
@@ -240,25 +296,37 @@ fn group_context(request: &Request) -> GroupContext<'_> {
     }
     room_prompt.push_str("Recent group chat for context:\n");
 
+    let published_texts = if *public_discussion {
+        transcript_lines.iter().filter(|(_, row, _, _)| matches!(row.kind, Kind::Peer))
+            .map(|(_, row, _, _)| row.text.trim())
+            .filter(|text| units(text) <= LINE_LIMIT).collect()
+    } else { Vec::new() };
     let mut refs = Vec::new();
-    let mut last_sender = None;
-    for (index, (row, sender, text)) in transcript_lines.into_iter().rev().enumerate() {
+    let mut history_spans = Vec::new();
+    for (_, row, prefix, text) in transcript_lines {
+        let start = units(&room_prompt);
         if *autonomous {
-            let short = format!("m{}", index + 1);
+            let short = reference_key(&row.id);
             let snippet_text = SNIPPET_SPACES.replace_all(&row.text, " ");
             let snippet = head(snippet_text.trim(), 72);
             if !snippet.trim().is_empty() {
-                refs.push(Reference { key: short.clone(), message_id: &row.id, sender, snippet: snippet.to_owned() });
+                let sender = match row.kind {
+                    Kind::User => owner,
+                    _ => row.sender.as_deref().filter(|sender| !sender.trim().is_empty()).unwrap_or("Dot"),
+                };
+                refs.push(Reference { key: short, message_id: &row.id, sender, snippet: snippet.to_owned() });
             }
-            let label = row.handle.as_deref().filter(|handle| *public_discussion && !handle.trim().is_empty())
-                .map_or_else(|| sender.to_owned(), |handle| format!("{sender} @{handle}"));
-            room_prompt.push_str(&format!("[#{short}][{label}] {text}\n"));
-        } else if last_sender == Some(sender) {
-            room_prompt.push_str(&format!("{text}\n"));
-        } else {
-            room_prompt.push_str(&format!("[{sender}] {text}\n"));
         }
-        last_sender = Some(sender);
+        room_prompt.push_str(&format!("{prefix}{text}\n"));
+        let full_key = delivery_key(row);
+        let complete = quoted(row, "\n", &row.text);
+        // A budget-limited excerpt is only evidence that those characters were sent.
+        // A later, larger excerpt (or the complete row) must not be suppressed.
+        let key = if text == complete.trim() { full_key.clone() }
+            else { format!("{full_key}:{:x}", Sha256::digest(text.as_bytes())) };
+        history_spans.push(HistorySpan {
+            key, full_key, start, end: units(&room_prompt),
+        });
     }
 
     room_prompt.push_str(&format!("\n{owner} message for this turn:\n{}\n", quoted(trigger, "\n", &trigger.text)));
@@ -271,7 +339,7 @@ fn group_context(request: &Request) -> GroupContext<'_> {
             "Handle the part of the task addressed to you within native permissions. Avoid duplicating work already completed or claimed by peers. If your part cannot run, report the actual blocker."
         });
         if *autonomous {
-            room_prompt.push_str(" Start with [reply:#mX] when replying to an earlier message.");
+            room_prompt.push_str(" Start with [reply:#<message key>] when replying to an earlier message.");
         }
         if *allow_silent_pass {
             room_prompt.push_str(" If you have no additional work or useful contribution, reply with ONLY [PASS].");
@@ -282,10 +350,10 @@ fn group_context(request: &Request) -> GroupContext<'_> {
     } else {
         room_prompt.push_str(match (*autonomous, *task_owner, *public_discussion, *allow_silent_pass, *relay) {
             (true, true, _, _, _) => "You're the only member asked about this task. Discuss what is needed without executing it in PURE_CHAT. If it does not fit your role, reply with ONLY [PASS].",
-            (_, _, true, true, _) => "Discuss the current idea in the group, not as a work assignment. Treat the listed messages as already published. Only speak to add evidence, a useful correction, a distinct idea, or a reasoned disagreement. If someone already made your point, reply with ONLY [PASS]. Start with [reply:#mX] to reply to a specific message. Use [STOP] only when the whole discussion should end.",
-            (_, _, true, false, _) => "Discuss the current idea in the group, not as a work assignment. Treat the listed messages as already published. Answer the person who addressed you without repeating another member's points. Start with [reply:#mX] to reply to a specific message. Use [STOP] only when the whole discussion should end.",
-            (true, _, _, true, _) => "Only speak if you have something useful to add (optionally starting with [reply:#mX]); otherwise reply with ONLY [PASS].",
-            (true, _, _, _, _) => "Reply naturally in a concise chat bubble. Start with [reply:#mX] if replying to a specific earlier message.",
+            (_, _, true, true, _) => "Discuss the current idea in the group, not as a work assignment. Treat the listed messages as already published. Only speak to add evidence, a useful correction, a distinct idea, or a reasoned disagreement. If someone already made your point, reply with ONLY [PASS]. Start with [reply:#<message key>] to reply to a specific message. Use [STOP] only when the whole discussion should end.",
+            (_, _, true, false, _) => "Discuss the current idea in the group, not as a work assignment. Treat the listed messages as already published. Answer the person who addressed you without repeating another member's points. Start with [reply:#<message key>] to reply to a specific message. Use [STOP] only when the whole discussion should end.",
+            (true, _, _, true, _) => "Only speak if you have something useful to add (optionally starting with [reply:#<message key>]); otherwise reply with ONLY [PASS].",
+            (true, _, _, _, _) => "Reply naturally in a concise chat bubble. Start with [reply:#<message key>] if replying to a specific earlier message.",
             (_, _, _, _, true) => "Reply to this turn in a short chat bubble and build on any answers already given. End with [PASS] if no further peer reply is needed.",
             _ => "Reply to this turn in a short chat bubble and build on any answers already given.",
         });
@@ -293,10 +361,8 @@ fn group_context(request: &Request) -> GroupContext<'_> {
     if *peer_follow_up {
         room_prompt.push_str("\nThis is a follow-up to the group message already received. Respond to the newer peer contribution or handoff, rather than repeating the original user task or work already performed.");
     }
-    let published_texts = if *public_discussion {
-        recent.into_iter().filter(|row| matches!(row.kind, Kind::Peer)).map(|row| row.text.trim()).collect()
-    } else { Vec::new() };
-    GroupContext { room_prompt, effort: if complex { "high" } else { "low" }, refs, published_texts }
+    GroupContext { room_prompt, effort: if complex { "high" } else { "low" }, refs, published_texts,
+        history_spans, trigger_key: delivery_key(trigger) }
 }
 
 fn solo_context(request: &Request, has_active_children: bool) -> SoloContext<'_> {
@@ -316,19 +382,16 @@ fn solo_context(request: &Request, has_active_children: bool) -> SoloContext<'_>
         && ((last_active_ms > 0 && now_ms.saturating_sub(last_active_ms) >= 45 * 60 * 1000) || prior_turns >= 24);
     let complex = (sticky_high && !rotate) || is_complex(text);
     let effort = if !manual_effort.trim().is_empty() { manual_effort } else if complex { "high" } else { "low" };
-    let mut recent: Vec<_> = topic[..trigger].iter().rev()
-        .filter(|row| matches!(row.kind, Kind::User | Kind::Peer) && !row.text.trim().is_empty())
-        .take(SOLO_ITEMS).collect();
+    let rows = topic[..trigger].iter().enumerate()
+        .filter(|(_, row)| matches!(row.kind, Kind::User | Kind::Peer) && !row.text.trim().is_empty())
+        .collect();
+    let recent = select_history(rows, SOLO_BUDGET, |row| {
+        if matches!(row.kind, Kind::User) { "User: ".to_owned() } else { "Dot: ".to_owned() }
+    }, " ");
     let mut history = String::new();
     if !recent.is_empty() { history.push_str("\nRecent conversation in this Dot thread:\n"); }
-    recent.reverse();
-    let mut used = 0;
-    for row in recent {
-        let text = if matches!(row.kind, Kind::User) {
-            format!("User: {}", quoted(row, " ", row.text.trim()))
-        } else { format!("Dot: {}", row.text.trim()) };
-        used += units(&text);
-        if used > SOLO_BUDGET { break; }
+    for (_, _, prefix, text) in recent {
+        history.push_str(&prefix);
         history.push_str(&text);
         history.push('\n');
     }
@@ -356,7 +419,7 @@ mod tests {
         })).unwrap();
         let output = group_context(&request);
         assert!(output.room_prompt.contains("new announcement"));
-        assert!(output.room_prompt.contains("[#m2][Sol @a] A useful point"));
+        assert!(output.room_prompt.contains(&format!("[#{}][Sol @a] A useful point", reference_key("peer"))));
         assert!(output.room_prompt.contains("What do you think?"));
         assert_eq!(output.effort, "high");
         for secret in ["old topic","future user message","not public"] {
@@ -364,6 +427,90 @@ mod tests {
         }
         assert_eq!(output.refs.last().unwrap().message_id, "peer");
         assert_eq!(output.published_texts, ["A useful point"]);
+    }
+
+    #[test]
+    fn group_spans_identify_only_historical_rows_and_stay_stable_when_reference_indices_change() {
+        let mut input = json!({
+            "mode":"group","announcement":"🍊公告","owner":"Soda","peers":"",
+            "shared":"","autonomous":true,"relay":false,"publicDiscussion":true,
+            "allowSilentPass":true,"taskOwner":false,
+            "trigger":{"id":"now","kind":"user","text":"新消息"},
+            "transcript":[{"id":"before","kind":"user","text":"旧任务🍊"},
+                {"id":"peer","kind":"peer","text":"完成","sender":"Sol"}]
+        });
+        let req = serde_json::from_value(input.clone()).unwrap();
+        let first = group_context(&req);
+        let chars = first.room_prompt.encode_utf16().collect::<Vec<_>>();
+        let span = &first.history_spans[0];
+        assert_eq!(String::from_utf16(&chars[span.start..span.end]).unwrap(),
+            format!("[#{}][Soda] 旧任务🍊\n", reference_key("before")));
+        input["transcript"].as_array_mut().unwrap().insert(0,
+            json!({"id":"earlier","kind":"user","text":"earlier"}));
+        let req = serde_json::from_value(input.clone()).unwrap();
+        let second = group_context(&req);
+        assert_eq!(span.key, second.history_spans[1].key);
+        assert_eq!(first.refs[0].key, second.refs[1].key);
+        assert_eq!(first.trigger_key, second.trigger_key);
+        input["transcript"][1]["text"] = json!("corrected");
+        let req = serde_json::from_value(input).unwrap();
+        assert_ne!(span.key, group_context(&req).history_spans[1].key);
+    }
+
+    #[test]
+    fn partial_history_does_not_claim_the_complete_message_key() {
+        let long = "正文".repeat(1600);
+        let request = serde_json::from_value(json!({
+            "mode":"group","announcement":"","owner":"Soda","peers":"","shared":"",
+            "autonomous":false,"relay":false,"publicDiscussion":false,"allowSilentPass":true,"taskOwner":false,
+            "trigger":{"id":"now","kind":"user","text":"current"},
+            "transcript":[{"id":"old","kind":"user","text":long}]
+        })).unwrap();
+        let result = group_context(&request);
+        let span = &result.history_spans[0];
+        let Request::Group { transcript, .. } = &request else { unreachable!() };
+        let complete = delivery_key(&transcript[0]);
+        assert_ne!(span.key, complete);
+        assert_eq!(span.full_key, complete);
+    }
+
+    #[test]
+    fn many_agent_messages_do_not_displace_user_task_or_corrections() {
+        let mut rows = vec![json!({"id":"task","kind":"user","text":"用户最初任务：视频保持原色"})];
+        for i in 0..20 {
+            rows.push(json!({"id":format!("peer-{i}"),"kind":"peer","text":format!("peer {i}: {}", "片段".repeat(900)),"sender":"Sol"}));
+            if i % 5 == 0 {
+                rows.push(json!({"id":format!("user-{i}"),"kind":"user","text":format!("用户修正{i}")}));
+            }
+        }
+        let request = serde_json::from_value(json!({
+            "mode":"group","announcement":"","owner":"Soda","peers":"","shared":"",
+            "autonomous":true,"relay":false,"publicDiscussion":true,"allowSilentPass":true,"taskOwner":false,
+            "trigger":{"id":"now","kind":"user","text":"当前指令"},
+            "transcript":rows
+        })).unwrap();
+        let result = group_context(&request);
+        for expected in ["用户最初任务", "用户修正0", "用户修正5", "用户修正10", "用户修正15", "peer 19", "当前指令"] {
+            assert!(result.room_prompt.contains(expected), "{expected}");
+        }
+        assert!(result.room_prompt.find("用户最初任务").unwrap() < result.room_prompt.find("用户修正15").unwrap());
+        assert!(result.history_spans.iter().map(|span| span.end - span.start).sum::<usize>() <= GROUP_BUDGET);
+    }
+
+    #[test]
+    fn short_user_messages_are_not_limited_to_eight_or_twelve() {
+        let rows: Vec<_> = (0..25).map(|i| json!({"id":format!("u{i}"),"kind":"user","text":format!("request {i}")})).collect();
+        let group = serde_json::from_value(json!({
+            "mode":"group","announcement":"","owner":"User","peers":"","shared":"",
+            "autonomous":false,"relay":false,"publicDiscussion":false,"allowSilentPass":true,"taskOwner":false,
+            "trigger":{"id":"now","kind":"user","text":"current"},"transcript":rows
+        })).unwrap();
+        assert_eq!(group_context(&group).history_spans.len(), 25);
+        let solo = serde_json::from_value(json!({"mode":"solo","transcript":rows,
+            "triggerId":"now","text":"current","roomId":"room","topicId":"","rootIds":[],"nowMs":20,
+            "checkRotation":false,"manualEffort":""})).unwrap();
+        let result = solo_context(&solo, false);
+        assert_eq!(result.history.matches("User: request ").count(), 25);
     }
 
     #[test]

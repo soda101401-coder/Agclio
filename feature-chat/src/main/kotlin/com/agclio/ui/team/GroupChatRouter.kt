@@ -399,6 +399,7 @@ internal class GroupChatRouter(
         val reasoningEffort: String,
         val transcriptRefs: Map<String, TeamDotReplyRef> = emptyMap(),
         val publishedTexts: Set<String> = emptySet(),
+        val history: com.agclio.data.agent.team.DotGroupHistory? = null,
     )
 
     private suspend fun buildGroupContext(
@@ -456,6 +457,7 @@ internal class GroupChatRouter(
             reasoningEffort = projection.effort,
             transcriptRefs = projection.references,
             publishedTexts = projection.published,
+            history = projection.history,
         )
     }
 
@@ -600,6 +602,7 @@ internal class GroupChatRouter(
                             DotPersonalMemoryInput(user.id, user.text) else null,
                         attachments = attachments,
                         allowSupplement = !peerFollowUp,
+                        groupHistory = groupContext.history,
                         onSession = { nativeSessionId = it; store.bindBackendConversation(roomId, it) },
                         onTeamRoot = { store.bindTeamRoot(roomId, it) },
                         onReplyObserved = { text ->
