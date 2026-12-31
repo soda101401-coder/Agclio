@@ -71,6 +71,8 @@ data class DotNativeAssistantMessage(
     val profile: String,
     val provider: String,
     val withdrawn: Boolean = false,
+    // Only a native explicit public-progress marker permits an alert before the final turn receipt.
+    val publicIntermediate: Boolean = false,
 )
 
 internal class DotNativeAssistantUpdates(val publish: suspend (DotNativeAssistantMessage) -> Unit) :
@@ -96,7 +98,8 @@ internal fun nativeAssistantItems(snapshot: SessionSnapshot, turnId: String?, te
     }
     val final = if (terminal) codexFinalItem(candidates)?.id else null
     return candidates.map { DotNativeAssistantMessage(snapshot.key.conversationId, turnId, it.id,
-        it.text, it.streaming, it.id == final, snapshot.key.profile, snapshot.key.provider.wire) }
+        it.text, it.streaming, it.id == final, snapshot.key.profile, snapshot.key.provider.wire,
+        publicIntermediate = (it.meta as? JsonObject).text("phase") == "commentary") }
 }
 
 /** Identity/revision based publication, including replay after reconnect. */
@@ -129,7 +132,8 @@ internal class DotNativeAssistantObservations {
         val final = if (terminal) candidates.lastOrNull() else null
         val updates = changes(snapshot, reliable.map { item ->
             DotNativeAssistantMessage(snapshot.key.conversationId, item.turnId ?: turnId.orEmpty(), item.id,
-                item.text, item.streaming, item.id == final?.id, snapshot.key.profile, snapshot.key.provider.wire)
+                item.text, item.streaming, item.id == final?.id, snapshot.key.profile, snapshot.key.provider.wire,
+                publicIntermediate = snapshot.key.provider.wire == "agy" && (item.meta as? JsonObject)?.get("notifyUser") == JsonPrimitive(true))
         }, withdrawAttempts = snapshot.key.provider.wire == "dsh")
         val fallback = if (reliable.isEmpty() && published.isEmpty()) legacyText
             else candidates.filter { it.id !in reliableIds }.joinToString(separator) { it.text }

@@ -35,6 +35,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.agclio.ui.team.DotMessageNotifications
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -320,6 +323,40 @@ fun ChatScreen(
     var showModelPopover by modelPopoverState
     val teamDotController = com.agclio.ui.team.rememberTeamDotController(
         viewModel = viewModel,
+    )
+
+    val dotRoomRequest by DotMessageNotifications.pendingRoom.collectAsStateWithLifecycle()
+    LaunchedEffect(dotRoomRequest, isVisible, lifecycleState) {
+        val room = dotRoomRequest ?: return@LaunchedEffect
+        if (!isVisible || !lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return@LaunchedEffect
+        val store = teamDotController.convStore
+        if (store.threads.value.none { it.id == room }) {
+            DotMessageNotifications.consumeOpen(room)
+            return@LaunchedEffect
+        }
+        // Warm only the requested room off the UI thread; room switching retains its existing behavior.
+        withContext(Dispatchers.IO) { store.messagesOfThread(room) }
+        if (DotMessageNotifications.pendingRoom.value != room) return@LaunchedEffect
+        teamDotController.switchToRoom(room)
+        if (store.activeThreadId.value == room) {
+            dialogs.settingsRequest = null
+            dialogs.showArtifactsDrawer = false
+            acpSessionSettingsTarget = null
+            nativeReviewOpen = false
+            nativeTerminalsOpen = false
+            if (drawerState.isOpen || drawerState.targetValue == DrawerValue.Open) drawerState.close()
+            teamDotPagerState.animateScrollToPage(1)
+        }
+        DotMessageNotifications.consumeOpen(room)
+    }
+    com.agclio.ui.team.ObserveDotNotificationRoom(
+        controller = teamDotController,
+        visible = isVisible && materialPageActive &&
+            lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+            dialogs.settingsRequest == null && !dialogs.showArtifactsDrawer &&
+            acpSessionSettingsTarget == null && !nativeReviewOpen && !nativeTerminalsOpen &&
+            drawerState.currentValue == DrawerValue.Closed && drawerState.targetValue == DrawerValue.Closed &&
+            teamDotPagerState.currentPage == 1 && teamDotPagerState.targetPage == 1,
     )
 
     val pendingVideoEditPrompt by com.agclio.ui.team.TeamDotVideoHandoff.pendingPrompt.collectAsStateWithLifecycle()

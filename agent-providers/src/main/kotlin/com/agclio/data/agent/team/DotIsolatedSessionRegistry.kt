@@ -70,6 +70,11 @@ class DotIsolatedSessionRegistry private constructor(appContext: Context) {
         return clean.isNotEmpty() && clean in _ids.value
     }
 
+    /** Read-only ownership test for notification routing; never writes a history or starts a session. */
+    fun isKnownDotConversation(conversation: Conversation): Boolean =
+        contains(conversation.id) || contains(conversation.sessionId) ||
+            isDotIsolatedMetadata(conversation.workspaceUri, conversation.title, conversation.summary)
+
     /**
      * Returns true if [conversation] belongs to the isolated Dot branch—either by recorded session
      * ID or by deterministic Dot metadata (Dot sandbox workspace path or legacy leaked Dot prompt

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="team_dot_message_notification_channel">Dot 消息</string>
     <string name="team_dot_open_cd">打开 Team Dot</string>
     <string name="team_dot_back_cd">返回单模型对话</string>
     <string name="team_dot_call_cd">发起团队语音通话</string>

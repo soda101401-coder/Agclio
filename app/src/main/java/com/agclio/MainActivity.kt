@@ -171,7 +171,13 @@ class MainActivity : ComponentActivity() {
         // An Activity recreation restores navigation; the original launch intent is not a new request.
         updateCheckRequests.restore(savedInstanceState?.getString("update-handled-token"),
             savedInstanceState?.getString("update-pending-token"))
-        if (!openUpdateIntent(intent) && savedInstanceState == null) {
+        savedInstanceState?.getString("dot-pending-room")?.let { room ->
+            if (com.agclio.ui.team.DotMessageNotifications.pendingRoom.value == null) {
+                com.agclio.ui.team.DotMessageNotifications.requestOpen(room)
+                chatViewModel.requestViewMode("CHAT")
+            }
+        }
+        if (!openUpdateIntent(intent) && !openDotRoomIntent(intent) && savedInstanceState == null) {
             updateCheckRequests.normalLaunch()
             if (!openChatRunIntent(intent)) handleIncomingFileIntent(intent)
         }
@@ -758,11 +764,26 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
         outState.putString("update-handled-token", updateCheckRequests.handledToken)
         outState.putString("update-pending-token", updateCheckRequests.pendingToken)
+        outState.putString("dot-pending-room", com.agclio.ui.team.DotMessageNotifications.pendingRoom.value)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (!openUpdateIntent(intent) && !openChatRunIntent(intent)) handleIncomingFileIntent(intent)
+        if (!openUpdateIntent(intent) && !openDotRoomIntent(intent) && !openChatRunIntent(intent)) handleIncomingFileIntent(intent)
+    }
+
+    private fun openDotRoomIntent(intent: Intent?): Boolean {
+        if (intent?.action != ChatRunNotification.OPEN_DOT_ROOM_ACTION) return false
+        val room = ChatRunNotification.dotRoomTarget(intent)
+        // Consume this navigation only once, including Activity recreation.
+        intent.action = null
+        intent.data = null
+        intent.removeExtra(ChatRunNotification.EXTRA_DOT_ROOM)
+        if (room != null) {
+            com.agclio.ui.team.DotMessageNotifications.requestOpen(room)
+            chatViewModel.requestViewMode("CHAT")
+        }
+        return true
     }
 
     private fun openChatRunIntent(intent: Intent?): Boolean {

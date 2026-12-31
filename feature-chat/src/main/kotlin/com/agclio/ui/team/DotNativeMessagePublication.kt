@@ -11,6 +11,7 @@ internal class DotNativeMessagePublication(
     private val put: (TeamDotThreadItem.DotBubble, Boolean) -> Unit,
     private val remove: (String) -> Unit,
     private val now: () -> Long = System::currentTimeMillis,
+    private val onPublicMessageCompleted: (TeamDotThreadItem.DotBubble) -> Unit = {},
 ) {
     private val items = linkedMapOf<String, TeamDotThreadItem.DotBubble>()
     private var finalId: String? = null
@@ -40,6 +41,11 @@ internal class DotNativeMessagePublication(
         if (existing == bubble) return null
         items[id] = bubble
         put(bubble, !item.streaming)
+        // terminalReply is assigned with the turn receipt; false alone cannot prove
+        // this is a public progress message rather than an unsettled final candidate.
+        if (item.publicIntermediate && !item.streaming && !item.terminalReply && existing?.groupStatus != GroupBubbleStatus.COMPLETED) {
+            onPublicMessageCompleted(bubble)
+        }
         return bubble.takeIf { !item.streaming && !item.terminalReply }
     }
 

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="team_dot_message_notification_channel">Dot messages</string>
     <string name="team_dot_open_cd">Open Team Dot</string>
     <string name="team_dot_back_cd">Back to chat</string>
     <string name="team_dot_call_cd">Start team voice call</string>

@@ -245,10 +245,12 @@ object ChatCompletionMonitor {
                                 ?: source.currentConversation.value?.takeIf { latestDirectory.owner(it) == owner }
                             val finished = turn.finish(qualified, latest, conv?.updatedAt)
                             if (finished != null && conv != null && finished.agent == conv.agent) {
+                                val dotOwned = com.agclio.data.agent.team.DotIsolatedSessionRegistry.get(app)
+                                    .isKnownDotConversation(conv)
                                 onFinished(ChatTurnCompletion(conv, finished, legacyHistoryScope?.takeIf {
                                     legacyHistorySourceMatches(c, conv, rustOwned = false)
-                                }, owner))
-                                if (_liveRunStates.value.values.none { it.isActive }) {
+                                }, owner), notifyTaskCompletion = !dotOwned)
+                                if (!dotOwned && _liveRunStates.value.values.none { it.isActive }) {
                                     AgentLiveUpdateNotification.showFinished(
                                         app, finished.agent, finished.phase, c.id, finished.startedAtMs,
                                         displayName.ifBlank { finished.displayName }
@@ -399,8 +401,10 @@ object ChatCompletionMonitor {
         else -> ToolSemanticCategory.OTHER
     }
 
-    private fun onFinished(completion: ChatTurnCompletion) {
-        if (_vibrate.value) buzz()
+    private fun onFinished(completion: ChatTurnCompletion, notifyTaskCompletion: Boolean) {
+        // DOT public message delivery owns alerting. Keep completion events for existing
+        // history/memory consumers, but a hidden native child cannot send its own task alert.
+        if (notifyTaskCompletion && _vibrate.value) buzz()
         if (!_events.tryEmit(completion)) {
             scope.launch(start = CoroutineStart.UNDISPATCHED) { _events.emit(completion) }
         }

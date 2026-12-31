@@ -519,9 +519,14 @@ internal class GroupChatRouter(
             senderName = member.displayName,
             groupStatus = GroupBubbleStatus.STREAMING,
         )
+        val existingPublicIds = completedDotMessageIds(store.messagesOfThread(roomId))
         val nativeMessages = DotNativeMessagePublication(roomId, "${member.memberId}:${member.membershipId}", streamingBubble,
             put = { bubble, persist -> store.upsertMessage(roomId, bubble, persist) },
-            remove = { id -> store.removeMessage(roomId, id, persist = true) })
+            remove = { id -> store.removeMessage(roomId, id, persist = true) },
+            onPublicMessageCompleted = { bubble ->
+                DotMessageNotifications.publish(context, store.threads.value.firstOrNull { it.id == roomId }, bubble,
+                    alreadyPublished = bubble.id in existingPublicIds)
+            })
         var bubbleInserted = false
         if (!allowSilentPass && !deferBubbleInsert) {
             store.upsertMessage(roomId, streamingBubble, persist = true)
@@ -575,6 +580,10 @@ internal class GroupChatRouter(
                 bubbleInserted = true
             } else {
                 store.updateGroupReply(roomId, finalBubble, persist = true)
+            }
+            if (status == GroupBubbleStatus.COMPLETED) {
+                DotMessageNotifications.publish(context, store.threads.value.firstOrNull { it.id == roomId }, nativeFinal,
+                    alreadyPublished = nativeFinal.id in existingPublicIds)
             }
         }
         try {

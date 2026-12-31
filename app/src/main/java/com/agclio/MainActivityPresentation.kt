@@ -17,6 +17,7 @@ import kotlin.coroutines.resume
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import com.agclio.ui.chat.ChatViewModel
+import com.agclio.data.agent.team.DotIsolatedSessionRegistry
 import com.agclio.navigation.AppRoute
 import com.agclio.navigation.toAppRoute
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -98,9 +99,13 @@ internal fun ChatCompletionNoticeEffects(
 ) {
     val currentModeState = rememberUpdatedState(currentModeProvider)
     val openChatState = rememberUpdatedState(onOpenChatConversation)
+    val dotSessions = remember(activity) { DotIsolatedSessionRegistry.get(activity.applicationContext) }
+    fun isDotConversation(conv: com.agclio.domain.model.Conversation): Boolean = dotSessions.isKnownDotConversation(conv)
     LaunchedEffect(chatViewModel) {
         com.agclio.data.agent.ChatCompletionMonitor.events.collect { completion ->
             val (conv, run) = completion
+            // DOT publishes actual public messages through the Android message channel, not developer task toasts.
+            if (isDotConversation(conv)) return@collect
             val owner = completion.owner ?: return@collect
             if (!chatViewModel.canOpenRunOwner(owner)) return@collect
             val viewingSameChat = currentModeState.value() == AppViewMode.CHAT &&
@@ -139,7 +144,10 @@ internal fun ChatCompletionNoticeEffects(
         com.agclio.data.agent.ChatCompletionMonitor.liveRunStates.collect { states ->
             val currentKeys = HashSet<String>()
             states.forEach { (owner, snap) ->
-                if (snap.phase.needsAttention && chatViewModel.canOpenRunOwner(owner)) {
+                if (snap.phase.needsAttention && !dotSessions.contains(owner.key.conversationId) &&
+                    chatViewModel.allConversations.value.none { c -> c.id == owner.key.conversationId &&
+                        chatViewModel.activeRunStates.value.owner(c) == owner && isDotConversation(c) } &&
+                    chatViewModel.canOpenRunOwner(owner)) {
                     val key = "${owner.hashCode()}:${snap.phase}"
                     currentKeys += key
                     val viewingSameChat = currentModeState.value() == AppViewMode.CHAT &&

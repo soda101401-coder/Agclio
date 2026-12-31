@@ -64,4 +64,28 @@ class DotNativeMessagePublicationTest {
         pub.observe(done.copy(withdrawn = true), "done")
         assertEquals("done", rows.values.single().text)
     }
+    @Test fun onlyCompletedPublicNonterminalItemsPublishMessageNotifications() {
+        val pending = TeamDotThreadItem.DotBubble("pending", "", 0)
+        val notified = mutableListOf<TeamDotThreadItem.DotBubble>()
+        val pub = DotNativeMessagePublication(
+            "room", "member", pending, { _, _ -> }, {},
+            onPublicMessageCompleted = { notified += it },
+        )
+        val item = DotNativeAssistantMessage("session", "turn", "item", "public", true, false, "profile", "codex", publicIntermediate = true)
+        pub.observe(item, "public")
+        pub.observe(item.copy(streaming = false), "")
+        assertEquals(emptyList<TeamDotThreadItem.DotBubble>(), notified)
+        pub.observe(item.copy(streaming = false), "public")
+        pub.observe(item.copy(streaming = false), "public")
+        assertEquals(listOf("public"), notified.map { it.text })
+        // An unsettled final may be non-streaming before terminalReply is assigned.
+        pub.observe(item.copy(itemId = "ambiguous", streaming = false, publicIntermediate = false), "candidate")
+        // The final native item is not sent until the enclosing turn's confirmed public result.
+        pub.observe(item.copy(itemId = "final", streaming = false, terminalReply = true), "done")
+        pub.discardFinal()
+        pub.observe(item.copy(itemId = "interrupted"), "draft")
+        pub.preserveInterrupted()
+        assertEquals(listOf("public"), notified.map { it.text })
+    }
+
 }

@@ -174,8 +174,26 @@ class ChatRunNotification(private val app: Application) {
     companion object {
         const val OPEN_ACTION = "com.agclio.action.OPEN_CHAT_RUN"
         const val EXTRA_CONVERSATION = "run_conversation_id"
+        const val OPEN_DOT_ROOM_ACTION = "com.agclio.action.OPEN_DOT_ROOM"
+        const val EXTRA_DOT_ROOM = "dot_room_id"
         private const val CHANNEL = "agent_run_updates"
         private const val NOTIFICATION_ID = 7351
+
+        /** Distinct URI identity keeps independently posted room taps from replacing each other. */
+        fun bindDotRoom(intent: Intent, roomId: String) {
+            intent.action = OPEN_DOT_ROOM_ACTION
+            intent.data = Uri.Builder().scheme("agclio").authority("dot-room").appendPath(roomId).build()
+            intent.putExtra(EXTRA_DOT_ROOM, roomId)
+        }
+
+        fun dotRoomTarget(intent: Intent): String? {
+            if (intent.action != OPEN_DOT_ROOM_ACTION) return null
+            val data = intent.data ?: return null
+            if (data.scheme != "agclio" || data.authority != "dot-room") return null
+            return data.pathSegments.singleOrNull()?.takeIf {
+                it.isNotBlank() && it == intent.getStringExtra(EXTRA_DOT_ROOM)
+            }
+        }
 
         internal fun bindConversation(intent: Intent, id: String) {
             intent.action = OPEN_ACTION

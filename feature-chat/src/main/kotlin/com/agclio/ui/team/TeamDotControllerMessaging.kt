@@ -597,10 +597,15 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
             mentionHandle = "",
         )
         var lastVisibleReply = ""
+        val existingPublicIds = completedDotMessageIds(convStore.messagesOfThread(threadId))
         val nativeMessages = DotNativeMessagePublication(threadId, member.memberId,
             TeamDotThreadItem.DotBubble(id = pendingId, text = "", timestampMs = now + 1L),
             put = { bubble, persist -> convStore.upsertMessage(threadId, bubble, persist) },
-            remove = { id -> convStore.removeMessage(threadId, id, persist = true) })
+            remove = { id -> convStore.removeMessage(threadId, id, persist = true) },
+            onPublicMessageCompleted = { bubble ->
+                DotMessageNotifications.publish(appContext, convStore.threads.value.firstOrNull { it.id == threadId }, bubble,
+                    alreadyPublished = bubble.id in existingPublicIds)
+            })
         fun ownsTurn() = soloJob === turnJob && pendingCoordinatorBubbleId == pendingId &&
             (voiceCall == null || voiceCallOwner === voiceCall)
         try {
@@ -731,6 +736,11 @@ internal fun TeamDotController.sendIsolatedSoloTurn(
                             else convStore.removeMessage(threadId, pendingId, persist = true)
                         }
                         convStore.upsertMessage(threadId, finalBubble, persist = !awaitingScheduleConfirmation)
+                        if (!awaitingScheduleConfirmation && voiceCall == null &&
+                            !(scheduling != null && isDotScheduleReply(result.text))) {
+                            DotMessageNotifications.publish(appContext, convStore.threads.value.firstOrNull { it.id == threadId }, finalBubble,
+                                alreadyPublished = finalBubble.id in existingPublicIds)
+                        }
                         onVoiceStreamingText?.invoke(finalText, false)
                     } else {
                         convStore.upsertMessage(
