@@ -492,6 +492,18 @@ sealed class WsServerFrame {
 @Serializable
 data class SessionSyncReceipt(val key: SessionKey, val bridgeEpoch: Long, val revision: Long)
 
+/** Batch-copy only when a match exists; retain every matching legacy record and the immutable source. */
+private inline fun <T> List<T>.updateMatching(matches: (T) -> Boolean, update: (T) -> T): List<T> {
+    val first = indexOfFirst(matches)
+    if (first < 0) return this
+    return ArrayList(this).apply {
+        set(first, update(get(first)))
+        for (index in first + 1 until size) {
+            if (matches(get(index))) set(index, update(get(index)))
+        }
+    }
+}
+
 /**
  * Pure reducer that applies a single versioned [SessionEventEnvelope] onto [this] snapshot.
  * Drops foreign-key or stale/duplicate revision envelopes deterministically.
@@ -519,8 +531,11 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
                     delta.delta.isEmpty() -> cur.blocks
                     cur.blocks.isNotEmpty() -> {
                         val last = cur.blocks.last()
-                        if (last is MessageBlock.Text) cur.blocks.dropLast(1) + MessageBlock.Text(last.text + delta.delta)
-                        else cur.blocks + MessageBlock.Text(delta.delta)
+                        if (last is MessageBlock.Text) {
+                            ArrayList(cur.blocks).apply {
+                                set(lastIndex, MessageBlock.Text(last.text + delta.delta))
+                            }
+                        } else cur.blocks + MessageBlock.Text(delta.delta)
                     }
                     else -> buildList {
                         cur.thought?.takeIf { it.isNotEmpty() }?.let { add(MessageBlock.Reasoning(it)) }
@@ -552,28 +567,26 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
             copy(revision = envelope.revision, messages = next, updatedAtMs = ts)
         }
         is SessionDelta.MessageFinish -> {
-            val next = messages.map { msg ->
-                if (msg.id == delta.messageId) {
-                    val finalText = delta.finalText
-                    val updatedBlocks = when {
-                        finalText == null -> msg.blocks
-                        msg.blocks.isEmpty() -> if (finalText.isNotEmpty()) listOf(MessageBlock.Text(finalText)) else emptyList()
-                        finalText == msg.text -> msg.blocks
-                        msg.blocks.count { it is MessageBlock.Text } == 1 -> msg.blocks.map { block ->
-                            if (block is MessageBlock.Text) MessageBlock.Text(finalText) else block
-                        }
-                        msg.blocks.none { it is MessageBlock.Text } && finalText.isNotEmpty() ->
-                            msg.blocks + MessageBlock.Text(finalText)
-                        else -> msg.blocks
+            val next = messages.updateMatching({ it.id == delta.messageId }) { msg ->
+                val finalText = delta.finalText
+                val updatedBlocks = when {
+                    finalText == null -> msg.blocks
+                    msg.blocks.isEmpty() -> if (finalText.isNotEmpty()) listOf(MessageBlock.Text(finalText)) else emptyList()
+                    finalText == msg.text -> msg.blocks
+                    msg.blocks.count { it is MessageBlock.Text } == 1 -> msg.blocks.map { block ->
+                        if (block is MessageBlock.Text) MessageBlock.Text(finalText) else block
                     }
-                    msg.copy(
-                        text = finalText ?: msg.text,
-                        blocks = updatedBlocks,
-                        contentRev = if (updatedBlocks != msg.blocks || finalText != null) msg.contentRev + 1uL else msg.contentRev,
-                        streaming = false,
-                        updatedAtMs = ts,
-                    )
-                } else msg
+                    msg.blocks.none { it is MessageBlock.Text } && finalText.isNotEmpty() ->
+                        msg.blocks + MessageBlock.Text(finalText)
+                    else -> msg.blocks
+                }
+                msg.copy(
+                    text = finalText ?: msg.text,
+                    blocks = updatedBlocks,
+                    contentRev = if (updatedBlocks != msg.blocks || finalText != null) msg.contentRev + 1uL else msg.contentRev,
+                    streaming = false,
+                    updatedAtMs = ts,
+                )
             }
             copy(revision = envelope.revision, messages = next, updatedAtMs = ts)
         }
@@ -587,8 +600,11 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
                     delta.delta.isEmpty() -> cur.blocks
                     cur.blocks.isNotEmpty() -> {
                         val last = cur.blocks.last()
-                        if (last is MessageBlock.Reasoning) cur.blocks.dropLast(1) + MessageBlock.Reasoning(last.text + delta.delta)
-                        else cur.blocks + MessageBlock.Reasoning(delta.delta)
+                        if (last is MessageBlock.Reasoning) {
+                            ArrayList(cur.blocks).apply {
+                                set(lastIndex, MessageBlock.Reasoning(last.text + delta.delta))
+                            }
+                        } else cur.blocks + MessageBlock.Reasoning(delta.delta)
                     }
                     else -> buildList {
                         if (nextThought.isNotEmpty()) add(MessageBlock.Reasoning(nextThought))
@@ -663,15 +679,13 @@ fun SessionSnapshot.applyEnvelope(envelope: SessionEventEnvelope): SessionSnapsh
             copy(revision = envelope.revision, messages = next, updatedAtMs = ts)
         }
         is SessionDelta.ToolOutputAppend -> {
-            val next = messages.map { msg ->
-                if (msg.id == delta.messageId) {
-                    msg.copy(
-                        toolCalls = msg.toolCalls.map { t ->
-                            if (t.id == delta.toolId) t.copy(output = t.output + delta.delta) else t
-                        },
-                        updatedAtMs = ts,
-                    )
-                } else msg
+            val next = messages.updateMatching({ it.id == delta.messageId }) { msg ->
+                msg.copy(
+                    toolCalls = msg.toolCalls.updateMatching({ it.id == delta.toolId }) { tool ->
+                        tool.copy(output = tool.output + delta.delta)
+                    },
+                    updatedAtMs = ts,
+                )
             }
             copy(revision = envelope.revision, messages = next, updatedAtMs = ts)
         }

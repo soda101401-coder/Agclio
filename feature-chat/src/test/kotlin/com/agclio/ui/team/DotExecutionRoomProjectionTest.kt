@@ -23,4 +23,27 @@ class DotExecutionRoomProjectionTest {
             .forDotExecutionRoom("a").toList()
         assertEquals(listOf(mapOf("a1" to active), mapOf("a1" to updated), emptyMap()), rows)
     }
+    @Test fun headerEmitsOnlyChangedSummariesAndNeverUsesOtherRoom() = runBlocking {
+        val member = GroupMemberConfig("member", AgentKind.CODEX, "model", "model", "@member")
+        fun publication(room: String, name: String, output: String) = GroupExecutionPublication(room, member,
+            DotGroupExecutionUpdate(listOf(ToolRecord(id = "tool", kind = "tool", name = name, status = "RUNNING", output = output)), emptyList()))
+        val first = publication("a", "read", "")
+        val stream = flowOf(
+            mapOf("a" to first),
+            mapOf("a" to first, "b" to publication("b", "other", "")),
+            mapOf("a" to publication("a", "read", "chunk one"), "b" to publication("b", "other", "busy")),
+            mapOf("a" to publication("a", "read", "chunk one and two")),
+            mapOf("a" to publication("a", "write", "")),
+            mapOf("b" to publication("b", "other", "different")),
+        )
+        val results = stream.forDotExecutionHeader("a") { scoped ->
+            scoped.values.firstOrNull()?.state?.tools?.firstOrNull()?.let {
+                DotActiveExecutionSummary(it.name, null, false)
+            }
+        }.toList()
+        assertEquals(listOf(
+            DotActiveExecutionSummary("read", null, false), DotActiveExecutionSummary("write", null, false), null,
+        ), results)
+    }
+
 }

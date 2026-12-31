@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +56,9 @@ import com.agclio.ui.designsystem.DsRoundedIcons
 import com.agclio.ui.designsystem.DsSquircleShape
 import com.agclio.ui.designsystem.dsGroupedCardColor
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import org.json.JSONArray
@@ -200,13 +204,48 @@ internal fun resolveActiveDotExecution(
     )
 }
 
+/** The header observes only its room's public summary, not every terminal-output update. */
+internal fun Flow<Map<String, GroupExecutionPublication>>.forDotExecutionHeader(
+    roomId: String,
+    summarize: (Map<String, GroupExecutionPublication>) -> DotActiveExecutionSummary?,
+): Flow<DotActiveExecutionSummary?> =
+    forDotExecutionRoom(roomId).map(summarize).distinctUntilChanged()
+
+@Composable
+internal fun rememberDotActiveExecution(
+    controller: TeamDotController, roomId: String,
+): DotActiveExecutionSummary? {
+    val resources = LocalContext.current.resources
+    val configuration = LocalConfiguration.current
+    val projection = remember(controller, roomId, resources, configuration) {
+        controller.group.executions.forDotExecutionHeader(roomId) {
+            resolveActiveDotExecution(it, roomId, resources)
+        }
+    }
+    val initial = remember(controller, roomId, resources, configuration) {
+        resolveActiveDotExecution(controller.group.executions.value, roomId, resources)
+    }
+    val summary by key(roomId, configuration) {
+        projection.collectAsStateWithLifecycle(initialValue = initial)
+    }
+    return summary
+}
+
 @Composable
 internal fun TeamDotGroupNativeRequests(
     controller: TeamDotController,
     roomId: String,
     modifier: Modifier = Modifier,
 ) {
-    val publications by controller.group.executions.collectAsStateWithLifecycle()
+    val scopedPublicationsFlow = remember(controller, roomId) {
+        controller.group.executions.forDotExecutionRoom(roomId)
+    }
+    val initialPublications = remember(controller, roomId) {
+        controller.group.executions.value.filterValues { it.roomId == roomId }
+    }
+    val publications by key(roomId) {
+        scopedPublicationsFlow.collectAsStateWithLifecycle(initialValue = initialPublications)
+    }
     val publication = publications.entries.firstOrNull {
         it.value.roomId == roomId && it.value.state.requests.isNotEmpty()
     } ?: return

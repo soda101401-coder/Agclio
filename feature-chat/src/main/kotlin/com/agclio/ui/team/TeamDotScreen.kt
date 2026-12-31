@@ -447,11 +447,7 @@ private fun TeamDotRoomConversation(
         overlayHeaderBackdrop = LocalMaterialPageActive.current ?: isBrowserSurfaceVisible,
         overlayHeaderPreferCanvasFadeInLight = true,
         header = {
-            val resources = LocalContext.current.resources
-            val groupExecutions by controller.group.executions.collectAsStateWithLifecycle()
-            val activeExec = remember(groupExecutions, state.activeThreadId) {
-                resolveActiveDotExecution(groupExecutions, state.activeThreadId, resources)
-            }
+            val activeExec = rememberDotActiveExecution(controller, state.activeThreadId)
             val activeVideoLive = videoPreview.value
             val headerLiveStatusOverride: String? = when {
                 activeExec?.waitingApproval == true -> activeExec.label

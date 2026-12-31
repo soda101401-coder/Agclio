@@ -71,9 +71,18 @@ import androidx.compose.ui.unit.dp
 
 private val MARKDOWN_SIGNAL_REGEX = Regex("""(?m)(^#{1,6}\s|^[-*+]\s|^\d+\.\s|```|`|(\*\*|__)[^\s])""")
 
-private fun hasMarkdownFormatting(text: String): Boolean =
-    text.length >= 4 && MARKDOWN_SIGNAL_REGEX.containsMatchIn(text)
+/** A positive signal has no end-of-input condition: retain just its proven prefix, not the whole message. */
+internal class MarkdownSignalCache {
+    private var matchedPrefix: String? = null
 
+    fun check(text: String): Boolean {
+        val prefix = matchedPrefix
+        if (prefix != null && text.startsWith(prefix)) return true
+        val match = if (text.length >= 4) MARKDOWN_SIGNAL_REGEX.find(text) else null
+        matchedPrefix = match?.let { text.substring(0, maxOf(4, it.range.last + 1)) }
+        return match != null
+    }
+}
 
 internal data class DotBubblePalette(
     val cornerRadiusDp: Int,
@@ -283,7 +292,8 @@ internal fun TeamDotLeftBubble(
         isPlaceholder -> MaterialTheme.colorScheme.onSurfaceVariant
         else -> MaterialTheme.colorScheme.onSurface
     }
-    val renderMarkdown = !isFailed && !isPlaceholder && remember(displayText) { hasMarkdownFormatting(displayText) }
+    val markdownCache = remember(item.stableKey) { MarkdownSignalCache() }
+    val renderMarkdown = !isFailed && !isPlaceholder && remember(displayText, markdownCache) { markdownCache.check(displayText) }
     val bodyTextStyle = teamDotMessageTextStyle()
 
     Column(
