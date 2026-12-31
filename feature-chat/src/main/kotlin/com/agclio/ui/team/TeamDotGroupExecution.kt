@@ -108,6 +108,72 @@ internal fun resolveDotToolIcon(tool: ToolRecord): ImageVector {
     }
 }
 
+internal fun resolveDotToolNotoCodepoint(tool: ToolRecord): String {
+    val norm = tool.name.ifBlank { tool.kind }.trim().lowercase()
+    return when {
+        norm.contains("browser") || norm.contains("web") || norm.contains("fetch") ||
+            norm.contains("url") || norm.contains("http") || norm.contains("crawl") ||
+            norm.contains("navigate") || norm.contains("playwright") || norm.contains("chrome") ->
+            "1f30f"
+        norm.contains("build") || norm.contains("pack") || norm.contains("bundle") ||
+            norm.contains("compile") || norm.contains("apk") || norm.contains("gradle") ||
+            norm.contains("cargo") || norm.contains("release") || norm.contains("zip") ||
+            norm.contains("archive") ->
+            "1f4e6"
+        norm.contains("video_") || norm.contains("listen_audio") || norm.contains("transcribe") ||
+            norm.contains("voiceover") || norm.contains("media") || norm.contains("render") ->
+            "1f3ac"
+        norm.contains("image") || norm.contains("photo") || norm.contains("vision") ||
+            norm.contains("screenshot") || norm.contains("camera") || norm.contains("draw") ->
+            "1f4f7"
+        norm.contains("search") || norm.contains("grep") || norm.contains("find") ||
+            norm.contains("query") || norm.contains("lookup") || norm.contains("list") ->
+            "1f50e"
+        norm.contains("phone") || norm.contains("device") || norm.contains("screen") ||
+            norm.contains("tap") || norm.contains("swipe") || norm.contains("display") ||
+            norm.contains("accessibility") ->
+            "1f933"
+        norm.contains("memory") || norm.contains("recall") || norm.contains("context") ||
+            norm.contains("knowledge") || norm.contains("keep") ->
+            "1f9e0"
+        norm.contains("schedule") || norm.contains("timer") || norm.contains("cron") ||
+            norm.contains("reminder") || norm.contains("calendar") || norm.contains("task") ->
+            "23f0"
+        norm.contains("subagent") || norm.contains("delegate") || norm.contains("team") ||
+            norm.contains("peer") || norm.contains("collab") || norm.contains("chat") ||
+            norm.contains("message") ->
+            "1f91d"
+        norm.contains("chart") || norm.contains("sheet") || norm.contains("excel") ||
+            norm.contains("csv") || norm.contains("metric") || norm.contains("analytics") ->
+            "1f4ca"
+        norm.contains("approval") || norm.contains("confirm") || norm.contains("security") ||
+            norm.contains("permission") || norm.contains("auth") ->
+            "270b"
+        norm.contains("edit") || norm.contains("write") || norm.contains("patch") ||
+            norm.contains("refactor") || norm.contains("replace") || norm.contains("fix") ->
+            "1f6e0_fe0f"
+        isDotTerminalTool(tool) || norm.contains("bash") || norm.contains("shell") ||
+            norm.contains("terminal") || norm.contains("exec") || norm.contains("test") ||
+            norm.contains("lint") ->
+            "1f4bb"
+        norm.contains("file") || norm.contains("dir") || norm.contains("read") ||
+            norm.contains("doc") || norm.contains("pdf") || norm.contains("note") ->
+            "1f4da"
+        norm.contains("git") || norm.contains("sync") || norm.contains("diff") ||
+            norm.contains("merge") || norm.contains("branch") ->
+            "2699_fe0f"
+        else -> "2699_fe0f"
+    }
+}
+
+/** Status animation follows real native pending requests or an active native tool only. */
+internal fun resolveDotTypingNotoCodepoint(hasRequest: Boolean, activeTool: ToolRecord?): String? =
+    when {
+        hasRequest -> "270b"
+        activeTool != null && ExecutionState.fromLegacyStatus(activeTool.status).isActive -> resolveDotToolNotoCodepoint(activeTool)
+        else -> null
+    }
+
 internal fun resolveActiveDotExecution(
     publications: Map<String, GroupExecutionPublication>,
     roomId: String,

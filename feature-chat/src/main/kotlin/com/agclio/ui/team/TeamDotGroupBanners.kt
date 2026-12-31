@@ -118,17 +118,23 @@ internal fun TeamDotAvatarBadge(
 }
 
 @Composable
-private fun TeamDotNotoAvatarImage(
+internal fun TeamDotNotoAvatarImage(
     codepoint: String,
     animated: Boolean,
     size: Dp,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     var assetFile by remember(codepoint, animated) {
-        mutableStateOf<File?>(TeamDotNotoAvatarCatalog.cachedFileIfReady(context, codepoint, animated))
+        mutableStateOf<File?>(null)
     }
     LaunchedEffect(codepoint, animated) {
-        val current = assetFile
+        // Keep disk reads and validation off the UI thread; the Noto glyph is
+        // immediate while a cached asset is resolved.
+        val current = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            TeamDotNotoAvatarCatalog.cachedFileIfReady(context, codepoint, animated)
+        }
+        assetFile = current
         val needDownload = current == null || (animated && !current.name.endsWith(".webp"))
         if (needDownload) {
             val resolved = TeamDotNotoAvatarCatalog.ensureAsset(context, codepoint, animated)
@@ -137,6 +143,14 @@ private fun TeamDotNotoAvatarImage(
     }
     val file = assetFile
     var failed by remember(file?.absolutePath) { mutableStateOf(false) }
+    LaunchedEffect(file?.absolutePath, failed) {
+        // Corrupt/unsupported animated decoding still falls back to the real SVG.
+        if (failed && animated && file?.name?.endsWith(".webp") == true) {
+            TeamDotNotoAvatarCatalog.ensureAsset(context, codepoint, animated = false)?.let {
+                assetFile = it
+            }
+        }
+    }
     if (file != null && !failed) {
         AsyncImage(
             model = remember(file.absolutePath) {
@@ -147,12 +161,17 @@ private fun TeamDotNotoAvatarImage(
             },
             contentDescription = null,
             contentScale = ContentScale.Fit,
-            modifier = Modifier.size(size),
+            modifier = modifier.size(size),
             onError = { failed = true },
         )
     } else {
         val glyph = remember(codepoint) { TeamDotNotoAvatarCatalog.codepointToUnicode(codepoint) }
-        TeamDotAvatarGlyph(glyph, size)
+        Box(
+            modifier = modifier.size(size),
+            contentAlignment = Alignment.Center,
+        ) {
+            TeamDotAvatarGlyph(glyph, size)
+        }
     }
 }
 

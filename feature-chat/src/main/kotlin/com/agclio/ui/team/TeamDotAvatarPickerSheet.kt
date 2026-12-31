@@ -19,8 +19,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -28,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -317,7 +325,7 @@ internal fun TeamDotAvatarPickerSheet(
                     DsSectionFooter(text = stringResource(R.string.team_dot_avatar_picker_crop_hint))
                 }
             } else {
-                val isZh = Locale.getDefault().language.startsWith("zh")
+                val isZh = (androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language ?: Locale.getDefault().language).startsWith("zh")
                 DsSheetScrollColumn(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -391,69 +399,160 @@ internal fun TeamDotAvatarPickerSheet(
                         modifier = Modifier.fillMaxWidth(),
                     )
 
+                    var catalogEntries by remember { mutableStateOf(TeamDotNotoAvatarCatalog.ENTRIES) }
+                    val initialCp = remember(initialSpec) {
+                        when (initialSpec) {
+                            is DotAvatarSpec.NotoAnimated -> initialSpec.codepoint
+                            is DotAvatarSpec.NotoStatic -> initialSpec.codepoint
+                            else -> null
+                        }
+                    }
+                    fun categoryFor(entries: List<NotoAvatarEntry>): NotoAvatarCategory? =
+                        initialCp?.let { cp -> entries.firstOrNull {
+                            TeamDotNotoAvatarCatalog.normalizeKey(it.codepoint) == TeamDotNotoAvatarCatalog.normalizeKey(cp)
+                        }?.category }
+                    var selectedCategory by remember(initialSpec) {
+                        mutableStateOf(categoryFor(TeamDotNotoAvatarCatalog.ENTRIES) ?: NotoAvatarCategory.SMILEYS)
+                    }
+                    var categoryUserSelected by remember(initialSpec) { mutableStateOf(false) }
+                    val gridState = rememberLazyGridState()
+                    LaunchedEffect(initialSpec) {
+                        TeamDotNotoAvatarCatalog.cachedCatalogEntries(context)?.let { cached ->
+                            catalogEntries = cached
+                            if (!categoryUserSelected) categoryFor(cached)?.let { selectedCategory = it }
+                        }
+                        val merged = TeamDotNotoAvatarCatalog.loadCatalogEntries(context)
+                        catalogEntries = merged
+                        if (!categoryUserSelected) categoryFor(merged)?.let { selectedCategory = it }
+                    }
+                    LaunchedEffect(selectedCategory, activeTab) {
+                        gridState.scrollToItem(0)
+                    }
+
                     when (activeTab) {
                         DotAvatarPickerTab.NOTO_ANIMATED,
                         DotAvatarPickerTab.NOTO_STATIC,
                         -> {
                             val animated = activeTab == DotAvatarPickerTab.NOTO_ANIMATED
-                            val rows = remember { TeamDotNotoAvatarCatalog.ENTRIES.chunked(4) }
+                            val filteredEntries = remember(catalogEntries, selectedCategory) {
+                                catalogEntries.filter { it.category == selectedCategory }
+                            }
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                             ) {
-                                rows.forEach { rowItems ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                                    ) {
-                                        rowItems.forEach { entry ->
-                                            val token = if (animated) {
-                                                DotAvatarSpec.notoAnimatedToken(entry.codepoint)
-                                            } else {
-                                                DotAvatarSpec.notoStaticToken(entry.codepoint)
+                                LazyRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                                ) {
+                                    items(NotoAvatarCategory.entries, key = { it.name }) { cat ->
+                                        val isSelected = selectedCategory == cat
+                                        val chipLabel = stringResource(
+                                            when (cat) {
+                                                NotoAvatarCategory.SMILEYS -> R.string.team_dot_avatar_cat_smileys
+                                                NotoAvatarCategory.HANDS -> R.string.team_dot_avatar_cat_hands
+                                                NotoAvatarCategory.ANIMALS -> R.string.team_dot_avatar_cat_animals
+                                                NotoAvatarCategory.NATURE -> R.string.team_dot_avatar_cat_nature
+                                                NotoAvatarCategory.TOOLS -> R.string.team_dot_avatar_cat_tools
+                                                NotoAvatarCategory.LIFESTYLE -> R.string.team_dot_avatar_cat_lifestyle
+                                                NotoAvatarCategory.SYMBOLS -> R.string.team_dot_avatar_cat_symbols
                                             }
-                                            val selected = draftAvatar == token
-                                            val tileShape = RoundedCornerShape(AgclioDesign.radii.md)
-                                            Column(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .clip(tileShape)
-                                                    .background(
-                                                        if (selected) MaterialTheme.colorScheme.primaryContainer
-                                                        else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                    )
-                                                    .border(
-                                                        width = if (selected) 1.5.dp else AgclioDesign.borders.hairline,
-                                                        color = if (selected) MaterialTheme.colorScheme.primary
-                                                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                                                        shape = tileShape,
-                                                    )
-                                                    .clickable(role = Role.RadioButton) {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        draftAvatar = token
-                                                    }
-                                                    .padding(vertical = 10.dp, horizontal = 4.dp),
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.spacedBy(5.dp),
-                                            ) {
-                                                TeamDotAvatarBadge(
-                                                    avatarText = token,
-                                                    agentKind = null,
-                                                    size = 42.dp,
+                                        )
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                                    else MaterialTheme.colorScheme.surfaceContainerHigh,
                                                 )
-                                                Text(
-                                                    text = if (isZh) entry.labelZh else entry.labelEn,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
+                                                .border(
+                                                    width = if (isSelected) 1.dp else AgclioDesign.borders.hairline,
+                                                    color = if (isSelected) MaterialTheme.colorScheme.primary
+                                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                                    shape = CircleShape,
                                                 )
-                                            }
+                                                .clickable(role = Role.Tab) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    categoryUserSelected = true
+                                                    selectedCategory = cat
+                                                }
+                                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            TeamDotNotoAvatarImage(
+                                                codepoint = cat.badgeCodepoint,
+                                                animated = false,
+                                                size = 16.dp,
+                                            )
+                                            Text(
+                                                text = chipLabel,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
+                                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                            )
                                         }
-                                        repeat(4 - rowItems.size) {
-                                            Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+
+                                LazyVerticalGrid(
+                                    columns = GridCells.Fixed(4),
+                                    state = gridState,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 240.dp, max = 360.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                                ) {
+                                    items(
+                                        items = filteredEntries,
+                                        key = { "${animated}_${it.codepoint}" },
+                                    ) { entry ->
+                                        val token = if (animated) {
+                                            DotAvatarSpec.notoAnimatedToken(entry.codepoint)
+                                        } else {
+                                            DotAvatarSpec.notoStaticToken(entry.codepoint)
+                                        }
+                                        val selected = TeamDotNotoAvatarCatalog.matchesAvatarToken(draftAvatar, token)
+                                        val tileShape = RoundedCornerShape(AgclioDesign.radii.md)
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(tileShape)
+                                                .background(
+                                                    if (selected) MaterialTheme.colorScheme.primaryContainer
+                                                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                )
+                                                .border(
+                                                    width = if (selected) 1.5.dp else AgclioDesign.borders.hairline,
+                                                    color = if (selected) MaterialTheme.colorScheme.primary
+                                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                                    shape = tileShape,
+                                                )
+                                                .clickable(role = Role.RadioButton) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    categoryUserSelected = true
+                                                    draftAvatar = token
+                                                }
+                                                .padding(vertical = 10.dp, horizontal = 4.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            TeamDotAvatarBadge(
+                                                avatarText = token,
+                                                agentKind = null,
+                                                size = 42.dp,
+                                            )
+                                            Text(
+                                                text = if (isZh) entry.labelZh else entry.labelEn,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
                                         }
                                     }
                                 }

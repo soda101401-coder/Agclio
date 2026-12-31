@@ -120,6 +120,13 @@
     <string name="team_dot_avatar_picker_tab_anim">Noto Motion</string>
     <string name="team_dot_avatar_picker_tab_static">Noto Vector</string>
     <string name="team_dot_avatar_picker_tab_text">Text</string>
+    <string name="team_dot_avatar_cat_smileys">Smileys</string>
+    <string name="team_dot_avatar_cat_hands">Hands</string>
+    <string name="team_dot_avatar_cat_animals">Animals</string>
+    <string name="team_dot_avatar_cat_nature">Nature</string>
+    <string name="team_dot_avatar_cat_tools">Tools</string>
+    <string name="team_dot_avatar_cat_lifestyle">Lifestyle</string>
+    <string name="team_dot_avatar_cat_symbols">Symbols</string>
     <string name="team_dot_avatar_picker_text_hint">Enter 1–2 characters or an emoji</string>
     <string name="team_dot_avatar_picker_summary_photo">Custom photo</string>
     <string name="team_dot_avatar_picker_summary_noto_anim">Google Noto motion</string>

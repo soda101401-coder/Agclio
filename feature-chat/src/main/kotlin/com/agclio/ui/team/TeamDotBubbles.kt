@@ -264,6 +264,7 @@ internal fun TeamDotLeftBubble(
     onSaveOutputFile: (TeamDotOutputFile) -> Unit,
     onShareOutputFile: (TeamDotOutputFile) -> Unit,
     activeToolIcon: ImageVector? = null,
+    activeToolNotoCodepoint: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val reducedMotion = AgclioDesign.reducedMotion
@@ -376,7 +377,19 @@ internal fun TeamDotLeftBubble(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            if (activeToolIcon != null) {
+                            if (activeToolNotoCodepoint != null) {
+                                DsMorphingContent(
+                                    targetState = activeToolNotoCodepoint,
+                                    contentAlignment = Alignment.Center,
+                                    label = "team_dot_typing_noto_icon",
+                                ) { cp ->
+                                    TeamDotNotoAvatarImage(
+                                        codepoint = cp,
+                                        animated = true,
+                                        size = 20.dp,
+                                    )
+                                }
+                            } else if (activeToolIcon != null) {
                                 Box(
                                     modifier = Modifier
                                         .size(22.dp)

@@ -375,16 +375,20 @@ internal fun TeamDotTimelineHost(
                                 !remember(item.text) { hasTeamDotHorizontalContent(item.text) },
                             onReply = { onSelectReply(target(it), true) },
                         ) {
-                            val isPendingToolBubble = item.text.isBlank() &&
+                            val isTypingIndicator = item.text.isBlank() &&
                                 (item.groupStatus == GroupBubbleStatus.STREAMING || item.groupStatus == GroupBubbleStatus.QUEUED)
-                            val activeToolIcon = if (isPendingToolBubble) {
-                                val nativeTools = groupExecutions[item.id]?.state?.tools ?: item.executionTools
-                                remember(nativeTools) {
-                                    visibleDotExecutionTools(nativeTools)
-                                        .lastOrNull { ExecutionState.fromLegacyStatus(it.status).isActive }
-                                        ?.let(::resolveDotToolIcon)
-                                }
-                            } else null
+                            val publication = groupExecutions[item.id]?.takeIf { it.roomId == activeThreadId }
+                            val nativeTools = if (isTypingIndicator) publication?.state?.tools ?: item.executionTools else emptyList()
+                            val activeTool = remember(isTypingIndicator, nativeTools) {
+                                if (isTypingIndicator) visibleDotExecutionTools(nativeTools)
+                                    .lastOrNull { ExecutionState.fromLegacyStatus(it.status).isActive }
+                                else null
+                            }
+                            val activeToolIcon = remember(activeTool) { activeTool?.let(::resolveDotToolIcon) }
+                            val hasRequest = publication?.state?.requests?.isNotEmpty() == true
+                            val activeToolNotoCodepoint = remember(isTypingIndicator, hasRequest, activeTool) {
+                                if (isTypingIndicator) resolveDotTypingNotoCodepoint(hasRequest, activeTool) else null
+                            }
                             Column {
                                 TeamDotLeftBubble(
                                     item = item,
@@ -413,6 +417,7 @@ internal fun TeamDotTimelineHost(
                                     onSaveOutputFile = onSaveOutputFile,
                                     onShareOutputFile = onShareOutputFile,
                                     activeToolIcon = activeToolIcon,
+                                    activeToolNotoCodepoint = activeToolNotoCodepoint,
                                     modifier = itemModifier,
                                 )
                             }

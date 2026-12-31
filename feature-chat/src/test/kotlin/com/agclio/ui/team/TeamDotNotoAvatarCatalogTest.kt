@@ -1,0 +1,62 @@
+package com.agclio.ui.team
+
+import com.agclio.data.session.ToolRecord
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.File
+
+class TeamDotNotoAvatarCatalogTest {
+    private val catalog = TeamDotNotoAvatarCatalog
+
+    @Test fun manifestKeepsCuratedChineseAndDeduplicatesSkinToneAndVariationSelectors() {
+        val fixture = """{"host":"","asset_url_pattern":"","families":["Animated Emoji"],"icons":[
+          {"name":"emoji_u2764","version":1,"codepoint":"2764","unsupported_families":[],"categories":["Symbols"],"tags":[":red-heart:"]},
+          {"name":"emoji_u2764_fe0f","version":1,"codepoint":"2764_fe0f","categories":["Symbols"],"tags":[":red-heart:"]},
+          {"name":"emoji_u1f44b_1f3fd","version":1,"codepoint":"1f44b_1f3fd","categories":["Smileys and emotions"],"tags":[":waving-hand:"]},
+          {"name":"emoji_u1f9a9","version":1,"codepoint":"1f9a9","categories":["Animals and nature"],"tags":[":flamingo:"]},
+          {"name":"emoji_u1fab4","version":1,"codepoint":"1fab4","categories":["Animals and nature"],"tags":[":potted-plant:"]},
+          {"name":"emoji_uffffffff","codepoint":"ffffffff","tags":[":invalid:"]}]}"""
+        val merged = requireNotNull(catalog.mergeWithOfficialManifest(fixture))
+        assertEquals(merged.size, merged.map { catalog.normalizeKey(it.codepoint) }.distinct().size)
+        assertEquals("红心", merged.single { catalog.normalizeKey(it.codepoint) == "2764" }.labelZh)
+        assertFalse(merged.any { "1f3fd" in it.codepoint || it.codepoint == "ffffffff" })
+        assertEquals(NotoAvatarCategory.ANIMALS, merged.single { it.codepoint == "1f9a9" }.category)
+        assertEquals(NotoAvatarCategory.NATURE, merged.single { it.codepoint == "1fab4" }.category)
+        assertNull(catalog.mergeWithOfficialManifest("""{"icons":[]}"""))
+        assertNull(catalog.mergeWithOfficialManifest("""{"icons":[{}]}"""))
+    }
+
+    @Test fun oldAvatarSelectionAndTtlRemainStable() {
+        assertTrue(catalog.matchesAvatarToken("noto:2764", "noto:2764_fe0f"))
+        assertTrue(catalog.matchesAvatarToken("noto_anim:2764", "noto_anim:2764_fe0f"))
+        assertFalse(catalog.matchesAvatarToken("noto:2764", "noto_anim:2764_fe0f"))
+        assertTrue(catalog.matchesAvatarToken("img:old-photo", "img:old-photo"))
+        val day = 24L * 60 * 60 * 1000
+        assertTrue(catalog.isCatalogFresh(day, day + 7 * day - 1))
+        assertFalse(catalog.isCatalogFresh(day, day + 7 * day))
+        assertFalse(catalog.isCatalogFresh(day, day - 1))
+    }
+
+    @Test fun executionOnlyUsesNativeActiveToolOrPendingRequest() {
+        fun tool(name: String, status: String) = ToolRecord("fixture", "tool", name, status)
+        assertNull(resolveDotTypingNotoCodepoint(false, null))
+        assertNull(resolveDotTypingNotoCodepoint(false, tool("browser_open", "COMPLETED")))
+        assertEquals("1f30f", resolveDotTypingNotoCodepoint(false, tool("browser_open", "RUNNING")))
+        assertEquals("270b", resolveDotTypingNotoCodepoint(true, tool("browser_open", "RUNNING")))
+    }
+
+    @Test fun completeWebpRejectsTruncatedOrWrongTypeCache() {
+        val bytes = byteArrayOf(82, 73, 70, 70, 8, 0, 0, 0, 87, 69, 66, 80, 0, 0, 0, 0)
+        assertTrue(catalog.isCompleteWebpBytes(bytes))
+        assertFalse(catalog.isCompleteWebpBytes(bytes.copyOf(15)))
+        assertFalse(catalog.isCompleteWebpBytes(ByteArray(200)))
+    }
+
+    @Test fun liveOfficialManifestFixtureWhenSupplied() {
+        val path = System.getProperty("agclio.noto.manifest") ?: return
+        val merged = requireNotNull(catalog.mergeWithOfficialManifest(File(path).readText()))
+        assertTrue(merged.size >= 600)
+        assertEquals(merged.size, merged.map { catalog.normalizeKey(it.codepoint) }.distinct().size)
+        assertTrue(NotoAvatarCategory.entries.all { category -> merged.any { it.category == category } })
+    }
+}

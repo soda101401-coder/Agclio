@@ -120,6 +120,13 @@
     <string name="team_dot_avatar_picker_tab_anim">Noto 动效</string>
     <string name="team_dot_avatar_picker_tab_static">Noto 矢量</string>
     <string name="team_dot_avatar_picker_tab_text">文字</string>
+    <string name="team_dot_avatar_cat_smileys">表情</string>
+    <string name="team_dot_avatar_cat_hands">手势</string>
+    <string name="team_dot_avatar_cat_animals">动物</string>
+    <string name="team_dot_avatar_cat_nature">自然</string>
+    <string name="team_dot_avatar_cat_tools">工具</string>
+    <string name="team_dot_avatar_cat_lifestyle">生活</string>
+    <string name="team_dot_avatar_cat_symbols">符号</string>
     <string name="team_dot_avatar_picker_text_hint">输入 1–2 个文字或表情符号</string>
     <string name="team_dot_avatar_picker_summary_photo">自定义照片</string>
     <string name="team_dot_avatar_picker_summary_noto_anim">Google Noto 动效表情</string>
