@@ -381,6 +381,8 @@ internal fun TeamDotGroupInfoSheet(
         // ui-native: independent member edit keeps the group information underneath.
         TeamDotMemberProfileSheet(
             member = editingMember,
+            enableCasualPersonaPresets = state.dotWorkProfile == DotWorkProfile.PURE_CHAT &&
+                TeamDotGroupPreset.fromId(state.groupPresetId) == TeamDotGroupPreset.GENERAL,
             canRemove = state.groupMembers.size > TeamDotPreferences.MIN_GROUP_MEMBERS,
             onDismiss = { editingMemberId = null },
             onSave = { name, role, persona, avatar, activityLevel ->

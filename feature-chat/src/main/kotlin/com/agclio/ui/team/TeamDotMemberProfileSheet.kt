@@ -6,6 +6,9 @@ import com.agclio.theme.AgclioDesign
 import com.agclio.ui.components.AgentBrandLogo
 import com.agclio.ui.components.ModelBrandLogo
 import com.agclio.ui.designsystem.DsBottomSheet
+import com.agclio.ui.designsystem.DsChoiceRow
+import com.agclio.ui.designsystem.DsConfirmDialog
+import com.agclio.ui.designsystem.DsSettingsGroup
 import com.agclio.ui.designsystem.DsCompactSearchField
 import com.agclio.ui.designsystem.DsDangerRow
 import com.agclio.ui.designsystem.DsEmptyState
@@ -37,8 +40,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +58,7 @@ import androidx.compose.ui.unit.dp
 internal fun TeamDotMemberProfileSheet(
     member: GroupMemberConfig,
     canRemove: Boolean,
+    enableCasualPersonaPresets: Boolean = false,
     onDismiss: () -> Unit,
     onSave: (displayName: String, roleTitle: String, persona: String, avatarEmoji: String, activityLevel: MemberActivityLevel) -> Unit,
     onRemove: () -> Unit,
@@ -66,6 +72,14 @@ internal fun TeamDotMemberProfileSheet(
         mutableStateOf(if (member.isLurker) MemberActivityLevel.LURKER else member.activityLevel)
     }
 
+    var choosingPersonaPreset by remember(member.memberId) { mutableStateOf(false) }
+    var pendingPersonaReplacement by remember(member.memberId) { mutableStateOf<String?>(null) }
+    val pickingPersona = enableCasualPersonaPresets && choosingPersonaPreset
+    val editorStates = key(member.memberId) { rememberSaveableStateHolder() }
+    val personaTemplates = if (enableCasualPersonaPresets) {
+        DotPersonaPreset.entries.associateWith { stringResource(it.instructions) }
+    } else emptyMap()
+
     val presetRoles = listOf(
         stringResource(R.string.team_dot_role_preset_architect),
         stringResource(R.string.team_dot_role_preset_critic),
@@ -75,10 +89,19 @@ internal fun TeamDotMemberProfileSheet(
 
     DsBottomSheet(
         onDismiss = onDismiss,
-        title = stringResource(R.string.team_dot_member_profile_title),
-        subtitle = "${providerDisplayName(member.agentKind)} · @${member.mentionHandle}",
+        title = stringResource(if (pickingPersona) R.string.team_dot_persona_presets_title else R.string.team_dot_member_profile_title),
+        subtitle = if (pickingPersona) null else "${providerDisplayName(member.agentKind)} · @${member.mentionHandle}",
+        leading = if (pickingPersona) {
+            {
+                DsTopBarIconButton(
+                    icon = DsRoundedIcons.Back,
+                    contentDescription = stringResource(R.string.agent_approval_panel_back),
+                    onClick = { choosingPersonaPreset = false },
+                )
+            }
+        } else null,
         headerActions = {
-            DsTopBarIconButton(
+            if (!pickingPersona) DsTopBarIconButton(
                 icon = DsRoundedIcons.Check,
                 contentDescription = stringResource(R.string.team_dot_action_save),
                 onClick = {
@@ -89,74 +112,141 @@ internal fun TeamDotMemberProfileSheet(
         },
         skipPartiallyExpanded = true,
     ) {
-        DsSheetScrollColumn(
-            contentPadding = PaddingValues(
-                start = AgclioDesign.spacing.screenHorizontal,
-                end = AgclioDesign.spacing.screenHorizontal,
-                bottom = AgclioDesign.spacing.lg,
-            ),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
-        ) {
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                TeamDotAvatarTrigger(
-                    avatarValue = avatarEmoji,
-                    agentKind = member.agentKind,
-                    onClick = { showAvatarPicker = true },
-                )
-            }
-            DsFormGroup {
-                DsFormFieldRow(
-                    label = stringResource(R.string.team_dot_member_nickname_label),
-                    value = displayName,
-                    onValueChange = { displayName = it.take(TeamDotPreferences.MAX_MEMBER_NAME_CHARS) },
-                    placeholder = member.displayName,
-                )
-                DsFormFieldRow(
-                    label = stringResource(R.string.team_dot_member_role_label),
-                    value = roleTitle,
-                    onValueChange = { roleTitle = it.take(TeamDotPreferences.MAX_MEMBER_ROLE_TITLE_CHARS) },
-                    placeholder = stringResource(R.string.team_dot_member_role_placeholder),
-                    showDivider = false,
-                )
-            }
-            DsOptionRow(
-                title = stringResource(R.string.team_dot_member_role_presets_label),
-                options = presetRoles.map { DsSegmentOption(it, it) },
-                selected = roleTitle.trim(),
-                onSelect = { preset -> roleTitle = if (roleTitle.trim() == preset) "" else preset },
-            )
-            DsTextField(
-                value = persona,
-                onValueChange = { persona = it.take(TeamDotPreferences.MAX_MEMBER_PERSONA_CHARS) },
-                label = stringResource(R.string.team_dot_member_persona_label),
-                placeholder = stringResource(R.string.team_dot_member_persona_placeholder),
-                singleLine = false,
-                minLines = 3,
-                maxLines = 5,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            DsOptionRow(
-                title = stringResource(R.string.team_dot_member_activity_title),
-                options = listOf(
-                    DsSegmentOption(MemberActivityLevel.LURKER, stringResource(R.string.team_dot_activity_lurker)),
-                    DsSegmentOption(MemberActivityLevel.MODERATE, stringResource(R.string.team_dot_activity_moderate)),
-                    DsSegmentOption(MemberActivityLevel.CHATTY, stringResource(R.string.team_dot_activity_chatty)),
-                ),
-                selected = activityLevel,
-                onSelect = { activityLevel = it },
-            )
-            DsSectionFooter(text = stringResource(R.string.team_dot_member_activity_subtitle))
-            if (canRemove) {
-                DsDangerRow(
-                    label = stringResource(R.string.team_dot_member_remove_action),
-                    icon = DsRoundedIcons.Remove,
-                    onClick = onRemove,
-                )
+        BackHandler(enabled = pickingPersona) { choosingPersonaPreset = false }
+        DsMorphingContent(
+            targetState = pickingPersona,
+            modifier = Modifier.fillMaxWidth(),
+            direction = { _, to -> if (to) 1 else -1 },
+            label = "team_member_persona_route",
+        ) { choosing ->
+            editorStates.SaveableStateProvider(if (choosing) "persona_presets" else "member_form") {
+                if (choosing) {
+                    DsSheetScrollColumn(
+                        contentPadding = PaddingValues(
+                            horizontal = AgclioDesign.spacing.screenHorizontal,
+                            vertical = AgclioDesign.spacing.md,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                    ) {
+                        DsSectionFooter(text = stringResource(R.string.team_dot_persona_presets_hint))
+                        DsSettingsGroup(count = personaTemplates.size) { index ->
+                            val preset = DotPersonaPreset.entries[index]
+                            val template = personaTemplates.getValue(preset)
+                            DsChoiceRow(
+                                title = stringResource(preset.title),
+                                subtitle = template,
+                                subtitleMaxLines = 4,
+                                selected = persona == template,
+                                onClick = {
+                                    if (pickingPersona) {
+                                        val next = personaDraftWithPreset(persona, template, personaTemplates.values)
+                                        if (next != null) {
+                                            persona = next
+                                            choosingPersonaPreset = false
+                                        } else pendingPersonaReplacement = template
+                                    }
+                                },
+                            )
+                        }
+                    }
+                } else {
+                    DsSheetScrollColumn(
+                        contentPadding = PaddingValues(
+                            start = AgclioDesign.spacing.screenHorizontal,
+                            end = AgclioDesign.spacing.screenHorizontal,
+                            bottom = AgclioDesign.spacing.lg,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+                    ) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            TeamDotAvatarTrigger(
+                                avatarValue = avatarEmoji,
+                                agentKind = member.agentKind,
+                                onClick = { showAvatarPicker = true },
+                            )
+                        }
+                        DsFormGroup {
+                            DsFormFieldRow(
+                                label = stringResource(R.string.team_dot_member_nickname_label),
+                                value = displayName,
+                                onValueChange = { displayName = it.take(TeamDotPreferences.MAX_MEMBER_NAME_CHARS) },
+                                placeholder = member.displayName,
+                            )
+                            DsFormFieldRow(
+                                label = stringResource(R.string.team_dot_member_role_label),
+                                value = roleTitle,
+                                onValueChange = { roleTitle = it.take(TeamDotPreferences.MAX_MEMBER_ROLE_TITLE_CHARS) },
+                                placeholder = stringResource(R.string.team_dot_member_role_placeholder),
+                                showDivider = false,
+                            )
+                        }
+                        DsOptionRow(
+                            title = stringResource(R.string.team_dot_member_role_presets_label),
+                            options = presetRoles.map { DsSegmentOption(it, it) },
+                            selected = roleTitle.trim(),
+                            onSelect = { preset -> roleTitle = if (roleTitle.trim() == preset) "" else preset },
+                        )
+                        if (enableCasualPersonaPresets) {
+                            DsSettingsGroup(count = 1) {
+                                DsSettingsRow(
+                                    title = stringResource(R.string.team_dot_persona_presets_title),
+                                    showChevron = true,
+                                    onClick = { choosingPersonaPreset = true },
+                                )
+                            }
+                        }
+                        DsTextField(
+                            value = persona,
+                            onValueChange = { persona = it.take(TeamDotPreferences.MAX_MEMBER_PERSONA_CHARS) },
+                            label = stringResource(R.string.team_dot_member_persona_label),
+                            placeholder = stringResource(R.string.team_dot_member_persona_placeholder),
+                            singleLine = false,
+                            minLines = 3,
+                            maxLines = 5,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        DsOptionRow(
+                            title = stringResource(R.string.team_dot_member_activity_title),
+                            options = listOf(
+                                DsSegmentOption(MemberActivityLevel.LURKER, stringResource(R.string.team_dot_activity_lurker)),
+                                DsSegmentOption(MemberActivityLevel.MODERATE, stringResource(R.string.team_dot_activity_moderate)),
+                                DsSegmentOption(MemberActivityLevel.CHATTY, stringResource(R.string.team_dot_activity_chatty)),
+                            ),
+                            selected = activityLevel,
+                            onSelect = { activityLevel = it },
+                        )
+                        DsSectionFooter(text = stringResource(R.string.team_dot_member_activity_subtitle))
+                        if (canRemove) {
+                            DsDangerRow(
+                                label = stringResource(R.string.team_dot_member_remove_action),
+                                icon = DsRoundedIcons.Remove,
+                                onClick = onRemove,
+                            )
+                        }
+                    }
+                }
             }
         }
+    }
+
+    pendingPersonaReplacement?.takeIf { pickingPersona }?.let { template ->
+        DsConfirmDialog(
+            title = stringResource(R.string.team_dot_persona_preset_overflow_title),
+            message = stringResource(R.string.team_dot_persona_preset_overflow_body),
+            confirmLabel = stringResource(R.string.team_dot_persona_preset_replace),
+            dismissLabel = stringResource(R.string.team_dot_persona_preset_keep),
+            onConfirm = {
+                if (pickingPersona && template.length <= TeamDotPreferences.MAX_MEMBER_PERSONA_CHARS) {
+                    persona = template
+                    choosingPersonaPreset = false
+                }
+                pendingPersonaReplacement = null
+            },
+            onDismiss = { pendingPersonaReplacement = null },
+        )
     }
 
     if (showAvatarPicker) {
