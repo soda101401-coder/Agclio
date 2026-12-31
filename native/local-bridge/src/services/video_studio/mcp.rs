@@ -119,11 +119,10 @@ pub(super) async fn handle_mcp_tool(
     } else {
         None
     };
-    if let (Some(plan_id), Some(phase)) = (activity_plan_id.as_deref(), activity_phase) {
-        announce_activity(state, plan_id, phase, true, None, None);
-    }
+    let activity = activity_plan_id.as_deref().zip(activity_phase)
+        .map(|(plan_id, phase)| activity::VideoActivities::begin(state, plan_id, phase));
     let response = handle_mcp_tool_inner(state, id, tool_name, args).await;
-    if let Some(plan_id) = activity_plan_id.as_deref() {
+    if let (Some(plan_id), Some(lease)) = (activity_plan_id.as_deref(), activity) {
         let (version, output_duration_ms) = match load_or_get_session(state, plan_id).await {
             Ok(Some(rec)) => {
                 let dur = rec.plan(rec.active_version).map(|p| p.stats.output_duration_ms);
@@ -131,7 +130,7 @@ pub(super) async fn handle_mcp_tool(
             }
             _ => (None, None),
         };
-        announce_activity(state, plan_id, "ready", false, version, output_duration_ms);
+        lease.finish(version, output_duration_ms);
     }
     response
 }

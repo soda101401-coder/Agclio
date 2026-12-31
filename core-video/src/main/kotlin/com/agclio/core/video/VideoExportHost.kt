@@ -163,6 +163,29 @@ object VideoExportHost {
                         host.videoJobEvents().collect { event ->
                             when (event.optString("type")) {
                                 "connected", "WsResyncRequired" -> {
+                                    // Reconcile only plans already projected by this runtime generation.
+                                    // The existing canonical session endpoint includes actual active tool leases.
+                                    for (planId in VideoLivePreviewBridge.entries.value.keys.toList()) {
+                                        try {
+                                            val snapshot = host.getVideoSessionSnapshot(planId)
+                                            val plan = snapshot.optJSONObject("plan") ?: continue
+                                            if (plan.optString("planId") != planId) continue
+                                            val version = plan.optInt("version", 0)
+                                            if (version <= 0) continue
+                                            val duration = plan.optJSONObject("stats")?.optLong("outputDurationMs", -1L) ?: -1L
+                                            VideoLivePreviewBridge.onPlanUpdated(planId, version, duration,
+                                                plan.optString("aspectRatio").takeIf { it.isNotBlank() })
+                                            snapshot.optJSONObject("activity")?.takeIf { it.has("running") }?.let { activity ->
+                                                VideoLivePreviewBridge.onActivityUpdated(planId, activity.optString("phase"),
+                                                    activity.optBoolean("running"), version, duration)
+                                            }
+                                            schedulePreview(planId, version)
+                                        } catch (cancelled: CancellationException) {
+                                            throw cancelled
+                                        } catch (failure: Exception) {
+                                            Log.w(TAG, "Could not resync live video plan $planId", failure)
+                                        }
+                                    }
                                     for (lane in lanes) {
                                         // Only after reconnect/resync: recover canonical cancellation state.
                                         lane.active.get()?.let { running ->

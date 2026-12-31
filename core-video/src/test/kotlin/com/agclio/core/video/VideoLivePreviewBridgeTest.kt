@@ -27,6 +27,21 @@ class VideoLivePreviewBridgeTest {
         assertArrayEquals(byteArrayOf(23), VideoLivePreviewBridge.current(id)!!.previewJpegBytes)
     }
 
+    @Test fun runtimeActivityTransitionsAreImmediateAndScopedToTheirPlan() {
+        val a = "video-test-activity-a"
+        val b = "video-test-activity-b"
+        VideoLivePreviewBridge.onActivityUpdated(a, "planning", true)
+        VideoLivePreviewBridge.onActivityUpdated(b, "exporting", true)
+        VideoLivePreviewBridge.onActivityUpdated(a, "reviewing", true)
+        assertEquals(VideoLivePhase.REVIEWING, VideoLivePreviewBridge.current(a)!!.phase)
+        assertTrue(VideoLivePreviewBridge.current(a)!!.running)
+        VideoLivePreviewBridge.onActivityUpdated(a, "ready", false, version = 5)
+        assertFalse(VideoLivePreviewBridge.current(a)!!.running)
+        assertEquals(5, VideoLivePreviewBridge.current(a)!!.version)
+        assertFalse(VideoLivePreviewBridge.current(a)!!.hasCurrentFrame)
+        assertTrue(VideoLivePreviewBridge.current(b)!!.running)
+    }
+
     @Test fun failedCaptureIsNotAReadyFrameAndOldErrorCannotReplaceNewReceipt() {
         val id = "video-test-frame-failure"
         VideoLivePreviewBridge.onPlanUpdated(id, 3, 100)

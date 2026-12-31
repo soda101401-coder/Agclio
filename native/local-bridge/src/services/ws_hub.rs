@@ -50,6 +50,11 @@ impl WsHub {
         self.epoch
     }
 
+    #[cfg(test)]
+    pub(crate) fn subscribe_for_test(&self) -> broadcast::Receiver<Utf8Bytes> {
+        self.tx.subscribe()
+    }
+
     pub fn current_seq(&self) -> u64 {
         *self.seq.lock().unwrap_or_else(|e| e.into_inner())
     }

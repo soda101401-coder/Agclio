@@ -438,6 +438,7 @@ mod tests {
             asset_memory_lock: Arc::new(Mutex::new(())),
             host_requests: None,
             jobs: jobs::ExportJobs::default(),
+            activities: Default::default(),
             host_work: Default::default(),
         };
 

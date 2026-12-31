@@ -2,20 +2,13 @@ package com.agclio.core.video
 
 import android.content.Context
 import android.util.Log
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 enum class VideoLivePhase(val wire: String) {
     INSPECTING("inspecting"),
@@ -93,11 +86,7 @@ data class VideoLivePreviewState(
 }
 
 object VideoLivePreviewBridge {
-    private const val SETTLE_IDLE_DELAY_MS = 450L
-
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val seq = AtomicLong(0L)
-    private val settleJobs = ConcurrentHashMap<String, Job>()
     private val _entries = MutableStateFlow<Map<String, VideoLivePreviewState>>(emptyMap())
     val entries: StateFlow<Map<String, VideoLivePreviewState>> = _entries.asStateFlow()
 
@@ -105,8 +94,6 @@ object VideoLivePreviewBridge {
 
     /** The runtime publishes the real event/frame projection; UI can subscribe across processes. */
     internal fun resetHostReceipts() {
-        settleJobs.values.forEach { it.cancel() }
-        settleJobs.clear()
         _entries.value = emptyMap()
     }
 
@@ -144,44 +131,18 @@ object VideoLivePreviewBridge {
         tsMs: Long = System.currentTimeMillis(),
     ) {
         if (planId.isBlank()) return
-        val phase = VideoLivePhase.fromWire(phaseWire)
-        if (running) {
-            settleJobs.remove(planId)?.cancel()
-            updateEntry(planId) { prev ->
-                prev.copy(
-                    phase = phase,
-                    running = true,
-                    version = version?.takeIf { it > 0 } ?: prev.version,
-                    previewError = prev.previewError.takeIf { version == null || version == prev.version },
-                    outputDurationMs = outputDurationMs?.takeIf { it >= 0L } ?: prev.outputDurationMs,
-                    updatedAtMs = tsMs,
-                )
-            }
-        } else {
-            // Update metadata immediately, then debounce idle transition slightly so back-to-back
-            // MCP tool calls transition smoothly without flickering back to Ready in between.
-            if (version != null || outputDurationMs != null) {
-                updateEntry(planId) { prev ->
-                    prev.copy(
-                        version = version?.takeIf { it > 0 } ?: prev.version,
-                        previewError = prev.previewError.takeIf { version == null || version == prev.version },
-                        outputDurationMs = outputDurationMs?.takeIf { it >= 0L } ?: prev.outputDurationMs,
-                        updatedAtMs = tsMs,
-                    )
-                }
-            }
-            settleJobs.remove(planId)?.cancel()
-            val job = scope.launch {
-                delay(SETTLE_IDLE_DELAY_MS)
-                updateEntry(planId) { prev ->
-                    prev.copy(
-                        phase = VideoLivePhase.READY,
-                        running = false,
-                        updatedAtMs = System.currentTimeMillis(),
-                    )
-                }
-            }
-            settleJobs[planId] = job
+        val phase = if (running) VideoLivePhase.fromWire(phaseWire) else VideoLivePhase.READY
+        // The Rust activity lease already combines real concurrent work. Do not invent a
+        // local delayed idle transition that could outlive the owning runtime.
+        updateEntry(planId) { prev ->
+            prev.copy(
+                phase = phase,
+                running = running,
+                version = version?.takeIf { it > 0 } ?: prev.version,
+                previewError = prev.previewError.takeIf { version == null || version == prev.version },
+                outputDurationMs = outputDurationMs?.takeIf { it >= 0L } ?: prev.outputDurationMs,
+                updatedAtMs = tsMs,
+            )
         }
     }
 
@@ -234,18 +195,6 @@ object VideoLivePreviewBridge {
         updateEntry(planId) { prev ->
             if (prev.version != version || prev.hasCurrentFrame) prev
             else prev.copy(previewError = reason, updatedAtMs = System.currentTimeMillis())
-        }
-    }
-
-    fun markLocalIdle(planId: String) {
-        if (planId.isBlank()) return
-        settleJobs.remove(planId)?.cancel()
-        updateEntry(planId) { prev ->
-            prev.copy(
-                phase = VideoLivePhase.READY,
-                running = false,
-                updatedAtMs = System.currentTimeMillis(),
-            )
         }
     }
 

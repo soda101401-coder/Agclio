@@ -14,6 +14,7 @@ pub(super) fn test_state(dir: &Path) -> VideoStudioState {
         asset_memory_lock: Arc::new(Mutex::new(())),
         host_requests: Some(HostRequests::new("a".repeat(64)).unwrap()),
         jobs: jobs::ExportJobs::default(),
+        activities: Default::default(),
         host_work: Default::default(),
     }
 }

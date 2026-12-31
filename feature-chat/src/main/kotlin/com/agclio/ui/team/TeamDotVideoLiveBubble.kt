@@ -26,6 +26,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.ImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.agclio.data.local.AgentPersistentStorage
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -119,22 +123,28 @@ private fun TeamDotVideoLiveBubble(
     val reduced = AgclioDesign.reducedMotion
 
     val isRunning = state.running
-    val headerTitle = stringResource(when {
-        isRunning -> videoPhaseLabelRes(state.phase)
-        state.hasCurrentFrame -> R.string.team_dot_video_phase_ready
-        state.previewError != null -> R.string.team_dot_video_phase_unavailable
-        else -> R.string.team_dot_video_phase_preparing
-    })
     val bubbleShape = DsSquircleShape(AgclioDesign.radii.lg)
     val frameShape = DsSquircleShape(AgclioDesign.radii.md)
 
-    val previewBitmap = remember(state.frameSeq, state.version, state.frameVersion) {
-        state.previewJpegBytes?.takeIf { state.hasCurrentFrame }?.let { bytes ->
-            runCatching {
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-            }.getOrNull()
+    // Decode only a confirmed current-version frame, and never block Compose's UI thread.
+    val (decodeFinished, previewBitmap) = key(state.planId, state.version, state.frameSeq, state.frameVersion, state.hasCurrentFrame) {
+        val result by produceState<Pair<Boolean, ImageBitmap?>>(false to null) {
+            if (!state.hasCurrentFrame) return@produceState
+            val bitmap = withContext(Dispatchers.Default) {
+                state.previewJpegBytes?.let { bytes ->
+                    runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
+                }
+            }
+            value = true to bitmap
         }
+        result
     }
+    val headerTitle = stringResource(when {
+        isRunning -> videoPhaseLabelRes(state.phase)
+        previewBitmap != null -> R.string.team_dot_video_phase_ready
+        state.previewError != null || decodeFinished -> R.string.team_dot_video_phase_unavailable
+        else -> R.string.team_dot_video_phase_preparing
+    })
 
     val ctaBg = if (isDark) scheme.surfaceContainerHighest else scheme.inverseSurface
     val ctaFg = if (isDark) scheme.onSurface else scheme.inverseOnSurface

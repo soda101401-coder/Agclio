@@ -38,6 +38,7 @@ use agclio_video_plan::{
 
 use super::mcp_protocol::negotiate_mcp_protocol_version;
 use crate::session_runtime::host_requests::HostRequests;
+mod activity;
 mod mcp;
 mod mcp_schema;
 mod layout_edits;
@@ -139,6 +140,7 @@ struct VideoStudioState {
     asset_memory_lock: Arc<Mutex<()>>,
     host_requests: Option<HostRequests>,
     jobs: jobs::ExportJobs,
+    activities: activity::VideoActivities,
     host_work: crate::session_runtime::work_admission::NativeWorkAdmission,
 }
 
@@ -202,6 +204,7 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(home_dir: PathBuf, worksp
         asset_memory_lock: Arc::new(Mutex::new(())),
         host_requests,
         jobs: jobs::ExportJobs::default(),
+        activities: Default::default(),
         host_work,
     };
 
@@ -726,7 +729,12 @@ async fn add_session_asset(
 
 async fn get_session(State(state): State<VideoStudioState>, AxumPath(plan_id): AxumPath<String>) -> Response {
     match required_record(&state, &plan_id).await.and_then(|r| snapshot(&r,r.active_version)) {
-        Ok(snap) => Json(snap).into_response(),
+        Ok(snap) => {
+            let (phase, running) = state.activities.current(&plan_id);
+            let mut value = json!(snap);
+            value["activity"] = json!({"phase": phase, "running": running});
+            Json(value).into_response()
+        }
         Err(e) => edit_error_response(e),
     }
 }
