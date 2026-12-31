@@ -9,7 +9,10 @@ import androidx.compose.foundation.BorderStroke
 
 import com.agclio.core.resources.R
 import com.agclio.theme.AppColors
+import com.agclio.ui.designsystem.DsFocusOverlayLayer
 import com.agclio.ui.designsystem.DsFullScreenDialog
+import com.agclio.ui.designsystem.dsFocusOverlayLayer
+import com.agclio.ui.designsystem.rememberDsFocusOverlayState
 import com.agclio.ui.designsystem.DsIconButton
 import com.agclio.ui.designsystem.DsIconKind
 import androidx.compose.ui.res.stringResource
@@ -45,8 +48,8 @@ fun FullScreenImageDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
+    var scale by remember(imageUrl) { mutableFloatStateOf(1f) }
+    var offset by remember(imageUrl) { mutableStateOf(Offset.Zero) }
     val isZoomed by remember { derivedStateOf { scale != 1f } }
 
     val dialogSnackbarHostState = remember { SnackbarHostState() }
@@ -56,19 +59,27 @@ fun FullScreenImageDialog(
         buildAgclioImageRequest(context, imageUrl, crossfade = false)
     }
 
+    val focusMotion = rememberDsFocusOverlayState(imageUrl)
+    val latestDismiss by rememberUpdatedState(onDismiss)
     DsFullScreenDialog(
-        onDismissRequest = onDismiss,
-        systemBarSurfaceColor = AppColors.terminalBg
+        onDismissRequest = { latestDismiss() },
+        systemBarSurfaceColor = AppColors.terminalBg,
+        focusOverlayMotion = focusMotion,
     ) {
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(com.agclio.theme.AppColors.terminalBg.copy(alpha = 0.96f))
+            modifier = Modifier.fillMaxSize()
         ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .dsFocusOverlayLayer(focusMotion, DsFocusOverlayLayer.BACKDROP)
+                    .background(com.agclio.theme.AppColors.terminalBg.copy(alpha = 0.96f))
+            )
             // Main Zoomable & Pannable Image Area
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .dsFocusOverlayLayer(focusMotion, DsFocusOverlayLayer.BODY)
                     .pointerInput(Unit) {
                         detectTapGestures(
                             onDoubleTap = {
@@ -118,6 +129,7 @@ fun FullScreenImageDialog(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .dsFocusOverlayLayer(focusMotion, DsFocusOverlayLayer.TOP_BAR)
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
@@ -147,7 +159,7 @@ fun FullScreenImageDialog(
                     DsIconButton(
                         icon = DsIconKind.Close.vector,
                         label = stringResource(R.string.accounts_ui_close),
-                        onClick = onDismiss,
+                        onClick = { focusMotion.dismiss { latestDismiss() } },
                         tint = Color.White
                     )
                 }

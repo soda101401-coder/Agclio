@@ -64,6 +64,8 @@ import com.agclio.ui.designsystem.DsSquircleShape
 import com.agclio.ui.designsystem.DsTopBarIconButton
 import com.agclio.ui.designsystem.dsGroupedCardColor
 import com.agclio.ui.designsystem.dsRadialGridEnter
+import com.agclio.ui.designsystem.rememberDsRadialWaveTracker
+import com.agclio.ui.designsystem.rememberDsRadialWaveEnabled
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -85,10 +87,12 @@ internal fun VideoBrollSheet(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val waveTracker = rememberDsRadialWaveTracker()
     var query by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf<BrollCategory?>(null) }
     var placementMode by remember { mutableStateOf(BrollPlacementMode.CUTAWAY_KEEP_AUDIO) }
     var items by remember { mutableStateOf(VideoBrollLibrary.CURATED) }
+    var resultCategory by remember { mutableStateOf<BrollCategory?>(null) }
     var isSearching by remember { mutableStateOf(false) }
     var showKeyConfig by remember { mutableStateOf(false) }
     var draftPexels by remember(brollConfig.pexelsApiKey) { mutableStateOf(brollConfig.pexelsApiKey) }
@@ -97,13 +101,17 @@ internal fun VideoBrollSheet(
     fun runSearch() {
         scope.launch {
             isSearching = true
-            items = VideoBrollLibrary.search(context, query, selectedCategory)
+            val category = selectedCategory
+            items = VideoBrollLibrary.search(context, query, category)
+            resultCategory = category
             isSearching = false
         }
     }
 
     LaunchedEffect(selectedCategory) {
-        items = VideoBrollLibrary.search(context, query, selectedCategory)
+        val category = selectedCategory
+        items = VideoBrollLibrary.search(context, query, category)
+        resultCategory = category
     }
 
     DsSnapBottomSheet(
@@ -245,7 +253,8 @@ internal fun VideoBrollSheet(
                         )
                     } else {
                         val rows = items.chunked(2)
-                        val brollWaveKey = items.firstOrNull()?.assetId
+                        val brollWaveKey = selectedCategory
+                        val waveEnabled = rememberDsRadialWaveEnabled(waveTracker, brollWaveKey, resultCategory == brollWaveKey && items.isNotEmpty())
                         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                             rows.forEachIndexed { rowIdx, rowItems ->
                                 Row(
@@ -267,6 +276,8 @@ internal fun VideoBrollSheet(
                                                     columns = 2,
                                                     totalCount = items.size,
                                                     waveKey = brollWaveKey,
+                                                    enabled = waveEnabled,
+                                                    tracker = waveTracker,
                                                 ),
                                         )
                                     }

@@ -42,13 +42,13 @@ import androidx.compose.ui.window.DialogProperties
 
 /** M07 native-window bridge: preserve Android window focus, IME, dim and dismissal lifecycle. */
 @Composable
-fun ApplyModalWindowMotion() {
+fun ApplyModalWindowMotion(enabled: Boolean = true) {
     val view = androidx.compose.ui.platform.LocalView.current
     val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
     val reduced = AgclioDesign.reducedMotion
-    SideEffect(window, reduced) {
+    SideEffect(window, reduced, enabled) {
         window?.setWindowAnimations(
-            if (reduced) 0 else com.agclio.core.designsystem.R.style.DsModalWindowMotion
+            if (reduced || !enabled) 0 else com.agclio.core.designsystem.R.style.DsModalWindowMotion
         )
     }
 }
@@ -70,7 +70,7 @@ fun DsModalDialog(
             window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
         }
         DsClearMaterialBackdrop {
-            if (useModalWindowMotion) ApplyModalWindowMotion()
+            ApplyModalWindowMotion(enabled = useModalWindowMotion)
             val modalSnackbarState = remember { SnackbarHostState() }
             val hostToken = remember { Any() }
             DsToastCollector(state = modalSnackbarState, hostToken = hostToken)
@@ -92,22 +92,33 @@ fun DsFullScreenDialog(
     onDismissRequest: () -> Unit,
     systemBarSurfaceColor: Color = MaterialTheme.colorScheme.background,
     dismissOnBackPress: Boolean = true,
+    focusOverlayMotion: DsFocusOverlayState? = null,
     content: @Composable () -> Unit
 ) {
     DsModalDialog(
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = { if (focusOverlayMotion == null) onDismissRequest() else focusOverlayMotion.dismissImmediately(onDismissRequest) },
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false,
             dismissOnBackPress = false,
             dismissOnClickOutside = false
-        )
+        ),
+        useModalWindowMotion = focusOverlayMotion == null,
     ) {
         com.agclio.theme.ApplyDialogSystemBars(systemBarSurfaceColor)
+        if (focusOverlayMotion != null) {
+            val view = androidx.compose.ui.platform.LocalView.current
+            val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+            SideEffect(window) { window?.setDimAmount(0f) }
+            LaunchedEffect(focusOverlayMotion) {
+                withFrameNanos { }
+                focusOverlayMotion.playEnter()
+            }
+        }
         DsPredictiveBackOverlay(
-            enabled = dismissOnBackPress,
+            enabled = dismissOnBackPress && focusOverlayMotion?.dismissalInFlight != true,
             preset = DsPredictiveBackPreset.BOTTOM_TUCK,
-            onDismiss = onDismissRequest
+            onDismiss = { if (focusOverlayMotion == null) onDismissRequest() else focusOverlayMotion.dismissImmediately(onDismissRequest) }
         ) {
             content()
         }

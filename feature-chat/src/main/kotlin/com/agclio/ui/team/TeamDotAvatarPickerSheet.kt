@@ -36,7 +36,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -68,7 +67,6 @@ import androidx.compose.ui.unit.dp
 import com.agclio.core.resources.R
 import com.agclio.domain.model.AgentKind
 import com.agclio.theme.AgclioDesign
-import com.agclio.theme.AppMotion
 import com.agclio.ui.components.AppToastHelper
 import com.agclio.ui.designsystem.DsAdaptiveSlidingSelector
 import com.agclio.ui.designsystem.DsBottomSheet
@@ -84,6 +82,8 @@ import com.agclio.ui.designsystem.DsSheetScrollColumn
 import com.agclio.ui.designsystem.DsTextField
 import com.agclio.ui.designsystem.DsTopBarIconButton
 import com.agclio.ui.designsystem.dsRadialGridEnter
+import com.agclio.ui.designsystem.rememberDsRadialWaveTracker
+import com.agclio.ui.designsystem.rememberDsRadialWaveEnabled
 import com.agclio.ui.designsystem.dsSheetHeightCap
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -168,6 +168,7 @@ internal fun TeamDotAvatarPickerSheet(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    val waveTracker = rememberDsRadialWaveTracker()
     val cropFailedMsg = stringResource(R.string.team_dot_avatar_picker_crop_failed)
 
     val initialSpec = remember(currentAvatar) { DotAvatarSpec.parse(currentAvatar) }
@@ -499,11 +500,8 @@ internal fun TeamDotAvatarPickerSheet(
                                     }
                                 }
 
-                                var gridWaveSettled by remember(activeTab, selectedCategory, filteredEntries.isEmpty()) { mutableStateOf(false) }
-                                LaunchedEffect(activeTab, selectedCategory, filteredEntries.isEmpty()) {
-                                    delay((AppMotion.Durations.RADIAL_MAX_STAGGER_MS + 260).toLong())
-                                    gridWaveSettled = true
-                                }
+                                val waveKey = activeTab to selectedCategory
+                                val waveEnabled = rememberDsRadialWaveEnabled(waveTracker, waveKey, filteredEntries.isNotEmpty())
                                 LazyVerticalGrid(
                                     columns = GridCells.Fixed(4),
                                     state = gridState,
@@ -517,9 +515,6 @@ internal fun TeamDotAvatarPickerSheet(
                                         items = filteredEntries,
                                         key = { _, it -> "${animated}_${it.codepoint}" },
                                     ) { index, entry ->
-                                        val animateCell = remember(activeTab, selectedCategory, entry.codepoint) {
-                                            index < 16 && !gridWaveSettled
-                                        }
                                         val token = if (animated) {
                                             DotAvatarSpec.notoAnimatedToken(entry.codepoint)
                                         } else {
@@ -534,8 +529,9 @@ internal fun TeamDotAvatarPickerSheet(
                                                     index = index,
                                                     columns = 4,
                                                     totalCount = filteredEntries.size.coerceAtMost(16),
-                                                    waveKey = activeTab to selectedCategory,
-                                                    enabled = animateCell,
+                                                    waveKey = waveKey,
+                                                    enabled = waveEnabled,
+                                                    tracker = waveTracker,
                                                 )
                                                 .clip(tileShape)
                                                 .background(

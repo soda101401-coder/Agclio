@@ -50,6 +50,8 @@ import com.agclio.ui.designsystem.DsSlidingSelectorSize
 import com.agclio.ui.designsystem.DsSnapBottomSheet
 import com.agclio.ui.designsystem.dsGroupedCardColor
 import com.agclio.ui.designsystem.dsRadialGridEnter
+import com.agclio.ui.designsystem.rememberDsRadialWaveTracker
+import com.agclio.ui.designsystem.rememberDsRadialWaveEnabled
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -61,6 +63,7 @@ internal fun VideoStickerSheet(
     onDismiss: () -> Unit,
 ) {
     var selectedCategory by remember { mutableStateOf<StickerCategory?>(null) }
+    val waveTracker = rememberDsRadialWaveTracker()
     val filtered = remember(selectedCategory) {
         if (selectedCategory == null) {
             VideoStickerLibrary.CATALOG
@@ -118,6 +121,7 @@ internal fun VideoStickerSheet(
 
             // 4-column visual sticker grid with lazy on-demand PNG preview & cache badge
             val totalCount = filtered.size
+            val waveEnabled = rememberDsRadialWaveEnabled(waveTracker, selectedCategory, totalCount > 0)
             filtered.chunked(4).forEachIndexed { rowIdx, rowItems ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -136,6 +140,8 @@ internal fun VideoStickerSheet(
                                     columns = 4,
                                     totalCount = totalCount,
                                     waveKey = selectedCategory,
+                                    enabled = waveEnabled,
+                                    tracker = waveTracker,
                                 ),
                         )
                     }

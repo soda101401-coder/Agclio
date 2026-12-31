@@ -4,6 +4,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -56,21 +58,78 @@ internal fun radialGridDelay(index: Int, columns: Int, totalCount: Int): Int? {
         .coerceIn(0, AppMotion.Durations.RADIAL_MAX_STAGGER_MS)
 }
 
-/** Center-outward entrance; only an initial, bounded chunk animates. */
+/** Screen-owned admission ledger, not persisted between overlays or rooms.
+ * Mark a category when it is shown, not when an arbitrary cell finishes.
+ */
+@Stable
+class DsRadialWaveTracker internal constructor(private val nowNanos: () -> Long = System::nanoTime) {
+    private data class Wave(val started: Long, val cells: MutableSet<Int> = mutableSetOf())
+    private val waves = mutableMapOf<Any?, Wave>()
+
+    internal fun hasViewed(waveKey: Any?): Boolean = waveKey in waves
+
+    internal fun markViewed(waveKey: Any?) {
+        waves.getOrPut(waveKey) { Wave(nowNanos()) }
+    }
+
+    internal fun canAdmitCell(waveKey: Any?, index: Int): Boolean {
+        val wave = waves[waveKey] ?: return true
+        val elapsedMs = (nowNanos() - wave.started) / 1_000_000L
+        return index !in wave.cells && elapsedMs <= AppMotion.Durations.RADIAL_MAX_STAGGER_MS + 260L
+    }
+
+    internal fun markCellViewed(waveKey: Any?, index: Int) {
+        markViewed(waveKey)
+        waves.getValue(waveKey).cells.add(index)
+    }
+}
+
+@Composable
+fun rememberDsRadialWaveTracker(): DsRadialWaveTracker = remember { DsRadialWaveTracker() }
+
+/** A real nonempty category visit commits once; a cancelled/quickly left
+ * animation does not grant a replay, and reduced motion also counts as seen.
+ */
+@Composable
+fun rememberDsRadialWaveEnabled(
+    tracker: DsRadialWaveTracker,
+    waveKey: Any?,
+    hasContent: Boolean,
+): Boolean {
+    val firstVisit = remember(tracker, waveKey, hasContent) { hasContent && !tracker.hasViewed(waveKey) }
+    if (hasContent) SideEffect { tracker.markViewed(waveKey) }
+    return firstVisit
+}
+
+/**
+ * Center-outward entrance; only an initial, bounded chunk animates.
+ *
+ * Pass [tracker] (`rememberDsRadialWaveTracker()`) so switching back to an already-seen
+ * category/tab on the same screen or scrolling back up never replays the wave.
+ */
 fun Modifier.dsRadialGridEnter(
     index: Int,
     columns: Int,
     totalCount: Int,
     waveKey: Any? = Unit,
     enabled: Boolean = true,
+    tracker: DsRadialWaveTracker? = null,
 ): Modifier = composed {
     val reducedMotion = AgclioDesign.reducedMotion
     val delayMs = radialGridDelay(index, columns, totalCount)
-    if (!enabled || reducedMotion || delayMs == null) return@composed this
+    val admitted = remember(waveKey, tracker, index, enabled) {
+        enabled && !reducedMotion && delayMs != null && tracker?.canAdmitCell(waveKey, index) != false
+    }
+    if (enabled && delayMs != null) SideEffect { tracker?.markCellViewed(waveKey, index) }
+    if (!admitted || delayMs == null) return@composed this
     val progress = remember(waveKey) { Animatable(0f) }
-    LaunchedEffect(waveKey) {
-        if (delayMs > 0) delay(delayMs.toLong())
-        progress.animateTo(1f, animationSpec = AppMotion.Springs.radialCellReveal())
+    LaunchedEffect(waveKey, reducedMotion) {
+        if (reducedMotion) {
+            progress.snapTo(1f)
+        } else if (progress.value < 1f) {
+            if (delayMs > 0 && progress.value == 0f) delay(delayMs.toLong())
+            progress.animateTo(1f, animationSpec = AppMotion.Springs.radialCellReveal())
+        }
     }
     this.graphicsLayer {
         val p = progress.value.coerceIn(0f, 1f)

@@ -5,6 +5,7 @@ import com.agclio.theme.ThemeManager
 import com.agclio.theme.isAppInDarkTheme
 import com.agclio.ui.components.bouncyVerticalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -52,19 +53,28 @@ fun DsPageFrame(
     overlayHeaderSolidFraction: Float = 0.56f,
     overlayHeaderBackdrop: Boolean = true,
     overlayHeaderPreferCanvasFadeInLight: Boolean = false,
+    focusOverlayMotion: DsFocusOverlayState? = null,
+    focusOverlayBodyEnabled: Boolean = true,
     content: @Composable BoxScope.() -> Unit
 ) {
     val deepChroma = isAppInDarkTheme() && ThemeManager.deepChromaEnabled
-    val surfaceModifier = if (deepChroma) {
+    val surfaceModifier = if (deepChroma && focusOverlayMotion == null) {
         modifier.fillMaxSize().dsDeepChromaSurfaceBackdrop()
     } else {
         modifier.fillMaxSize()
     }
     Surface(
         modifier = surfaceModifier,
-        color = if (deepChroma) Color.Transparent else containerColor,
+        color = if (deepChroma || focusOverlayMotion != null) Color.Transparent else containerColor,
         contentColor = contentColor
     ) {
+        if (focusOverlayMotion != null) {
+            Box(
+                Modifier.fillMaxSize()
+                    .dsFocusOverlayLayer(focusOverlayMotion, DsFocusOverlayLayer.BACKDROP)
+                    .then(if (deepChroma) Modifier.dsDeepChromaSurfaceBackdrop() else Modifier.background(containerColor)),
+            )
+        }
         if (overlayHeader) {
             DsMaterialHost(sourceFill = containerColor, useDeepChromaBackground = deepChroma) {
                 SubcomposeLayout(
@@ -81,6 +91,7 @@ fun DsPageFrame(
                             Box(
                                 Modifier
                                     .fillMaxWidth()
+                                    .dsFocusOverlayLayer(focusOverlayMotion, DsFocusOverlayLayer.TOP_BAR)
                                     .dsEdgeMaterial(
                                         base = containerColor,
                                         edge = DsEdge.Top,
@@ -102,7 +113,8 @@ fun DsPageFrame(
 
                     val footerPlaceables = if (footer != null) {
                         subcompose(DsPageFrameSlot.Footer) {
-                            footer()
+                            if (focusOverlayMotion == null) footer()
+                            else Box(Modifier.dsFocusOverlayLayer(focusOverlayMotion, DsFocusOverlayLayer.BOTTOM_DOCK)) { footer() }
                         }.map { it.measure(looseConstraints) }
                     } else {
                         emptyList()
@@ -115,7 +127,7 @@ fun DsPageFrame(
                             LocalPageHeaderHeight provides headerHeightDp,
                             LocalPageFooterHeight provides footerHeightDp,
                         ) {
-                            Box(Modifier.fillMaxSize().dsMaterialSource(visible = true)) {
+                            Box(Modifier.fillMaxSize().dsFocusOverlayLayer(focusOverlayMotion.takeIf { focusOverlayBodyEnabled }, DsFocusOverlayLayer.BODY).dsMaterialSource(visible = true)) {
                                 DsClearMaterialBackdrop {
                                     content()
                                 }
@@ -144,6 +156,7 @@ fun DsPageFrame(
                         Box(
                             Modifier
                                 .fillMaxWidth()
+                                .dsFocusOverlayLayer(focusOverlayMotion, DsFocusOverlayLayer.TOP_BAR)
                                 .dsTopEdgeMaterial(base = containerColor, backdrop = true)
                                 .windowInsetsPadding(insets.only(WindowInsetsSides.Top))
                         ) {
@@ -152,13 +165,14 @@ fun DsPageFrame(
                             }
                         }
                     }
-                    Box(Modifier.weight(1f).fillMaxWidth().dsMaterialSource(visible = true)) {
+                    Box(Modifier.weight(1f).fillMaxWidth().dsFocusOverlayLayer(focusOverlayMotion.takeIf { focusOverlayBodyEnabled }, DsFocusOverlayLayer.BODY).dsMaterialSource(visible = true)) {
                         DsClearMaterialBackdrop {
                             content()
                         }
                     }
                     DsClearMaterialBackdrop {
-                        footer?.invoke()
+                        if (focusOverlayMotion == null) footer?.invoke()
+                        else if (footer != null) Box(Modifier.dsFocusOverlayLayer(focusOverlayMotion, DsFocusOverlayLayer.BOTTOM_DOCK)) { footer() }
                     }
                 }
             }
