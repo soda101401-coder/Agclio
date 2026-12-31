@@ -1270,6 +1270,7 @@ class RustAgentChatBackend(
             if (nativeAccepted.compareAndSet(false, true)) {
                 localDelivery.finish(submissionTxnId, MessageDeliveryFeedback.Accepted)
                 if (provider == ProviderId.AGY) lastSnapshot.value?.let { localDelivery.reconcileAgy(it, currentConversation.value) }
+                if (provider == ProviderId.ACP) lastSnapshot.value?.let { localDelivery.reconcileAgyAcp(it, currentConversation.value) }
                 releasePendingCopies()
                 onNativeAccepted()
             }
@@ -1537,7 +1538,7 @@ class RustAgentChatBackend(
                         else turnConfigParams(turnModel))
                         .withDraftNativeControls(controlsToSend).withNativeDeliveryId(provider, echoId)
                         .withHostResources().withComposer(sendingFirstTurn)
-                        .let { params -> if (expectedTurnId == null || provider != ProviderId.CODEX || deliveryMode != "steer") params
+                        .let { params -> if (expectedTurnId == null || provider !in setOf(ProviderId.CODEX, ProviderId.ACP) || deliveryMode != "steer") params
                             else JsonObject(params + ("expectedTurnId" to JsonPrimitive(expectedTurnId))) }
                         .let { params -> if (voiceTxnId == null) params else JsonObject(params + ("agclioVoiceTxn" to JsonPrimitive(voiceTxnId))) },
                     clientTxnId = clientTxnId,
@@ -2348,6 +2349,7 @@ class RustAgentChatBackend(
         val isFreshScope = previous == null || !sameApprovalScope
         lastSnapshot.value = snap
         if (provider == ProviderId.AGY) localDelivery.reconcileAgy(snap, currentConversation.value)
+        if (provider == ProviderId.ACP) localDelivery.reconcileAgyAcp(snap, currentConversation.value)
         observePromotedControls(snap)
         val turnSettledToIdle = previous?.runState?.phase != snap.runState.phase && snap.runState.phase == RunPhase.IDLE
         if(previous?.key!=snap.key || previous.canonicalMeta.runtimeId!=snap.canonicalMeta.runtimeId || previous.bridgeEpoch!=snap.bridgeEpoch || turnSettledToIdle) {

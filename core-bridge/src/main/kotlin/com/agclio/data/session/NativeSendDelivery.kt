@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /** One in-memory visual row per local send intent; not a transcript, retry queue or receipt. */
 internal class NativeSendDelivery(private val current: (RustAgentChatBackend.Route) -> Boolean) {
@@ -85,7 +86,7 @@ internal class NativeSendDelivery(private val current: (RustAgentChatBackend.Rou
                     deliveryFeedback = feedback,
                     supplementDelivery = if (!row.message.isSupplement) row.message.supplementDelivery else when (feedback) {
                         MessageDeliveryFeedback.Pending -> com.agclio.domain.model.SupplementDelivery.SENDING
-                        MessageDeliveryFeedback.Accepted -> if (row.origin.toProviderId() == ProviderId.AGY)
+                        MessageDeliveryFeedback.Accepted -> if (row.origin.toProviderId() == ProviderId.AGY || row.origin.acpProvider == "agy")
                             com.agclio.domain.model.SupplementDelivery.UNCONFIRMED
                         else com.agclio.domain.model.SupplementDelivery.WAITING_FOR_AGENT
                         MessageDeliveryFeedback.Echoed -> null
@@ -106,6 +107,26 @@ internal class NativeSendDelivery(private val current: (RustAgentChatBackend.Rou
                 row.message.deliveryFeedback != MessageDeliveryFeedback.Accepted) row
             else row.copy(message = row.message.copy(supplementDelivery =
                 snapshot.agySupplementDelivery(owner, id)))
+        } }
+    }
+
+    /** The exact native prompt RPC, not the optimistic UI row, owns completion. */
+    fun reconcileAgyAcp(snapshot: SessionSnapshot, conversation: Conversation?) {
+        if (conversation?.acpProvider != "agy" || conversation.id != snapshot.key.conversationId ||
+            snapshot.key.provider != ProviderId.ACP) return
+        val ext = snapshot.nativeExt as? JsonObject ?: return
+        val execution = (ext["executionId"] as? JsonPrimitive)?.contentOrNull ?: return
+        val receipts = ext["acpSteerReceipts"] as? JsonObject ?: return
+        rows.update { all -> all.mapValues { (txn, row) ->
+            val receipt = receipts[txn] as? JsonObject
+            val reason = (receipt?.get("stopReason") as? JsonPrimitive)?.contentOrNull
+            if (row.origin.acpProvider != "agy" || !row.message.isSupplement ||
+                !current(row.route) || !row.hasOwner(conversation) ||
+                row.route.profile.removePrefix("shared:") != snapshot.key.profile.removePrefix("shared:") ||
+                row.message.deliveryFeedback != MessageDeliveryFeedback.Accepted ||
+                (receipt?.get("executionId") as? JsonPrimitive)?.contentOrNull != execution || reason == null) row
+            else row.copy(message = row.message.copy(supplementDelivery = if (reason == "end_turn") null
+                else com.agclio.domain.model.SupplementDelivery.UNCONFIRMED))
         } }
     }
 

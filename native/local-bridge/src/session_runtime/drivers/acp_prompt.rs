@@ -17,10 +17,12 @@ impl AcpDriver {
         params: Value,
         timeout_ms: Option<u64>,
     ) -> Result<Value, DriverError> {
-        if params["steer"] == true || params["deliveryMode"].as_str() == Some("steer") {
-            return self
-                .run_prompt(ctx, key, input, attachments, params, timeout_ms, None, None)
-                .await;
+        let steering = params["steer"] == true || params["deliveryMode"].as_str() == Some("steer");
+        let exec = params["executionId"].as_str().or(ctx.instance_id.as_deref());
+        let prompt_steering = steering && self.require_host()?.native_prompt_steering(
+            &ctx.profile, &key.conversation_id, exec);
+        if steering && !prompt_steering {
+            return self.run_prompt(ctx, key, input, attachments, params, timeout_ms, None, None).await;
         }
         let driver = self.clone();
         let ctx = ctx.clone();
@@ -32,13 +34,17 @@ impl AcpDriver {
         // Keep the native write proof even when this HTTP caller disconnects.
         tokio::spawn(async move {
             if wire_receipt.await.is_ok() {
-                published_driver.note_adopted_draft_written(&published_key);
+                if !steering { published_driver.note_adopted_draft_written(&published_key); }
                 let _ = published.send(());
             }
         });
-        let turn_id = params["clientTxnId"].as_str().filter(|id| !id.is_empty())
-            .map(|id| format!("acp-prompt-client-{id}"))
-            .unwrap_or_else(|| format!("acp-prompt-{}", NEXT_TURN.fetch_add(1, Ordering::Relaxed)));
+        let turn_id = if prompt_steering {
+            self.active_steer_turn(&key, &params)?
+        } else {
+            params["clientTxnId"].as_str().filter(|id| !id.is_empty())
+                .map(|id| format!("acp-prompt-client-{id}"))
+                .unwrap_or_else(|| format!("acp-prompt-{}", NEXT_TURN.fetch_add(1, Ordering::Relaxed)))
+        };
         let admitted_id=turn_id.clone();
         let mut turn = tokio::spawn(async move {
             driver
@@ -55,9 +61,40 @@ impl AcpDriver {
         });
         tokio::select! {
             biased;
-            Ok(()) = &mut receipt => Ok(json!({"written": true,"turnId":turn_id})),
+            Ok(()) = &mut receipt => Ok(if prompt_steering { json!({"written": true,"turnId":turn_id,"steering":true}) }
+                else { json!({"written": true,"turnId":turn_id}) }),
             result = &mut turn => result.map_err(|err| DriverError::internal(err.to_string()))?,
         }
+    }
+
+    fn active_steer_turn(&self, key: &SessionKey, params: &Value) -> Result<String, DriverError> {
+        let turn = self.store.inspect_snapshot(key, |s| {
+            matches!(s.run_state.phase, RunPhase::Running | RunPhase::WaitingApproval)
+                .then(|| s.run_state.active_turn_id.clone()).flatten()
+        }).flatten().ok_or_else(|| DriverError::conflict("ACP has no active prompt to steer"))?;
+        if params.get("expectedTurnId").is_some_and(|id| id.as_str() != Some(turn.as_str())) {
+            return Err(DriverError::conflict("ACP steering target turn changed before dispatch"));
+        }
+        Ok(turn)
+    }
+
+    fn record_steer_result(&self, key: &SessionKey, execution: &str, turn: &str, transaction: &str, reason: &str) {
+        let now = crate::session_runtime::types::now_ms();
+        let mut patch = serde_json::Map::new();
+        if let Some(mut receipts) = self.store.inspect_snapshot(key, |s| {
+            s.native_ext["acpSteerReceipts"].as_object().map(|rows| rows.iter().filter(|(id, _)| *id != transaction)
+                .map(|(id, row)| (id.clone(), row["atMs"].as_u64().unwrap_or(0))).collect::<Vec<_>>())
+        }).flatten() {
+            receipts.sort_by_key(|(_, at)| *at);
+            for (id, _) in receipts.iter().take(receipts.len().saturating_sub(63)) {
+                patch.insert(id.clone(), Value::Null);
+            }
+        }
+        patch.insert(transaction.to_owned(), json!({"executionId":execution,
+            "turnId":turn,"stopReason":reason,"atMs":now}));
+        self.store.apply_delta_if(key, SessionDelta::NativeExtPatched {
+            patch: json!({"acpSteerReceipts":patch}),
+        }, |snap| snap.is_some_and(|s| s.native_ext["executionId"].as_str()==Some(execution)));
     }
 
     pub(super) async fn run_prompt(
@@ -81,6 +118,33 @@ impl AcpDriver {
             .as_str()
             .or(ctx.instance_id.as_deref());
         if params["steer"] == true || params["deliveryMode"].as_str() == Some("steer") {
+            if host.native_prompt_steering(&ctx.profile, &key.conversation_id, exec_hint) {
+                let active = self.active_steer_turn(key, &params)?;
+                if admitted_id.as_ref().is_some_and(|parent| parent != &active) {
+                    return Err(DriverError::conflict("ACP steering target turn changed before dispatch"));
+                }
+                // Same logical turn and native session: a second ordinary prompt.
+                // The host keeps original usage, approvals and device lease alive.
+                let body = json!({"sessionId": key.conversation_id, "prompt": blocks});
+                return match host.rpc_steer_prompt(&ctx.profile, &key.conversation_id, exec_hint, body,
+                    dur, written, &active).await {
+                    Ok((execution, result)) => {
+                        // The write acknowledgement is not delivery completion. Record the
+                        // *actual* independent prompt response against its caller's transaction.
+                        if let Some((transaction, reason)) = params["clientTxnId"].as_str()
+                            .zip(result["stopReason"].as_str()).filter(|(id, reason)| !id.is_empty() && !reason.is_empty()) {
+                            self.record_steer_result(key, &execution, &active, transaction, reason);
+                        }
+                        Ok(result)
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::InvalidInput =>
+                        Err(DriverError::conflict(error.to_string())),
+                    Err(error) => Err(DriverError::internal(error.to_string())),
+                };
+            }
+            if written.is_some() || admitted_id.is_some() {
+                return Err(DriverError::conflict("ACP steering protocol owner changed before dispatch"));
+            }
             let body = json!({
                 "sessionId": key.conversation_id,
                 "prompt": blocks,

@@ -60,7 +60,13 @@ pub(super) fn supplement_evidence(provider:ProviderId,result:&Value)->NativeDisp
         ProviderId::Dsh=>result["result"]["accepted"]==true,
         ProviderId::Agy=>result["cascadeId"].is_string()&&result["clientMessageId"].is_string()&&result.get("response").is_some(),
         ProviderId::Opencode=>result.is_object(),
-        ProviderId::Acp=>true, // successful native _session/steering RPC, not a terminal prompt response
+        ProviderId::Acp=>if result["steering"]==true {
+            // AGY's ordinary prompt is concurrently written. Delivered is
+            // transport evidence, not a completed/native answer.
+            result["written"]==true && result["turnId"].as_str().is_some_and(|id|!id.is_empty())
+        } else {
+            result["stopReason"].as_str().is_none_or(|reason|reason=="end_turn")
+        },
     };
     NativeDispatchEvidence{ state:if accepted {AttemptState::Delivered}else{AttemptState::Unknown}, expected_turn:None }
 }
@@ -111,6 +117,10 @@ mod tests {
         assert_eq!(supplement_evidence(ProviderId::Codex,&json!({})).state,AttemptState::Unknown);
         assert_eq!(supplement_evidence(ProviderId::Claude,&json!({"written":false})).state,AttemptState::Unknown);
         assert_eq!(supplement_evidence(ProviderId::Dsh,&json!({"result":{"accepted":true}})).state,AttemptState::Delivered);
+        assert_eq!(supplement_evidence(ProviderId::Acp,&json!({"steering":true,"written":true,"turnId":"same"})).state,AttemptState::Delivered);
+        assert_eq!(supplement_evidence(ProviderId::Acp,&json!({"steering":true,"written":false,"turnId":"same"})).state,AttemptState::Unknown);
+        assert_eq!(supplement_evidence(ProviderId::Acp,&json!({"steering":true,"written":true})).state,AttemptState::Unknown);
+        assert_eq!(supplement_evidence(ProviderId::Acp,&json!({"stopReason":"cancelled"})).state,AttemptState::Unknown);
     }
     #[test]
     fn actual_native_receipts_do_not_turn_pipe_writes_into_completion() {

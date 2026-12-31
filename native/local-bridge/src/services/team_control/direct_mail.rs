@@ -114,7 +114,10 @@ fn accepted(provider:ProviderId,mode:DeliveryMode,result:&Value)->bool{
         ProviderId::Dsh=>result["requestId"].is_string()&&result.get("result").is_some(),
         ProviderId::Agy=>result["cascadeId"].is_string()&&result["clientMessageId"].is_string()&&result.get("response").is_some(),
         ProviderId::Opencode=>result.is_object(),
-        ProviderId::Acp=>if mode==DeliveryMode::Steer{true}else{result["written"]==true||result["stopReason"].is_string()},
+        ProviderId::Acp=>if mode==DeliveryMode::Steer {
+            if result["steering"]==true { result["written"]==true && result["turnId"].as_str().is_some_and(|id|!id.is_empty()) }
+            else { result["stopReason"].as_str().is_none_or(|reason| reason=="end_turn") }
+        }else{result["written"]==true||result["stopReason"].is_string()},
     }
 }
 
@@ -129,7 +132,11 @@ async fn deliver_claimed(plane:&TeamControlPlane,target:&Target,msg:&MailboxMess
     let Some(ctx)=context_for(owner) else{return DeliveryResult::NotDispatched;};
     let Some((input,params))=wire_request(target,msg.effective_mode,&msg.body,&msg.message_id) else{return DeliveryResult::NotDispatched;};
     let Ok(driver)=runtime.driver(owner.provider) else{return DeliveryResult::NotDispatched;};
-    let _guard=runtime.lock_session(&key).await;
+    // Primary ACP Team sends hold the session lock to the terminal response.
+    // An admitted steer is independently scoped to that exact native turn.
+    let _guard=if owner.provider==ProviderId::Acp && msg.effective_mode==DeliveryMode::Steer {
+        None
+    } else { Some(runtime.lock_session(&key).await) };
     // The durable claim and its exact target still own delivery at dispatch.
     let owned={
         let inner=plane.inner.lock().unwrap_or_else(|e|e.into_inner());

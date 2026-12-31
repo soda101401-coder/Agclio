@@ -1,6 +1,6 @@
 use super::{AsyncWriteExt, Host, LiveChannel, RpcId, Value, io, oneshot, timeout};
 use crate::protocols::acp::encode_request;
-use std::{sync::atomic::Ordering, time::Duration};
+use std::{sync::{Arc, Mutex, atomic::Ordering}, time::Duration};
 use tokio::io::AsyncWrite;
 
 pub(super) struct StdinFrame {
@@ -62,6 +62,58 @@ impl Drop for PendingRpc<'_> {
     }
 }
 
+// AGY's native concurrent session/prompt requests share a logical turn.
+// Track their RPC lifetime on the existing stdio channel, not as new sessions.
+pub(super) struct PromptBatch {
+    turn_id: String,
+    state: Mutex<(bool, usize)>, // primary response seen, outstanding steers
+    settled: tokio::sync::Notify,
+}
+impl PromptBatch {
+    fn new(turn_id: &str) -> Self {
+        Self { turn_id: turn_id.to_owned(), state: Mutex::new((false, 0)), settled: Default::default() }
+    }
+    fn admit(self: &Arc<Self>, turn_id: &str) -> io::Result<SteerPrompt> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.0 || self.turn_id != turn_id {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "ACP active prompt changed"));
+        }
+        state.1 += 1;
+        Ok(SteerPrompt(self.clone()))
+    }
+    async fn close_and_wait(&self) {
+        {
+            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            state.0 = true;
+            if state.1 == 0 { return; }
+        }
+        // Only the primary request waits; notify_one retains a permit when the
+        // final steer settles before the waiter registers.
+        self.settled.notified().await;
+    }
+}
+struct SteerPrompt(Arc<PromptBatch>);
+impl Drop for SteerPrompt {
+    fn drop(&mut self) {
+        let mut state = self.0.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.1 -= 1;
+        if state.0 && state.1 == 0 { self.0.settled.notify_one(); }
+    }
+}
+struct PrimaryPrompt<'a> {
+    channel: &'a LiveChannel,
+    session: String,
+    batch: Arc<PromptBatch>,
+}
+impl Drop for PrimaryPrompt<'_> {
+    fn drop(&mut self) {
+        let mut batches = self.channel.prompt_batches.lock().unwrap_or_else(|e| e.into_inner());
+        if batches.get(&self.session).is_some_and(|current| Arc::ptr_eq(current, &self.batch)) {
+            batches.remove(&self.session);
+        }
+    }
+}
+
 impl Host {
     pub(crate) async fn rpc_request(
         &self,
@@ -96,7 +148,26 @@ impl Host {
         written: Option<oneshot::Sender<()>>,
         turn_id: Option<&str>,
     ) -> io::Result<(String, Value)> {
+        self.rpc_request_inner(profile, session_id, execution_id, method, params, timeout_dur,
+            written, turn_id, None).await
+    }
+
+    pub(crate) async fn rpc_steer_prompt(
+        &self, profile: &str, session_id: &str, execution_id: Option<&str>,
+        params: Value, timeout_dur: Duration, written: Option<oneshot::Sender<()>>, parent_turn: &str,
+    ) -> io::Result<(String, Value)> {
+        self.rpc_request_inner(profile, Some(session_id), execution_id, "session/prompt", params,
+            timeout_dur, written, None, Some(parent_turn)).await
+    }
+
+    async fn rpc_request_inner(
+        &self, profile: &str, session_id: Option<&str>, execution_id: Option<&str>, method: &str,
+        params: Value, timeout_dur: Duration, written: Option<oneshot::Sender<()>>,
+        turn_id: Option<&str>, steer_parent: Option<&str>,
+    ) -> io::Result<(String, Value)> {
         let channel = self.resolve_channel(profile, session_id, execution_id)?;
+        let native_prompt_steering = session_id.is_some_and(|session|
+            self.native_prompt_steering(profile, session, Some(&channel.execution_id)));
         let id_num = self.next_rpc_id.fetch_add(1, Ordering::Relaxed);
         let rpc_id = RpcId::Number(id_num);
         let line = serde_json::to_string(&encode_request(id_num, method, params))
@@ -113,8 +184,37 @@ impl Host {
         };
         // Scope admission to the actual session/prompt write, not queueing or
         // an optimistic UI state. Drop revokes even when the RPC times out.
-        let _phone_turn = {
+        let (_phone_turn, primary, _steer) = {
             let _flow = channel.approval_flow.lock().unwrap_or_else(|e| e.into_inner());
+            let active = |session: &str, turn: &str| {
+                super::SessionKey::validated(profile, super::ProviderId::Acp, session).ok()
+                    .and_then(|key| self.session_store.read().unwrap_or_else(|e| e.into_inner()).as_ref()?
+                        .inspect_snapshot(&key, |s| s.native_ext["executionId"].as_str() == Some(channel.execution_id.as_str()) &&
+                            s.run_state.active_turn_id.as_deref() == Some(turn) &&
+                            matches!(s.run_state.phase, crate::session_runtime::types::RunPhase::Running |
+                                crate::session_runtime::types::RunPhase::WaitingApproval))).unwrap_or(false)
+            };
+            let mut primary = None;
+            let mut steer = None;
+            if let Some(parent) = steer_parent {
+                let session = session_id.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "ACP steer requires session"))?;
+                if !native_prompt_steering || !active(session, parent) {
+                    return Err(io::Error::new(io::ErrorKind::InvalidInput, "ACP active prompt changed"));
+                }
+                let batch = channel.prompt_batches.lock().unwrap_or_else(|e| e.into_inner()).get(session).cloned()
+                    .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "ACP primary prompt not written"))?;
+                steer = Some(batch.admit(parent)?);
+            } else if native_prompt_steering && method == "session/prompt" {
+                if let Some((session, turn_id)) = session_id.zip(turn_id).filter(|(session, turn)| active(session, turn)) {
+                    let batch = Arc::new(PromptBatch::new(turn_id));
+                    let mut batches = channel.prompt_batches.lock().unwrap_or_else(|e| e.into_inner());
+                    if batches.contains_key(session) {
+                        return Err(io::Error::new(io::ErrorKind::InvalidInput, "ACP primary prompt is still active"));
+                    }
+                    batches.insert(session.to_owned(), batch.clone());
+                    primary = Some(PrimaryPrompt { channel: &channel, session: session.to_owned(), batch });
+                }
+            }
             let turn = if method == "session/prompt" {
                 session_id.zip(turn_id).and_then(|(session, turn)| {
                     let key = super::SessionKey::validated(profile, super::ProviderId::Acp, session).ok()?;
@@ -127,9 +227,15 @@ impl Host {
             } else { None };
             let phone = turn.as_ref().map(|scope| scope.start());
             channel.queue_stdin(StdinFrame { line, written, phone })?;
-            turn
+            (turn, primary, steer)
         };
-        let outcome = match timeout(timeout_dur, rx).await {
+        let native_outcome = timeout(timeout_dur, rx).await;
+        // Keep the original turn's usage/phone/approval lifetime until all
+        // ordinary steering prompt RPCs actually settle, regardless of reply order.
+        if let Some(primary) = &primary {
+            primary.batch.close_and_wait().await;
+        }
+        let outcome = match native_outcome {
             Ok(Ok(outcome)) => outcome,
             Ok(Err(_)) => {
                 return Err(io::Error::new(

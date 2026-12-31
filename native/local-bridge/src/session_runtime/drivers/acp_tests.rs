@@ -1046,6 +1046,86 @@ async fn advertised_acp_composer_steering_uses_native_extension_and_keeps_turn()
 }
 
 #[tokio::test]
+async fn agy_standard_prompt_steering_writes_immediately_and_preserves_primary_until_all_replies() {
+    let store = SessionStore::new();
+    let (_tx, rx) = watch::channel(false);
+    let host = acp_host::Host::new(PathBuf::from("runtime-core"), rx);
+    host.attach_session_store(store.clone());
+    let owner = "agy-native";
+    let mut wire = host.attach_test_native_channel(owner, "work", Some("session"),
+        crate::session_runtime::provider_capabilities::acp());
+    host.enable_prompt_steering_for_test("work", owner);
+    let driver = AcpDriver::with_host(host.clone(), store.clone());
+    let ctx = DriverContext { profile: "work".into(), instance_id: Some(owner.into()), ..Default::default() };
+    let key = SessionKey::validated("work", ProviderId::Acp, "session").unwrap();
+    store.apply_delta(&key, SessionDelta::NativeExtPatched { patch: json!({"executionId": owner}) });
+    let (initial, first) = tokio::join!(
+        driver.submit_turn(&ctx, &key, json!("first"), vec![], json!({"clientTxnId":"first"}), Some(5000)),
+        wire.recv(),
+    );
+    let first = serde_json::from_str::<Value>(&first.unwrap()).unwrap();
+    let initial = initial.unwrap();
+    assert_eq!(first["method"], "session/prompt");
+    let turn = initial["turnId"].as_str().unwrap();
+    let (steered, second) = tokio::join!(
+        driver.submit_turn(&ctx, &key, json!("supplement"), vec![],
+            json!({"deliveryMode":"steer","clientTxnId":"second","expectedTurnId":turn}), Some(5000)),
+        wire.recv(),
+    );
+    let second = serde_json::from_str::<Value>(&second.unwrap()).unwrap();
+    assert_eq!(second["method"], "session/prompt");
+    assert_eq!(second["params"]["sessionId"], first["params"]["sessionId"]);
+    assert_eq!(second["params"]["prompt"][0]["text"], "supplement");
+    assert_eq!(steered.unwrap(), json!({"written":true,"turnId":turn,"steering":true}));
+    let snapshot = store.snapshot(&key).unwrap();
+    assert_eq!(snapshot.run_state.active_turn_id.as_deref(), Some(turn));
+    // Native text is visible before either RPC completes. A second user
+    // correction can also be written while the earlier supplement runs.
+    assert!(host.inject_stdout_for_test(owner, "work", &json!({
+        "jsonrpc":"2.0","method":"session/update","params":{"sessionId":"session",
+            "update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Acknowledged the correction."}}}
+    }).to_string()));
+    let live = store.snapshot(&key).unwrap();
+    assert_eq!(live.run_state.active_turn_id.as_deref(), Some(turn));
+    assert!(live.messages.iter().any(|message| message.role=="assistant" && message.text=="Acknowledged the correction."));
+    let (third_ack, third) = tokio::join!(
+        driver.submit_turn(&ctx, &key, json!("new correction"), vec![],
+            json!({"deliveryMode":"steer","clientTxnId":"third","expectedTurnId":turn}), Some(5000)),
+        wire.recv(),
+    );
+    let third = serde_json::from_str::<Value>(&third.unwrap()).unwrap();
+    assert_eq!(third["method"], "session/prompt");
+    assert_eq!(third_ack.unwrap()["turnId"], turn);
+    let stale = driver.submit_turn(&ctx, &key, json!("stale"), vec![],
+        json!({"deliveryMode":"steer","expectedTurnId":"other"}), Some(1000)).await.unwrap_err();
+    assert_eq!(stale.outcome, Some("notDispatched"));
+    assert!(wire.try_recv().is_err());
+    // Primary response first must not close the usage/phone/session while the
+    // actual concurrent prompt has not settled.
+    host.inject_stdout_for_test(owner, "work", &json!({"jsonrpc":"2.0","id":first["id"],"result":{"stopReason":"end_turn"}}).to_string());
+    tokio::task::yield_now().await;
+    assert_eq!(store.snapshot(&key).unwrap().run_state.active_turn_id.as_deref(), Some(turn));
+    host.inject_stdout_for_test(owner, "work", &json!({"jsonrpc":"2.0","id":second["id"],"result":{"stopReason":"end_turn"}}).to_string());
+    tokio::task::yield_now().await;
+    assert_eq!(store.snapshot(&key).unwrap().run_state.active_turn_id.as_deref(), Some(turn));
+    host.inject_stdout_for_test(owner, "work", &json!({"jsonrpc":"2.0","id":third["id"],"result":{"stopReason":"end_turn"}}).to_string());
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while store.snapshot(&key).unwrap().run_state.phase != RunPhase::Idle {
+            tokio::task::yield_now().await;
+        }
+    }).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while { let ext = store.snapshot(&key).unwrap().native_ext;
+            ext["acpSteerReceipts"]["second"]["stopReason"] != "end_turn" ||
+                ext["acpSteerReceipts"]["third"]["stopReason"] != "end_turn"
+        } {
+            tokio::task::yield_now().await;
+        }
+    }).await.unwrap();
+    assert!(wire.try_recv().is_err());
+}
+
+#[tokio::test]
 async fn http_submission_acknowledges_the_write_while_the_native_prompt_is_still_running() {
     let (_shutdown, receiver) = tokio::sync::watch::channel(false);
     let host = acp_host::Host::new("/unused".into(), receiver);

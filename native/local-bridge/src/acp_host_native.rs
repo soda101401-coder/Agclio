@@ -27,6 +27,7 @@ pub(super) struct Owner {
     cwd: String,
     ready: AtomicBool,
     steering_supported: AtomicBool,
+    prompt_steering_supported: AtomicBool,
     negotiated_capabilities: std::sync::Mutex<Option<crate::session_runtime::types::ProviderCapabilities>>,
     mcp_transports:AtomicU8,
     restore_modes: AtomicU8,
@@ -202,7 +203,7 @@ async fn bind_child(host: Host, req: Bind) -> io::Result<BindReceipt> {
             provider_id,
             cwd: agent_cwd,
             ready: AtomicBool::new(false),
-            steering_supported: AtomicBool::new(false),
+            steering_supported: AtomicBool::new(false), prompt_steering_supported: AtomicBool::new(false),
             negotiated_capabilities: std::sync::Mutex::new(None), mcp_transports:AtomicU8::new(0), restore_modes:AtomicU8::new(0), auth_negotiation: Default::default(),
             stop: stop_tx,
         });
@@ -221,10 +222,13 @@ async fn bind_child(host: Host, req: Bind) -> io::Result<BindReceipt> {
         initialization: initialized.as_object().cloned().unwrap_or_default(),
     };
     let owner = channel.native.as_ref().expect("native channel");
-    let supports_steering = caps.supports_steering_extension();
+    let prompt_steering = supports_agy_prompt_steering(&owner.provider_id, &initialized);
+    let supports_steering = caps.supports_steering_extension() || prompt_steering;
     owner.steering_supported.store(supports_steering, Ordering::Relaxed);
-    *owner.negotiated_capabilities.lock().unwrap_or_else(|e| e.into_inner()) =
-        Some(caps.to_provider_capabilities());
+    owner.prompt_steering_supported.store(prompt_steering, Ordering::Relaxed);
+    let mut capabilities = caps.to_provider_capabilities();
+    capabilities.supports_steer = supports_steering;
+    *owner.negotiated_capabilities.lock().unwrap_or_else(|e| e.into_inner()) = Some(capabilities);
     owner.mcp_transports.store((caps.supports_stdio_mcp() as u8)|((caps.supports_http_mcp() as u8)<<1)|((caps.supports_sse_mcp() as u8)<<2),Ordering::Relaxed);
     *owner.auth_negotiation.lock().unwrap_or_else(|e| e.into_inner()) =
         NativeAuthNegotiation::from_initialize(&initialized, &caps);
@@ -252,6 +256,14 @@ async fn bind_child(host: Host, req: Bind) -> io::Result<BindReceipt> {
         supports_http_mcp: caps.supports_http_mcp(),
         supports_steering,
     })
+}
+
+// Official AGY ACP >=1.5.0 steers an active turn by sending another
+// ordinary session/prompt. This is not ACP's optional _session/steering extension.
+// https://github.com/google-antigravity/antigravity-cli/blob/main/CHANGELOG.md#150
+fn supports_agy_prompt_steering(provider: &str, result: &Value) -> bool {
+    provider == "agy" && result["protocolVersion"] == 1 &&
+        result["agentInfo"]["name"] == "Antigravity ACP Server"
 }
 
 async fn initialize_v1(host: &Host, profile: &str, execution_id: &str) -> io::Result<Value> {
@@ -297,6 +309,21 @@ impl Host {
         let owner = channel.native.as_ref()?;
         owner.ready.load(Ordering::Acquire)
             .then(|| owner.steering_supported.load(Ordering::Relaxed))
+    }
+
+    pub(crate) fn native_prompt_steering(&self, profile: &str, session_id: &str, execution_id: Option<&str>) -> bool {
+        self.resolve_channel(profile, Some(session_id), execution_id).ok()
+            .and_then(|channel| channel.native.as_ref().map(|owner|
+                owner.ready.load(Ordering::Acquire) && !*owner.stop.borrow() &&
+                owner.prompt_steering_supported.load(Ordering::Relaxed))).unwrap_or(false)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn enable_prompt_steering_for_test(&self, profile: &str, execution_id: &str) {
+        let channel = self.resolve_channel(profile, None, Some(execution_id)).unwrap();
+        let owner = channel.native.as_ref().unwrap();
+        owner.prompt_steering_supported.store(true, Ordering::Relaxed);
+        owner.steering_supported.store(true, Ordering::Relaxed);
     }
 
     pub(crate) fn channel_mcp_transports(&self,profile:&str,session:Option<&str>,execution:Option<&str>)->Option<u8>{let channel=self.resolve_channel(profile,session,execution).ok()?;let owner=channel.native.as_ref()?;if !owner.ready.load(Ordering::Acquire)||*owner.stop.borrow(){return None}Some(owner.mcp_transports.load(Ordering::Relaxed))}
@@ -346,7 +373,7 @@ impl Host {
             provider_id: "test-acp".to_owned(),
             cwd: "/repo".to_owned(),
             ready: AtomicBool::new(true),
-            steering_supported: AtomicBool::new(caps.supports_steer),
+            steering_supported: AtomicBool::new(caps.supports_steer), prompt_steering_supported: AtomicBool::new(false),
             negotiated_capabilities: std::sync::Mutex::new(Some(caps)), mcp_transports:AtomicU8::new(0), restore_modes:AtomicU8::new(0), auth_negotiation: Default::default(),
             stop: stop_tx,
         });
@@ -551,7 +578,7 @@ impl Host {
         let mut channel = LiveChannel::new(execution.to_owned(), profile.to_owned(), tx);
         channel.native = Some(Owner {
             runtime_id: runtime_id.to_owned(), provider_id: provider_id.to_owned(),
-            cwd: cwd.to_owned(), ready: AtomicBool::new(true), steering_supported: AtomicBool::new(false),
+            cwd: cwd.to_owned(), ready: AtomicBool::new(true), steering_supported: AtomicBool::new(false), prompt_steering_supported: AtomicBool::new(false),
             negotiated_capabilities: std::sync::Mutex::new(None), mcp_transports:AtomicU8::new(0), restore_modes:AtomicU8::new(0), auth_negotiation: Default::default(), stop,
         });
         self.channels.lock().unwrap().insert(execution.to_owned(), Arc::new(channel));
@@ -587,6 +614,15 @@ mod tests {
     }
 
     #[test]
+    fn official_agy_167_negotiates_standard_prompt_steering_not_optional_extension() {
+        let response = json!({"protocolVersion":1,"agentInfo":{"name":"Antigravity ACP Server","version":"1.6.7"},
+            "agentCapabilities":{"auth":{"logout":{}},"mcpCapabilities":{"http":true}}});
+        assert!(supports_agy_prompt_steering("agy", &response));
+        assert!(!supports_agy_prompt_steering("claude", &response));
+        assert!(!supports_agy_prompt_steering("agy", &json!({"protocolVersion":1,"agentInfo":{"name":"unknown"}})));
+    }
+
+    #[test]
     fn cold_binding_disallows_other_profiles_runtimes_providers_and_workspaces() {
         let (_, shutdown) = watch::channel(false);
         let host = Host::new("/unused".into(), shutdown);
@@ -598,7 +634,7 @@ mod tests {
             provider_id: "provider-a".into(),
             cwd: "/project".into(),
             ready: AtomicBool::new(false),
-            steering_supported: AtomicBool::new(false),
+            steering_supported: AtomicBool::new(false), prompt_steering_supported: AtomicBool::new(false),
             negotiated_capabilities: std::sync::Mutex::new(None), mcp_transports:AtomicU8::new(0), restore_modes:AtomicU8::new(0), auth_negotiation: Default::default(),
             stop,
         });

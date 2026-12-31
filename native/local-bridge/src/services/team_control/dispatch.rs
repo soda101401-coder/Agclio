@@ -66,7 +66,7 @@ pub(super) async fn handle_dispatch(
         params["deliveryMode"]=="steer" || params["teamDeliveryMode"]=="steer" ||
         params["mode"]=="steer" || params["steer"]==true || params["isSupplement"]==true);
     // ACP prompt RPC holds the normal lock until the terminal response. The
-    // native steering extension is independently scoped to its active execution.
+    // native steering operation is independently scoped to its active execution.
     let _guard=if matches!(&req.action,DispatchAction::Send{..}) && !(is_supplement&&key.provider==ProviderId::Acp){Some(runtime.lock_session(&key).await)}else{None};
     let mut ctx=match driver.pin_dispatch_owner(&ctx,&key).await {Ok(pinned)=>pinned,Err(err)=>return err_response(err)};
     ctx.team_dispatch=true;
@@ -106,7 +106,15 @@ pub(super) async fn handle_dispatch(
                             }
                         }
                     }else{None};
-                    let result=driver.send_turn(&ctx,&key,native_input.unwrap_or(input),attachments,params,timeout_ms).await;
+                    // Ordinary ACP prompts supply the final stopReason. A supplement
+                    // uses the existing submit receipt so AGY's concurrent session/prompt
+                    // does not hold the Dot supplement mutex until the original work ends.
+                    let body=native_input.unwrap_or(input);
+                    let result=if is_supplement && key.provider==ProviderId::Acp {
+                        driver.submit_turn(&ctx,&key,body,attachments,params,timeout_ms).await
+                    } else {
+                        driver.send_turn(&ctx,&key,body,attachments,params,timeout_ms).await
+                    };
                     if let (Some(reference),Some(binding),Ok(receipt))=(req.group_attempt.as_ref(),group_binding.as_ref(),&result){
                         let evidence=if is_supplement {super::group_native_receipt::supplement_evidence(key.provider,receipt)} else {super::group_native_receipt::evidence(key.provider,receipt)};
                         if let Err(error)=super::dot_store::record_native_group(&plane,reference,binding,evidence).await{

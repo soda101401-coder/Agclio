@@ -85,6 +85,7 @@ struct LiveChannel {
     stdin_tx: mpsc::Sender<StdinFrame>,
     native: Option<native::Owner>,
     approval_flow: std::sync::Mutex<()>,
+    prompt_batches: std::sync::Mutex<HashMap<String, Arc<rpc::PromptBatch>>>,
     phone_sessions: std::sync::Mutex<HashMap<String, Arc<phone::BoundPhone>>>,
     pending: std::sync::Mutex<HashMap<RpcId, oneshot::Sender<Result<Value, Value>>>>,
     // A route can arrive before a setup RPC succeeds. Only acknowledged setup is reusable.
@@ -93,7 +94,7 @@ struct LiveChannel {
 
 impl LiveChannel {
     fn new(execution_id: String, profile: String, stdin_tx: mpsc::Sender<StdinFrame>) -> Self {
-        Self { execution_id, profile, stdin_tx, native: None, approval_flow: std::sync::Mutex::new(()), phone_sessions: Default::default(), pending: std::sync::Mutex::new(HashMap::new()), setup_receipts: Default::default() }
+        Self { execution_id, profile, stdin_tx, native: None, approval_flow: std::sync::Mutex::new(()), prompt_batches: Default::default(), phone_sessions: Default::default(), pending: std::sync::Mutex::new(HashMap::new()), setup_receipts: Default::default() }
     }
 
     pub(super) fn try_send_stdin(&self, line: String) -> io::Result<()> {
