@@ -1,5 +1,8 @@
 package com.agclio.ui.webpreview
 
+import android.view.View
+import android.widget.FrameLayout
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
@@ -13,11 +16,14 @@ import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
 import com.agclio.core.resources.R
 import com.agclio.ui.components.InteractiveUiView
+import com.agclio.ui.components.PreviewWebView
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -44,23 +50,46 @@ class LivePreviewFullscreenRevisionTest {
             }
         }
         fun closeNodeId() = compose.onNodeWithContentDescription(closeLabel).fetchSemanticsNode().id
+        lateinit var root: View
+        lateinit var page: PreviewWebView
+        lateinit var inlineHost: FrameLayout
+        lateinit var fullHost: FrameLayout
+        fun assertEmptyFullscreenHost() = compose.runOnIdle {
+            assertTrue(fullHost.isAttachedToWindow)
+            assertEquals(0, fullHost.childCount)
+            assertTrue(inlineHost.isAttachedToWindow)
+        }
+        fun assertRestoredFullscreenHost() {
+            compose.waitUntil(timeoutMillis = 12_000) { compose.runOnIdle { page.parent === fullHost && page.documentVisible } }
+            compose.runOnIdle { assertSame(page, fullHost.getChildAt(0)) }
+        }
         try {
             file.writeText(document("Initial report"))
             compose.setContent {
+                root = LocalView.current
                 InteractiveUiView(htmlCode = "", title = file.name, filePath = file.absolutePath)
             }
             waitForText(openLabel)
+            compose.waitUntil(timeoutMillis = 12_000) { compose.runOnIdle { firstPreview(root)?.documentVisible == true } }
+            compose.runOnIdle {
+                page = checkNotNull(firstPreview(root))
+                inlineHost = page.parent as FrameLayout
+            }
             compose.onNodeWithText(openLabel).performClick()
             compose.onNodeWithContentDescription(closeLabel).assertExists()
             val originalCloseNode = closeNodeId()
+            compose.waitUntil(timeoutMillis = 12_000) { compose.runOnIdle { page.parent !== inlineHost && page.isAttachedToWindow } }
+            compose.runOnIdle { fullHost = page.parent as FrameLayout }
 
             RandomAccessFile(file, "rw").use { it.setLength(0) }
             waitForText(loadingLabel, inDialog = true)
             assertEquals(originalCloseNode, closeNodeId())
             compose.onNodeWithContentDescription(downloadLabel).assertIsNotEnabled()
+            assertEmptyFullscreenHost()
 
             file.writeText(document("Updated report"))
             waitForText("Updated report", inDialog = true)
+            assertRestoredFullscreenHost()
             // Wait for the current document's title/action in fullscreen, not the inline card.
             assertEquals(originalCloseNode, closeNodeId())
 
@@ -68,10 +97,12 @@ class LivePreviewFullscreenRevisionTest {
             waitForText(missingLabel, inDialog = true)
             assertEquals(originalCloseNode, closeNodeId())
             compose.onNodeWithContentDescription(downloadLabel).assertIsNotEnabled()
+            assertEmptyFullscreenHost()
 
             val temp = File(directory, "new.tmp").apply { writeText(document("Final report")) }
             Files.move(temp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
             waitForText("Final report", inDialog = true)
+            assertRestoredFullscreenHost()
             assertEquals(originalCloseNode, closeNodeId())
 
             // Closing during the next incomplete write must be final; a late file revision

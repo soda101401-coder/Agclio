@@ -7,7 +7,6 @@ import com.agclio.ui.designsystem.DsSlidingSelector
 import com.agclio.ui.designsystem.DsTopBarSelector
 import androidx.compose.ui.res.stringResource
 import android.annotation.SuppressLint
-import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -18,7 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import com.agclio.theme.*
 
 /**
@@ -153,51 +151,45 @@ internal fun HtmlPreviewWebView(
     active: Boolean = true,
     controller: HtmlLayerEditorController? = null
 ) {
-    if (!active) {
-        Box(modifier = Modifier.fillMaxSize())
-        return
-    }
-    val previewHtml = remember(code, isDark) {
+    val previewHtml = if (active) remember(code, isDark) {
         prepareHtmlForPreview(code, isDark = isDark)
-    }
+    } else ""
     val documentKey = remember(previewHtml, reloadKey) {
         "code_preview:${previewHtml.hashCode()}:$reloadKey"
     }
     var rendererRetry by remember(documentKey) { mutableIntStateOf(0) }
     var studioSyncedKey by remember(session, fill) { mutableStateOf<String?>(null) }
     val syncToken = "$documentKey#$rendererRetry"
-    key(rendererRetry) {
-        AndroidView(
-            factory = { FrameLayout(it) },
-            update = updatePreview@{ host ->
-                val preview = session.attach(host, fill) ?: return@updatePreview
-                preview.settings.loadWithOverviewMode = true
-                preview.settings.builtInZoomControls = true
-                preview.isVerticalScrollBarEnabled = true
-                preview.isHorizontalScrollBarEnabled = true
-                controller?.attach(preview)
-                preview.onNavigationFinished = if (fill && controller != null) {
-                    {
-                        studioSyncedKey = syncToken
-                        controller.onPageFinished(preview)
-                    }
-                } else {
-                    null
-                }
-                preview.onRendererExit = {
-                    studioSyncedKey = null
-                    controller?.detach(preview)
-                    session.forgetDead(preview)
-                    if (rendererRetry == 0) rendererRetry++
-                }
-                preview.loadDocument(documentKey, "https://localhost", previewHtml)
-                if (fill && controller != null && preview.documentVisible && studioSyncedKey != syncToken) {
+    InteractivePreviewNativeHost(
+        session = session,
+        fill = fill,
+        active = active,
+        modifier = Modifier.fillMaxSize(),
+        updatePage = { preview ->
+            preview.settings.loadWithOverviewMode = true
+            preview.settings.builtInZoomControls = true
+            preview.isVerticalScrollBarEnabled = true
+            preview.isHorizontalScrollBarEnabled = true
+            controller?.attach(preview)
+            preview.onNavigationFinished = if (fill && controller != null) {
+                {
                     studioSyncedKey = syncToken
                     controller.onPageFinished(preview)
                 }
-            },
-            onRelease = session::detach,
-            modifier = Modifier.fillMaxSize()
-        )
-    }
+            } else {
+                null
+            }
+            preview.onRendererExit = {
+                studioSyncedKey = null
+                controller?.detach(preview)
+                session.forgetDead(preview)
+                if (rendererRetry == 0) rendererRetry++
+            }
+            preview.loadDocument(documentKey, "https://localhost", previewHtml)
+            if (fill && controller != null && preview.documentVisible && studioSyncedKey != syncToken) {
+                studioSyncedKey = syncToken
+                controller.onPageFinished(preview)
+            }
+        },
+    )
 }

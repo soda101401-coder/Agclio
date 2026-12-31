@@ -4,6 +4,16 @@ import android.content.Context
 import android.view.ViewGroup
 import android.view.MotionEvent
 import android.widget.FrameLayout
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
 
 /** One document and one WebView shared by the inline and fullscreen hosts. */
 internal class InteractiveWebPreviewSession(
@@ -78,5 +88,45 @@ internal class InteractiveWebPreviewSession(
         } else {
             InteractiveWebPageView(context)
         }
+    }
+}
+
+
+/**
+ * A session can move its native child between two different Compose owners. Once a
+ * slot has mounted, keep its AndroidView root in that owner until the slot really
+ * leaves composition. Inactive, offscreen and failed documents detach only the
+ * WebView child, never replace the measured holder with another layout node.
+ */
+@Composable
+internal fun InteractivePreviewNativeHost(
+    session: InteractiveWebPreviewSession,
+    fill: Boolean,
+    active: Boolean,
+    modifier: Modifier,
+    parkWhenInactive: Boolean = false,
+    updatePage: (InteractiveWebPageView) -> Unit,
+) {
+    var hasHosted by remember(session) { mutableStateOf(false) }
+    SideEffect { if (active && !hasHosted) hasHosted = true }
+    if (active || hasHosted) {
+        key(session) {
+            AndroidView(
+                factory = { PreviewWebViewHost(it) },
+                onRelease = session::detach,
+                update = { host ->
+                    if (active) {
+                        session.attach(host, fill)?.let(updatePage)
+                    } else {
+                        session.detach(host)
+                        if (parkWhenInactive) session.parkInlineIfDetached()
+                    }
+                },
+                modifier = modifier,
+            )
+        }
+    } else {
+        // No Android interop or WebView construction for a never-mounted placeholder.
+        Box(modifier)
     }
 }

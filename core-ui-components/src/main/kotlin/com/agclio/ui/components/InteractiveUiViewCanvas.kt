@@ -18,7 +18,6 @@ import com.agclio.ui.designsystem.DsHairlineDivider
 import com.agclio.ui.designsystem.DsIconButton
 import com.agclio.ui.designsystem.DsRoundedIcons
 import android.net.Uri
-import android.widget.FrameLayout
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -46,7 +45,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,7 +66,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.delay
@@ -365,11 +362,26 @@ internal fun InteractiveUiFullscreenDialog(
                 )
             }
         ) {
+            // The document and its native child may disappear while the fullscreen
+            // Compose owner remains. Keep one holder and replace only the body overlay.
+            InteractiveWebCanvas(
+                session = session,
+                html = html,
+                documentLease = documentLease,
+                baseUrl = baseUrl,
+                allowFileAccess = allowLocalFileAccess,
+                reloadKey = reloadKey,
+                isDark = isDark,
+                fill = true,
+                active = hasDocument && !showCode,
+                onError = { runtimeError = it },
+                modifier = Modifier.fillMaxSize()
+            )
             if (!hasDocument) {
                 // Keep the fullscreen native window throughout a writer's truncate/replace
                 // interval. Only replace the body, and never render/export the old revision.
                 Box(
-                    modifier = Modifier.fillMaxSize().padding(AgclioDesign.spacing.md),
+                    modifier = Modifier.fillMaxSize().background(scheme.background).padding(AgclioDesign.spacing.md),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (missingMessage != null) {
@@ -391,18 +403,6 @@ internal fun InteractiveUiFullscreenDialog(
                     CodeBlock(code = rawHtml, language = "html", modifier = Modifier.fillMaxSize())
                 }
             } else {
-                InteractiveWebCanvas(
-                    session = session,
-                    html = html,
-                    documentLease = documentLease,
-                    baseUrl = baseUrl,
-                    allowFileAccess = allowLocalFileAccess,
-                    reloadKey = reloadKey,
-                    isDark = isDark,
-                    fill = true,
-                    onError = { runtimeError = it },
-                    modifier = Modifier.fillMaxSize()
-                )
                 runtimeError?.let { error ->
                     Box(Modifier.align(Alignment.TopCenter).padding(horizontal = AgclioDesign.spacing.md)) {
                         InteractiveUiRuntimeErrorBanner(error = error)
@@ -426,7 +426,8 @@ internal fun InteractiveWebCanvas(
     onError: (String) -> Unit,
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 0.dp,
-    active: Boolean = true
+    active: Boolean = true,
+    presented: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
     val kept = !fill
@@ -450,12 +451,14 @@ internal fun InteractiveWebCanvas(
         if (slot != null) cache?.setHeight(slot, clampedRaw)
     }
     // 兜底：JS 没能上报时（脚本报错、被 CSP 拦截）也要让内容可见
-    LaunchedEffect(slot, reloadKey) {
-        delay(900)
-        measured = true
+    if (presented) {
+        LaunchedEffect(slot, reloadKey) {
+            delay(900)
+            measured = true
+        }
     }
 
-    if (fill && !pageVisible && loadFailure == null) {
+    if (fill && active && !pageVisible && loadFailure == null) {
         LaunchedEffect(html, baseUrl, reloadKey, rendererRetry) {
             delay(FULLSCREEN_SLOW_LOAD_MS)
             slowLoad = !pageVisible && loadFailure == null
@@ -467,74 +470,69 @@ internal fun InteractiveWebCanvas(
 
     val window = LocalChatPreviewWindow.current?.value ?: ChatPreviewWindow.Unrestricted
     var hasMounted by remember(session) { mutableStateOf(false) }
-    val mount = active && (fill || window.mount || (window.visible && hasMounted))
+    val mount = presented && active && (fill || window.mount || (window.visible && hasMounted))
     androidx.compose.runtime.SideEffect { if (hasMounted != mount) hasMounted = mount }
-    LaunchedEffect(mount, active, window.visible) {
-        if (!mount && active && !fill && !window.visible) session.parkInlineIfDetached()
-    }
-    if (!mount) {
-        Box(modifier.fillMaxWidth().height(displayHeightDp.dp))
-        return
-    }
 
-    val error = loadFailure
-    if (error != null) {
-        Box(
-            modifier = modifier.fillMaxWidth().padding(
-                start = AgclioDesign.spacing.md,
-                end = AgclioDesign.spacing.md,
-                top = AgclioDesign.spacing.md,
-                bottom = if (fill) AgclioDesign.spacing.md else 72.dp
-            ),
-            contentAlignment = if (fill) Alignment.Center else Alignment.TopStart
-        ) {
-            InteractiveUiRuntimeErrorBanner(error)
-        }
-        return
-    }
-
+    val error = loadFailure.takeIf { mount }
     val inlineRevealAlpha by animateFloatAsState(
         targetValue = if (measured) 1f else 0f,
         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AgclioDesign.reducedMotion),
         label = "interactive_ui_reveal_alpha"
     )
-    Box(modifier = if (fill) modifier.fillMaxSize() else modifier.fillMaxWidth()) {
-        key(rendererRetry) {
-            AndroidView(
-                factory = { FrameLayout(it) },
-                onRelease = session::detach,
-                update = updatePreview@{ host ->
-                    val preview = session.attach(host, fill) ?: return@updatePreview
-                    preview.bridge.bindDocument(documentLease)
-                    preview.bridge.onHeight = if (fill) null else onHeight
-                    preview.bridge.onError = onError
-                    preview.onLoadFailure = { loadFailure = context.getString(R.string.interactive_ui_view_load_error, it) }
-                    preview.onPageVisible = if (fill && !pageVisible) ({ pageVisible = true }) else null
-                    preview.onRendererExit = {
-                        session.forgetDead(preview)
-                        if (rendererRetry == 0) rendererRetry++
-                        else {
-                            loadFailure = preview.context.getString(R.string.interactive_ui_view_renderer_error)
-                        }
+    Box(modifier = when {
+        !presented -> Modifier.size(0.dp)
+        fill -> modifier.fillMaxSize()
+        else -> modifier.fillMaxWidth()
+    }) {
+        InteractivePreviewNativeHost(
+            session = session,
+            fill = fill,
+            active = mount && error == null,
+            parkWhenInactive = active && !fill && !window.visible && !mount,
+            modifier = when {
+                !presented || error != null -> Modifier.size(0.dp)
+                fill -> Modifier.fillMaxSize()
+                else -> Modifier
+                    .fillMaxWidth()
+                    .height(displayHeightDp.dp)
+                    // 未测量前先隐藏：WebView 仍参与布局以便测量，但用户看不到那次高度跳变
+                    .graphicsLayer { alpha = inlineRevealAlpha }
+            },
+            updatePage = { preview ->
+                preview.bridge.bindDocument(documentLease)
+                preview.bridge.onHeight = if (fill) null else onHeight
+                preview.bridge.onError = onError
+                preview.onLoadFailure = { loadFailure = context.getString(R.string.interactive_ui_view_load_error, it) }
+                preview.onPageVisible = if (fill && !pageVisible) ({ pageVisible = true }) else null
+                preview.onRendererExit = {
+                    session.forgetDead(preview)
+                    if (rendererRetry == 0) rendererRetry++
+                    else {
+                        loadFailure = preview.context.getString(R.string.interactive_ui_view_renderer_error)
                     }
-                    preview.settings.allowFileAccess = allowFileAccess
-                    preview.loadDocument(documentLease, baseUrl, html)
-                    preview.setPresentation(fill, radiusPx)
-                    if (fill) pageVisible = preview.documentVisible
-                },
-                modifier = if (fill) {
-                    Modifier.fillMaxSize()
-                } else {
-                    Modifier
-                        .fillMaxWidth()
-                        .height(displayHeightDp.dp)
-                        // 未测量前先隐藏：WebView 仍参与布局以便测量，但用户看不到那次高度跳变
-                        .graphicsLayer { alpha = inlineRevealAlpha }
                 }
-            )
+                preview.settings.allowFileAccess = allowFileAccess
+                preview.loadDocument(documentLease, baseUrl, html)
+                preview.setPresentation(fill, radiusPx)
+                if (fill) pageVisible = preview.documentVisible
+            },
+        )
+
+        if (error != null) {
+            Box(
+                modifier = (if (fill) Modifier.fillMaxSize() else Modifier.fillMaxWidth()).padding(
+                    start = AgclioDesign.spacing.md,
+                    end = AgclioDesign.spacing.md,
+                    top = AgclioDesign.spacing.md,
+                    bottom = if (fill) AgclioDesign.spacing.md else 72.dp
+                ),
+                contentAlignment = if (fill) Alignment.Center else Alignment.TopStart,
+            ) {
+                InteractiveUiRuntimeErrorBanner(error)
+            }
         }
 
-        if (fill && !pageVisible) {
+        if (mount && error == null && fill && !pageVisible) {
             // A reused WebView can draw its previous navigation until commit-visible.
             // Keep it attached for rendering, but cover those stale pixels with the
             // same page surface and loading row until the current document is visible.
@@ -551,7 +549,7 @@ internal fun InteractiveWebCanvas(
             }
         }
 
-        if (isOverflowing && measured && !expandedInline) {
+        if (mount && error == null && isOverflowing && measured && !expandedInline) {
             val pillShape = RoundedCornerShape(AgclioDesign.radii.pill)
             Box(
                 modifier = Modifier

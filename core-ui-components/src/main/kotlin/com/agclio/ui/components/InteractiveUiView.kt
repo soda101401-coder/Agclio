@@ -239,26 +239,25 @@ fun InteractiveUiView(
     Column(modifier = modifier.fillMaxWidth()) {
         Box(modifier = Modifier.fillMaxWidth().clip(cardShape)) {
             val bodyState = presentation.bodyState
-            // Keep AndroidView(WebView) out of AnimatedContent/SizeTransform to avoid detached LayoutNode placement crashes in LazyColumn/fullscreen handoff.
-            // Keep the inactive inline placeholder at its measured height while fullscreen
-            // is open. Otherwise a temporary missing revision could move its lazy-list anchor.
-            when {
-                bodyState == InteractiveUiBodyState.CANVAS || isFullscreen -> {
-                    InteractiveWebCanvas(
-                        session = previewSession,
-                        html = inlineHtml,
-                        documentLease = documentLease,
-                        baseUrl = baseUrl,
-                        allowFileAccess = allowLocalFileAccess,
-                        reloadKey = documentLease.hashCode(),
-                        isDark = isDark,
-                        fill = false,
-                        active = !isFullscreen,
-                        cornerRadius = cardRadius,
-                        onError = { runtimeError = it }
-                    )
-                }
-                bodyState == InteractiveUiBodyState.MISSING -> {
+            val canvasPresented = bodyState == InteractiveUiBodyState.CANVAS || isFullscreen
+            // Keep the Compose holder at a stable call site even if its document is
+            // missing or the native child moves to the fullscreen owner.
+            InteractiveWebCanvas(
+                session = previewSession,
+                html = inlineHtml,
+                documentLease = documentLease,
+                baseUrl = baseUrl,
+                allowFileAccess = allowLocalFileAccess,
+                reloadKey = documentLease.hashCode(),
+                isDark = isDark,
+                fill = false,
+                active = bodyState == InteractiveUiBodyState.CANVAS && !isFullscreen,
+                presented = canvasPresented,
+                cornerRadius = cardRadius,
+                onError = { runtimeError = it }
+            )
+            if (!canvasPresented) when (bodyState) {
+                InteractiveUiBodyState.MISSING -> {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()

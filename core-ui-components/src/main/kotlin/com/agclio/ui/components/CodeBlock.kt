@@ -326,15 +326,17 @@ fun CodeBlock(
 
         DsHairlineDivider(color = AppColors.codeText.copy(alpha = 0.08f))
 
-        // Body Content (keep AndroidView(WebView) out of AnimatedContent)
+        // Keep the native preview slot and its Compose owner stable on fullscreen
+        // handoff and tab changes. Code mode measures the empty holder at zero size.
         val activeTab = if (isPreviewable) selectedTab else 0
-        if (activeTab == 1 && isPreviewable && previewSession != null) {
-            // Live Interactive Preview Runner
+        val previewSelected = activeTab == 1 && previewSession != null
+        if (previewSession != null) {
             Box(
-                modifier = Modifier
+                modifier = if (previewSelected) Modifier
                     .fillMaxWidth()
                     .heightIn(min = 220.dp, max = 450.dp)
                     .background(MaterialTheme.colorScheme.surface)
+                else Modifier.size(0.dp)
             ) {
                 HtmlPreviewWebView(
                     session = previewSession,
@@ -342,11 +344,12 @@ fun CodeBlock(
                     isDark = isDark,
                     reloadKey = reloadKey,
                     fill = false,
-                    active = !isFullscreen,
+                    active = previewSelected && !isFullscreen,
                     controller = layerController
                 )
             }
-        } else {
+        }
+        if (!previewSelected) {
             // Ultra-fast windowed syntax-highlighted code rendering (0.5ms layout, zero frame drops)
             val displayText = if ((!readOnly && isExpanded) || !isLongCode) cachedCode.fullText else cachedCode.previewText
             val horizontalScroll = rememberScrollState()

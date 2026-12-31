@@ -232,8 +232,8 @@ class ChatWebViewCache(context: Context) {
 }
 
 /** Compose owns this stable AndroidView root; the application owns its WebView child. */
-class PreviewWebViewHost(context: Context, webView: WebView) : FrameLayout(context) {
-    init { addView(webView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) }
+class PreviewWebViewHost(context: Context, webView: WebView? = null) : FrameLayout(context) {
+    init { webView?.let { addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) } }
 
     // The view can already have died or moved to a new host. Keep no reference to a detached child.
     fun mountedWebView(): WebView? = getChildAt(0) as? WebView
