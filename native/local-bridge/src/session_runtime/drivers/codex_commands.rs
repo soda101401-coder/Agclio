@@ -1215,6 +1215,8 @@ impl ProviderDriver for CodexDriver {
     ) -> BoxFuture<'a, Result<Value, DriverError>> {
         Box::pin(async move {
             match action {
+                crate::session_runtime::drivers::side_question::ACTION =>
+                    return self.ask_native_side_question(ctx,key,&params).await,
                 mcp_config::READ | mcp_config::UPDATE => {
                     if key.profile != ctx.profile || key.conversation_id != mcp_config::SCOPE {
                         return Err(DriverError::bad_request("Use Codex MCP configuration scope"));

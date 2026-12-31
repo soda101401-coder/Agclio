@@ -771,6 +771,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
         if (content.isBlank() && origin.attachmentIds.isEmpty()) {
             return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
         }
+        explicitSideQuestion(content)?.let { question ->
+            return submitExplicitSideQuestion(question, content, originalEditorText, origin,
+                onSubmissionStored, onUndelivered, onOutcome)
+        }
         if (!reserveAttachments(origin.attachmentIds)) {
             agentUiHooks.onErrorMessage("附件正在发送中，请稍候再试。")
             return SendMessageResult.REJECTED.also { onOutcome?.invoke(it) }
@@ -778,8 +782,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
         com.agclio.data.local.LocalAgentLifecycleSignal.commitModelSelection()
         val rawInput = originalEditorText ?: content.takeIf { origin.attachmentIds.isNotEmpty() }
         val pendingId = if (rawInput != null && (rawInput.isNotBlank() || origin.attachmentIds.isNotEmpty()) &&
-            !(origin.acpProvider == null && ((origin.agent == AgentKind.CODEX && origin.attachmentIds.isEmpty()) || origin.agent == AgentKind.AGY) && content.trim().equals("/compact", true)) &&
-            !(origin.attachmentIds.isEmpty() && origin.agent == AgentKind.AGY && (content.trim().startsWith("/btw ", true) || content.trim().startsWith("/side ", true)))) {
+            !(origin.acpProvider == null && ((origin.agent == AgentKind.CODEX && origin.attachmentIds.isEmpty()) || origin.agent == AgentKind.AGY) && content.trim().equals("/compact", true))) {
             try { draftStore.stagePending(pendingInputScope(origin, origin.conversationId ?: "new", newChatAgent.value.name), rawInput, _attachments.value.filter { it.id in origin.attachmentIds }) }
             catch (_: Exception) {
                 releaseAttachments(origin.attachmentIds)
@@ -1035,13 +1038,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), c
     internal val focusedOpenCodeFormsState: StateFlow<OpenCodeComposerFormsState> = buildFocusedOpenCodeFormsStateFlow()
     internal val agyLoginDialogState: StateFlow<AgyLoginDialogState> = buildAgyLoginDialogStateFlow()
     internal val focusedDshTrajectory: StateFlow<com.agclio.protocol.dsh.DshTrajectorySnapshot> = buildFocusedDshTrajectoryFlow()
-    internal val focusedSideQuestion: StateFlow<SideQuestionState?> = buildFocusedSideQuestionFlow()
+    internal val sideQuestion = MutableStateFlow<OwnedSideQuestion?>(null)
+    internal val focusedSideQuestion: StateFlow<SideQuestionState?> =
+        combine(sideQuestion, currentConversation) { owned, _ ->
+            owned?.takeIf { it.owner.sameSideQuestionOwner(currentSendOrigin()) }?.state
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     internal val openCodeConnectedProviders: StateFlow<List<String>> get() = openCodeBackend.connectedProviders
     internal val acpBackgroundReadinessChanges: StateFlow<Long> get() = acpBackend.backgroundReadinessChanges
 
     internal fun clearPendingAgyLoginUrl() = agyBackend.clearPendingLoginUrl()
     internal fun clearAgyLoginIssue() = agyBackend.clearAgyLoginIssue()
-    internal fun dismissSideQuestion() = agyBackend.dismissSideQuestion()
+    internal fun dismissSideQuestion() { sideQuestion.value = null }
     internal fun ensureAcpConnected(conversationId: String) = acpBackend.ensureConnected(conversationId)
     internal suspend fun signInAgyAcp(conversationId: String?): com.agclio.data.agent.acp.AgyAcpAccount {
         val account = acpBackend.signInAgy()

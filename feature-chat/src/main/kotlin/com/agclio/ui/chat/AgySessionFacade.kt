@@ -246,49 +246,17 @@ class AgySessionFacade(
 
     val queuedMessages = rustBackend.queuedMessages
 
-    private val _activeSideQuestion = MutableStateFlow<SideQuestionState?>(null)
-    val activeSideQuestion: StateFlow<SideQuestionState?> = _activeSideQuestion.asStateFlow()
-
-    fun dismissSideQuestion() { _activeSideQuestion.value = null }
-
-    fun askSideQuestion(
-        parentConversationId: String,
-        question: String,
-        workspaceUri: String? = null,
-        cloudProjectId: String? = null,
-    ) {
-        val cleanQuestion = question.trim()
-        if (parentConversationId.isBlank() || cleanQuestion.isBlank()) return
-        _activeSideQuestion.value = SideQuestionState(
-            parentConversationId = parentConversationId,
-            question = cleanQuestion,
-            isRunning = true,
-        )
-        val submitted = _activeSideQuestion.value
+    suspend fun requestSideQuestion(parentConversationId: String, question: String,
+        workspaceUri: String?, cloudProjectId: String?): Result<JsonElement> {
         val origin = RustBridgeControlStore.captureAgySessionScope()
         val runtimeId = nativeRuntimeId(parentConversationId)
         val model = rustBackend.selectedModelId.value
-        scope.launch {
-            RustBridgeControlStore.agySessionAction(origin, parentConversationId, "AskSideQuestion", buildJsonObject {
-                put("question", cleanQuestion)
-                model.takeIf { it.isNotBlank() }?.let { put("modelEnum", it) }
-                workspaceUri?.let { put("workspaceUri", it) }
-                if (cloudProjectId != null) put("cloud", true)
-            }, runtimeId).onSuccess { raw ->
-                if (_activeSideQuestion.value !== submitted) return@onSuccess
-                val receipt = raw as? JsonObject
-                val sideId = (receipt?.get("sideCascadeId") as? JsonPrimitive)?.contentOrNull
-                val accepted = receipt?.get("accepted") == JsonPrimitive(true) && !sideId.isNullOrBlank()
-                _activeSideQuestion.value = submitted?.copy(
-                    sideCascadeId = sideId, isRunning = false,
-                    error = if (accepted) null else "Side question was not accepted.",
-                )
-            }.onFailure { err ->
-                if (_activeSideQuestion.value === submitted) _activeSideQuestion.value = submitted?.copy(
-                    isRunning = false, error = err.message ?: "Side question request failed.",
-                )
-            }
-        }
+        return RustBridgeControlStore.agySessionAction(origin, parentConversationId, "AskSideQuestion", buildJsonObject {
+            put("question", question)
+            model.takeIf { it.isNotBlank() }?.let { put("modelEnum", it) }
+            workspaceUri?.let { put("workspaceUri", it) }
+            if (cloudProjectId != null) put("cloud", true)
+        }, runtimeId)
     }
     fun clearPendingLoginUrl() { _pendingLoginUrl.value = null }
     fun isPendingLoginUrlCurrent(url: String): Boolean =

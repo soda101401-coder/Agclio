@@ -1864,6 +1864,16 @@ class RustAgentChatBackend(
             .onFailure { if (it is CancellationException) throw it }
     }
 
+    suspend fun requestSideQuestion(conversationId: String, question: String): Result<JsonElement> {
+        val owner = focus?.takeIf { it.key.conversationId == conversationId && isCurrentFocus(it) }
+            ?: return Result.failure(IllegalStateException("Session focus changed"))
+        return client.nativeAction(owner.key, "side_question", buildJsonObject { put("question", question) },
+            headersForSession(owner.key), mayDispatch = { isCurrentFocus(owner) },
+            runtimeId = sessionRuntimeId(conversationId), prepareHostTransport = false)
+            .mapCatching { check(isCurrentFocus(owner)) { "Side answer owner changed" }; it }
+            .onFailure { if (it is CancellationException) throw it }
+    }
+
     suspend fun configureSession(conversationId: String, patch: JsonElement): Result<JsonElement> {
         val owner = focus?.takeIf { it.key.conversationId == conversationId && isCurrentFocus(it) }
             ?: return Result.failure(IllegalStateException("Session focus changed"))

@@ -453,6 +453,13 @@ internal fun ChatComposerArea(
     val canSendWhileRunning = liveComposerControls?.let {
         it.canSend && (it.canSteer || it.canQueue)
     } == true
+    // A typed native side question is independent of the ordinary queue/steer
+    // capability. Keep the existing button and regular send gating unchanged.
+    val sideQuestionWhileRunning = currentConv?.let {
+        it.acpProvider == null && (it.agent == AgentKind.CODEX || it.agent == AgentKind.CLAUDE) &&
+            it.id.isNotBlank() && attachments.isEmpty() && !state.isReadOnlyChat &&
+            explicitSideQuestion(inputState.text.toString())?.isNotBlank() == true
+    } == true
     val effectiveDeliveryMode = when {
         !isActivelyRunning -> null
         liveComposerControls?.canSteer == true && liveComposerControls.canQueue -> state.busyDeliveryMode
@@ -721,7 +728,7 @@ internal fun ChatComposerArea(
                 )
             }
         } else null,
-        allowQueueWhileStreaming = canSendWhileRunning,
+        allowQueueWhileStreaming = canSendWhileRunning || sideQuestionWhileRunning,
         textFieldState = inputState,
         onOpenModelSelector = { callbacks.onSetModelPopoverOpen(true) },
         isStreaming = isActivelyRunning,
@@ -736,7 +743,8 @@ internal fun ChatComposerArea(
                 !text.trimStart().startsWith("/") && !state.isDictating && effectiveDeliveryMode!="steer" &&
                 (localHostStatus !is com.agclio.data.local.LocalServerStatus.Running ||
                     !availability.isOnline || offlineRows.any{it.phase!=com.agclio.data.session.OutboxPhase.ACCEPTED})
-            if (isActivelyRunning && !canSendWhileRunning) {
+            val sideQuestion = explicitSideQuestion(text) != null
+            if (isActivelyRunning && !canSendWhileRunning && !(sideQuestion && sideQuestionWhileRunning)) {
                 AppToastHelper.showToast(
                     if (attachments.isNotEmpty()) context.getString(R.string.composer_busy_attachments)
                     else context.getString(R.string.composer_busy_reply),
@@ -745,8 +753,8 @@ internal fun ChatComposerArea(
                 return@ChatInputBar
             }
             workspaceExpanded = false
-            val appCmd = if (isClaudeChat && attachments.isEmpty()) viewModel.claudeAppCommand(text) else null
-            val codexCmd = if (isCodexChat && attachments.isEmpty()) viewModel.codexAppCommand(text) else null
+            val appCmd = if (!sideQuestion && isClaudeChat && attachments.isEmpty()) viewModel.claudeAppCommand(text) else null
+            val codexCmd = if (!sideQuestion && isCodexChat && attachments.isEmpty()) viewModel.codexAppCommand(text) else null
             if (codexCmd != null) {
                 val ok = runCatching { handleCodexCommand(codexCmd) }
                     .onFailure { err ->

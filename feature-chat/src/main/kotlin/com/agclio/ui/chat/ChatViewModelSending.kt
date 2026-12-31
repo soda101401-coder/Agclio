@@ -392,26 +392,6 @@ internal fun ChatViewModel.sendNow(
             (origin.agent == AgentKind.CODEX && batchAttachments.isEmpty()))) {
         return if (requestContextCompact(currentCompact(), explicitNative = true)) SendMessageResult.SUBMITTED else SendMessageResult.REJECTED
     }
-    if (origin.agent == AgentKind.AGY && origin.acpProvider == null &&
-        batchAttachments.isEmpty()) {
-        val trimmed = content.trim()
-        val btwQuestion = when {
-            trimmed.startsWith("/btw ", ignoreCase = true) -> trimmed.substring(5).trim()
-            trimmed.startsWith("/side ", ignoreCase = true) -> trimmed.substring(6).trim()
-            else -> ""
-        }
-        val parentId = origin.conversationId ?: store.currentConversation.value?.id
-        if (btwQuestion.isNotBlank() && !parentId.isNullOrBlank()) {
-            val activeConv = store.currentConversation.value
-            agyBackend.askSideQuestion(
-                parentConversationId = parentId,
-                question = btwQuestion,
-                workspaceUri = activeConv?.workspaceUri,
-                cloudProjectId = activeConv?.cloudProjectId,
-            )
-            return SendMessageResult.SUBMITTED
-        }
-    }
     val turnBackend = (if (origin.acpProvider != null) rustAcpBackend else composerSendFeedbackBackend(origin)) ?: return SendMessageResult.REJECTED
     fun submitRustTurn(
         prompt: String,

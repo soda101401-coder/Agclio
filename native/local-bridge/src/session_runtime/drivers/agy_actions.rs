@@ -57,7 +57,7 @@ impl AgyDriver {
                     crate::services::agy_extras::cloud_extensions::execute(
                         &ctx.profile, ctx.runtime_selection(), params).await
                 }
-                "AskSideQuestion" => self.ask_side_question(ctx, key, &params).await,
+                "AskSideQuestion" | crate::session_runtime::drivers::side_question::ACTION => self.ask_side_question(ctx, key, &params).await,
                 "WarmUpEnvironment" | "FetchSandboxPort" => self.cloud_session_action(ctx, key, action, &params).await,
                 "RewindUserMessage" => {
                     let target = self.resolve_session_target(ctx,key,&params,false).await?;

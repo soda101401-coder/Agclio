@@ -381,6 +381,3 @@ internal fun ChatViewModel.buildFocusedDshTrajectoryFlow(): StateFlow<DshTraject
 }.distinctUntilChanged().flatMapLatest { isDsh ->
     if (isDsh) dshBackend.trajectory else flowOf(DshTrajectorySnapshot())
 }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DshTrajectorySnapshot())
-
-internal fun ChatViewModel.buildFocusedSideQuestionFlow(): StateFlow<SideQuestionState?> =
-    agyBackend.activeSideQuestion

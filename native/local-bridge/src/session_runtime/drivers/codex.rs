@@ -298,6 +298,8 @@ mod usage_capture;
 
 #[path = "codex_commands.rs"]
 mod commands;
+#[path = "codex_side_question.rs"]
+mod side_question;
 #[path="codex_queue.rs"]
 mod queue;
 #[path = "codex_team.rs"]

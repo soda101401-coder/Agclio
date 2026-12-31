@@ -1590,7 +1590,12 @@ async fn dispatch_command(
                 Ok(d) => d,
                 Err(e) => return err_response(e),
             };
-            let _session_guard = runtime.lock_session(&key).await;
+            // Native sampling/control is an independent read-only answer; unlike
+            // ordinary actions it must not wait behind or block a running turn.
+            // Its driver validates the exact live owner/turn at dispatch and receipt.
+            let _session_guard = if action==drivers::side_question::ACTION &&
+                matches!(provider,ProviderId::Codex|ProviderId::Claude){None}
+                else{Some(runtime.lock_session(&key).await)};
             match driver.native_action(&ctx, &key, &action, params).await {
                 Ok(reply) => Json(json!({ "success": true, "result": reply })).into_response(),
                 Err(e) => err_response(e),

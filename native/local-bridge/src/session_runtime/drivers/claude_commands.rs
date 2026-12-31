@@ -1264,6 +1264,19 @@ impl ProviderDriver for ClaudeDriver {
                     }
                     Ok(resp)
                 }
+                crate::session_runtime::drivers::side_question::ACTION => {
+                    use crate::session_runtime::drivers::side_question as side;
+                    let question=side::question(&params)?;
+                    let generation=self.confirm_runtime_owner(ctx,key,false).await?
+                        .ok_or_else(||DriverError::unavailable("Claude session is not active"))?;
+                    let reply=self.host().session_control_at(&key.conversation_id,Some(generation),
+                        json!({"subtype":"side_question","question":question}),side::TIMEOUT)
+                        .await.map_err(|e|DriverError::internal(format!("Claude side answer was not confirmed: {e}")))?;
+                    if self.confirm_runtime_owner(ctx,key,false).await.map_err(|e| DriverError::internal(e.message))?!=Some(generation){
+                        return Err(DriverError::internal("Claude native owner changed during the side question"))
+                    }
+                    side::claude_answer(&reply,&key.conversation_id)
+                }
                 "export" | "export_conversation" => {
                     let generation = self.confirm_runtime_owner(ctx, key, false).await?;
                     self.host()
