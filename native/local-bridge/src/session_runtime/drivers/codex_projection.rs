@@ -16,6 +16,8 @@ use serde_json::{json, Value};
 
 #[path = "codex_reply.rs"]
 mod reply;
+#[path = "codex_realtime_display.rs"]
+mod realtime;
 pub(crate) use reply::hydrate_rollout_telemetry;
 #[path = "codex_image_receipt.rs"]
 mod image_receipt;
@@ -320,7 +322,7 @@ pub(crate) fn parse_codex_text_item_with_store(
         ),
         _ => return None,
     };
-    Some(SessionMessage {
+    let mut projected=SessionMessage {
         id,
         role: role.to_owned(),
         text,
@@ -332,7 +334,14 @@ pub(crate) fn parse_codex_text_item_with_store(
         updated_at_ms: now_ms(),
         blocks: Vec::new(),
         content_rev: 0,
-    })
+    };
+    if role=="user" && projected.text.trim_start().starts_with("<realtime_delegation>") {
+        if let Some(previous)=store.zip(key).and_then(|(store,key)|store.inspect_snapshot(key,|s|
+            s.messages.iter().find(|old|old.id==projected.id).cloned()).flatten()){
+            realtime::preserve(&previous,&mut projected);
+        }
+    }
+    Some(projected)
 }
 
 pub(crate) fn parse_codex_tool_item(item: &Value) -> Option<ToolRecord> {

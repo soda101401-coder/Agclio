@@ -743,3 +743,32 @@ fn delta_first_keeps_agent_message_and_plan_identity_distinct() {
     assert_eq!(snap.messages[1].meta["itemType"], "plan");
     assert_eq!(snap.messages[1].text, "plan");
 }
+
+
+#[test]
+fn live_realtime_handoff_provenance_is_exact_and_supplement_matches_replay() {
+    let store = SessionStore::new();
+    let key = SessionKey::validated("default", ProviderId::Codex, "realtime").unwrap();
+    let frame = |method: &str, mut params: Value| {
+        params["threadId"] = json!("realtime");
+        project_codex_bridge_frame(&store, "default", &json!({"type":"bridge_line","payload":{"method":method,"params":params}}));
+    };
+    frame("turn/started",json!({"turn":{"id":"turn","status":"inProgress"}}));
+    let item = |id:&str,text:&str,client:Option<&str>| json!({"id":id,"type":"userMessage","clientId":client,"content":[{"type":"text","text":text}]});
+    frame("item/completed",json!({"turnId":"turn","item":item("first","start",None)}));
+    let raw="<realtime_delegation>\n  <input>你好</input>\n  <transcript_delta>user: 你好</transcript_delta>\n</realtime_delegation>";
+    // A literal user submission with a client ID must never consume the receipt.
+    frame("item/completed",json!({"turnId":"turn","item":item("literal",raw,Some("client"))}));
+    frame("thread/realtime/itemAdded",json!({"item":{"type":"handoff_request","handoff_id":"h","input_transcript":"你好","active_transcript":[{"role":"user","text":"你好"}]}}));
+    frame("item/completed",json!({"turnId":"turn","item":item("native",raw,None)}));
+    let snap=store.snapshot(&key).unwrap();
+    let row=|id:&str| snap.messages.iter().find(|m|m.id==id).unwrap();
+    assert_eq!(row("native").text,raw);
+    assert_eq!(row("native").meta["codexRealtimePresentation"]["displayText"],"你好");
+    assert_eq!(row("native").meta["isSupplement"],true);
+    assert!(row("literal").meta["codexRealtimePresentation"].is_null());
+    let restored=build_codex_snapshot_with_store(Some(&store),&key,&json!({"thread":{"turns":[{"id":"turn","status":"inProgress","items":[item("first","start",None),item("literal",raw,Some("client")),item("native",raw,None)]}]}}));
+    let projected=restored.messages.iter().find(|m|m.id=="native").unwrap();
+    assert_eq!(projected.meta["codexRealtimePresentation"]["displayText"],"你好");
+    assert_eq!(projected.meta["isSupplement"],true);
+}

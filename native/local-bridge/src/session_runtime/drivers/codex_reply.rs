@@ -303,6 +303,7 @@ pub(crate) fn hydrate_rollout_telemetry(
     if rollout.is_empty() {
         return;
     }
+    realtime::hydrate(snapshot,rollout);
     let fallback_model = active_model_from_snapshot(snapshot);
     let mut total_in: u64 = 0;
     let mut total_out: u64 = 0;

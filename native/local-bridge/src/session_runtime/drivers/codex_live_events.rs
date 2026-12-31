@@ -463,6 +463,9 @@ fn project_codex_bridge_frame_fenced(store: &SessionStore, profile: &str, frame:
                 },
             );
         }
+        "thread/realtime/itemAdded" => {
+            realtime::observe_handoff(store,&key,&params["item"],&apply);
+        }
         "item/completed" => {
             let item = &params["item"];
             let turn_id = params["turnId"].as_str();
@@ -495,10 +498,15 @@ fn project_codex_bridge_frame_fenced(store: &SessionStore, profile: &str, frame:
                 apply(&key, SessionDelta::MessageUpsert { message });
                 return;
             }
-            if let Some(msg) = parse_codex_text_item_with_store(Some(store), Some(&key), item, turn_id) {
+            if let Some(mut msg) = parse_codex_text_item_with_store(Some(store), Some(&key), item, turn_id) {
+                let is_user=msg.role=="user";
+                if is_user {
+                    store.inspect_snapshot(&key,|snapshot| realtime::mark_live_supplement(snapshot,&mut msg));
+                }
                 let question = msg.meta["codexAsyncQuestions"].is_array();
                 let answer = msg.meta["codexAsyncQuestionAnswers"].is_array();
                 apply(&key, SessionDelta::MessageUpsert { message: msg });
+                if is_user { realtime::reconcile(store,&key,&apply); }
                 if question {
                     if let Some(id) = turn_id { async_questions::refresh(store, &key, owner, async_questions::Change::Question(id)); }
                 } else if answer { async_questions::refresh(store, &key, owner, async_questions::Change::Answer); }

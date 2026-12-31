@@ -1,5 +1,6 @@
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sha2::{Digest,Sha256};
 use std::{
     collections::BTreeMap,
     ffi::CString,
@@ -135,6 +136,27 @@ fn read_dynamic_tools(mut input: impl BufRead, thread: &str) -> io::Result<Optio
     Ok(tools)
 }
 
+// Native rollout provenance, never user text pattern matching. The item, exact
+// turn and raw text must all agree with the app-server history at projection.
+fn realtime_presentation(record: &Value) -> Option<(String, Value)> {
+    let payload = &record["payload"];
+    if record["type"] != "response_item" || payload["type"] != "message" || payload["role"] != "user" {
+        return None;
+    }
+    let id = payload["id"].as_str().filter(|id| !id.is_empty())?;
+    let [part] = payload["content"].as_array()?.as_slice() else { return None; };
+    if part["type"] != "input_text" { return None; }
+    let text = part["text"].as_str()?;
+    let handoff = &record["metadata"]["realtime_handoff"];
+    let mode = handoff["mode"].as_str().filter(|mode| matches!(*mode,"start"|"steer"))
+        .filter(|_| ["handoff_id","event_id","realtime_session_id"].iter().all(|key| handoff[*key].as_str().is_some_and(|value| !value.is_empty())));
+    let typed = payload["internal_chat_message_metadata_passthrough"]["content_item_kinds"] == json!(["realtime_conversation.delegation"]);
+    if mode.is_none() && !typed { return None; }
+    let id = id.strip_prefix("msg_input_").unwrap_or(id);
+    if id.is_empty() { return None; }
+    Some((id.to_owned(),json!({"rawDigest":format!("{:x}", Sha256::digest(text.as_bytes())),"mode":mode})))
+}
+
 fn parse(mut input: impl BufRead) -> io::Result<BTreeMap<String, Value>> {
     const MAX_RECORD: usize = 1024 * 1024;
     let mut turns = BTreeMap::new();
@@ -168,6 +190,15 @@ fn parse(mut input: impl BufRead) -> io::Result<BTreeMap<String, Value>> {
         {
             roots.insert(id.to_owned(), root.to_owned());
         }
+        if let Some((item, receipt)) = realtime_presentation(&record) {
+            let turn = turns.entry(id.to_owned()).or_insert_with(|| json!({}));
+            let items = &mut turn["realtimePresentationItems"];
+            if items.is_null() { *items = json!({}); }
+            if let Some(existing) = items.get(&item) {
+                if existing != &receipt { items[item] = Value::Null; }
+            } else { items[item] = receipt; }
+            continue;
+        }
         let fields = match record["type"].as_str() {
             Some("turn_context") => [("model", &payload["model"]), ("effort", &payload["effort"])],
             Some("token_usage_record") => {
@@ -190,7 +221,12 @@ fn parse(mut input: impl BufRead) -> io::Result<BTreeMap<String, Value>> {
             turn["model"].as_str().is_none_or(str::is_empty) && turn["usage"].is_null()
         }) {
             if let Some(turn) = turns.get(&inner) {
-                turns.insert(root, turn.clone());
+                let mut root_telemetry = turn.clone();
+                if let Some(map)=root_telemetry.as_object_mut(){map.remove("realtimePresentationItems");}
+                if let Some(existing)=turns.get(&root).and_then(|existing|existing.get("realtimePresentationItems")) {
+                    root_telemetry["realtimePresentationItems"]=existing.clone();
+                }
+                turns.insert(root, root_telemetry);
             }
         }
     }
@@ -200,6 +236,16 @@ fn parse(mut input: impl BufRead) -> io::Result<BTreeMap<String, Value>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_native_realtime_rollout_evidence_produces_a_presentation_receipt() {
+        let mut record = json!({"type":"response_item","payload":{"type":"message","id":"msg_input_item","turn_id":"turn","role":"user","content":[{"type":"input_text","text":"<realtime_delegation><input>你好</input></realtime_delegation>"}]}});
+        assert!(realtime_presentation(&record).is_none());
+        record["metadata"]=json!({"realtime_handoff":{"event_id":"event","realtime_session_id":"voice","handoff_id":"handoff","mode":"steer"}});
+        let result=parse(format!("{record}\n").as_bytes()).unwrap();
+        assert_eq!(result["turn"]["realtimePresentationItems"]["item"]["mode"],"steer");
+        assert!(result["turn"]["realtimePresentationItems"]["item"]["rawDigest"].as_str().is_some());
+    }
 
     #[test]
     fn native_dynamic_registration_follows_only_the_owner_and_latest_receipt() {

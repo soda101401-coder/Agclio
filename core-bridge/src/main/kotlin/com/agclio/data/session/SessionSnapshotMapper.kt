@@ -228,13 +228,23 @@ fun SessionMessage.toChatMessage(
         }.distinct().singleOrNull()
     } else null
     val displayedAnswer = codexAsyncAnswerDisplay(provider)
+    val realtimeDisplay = if (provider == ProviderId.CODEX && mappedRole == MessageRole.USER) {
+        metaObj?.get("codexRealtimePresentation")?.objOrNull()?.let { proof ->
+            if (proof.str("source") !in setOf("legacyHandoffReceipt", "rolloutReceipt")) null
+            else {
+                val rawDigest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+                proof.str("displayText")?.takeIf { proof.str("rawDigest") == rawDigest }
+            }
+        }
+    } else null
     val mappedTokenUsage = if (mappedRole == MessageRole.ASSISTANT) extractTurnUsage() else null
     val mappedTurnUsage = extractTurnUsageStats(mappedTokenUsage)
     return ChatMessage(
         id = id,
         conversationId = conversationId,
         role = mappedRole,
-        content = displayedAnswer ?: text,
+        content = displayedAnswer ?: realtimeDisplay ?: text,
         thoughtText = thought,
         toolCalls = mappedToolCalls,
         structuredBlocks = mappedBlocks,
@@ -251,7 +261,7 @@ fun SessionMessage.toChatMessage(
         createdAt = updatedAtMs,
         voiceLine = metaObj?.str("voiceLine"),
         checkpointKey = metaObj?.str("checkpointKey"),
-        sentContent = metaObj?.str("sentContent") ?: text.takeIf { displayedAnswer != null },
+        sentContent = metaObj?.str("sentContent") ?: text.takeIf { displayedAnswer != null || realtimeDisplay != null },
         nativeTurnId = turnId,
         nativeEventId = metaObj?.str("nativeEventId"),
         stepIndex = metaObj?.int("stepIndex"),

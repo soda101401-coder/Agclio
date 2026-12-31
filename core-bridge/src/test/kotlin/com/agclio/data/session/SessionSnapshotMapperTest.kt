@@ -13,6 +13,26 @@ import org.junit.Test
 
 class SessionSnapshotMapperTest {
     @Test
+    fun realtimeDelegationDisplaysOnlyNativeProvenInputAndKeepsRawHistory() {
+        val raw = "<realtime_delegation><input>你好</input><transcript_delta>private</transcript_delta></realtime_delegation>"
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        val typed = SessionMessage("native", "user", raw)
+        val proven = typed.copy(meta = buildJsonObject {
+            put("codexRealtimePresentation", buildJsonObject {
+                put("source", JsonPrimitive("rolloutReceipt"))
+                put("displayText", JsonPrimitive("你好"))
+                put("rawDigest", JsonPrimitive(digest))
+            })
+        })
+        assertEquals(raw, typed.toChatMessage("c", provider = ProviderId.CODEX).content)
+        assertEquals("你好", proven.toChatMessage("c", provider = ProviderId.CODEX).content)
+        assertEquals(raw, proven.toChatMessage("c", provider = ProviderId.CODEX).sentContent)
+        assertEquals(raw, proven.toChatMessage("c", provider = ProviderId.DSH).content)
+        assertEquals(raw + "!", proven.copy(text = raw + "!").toChatMessage("c", provider = ProviderId.CODEX).content)
+    }
+
+    @Test
     fun focusedAcpReceiptRestoresColdProviderWithoutReclassifyingNativeAgy() {
         val nativeKey = SessionKey("default", ProviderId.AGY, "same")
         val acpKey = nativeKey.copy(provider = ProviderId.ACP)
